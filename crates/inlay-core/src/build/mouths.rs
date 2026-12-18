@@ -13,24 +13,31 @@
 //!
 //! Here such a piece takes in, for its band, the part of each neighbour
 //! within the widest tool's diameter of the mouth (and [`MOUTH_ROOM`] more),
-//! where that neighbour is cleared at least as deep as the piece is cut:
+//! where the neighbour's cut starts where the piece's starts and ends no
+//! less deep:
 //!
-//! - by this step, from no higher than the piece starts, to no less deep than
-//!   it ends; or
+//! - by this step; or
 //! - by a pocket on the same outline before it in the list, left in the
-//!   files and not one that clears down to the part, from no higher than the
-//!   piece starts, to no less deep than it ends, as
+//!   files and not one that clears down to the part, as
 //!   [`crate::heights::outline_areas`] has that step cut it.
 //!
-//! "From no higher than it starts": the piece is cut from its start in what it
-//! takes in, so nothing may stand above that start there. Where the
-//! neighbour's own cut began higher, the corners its tool could not reach may
-//! still stand above it.
+//! So every height the piece cuts in what it takes in is one the neighbour
+//! is asked cleared through, and both are cut on the same ground: nothing
+//! is taken to be gone above the piece's start there that the neighbour's
+//! cut does not take to be gone too.
+//!
+//! - A neighbour that starts lower, as one typed to leave its top, is not
+//!   taken into: the piece would cut, beside the mouth, heights the
+//!   neighbour was to leave.
+//! - Nor one that starts higher: its tool leaves its corners standing, and
+//!   all of a part of it narrower than the tool, from its start down; the
+//!   piece's tool, which comes down to its own lower start, would meet that
+//!   material above where it starts to cut.
 //!
 //! What it takes in lies within the neighbour, within the stock, and touches
 //! the mouth; it is cut no deeper than the neighbour is cleared. Where the
-//! neighbour is not cleared that deep, the mouth stays a wall: nothing of it
-//! is cut that the user did not ask for.
+//! neighbour is not cut so, the mouth stays a wall: nothing of it is cut
+//! that the user did not ask for.
 
 use super::*;
 use crate::heights::AreaCut;
@@ -92,9 +99,11 @@ pub(super) fn through_mouths(
             if here.is_some_and(|n| (n.start - area.start).abs() < SAME && (n.depth - area.depth).abs() < SAME) {
                 continue;
             }
-            let deep_enough = |n: &AreaCut| n.start >= area.start - SAME && n.depth >= area.depth - SAME;
+            // Its cut starts where the piece's does and ends no shallower
+            // (starts and depths are mm below the surface).
+            let covers = |n: &AreaCut| (n.start - area.start).abs() < SAME && n.depth >= area.depth - SAME;
             let beyond = here.into_iter().chain(before.iter().filter_map(|cuts| cuts.iter().find(|c| c.key == next.key)));
-            if !beyond.into_iter().any(deep_enough) {
+            if !beyond.into_iter().any(covers) {
                 continue;
             }
             let region = design.placed_area(next).region();

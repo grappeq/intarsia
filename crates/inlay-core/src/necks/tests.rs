@@ -103,6 +103,34 @@ fn fourteen_notches_along_a_floor_are_fourteen_pieces_after_it() {
 }
 
 #[test]
+fn ranked_the_pieces_come_in_the_same_order_wherever_the_rings_start() {
+    // A floor with notches in both walls, and an island with a bay: its
+    // rings started at each of their points, and its holes in either order.
+    let island: Vec<Point> = vec![[20.0, 10.0], [20.0, 14.0], [26.0, 14.0], [26.0, 10.0]];
+    let other: Vec<Point> = vec![[40.0, 8.0], [40.0, 15.0], [43.0, 15.0], [43.0, 12.0], [45.0, 12.0], [45.0, 15.0], [48.0, 15.0], [48.0, 8.0]];
+    let outer = notched(60.0, 20.0, &[(10.0, 14.0, 6.0, true), (30.0, 33.0, 4.0, true), (50.0, 53.0, 3.0, false)]).outer;
+    let rank = |q: Point| ((q[0] * 100.0).round() as i64, (q[1] * 100.0).round() as i64);
+    let pieces_of = |region: &Region| -> Vec<Vec<(i64, i64)>> {
+        let mut out: Vec<Vec<(i64, i64)>> = split_at_necks_ranked(region, &[], &rank).iter().map(|p| {
+            let mut points: Vec<(i64, i64)> = p.outer.iter().map(|q| rank(*q)).collect();
+            points.sort();
+            points
+        }).collect();
+        out.iter_mut().for_each(|p| p.dedup());
+        out
+    };
+    let square = pieces_of(&Region::with_holes(outer.clone(), vec![island.clone(), other.clone()]));
+    assert_eq!(square.len(), 5, "{square:?}");
+    let from = |ring: &[Point], k: usize| -> Vec<Point> { (0..ring.len()).map(|i| ring[(k + i) % ring.len()]).collect() };
+    for k in 0..outer.len() {
+        for j in [1, 3] {
+            let holes = if k % 2 == 0 { vec![from(&island, j), from(&other, j + k)] } else { vec![from(&other, j), from(&island, k)] };
+            assert_eq!(pieces_of(&Region::with_holes(from(&outer, k), holes)), square, "the outer ring from its point {k}");
+        }
+    }
+}
+
+#[test]
 fn a_turned_notched_floor_splits_as_it_does_square() {
     let floor = turned(&notched(60.0, 20.0, &[(10.0, 14.0, 6.0, true), (40.0, 43.0, 3.0, false)]), 33.0);
     let pieces = split_at_necks(&floor, &[]);
@@ -211,6 +239,25 @@ fn a_neck_shorter_than_it_is_wide_is_cut_once_across_its_middle() {
     assert!(pieces.iter().all(|p| p.outer.contains(&[21.5, 8.0]) && p.outer.contains(&[21.5, 12.0])));
     // Joined again, the points put on the walls are gone.
     assert_eq!(edges(&rejoined(&pieces).unwrap()), edges(&floor));
+}
+
+#[test]
+fn a_short_neck_beside_an_island_is_cut_once_and_the_island_kept() {
+    // The left floor holds an island 5 by 8 that stands 3 from the neck's
+    // mouth: the neck is cut once across its middle as without it, and the
+    // island stays a hole of the left piece.
+    let mut floor = dumbbell(3.0);
+    floor.holes.push(crate::geom::fixtures::rect_cw(12.0, 6.0, 17.0, 14.0));
+    for degrees in [0.0, 33.0] {
+        let floor = turned(&floor, degrees);
+        let pieces = split_at_necks(&floor, &[]);
+        assert_eq!(pieces.len(), 2, "turned {degrees}: {pieces:?}");
+        let mut areas: Vec<(f64, usize)> = pieces.iter().map(|p| (p.area(), p.holes.len())).collect();
+        areas.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(close(areas[0].0, 406.0 - 40.0) && areas[0].1 == 1, "turned {degrees}: {areas:?}");
+        assert!(close(areas[1].0, 406.0) && areas[1].1 == 0, "turned {degrees}: {areas:?}");
+        assert_eq!(edges(&rejoined(&pieces).unwrap()), edges(&floor));
+    }
 }
 
 #[test]
@@ -423,6 +470,101 @@ fn fourteen_notches_with_rounded_mouths_are_each_split_off() {
         assert!((notch.area() - 25.0).abs() < 1e-6, "{}", notch.area());
     }
     assert_eq!(edges(&rejoined(&pieces).unwrap()), edges(&floor));
+}
+
+/// A floor 200 by 40 whose long walls are cut into `teeth` notches each,
+/// side by side, each half as wide as its pitch and as deep as wide.
+fn toothed(teeth: usize) -> Region {
+    let pitch = 200.0 / (teeth as f64 + 1.0);
+    let (w, deep) = (pitch / 2.0, pitch / 2.0);
+    let notches: Vec<(f64, f64, f64, bool)> = (0..teeth)
+        .flat_map(|k| {
+            let x = pitch * (k as f64 + 0.75);
+            [(x, x + w, deep, true), (x, x + w, deep, false)]
+        })
+        .collect();
+    notched(200.0, 40.0, &notches)
+}
+
+/// A floor 200 by 120 with a bite of `points` points out of its top wall,
+/// a half circle 40 across, and an island of `points` points, a circle 30
+/// across: walls curved in fine steps.
+fn curved(points: usize) -> Region {
+    let mut ring: Vec<Point> = vec![[0.0, 0.0], [200.0, 0.0], [200.0, 120.0], [120.0, 120.0]];
+    ring.extend((1..points).map(|k| {
+        let a = std::f64::consts::PI * k as f64 / points as f64;
+        [100.0 + 20.0 * a.cos(), 120.0 - 20.0 * a.sin()]
+    }));
+    ring.extend([[80.0, 120.0], [0.0, 120.0]]);
+    let mut island = circle(60.0, 50.0, 15.0, points);
+    if ring_area(&island) > 0.0 {
+        island.reverse();
+    }
+    Region::with_holes(ring, vec![island])
+}
+
+/// A floor 300 by 300 with `holes` islands of 64 points in rows, and a
+/// notch in each wall.
+fn with_holes(holes: usize) -> Region {
+    let side = (holes as f64).sqrt().ceil() as usize;
+    let pitch = 280.0 / side as f64;
+    let islands: Vec<Vec<Point>> = (0..holes)
+        .map(|k| {
+            let (i, j) = (k % side, k / side);
+            let mut c = circle(10.0 + pitch * (i as f64 + 0.5), 10.0 + pitch * (j as f64 + 0.5), pitch / 4.0, 64);
+            if ring_area(&c) > 0.0 {
+                c.reverse();
+            }
+            c
+        })
+        .collect();
+    let outer = notched(300.0, 300.0, &[(100.0, 104.0, 6.0, true), (200.0, 203.0, 5.0, false)]).outer;
+    Region::with_holes(outer, islands)
+}
+
+/// An area whose search would take more than [`MOST_WORK`] stays whole, in
+/// well under a second where it took tens of seconds before (400 teeth a
+/// side, 43 s): many small teeth, long walls curved in fine steps, a great
+/// many islands. The comb of 14 rounded notches is split within a tenth of
+/// the most. If this fails, bringing a part can hang the page.
+#[test]
+fn the_search_of_an_area_is_bounded() {
+    for (name, region) in [("400 teeth a side", toothed(400)), ("1500 teeth a side", toothed(1500)), ("curved walls of 4000 points", curved(4000)), ("400 holes", with_holes(400))] {
+        let at = std::time::Instant::now();
+        let (pieces, work) = split_within(&region, &[], MOST_WORK, None);
+        let took = at.elapsed();
+        assert!(took.as_secs_f64() < 10.0, "{name}: {took:?}");
+        assert!(work <= MOST_WORK + MOST_WORK / 10, "{name}: work {work}");
+        if work > MOST_WORK {
+            assert_eq!(pieces, vec![region.clone()], "{name}: whole past the most");
+        }
+    }
+    let (pieces, work) = split_within(&rounded_comb(), &[], MOST_WORK, None);
+    assert_eq!(pieces.len(), 15);
+    assert!(work < MOST_WORK / 10, "work {work}");
+    // With less to spend than it takes, whole; the same area the same.
+    assert_eq!(split_within(&rounded_comb(), &[], work / 2, None).0, vec![rounded_comb()]);
+    assert_eq!(split_within(&rounded_comb(), &[], MOST_WORK, None), (pieces, work));
+}
+
+#[test]
+#[ignore = "a measure, run by hand in release"]
+fn speed_of_the_search_measured() {
+    for (name, region) in [
+        ("comb of 14 rounded notches", rounded_comb()),
+        ("100 teeth a side", toothed(100)),
+        ("400 teeth a side", toothed(400)),
+        ("1500 teeth a side", toothed(1500)),
+        ("curved walls of 1000 points", curved(1000)),
+        ("curved walls of 4000 points", curved(4000)),
+        ("100 holes", with_holes(100)),
+        ("400 holes", with_holes(400)),
+    ] {
+        let points: usize = region.rings().map(Vec::len).sum();
+        let at = std::time::Instant::now();
+        let (pieces, work) = split_within(&region, &[], MOST_WORK, None);
+        eprintln!("{name}: {points} points, {} pieces, work {work}, {:?}", pieces.len(), at.elapsed());
+    }
 }
 
 #[test]

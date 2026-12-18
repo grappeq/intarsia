@@ -306,3 +306,36 @@ describe("a mirrored drawing", () => {
     ]);
   });
 });
+
+describe("a floor kept as pieces", () => {
+  // The floor C of a part split at its necks: the floor's piece and three notches, each a level of its own keyed `{floor}/p@x,y`.
+  const FLOOR = "area@60,30,6";
+  const piece = (x: number, y: number) => `${FLOOR}/p@${x},${y}`;
+  const PIECES: FlatArea[] = [
+    { key: "t", outer: rect(0, 0, 120, 100), floor: 12 },
+    { key: piece(60, 30), outer: rect(10, 20, 110, 40), top: 12, floor: 6 },
+    { key: piece(20, 43), outer: rect(18, 40, 22, 46), top: 12, floor: 6 },
+    { key: piece(50, 43), outer: rect(48, 40, 52, 46), top: 12, floor: 6 },
+    { key: piece(80, 17), outer: rect(78, 14, 82, 20), top: 12, floor: 6 },
+  ];
+  const pieces = (): Design => ({ ...design(), regions: [{ id: 13, outer: rect(0, 0, 120, 100), holes: [], feature: feature({ kind: "outline", floor: 0, areas: PIECES }) }] });
+  const cuts: ShapeCut[] = [
+    {
+      shape: 13,
+      start: 0,
+      depth: 6,
+      through: false,
+      levels: [level(piece(60, 30), "C"), level(piece(20, 43), "C1"), level(piece(50, 43), "C2"), level(piece(80, 17), "C3")].map((l) => ({ ...l, depth: 6, recorded: [0, 6] as [number, number] })),
+    },
+  ];
+
+  it("names a move over a notch by its piece, C3, and one over the floor by the floor's piece, C", () => {
+    const step = pocket([13]);
+    const out = rapidMoves([rapid(10, 80, 16), rapid(20, 60, 30), rapid(30, 81, 18)], projectOf([step], { design: pieces() }), step.id, cuts);
+    expect(out.groups.map((g) => [g.name, g.label, g.member, g.moves.map((m) => m.n)])).toEqual([
+      ["Level C", "C", { shape: 13, key: piece(60, 30) }, [2]],
+      ["Level C3", "C3", { shape: 13, key: piece(80, 17) }, [1, 3]],
+    ]);
+    expect(out.over).toBe("over levels C and C3");
+  });
+});

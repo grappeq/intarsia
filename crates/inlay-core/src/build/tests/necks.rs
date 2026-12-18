@@ -200,3 +200,94 @@ fn a_deeper_level_starts_on_the_piece_it_lies_in() {
     assert!((start(&mut p, vec![key("/p@30.00,15.00"), deeper.clone()]) - 6.0).abs() < 1e-9);
     assert!(start(&mut p, vec![key("/p@16.50,25.00"), deeper.clone()]).abs() < 1e-9);
 }
+
+/// The letter of each level a pocket cuts is the one the outline's list
+/// gives it, whatever the step picks and in whatever order: every level,
+/// the floor without one notch, the keys backwards, one notch alone. If
+/// this fails, a notch is called otherwise as others are picked.
+#[test]
+fn a_levels_letter_is_the_same_whatever_the_step_picks() {
+    for turn in [0.0, 30.0] {
+        let (mut p, _, _, outline) = split_and_whole(turn);
+        let feature = p.design.as_ref().unwrap().regions.iter().find(|r| r.id == outline).unwrap().feature.clone().unwrap();
+        let letters = crate::heights::level_letters(&p, &feature);
+        let keys: Vec<String> = areas_of(&p, outline).iter().map(|a| a.key.clone()).collect();
+        let notch = keys.iter().find(|k| k.ends_with("/p@32.00,24.00")).unwrap().clone();
+        let picks: Vec<Option<Vec<String>>> = vec![
+            None,
+            Some(keys.iter().filter(|k| **k != notch).cloned().collect()),
+            Some(keys.iter().rev().cloned().collect()),
+            Some(keys.iter().filter(|k| **k != notch).cloned().chain([notch.clone()]).collect()),
+            Some(vec![notch.clone()]),
+        ];
+        for picked in picks {
+            p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+            if let Some(picked) = &picked {
+                tie_of(&mut p, "p").levels = [(outline, picked.clone())].into();
+            }
+            let step = p.steps[0].clone();
+            let cut = crate::heights::shape_cuts(&p, &step).unwrap().into_iter().find(|c| c.shape == outline).unwrap();
+            assert!(!cut.levels.is_empty());
+            for level in &cut.levels {
+                let want = &letters.iter().find(|(k, _)| *k == level.key).unwrap().1;
+                assert_eq!(&level.letter, want, "turned {turn}, {:?}: {}", picked.as_ref().map(Vec::len), level.key);
+            }
+        }
+    }
+}
+
+/// The pieces of a split floor stand in the outline's list in the same
+/// order however the part is turned and wherever it stands, each keyed
+/// where it is in the file: so their letters do not move with the part.
+#[test]
+fn the_order_of_the_pieces_is_the_same_however_the_part_is_turned() {
+    let keys = |turn: f64, at: [f64; 2]| -> Vec<String> {
+        let (p, _, _, outline) = split_and_whole_of(&notched_part(), turn, at);
+        areas_of(&p, outline).iter().map(|a| a.key.clone()).collect()
+    };
+    let square = keys(0.0, [20.0, 20.0]);
+    assert_eq!(square.iter().filter(|k| k.contains("/p@")).count(), 4);
+    for (turn, at) in [(30.0, [20.0, 20.0]), (90.0, [10.0, 5.0]), (180.0, [20.0, 20.0]), (217.0, [30.0, 25.0])] {
+        assert_eq!(keys(turn, at), square, "turned {turn}");
+    }
+    let (p, _, _, _) = split_and_whole_of(&two_floors_part(), 0.0, [20.0, 20.0]);
+    let outline = p.design.as_ref().unwrap().regions.iter().find(|r| r.feature.as_ref().is_some_and(|f| f.kind == FeatureKind::Outline)).unwrap().id;
+    let two: Vec<String> = areas_of(&p, outline).iter().map(|a| a.key.clone()).collect();
+    for turn in [33.0, 90.0, 270.0] {
+        let (q, _, _, outline) = split_and_whole_of(&two_floors_part(), turn, [20.0, 20.0]);
+        assert_eq!(areas_of(&q, outline).iter().map(|a| a.key.clone()).collect::<Vec<_>>(), two, "two floors turned {turn}");
+    }
+}
+
+/// The band a pocket cuts a joined floor in holds every level of it, and
+/// of another area cut alike beside it, however the areas stand in the
+/// list: what the reach is said of starts from them. The G-code is as it
+/// was. If this fails, a level of a joined floor is said of from the
+/// stock's top.
+#[test]
+fn the_band_of_a_joined_floor_holds_all_its_levels_and_another_cut_alike() {
+    let part = part_of_steps(
+        [60.0, 30.0],
+        &[
+            ([0.0, 0.0, 60.0, 30.0], 10.0),
+            ([2.0, 2.0, 7.0, 6.0], 6.0),
+            ([10.0, 8.0, 50.0, 22.0], 6.0),
+            ([14.0, 22.0, 19.0, 28.0], 6.0),
+            ([24.0, 3.0, 29.0, 8.0], 6.0),
+            ([53.0, 24.0, 58.0, 28.0], 6.0),
+        ],
+    );
+    let (mut p, found) = with_features(&part, placing(0.0, [20.0, 20.0]), 12.0);
+    let outline = found_id(&found, FeatureKind::Outline, 0.0);
+    let at_six: Vec<String> = areas_of(&p, outline).iter().filter(|a| (a.floor - 6.0).abs() < 1e-9).map(|a| a.key.clone()).collect();
+    assert_eq!(at_six.len(), 5, "the floor, two notches and two areas apart: {at_six:?}");
+    p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+    let step = p.steps[0].clone();
+    let cuts = crate::heights::shape_cuts(&p, &step).unwrap();
+    let (bands, _) = crate::build::tied::tied_bands(&p, &step, &cuts, 0.5).unwrap();
+    let band = bands.iter().find(|b| b.levels.contains(&(outline, at_six[0].clone()))).unwrap();
+    for key in &at_six {
+        assert!(band.levels.contains(&(outline, key.clone())), "{key} not in {:?}", band.levels);
+    }
+    assert!(build(&p, "p", Part::Pocket).unwrap().gcode == build(&p, "p", Part::Pocket).unwrap().gcode);
+}

@@ -311,3 +311,124 @@ fn a_piece_takes_in_only_what_of_its_neighbour_lies_by_the_mouth() {
     let apart = Region::new(ring(&[[30.0, 0.0], [34.0, 0.0], [34.0, 4.0], [30.0, 4.0]]));
     assert!(beyond_the_mouth(&apart, &floor, 3.0, &stock).is_empty());
 }
+
+/// Step "b" cuts notch 0 alone, and step "a", before it, the floor with
+/// the 6 mm end mill: whether notch 0, turned 0, runs out through its
+/// mouth into the floor. It lies from (34, 42) to (39, 48) on the stock,
+/// its mouth along y = 42: carried, the tool goes below 1 mm beyond the
+/// mouth; not, it keeps its radius off it there.
+fn notch_carried(p: &Project) -> bool {
+    let built = build(p, "b", Part::Pocket).unwrap();
+    let radius = 3.175 / 2.0;
+    let below: Vec<[f64; 3]> = cuts(&built).into_iter().filter(|q| q[2] < -1.01).collect();
+    assert!(!below.is_empty());
+    assert!(below.iter().all(|q| q[0] >= 34.0 + radius - 1e-3 && q[0] <= 39.0 - radius + 1e-3 || q[1] < 42.0), "{below:?}");
+    below.iter().any(|q| q[1] < 42.0 + radius - 0.1)
+}
+
+/// The floor by step "a", the notch alone by step "b", in the notched part
+/// turned 0: the project, its outline's id and the notch's key.
+fn floor_then_notch() -> (Project, u32, String) {
+    let (mut p, outline) = notched(0.0);
+    p.steps = vec![tied_pocket("a", vec![outline], &["t-six"]), tied_pocket("b", vec![outline], &["t-endmill"])];
+    tie_of(&mut p, "a").levels = [(outline, vec![key(&p, outline, FLOOR)])].into();
+    let notch = key(&p, outline, NOTCHES[0]);
+    tie_of(&mut p, "b").levels = [(outline, vec![notch.clone()])].into();
+    (p, outline, notch)
+}
+
+/// A floor typed to start below where the notch starts: the notch is not
+/// carried into it, for it would cut, beside the mouth, the top the floor
+/// was typed to leave. Nor where the notch is typed to start below the
+/// floor (the test above). From the same start, it is. If this fails, a
+/// piece cuts heights its neighbour was not cut through.
+#[test]
+fn a_notch_is_carried_only_into_a_floor_cut_from_where_it_starts() {
+    let (mut p, outline, _) = floor_then_notch();
+    assert!(notch_carried(&p), "from the same start");
+    let floor = key(&p, outline, FLOOR);
+    tie_of(&mut p, "a").level_cuts = [(outline, [(floor.clone(), crate::project::LevelEnds { start: Some(1.0), depth: None })].into())].into();
+    assert!(!notch_carried(&p), "the floor typed to start lower");
+    // Both typed to start at 1: carried.
+    let notch = key(&p, outline, NOTCHES[0]);
+    tie_of(&mut p, "b").level_cuts = [(outline, [(notch, crate::project::LevelEnds { start: Some(1.0), depth: None })].into())].into();
+    let built = build(&p, "b", Part::Pocket).unwrap();
+    assert!(cuts(&built).iter().any(|q| q[2] < -1.01 && q[1] < 42.0 + 3.175 / 2.0 - 0.1), "both from 1");
+}
+
+/// A floor cleared before the notch by a step that does not count: on
+/// another part's outline with the same keys, tied down to the part, or
+/// typed to end shallower than the notch. The notch keeps its mouth a
+/// wall. Typed to end where the part has it, it counts. If this
+/// fails, a notch runs out into a floor no step in the files clears as
+/// deep.
+#[test]
+fn a_notch_is_not_carried_into_a_floor_an_earlier_step_does_not_clear_as_deep() {
+    // Another part's outline, the same part moved away, its floor cleared.
+    let (mut p, outline, _) = floor_then_notch();
+    let design = p.design.as_mut().unwrap();
+    let mut other = design.regions.iter().find(|r| r.id == outline).unwrap().clone();
+    other.id = 900;
+    other.outer = other.outer.iter().map(|q| [q[0] + 200.0, q[1]]).collect();
+    design.regions.push(other);
+    p.steps[0].region_ids = vec![900];
+    tie_of(&mut p, "a").levels = [(900, vec![key(&p, outline, FLOOR)])].into();
+    assert!(!notch_carried(&p), "on another outline");
+    // Tied down to the part.
+    let (mut p, _, _) = floor_then_notch();
+    tie_of(&mut p, "a").to_model = Some(crate::project::ToModel::default());
+    assert!(!notch_carried(&p), "down to the part");
+    // Typed to end shallower, and at its own end.
+    let (mut p, outline, _) = floor_then_notch();
+    let floor = key(&p, outline, FLOOR);
+    for (depth, carried) in [(3.0, false), (4.0, true)] {
+        tie_of(&mut p, "a").level_cuts = [(outline, [(floor.clone(), depth_typed(depth))].into())].into();
+        assert_eq!(notch_carried(&p), carried, "the floor typed to {depth}");
+    }
+}
+
+/// The floor and its notches in one step with a 6 mm end mill, wider than
+/// any notch, the notches typed 2 deep: each is carried into the floor and
+/// cut as far as the tool reaches from the mouth, no deeper than 2, with
+/// the walls beside it standing. The list finds no cut into the part. If
+/// this fails, a tool too wide for a notch cuts past it when it is carried.
+#[test]
+fn a_tool_wider_than_the_notches_cuts_them_from_the_mouth_and_no_further() {
+    for turn in [0.0, 30.0] {
+        let (mut p, outline) = notched(turn);
+        p.steps = vec![tied_pocket("a", vec![outline], &["t-six"])];
+        let typed = NOTCHES.iter().map(|n| (key(&p, outline, n), depth_typed(2.0))).collect();
+        tie_of(&mut p, "a").level_cuts = [(outline, typed)].into();
+        let (map, problems) = simulated(&p, &["a"]);
+        assert_eq!(problems, Vec::<String>::new(), "turned {turn}");
+        for suffix in NOTCHES {
+            let m = Mouth::of(&p, outline, suffix);
+            let w = m.width;
+            let what = format!("turned {turn}, notch {suffix}");
+            stands(&map, &m, (-1.0, w + 1.0), (-0.8, -0.1), 4.0, &format!("{what}: the floor"));
+            stands(&map, &m, (-0.8, -0.2), (0.2, 2.0), 0.0, &format!("{what}: the wall beside it"));
+            stands(&map, &m, (w + 0.2, w + 0.8), (0.2, 2.0), 0.0, &format!("{what}: the wall beside it"));
+            // Nowhere in the notch deeper than 2.
+            let mut v = 0.1;
+            while v < 3.9 {
+                let mut u = 0.1;
+                while u < w - 0.1 {
+                    let q = m.at(u, v);
+                    let z = map.sample(q[0], q[1]).unwrap() as f64;
+                    assert!(z >= -2.0 - 0.01, "{what}: {z} at {u:.1} along, {v:.1} in");
+                    u += 0.1;
+                }
+                v += 0.1;
+            }
+        }
+    }
+    let mut nested = Nested::of(&notched_part(), 10.0);
+    let outline = nested.outline;
+    let p = nested.p.clone();
+    let mut one = tied_pocket("a", vec![outline], &["t-six"]);
+    one.from_model.as_mut().unwrap().level_cuts = [(outline, NOTCHES.iter().map(|n| (key(&p, outline, n), depth_typed(2.0))).collect())].into();
+    let went = nested.safe(vec![one]);
+    for step in &went.list.steps {
+        assert!(!step.against.is_empty() && step.against.iter().all(|a| a.cut_into.is_none()), "{}: {:?}", step.step_id, step.against);
+    }
+}

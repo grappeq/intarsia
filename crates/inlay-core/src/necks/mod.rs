@@ -35,6 +35,7 @@
 //! the area has (or, across a short neck, points on its walls), so that
 //! [`rejoined`] gives the area back point for point.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -77,11 +78,35 @@ const ON: f64 = 1e-6;
 /// A turn smaller than this, radians, is a straight line's rounding.
 const HAIR: f64 = 1e-7;
 
-/// The most pieces an area is cut into, and the most cut lines weighed at
-/// one time: past them an area is left as more pieces would be, or whole,
-/// rather than worked on without end.
+/// The most pieces an area is cut into: past it an area is left as more
+/// pieces would be, rather than worked on without end.
 const MOST_PIECES: usize = 500;
-const MOST_WEIGHED: usize = 20_000;
+
+/// The most work the search of one area may take, counted as the points
+/// and the pairs of corners it looks at: some tenths of a second. An area
+/// that needs more, as a wall of many hundreds of teeth or two long walls
+/// curved in fine steps facing each other, stays whole, as every area was
+/// before areas were split: its notches are not levels of their own.
+pub const MOST_WORK: u64 = 60_000_000;
+
+/// The work the search has taken, and how much it may: counted so, not
+/// timed, so that the same area is split the same on every machine.
+struct Work {
+    used: Cell<u64>,
+    most: u64,
+}
+
+impl Work {
+    fn new(most: u64) -> Work {
+        Work { used: Cell::new(0), most }
+    }
+
+    /// Counts `units` more; false once the work passes the most.
+    fn spend(&self, units: usize) -> bool {
+        self.used.set(self.used.get().saturating_add(units as u64));
+        self.used.get() <= self.most
+    }
+}
 
 /// The key of the area a piece of a split area is of: what stands before
 /// [`PIECE`]. None for a key of an area kept whole.
@@ -95,6 +120,32 @@ pub fn whole_of(key: &str) -> Option<&str> {
 /// is cut. `deeper` are the shapes of the part deeper than the area, which
 /// no cut may cross.
 pub fn split_at_necks(area: &Region, deeper: &[Region]) -> Vec<Region> {
+    split_within(area, deeper, MOST_WORK, None).0
+}
+
+/// Where a point lies, as the order of the pieces goes by it: the same for
+/// the same point of a part however the part is placed, as the model
+/// file's axes are.
+pub type Rank<'a> = &'a dyn Fn(Point) -> (i64, i64);
+
+/// [`split_at_necks`], the pieces after the largest in the order they come
+/// along its rings walked from the point of each ring that `rank` puts
+/// least, the holes taken by that point too: so that their order does not
+/// change as the part is turned or moved. Their rings still start where
+/// the area's did.
+pub fn split_at_necks_ranked(area: &Region, deeper: &[Region], rank: Rank) -> Vec<Region> {
+    split_within(area, deeper, MOST_WORK, Some(rank)).0
+}
+
+/// [`split_at_necks`] with `most` the work it may take, and the work it
+/// took. Where it takes more, the area as it is.
+fn split_within(area: &Region, deeper: &[Region], most: u64, rank: Option<Rank>) -> (Vec<Region>, u64) {
+    let work = Work::new(most);
+    let pieces = split_with(area, deeper, &work, rank);
+    (pieces, work.used.get())
+}
+
+fn split_with(area: &Region, deeper: &[Region], work: &Work, rank: Option<Rank>) -> Vec<Region> {
     let Some(mut net) = Net::of(area) else {
         return vec![area.clone()];
     };
@@ -112,12 +163,11 @@ pub fn split_at_necks(area: &Region, deeper: &[Region]) -> Vec<Region> {
         .collect();
     let mut cuts: Vec<(usize, usize)> = Vec::new();
     let mut pieces = Vec::new();
-    split(&net, whole, &blockers, &mut cuts, &mut pieces);
-    if pieces.len() < 2 {
+    if split(&net, whole, &blockers, &mut cuts, &mut pieces, work).is_err() || work.used.get() > work.most || pieces.len() < 2 {
         return vec![area.clone()];
     }
     short_necks(&mut net, &mut pieces, &mut cuts, &blockers);
-    ordered(&net, &pieces, &cuts)
+    ordered(&net, &pieces, &cuts, rank)
 }
 
 /// The points of an area and its rings, each its points' ids in order with
@@ -175,13 +225,13 @@ impl Net {
     /// Whether the area's own point `id` is a corner for a mouth `width`
     /// wide: the wall turns into the area there, and by [`CORNER_TURN`]
     /// within [`CORNER_SPAN`] of the width on one side of it.
-    fn corner(&self, id: usize, width: f64) -> bool {
+    fn corner(&self, id: usize, width: f64, work: &Work) -> bool {
         if id >= self.own {
             return false;
         }
         let (r, k) = self.place[id];
         let walk = &self.walks[r];
-        walk.right[k] > HAIR && walk.turned(k, CORNER_SPAN * width) >= CORNER_TURN
+        walk.right[k] > HAIR && walk.turned(k, CORNER_SPAN * width, work) >= CORNER_TURN
     }
 
     fn region(&self, piece: &Piece) -> Region {
@@ -228,7 +278,7 @@ impl Walk {
     /// it on either side, within `reach` of it, that turn right too: a
     /// corner, sharp or rounded in a run of points. A point that turns left
     /// or runs straight ends the run.
-    fn turned(&self, k: usize, reach: f64) -> f64 {
+    fn turned(&self, k: usize, reach: f64, work: &Work) -> f64 {
         let n = self.n;
         let at = self.along[n + k];
         let mut sum = self.right[k];
@@ -242,6 +292,7 @@ impl Walk {
             sum += self.right[on % n];
             on += 1;
         }
+        work.spend(on - back);
         sum
     }
 }
@@ -270,76 +321,98 @@ struct Line {
     to: usize,
 }
 
+/// The work passed the most: the search stops, and the area stays whole.
+struct Spent;
+
 /// Cuts `piece` at its narrowest mouth that the rule allows, and each of
 /// the two pieces so made in turn, into `out`; the cut lines made, by the
-/// ids of their ends, into `cuts`.
-fn split(net: &Net, piece: Piece, blockers: &[(Region, Point, Point)], cuts: &mut Vec<(usize, usize)>, out: &mut Vec<Piece>) {
+/// ids of their ends, into `cuts`. Fails where the work passes the most.
+fn split(net: &Net, piece: Piece, blockers: &[(Region, Point, Point)], cuts: &mut Vec<(usize, usize)>, out: &mut Vec<Piece>, work: &Work) -> Result<(), Spent> {
     if out.len() + 1 >= MOST_PIECES {
         out.push(piece);
-        return;
+        return Ok(());
     }
-    let Some(lines) = lines_in(net, &piece, blockers) else {
-        out.push(piece);
-        return;
-    };
-    for line in lines {
+    let region = net.region(&piece);
+    let size: usize = piece.rings().map(Vec::len).sum();
+    for line in lines_in(net, &piece, &region, work)? {
+        // Whole inside the piece, and across no deeper shape: weighed in
+        // turn, the shortest first, as each costs the length of the rings.
+        let ring = piece.rings().nth(line.ring).expect("the line's ring");
+        let (u, v) = (ring[line.from], ring[line.to]);
+        if !work.spend(size) {
+            return Err(Spent);
+        }
+        if !inside(net, &piece, &region, u, v) || crosses(net.at(u), net.at(v), blockers) {
+            continue;
+        }
         let Some((a, b)) = cut(net, &piece, line) else {
             continue;
         };
-        if splits_off(&a, &b, line.width) {
-            let ring = piece.rings().nth(line.ring).expect("the line's ring");
-            cuts.push((ring[line.from], ring[line.to]));
-            split(net, a.piece, blockers, cuts, out);
-            split(net, b.piece, blockers, cuts, out);
-            return;
+        if splits_off(&a, &b, line.width, work)? {
+            cuts.push((u, v));
+            split(net, a.piece, blockers, cuts, out, work)?;
+            split(net, b.piece, blockers, cuts, out, work)?;
+            return Ok(());
         }
     }
     out.push(piece);
+    Ok(())
 }
 
-/// Every line that may cut `piece` across a mouth, the shortest first:
-/// from a corner of a ring to a corner of the same ring, wholly inside the
-/// piece, and across no deeper shape. None where there are more than can
-/// be weighed.
-fn lines_in(net: &Net, piece: &Piece, blockers: &[(Region, Point, Point)]) -> Option<Vec<Line>> {
-    let region = net.region(piece);
+/// Every line that may cut `piece`, whose rings are `region`, across a
+/// mouth, the shortest first: from a corner of a ring to a corner of the
+/// same ring, leaving each end into the piece. Whether it lies wholly
+/// inside the piece, and across no deeper shape, is for [`split`] to weigh.
+fn lines_in(net: &Net, piece: &Piece, region: &Region, work: &Work) -> Result<Vec<Line>, Spent> {
     // No piece of it is wider than it: a line too wide for a circle that
     // fits in it to be twice as wide cuts nothing off.
-    let most = widest(&region);
+    let most = widest(region, work);
     let mut lines = Vec::new();
     for (r, ring) in piece.rings().enumerate() {
         // The area's own points where the wall turns into the area, in the
         // area as in this piece: an end of a line cut before turns no more.
         let n = ring.len();
-        let corners: Vec<usize> = (0..n)
+        let mut corners: Vec<usize> = (0..n)
             .filter(|&k| {
                 let (p, c, q) = (net.at(ring[(k + n - 1) % n]), net.at(ring[k]), net.at(ring[(k + 1) % n]));
                 let here = -cross([c[0] - p[0], c[1] - p[1]], [q[0] - c[0], q[1] - c[1]]);
                 ring[k] < net.own && here > 0.0 && net.walks[net.place[ring[k]].0].right[net.place[ring[k]].1] > HAIR
             })
             .collect();
-        for (i, &from) in corners.iter().enumerate() {
-            for &to in &corners[i + 1..] {
+        // Along x, so that only the pairs nearer than the widest line are
+        // looked at.
+        corners.sort_by(|a, b| net.at(ring[*a])[0].total_cmp(&net.at(ring[*b])[0]).then(a.cmp(b)));
+        let reach = most * 2.0 * NECK;
+        for (i, &one) in corners.iter().enumerate() {
+            let x = net.at(ring[one])[0];
+            for &other in &corners[i + 1..] {
+                if net.at(ring[other])[0] - x >= reach {
+                    break;
+                }
+                if !work.spend(1) {
+                    return Err(Spent);
+                }
+                let (from, to) = (one.min(other), one.max(other));
                 let (u, v) = (ring[from], ring[to]);
                 let width = distance(net.at(u), net.at(v));
-                if width < ON || width / (2.0 * NECK) >= most || !net.corner(u, width) || !net.corner(v, width) {
+                if width < ON || width / (2.0 * NECK) >= most {
                     continue;
                 }
                 if !into(net, ring, from, net.at(v)) || !into(net, ring, to, net.at(u)) {
                     continue;
                 }
-                if !inside(net, piece, &region, u, v) || crosses(net.at(u), net.at(v), blockers) {
+                if !net.corner(u, width, work) || !net.corner(v, width, work) {
                     continue;
                 }
                 lines.push(Line { width, ring: r, from, to });
-                if lines.len() > MOST_WEIGHED {
-                    return None;
-                }
             }
+        }
+        if !work.spend(0) {
+            return Err(Spent);
         }
     }
     lines.sort_by(|a, b| a.width.total_cmp(&b.width).then(a.ring.cmp(&b.ring)).then(a.from.cmp(&b.from)).then(a.to.cmp(&b.to)));
-    Some(lines)
+    Ok(lines)
 }
 
 /// Whether a line from point `k` of `ring` toward `to` leaves it into the
@@ -526,28 +599,33 @@ fn cut(net: &Net, piece: &Piece, line: Line) -> Option<(Side, Side)> {
 }
 
 /// Whether a line `width` wide cuts a piece off at a mouth: rules 1 and 2.
-fn splits_off(a: &Side, b: &Side, width: f64) -> bool {
+fn splits_off(a: &Side, b: &Side, width: f64, work: &Work) -> Result<bool, Spent> {
     let deep_enough = |s: &Side| s.region.area() >= FLOOR_AREA && s.depth() >= DEEP * width;
     if !deep_enough(a) && !deep_enough(b) {
-        return false;
+        return Ok(false);
     }
     let behind = width / (2.0 * NECK);
-    let off = match (fits(&a.region, behind), fits(&b.region, behind)) {
-        (false, false) => return false,
+    let fit = (fits(&a.region, behind, work), fits(&b.region, behind, work));
+    if !work.spend(0) {
+        return Err(Spent);
+    }
+    let off = match fit {
+        (false, false) => return Ok(false),
         (true, false) => b,
         (false, true) => a,
         (true, true) => {
             if a.region.area() <= b.region.area() { a } else { b }
         }
     };
-    deep_enough(off)
+    Ok(deep_enough(off))
 }
 
 /// Whether a circle of radius more than `radius` fits in `region`, to a
 /// thousandth of it: the widest is found as a pole of inaccessibility is,
 /// by squares halved where one may hold a point farther from the rings.
-fn fits(region: &Region, radius: f64) -> bool {
+fn fits(region: &Region, radius: f64, work: &Work) -> bool {
     let tolerance = (radius * 1e-3).max(1e-6);
+    let size_of: usize = region.rings().map(Vec::len).sum();
     let need = radius + tolerance;
     let (low, high) = bounds(&region.outer);
     let size = (high[0] - low[0]).min(high[1] - low[1]);
@@ -555,6 +633,7 @@ fn fits(region: &Region, radius: f64) -> bool {
         return false;
     }
     let reach = |p: Point| {
+        work.spend(size_of);
         let d = region.distance_to_boundary(p);
         if region.contains(p) { d } else { -d }
     };
@@ -577,7 +656,7 @@ fn fits(region: &Region, radius: f64) -> bool {
         x += size;
     }
     while let Some(s) = heap.pop() {
-        if s.most <= need {
+        if s.most <= need || work.used.get() > work.most {
             return false;
         }
         let half = s.half / 2.0;
@@ -598,7 +677,8 @@ fn fits(region: &Region, radius: f64) -> bool {
 /// The radius of the widest circle that fits in `region`, or a hair more,
 /// up to a hundredth of its box's narrower side: found as [`fits`] finds
 /// one, to the end.
-fn widest(region: &Region) -> f64 {
+fn widest(region: &Region, work: &Work) -> f64 {
+    let size_of: usize = region.rings().map(Vec::len).sum();
     let (low, high) = bounds(&region.outer);
     let size = (high[0] - low[0]).min(high[1] - low[1]);
     if !(size > 0.0) {
@@ -606,6 +686,7 @@ fn widest(region: &Region) -> f64 {
     }
     let tolerance = (size * 1e-2).max(1e-6);
     let reach = |p: Point| {
+        work.spend(size_of);
         let d = region.distance_to_boundary(p);
         if region.contains(p) { d } else { -d }
     };
@@ -627,7 +708,7 @@ fn widest(region: &Region) -> f64 {
         x += size;
     }
     while let Some(s) = heap.pop() {
-        if s.most <= best + tolerance {
+        if s.most <= best + tolerance || work.used.get() > work.most {
             break;
         }
         let half = s.half / 2.0;
@@ -819,12 +900,25 @@ fn join(a: &Piece, b: &Piece, from: usize, to: usize) -> Option<Piece> {
     })
 }
 
+/// How near in size two pieces are to be as large as one another, as a
+/// share of the larger: far more than turning a part changes, far less than
+/// any notch.
+const SAME_SIZE: f64 = 1e-6;
+
 /// The pieces as regions, the largest first, then each after the piece it
-/// is joined to, in the order its cut line comes along that piece's rings;
+/// is joined to, in the order its cut line comes along that piece's rings,
+/// each walked from its point `rank` puts least, else the area had first;
 /// each ring from its point the area had first.
-fn ordered(net: &Net, pieces: &[Piece], cuts: &[(usize, usize)]) -> Vec<Region> {
+fn ordered(net: &Net, pieces: &[Piece], cuts: &[(usize, usize)], rank: Option<Rank>) -> Vec<Region> {
     let regions: Vec<Region> = pieces.iter().map(|p| net.region(p)).collect();
-    let largest = (0..pieces.len()).fold(0, |best, k| if regions[k].area() > regions[best].area() { k } else { best });
+    let mut largest = (0..pieces.len()).fold(0, |best, k| if regions[k].area() > regions[best].area() { k } else { best });
+    // Of pieces as large as one another, as two floors either side of a
+    // short neck, the one `rank` puts its least point first.
+    if let Some(rank) = rank {
+        let most = regions[largest].area();
+        let least = |k: usize| pieces[k].rings().flatten().map(|&id| rank(net.at(id))).min();
+        largest = (0..pieces.len()).filter(|&k| regions[k].area() >= most * (1.0 - SAME_SIZE)).min_by_key(|&k| (least(k), k)).unwrap_or(largest);
+    }
     let started = |ids: &Vec<usize>| -> Vec<usize> {
         let k = (0..ids.len()).min_by_key(|&k| ids[k]).unwrap_or(0);
         (0..ids.len()).map(|i| ids[(k + i) % ids.len()]).collect()
@@ -833,6 +927,19 @@ fn ordered(net: &Net, pieces: &[Piece], cuts: &[(usize, usize)]) -> Vec<Region> 
         let mut holes: Vec<Vec<usize>> = p.holes.iter().map(started).collect();
         holes.sort_by_key(|h| h[0]);
         std::iter::once(started(&p.outer)).chain(holes).collect()
+    };
+    // The rings as walked: from the point `rank` puts least, the holes by it.
+    let walked = |p: &Piece| -> Vec<Vec<usize>> {
+        let Some(rank) = rank else {
+            return rings_of(p);
+        };
+        let from = |ids: &Vec<usize>| -> Vec<usize> {
+            let k = (0..ids.len()).min_by_key(|&k| (rank(net.at(ids[k])), ids[k])).unwrap_or(0);
+            (0..ids.len()).map(|i| ids[(k + i) % ids.len()]).collect()
+        };
+        let mut holes: Vec<Vec<usize>> = p.holes.iter().map(from).collect();
+        holes.sort_by_key(|h| (rank(net.at(h[0])), h[0]));
+        std::iter::once(from(&p.outer)).chain(holes).collect()
     };
     let mut by_edge: BTreeMap<(usize, usize), usize> = BTreeMap::new();
     for (k, p) in pieces.iter().enumerate() {
@@ -872,7 +979,7 @@ fn ordered(net: &Net, pieces: &[Piece], cuts: &[(usize, usize)]) -> Vec<Region> 
             }
         }
     }
-    visit(largest, pieces, &rings_of, &is_cut, &by_edge, &mut seen, &mut order);
+    visit(largest, pieces, &walked, &is_cut, &by_edge, &mut seen, &mut order);
     order.extend((0..pieces.len()).filter(|&k| !seen[k]));
     order
         .into_iter()

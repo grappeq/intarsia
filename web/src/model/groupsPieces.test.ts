@@ -8,7 +8,9 @@ import type { Design, Feature, FlatArea, LevelCut, Ring, ShapeCut } from "../cor
 import { newProject, newStep } from "../state/model";
 import { groupsOf, letterWords, membersOf, whichWords } from "./groups";
 import { levelsNamed } from "./cuts";
-import { withTie } from "./tie";
+import { endTyped, withEnd } from "./depths";
+import { chooseLevel, type Levels } from "./levels";
+import { tieOf, withTie } from "./tie";
 
 const setup = newProject().setup;
 const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [
@@ -72,6 +74,49 @@ describe("the rows of a floor kept as pieces", () => {
     expect(whichWords(by(["C2", "C4"]), false)).toBe("C2, C4");
     expect(whichWords(by(["C1", "C2"]), false)).toBe("C1, C2");
     expect(whichWords(by(["C1", "C2", "C3"]), false)).toBe("C1 to C3");
+  });
+});
+
+describe("a notch's letter, whatever the step picks", () => {
+  const pocketStep = () => withTie(newStep("pocket", [13], [], setup), {});
+  const levelsOf = (step: ReturnType<typeof pocketStep>): Levels | undefined => tieOf(step)?.levels;
+  const click = (step: ReturnType<typeof pocketStep>, n: number) => {
+    const chosen = chooseLevel(step, design, { shape: 13, key: notchKey(n) }, "toggle");
+    if (!("step" in chosen)) throw new Error(chosen.refused);
+    return chosen.step;
+  };
+  /** The core's cuts of the levels `keys` picked, in the order given, each with the letter the outline's list gives it. */
+  const cutsOf = (keys: readonly string[]): ShapeCut[] => {
+    const letterOf = (key: string) => (key === floorKey ? "C" : `C${NOTCHES.find((n) => notchKey(n) === key)}`);
+    return [{ shape: 13, start: 0, depth: 4, through: false, levels: keys.map((key) => level(key, letterOf(key))) }];
+  };
+
+  it("keeps the others' letters, and what was typed for a notch, as notches are taken out by a click and put back", () => {
+    let step = withEnd(pocketStep(), { shape: 13, key: notchKey(5) }, "depth", 2);
+    step = click(step, 2);
+    const all = AREAS.map((a) => a.key!);
+    expect(levelsOf(step)).toEqual({ "13": all.filter((k) => k !== notchKey(2)) });
+    step = click(click(step, 3), 2);
+    // Put back last in the step's list, it is still C2: the rows go by the outline's list.
+    const picked = levelsOf(step)!["13"];
+    expect(picked[picked.length - 1]).toBe(notchKey(2));
+    const rows = rowsOf([], cutsOf(picked.filter((k) => k !== "area@top")));
+    expect(rows.map((r) => r.which)).toEqual(["C", "C1, C2, C4 to C14"]);
+    expect(endTyped(step, { shape: 13, key: notchKey(5) }, "depth")).toBe(2);
+    // All of them again: the part whole, and the notch still typed.
+    step = click(step, 3);
+    expect(levelsOf(step)).toBeUndefined();
+    expect(endTyped(step, { shape: 13, key: notchKey(5) }, "depth")).toBe(2);
+  });
+
+  it("letters the rows the same whatever order the cuts come in, with a gap where a notch is not picked", () => {
+    const keys = [floorKey, ...NOTCHES.filter((n) => n !== 2).map(notchKey)];
+    const reversed = [...keys].reverse();
+    for (const order of [keys, reversed]) {
+      const { members } = membersOf(cutsOf(order), { step: withTie(newStep("pocket", [13], [], setup), {}), design, thickness: 28, rest: false, wood: null });
+      expect(members.map((m) => [m.letter, m.order]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([["C", 1], ...NOTCHES.filter((n) => n !== 2).map((n) => [`C${n}`, n + 1])]);
+      expect(rowsOf([], cutsOf(order)).map((r) => r.which)).toEqual(["C", "C1, C3 to C14"]);
+    }
   });
 });
 

@@ -192,11 +192,9 @@ pub(super) fn tied_bands(
                 // go last, and it is to be cut before the levels in it that
                 // start lower down.
                 let (shape, depth) = (cut.shape, area.depth);
-                add_to_bands(&mut bands, shape, regions, area.start, depth, false, Side::Inside, open_run, Some((depth, area.key)));
+                let at = add_to_bands(&mut bands, shape, regions, area.start, depth, false, Side::Inside, open_run, Some((depth, area.key)));
                 // The other levels of an area joined again are cut in its band too.
-                if let Some(band) = bands.iter_mut().find(|b| b.parts.last().is_some_and(|(s, _, w)| *s == shape && w.as_ref().is_some_and(|(_, k)| *k == also[0]))) {
-                    band.levels.extend(also.iter().skip(1).map(|key| (shape, key.clone())));
-                }
+                bands[at].levels.extend(also.iter().skip(1).map(|key| (shape, key.clone())));
             }
             continue;
         }
@@ -340,7 +338,8 @@ fn through_before_what_lies_in_it(bands: &mut Vec<Band>) {
 
 /// Adds a shape's areas, cut from `start` to `depth`, to the band of those
 /// heights and side, or to a new one. `within`: of an area a pocket on the
-/// part's outline clears, how deep it ends, and which level it is.
+/// part's outline clears, how deep it ends, and which level it is. Gives
+/// the place of the band they went into.
 #[allow(clippy::too_many_arguments)]
 fn add_to_bands(
     bands: &mut Vec<Band>,
@@ -352,16 +351,17 @@ fn add_to_bands(
     side: Side,
     open_run: Option<OpenRun>,
     within: Option<(f64, String)>,
-) {
+) -> usize {
     let level = within.as_ref().map(|(_, key)| (shape, key.clone()));
-    let alike = |b: &&mut Band| {
+    let alike = |b: &Band| {
         b.through == through
             && (b.start - start).abs() < 1e-9
             && (b.depth - depth).abs() < 1e-9
             && b.side == side
     };
-    match bands.iter_mut().find(alike) {
-        Some(band) => {
+    match bands.iter().position(alike) {
+        Some(at) => {
+            let band = &mut bands[at];
             if !band.shapes.contains(&shape) {
                 band.shapes.push(shape);
             }
@@ -369,18 +369,22 @@ fn add_to_bands(
             band.parts.push((shape, regions, within));
             band.levels.extend(level);
             band.open.extend(open_run);
+            at
         }
-        None => bands.push(Band {
-            shapes: vec![shape],
-            regions: regions.clone(),
-            start,
-            depth,
-            through,
-            side,
-            parts: vec![(shape, regions, within)],
-            levels: level.into_iter().collect(),
-            open: open_run.into_iter().collect(),
-        }),
+        None => {
+            bands.push(Band {
+                shapes: vec![shape],
+                regions: regions.clone(),
+                start,
+                depth,
+                through,
+                side,
+                parts: vec![(shape, regions, within)],
+                levels: level.into_iter().collect(),
+                open: open_run.into_iter().collect(),
+            });
+            bands.len() - 1
+        }
     }
 }
 
