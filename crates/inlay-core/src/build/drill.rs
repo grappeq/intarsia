@@ -35,6 +35,9 @@ struct ModelHole {
 /// ends, the point below it. At or past the stock's thickness any hole goes
 /// right through to the depth typed, its full width there and the point past
 /// it.
+///
+/// A shape that gives no hole's width is not drilled, and the step is
+/// refused saying which, as [`super::thread::thread_tied`] refuses it.
 pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Option<&str>) -> Option<Cut> {
     use crate::heights::{capital, shapes_named};
     use crate::project::HoleEnd;
@@ -74,10 +77,15 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
         .tan();
     let on_the_bottom = |depth: f64| depth >= thickness - crate::heights::ON_THE_BOTTOM;
     for s in shapes {
+        let n = s.shape;
+        // Said as a tied thread says it: the step is refused, so that no
+        // file is written with a hole missing from it.
         let Some(hole) = s.feature.hole else {
+            ctx.errors.push(format!(
+                "Shape {n} is a hole whose width the part does not give, so it is not drilled."
+            ));
             continue;
         };
-        let n = s.shape;
         let start = s.cut.start;
         // A depth typed: where the hole ends in place of the part's.
         let typed = ctx.step.from_model.as_ref().and_then(|tie| tie.depth_of(n)).and(s.cut.depth);
