@@ -1284,6 +1284,9 @@ pub fn chamfer_plan(project: &Project, step_id: &str) -> Option<Result<EdgePlan,
         Some(change) => change.apply(row),
         None => row.clone(),
     };
+    if let Some(why) = stepdown_refused(bit, &cutting) {
+        return Some(Err(why));
+    }
     Some(edge_plan(bit, &cutting, *width, *tip_clearance))
 }
 

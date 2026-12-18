@@ -525,3 +525,25 @@ fn how_far_a_facing_goes_past_the_edge_is_more_than_0_and_at_most_50_mm() {
     assert!(valid(FacingStop::Edge, 0.0).is_ok());
     assert!(valid(FacingStop::Edge, -1.0).is_err());
 }
+
+/// A facing whose end mill steps down by no number above 0 is refused in
+/// words, and nothing is built.
+#[test]
+fn a_facing_refuses_a_stepdown_that_is_not_above_0() {
+    let mut p = op_project(Task::Facing {
+        start_depth: 0.0,
+        pattern: Pattern::Raster,
+        direction: PassDirection::Longer,
+        above: 2.0,
+        above_auto: false,
+        depth: 0.5,
+        margin: 0.0,
+        margin_auto: false,
+        stop: FacingStop::Edge,
+        stop_past: 0.0,
+        tool_id: Some("t-endmill".into()),
+    });
+    p.steps[0].region_ids = vec![];
+    assert!(build(&p, "j", Part::Pocket).is_ok());
+    refuses_bad_stepdowns(&p, "j", Part::Pocket, "t-endmill");
+}

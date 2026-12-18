@@ -216,6 +216,40 @@ fn cuts(built: &Built) -> Vec<[f64; 3]> {
         .collect()
 }
 
+/// The stepdowns no row may be cut with: 0, below 0, and no number.
+const BAD_STEPDOWNS: [f64; 5] = [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+
+/// What a build says of the tool `name` whose row, with the step's own
+/// numbers, steps down by one of [`BAD_STEPDOWNS`].
+fn stepdown_words(name: &str, stepdown: f64) -> String {
+    let set = if stepdown.is_finite() {
+        format!("a stepdown of {} mm", num(stepdown))
+    } else {
+        "a stepdown that is not a number".to_string()
+    };
+    format!("\"{name}\" is set to {set}. A stepdown must be greater than 0.")
+}
+
+/// `p` with every row of the tool `id` set to step down by `stepdown`.
+fn with_stepdown(p: &Project, id: &str, stepdown: f64) -> Project {
+    let mut p = p.clone();
+    for row in &mut p.tools.iter_mut().find(|t| t.id == id).unwrap().cutting {
+        row.stepdown = stepdown;
+    }
+    p
+}
+
+/// Builds `part` of the step `step` of `p` with the rows of the tool `id`
+/// set to each of [`BAD_STEPDOWNS`] in turn, and checks that each build is
+/// refused in the words for it alone.
+fn refuses_bad_stepdowns(p: &Project, step: &str, part: Part, id: &str) {
+    let name = p.tools.iter().find(|t| t.id == id).unwrap().name.clone();
+    for stepdown in BAD_STEPDOWNS {
+        let refused = build(&with_stepdown(p, id, stepdown), step, part).map(|_| ());
+        assert_eq!(refused, Err(vec![stepdown_words(&name, stepdown)]), "{id} {stepdown}");
+    }
+}
+
 /// The rectangle of the test board.
 fn rectangle() -> Region {
     Region::new(vec![[5.0, 5.0], [35.0, 5.0], [35.0, 25.0], [5.0, 25.0]])

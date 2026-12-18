@@ -256,6 +256,32 @@ pub(super) fn held_finish(tool: &Tool, allowance: f64, step: f64) -> String {
     )
 }
 
+/// Why `tool` cannot cut with `cutting`, its row with the step's own
+/// numbers, where its stepdown is no number above 0: a stepdown of 0 would
+/// take passes without end, and one below 0 or of no number the whole
+/// depth in one pass. `None` for a stepdown above 0. Every row the build
+/// takes passes here, whatever the tool and the step.
+pub(super) fn stepdown_refused(tool: &Tool, cutting: &CuttingSettings) -> Option<String> {
+    let stepdown = cutting.stepdown;
+    if stepdown.is_finite() && stepdown > 0.0 {
+        return None;
+    }
+    let set = if stepdown.is_finite() {
+        // A hair below 0 reads as 0, not as -0.
+        let mm = match num(stepdown).as_str() {
+            "-0" => "0".to_string(),
+            mm => mm.to_string(),
+        };
+        format!("a stepdown of {mm} mm")
+    } else {
+        "a stepdown that is not a number".to_string()
+    };
+    Some(format!(
+        "\"{}\" is set to {set}. A stepdown must be greater than 0.",
+        tool.name
+    ))
+}
+
 /// The smallest upright rectangle around some regions, as `[x0, y0, x1, y1]`.
 pub(super) fn extent(regions: &[Region]) -> Option<[f64; 4]> {
     let mut points = regions.iter().flat_map(|r| r.outer.iter());
@@ -337,6 +363,10 @@ impl<'a> Context<'a> {
             Some(change) => change.apply(row),
             None => row.clone(),
         };
+        if let Some(why) = stepdown_refused(tool, &cutting) {
+            self.errors.push(why);
+            return None;
+        }
         if cutting.stepover > tool.diameter + 1e-9 {
             self.errors.push(format!(
                 "\"{}\" is set to a stepover of {} mm, more than its {} mm width.",

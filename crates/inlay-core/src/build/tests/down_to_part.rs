@@ -1686,6 +1686,19 @@ pub(super) mod down_to_the_part {
         }
     }
 
+    /// A tool whose stepdown is no number above 0 is refused as every row
+    /// is, before its levels are looked for.
+    #[test]
+    fn a_tool_with_a_stepdown_not_above_0_is_refused() {
+        let part = crate::model::fixtures::plate_with_pocket();
+        let (p, at) = down(&part, 12.0, &["t-six"], to(0.0));
+        for stepdown in BAD_STEPDOWNS {
+            let q = with_stepdown(&p, "t-six", stepdown);
+            let refused = build_given(&q, "p", Part::Pocket, None, None, &at).map(|_| ()).unwrap_err();
+            assert_eq!(refused, [stepdown_words("Ø6 end mill", stepdown)], "{stepdown}");
+        }
+    }
+
     fn note_of_built(built: &Built) -> &str {
         built.notes.iter().find(|n| n.starts_with("Cleared down to the part in")).unwrap()
     }

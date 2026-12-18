@@ -1588,3 +1588,13 @@ fn a_tied_thread_with_nothing_to_thread_says_why() {
         ["The centre of shape 48 lies outside the stock, so it is not threaded."]
     );
 }
+
+/// A thread mill whose row steps down by no number above 0 is refused in
+/// words as every other tool is, though a thread is not cut by its
+/// stepdown: such a row is not one to run.
+#[test]
+fn a_thread_refuses_a_stepdown_that_is_not_above_0() {
+    let p = thread_project(Some(5.0), Hand::Right);
+    assert!(build(&p, "j", Part::Pocket).is_ok());
+    refuses_bad_stepdowns(&p, "j", Part::Pocket, "t-m4");
+}
