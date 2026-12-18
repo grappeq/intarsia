@@ -1,0 +1,250 @@
+/*
+ * A rapid move through material, and any file that must not be run: the alert with its moves, the red mark, and what the 3D view
+ * adds to show the moves. In a sheet of its own: app.css is on the size guard's list.
+ */
+:root {
+  --danger-on: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --danger-on: #1a0b0a;
+  }
+}
+
+/* The red mark: a filled square, as the amber marks of what to check are, in the red of what must not be run */
+.stop-mark {
+  display: inline-flex;
+  flex: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  background: var(--danger);
+  color: var(--danger-on);
+  cursor: help;
+}
+.stop-mark.small {
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+}
+span.stop-mark {
+  cursor: default;
+}
+button.stop-mark:hover:not(:disabled),
+button.stop-mark[aria-expanded="true"] {
+  background: var(--danger);
+  border-color: var(--text);
+}
+.stop-mark svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.stop-mark.small svg {
+  width: 13px;
+  height: 13px;
+}
+.stop-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 500;
+}
+.stop-marks .link {
+  font-weight: 400;
+}
+.export-row > .stop-marks {
+  flex: 0 0 auto;
+}
+
+/* The alert of a rapid move through material */
+.rapid-alert {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--danger);
+  background: var(--danger-soft);
+  font-size: 13px;
+}
+.rapid-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.rapid-head strong {
+  color: var(--danger);
+  font-weight: 600;
+}
+.rapid-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rapid-group {
+  display: grid;
+  grid-template-columns: 14px 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+.rapid-group b {
+  font-weight: 600;
+}
+.rapid-group span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rapid-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.rapid-move {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.rapid-move[aria-pressed="true"] {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.rapid-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 4px 14px;
+  margin: 6px 0 2px 24px;
+}
+.rapid-facts div {
+  display: flex;
+  flex-direction: column;
+}
+.rapid-facts dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+.rapid-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rapid-facts dd b {
+  color: var(--danger);
+  font-weight: 600;
+}
+.rapid-cause {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.rapid-cause > span {
+  flex: 1 1 200px;
+}
+.rapid-go {
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  white-space: nowrap;
+  cursor: pointer;
+}
+@container (max-width: 380px) {
+  .rapid-group {
+    grid-template-columns: 14px 1fr auto;
+  }
+  .rapid-group .rapid-deep {
+    grid-column: 2 / -1;
+  }
+  .rapid-moves,
+  .rapid-facts {
+    margin-left: 0;
+  }
+  .rapid-go {
+    white-space: normal;
+  }
+}
+
+/* The 3D view: the moves through material on the slider, and the arrows from one to the next */
+.path-legend .rapid-through {
+  color: var(--danger);
+  font-weight: 500;
+}
+.path-track {
+  position: relative;
+  display: flex;
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+.path-track input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.path-tick {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 12px;
+  margin: -6px 0 0 -1px;
+  background: var(--danger);
+  pointer-events: none;
+}
+.path-tick.in-hand {
+  width: 3px;
+  margin-left: -1.5px;
+  height: 16px;
+  margin-top: -8px;
+}
+.rapid-hop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--danger);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.rapid-hop button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+@media (max-width: 480px) {
+  .path-where {
+    min-width: 0;
+  }
+}

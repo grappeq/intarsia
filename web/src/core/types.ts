@@ -1219,10 +1219,35 @@ export interface EdgePlan {
   columns: number;
 }
 
+/** What the simulation found wrong in a file: the line it is at, what it says, and of what kind. */
+export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out";
+
+/** Where a rapid move went through material: its two ends, mm from the board's lower-left corner and below its top face (z up, 0 at the top). */
+export interface RapidAt {
+  from: [number, number, number];
+  to: [number, number, number];
+  /** The file's tool number, T. */
+  tool: number;
+  /** Where the bit went deepest into material: mm from the board's lower-left corner. */
+  x: number;
+  y: number;
+  /** How high the material stood there before the move, and how low the bit came: heights, mm, 0 at the board's top, negative below. */
+  stood: number;
+  bit: number;
+}
+
+/** One problem the simulation found. `at` is there for a rapid move through material only. */
+export interface SimProblem {
+  line: number;
+  message: string;
+  kind: ProblemKind;
+  at?: RapidAt;
+}
+
 export interface PocketPreview {
   built: Built;
   /** Problems found while simulating, each with its G-code line. */
-  problems: { line: number; message: string }[];
+  problems: SimProblem[];
   /** What is worth checking that the simulation found, apart from the file's own warnings: the pieces it cuts free. Missing from a core older than it. */
   checks?: string[];
   /** Height-map cell size, mm. */
@@ -1243,7 +1268,7 @@ export interface TimelineStep {
   /** The file the step is cut by: an index into the timeline's `files`. */
   file: number | null;
   /** Problems found while cutting the stock as the steps before left it. */
-  problems: { line: number; message: string }[];
+  problems: SimProblem[];
   /** Why the step could not be done. The stock is then left as it was. */
   errors: string[];
   /** Things worth checking about how the step went, among them the pieces it cuts free of the stock. */
@@ -1405,7 +1430,7 @@ export interface StockFile {
   /** Why the file could not be put together. */
   errors: string[];
   /** Problems found while it cut the stock as the steps before left it. */
-  problems: { line: number; message: string }[];
+  problems: SimProblem[];
 }
 
 /** The stock taken through every inlay and operation, in the order of the list. */
@@ -1432,7 +1457,7 @@ export interface StockTimeline {
     stepId: string;
     built: Built | null;
     errors: string[];
-    problems: { line: number; message: string }[];
+    problems: SimProblem[];
     /** What is worth checking that the simulation on its own board found: the pieces it cuts free. Missing from a core older than it. */
     checks?: string[];
   }[];

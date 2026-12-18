@@ -6,15 +6,16 @@ import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { isHole, openSurface } from "./holes";
 import type { Shown } from "../model/shown";
-import { rapidColor, toolColor } from "./pathColours";
+import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
+import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
+import { rapidOf } from "../model/rapid";
+import { useApp, useDispatch } from "../state/store";
 import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
 
 /** The farthest a finger may move between landing and lifting, px, for it to be a tap. */
 const TAP = 6;
 
-/** Numbers per straight piece of the tool path: x0 y0 z0 x1 y1 z1 rapid tool line. */
-const PIECE = 9;
 /** Moves above this height are drawn at it: the descent from the tool-change height would dwarf the model. */
 const CEILING = 15;
 
@@ -24,6 +25,10 @@ interface PathView {
   /** Each set of lines with the positions its pieces have in the file's order. */
   sets: { lines: THREE.LineSegments; order: number[]; rapid: boolean }[];
   marker: THREE.Mesh;
+  /** The rapid moves through material, red, each whole whatever the slider says, with a point where it went deepest. */
+  problems: THREE.Group;
+  /** A ring round the place of the move in hand. */
+  ring: THREE.Mesh;
 }
 
 /** The dimensions as drawn: lines in the scene, and where each label stands. */
@@ -74,10 +79,12 @@ interface Props {
   smallest?: number;
   /** Where the work origin lies on the board shown: the default is bottom left, on the top face. */
   origin?: Origin;
+  /** Which file this is, as the alert that lists its rapid moves names it (`AppState.rapidHand`): without it no move is put in hand from here. */
+  scope?: string;
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, origin = DEFAULT_ORIGIN }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, origin = DEFAULT_ORIGIN, scope }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -88,6 +95,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
   // Read when the view is set up, which may be after the tick box was changed.
   const modelOn = useRef(true);
   const redraw = useRef<() => void>(() => {});
+  // Turns the camera to look at a place of the stock, mm: set by the view as it is made.
+  const aim = useRef<(place: Vec3) => void>(() => {});
   const dimensions = useRef<{ group: THREE.Group; labels: HTMLElement } | null>(null);
   // Draws the lines from the edges to the tool path; none for an empty list.
   const edges = useRef<(marks: Mark[]) => void>(() => {});
@@ -102,6 +111,20 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
 
   // Another file's path starts whole.
   useEffect(() => setUpTo(null), [preview.path]);
+
+  // The rapid moves through material among the pieces of the path, and the one in hand if it is of this file.
+  const { rapidHand } = useApp();
+  const dispatch = useDispatch();
+  const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);
+  const rapidTotal = useMemo(() => rapidOf(preview.problems).length, [preview.problems]);
+  const hand: ProblemPiece | undefined = scope !== undefined && rapidHand?.scope === scope ? hot.find((h) => h.n === rapidHand.n && h.problem.line === rapidHand.line) : undefined;
+  const putInHand = (to: ProblemPiece) => scope !== undefined && dispatch({ type: "setRapidHand", hand: { scope, n: to.n, line: to.problem.line } });
+  // To the move before or after the one in hand, round the ends; with none in hand, the first or the last.
+  const hop = (way: 1 | -1) => {
+    if (hot.length === 0) return;
+    const at = hand ? hot.indexOf(hand) : way === 1 ? -1 : 0;
+    putInHand(hot[(at + way + hot.length) % hot.length]);
+  };
 
   // The difference as it is drawn, and found again under the pointer; none where this point of the list has none.
   const least = saidSmallest(smallest);
@@ -172,6 +195,15 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       camera.position.copy(centre).add(from);
       controls.update();
     };
+    // Looks at a place, from the side the camera is on, no farther than the board's reach: the view then stays where it is put.
+    aim.current = (place) => {
+      userMoved = true;
+      const offset = camera.position.clone().sub(controls.target);
+      offset.setLength(Math.min(offset.length(), reach * 0.9));
+      controls.target.set(...place);
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+    };
 
     const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least);
     scene.add(stock);
@@ -192,7 +224,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
     model.visible = modelOn.current;
     scene.add(model);
     modelGroup.current = model;
-    const path = buildPath(preview, reach, color);
+    const path = buildPath(preview, reach, color, hot);
     path.group.visible = false;
     scene.add(path.group);
     pathView.current = path;
@@ -351,7 +383,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       stockGroup.current = null;
       modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z]);
+  }, [preview, thickness, color, owners, below, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, hot]);
 
   useEffect(() => {
     modelOn.current = showModel;
@@ -359,9 +391,23 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
     redraw.current();
   }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts]);
 
+  // A move put in hand: the slider goes to it and the camera turns to its place. After the view is made, which sets the camera.
+  const handTick = hand ? rapidHand?.tick : undefined;
+  useEffect(() => {
+    if (!hand) return;
+    setUpTo(hand.piece + 1 >= count ? null : hand.piece + 1);
+    const at = hand.problem.at;
+    if (at) aim.current([at.x, at.y, at.bit]);
+    // Once for each move put in hand, and again where the view is made anew.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handTick, preview, thickness, color, owners, below, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z]);
+
   useEffect(() => {
     const path = pathView.current;
     if (path) {
+      const place = hand?.problem.at;
+      path.ring.visible = place !== undefined;
+      if (place) path.ring.position.set(place.x, place.y, place.bit);
       path.group.visible = showPath;
       for (const set of path.sets) {
         set.lines.visible = !set.rapid || showRapids;
@@ -381,7 +427,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
     // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
     edges.current(showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMoves)) : []);
     redraw.current();
-  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera]);
+  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera, hand]);
 
   useEffect(() => {
     dimensionsOn.current = showDimensions;
@@ -455,6 +501,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
                   In the air
                 </li>
               )}
+              {hot.length > 0 && (
+                <li className="rapid-through">
+                  <span className="swatch" style={{ background: PROBLEM_COLOR }} />
+                  Rapid through material
+                </li>
+              )}
             </ul>
           </>
         )}
@@ -463,16 +515,32 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>
-          <input
-            id="path-up-to"
-            type="range"
-            min={0}
-            max={count}
-            step={1}
-            value={shownMoves}
-            onChange={(e) => setUpTo(Number(e.target.value) >= count ? null : Number(e.target.value))}
-            aria-valuetext={shownMoves >= count ? "the whole file" : `up to line ${last >= 0 ? preview.path[last + 8] : 0}`}
-          />
+          <span className="path-track">
+            <input
+              id="path-up-to"
+              type="range"
+              min={0}
+              max={count}
+              step={1}
+              value={shownMoves}
+              onChange={(e) => setUpTo(Number(e.target.value) >= count ? null : Number(e.target.value))}
+              aria-valuetext={shownMoves >= count ? "the whole file" : `up to line ${last >= 0 ? preview.path[last + 8] : 0}`}
+            />
+            {hot.map((h) => (
+              <span key={h.n} className={`path-tick${h === hand ? " in-hand" : ""}`} style={{ left: `${((h.piece + 1) / count) * 100}%` }} aria-hidden="true" />
+            ))}
+          </span>
+          {scope !== undefined && hot.length > 0 && (
+            <span className="rapid-hop">
+              <button type="button" aria-label="The move through material before" onClick={() => hop(-1)}>
+                ‹
+              </button>
+              Move {hand ? hand.n : "–"} of {rapidTotal}
+              <button type="button" aria-label="The next move through material" onClick={() => hop(1)}>
+                ›
+              </button>
+            </span>
+          )}
           <span className="path-where" role="status">
             {shownMoves >= count
               ? "the whole file"
@@ -831,7 +899,7 @@ function buildBodies(grid: {
 }
 
 /** Cutting moves, a set of lines per tool, and the moves in the air; with a marker for the tool. */
-function buildPath(preview: PocketPreview, reach: number, stock: string): PathView {
+function buildPath(preview: PocketPreview, reach: number, stock: string, hot: readonly ProblemPiece[]): PathView {
   const { path } = preview;
   const cuts = new Map<number, { points: number[]; order: number[] }>();
   const rapids = { points: [] as number[], order: [] as number[] };
@@ -866,5 +934,30 @@ function buildPath(preview: PocketPreview, reach: number, stock: string): PathVi
   const marker = new THREE.Mesh(cone, new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.5, metalness: 0.3 }));
   marker.visible = false;
   group.add(marker);
-  return { group, sets, marker };
+
+  // The moves through material, whole, red, over what is drawn: through the stock too, where they lie in it.
+  const problems = new THREE.Group();
+  const [lineAt, places]: [number[], number[]] = [[], []];
+  for (const { piece, problem } of hot) {
+    const i = piece * PIECE;
+    lineAt.push(path[i], path[i + 1], Math.min(path[i + 2], CEILING), path[i + 3], path[i + 4], Math.min(path[i + 5], CEILING));
+    if (problem.at) places.push(problem.at.x, problem.at.y, problem.at.bit);
+  }
+  const over = (object: THREE.Line | THREE.Points) => {
+    object.renderOrder = 6;
+    return object;
+  };
+  const hotGeometry = new THREE.BufferGeometry();
+  hotGeometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(lineAt), 3));
+  problems.add(over(new THREE.LineSegments(hotGeometry, new THREE.LineBasicMaterial({ color: PROBLEM_COLOR, depthTest: false }))));
+  const placesGeometry = new THREE.BufferGeometry();
+  placesGeometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(places), 3));
+  problems.add(over(new THREE.Points(placesGeometry, new THREE.PointsMaterial({ color: PROBLEM_COLOR, size: 7, sizeAttenuation: false, depthTest: false }))));
+  group.add(problems);
+  // A ring in the plane of the board round the place of the move in hand.
+  const ring = new THREE.Mesh(new THREE.RingGeometry(reach * 0.022, reach * 0.03, 40), new THREE.MeshBasicMaterial({ color: PROBLEM_COLOR, side: THREE.DoubleSide, depthTest: false }));
+  ring.renderOrder = 6;
+  ring.visible = false;
+  group.add(ring);
+  return { group, sets, marker, problems, ring };
 }

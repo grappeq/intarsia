@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BuildStats, Built, Step, StepType, StockTimeline } from "../core/types";
+import type { BuildStats, Built, SimProblem, Step, StepType, StockTimeline } from "../core/types";
 import { aboveOrBelow, isByHand, isInlay, stepColor } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
 import { downloadText } from "../util/files";
@@ -16,6 +16,7 @@ import { aboutTime, fileChecks, formatMinutes } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { useWorkOut } from "./Timeline";
 import { rowMarks, type RowMark } from "../model/restMarks";
+import { DoNotRun } from "./StopMark";
 
 /** Something a file can cut: an entry of the list on the stock, or an inlay's plug or inserts on a board of their own. */
 interface Cut {
@@ -31,8 +32,8 @@ interface Cut {
   stats: BuildStats | null;
   errors: string[];
   warnings: string[];
-  /** How many problems the simulation found in it. */
-  problems: number;
+  /** The problems the simulation found in it. */
+  problems: SimProblem[];
   /** What is to be said of it beside its time: the air it cuts, what it was worked out without. */
   marks?: RowMark[];
   /** The point of the list the stock is shown at after it. */
@@ -63,7 +64,7 @@ export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
       errors: found.errors,
       // What the simulation on its board found: the pieces it cuts free.
       warnings: fileChecks([], found.checks),
-      problems: found.problems.length,
+      problems: found.problems,
     });
   };
   result.steps.forEach((step, index) => {
@@ -96,7 +97,7 @@ export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
       stats: step.stats,
       errors: step.errors,
       warnings: step.warnings,
-      problems: step.problems.length,
+      problems: step.problems,
       marks: rowMarks(step, steps),
       at: index + 1,
     });
@@ -212,6 +213,11 @@ export function ExportList() {
     dispatch({ type: "setTimelineAt", at });
     dispatch({ type: "setStage", stage: "timeline" });
   };
+  // The stock in 3D after the step, with the path on and the first rapid move through material in hand.
+  const showMoves = (at: number, stepId: string, first: SimProblem) => {
+    show(at);
+    dispatch({ type: "setRapidHand", hand: { scope: `tl:${stepId}`, n: 1, line: first.line } });
+  };
   const ready = outs.filter((o) => o.built !== null);
   const waiting = outs.some((o) => o.built === null && o.errors.length === 0);
   const minutes = ready.reduce((sum, o) => sum + (o.built ? o.built.stats.minutes + o.built.stats.toolChangeMinutes : 0), 0);
@@ -278,14 +284,10 @@ export function ExportList() {
             3D
           </button>
         )}
-        {(row.errors.length > 0 || row.problems > 0) && (
+        {row.problems.length > 0 && <DoNotRun problems={row.problems} project={made} stepId={row.stepId} show={at !== undefined ? (first) => showMoves(at, row.stepId, first) : undefined} />}
+        {row.errors.length > 0 && (
           <span className="export-notes">
-            {row.errors.length > 0 && <span>Cannot be made: {row.errors.join(" ")}</span>}
-            {row.problems > 0 && (
-              <span>
-                The simulation found {row.problems} problem{row.problems === 1 ? "" : "s"}. Do not run this.
-              </span>
-            )}
+            <span>Cannot be made: {row.errors.join(" ")}</span>
           </span>
         )}
         <ChecksHere texts={row.warnings} />
