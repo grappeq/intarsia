@@ -2,11 +2,11 @@
 // runs), `npm run check -- --guard` (only the guards: scratch files and file sizes). See check-lib.mjs for the
 // parts that are tested.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitPaths, guardReport, isMeasured, measureFile, missingFor, parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary } from "./check-lib.mjs";
+import { gitPaths, guardReport, isMeasured, lanesFor, measureFile, parseArgs, readExceptions, runLanes, scratchFiles, sizeFindings, sizeReport, staleWasmNote, summary, wasmUpToDate } from "./check-lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -59,50 +59,83 @@ function newestIn(dir) {
   return newest;
 }
 
-// Says so when the page's core was built before the code in crates/ last changed.
-function wasmNote() {
+// The newest change time of the inputs of the page's core: every file under crates/inlay-core,
+// crates/inlay-wasm and vendor/, and the root Cargo.toml and Cargo.lock. Null on any doubt.
+function inputsTime() {
   try {
-    const wasm = join(root, "web", "src", "wasm");
-    const built = readdirSync(wasm).filter((f) => f.endsWith(".wasm")).map((f) => statSync(join(wasm, f)).mtimeMs);
-    const sources = ["inlay-core", "inlay-wasm"].map((c) => newestIn(join(root, "crates", c, "src"))).filter((t) => t != null);
-    return staleWasmNote(built.length ? Math.max(...built) : null, sources.length ? Math.max(...sources) : null);
+    const times = ["crates/inlay-core", "crates/inlay-wasm", "vendor"].map((d) => newestIn(join(root, d)));
+    for (const f of ["Cargo.toml", "Cargo.lock"]) times.push(statSync(join(root, f)).mtimeMs);
+    const known = times.filter((t) => t != null);
+    return known.length ? Math.max(...known) : null;
   } catch {
     return null;
   }
 }
 
-function runCommand(step) {
-  const res = spawnSync(step.cmd, { cwd: join(root, step.cwd), stdio: "inherit", shell: true });
-  return res.status === 0;
+// The newest change time of a .wasm file in web/src/wasm, or null when there is none.
+function wasmTime() {
+  try {
+    const wasm = join(root, "web", "src", "wasm");
+    const built = readdirSync(wasm).filter((f) => f.endsWith(".wasm")).map((f) => statSync(join(wasm, f)).mtimeMs);
+    return built.length ? Math.max(...built) : null;
+  } catch {
+    return null;
+  }
 }
 
-function main() {
+// Says so when the page's core was built before its inputs last changed.
+function wasmNote() {
+  return staleWasmNote(wasmTime(), inputsTime());
+}
+
+// Runs a step's command with stdout and stderr together, in the order they come. Resolves
+// with { ok, output } when it ends; the output is not printed here.
+function runCommand(step) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    const child = spawn(step.cmd, { cwd: join(root, step.cwd), shell: true, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.on("data", (c) => chunks.push(c));
+    child.stderr.on("data", (c) => chunks.push(c));
+    child.on("error", (e) => resolve({ ok: false, output: `${Buffer.concat(chunks).toString("utf8")}${e.message}\n` }));
+    child.on("close", (code) => resolve({ ok: code === 0, output: Buffer.concat(chunks).toString("utf8") }));
+  });
+}
+
+const haveNow = () => ({ node_modules: existsSync(join(root, "web", "node_modules")), wasm: existsSync(join(root, "web", "src", "wasm")) });
+
+async function main() {
   const parsed = parseArgs(process.argv.slice(2));
   if (parsed.error) {
     console.error(parsed.error);
     return 2;
   }
-  const have = { node_modules: existsSync(join(root, "web", "node_modules")), wasm: existsSync(join(root, "web", "src", "wasm")) };
+  const wallStart = Date.now();
+  const { before, lanes } = lanesFor(parsed.mode);
   const results = [];
-  for (const step of stepsFor(parsed.mode)) {
+  for (const step of before) {
     console.log(`\n=== ${step.name} ===`);
-    const lacks = missingFor(step, have);
-    if (lacks.length) {
-      lacks.forEach((l) => console.log(l));
-      results.push({ name: step.name, status: "skipped", seconds: 0, note: lacks.join("; ") });
-      continue;
-    }
     const start = Date.now();
-    const ok = step.guard === "scratch" ? runScratchGuard() : step.guard === "size" ? runSizeGuard() : runCommand(step);
+    const ok = step.guard === "scratch" ? runScratchGuard() : runSizeGuard();
     results.push({ name: step.name, status: ok ? "passed" : "failed", seconds: (Date.now() - start) / 1000 });
-    // A wasm build makes the page's tests possible.
-    if (step.name === "wasm build" && ok) have.wasm = existsSync(join(root, "web", "src", "wasm"));
   }
-  console.log(summary(results));
-  // In a full run the wasm was just built; in a quick one it is whatever is there.
+  const ran = await runLanes(lanes, {
+    run: runCommand,
+    have: haveNow,
+    upToDate: () => (wasmUpToDate(wasmTime(), inputsTime()) ? "built after crates/ last changed" : null),
+    onStart: (step) => console.log(`start  ${step.name}`),
+    onEnd: (step, r) => {
+      console.log(`\n=== ${step.name} ===`);
+      if (r.output) console.log(r.output.replace(/\n$/, ""));
+      const secs = r.status === "skipped" || r.status === "uptodate" ? "" : ` in ${r.seconds.toFixed(1)}s`;
+      console.log(`end    ${step.name}: ${r.status === "uptodate" ? "UP TO DATE" : r.status.toUpperCase()}${secs}`);
+    },
+  });
+  results.push(...ran);
+  console.log(summary(results, (Date.now() - wallStart) / 1000));
+  // In a full run the wasm was just built or is up to date; in a quick one it is whatever is there.
   const note = parsed.mode === "quick" ? wasmNote() : null;
   if (note) console.log(`Note: ${note}`);
-  return results.every((r) => r.status === "passed") ? 0 : 1;
+  return results.every((r) => r.status === "passed" || r.status === "uptodate") ? 0 : 1;
 }
 
-process.exit(main());
+process.exit(await main());

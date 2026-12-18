@@ -130,6 +130,8 @@ pub(super) mod down_to_the_part {
     use crate::project::ToModel;
     use std::rc::Rc;
 
+    mod cases;
+
     /// The stock's size round each part, mm: the part stands at 15, 15.
     const STOCK: (f64, f64) = (75.0, 65.0);
 
@@ -308,78 +310,67 @@ pub(super) mod down_to_the_part {
     /// facing; nothing is cut into the part, at least the allowance is
     /// left on it, and no more stands over it than the allowance and a
     /// level where a round tool reaches.
-    #[test]
-    fn a_part_is_cleared_down_to_level_by_level_with_nothing_cut_into_it() {
-        use crate::model::fixtures::{drafted_pocket, hill, plate_with_pocket, pocket_with_fillet};
-        let parts: Vec<(&str, Vec<Triangle>)> = vec![
-            ("plate", plate_with_pocket()),
-            ("fillet", pocket_with_fillet()),
-            ("drafted", drafted_pocket()),
-            ("hill", hill(30.0, 24)),
-            ("two hollows", two_hollows()),
-        ];
-        for (name, part) in &parts {
-            for tools in [&["t-six"][..], &["t-six", "t-endmill"][..]] {
-                for allowance in [0.0, 0.4] {
-                    let what = format!("{name}, {tools:?}, {allowance}");
-                    let (p, at) = down(part, 12.0, tools, to(allowance));
-                    let started = std::time::Instant::now();
-                    let alone = preview_given(&p, "p", Part::Pocket, &at).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-                    let took = started.elapsed();
-                    assert_eq!(alone.problems, [], "{what}");
-                    assert_eq!(alone.built.stats.tool_changes as usize, tools.len(), "{what}");
-                    let smallest = if tools.len() == 2 { 3.175 } else { 6.0 };
-                    let map = map_of(&p, part);
-                    let found = held(&alone.map, &map, smallest / 2.0, allowance);
-                    let stepdown = 2.0;
-                    let slack = 0.15;
-                    eprintln!(
-                        "{what}: {} ms, {} cells, cut {:.3}, least {:.3}, most {:.3}, {}",
-                        took.as_millis(),
-                        found.cells,
-                        found.cut,
-                        found.least,
-                        found.most,
-                        note_of(&alone)
-                    );
-                    assert!(found.cells > 1000, "{what}");
-                    assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
-                    assert!(found.least > allowance - 0.06, "{what}: only {} left", found.least);
-                    assert!(found.most < stepdown + slack, "{what}: {} left above what the tool reaches", found.most);
-                    // In the list, after a facing down to the part's top, checked
-                    // against the part.
-                    let mut listed = p.clone();
-                    let mut facing = listed.steps[0].clone();
-                    facing.id = "f".into();
-                    facing.name = "Facing".into();
-                    facing.region_ids = Vec::new();
-                    facing.from_model = None;
-                    facing.task = Task::Facing {
-                        start_depth: 0.0,
-                        pattern: Pattern::Offset,
-                        direction: PassDirection::Longer,
-                        above: 0.0,
-                        above_auto: false,
-                        depth: 2.0,
-                        margin: 0.0,
-                        margin_auto: false,
-                        stop: FacingStop::Edge,
-                        stop_past: 0.0,
-                        tool_id: Some("t-six".into()),
-                    };
-                    listed.steps.insert(0, facing);
-                    let mut maps = Maps::default();
-                    maps.keep(map_of(&listed, part)).unwrap();
-                    let t = crate::timeline::timeline_given(&listed, &mut crate::timeline::Cache::default(), Some(&maps), &at).unwrap();
-                    for step in &t.steps {
-                        assert_eq!(step.problems, [], "{what}: {}", step.step_id);
-                        assert_eq!(step.errors, Vec::<String>::new(), "{what}: {}", step.step_id);
-                    }
-                    assert_eq!(t.models[0].tied, None, "{what}: the pocket cuts into the part");
-                }
-            }
+    ///
+    /// The cases of [`cases::a_part_is_cleared_down_to_level_by_level_with_nothing_cut_into_it`],
+    /// a test each: the parts, the tool sets, the allowances, in that order.
+    fn a_part_is_cleared_down_to(name: &str, part: &[Triangle], tools: &[&str], allowance: f64) {
+        let what = format!("{name}, {tools:?}, {allowance}");
+        let (p, at) = down(part, 12.0, tools, to(allowance));
+        let started = std::time::Instant::now();
+        let alone = preview_given(&p, "p", Part::Pocket, &at).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let took = started.elapsed();
+        assert_eq!(alone.problems, [], "{what}");
+        assert_eq!(alone.built.stats.tool_changes as usize, tools.len(), "{what}");
+        let smallest = if tools.len() == 2 { 3.175 } else { 6.0 };
+        let map = map_of(&p, part);
+        let found = held(&alone.map, &map, smallest / 2.0, allowance);
+        let stepdown = 2.0;
+        let slack = 0.15;
+        eprintln!(
+            "{what}: {} ms, {} cells, cut {:.3}, least {:.3}, most {:.3}, {}",
+            took.as_millis(),
+            found.cells,
+            found.cut,
+            found.least,
+            found.most,
+            note_of(&alone)
+        );
+        assert!(found.cells > 1000, "{what}");
+        assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
+        assert!(found.least > allowance - 0.06, "{what}: only {} left", found.least);
+        assert!(found.most < stepdown + slack, "{what}: {} left above what the tool reaches", found.most);
+        // In the list, after a facing down to the part's top, checked
+        // against the part.
+        let mut listed = p.clone();
+        let mut facing = listed.steps[0].clone();
+        facing.id = "f".into();
+        facing.name = "Facing".into();
+        facing.region_ids = Vec::new();
+        facing.from_model = None;
+        facing.task = Task::Facing {
+            start_depth: 0.0,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            above: 0.0,
+            above_auto: false,
+            depth: 2.0,
+            margin: 0.0,
+            margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
+            tool_id: Some("t-six".into()),
+        };
+        listed.steps.insert(0, facing);
+        let mut maps = Maps::default();
+        maps.keep(map_of(&listed, part)).unwrap();
+        let t = crate::timeline::timeline_given(&listed, &mut crate::timeline::Cache::default(), Some(&maps), &at).unwrap();
+        for step in &t.steps {
+            assert_eq!(step.problems, [], "{what}: {}", step.step_id);
+            assert_eq!(step.errors, Vec::<String>::new(), "{what}: {}", step.step_id);
         }
+        assert_eq!(t.models[0].tied, None, "{what}: the pocket cuts into the part");
     }
+
     /// A block bevelled along one side of its top only, its shapes the
     /// outline and, as a part's faces would give it (its triangles alone
     /// give no edge), an edge along part of its rim (200), outside, 1.5
@@ -1335,90 +1326,87 @@ pub(super) mod down_to_the_part {
     /// If this fails, a pocket down to the part set to what is left goes
     /// through material it takes for gone, over what is gone, or leaves
     /// what it should take.
-    #[test]
-    fn only_what_is_left_is_cleared_after_a_wide_step() {
-        use crate::model::fixtures::{drafted_pocket, hill, pocket_with_fillet};
+    ///
+    /// The cases of [`cases::only_what_is_left_is_cleared_after_a_wide_step`],
+    /// a test each: the parts, the patterns, in that order.
+    fn only_what_is_left_after_a_wide_step(name: &str, part: &[Triangle], pattern: Pattern) {
         let radius = 3.175 / 2.0;
-        for (name, part) in [("fillet", pocket_with_fillet()), ("drafted", drafted_pocket()), ("hill", hill(30.0, 24))] {
-            for pattern in [Pattern::Offset, Pattern::Raster] {
-                let what = format!("{name}, {pattern:?}");
-                let (p, at) = down(&part, 12.0, &["t-six"], to(0.0));
-                let rest = then_narrow(&p, true, pattern);
-                let plain = then_narrow(&p, false, pattern);
-                let t = listed_clean(&what, &rest, &part, &at);
-                listed_clean(&format!("{what}, everything"), &plain, &part, &at);
-                let narrow = listed(&t, "q");
-                assert_eq!(narrow.stats.tool_changes, 1, "{what}");
-                assert!(narrow.notes.contains(&rest_thin(t.simulated_cell)), "{what}: {:?}", narrow.notes);
-                assert!(narrow.before.contains(&AFTER_WIDE.to_string()), "{what}: {:?}", narrow.before);
-                assert!(!narrow.warnings.iter().any(|w| w == REST_NOT_KNOWN), "{what}");
-                // Its file run by itself.
-                let alone = crate::timeline::listed_part_given(&rest, "q", &mut crate::timeline::Cache::default(), &at).unwrap().unwrap();
-                assert_eq!(alone.gcode, narrow.gcode, "{what}");
-                let alone = preview_built(alone);
-                assert_eq!(alone.problems, [], "{what}: alone");
-                // Against the same step clearing everything.
-                let every = build_given(&plain, "q", Part::Pocket, None, None, &at).unwrap();
-                let (now, was) = (narrow.stats.minutes, every.stats.minutes);
-                eprintln!("{what}: the narrow step {now:.2} min set to what is left, {was:.2} min clearing everything");
-                assert!(now < 0.5 * was, "{what}: {now:.2} min set to what is left, {was:.2} min clearing everything");
-                // The stock after both, at the simulation's cells.
-                let first = preview_given(&rest, "p", Part::Pocket, &at).unwrap().map;
-                let (after, problems, feeding) = run_on(&first, &narrow);
-                assert_eq!(problems, [], "{what}");
-                let (after_every, _, feeding_every) = run_on(&first, &every);
-                eprintln!(
-                    "{what}: in the air {:.2} of {:.2} min set to what is left, {:.2} of {:.2} clearing everything",
-                    feeding.air, feeding.minutes, feeding_every.air, feeding_every.minutes
-                );
-                let model = map_of(&rest, &part);
-                let found = held(&after, &model, radius, 0.0);
-                assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
-                assert!(found.least > -0.06, "{what}: {} below the part", found.least);
-                let plainly = held(&after_every, &model, radius, 0.0);
-                assert!(found.most < plainly.most + 0.05, "{what}: {} left, {} clearing everything", found.most, plainly.most);
-                // Cell by cell, no higher than clearing everything leaves
-                // it within two cells.
-                let (nx, ny) = (after.nx, after.ny);
-                let mut higher = 0;
-                for iy in 0..ny {
-                    for ix in 0..nx {
-                        let z = after.at(ix, iy);
-                        let mut top = f32::NEG_INFINITY;
-                        for jy in iy.saturating_sub(2)..(iy + 3).min(ny) {
-                            for jx in ix.saturating_sub(2)..(ix + 3).min(nx) {
-                                top = top.max(after_every.at(jx, jy));
-                            }
-                        }
-                        higher += usize::from(z > top + 0.05);
+        let what = format!("{name}, {pattern:?}");
+        let (p, at) = down(&part, 12.0, &["t-six"], to(0.0));
+        let rest = then_narrow(&p, true, pattern);
+        let plain = then_narrow(&p, false, pattern);
+        let t = listed_clean(&what, &rest, &part, &at);
+        listed_clean(&format!("{what}, everything"), &plain, &part, &at);
+        let narrow = listed(&t, "q");
+        assert_eq!(narrow.stats.tool_changes, 1, "{what}");
+        assert!(narrow.notes.contains(&rest_thin(t.simulated_cell)), "{what}: {:?}", narrow.notes);
+        assert!(narrow.before.contains(&AFTER_WIDE.to_string()), "{what}: {:?}", narrow.before);
+        assert!(!narrow.warnings.iter().any(|w| w == REST_NOT_KNOWN), "{what}");
+        // Its file run by itself.
+        let alone = crate::timeline::listed_part_given(&rest, "q", &mut crate::timeline::Cache::default(), &at).unwrap().unwrap();
+        assert_eq!(alone.gcode, narrow.gcode, "{what}");
+        let alone = preview_built(alone);
+        assert_eq!(alone.problems, [], "{what}: alone");
+        // Against the same step clearing everything.
+        let every = build_given(&plain, "q", Part::Pocket, None, None, &at).unwrap();
+        let (now, was) = (narrow.stats.minutes, every.stats.minutes);
+        eprintln!("{what}: the narrow step {now:.2} min set to what is left, {was:.2} min clearing everything");
+        assert!(now < 0.5 * was, "{what}: {now:.2} min set to what is left, {was:.2} min clearing everything");
+        // The stock after both, at the simulation's cells.
+        let first = preview_given(&rest, "p", Part::Pocket, &at).unwrap().map;
+        let (after, problems, feeding) = run_on(&first, &narrow);
+        assert_eq!(problems, [], "{what}");
+        let (after_every, _, feeding_every) = run_on(&first, &every);
+        eprintln!(
+            "{what}: in the air {:.2} of {:.2} min set to what is left, {:.2} of {:.2} clearing everything",
+            feeding.air, feeding.minutes, feeding_every.air, feeding_every.minutes
+        );
+        let model = map_of(&rest, &part);
+        let found = held(&after, &model, radius, 0.0);
+        assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
+        assert!(found.least > -0.06, "{what}: {} below the part", found.least);
+        let plainly = held(&after_every, &model, radius, 0.0);
+        assert!(found.most < plainly.most + 0.05, "{what}: {} left, {} clearing everything", found.most, plainly.most);
+        // Cell by cell, no higher than clearing everything leaves
+        // it within two cells.
+        let (nx, ny) = (after.nx, after.ny);
+        let mut higher = 0;
+        for iy in 0..ny {
+            for ix in 0..nx {
+                let z = after.at(ix, iy);
+                let mut top = f32::NEG_INFINITY;
+                for jy in iy.saturating_sub(2)..(iy + 3).min(ny) {
+                    for jx in ix.saturating_sub(2)..(ix + 3).min(nx) {
+                        top = top.max(after_every.at(jx, jy));
                     }
                 }
-                assert_eq!(higher, 0, "{what}: {higher} cells stand higher than clearing everything leaves them");
-                // Where it cuts at a feed, it takes material off near by.
-                let cell = after.cell;
-                let took: Vec<bool> = first.z.iter().zip(&after.z).map(|(a, b)| a - b > 0.01).collect();
-                let near = ((radius + 1.0) / cell).ceil() as isize;
-                let mut far = Vec::new();
-                for s in narrow.interpreted.segments.iter().filter(|s| !s.rapid && s.to[2] < -0.01) {
-                    let (cx, cy) = ((s.to[0] / cell - 0.5).round() as isize, (s.to[1] / cell - 0.5).round() as isize);
-                    let any = (-near..=near).any(|dy| {
-                        (-near..=near).any(|dx| {
-                            let (x, y) = (cx + dx, cy + dy);
-                            (dx * dx + dy * dy) <= near * near
-                                && x >= 0
-                                && y >= 0
-                                && (x as usize) < nx
-                                && (y as usize) < ny
-                                && took[y as usize * nx + x as usize]
-                        })
-                    });
-                    if !any {
-                        far.push(s.to);
-                    }
-                }
-                assert!(far.is_empty(), "{what}: {} moves at a feed far from what it takes off, the first at {:?}", far.len(), far.first());
+                higher += usize::from(z > top + 0.05);
             }
         }
+        assert_eq!(higher, 0, "{what}: {higher} cells stand higher than clearing everything leaves them");
+        // Where it cuts at a feed, it takes material off near by.
+        let cell = after.cell;
+        let took: Vec<bool> = first.z.iter().zip(&after.z).map(|(a, b)| a - b > 0.01).collect();
+        let near = ((radius + 1.0) / cell).ceil() as isize;
+        let mut far = Vec::new();
+        for s in narrow.interpreted.segments.iter().filter(|s| !s.rapid && s.to[2] < -0.01) {
+            let (cx, cy) = ((s.to[0] / cell - 0.5).round() as isize, (s.to[1] / cell - 0.5).round() as isize);
+            let any = (-near..=near).any(|dy| {
+                (-near..=near).any(|dx| {
+                    let (x, y) = (cx + dx, cy + dy);
+                    (dx * dx + dy * dy) <= near * near
+                        && x >= 0
+                        && y >= 0
+                        && (x as usize) < nx
+                        && (y as usize) < ny
+                        && took[y as usize * nx + x as usize]
+                })
+            });
+            if !any {
+                far.push(s.to);
+            }
+        }
+        assert!(far.is_empty(), "{what}: {} moves at a feed far from what it takes off, the first at {:?}", far.len(), far.first());
     }
 
     /// Not given the stock, it clears all its levels as without the
@@ -2335,9 +2323,31 @@ pub(super) mod down_to_the_part {
     /// as the tool feeds down from higher: 110 minutes with the 3.175
     /// end mill on the fillet, in rings, where 47 would do. Judged with
     /// no slack, as what the strict start stops may be less than that.
-    #[test]
-    fn a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast() {
-        crate::sim::with_no_rapid_slack(|| a_hundred_levels(&[&["t-endmill"], &["t-one"]]));
+    ///
+    /// One test a case of the loop it was: the part, the tool set, the
+    /// pattern, in that order.
+    macro_rules! a_hundred_levels_cases {
+        ($($name:ident: $case:expr, $tools:expr, $pattern:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                crate::sim::with_no_rapid_slack(|| a_hundred_level($case, $tools, $pattern));
+            }
+        )*};
+    }
+
+    a_hundred_levels_cases! {
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_fillet_endmill_offset: 0, &["t-endmill"], Pattern::Offset;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_fillet_endmill_raster: 0, &["t-endmill"], Pattern::Raster;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_fillet_one_offset: 0, &["t-one"], Pattern::Offset;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_fillet_one_raster: 0, &["t-one"], Pattern::Raster;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_slot_endmill_offset: 1, &["t-endmill"], Pattern::Offset;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_slot_endmill_raster: 1, &["t-endmill"], Pattern::Raster;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_slot_one_offset: 1, &["t-one"], Pattern::Offset;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_slot_one_raster: 1, &["t-one"], Pattern::Raster;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_round_patch_endmill_offset: 2, &["t-endmill"], Pattern::Offset;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_round_patch_endmill_raster: 2, &["t-endmill"], Pattern::Raster;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_round_patch_one_offset: 2, &["t-one"], Pattern::Offset;
+        a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast_round_patch_one_raster: 2, &["t-one"], Pattern::Raster;
     }
 
     /// The same with the two tools in one step, which takes a quarter
@@ -2345,54 +2355,57 @@ pub(super) mod down_to_the_part {
     #[test]
     #[ignore = "slow: about a quarter of an hour"]
     fn a_pocket_held_to_faces_in_a_hundred_levels_with_two_tools_never_comes_down_fast() {
-        crate::sim::with_no_rapid_slack(|| a_hundred_levels(&[&["t-endmill", "t-one"]]));
-    }
-
-    fn a_hundred_levels(sets: &[&[&str]]) {
-        use crate::geom::fixtures::circle;
-        use crate::model::fixtures::{pocket_with_fillet, slot_under_a_shelf};
-        let fillet = pocket_with_fillet();
-        let slot = slot_under_a_shelf(true);
-        let cases: [(&str, &[Triangle], f64, Option<Vec<Point>>); 3] = [
-            ("fillet", &fillet, 16.0, None),
-            ("slot", &slot, 12.0, None),
-            ("round patch", &fillet, 16.0, Some(circle(47.0, 36.0, 5.5, 72))),
-        ];
-        for (name, part, thickness, outer) in &cases {
-            for tools in sets {
-                let (mut p, at, faces, _) = on_faces(part, *thickness, tools, to(0.0));
-                if let Some(outer) = outer {
-                    let region = p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == faces[0]).unwrap();
-                    (region.outer, region.holes) = (outer.clone(), Vec::new());
-                }
-                p.tools.push(Tool {
-                    id: "t-one".into(),
-                    flute_length: Some(12.0),
-                    cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 400.0, 100.0, 0.4, 0.1)],
-                    ..Tool::new("Ø1 end mill", ToolKind::FlatEnd, 1.0)
-                });
-                for tool in &mut p.tools {
-                    for row in &mut tool.cutting {
-                        row.stepdown = 0.1;
-                    }
-                }
-                p.validate().unwrap();
-                let radius = if tools.contains(&"t-one") { 0.5 } else { 3.175 / 2.0 };
+        crate::sim::with_no_rapid_slack(|| {
+            for case in 0..3 {
                 for pattern in [Pattern::Offset, Pattern::Raster] {
-                    let what = format!("{name}, {tools:?}, {pattern:?}");
-                    let q = patterned(&p, pattern);
-                    clean(&what, &q, &at, part, radius);
-                    let built = build_given(&q, "p", Part::Pocket, None, None, &at).unwrap();
-                    // The most levels any one tool cuts: its flat moves'
-                    // depths, apart.
-                    let mut by_tool: HashMap<u32, std::collections::BTreeSet<i64>> = HashMap::new();
-                    for m in built.interpreted.segments.iter().filter(|m| !m.rapid && m.to[2] < -1e-3 && (m.from[2] - m.to[2]).abs() < 1e-9) {
-                        by_tool.entry(m.tool).or_default().insert((m.to[2] * 1000.0).round() as i64);
-                    }
-                    let levels = by_tool.values().map(|depths| depths.len()).max().unwrap_or(0);
-                    assert!(levels > 80, "{what}: {levels} depths");
+                    a_hundred_level(case, &["t-endmill", "t-one"], pattern);
                 }
             }
+        });
+    }
+
+    /// One case of the hundred levels: `case` 0 is the fillet, 1 the
+    /// slot, 2 the round patch.
+    fn a_hundred_level(case: usize, tools: &[&str], pattern: Pattern) {
+        use crate::geom::fixtures::circle;
+        use crate::model::fixtures::{pocket_with_fillet, slot_under_a_shelf};
+        let (name, part, thickness, outer): (&str, Vec<Triangle>, f64, Option<Vec<Point>>) = match case {
+            0 => ("fillet", pocket_with_fillet(), 16.0, None),
+            1 => ("slot", slot_under_a_shelf(true), 12.0, None),
+            _ => ("round patch", pocket_with_fillet(), 16.0, Some(circle(47.0, 36.0, 5.5, 72))),
+        };
+        let part: &[Triangle] = &part;
+        let (mut p, at, faces, _) = on_faces(part, thickness, tools, to(0.0));
+        if let Some(outer) = &outer {
+            let region = p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == faces[0]).unwrap();
+            (region.outer, region.holes) = (outer.clone(), Vec::new());
+        }
+        p.tools.push(Tool {
+            id: "t-one".into(),
+            flute_length: Some(12.0),
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 400.0, 100.0, 0.4, 0.1)],
+            ..Tool::new("Ø1 end mill", ToolKind::FlatEnd, 1.0)
+        });
+        for tool in &mut p.tools {
+            for row in &mut tool.cutting {
+                row.stepdown = 0.1;
+            }
+        }
+        p.validate().unwrap();
+        let radius = if tools.contains(&"t-one") { 0.5 } else { 3.175 / 2.0 };
+        {
+            let what = format!("{name}, {tools:?}, {pattern:?}");
+            let q = patterned(&p, pattern);
+            clean(&what, &q, &at, part, radius);
+            let built = build_given(&q, "p", Part::Pocket, None, None, &at).unwrap();
+            // The most levels any one tool cuts: its flat moves'
+            // depths, apart.
+            let mut by_tool: HashMap<u32, std::collections::BTreeSet<i64>> = HashMap::new();
+            for m in built.interpreted.segments.iter().filter(|m| !m.rapid && m.to[2] < -1e-3 && (m.from[2] - m.to[2]).abs() < 1e-9) {
+                by_tool.entry(m.tool).or_default().insert((m.to[2] * 1000.0).round() as i64);
+            }
+            let levels = by_tool.values().map(|depths| depths.len()).max().unwrap_or(0);
+            assert!(levels > 80, "{what}: {levels} depths");
         }
     }
 

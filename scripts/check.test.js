@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   LINE_LIMIT, SCRATCH_PATTERNS, allowedSize, gitPaths, guardReport, isMeasured, isTestFile, makeExceptions, measureFile, missingFor,
-  parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary,
+  parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary, lanesFor, runLanes, wasmUpToDate,
 } from "./check-lib.mjs";
 
 test("gitPaths: names come whole from git's NUL-ended list, with their spaces and letters outside ASCII", () => {
@@ -83,6 +83,102 @@ test("stepsFor: quick is guard, MCP, page tests; full builds the wasm before the
   assert.deepEqual(full, ["scratch-file guard", "file-size guard", "cargo test", "wasm build", "page tests", "page build", "MCP tests"]);
 });
 
+test("lanesFor: full has cargo test first, then the wasm-tests-build lane, then MCP; the guards come before", () => {
+  const { before, lanes } = lanesFor("full");
+  assert.deepEqual(before.map((s) => s.name), ["scratch-file guard", "file-size guard"]);
+  assert.deepEqual(lanes.map((l) => l.map((s) => s.name)), [["cargo test"], ["wasm build", "page tests", "page build"], ["MCP tests"]]);
+  assert.equal(lanes[1][0].skipWhenUpToDate, true);
+  assert.deepEqual(lanesFor("guard").lanes, []);
+  assert.equal(lanesFor("quick").lanes.length, 1);
+});
+
+test("wasmUpToDate: only a wasm as new as every input is up to date; doubt builds", () => {
+  assert.equal(wasmUpToDate(2000, 1000), true);
+  assert.equal(wasmUpToDate(2000, 2000), true);
+  assert.equal(wasmUpToDate(1000, 2000), false);
+  assert.equal(wasmUpToDate(null, 2000), false);
+  assert.equal(wasmUpToDate(2000, null), false);
+});
+
+const gate = () => {
+  let open;
+  const promise = new Promise((r) => (open = r));
+  return { promise, open };
+};
+const quiet = (extra = {}) => ({ have: () => ({ node_modules: true, wasm: true }), upToDate: () => null, ...extra });
+
+test("runLanes: lanes run at the same time, a lane's steps in order, the first lane starts first", async () => {
+  const log = [];
+  const g = gate();
+  const lanes = [[{ name: "a1" }, { name: "a2" }], [{ name: "b1" }], [{ name: "c1" }]];
+  const run = async (step) => {
+    log.push(`start ${step.name}`);
+    if (step.name === "a1") await g.promise;
+    log.push(`end ${step.name}`);
+    return { ok: true, output: step.name };
+  };
+  const pending = runLanes(lanes, quiet({ run }));
+  await new Promise((r) => setImmediate(r));
+  // a1 is still open while b1 and c1 ran: the lanes overlap.
+  assert.deepEqual(log.filter((l) => l.startsWith("start")), ["start a1", "start b1", "start c1"]);
+  assert.ok(!log.includes("start a2"));
+  g.open();
+  const results = await pending;
+  assert.ok(log.indexOf("end a1") < log.indexOf("start a2"));
+  assert.deepEqual(results.map((r) => r.name), ["a1", "a2", "b1", "c1"]);
+  assert.ok(results.every((r) => r.status === "passed"));
+});
+
+test("runLanes: a failure stops no lane, the later steps of its lane still run, and every failure is in the results", async () => {
+  const lanes = [[{ name: "a1" }, { name: "a2" }], [{ name: "b1" }, { name: "b2" }]];
+  const ran = [];
+  const run = async (step) => {
+    ran.push(step.name);
+    return { ok: step.name !== "a1" && step.name !== "b2", output: `out ${step.name}` };
+  };
+  const results = await runLanes(lanes, quiet({ run }));
+  assert.deepEqual([...ran].sort(), ["a1", "a2", "b1", "b2"]);
+  assert.deepEqual(results.filter((r) => r.status === "failed").map((r) => r.name).sort(), ["a1", "b2"]);
+  assert.equal(results.find((r) => r.name === "a1").output, "out a1");
+});
+
+test("runLanes: a step that throws is a failure; a missing need is skipped, read when the step starts", async () => {
+  let wasm = false;
+  const lanes = [[{ name: "build" }, { name: "tests", needs: ["wasm"] }], [{ name: "boom" }, { name: "needs node", needs: ["node_modules"] }]];
+  const run = async (step) => {
+    if (step.name === "boom") throw new Error("no shell");
+    if (step.name === "build") wasm = true;
+    return { ok: true, output: "" };
+  };
+  const have = () => ({ node_modules: false, wasm });
+  const results = await runLanes(lanes, { run, have, upToDate: () => null });
+  const by = Object.fromEntries(results.map((r) => [r.name, r]));
+  assert.equal(by.tests.status, "passed");
+  assert.equal(by.boom.status, "failed");
+  assert.match(by.boom.output, /no shell/);
+  assert.equal(by["needs node"].status, "skipped");
+  assert.match(by["needs node"].note, /npm ci/);
+  const text = summary(results);
+  assert.match(text, /FAILED: boom, needs node/);
+});
+
+test("runLanes: a step with skipWhenUpToDate is left out with the note, and not run, when it is up to date", async () => {
+  const ran = [];
+  const run = async (step) => (ran.push(step.name), { ok: true, output: "" });
+  const lanes = [[{ name: "wasm build", skipWhenUpToDate: true }, { name: "page tests" }]];
+  let results = await runLanes(lanes, quiet({ run, upToDate: () => "built after crates/ last changed" }));
+  assert.deepEqual(ran, ["page tests"]);
+  assert.equal(results[0].status, "uptodate");
+  results = await runLanes(lanes, quiet({ run, upToDate: () => null }));
+  assert.equal(results[0].status, "passed");
+});
+
+test("runLanes: calls onStart and onEnd for each step", async () => {
+  const events = [];
+  await runLanes([[{ name: "x" }]], quiet({ run: async () => ({ ok: true, output: "o" }), onStart: (s) => events.push(`s ${s.name}`), onEnd: (s, r) => events.push(`e ${s.name} ${r.status}`) }));
+  assert.deepEqual(events, ["s x", "e x passed"]);
+});
+
 test("missingFor: says what to run when the page's dependencies or wasm are absent", () => {
   const page = stepsFor("quick")[3];
   assert.deepEqual(missingFor(page, { node_modules: true, wasm: true }), []);
@@ -106,6 +202,17 @@ test("summary: one line per step with its seconds, and a verdict", () => {
   ]);
   assert.match(bad, /FAILED: a, b/);
   assert.match(bad, /SKIPPED/);
+});
+
+test("summary: an up-to-date step reads plainly and is no failure; the last line has the wall seconds", () => {
+  const text = summary([
+    { name: "wasm build", status: "uptodate", seconds: 0, note: "built after crates/ last changed" },
+    { name: "page tests", status: "passed", seconds: 2 },
+  ], 12.34);
+  assert.match(text, /wasm build\s+UP TO DATE\s+built after crates\/ last changed/);
+  assert.match(text, /All passed\./);
+  assert.ok(text.endsWith("Whole check: 12.3s"));
+  assert.ok(!summary([{ name: "a", status: "passed", seconds: 1 }]).includes("Whole check"));
 });
 
 // ---- The file-size guard ----

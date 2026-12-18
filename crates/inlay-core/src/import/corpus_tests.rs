@@ -321,9 +321,33 @@ fn every_shape_builds_or_says_plainly_why_not() {
     );
 }
 
+/// The drawings the manifest marks to simulate, in its order: each has a
+/// test of its own below, and this one fails if the two lists differ.
+const SIMULATED: [&str; 3] = ["svg-07-outlines-nested.svg", "dxf-01-lines-and-arcs.dxf", "dxf-10-coaster-sketch.dxf"];
+
 #[test]
-fn chosen_drawings_simulate_without_problems_and_fit() {
-    for case in cases().into_iter().filter(|c| c.simulate) {
+fn the_drawings_chosen_to_simulate_are_the_ones_tested() {
+    let chosen: Vec<String> = cases().into_iter().filter(|c| c.simulate).map(|c| c.file).collect();
+    assert_eq!(chosen, SIMULATED);
+}
+
+#[test]
+fn chosen_drawings_simulate_without_problems_and_fit_svg_07_outlines_nested() {
+    chosen_drawing_simulates_without_problems_and_fits(SIMULATED[0]);
+}
+
+#[test]
+fn chosen_drawings_simulate_without_problems_and_fit_dxf_01_lines_and_arcs() {
+    chosen_drawing_simulates_without_problems_and_fits(SIMULATED[1]);
+}
+
+#[test]
+fn chosen_drawings_simulate_without_problems_and_fit_dxf_10_coaster_sketch() {
+    chosen_drawing_simulates_without_problems_and_fits(SIMULATED[2]);
+}
+
+fn chosen_drawing_simulates_without_problems_and_fits(file: &str) {
+    for case in cases().into_iter().filter(|c| c.simulate && c.file == file) {
         let import = import(&case).unwrap();
         let id = largest(&import, 1)[0];
         for kind in KINDS {

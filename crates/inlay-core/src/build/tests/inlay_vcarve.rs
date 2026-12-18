@@ -1000,7 +1000,7 @@ fn relief_keeps_a_tip_flat_from_holding_the_plug_up() {
 }
 
 #[test]
-fn a_vcarves_finer_points_change_the_cut_and_the_check() {
+fn a_vcarves_finer_points_change_the_cut_and_the_check_a_lower_ridge() {
     // No end mill: the V-bit clears the flat floor itself.
     let usual = vcarve_project(false);
     let before = preview(&usual, "j", Part::Pocket).unwrap();
@@ -1020,7 +1020,12 @@ fn a_vcarves_finer_points_change_the_cut_and_the_check() {
     );
     let said = after.built.notes.join(" | ");
     assert!(said.contains("0.02 mm") && said.contains("apart"), "{said}");
+}
 
+/// The second part of the one above: the same `usual` project.
+#[test]
+fn a_vcarves_finer_points_change_the_cut_and_the_check_where_the_face_is_judged() {
+    let usual = vcarve_project(false);
     // The face is judged where the inlay says.
     let mut deep = usual.clone();
     if let Task::Vcarve { tuning, .. } = &mut deep.steps[0].task {
@@ -1028,7 +1033,14 @@ fn a_vcarves_finer_points_change_the_cut_and_the_check() {
     }
     assert_eq!(check_fit(&usual, "j").unwrap().fit.report.trim_depth, 0.1);
     assert_eq!(check_fit(&deep, "j").unwrap().fit.report.trim_depth, 0.4);
+}
 
+/// The third part of the one above: the same `usual` project.
+#[test]
+fn a_vcarves_finer_points_change_the_cut_and_the_check_a_tool_change_counts_for_the_machine() {
+    let usual = vcarve_project(false);
+    let before = preview(&usual, "j", Part::Pocket).unwrap();
+    assert!(!before.built.warnings.iter().any(|w| w.contains("apart")));
     // A tool change counts for what the machine says it takes.
     assert_eq!(before.built.stats.tool_change_minutes, 0.0);
     let mut timed = usual.clone();

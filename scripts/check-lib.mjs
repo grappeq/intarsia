@@ -55,23 +55,85 @@ export function parseArgs(argv) {
   return { mode: mode.guard ? "guard" : mode.full ? "full" : "quick" };
 }
 
-// The steps of each mode, in order. `run` names the command: cwd is relative to the repo root.
-export function stepsFor(mode) {
+// The steps of each mode as they run: `before` one after another, in this process, then
+// `lanes`, which run side by side, each lane's steps in order. `cmd` is the command: cwd is
+// relative to the repo root. Lane A (cargo test) comes first: it takes cargo's build-folder
+// lock before the wasm build of lane B, which then builds while the tests run.
+export function lanesFor(mode) {
   const guard = { name: "scratch-file guard", guard: "scratch" };
   const size = { name: "file-size guard", guard: "size" };
   const mcp = { name: "MCP tests", cmd: "npm test", cwd: "." };
   const webTests = { name: "page tests", cmd: "npm test", cwd: "web", needs: ["node_modules", "wasm"] };
-  if (mode === "guard") return [guard, size];
-  if (mode === "quick") return [guard, size, mcp, webTests];
-  return [
-    guard,
-    size,
-    { name: "cargo test", cmd: "cargo test --workspace", cwd: "." },
-    { name: "wasm build", cmd: "npm run wasm", cwd: "web", needs: ["node_modules"] },
-    webTests,
-    { name: "page build", cmd: "npm run build", cwd: "web", needs: ["node_modules", "wasm"] },
-    mcp,
-  ];
+  if (mode === "guard") return { before: [guard, size], lanes: [] };
+  if (mode === "quick") return { before: [guard, size], lanes: [[mcp, webTests]] };
+  return {
+    before: [guard, size],
+    lanes: [
+      [{ name: "cargo test", cmd: "cargo test --workspace", cwd: "." }],
+      [
+        { name: "wasm build", cmd: "npm run wasm", cwd: "web", needs: ["node_modules"], skipWhenUpToDate: true },
+        webTests,
+        { name: "page build", cmd: "npm run build", cwd: "web", needs: ["node_modules", "wasm"] },
+      ],
+      [mcp],
+    ],
+  };
+}
+
+// Every step of a mode in one list, the guards and then each lane's steps.
+export function stepsFor(mode) {
+  const { before, lanes } = lanesFor(mode);
+  return [...before, ...lanes.flat()];
+}
+
+// Whether the page's core is built after every input last changed. Both are times in
+// milliseconds: the newest .wasm file's, and the newest of the inputs (crates/inlay-core,
+// crates/inlay-wasm, vendor/, the root Cargo.toml and Cargo.lock). Null for either, an
+// unknown time, is doubt, and doubt means build.
+export function wasmUpToDate(wasmTime, inputsTime) {
+  if (wasmTime == null || inputsTime == null) return false;
+  return wasmTime >= inputsTime;
+}
+
+// Runs the lanes at the same time, each lane's steps one after another, and returns the
+// results in the order of the lanes. A step that fails or is skipped does not stop its
+// lane or the others. `deps`:
+//   run(step)        -> Promise<{ ok, output? }>; called as soon as the step starts
+//   have()           -> { node_modules, wasm }, read when a step is about to start
+//   upToDate(step)   -> a note when the step need not run, else null (only asked of steps
+//                       with skipWhenUpToDate)
+//   onStart(step), onEnd(step, result)   -> progress, optional
+// A result is { name, status: "passed" | "failed" | "skipped" | "uptodate", seconds, output, note? }.
+export async function runLanes(lanes, deps) {
+  const runOne = async (step) => {
+    deps.onStart?.(step);
+    const start = Date.now();
+    let result;
+    const lacks = missingFor(step, deps.have());
+    let note = null;
+    if (lacks.length) {
+      result = { name: step.name, status: "skipped", seconds: 0, output: lacks.join("\n"), note: lacks.join("; ") };
+    } else if (step.skipWhenUpToDate && (note = deps.upToDate(step))) {
+      result = { name: step.name, status: "uptodate", seconds: 0, output: "", note };
+    } else {
+      let res;
+      try {
+        res = await deps.run(step);
+      } catch (e) {
+        res = { ok: false, output: `${e?.message ?? e}` };
+      }
+      result = { name: step.name, status: res.ok ? "passed" : "failed", seconds: (Date.now() - start) / 1000, output: res.output ?? "" };
+    }
+    deps.onEnd?.(step, result);
+    return result;
+  };
+  // Started in order, and a lane's first step is called before the next lane begins.
+  const done = lanes.map(async (lane) => {
+    const results = [];
+    for (const step of lane) results.push(await runOne(step));
+    return results;
+  });
+  return (await Promise.all(done)).flat();
 }
 
 // What a step lacks, in plain words, from what is in the tree: `have` is { node_modules, wasm }.
@@ -93,17 +155,22 @@ export function guardReport(found) {
   return [`Scratch files in the tree (${found.length}):`, ...lines, "Delete them, or rename them if they are meant to stay."].join("\n");
 }
 
-// The one summary at the end. `results`: [{ name, status: "passed" | "failed" | "skipped", seconds, note? }].
-export function summary(results) {
+// The one summary at the end. `results`: [{ name, status: "passed" | "failed" | "skipped" |
+// "uptodate", seconds, note? }]. "uptodate" is a step left out because its work was done,
+// and is not a failure; a step skipped for a lack is. `wallSeconds`, when given, ends it.
+export function summary(results, wallSeconds) {
   const width = Math.max(...results.map((r) => r.name.length));
+  const label = (r) => (r.status === "uptodate" ? "UP TO DATE" : r.status.toUpperCase());
   const lines = results.map((r) => {
-    const secs = r.status === "skipped" ? "" : `${r.seconds.toFixed(1)}s`;
+    const secs = r.status === "skipped" || r.status === "uptodate" ? "" : `${r.seconds.toFixed(1)}s`;
     const note = r.note ? `  ${r.note}` : "";
-    return `  ${r.name.padEnd(width)}  ${r.status.toUpperCase().padEnd(7)} ${secs.padStart(7)}${note}`;
+    return `  ${r.name.padEnd(width)}  ${label(r).padEnd(10)} ${secs.padStart(7)}${note}`;
   });
-  const bad = results.filter((r) => r.status !== "passed");
+  const bad = results.filter((r) => r.status !== "passed" && r.status !== "uptodate");
   const verdict = bad.length ? `FAILED: ${bad.map((r) => r.name).join(", ")}` : "All passed.";
-  return ["", "Summary", ...lines, verdict].join("\n");
+  const out = ["", "Summary", ...lines, verdict];
+  if (wallSeconds != null) out.push(`Whole check: ${wallSeconds.toFixed(1)}s`);
+  return out.join("\n");
 }
 
 // ---- The file-size guard -------------------------------------------------------------
