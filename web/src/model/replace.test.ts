@@ -269,7 +269,7 @@ describe("the levels a step picks of the part's outline, through a new version o
     expect(levelsOf(state.open)).toEqual({ "1": ["area@high2"] });
   });
 
-  it("carries a level now split at its necks to every piece, with what was typed for it on each", async () => {
+  it("carries a level now split by height to every piece, with what was typed for it on each", async () => {
     const [near, far] = ["area@low/p@70,60", "area@low/p@90,60"];
     const start = levelled();
     const typed = { ...start, steps: start.steps.map((j) => (j.id === "levels" ? ({ ...j, task: { ...j.task, fromModel: { levels: { "1": ["area@low"] }, levelCuts: { "1": { "area@low": { depth: 3 } } } } } } as Step) : j)) };

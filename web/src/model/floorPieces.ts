@@ -1,4 +1,4 @@
-// The pieces of one floor: a part's flat area that narrows at a neck is kept by the core as levels of its own, the key of each the
+// The pieces of one floor: a part's flat area split by height is kept by the core as levels of its own, the key of each the
 // whole area's key followed by `/p@x,y`. Free of the window and the core, so that it can be tested.
 
 import { pickedLevel, pickedKeys, type Level, type Picked } from "./levels";

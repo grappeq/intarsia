@@ -90,6 +90,9 @@ struct Shape {
     /// Of an edge along part of a rim: the ends and the middle of its
     /// stretch, placed on its ring once that is thinned.
     stretch: Option<[Point; 3]>,
+    /// Of an area at a flat height: its real floors, the part's flat faces
+    /// at that height seen from above, within it (see [`crate::pieces`]).
+    floors: Vec<Region>,
 }
 
 /// The shapes of a part, largest first, so that inner shapes are drawn last
@@ -132,8 +135,8 @@ pub fn features_with(
     faces: Option<&[PartFace]>,
     placed: &PlacedModel,
 ) -> Result<Features, String> {
-    let Every { found, open, mut notes, unreached, bottom, extent } = every_shape(triangles, faces, placed)?;
-    let shapes = refused(kept_on_outlines(found, &open, bottom, placed, extent, true), &mut notes);
+    let Every { found, open, floors, mut notes, unreached, bottom, extent } = every_shape(triangles, faces, placed)?;
+    let shapes = refused(kept_on_outlines(found, &open, &floors, bottom, placed, extent, true), &mut notes);
     Ok(Features {
         shapes,
         notes,
@@ -141,12 +144,12 @@ pub fn features_with(
     })
 }
 
-/// As [`features`], with no area split at its necks: each area the outline
+/// As [`features`], with no area split by height: each area the outline
 /// keeps whole, as before areas were split, for tests that compare the two.
 #[cfg(test)]
 pub(crate) fn features_unsplit(triangles: &[Triangle], placed: &PlacedModel) -> Vec<Found> {
-    let Every { found, open, mut notes, bottom, extent, .. } = every_shape(triangles, None, placed).unwrap();
-    refused(kept_on_outlines(found, &open, bottom, placed, extent, false), &mut notes)
+    let Every { found, open, floors, mut notes, bottom, extent, .. } = every_shape(triangles, None, placed).unwrap();
+    refused(kept_on_outlines(found, &open, &floors, bottom, placed, extent, false), &mut notes)
 }
 
 /// Every shape [`features_with`] finds of a part, its areas at flat heights
@@ -167,6 +170,8 @@ struct Every {
     found: Vec<Found>,
     /// Of each shape, whether it runs out to the part's edge.
     open: Vec<bool>,
+    /// Of each shape, its real floors where it is an area at a flat height.
+    floors: Vec<Vec<Region>>,
     notes: Vec<String>,
     unreached: f64,
     /// The part's bottom, mm above the stock's.
@@ -193,6 +198,7 @@ fn every_shape(
     let none = || Every {
         found: Vec::new(),
         open: Vec::new(),
+        floors: Vec::new(),
         notes: Vec::new(),
         unreached: 0.0,
         bottom: 0.0,
@@ -242,6 +248,7 @@ fn every_shape(
                 edge: None,
                 on_the_part,
                 stretch: None,
+                floors: floor,
             });
         }
         shapes.extend(here);
@@ -268,6 +275,7 @@ fn every_shape(
             edge: None,
             on_the_part: vec![way.clone()],
             stretch: None,
+            floors: Vec::new(),
             region: way,
         })
         .collect();
@@ -314,6 +322,7 @@ fn every_shape(
             edge: Some(edge.edge),
             on_the_part: vec![edge.stretch.as_ref().map_or(&edge.region, |s| &s.band).clone()],
             stretch: edge.stretch.as_ref().map(|s| s.ends),
+            floors: Vec::new(),
         });
     }
     // A hole ending in a point: a shape of its own, the circle measured on
@@ -347,6 +356,7 @@ fn every_shape(
             edge: None,
             on_the_part: vec![circle.clone()],
             stretch: None,
+            floors: Vec::new(),
             region: circle,
         });
     }
@@ -365,6 +375,7 @@ fn every_shape(
             edge: Some(edge.edge),
             on_the_part: vec![edge.region.clone()],
             stretch: None,
+            floors: Vec::new(),
         });
     }
     // Each group of sloped or curved faces that hang together: a shape of its
@@ -382,6 +393,7 @@ fn every_shape(
             edge: None,
             on_the_part: vec![surface.region.clone()],
             stretch: None,
+            floors: Vec::new(),
         });
     }
 
@@ -396,6 +408,7 @@ fn every_shape(
         edge: None,
         on_the_part: vec![Region::new(region.outer.clone())],
         stretch: None,
+        floors: Vec::new(),
     }));
 
     // Largest first. A key found twice is told apart by the order. A plain
@@ -461,9 +474,9 @@ fn every_shape(
                     areas: Vec::new(),
                 },
             };
-            (found, shape.open)
+            (found, (shape.open, shape.floors))
         })
-        .collect::<Vec<(Found, bool)>>();
+        .collect::<Vec<(Found, (bool, Vec<Region>))>>();
     // A hole right through, or with a flat floor, on the area that is its
     // circle at its floor, with the diameter of its cylinder, which is exact
     // where the triangles' is not. Not on another: a counterbore's disc
@@ -472,7 +485,8 @@ fn every_shape(
     // its circle: a hole with a chamfered or rounded exit, into a recess
     // open underneath, through a plate on feet; its bottom is not given
     // where it is not.
-    let (mut found, opens): (Vec<Found>, Vec<bool>) = found.into_iter().unzip();
+    let (mut found, opens): (Vec<Found>, Vec<(bool, Vec<Region>)>) = found.into_iter().unzip();
+    let (opens, floors): (Vec<bool>, Vec<Vec<Region>>) = opens.into_iter().unzip();
     let mut open: Vec<(crate::geom::Point, &str)> = Vec::new();
     for hole in &holes {
         let (end, floor) = match &hole.end {
@@ -511,6 +525,7 @@ fn every_shape(
     Ok(Every {
         found,
         open: opens,
+        floors,
         notes,
         unreached: seen.unreached,
         bottom,
@@ -521,8 +536,8 @@ fn every_shape(
 /// The shapes as they are written: each area at a flat height kept by the
 /// outline it lies in, cut to it, and no shape of its own; a round hole with
 /// a flat floor both. `open` says of each shape whether it runs out to the
-/// part's edge. Keys are given before, so that a shape's key is the same
-/// whether the areas are shapes or not.
+/// part's edge, `floors` of an area its real floors. Keys are given before,
+/// so that a shape's key is the same whether the areas are shapes or not.
 ///
 /// Each area the outline keeps has the key of the area it is, where that
 /// lies in the outline in one piece, as it does but where two bodies meet.
@@ -530,26 +545,30 @@ fn every_shape(
 /// its own centre of area. A key that another area of the outline has
 /// already is told apart by a number, as [`every_shape`] tells keys apart.
 ///
-/// An outline whose areas, split at their necks, would be more than the
-/// project's file takes ([`Feature::MOST_AREAS`],
-/// [`Feature::MOST_AREA_POINTS`]) keeps them each whole: its notches are
-/// not levels of their own, and the outline is not refused for them.
+/// An area whose real floors lie apart is kept as pieces, cut by height
+/// ([`crate::pieces`]). An outline whose areas, so split, would be more
+/// than the project's file takes ([`Feature::MOST_AREAS`],
+/// [`Feature::MOST_AREA_POINTS`]) keeps them each whole: its floors apart
+/// are not levels of their own, and the outline is not refused for them.
 fn kept_on_outlines(
     found: Vec<Found>,
     open: &[bool],
+    floors: &[Vec<Region>],
     bottom: f64,
     placed: &PlacedModel,
     extent: (P3, P3),
     split: bool,
 ) -> Vec<Found> {
-    kept_within(found, open, bottom, placed, extent, split, (Feature::MOST_AREAS, Feature::MOST_AREA_POINTS))
+    kept_within(found, open, floors, bottom, placed, extent, split, (Feature::MOST_AREAS, Feature::MOST_AREA_POINTS))
 }
 
 /// [`kept_on_outlines`], with `most` the most areas an outline keeps and
 /// the most points they have together, past which its areas are kept whole.
+#[allow(clippy::too_many_arguments)]
 fn kept_within(
     found: Vec<Found>,
     open: &[bool],
+    floors: &[Vec<Region>],
     bottom: f64,
     placed: &PlacedModel,
     extent: (P3, P3),
@@ -557,13 +576,15 @@ fn kept_within(
     most: (usize, usize),
 ) -> Vec<Found> {
     let flat = |f: &Found| f.feature.kind == FeatureKind::Area && f.feature.floor > bottom + LEVEL;
-    let areas: Vec<(&Found, bool)> = found
+    let no_floors = Vec::new();
+    let areas: Vec<(&Found, bool, &Vec<Region>)> = found
         .iter()
         .zip(open)
-        .filter(|(f, _)| flat(f))
-        .map(|(f, open)| (f, *open))
+        .enumerate()
+        .filter(|(_, (f, _))| flat(f))
+        .map(|(k, (f, open))| (f, *open, floors.get(k).unwrap_or(&no_floors)))
         .collect();
-    // The areas an outline keeps, split at their necks or not.
+    // The areas an outline keeps, split by height or not.
     let kept_by = |outline: &Found, split: bool| -> Vec<FlatArea> {
         let within = std::slice::from_ref(&outline.region);
         let mut keys: Vec<String> = Vec::new();
@@ -574,24 +595,12 @@ fn kept_within(
                 .find(|k| !keys.contains(k))
                 .expect("a key not taken")
         };
-        for (area, open) in &areas {
+        for (area, open, floors) in &areas {
             let pieces: Vec<Region> = intersection(&area.region, within)
                 .into_iter()
                 .filter(|piece| piece.area() >= FLOOR_AREA)
                 .collect();
             let whole = pieces.len() == 1;
-            // The shapes of the part deeper than the area, which no cut
-            // at a neck may cross.
-            let deeper: Vec<Region> = if split {
-                found
-                    .iter()
-                    .filter(|f| matches!(f.feature.kind, FeatureKind::Area | FeatureKind::Hole))
-                    .filter(|f| f.feature.floor < area.feature.floor - LEVEL)
-                    .map(|f| f.region.clone())
-                    .collect()
-            } else {
-                Vec::new()
-            };
             for piece in pieces {
                 let key = if whole {
                     area.feature.key.clone()
@@ -604,12 +613,12 @@ fn kept_within(
                 // The pieces in an order taken in the file's axes, so that
                 // their letters do not change as the part is turned.
                 let rank = |at: Point| file_rank(at, area.feature.floor, placed, extent);
-                let at_necks = if split { crate::necks::split_at_necks_ranked(&piece, &deeper, &rank) } else { Vec::new() };
-                let named: Vec<String> = at_necks
+                let by_height = if split { crate::pieces::by_height(&piece, floors, Some(&rank)) } else { Vec::new() };
+                let named: Vec<String> = by_height
                     .iter()
                     .map(|p| piece_key(&key, centre_or_middle(p), area.feature.floor, placed, extent))
                     .collect();
-                if at_necks.len() < 2 || named.iter().any(|k| k.chars().count() + 4 > Feature::MOST_KEY) {
+                if by_height.len() < 2 || named.iter().any(|k| k.chars().count() + 4 > Feature::MOST_KEY) {
                     kept.push(FlatArea {
                         key,
                         outer: piece.outer,
@@ -620,10 +629,10 @@ fn kept_within(
                     });
                     continue;
                 }
-                // Split at its necks: each piece keyed after the area
-                // whole, whose key stays taken, open where it runs out
-                // to the outline itself.
-                for (part, named) in at_necks.into_iter().zip(named) {
+                // Split by height: each piece keyed after the area whole,
+                // whose key stays taken, open where it runs out to the
+                // outline itself.
+                for (part, named) in by_height.into_iter().zip(named) {
                     let named = untaken(&named, &keys);
                     keys.push(named.clone());
                     let open = *open && reaches(&part, &outline.region);
@@ -677,15 +686,15 @@ fn centre_or_middle(region: &Region) -> Point {
     )
 }
 
-/// The key of a piece of an area split at its necks
-/// ([`crate::necks::split_at_necks`]): `{key}/p@{x},{y}`, `key` that of the
+/// The key of a piece of an area split by height
+/// ([`crate::pieces::by_height`]): `{key}/p@{x},{y}`, `key` that of the
 /// area whole and `x,y` where the piece's centre of area `at` is in the
 /// axes of the model's file, to a hundredth of a millimetre, as [`key_at`]
 /// gives them: of the two of the file's axes that lie flat once the part
 /// stands, x and y where z is up.
 fn piece_key(key: &str, at: Point, floor: f64, placed: &PlacedModel, extent: (P3, P3)) -> String {
     let (a, b) = across(placed.unplace([at[0], at[1], floor], extent), placed.up);
-    format!("{key}{}{},{}", crate::necks::PIECE, hundredths(a), hundredths(b))
+    format!("{key}{}{},{}", crate::pieces::PIECE, hundredths(a), hundredths(b))
 }
 
 /// Where a point of an area at `floor` lies in the axes of the model's file
@@ -1400,7 +1409,7 @@ mod tests {
                 feature: feature("area@20.00,25.00,6.00", FeatureKind::Area, 6.0, Some(10.0)),
             },
         ];
-        let kept = kept_on_outlines(shapes, &[false, true], 0.0, &placed, extent, true);
+        let kept = kept_on_outlines(shapes, &[false, true], &[], 0.0, &placed, extent, true);
         assert_eq!(kept.len(), 1, "{kept:#?}");
         let keys: Vec<&str> = kept[0].feature.areas.iter().map(|a| a.key.as_str()).collect();
         let mut sorted = keys.clone();
@@ -1434,10 +1443,10 @@ mod tests {
         }
     }
 
-    /// An outline whose areas split at their necks would be more, or have
-    /// more points, than the project's file takes keeps them whole, as they
-    /// were before areas were split, and is not refused. If this fails, a
-    /// part with a great many notches loses its outline, or cannot be kept.
+    /// An outline whose areas split by height would be more, or have more
+    /// points, than the project's file takes keeps them whole, as they were
+    /// before areas were split, and is not refused. If this fails, a part
+    /// with a great many notches loses its outline, or cannot be kept.
     #[test]
     fn an_outline_whose_split_would_pass_a_cap_keeps_its_areas_whole() {
         let placed = as_it_is();
@@ -1454,8 +1463,9 @@ mod tests {
             lost: false,
             areas: Vec::new(),
         };
-        // A floor 40 by 20 with a notch 4 wide and 6 deep in its top wall
-        // and one 3 wide and 3 deep in its bottom wall.
+        // An area 40 by 20 with a notch 4 wide and 6 deep in its top wall
+        // and one 3 wide and 3 deep in its bottom wall, the notches its
+        // floors.
         let floor = Region::new(vec![
             [10.0, 10.0], [30.0, 10.0], [30.0, 7.0], [33.0, 7.0], [33.0, 10.0], [50.0, 10.0],
             [50.0, 30.0], [24.0, 30.0], [24.0, 36.0], [20.0, 36.0], [20.0, 30.0], [10.0, 30.0],
@@ -1466,13 +1476,14 @@ mod tests {
                 Found { region: floor.clone(), feature: feature("area@30.00,20.00,6.00", FeatureKind::Area, 6.0, Some(10.0)) },
             ]
         };
+        let floors = [Vec::new(), vec![Region::new(rect(20.0, 30.0, 24.0, 36.0)), Region::new(rect(30.0, 7.0, 33.0, 10.0))]];
         let keys = |kept: &[Found]| -> Vec<String> { kept[0].feature.areas.iter().map(|a| a.key.clone()).collect() };
-        let split = kept_on_outlines(shapes(), &[false, false], 0.0, &placed, extent, true);
-        assert_eq!(keys(&split).len(), 3, "the floor and its two notches");
+        let split = kept_on_outlines(shapes(), &[false, false], &floors, 0.0, &placed, extent, true);
+        assert_eq!(keys(&split).len(), 3, "what lies between and the two notches");
         let points: usize = split[0].feature.areas.iter().map(|a| a.outer.len()).sum();
         // Past the most areas, or the most points: whole.
         for most in [(2, usize::MAX), (usize::MAX, points - 1)] {
-            let kept = kept_within(shapes(), &[false, false], 0.0, &placed, extent, true, most);
+            let kept = kept_within(shapes(), &[false, false], &floors, 0.0, &placed, extent, true, most);
             assert_eq!(keys(&kept), ["area@30.00,20.00,6.00"], "{most:?}");
             assert!((kept[0].feature.areas[0].region().area() - floor.area()).abs() < 1e-6);
             let mut notes = Vec::new();
@@ -1480,12 +1491,12 @@ mod tests {
             assert!(notes.is_empty(), "{notes:?}");
         }
         // At the caps, split.
-        assert_eq!(keys(&kept_within(shapes(), &[false, false], 0.0, &placed, extent, true, (3, points))), keys(&split));
+        assert_eq!(keys(&kept_within(shapes(), &[false, false], &floors, 0.0, &placed, extent, true, (3, points))), keys(&split));
     }
 
-    /// An outline 60 by `high` and one area at floor 6 in it, open or not:
-    /// what [`kept_on_outlines`] keeps of it, split.
-    fn split_in_outline(high: f64, area: Region, open: bool) -> Vec<FlatArea> {
+    /// An outline 60 by `high` and one area at floor 6 in it, open or not,
+    /// with these floors: what [`kept_on_outlines`] keeps of it, split.
+    fn split_in_outline(high: f64, area: Region, floors: Vec<Region>, open: bool) -> Vec<FlatArea> {
         let feature = |key: &str, kind: FeatureKind, floor: f64, top: Option<f64>| Feature {
             model: 7,
             key: key.into(),
@@ -1502,7 +1513,7 @@ mod tests {
             Found { region: Region::new(rect(0.0, 0.0, 60.0, high)), feature: feature("outline", FeatureKind::Outline, 0.0, None) },
             Found { region: area, feature: feature("area", FeatureKind::Area, 6.0, Some(10.0)) },
         ];
-        let kept = kept_on_outlines(shapes, &[false, open], 0.0, &as_it_is(), ([0.0, 0.0, 0.0], [60.0, high, 10.0]), true);
+        let kept = kept_on_outlines(shapes, &[false, open], &[Vec::new(), floors], 0.0, &as_it_is(), ([0.0, 0.0, 0.0], [60.0, high, 10.0]), true);
         kept[0].feature.areas.clone()
     }
 
@@ -1512,37 +1523,41 @@ mod tests {
     /// cut as if its tool could run out past the part there.
     #[test]
     fn a_piece_of_an_open_area_is_open_only_where_it_reaches_the_outline() {
-        // A floor 50 by 20 run out to the outline's left side, with a notch
+        // An area 50 by 20 run out to the outline's left side, with a notch
         // 4 wide in its top wall that stops 4 short of the outline and one 3
-        // wide in its bottom wall that runs out to it.
+        // wide in its bottom wall that runs out to it, the notches its
+        // floors.
         let floor = Region::new(vec![
             [0.0, 10.0], [30.0, 10.0], [30.0, 0.0], [33.0, 0.0], [33.0, 10.0], [50.0, 10.0],
             [50.0, 30.0], [24.0, 30.0], [24.0, 36.0], [20.0, 36.0], [20.0, 30.0], [0.0, 30.0],
         ]);
         let open_of = |areas: &[FlatArea]| -> Vec<(String, bool)> { areas.iter().map(|a| (a.key.clone(), a.open)).collect() };
-        let open = split_in_outline(40.0, floor.clone(), true);
+        let notches = || vec![Region::new(rect(20.0, 30.0, 24.0, 36.0)), Region::new(rect(30.0, 0.0, 33.0, 10.0))];
+        let open = split_in_outline(40.0, floor.clone(), notches(), true);
         assert_eq!(open.len(), 3, "{:?}", open_of(&open));
         let at = |areas: &[FlatArea], x: f64, y: f64| areas.iter().find(|a| a.region().contains([x, y])).unwrap().open;
-        assert!(at(&open, 10.0, 20.0), "the floor runs out at the left");
+        assert!(at(&open, 10.0, 20.0), "what lies between runs out at the left");
         assert!(!at(&open, 22.0, 34.0), "the top notch stops short");
         assert!(at(&open, 31.5, 4.0), "the bottom notch runs out");
-        let closed = split_in_outline(40.0, floor, false);
+        let closed = split_in_outline(40.0, floor, notches(), false);
         assert_eq!(closed.len(), 3);
         assert!(closed.iter().all(|a| !a.open), "{:?}", open_of(&closed));
     }
 
-    /// Two pieces of one area whose centres fall on the same hundredth are
-    /// told apart, the second keyed with `#2`: a floor whose ring is centred
-    /// on (30, 26) and a slot into its island centred there too. If this
-    /// fails, two levels share a key, and what is typed for one goes to both.
+    /// Pieces of one area whose centres fall on the same hundredth are told
+    /// apart, the second keyed with `#2`, the third `#3`: a floor in a ring
+    /// round the area's edge, one in its middle and the deeper ring between
+    /// them, all centred on (30, 30). If this fails, two levels share a key,
+    /// and what is typed for one goes to both.
     #[test]
-    fn two_pieces_with_one_centre_are_keyed_apart() {
-        let island = vec![[20.0, 10.0], [20.0, 30.0], [28.0, 30.0], [28.0, 22.0], [32.0, 22.0], [32.0, 30.0], [40.0, 30.0], [40.0, 10.0]];
-        let floor = Region::with_holes(rect(0.0, 0.0, 60.0, 52.0), vec![island]);
-        let areas = split_in_outline(60.0, floor, false);
+    fn pieces_with_one_centre_are_keyed_apart() {
+        let edge = Region::with_holes(rect(0.0, 0.0, 60.0, 60.0), vec![crate::geom::fixtures::rect_cw(10.0, 10.0, 50.0, 50.0)]);
+        let middle = Region::new(rect(20.0, 20.0, 40.0, 40.0));
+        let areas = split_in_outline(60.0, Region::new(rect(0.0, 0.0, 60.0, 60.0)), vec![edge, middle], false);
         let keys: Vec<&str> = areas.iter().map(|a| a.key.as_str()).collect();
-        assert_eq!(keys, ["area/p@30.00,26.00", "area/p@30.00,26.00#2"]);
-        assert!(areas[1].region().contains([30.0, 26.0]), "the slot is the second");
+        assert_eq!(keys, ["area/p@30.00,30.00", "area/p@30.00,30.00#2", "area/p@30.00,30.00#3"]);
+        assert!(areas[1].region().contains([30.0, 15.0]), "the deeper ring is the second");
+        assert!(areas[2].region().contains([30.0, 30.0]), "the middle is the third");
     }
 
     #[test]

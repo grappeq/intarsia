@@ -21,7 +21,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [
 ];
 const feature = (extra: Partial<Feature> = {}): Feature => ({ model: 1, key: "k", kind: "area", floor: 7, ...extra });
 
-/** A floor 96 x 12 mm and 14 notches of 3 x 5 mm on its long sides, all at the same floor: pieces of one area. */
+/** A floor 96 x 12 mm and 14 notches of 3 x 5 mm on its long sides, all at one height: pieces of one area. */
 const WHOLE = "area@floor";
 const floorKey = `${WHOLE}/p@48,6`;
 const notchKey = (n: number) => `${WHOLE}/p@${n},${n % 2 ? -2 : 14}`;
