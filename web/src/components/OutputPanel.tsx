@@ -12,7 +12,8 @@ import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
 import { useWorkOut } from "./Timeline";
-import { rapidLines } from "../model/rapid";
+import { hasRapid } from "../model/rapid";
+import { RapidAlert } from "./RapidAlert";
 import { oneTrackAsk, widthsById, withOneTrackBit, type OneTrackWidths } from "../model/edgeBits";
 import { core } from "../core/client";
 
@@ -180,7 +181,7 @@ export function Results({ step, state }: { step: Step; state: OutputState }) {
       {partsOf(step).map((part) => {
         const preview = mine.parts[part];
         return preview ? (
-          <PartCard key={part} stepId={step.id} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
+          <PartCard key={part} stepId={step.id} part={part} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
         ) : null;
       })}
 
@@ -230,10 +231,11 @@ function boardName(part: Part, step: Step): string {
 }
 
 /** One file as it came out: its checks, its numbers and its download. */
-function PartCard(props: { stepId: string; name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
+function PartCard(props: { stepId: string; part: Part; name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
   const { preview, name, board } = props;
   const { project } = useApp();
-  const rapid = rapidLines(preview.problems, project, props.stepId);
+  // A rapid move through material has its own alert; the other problems stay in a list.
+  const others = preview.problems.filter((p) => p.kind !== "rapid");
   const { built } = preview;
   // The file's own warnings, and what its simulation found.
   const clean = cleanStatus(checkCount(fileChecks(built.warnings, preview.checks)));
@@ -249,11 +251,14 @@ function PartCard(props: { stepId: string; name: string; board: string; preview:
         {board} {fileFacts(built.stock, built.stats)}
       </p>
 
-      {preview.problems.length > 0 ? (
+      {hasRapid(preview.problems) && (
+        <RapidAlert problems={preview.problems} project={project} stepId={props.stepId} scope={`${props.stepId}:${props.part}`} perTool={built.stats.perTool} show={props.onShow} />
+      )}
+      {others.length > 0 ? (
         <div className="callout error" role="alert">
-          {rapid.length > 0 ? rapid.map((line) => <p key={line}>{line}</p>) : <p>The simulation found problems. Do not run this file.</p>}
+          <p>The simulation found problems. Do not run this file.</p>
           <ul>
-            {preview.problems.map((p) => (
+            {others.map((p) => (
               <li key={`${p.line}${p.message}`}>
                 Line {p.line}: {p.message}
               </li>
@@ -261,7 +266,7 @@ function PartCard(props: { stepId: string; name: string; board: string; preview:
           </ul>
         </div>
       ) : (
-        <p className={clean.className}>{clean.text}</p>
+        preview.problems.length === 0 && <p className={clean.className}>{clean.text}</p>
       )}
 
       <FileNotes built={built} checks={preview.checks} stepId={props.stepId} />

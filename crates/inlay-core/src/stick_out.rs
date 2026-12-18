@@ -25,7 +25,7 @@ use serde::Serialize;
 use crate::build::{blank_word, Built};
 use crate::gcode::Interpreted;
 use crate::project::Machine;
-use crate::sim::{Holder, Least, SimProblem};
+use crate::sim::{Holder, Least, ProblemKind, SimProblem};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
 
@@ -527,10 +527,7 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
         let holder = found.map_or(0.0, |g| g.1);
         let b = bounds(machine, &t.tool, thickness, heights(&built.interpreted, t.number), Some(holder));
         if let Some(message) = fault(&b, &t.tool, machine, thickness, word) {
-            problems.push(SimProblem {
-                line: found.map_or(1, |g| g.2),
-                message,
-            });
+            problems.push(SimProblem::new(ProblemKind::StickOut, found.map_or(1, |g| g.2), message));
         }
         let new = stick_out(t.number, &t.tool, &b);
         let old = std::mem::replace(&mut built.stick_out[at], new.clone());
@@ -755,6 +752,7 @@ mod tests {
             preview.problems.iter().map(|p| p.message.as_str()).collect::<Vec<_>>(),
             [format!("\"{BIT}\" must stick out at least 3.5 mm to keep the holder off the stock, and at most 3 mm for the Carvera Air to lift it 5 mm above the stock.")]
         );
+        assert!(preview.problems.iter().all(|p| p.kind == crate::sim::ProblemKind::StickOut && p.at.is_none()));
     }
 
     #[test]

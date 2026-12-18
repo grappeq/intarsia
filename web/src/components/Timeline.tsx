@@ -11,8 +11,10 @@ import { useShownParts } from "../model/useOutlines";
 import { againstAt, hasAgainst } from "../model/againstSeen";
 import { endNote, partLinesFor } from "../model/partCard";
 import { stepNoteHead } from "../model/choices";
-import { rapidLines } from "../model/rapid";
+import { hasRapid, rapidOf } from "../model/rapid";
 import { PartLines } from "./PartLines";
+import { RapidAlert } from "./RapidAlert";
+import { ChipStop } from "./StopMark";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
 export function troubled(step: TimelineStep): boolean {
@@ -48,11 +50,17 @@ const inHand = (row: HTMLLIElement | null) => row?.scrollIntoView({ block: "near
 /** What a step of the list is said to be while the stock is taken through it. */
 const ROW_TEXT = { kept: "Kept", done: "Done", now: "In hand", wait: "Waiting" } as const;
 
+/** Whether a step's file must not be run, or it could not be made: what its chip marks in red. Warnings alone are the amber "!". */
+export const mustNotRun = (step: TimelineStep): boolean => step.errors.length > 0 || step.problems.length > 0;
+
 /** What is wrong with a step, in a few words. */
 export function summary(step: TimelineStep): string {
   if (step.errors.length > 0) return "could not be done";
   const parts: string[] = [];
-  if (step.problems.length > 0) parts.push(`${step.problems.length} problem${step.problems.length === 1 ? "" : "s"} while cutting`);
+  if (step.problems.length > 0) {
+    const rapid = rapidOf(step.problems).length;
+    parts.push(rapid === step.problems.length ? `Do not run this file: ${rapid} rapid move${rapid === 1 ? "" : "s"} through material` : `${step.problems.length} problem${step.problems.length === 1 ? "" : "s"} while cutting (do not run this file)`);
+  }
   if (step.warnings.length > 0) parts.push(step.byHand ? "does not sit as designed" : "a warning");
   return parts.join(", ");
 }
@@ -212,10 +220,14 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
           {j && <StepIcon type={j.task.type} />}
         </span>
         {j?.name ?? "?"}
-        {troubled(s) && (
-          <span className={`step-mark${s.errors.length > 0 ? " error" : ""}`} aria-label={summary(s)} title={summary(s)}>
-            !
-          </span>
+        {mustNotRun(s) ? (
+          <ChipStop words={summary(s)} />
+        ) : (
+          troubled(s) && (
+            <span className="step-mark" aria-label={summary(s)} title={summary(s)}>
+              !
+            </span>
+          )
         )}
       </button>
     );
@@ -282,6 +294,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         difference={seen?.difference}
         differenceKinds={seen?.kinds}
         smallest={result.smallest}
+        scope={step ? `tl:${step.stepId}` : undefined}
       />
     </div>
   );
@@ -319,6 +332,8 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
     );
   }
   const seat = step.seat;
+  // Problems of other kinds than a rapid move through material, which has its own alert.
+  const others = step.problems.filter((p) => p.kind !== "rapid");
   return (
     <>
       <p className="status-line" role="status">
@@ -333,21 +348,35 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
             ? `${step.startsAbove !== null ? `Its first pass starts ${fmt(step.startsAbove)} mm above the surface, where the material stands on the stock.` : ""}${(made.design?.models?.length ?? 0) > 0 ? "" : `${step.startsAbove !== null ? " " : ""}Cut into the stock as the step before left it.`}`
             : ""}
       </p>
-      {(step.problems.length > 0 || step.warnings.length > 0) && (
-        <div className="callout warn">
-          {rapidLines(step.problems, made, step.stepId).map((line) => (
-            <p key={line}>{line}</p>
-          ))}
+      {hasRapid(step.problems) && (
+        <RapidAlert
+          problems={step.problems}
+          project={made}
+          stepId={step.stepId}
+          scope={`tl:${step.stepId}`}
+          perTool={step.file !== null ? result.files[step.file]?.built?.stats.perTool : undefined}
+          at={at}
+        />
+      )}
+      {others.length > 0 && (
+        <div className="callout error" role="alert">
+          <p>Do not run this file.</p>
           <ul>
-            {step.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-            {step.problems.slice(0, 5).map((problem) => (
+            {others.slice(0, 5).map((problem) => (
               <li key={`${problem.line} ${problem.message}`}>
                 Line {problem.line}: {problem.message}
               </li>
             ))}
-            {step.problems.length > 5 && <li>And {step.problems.length - 5} more.</li>}
+            {others.length > 5 && <li>And {others.length - 5} more.</li>}
+          </ul>
+        </div>
+      )}
+      {step.warnings.length > 0 && (
+        <div className="callout warn">
+          <ul>
+            {step.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
           </ul>
         </div>
       )}

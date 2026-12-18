@@ -3,7 +3,10 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod problems;
 mod thread_numbers;
+
+use problems::problems_json;
 
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
@@ -709,9 +712,9 @@ fn reasons(reasons: Vec<String>) -> JsError {
 
 #[wasm_bindgen]
 impl PocketPreview {
-    /// `PreviewInfo` as JSON: the G-code, statistics, warnings, problems,
-    /// what the simulation found worth checking, and the height map's
-    /// dimensions.
+    /// `PreviewInfo` as JSON: the G-code, statistics, warnings, problems
+    /// (each as [`problems_json`] gives it), what the simulation found worth
+    /// checking, and the height map's dimensions.
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let p = &self.preview;
@@ -759,13 +762,6 @@ fn path_of(segments: &[inlay_core::gcode::Segment]) -> Vec<f32> {
     out
 }
 
-fn problems_json(problems: &[inlay_core::sim::SimProblem]) -> Vec<serde_json::Value> {
-    problems
-        .iter()
-        .map(|problem| serde_json::json!({ "line": problem.line, "message": problem.message }))
-        .collect()
-}
-
 /// The stock taken through every inlay and operation of a project, in the
 /// order of the list.
 #[wasm_bindgen]
@@ -776,7 +772,8 @@ pub struct StockTimeline {
 #[wasm_bindgen]
 impl StockTimeline {
     /// `TimelineInfo` as JSON: the grid, the inlays glued in, the files
-    /// for the stock, and each step with its problems, errors and seat, and
+    /// for the stock, and each step with its problems (each as
+    /// [`problems_json`] gives it, as are a file's and a part's), errors and seat, and
     /// what the stock holds over each part checked after it and what it cut
     /// into it (`against`); the smallest difference said; and each of the
     /// drawing's models as the list leaves it (`models`).

@@ -211,6 +211,7 @@ function DesignView() {
             origin={originOf((mine?.project ?? project).base.origin)}
             // The parts of the 3D models lie in the stock, not in the board a plug is cut from.
             parts={shown === "plug" ? undefined : stockParts}
+            scope={step ? `${step.id}:${shown}` : undefined}
           />
         ) : (
           <>

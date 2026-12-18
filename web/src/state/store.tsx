@@ -184,6 +184,12 @@ export interface AppState {
   timelineAt: number;
   /** The stock's 3D view compares the stock with the parts, in colours: on unless unticked, and it starts on. Unticked, the address says so. */
   stockAgainst: boolean;
+  /**
+   * The rapid move through material in hand, which the alert lists and the 3D view shows: where it is (`scope`, the file the 3D view
+   * shows it in), its number among the file's rapid problems from 1, and the line it is at, to tell that the file is the one. `tick`
+   * counts the times one was put in hand, so that the same one again turns the view to it again. Not kept.
+   */
+  rapidHand: RapidHand | null;
   stage: Stage;
   panelPage: PanelPage;
   /** The drawing is being edited (the screens' "Edit"): shapes are drawn, and clicks select shapes to move, resize or delete. */
@@ -232,6 +238,14 @@ export interface Timeline {
   project: Project;
   result: StockTimeline | null;
   errors: string[];
+}
+
+/** The rapid move in hand: see `AppState.rapidHand`. */
+export interface RapidHand {
+  scope: string;
+  n: number;
+  line: number;
+  tick: number;
 }
 
 /** What a click on the drawing does to the open step's tabs: see `AppState.tabMode`. */
@@ -319,6 +333,8 @@ export type Action =
   | { type: "setTimelineAt"; at: number; open?: boolean }
   /** Ticks the stock's 3D view to be coloured by its difference from the 3D models, or not. */
   | { type: "setStockAgainst"; on: boolean }
+  /** Puts a rapid move through material in hand, or none: see `rapidHand`. */
+  | { type: "setRapidHand"; hand: Omit<RapidHand, "tick"> | null }
   | { type: "setPanelPage"; page: PanelPage }
   /** Brings in a drawing: onto the stock beside what is there, or in place of it. */
   | { type: "addDrawing"; design: Design; replace: boolean }
@@ -382,6 +398,7 @@ export const initial: AppState = {
   timeline: null,
   timelineAt: 0,
   stockAgainst: true,
+  rapidHand: null,
   stage: "drawing",
   panelPage: "list",
   arranging: false,
@@ -542,6 +559,7 @@ function step(state: AppState, action: Action): AppState {
         timeline: null,
         timelineAt: 0,
         stockAgainst: true,
+        rapidHand: null,
         stage: "drawing",
         restore: null,
         stockAt: null,
@@ -710,6 +728,8 @@ function step(state: AppState, action: Action): AppState {
           action.timeline?.result?.steps.length ?? 0,
         ),
       };
+    case "setRapidHand":
+      return { ...state, rapidHand: action.hand ? { ...action.hand, tick: (state.rapidHand?.tick ?? 0) + 1 } : null };
     case "setStockAgainst":
       return state.stockAgainst === action.on ? state : { ...state, stockAgainst: action.on };
     case "setPanelPage":
