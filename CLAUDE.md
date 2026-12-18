@@ -68,7 +68,8 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
 - The times are for a quiet machine. With another session building they double.
 - CI takes 8 minutes. It runs the same tests another way: the core's in six shards with
   `cargo nextest`, each test in a process of its own. A test must not lean on another
-  test having run before it in the same process.
+  test having run before it in the same process. A test that asserts how long something
+  took is named in `.config/nextest.toml`, so that CI runs it with nothing beside it.
 
 - A fresh worktree has no `web/node_modules` and no `web/src/wasm`: run `npm ci` and
   `npm run wasm` in `web/` before the page's tests or the page itself.

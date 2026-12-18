@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   LINE_LIMIT, SCRATCH_PATTERNS, allowedSize, gitPaths, guardReport, isMeasured, isTestFile, makeExceptions, measureFile, missingFor,
   parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary, lanesFor, runLanes, wasmUpToDate, inputsFingerprint,
@@ -398,4 +398,17 @@ test("check.mjs: runs, refuses an unknown option with 2, and passes its guards o
   const guard = spawnSync(process.execPath, [script, "--guard"], { encoding: "utf8" });
   assert.match(guard.stdout, /Summary[\s\S]*scratch-file guard[\s\S]*file-size guard[\s\S]*Whole check:/);
   assert.equal(guard.status, /FAILED/.test(guard.stdout) ? 1 : 0, guard.stdout);
+});
+
+// .config/nextest.toml names tests by their functions. A test renamed would drop out of the
+// list without a word, and be timed beside others on CI again.
+test("nextest.toml: every test it names is a test function in crates/", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const named = [...readFileSync(`${root}.config/nextest.toml`, "utf8").matchAll(/test\(([a-z0-9_]+)\)/g)].map((m) => m[1]);
+  assert.ok(named.length >= 4, `${named}`);
+  const rust = readdirSync(`${root}crates`, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".rs"))
+    .map((e) => readFileSync(`${e.parentPath}/${e.name}`, "utf8"))
+    .join("\n");
+  for (const name of named) assert.equal(rust.split(`fn ${name}()`).length - 1, 1, name);
 });
