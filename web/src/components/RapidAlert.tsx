@@ -7,6 +7,7 @@ import { rapidOf } from "../model/rapid";
 import type { RapidCause, RapidGroup, RapidMove } from "../model/rapidMoves";
 import type { Member } from "../model/depths";
 import { useApp, useDispatch } from "../state/store";
+import { goToPickedFrom } from "./goToFrom";
 import { StopGlyph } from "./StopMark";
 import { useRapidMoves } from "./useRapidMoves";
 
@@ -54,6 +55,8 @@ export function RapidAlert({ problems, project, stepId, scope, perTool, show, at
     if (!going || activeStepId !== going.stepId) return;
     dispatch({ type: "pickGroup", stepId: going.stepId, members: [going.member] });
     setGoing(null);
+    // After the panel has drawn the pick: bring the row into view, with the cursor in its From.
+    requestAnimationFrame(() => goToPickedFrom());
   }, [going, activeStepId, dispatch]);
 
   const all = rapidOf(problems);

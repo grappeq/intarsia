@@ -358,18 +358,25 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
           at={at}
         />
       )}
-      {(others.length > 0 || step.warnings.length > 0) && (
-        <div className="callout warn">
+      {others.length > 0 && (
+        <div className="callout error" role="alert">
+          <p>Do not run this file.</p>
           <ul>
-            {step.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
             {others.slice(0, 5).map((problem) => (
               <li key={`${problem.line} ${problem.message}`}>
                 Line {problem.line}: {problem.message}
               </li>
             ))}
             {others.length > 5 && <li>And {others.length - 5} more.</li>}
+          </ul>
+        </div>
+      )}
+      {step.warnings.length > 0 && (
+        <div className="callout warn">
+          <ul>
+            {step.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
           </ul>
         </div>
       )}

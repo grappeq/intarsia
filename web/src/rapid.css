@@ -65,7 +65,13 @@ button.stop-mark[aria-expanded="true"] {
   font-weight: 400;
 }
 .export-row > .stop-marks {
-  flex: 0 0 auto;
+  flex: 0 0 100%;
+  padding: 2px 0 2px 22px;
+}
+.path-legend .swatch.point {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 
 /* The alert of a rapid move through material */

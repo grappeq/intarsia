@@ -503,7 +503,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
               )}
               {hot.length > 0 && (
                 <li className="rapid-through">
-                  <span className="swatch" style={{ background: PROBLEM_COLOR }} />
+                  <span className="swatch point" style={{ background: PROBLEM_COLOR }} />
                   Rapid through material
                 </li>
               )}
@@ -903,7 +903,10 @@ function buildPath(preview: PocketPreview, reach: number, stock: string, hot: re
   const { path } = preview;
   const cuts = new Map<number, { points: number[]; order: number[] }>();
   const rapids = { points: [] as number[], order: [] as number[] };
+  // A move through material is drawn by the problem lines below, in their own colour: no plain rapid line under it.
+  const through = new Set(hot.map((h) => h.piece));
   for (let i = 0; i < path.length; i += PIECE) {
+    if (through.has(i / PIECE)) continue;
     let set = rapids;
     if (path[i + 6] !== 1) {
       if (!cuts.has(path[i + 7])) cuts.set(path[i + 7], { points: [], order: [] });
@@ -949,7 +952,7 @@ function buildPath(preview: PocketPreview, reach: number, stock: string, hot: re
   };
   const hotGeometry = new THREE.BufferGeometry();
   hotGeometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(lineAt), 3));
-  problems.add(over(new THREE.LineSegments(hotGeometry, new THREE.LineBasicMaterial({ color: PROBLEM_COLOR, depthTest: false }))));
+  problems.add(over(new THREE.LineSegments(hotGeometry, new THREE.LineBasicMaterial({ color: PROBLEM_COLOR, transparent: false, opacity: 1, depthTest: false }))));
   const placesGeometry = new THREE.BufferGeometry();
   placesGeometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(places), 3));
   problems.add(over(new THREE.Points(placesGeometry, new THREE.PointsMaterial({ color: PROBLEM_COLOR, size: 7, sizeAttenuation: false, depthTest: false }))));

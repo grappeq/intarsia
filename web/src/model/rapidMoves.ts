@@ -134,29 +134,45 @@ export function rapidMoves(problems: readonly SimProblem[], project: Pick<Projec
   const groups = nameless.length > 0 ? [...named, { key: "", name: null, member: null, label: null, kind: null, moves: nameless, deepest: deepestOf(nameless) }] : named;
   const total = moves.length;
   const over = total > 0 && nameless.length === 0 ? `over ${membersWords([...byMember.keys()])}` : null;
-  return { total, groups, summary: `${total} rapid move${total === 1 ? "" : "s"} through material`, over, cause: step ? causeOf(moves, [...byMember.entries()], project, step) : null };
+  return { total, groups, summary: `${total} rapid move${total === 1 ? "" : "s"} through material`, over, cause: step ? causeOf(moves, [...byMember.entries()], project, step, cuts) : null };
 }
 
-/** The cause of the moves, where it is certain: a From typed over material that stands higher, or a part that stands lower than the stock with nothing cut over it. Else none. */
-function causeOf(moves: readonly RapidMove[], over: readonly [GroupMember, RapidMove[]][], project: Pick<Project, "steps" | "design" | "base">, step: Step): RapidCause | null {
+/** Where the part alone would start the cut of a member, mm below the top, from the core's cuts; null where they do not say. */
+function partStart(cuts: readonly ShapeCut[] | null, member: Member): number | null {
+  const cut = cuts?.find((c) => c.shape === member.shape);
+  const part = member.key !== undefined ? cut?.levels?.find((l) => l.key === member.key)?.part : cut?.part;
+  return part && !part.nothing ? part.start : null;
+}
+
+/**
+ * The cause of the moves, where it is certain, else none. For every move: it has a place and lies over a level or shape of the step.
+ * Then either a From is typed for each member the moves lie over, the material stood higher than it, the bit came no deeper than it
+ * and deeper than where the part alone starts (known from the cuts); or no From is typed for any of them, the material stood at the
+ * board's top, and the bit came no deeper than the top of the lowest part the step cuts, which lies below the stock's top, with no
+ * facing before it.
+ */
+function causeOf(moves: readonly RapidMove[], over: readonly [GroupMember, RapidMove[]][], project: Pick<Project, "steps" | "design" | "base">, step: Step, cuts: readonly ShapeCut[] | null): RapidCause | null {
   if (moves.length === 0 || moves.some((m) => !m.problem.at)) return null;
-  // A From typed for what every move lies over, with the material standing higher than it there.
-  const named = over.reduce((sum, [, list]) => sum + list.length, 0);
-  if (named === moves.length) {
-    const froms = over.map(([member, list]) => {
-      const from = endTyped(step, member, "start");
-      return from !== undefined && list.every((m) => m.problem.at!.stood > -from + NEAR) ? { member, from } : null;
+  if (over.reduce((sum, [, list]) => sum + list.length, 0) !== moves.length) return null;
+  const typedOf = over.map(([member]) => endTyped(step, member, "start"));
+  if (typedOf.every((from) => from !== undefined)) {
+    const froms = over.map(([member, list], n) => {
+      const from = typedOf[n]!;
+      const own = partStart(cuts, member);
+      const sure = own !== null && list.every(({ problem: { at } }) => at!.stood > -from + NEAR && at!.bit >= -from - NEAR && at!.bit < -own - NEAR);
+      return sure ? { member, from } : null;
     });
     if (froms.every((f) => f !== null)) {
       const typed = froms as { member: GroupMember; from: number }[];
       const same = typed.every((f) => Math.abs(f.from - typed[0].from) < 0.0005);
       return { text: `From${same ? ` ${fmt(typed[0].from)} mm` : ""} is typed for ${membersWords(typed.map((f) => f.member))}. Material stands higher there.`, go: { shape: typed[0].member.shape, ...(typed[0].member.key !== undefined ? { key: typed[0].member.key } : {}) } };
     }
+    return null;
   }
-  // The material stands at the board's top over every move, and the part lies lower than the board: nothing cuts it before.
-  if (moves.every((m) => m.problem.at!.stood >= -AT_TOP)) {
-    const low = lowPart(project, step.id);
-    if (low) return { text: lowPartSentence(low), advice: lowPartAdvice(low) };
-  }
+  if (typedOf.some((from) => from !== undefined)) return null;
+  const low = lowPart(project, step.id);
+  if (!low || !project.design) return null;
+  const ofLow = over.every(([member]) => project.design!.regions.find((r) => r.id === member.shape)?.feature?.model === low.model);
+  if (ofLow && moves.every(({ problem: { at } }) => at!.stood >= -AT_TOP && at!.bit >= -low.below - NEAR)) return { text: lowPartSentence(low), advice: lowPartAdvice(low) };
   return null;
 }

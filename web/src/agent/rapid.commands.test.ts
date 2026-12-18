@@ -10,7 +10,7 @@ const RAPIDS = [
   { line: 30, message: "A cut goes below the board.", kind: "bottom" },
 ];
 const BUILT = { fileName: "p.nc", gcode: "", stock: { width: 200, height: 150, thickness: 18 }, stats: { lines: 1, cuttingLength: 1, minutes: 1, toolChangeMinutes: 0, toolChanges: 0, perTool: [] }, before: [], warnings: [], notes: [], narrow: [] };
-const CUTS = [{ shape: 13, start: 0, depth: 10, through: false, levels: [{ key: "d", letter: "D", start: 0, depth: 10, through: false, recorded: [0, 10] }, { key: "e", letter: "E", start: 0, depth: 10, through: false, recorded: [0, 10] }] }];
+const CUTS = [{ shape: 13, start: 0, depth: 10, through: false, levels: [{ key: "d", letter: "D", start: 0, depth: 10, through: false, recorded: [0, 10], part: { start: 0, depth: 10, through: false } }, { key: "e", letter: "E", start: 0, depth: 10, through: false, recorded: [0, 10], part: { start: 0, depth: 10, through: false } }] }];
 
 const STEPS = (ids: string[]) => ({
   cell: 1, nx: 1, ny: 1, simulatedCell: 1, thickness: 18, glued: [], snapshots: [],
