@@ -162,11 +162,15 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 
 **Cutting**
 
-- **More than one setup.** Left for later by the owner's decision of 2026-11-29. In a
-  job in brass each setup's check was clean, and together they left a web 0.36 mm thick
-  along both ends of a plate. A first part of it: the flip as a step done by hand, the
-  stock carried over it, and what still joins a part to the bar said after the last step.
-  It also covers an indexed 4th axis.
+- **More than one setup.** Left for later by the owner's decision of 2026-11-29, which
+  the owner took back on 2026-12-18 by asking for a plan:
+  [design/setups-plan.md](design/setups-plan.md). In a job in brass each setup's check
+  was clean, and together they left a web 0.36 mm thick along both ends of a plate. A
+  first part of it: the flip as a step done by hand, the stock carried over it, and what
+  still joins a part to the bar said after the last step. It also covers an indexed 4th
+  axis. Nothing of it is built. The plan holds what the owner decided that day and seven
+  points still to decide, the approach itself among them (a turn of the material as a
+  step in the list); its first slice changes the screen and waits for a mockup.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
