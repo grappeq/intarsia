@@ -2393,11 +2393,15 @@ pub fn build_parts_lacking(project_json: &str, step_id: Option<String>) -> Resul
 /// is built through the list: a pocket of what is left, and a step that
 /// stands on the stock (a thread that looks for its holes there, a pocket or
 /// a contour with a start typed or a short bit), whose file is made on the
-/// stock as the steps before it leave it, each of them built for that.
+/// stock as the steps before it leave it, each of them built for that. So is
+/// a facing that takes the material above the surface from the list: where
+/// it starts is read off that stock, and a step before it left unbuilt for
+/// want of its part would leave the stock other than it will be.
 fn wanted_for(project: &Project, step_id: Option<&str>) -> Vec<u32> {
     let step = step_id
         .and_then(|id| project.steps.iter().find(|s| s.id == id))
         .filter(|s| !matches!(s.task, project::Task::Pocket { rest: true, .. }))
+        .filter(|s| !matches!(s.task, project::Task::Facing { above_auto: true, .. }))
         .filter(|s| !build::stands_on_the_stock(project, s));
     match step {
         Some(step) => inlay_core::parts::wanted_by(project, step),
@@ -2972,6 +2976,22 @@ mod build_parts_tests {
             *holes_there = true;
         }
         assert!(wanted_for(&threaded, Some("m-thread")).is_empty());
+        // A facing is built alone, but one that takes the material above the surface from the list:
+        // its start is read off the stock the steps before it leave, the pocket down to the part among them.
+        let facing = |above_auto: bool| {
+            let mut faced = project.clone();
+            let mut step = thread.clone();
+            step.id = "m-facing".into();
+            step.task = serde_json::from_value(serde_json::json!({
+                "type": "facing", "above": 0.0, "aboveAuto": above_auto, "depth": 0.5, "margin": 2.0, "pattern": "raster", "toolId": null
+            }))
+            .unwrap();
+            assert!(matches!(step.task, project::Task::Facing { above_auto: auto, .. } if auto == above_auto));
+            faced.steps.push(step);
+            wanted_for(&faced, Some("m-facing"))
+        };
+        assert!(facing(false).is_empty());
+        assert_eq!(facing(true), vec![1]);
         // Wanted alone, a step's part is kept in place of one of another step.
         let mut store = BuildParts { most: Some((1, 100)), ..Default::default() };
         store.keep("other".into(), "other.step", model(1)).unwrap();
