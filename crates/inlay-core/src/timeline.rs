@@ -569,7 +569,7 @@ const KEPT_STOCKS: usize = 24;
 struct Outcome {
     /// Problems found while cutting, each with its line counted from where
     /// the step begins in its file.
-    problems: Vec<(u32, String)>,
+    problems: Vec<SimProblem>,
     /// What a step done by hand could not do.
     errors: Vec<String>,
     warnings: Vec<String>,
@@ -603,7 +603,7 @@ impl Outcome {
         let problems = self.problems.iter();
         let leasts = self.leasts.iter();
         (
-            problems.map(|(line, message)| SimProblem { line: start + line, message: message.clone() }).collect(),
+            problems.map(|p| SimProblem { line: start + p.line, ..p.clone() }).collect(),
             leasts.map(|l| crate::stick_out::Held { line: start + l.line, ..l.clone() }).collect(),
         )
     }
@@ -1486,7 +1486,7 @@ impl Pass<'_> {
                 problems: went
                     .problems
                     .iter()
-                    .map(|p| (p.line.saturating_sub(start), p.message.clone()))
+                    .map(|p| SimProblem { line: p.line.saturating_sub(start), ..p.clone() })
                     .collect(),
                 errors: if went.by_hand {
                     went.errors.clone()

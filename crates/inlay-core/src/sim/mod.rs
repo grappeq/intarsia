@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 mod holder;
 pub use holder::{Holder, Least, CLEARANCE};
+mod problem;
+pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID};
 
 use crate::gcode::{Interpreted, Segment};
 use crate::progress::{self, Stage};
@@ -104,35 +106,40 @@ impl HeightMap {
     /// material was removed.
     pub fn cut(&mut self, tool: &ToolProfile, from: P3, to: P3) -> bool {
         let mut removed = false;
-        self.lower(tool, from, to, |_, _, _, _| removed = true);
+        self.lower(tool, from, to, |_, _, _, _, _| removed = true);
         removed
     }
 
-    /// As [`Self::cut`], for a rapid move. Returns true if material was
+    /// As [`Self::cut`], for a rapid move. Says whether material was
     /// removed that lies further than [`RAPID_SLACK`] inside the tool's
     /// side: what `tool`, that much narrower all round, would cut too. A
     /// tool so thin that the narrower one could stand between the middles of
     /// the cells and meet none is judged at its whole width, so that no
-    /// rapid into solid material goes unsaid for it.
-    fn cut_at_rapid(&mut self, tool: &ToolProfile, from: P3, to: P3) -> bool {
+    /// rapid into solid material goes unsaid for it. Where it was, the cell
+    /// of those where the judging tool went deepest into material, or `None`.
+    fn cut_at_rapid(&mut self, tool: &ToolProfile, from: P3, to: P3) -> Option<Deepest> {
         let between = self.cell * std::f64::consts::FRAC_1_SQRT_2;
         let slack = rapid_slack();
         let slack = if tool.radius - slack >= between { slack } else { 0.0 };
         let inner = tool.narrower(slack);
-        let mut through = false;
-        self.lower(tool, from, to, |stood, a, b, c| {
-            through = through
-                || inner
-                    .lowest_over(a, b, c, from[2], to[2] - from[2])
-                    .is_some_and(|z| (z as f32) < stood);
+        let mut deepest: Option<Deepest> = None;
+        self.lower(tool, from, to, |stood, a, b, c, [x, y]| {
+            let Some(z) = inner.lowest_over(a, b, c, from[2], to[2] - from[2]) else {
+                return;
+            };
+            // Where two go as deep, the first in the grid's order.
+            if (z as f32) < stood && deepest.is_none_or(|d| stood as f64 - z > d.stood - d.bit) {
+                deepest = Some(Deepest { x, y, stood: stood as f64, bit: z });
+            }
         });
-        through
+        deepest
     }
 
     /// Lowers every cell `tool` cuts on the move `from` -> `to`. Each is
-    /// told to `lowered` with the height it stood at and its squared distance
-    /// to the tool's axis along the move, `a t² + b t + c`, as `a`, `b`, `c`.
-    fn lower(&mut self, tool: &ToolProfile, from: P3, to: P3, mut lowered: impl FnMut(f32, f64, f64, f64)) {
+    /// told to `lowered` with the height it stood at, its squared distance
+    /// to the tool's axis along the move, `a t² + b t + c`, as `a`, `b`, `c`,
+    /// and its middle.
+    fn lower(&mut self, tool: &ToolProfile, from: P3, to: P3, mut lowered: impl FnMut(f32, f64, f64, f64, [f64; 2])) {
         let r = tool.radius;
         let ix0 = (((from[0].min(to[0]) - r) / self.cell).floor().max(0.0)) as usize;
         let iy0 = (((from[1].min(to[1]) - r) / self.cell).floor().max(0.0)) as usize;
@@ -161,7 +168,7 @@ impl HeightMap {
                 if let Some(z) = tool.lowest_over(a, b, c, from[2], dz) {
                     let slot = &mut self.z[iy * self.nx + ix];
                     if (z as f32) < *slot {
-                        lowered(*slot, a, b, c);
+                        lowered(*slot, a, b, c, [cx, cy]);
                         *slot = z as f32;
                     }
                 }
@@ -694,13 +701,6 @@ impl ToolProfile {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SimProblem {
-    /// Line of the G-code file, starting at 1.
-    pub line: u32,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct Simulation {
     pub map: HeightMap,
     pub problems: Vec<SimProblem>,
@@ -862,13 +862,13 @@ fn run_segments(
     let mut feeding = Feeding::default();
     let mut problems: Vec<SimProblem> = Vec::new();
     // One report per line and kind is enough to find the cause.
-    let mut report = |line: u32, message: String| {
+    let mut report = |problem: SimProblem| {
         if problems.len() < 50
             && !problems
                 .iter()
-                .any(|p| p.line == line && p.message == message)
+                .any(|p| p.line == problem.line && p.message == problem.message)
         {
-            problems.push(SimProblem { line, message });
+            problems.push(problem);
         }
     };
     let mut profiles: HashMap<u32, Option<(ToolProfile, AboveFlutes)>> = HashMap::new();
@@ -900,7 +900,7 @@ fn run_segments(
                 })
         });
         let Some((profile, above)) = entry else {
-            report(line, format!("tool T{tool} is used but not defined"));
+            report(SimProblem::new(ProblemKind::NoTool, line, format!("tool T{tool} is used but not defined")));
             continue;
         };
 
@@ -910,13 +910,14 @@ fn run_segments(
         }
         if !rapid {
             if lowest < -thickness - 1e-9 {
-                report(
+                report(SimProblem::new(
+                    ProblemKind::Bottom,
                     line,
                     format!(
                         "cuts {:.2} mm below the bottom of the stock",
                         -thickness - lowest
                     ),
-                );
+                ));
             }
             if let Some(flutes) = above.flutes {
                 // A V-bit or a corner-rounding bit may go deeper than its
@@ -939,7 +940,8 @@ fn run_segments(
                         && map.beside_the_flutes(profile.radius, from, to, flutes) > FLUTE_SLACK
                 };
                 if rubs {
-                    report(line, format!("cuts {:.2} mm deep, but the tool's cutting edges are only {flutes:.2} mm long", -lowest));
+                    let said = format!("cuts {:.2} mm deep, but the tool's cutting edges are only {flutes:.2} mm long", -lowest);
+                    report(SimProblem::new(ProblemKind::Flutes, line, said));
                 }
             }
             if let Some(shank) = above.shank {
@@ -949,7 +951,7 @@ fn run_segments(
                 if lowest + shank.from + SHANK_SLACK < top
                     && map.met_by_shank(profile.radius, &shank, from, to) > SHANK_SLACK
                 {
-                    report(line, shank.problem());
+                    report(SimProblem::new(ProblemKind::Shank, line, shank.problem()));
                     // Said once for the tool, at the first line: on every
                     // line it would crowd out what comes later.
                     above.shank = None;
@@ -957,8 +959,8 @@ fn run_segments(
             }
         }
         if rapid {
-            if map.cut_at_rapid(profile, from, to) {
-                report(line, "a rapid move goes through the stock".into());
+            if let Some(deepest) = map.cut_at_rapid(profile, from, to) {
+                report(SimProblem::rapid(line, RapidAt { from, to, tool, deepest }));
             }
             continue;
         }
@@ -1512,13 +1514,8 @@ mod tests {
     #[test]
     fn a_rapid_through_the_stock_is_reported_with_its_line() {
         let sim = run("G1 Z-1.000 F90\nG0 X30.000\n");
-        assert_eq!(
-            sim.problems,
-            [SimProblem {
-                line: 9,
-                message: "a rapid move goes through the stock".into()
-            }]
-        );
+        let said: Vec<_> = sim.problems.iter().map(|p| (p.line, p.message.as_str(), p.kind)).collect();
+        assert_eq!(said, [(9, "a rapid move goes through the stock", ProblemKind::Rapid)]);
     }
 
     /// The lines a rapid move through the stock is reported on, cutting
@@ -1611,7 +1608,7 @@ mod tests {
                     let (mut cut, mut narrow) = (map.clone(), map.clone());
                     let removed = cut.cut(tool, a, b);
                     let inner = narrow.cut(&tool.narrower(RAPID_SLACK), a, b);
-                    let through = map.cut_at_rapid(tool, a, b);
+                    let through = map.cut_at_rapid(tool, a, b).is_some();
                     assert_eq!(through, inner, "{tool:?} {a:?} {b:?}");
                     assert!(map.z == cut.z, "{tool:?} {a:?} {b:?}");
                     said += usize::from(through);
@@ -1646,7 +1643,7 @@ mod tests {
                     let (x, y) = (at(k % 20), at(k / 20));
                     let mut map = HeightMap::on(cell, 41, 41);
                     let removed = map.clone().cut(&tool, [x, y, 1.0], [x, y, -2.0]);
-                    let said = map.cut_at_rapid(&tool, [x, y, 1.0], [x, y, -2.0]);
+                    let said = map.cut_at_rapid(&tool, [x, y, 1.0], [x, y, -2.0]).is_some();
                     assert_eq!(said, removed, "{diameter} wide on cells of {cell} at {x}, {y}");
                 }
             }
@@ -1891,7 +1888,7 @@ mod tests {
     fn a_shank_in_a_slot_deeper_than_the_shoulder_is_reported_with_its_line() {
         let problems = run_small(shanked(), "G1 Z-5.000 F90\nG1 X30.000 F300\n");
         assert!(
-            problems.contains(&SimProblem { line: 8, message: SHANK.into() }),
+            problems.contains(&SimProblem::new(ProblemKind::Shank, 8, SHANK)),
             "{problems:?}"
         );
         // Said once, at the plunge where it first meets material; the flutes
@@ -1937,7 +1934,7 @@ mod tests {
         assert_eq!(run(2.96), []);
         // A pocket 3.3 mm deep, 0.3 mm past the shoulder: more than the slack.
         let said = "the shank, 3.175 mm wide from 3 mm above the tip, meets material";
-        assert_eq!(run(3.3), [SimProblem { line: 8, message: said.into() }]);
+        assert_eq!(run(3.3), [SimProblem::new(ProblemKind::Shank, 8, said)]);
     }
 
     #[test]
@@ -1987,14 +1984,14 @@ mod tests {
         // lower than 3 mm where it passes nearest, but 3.5 mm as the shank
         // first comes over it.
         let problems = run_onto(&mut cleared_but(block), bit(), "G0 X14.000 Y10.800\nG0 Z0.000\nG1 X10.000 Z-4.000 F300\n");
-        assert_eq!(problems, [SimProblem { line: 10, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 10, SHANK)]);
         // Rising away from it, the same.
         let problems = run_onto(&mut cleared_but(block), bit(), "G0 X10.000 Y10.800\nG0 Z-4.000\nG1 X14.000 Z0.000 F300\n");
-        assert_eq!(problems, [SimProblem { line: 10, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 10, SHANK)]);
         // Nearly straight down, beside a wall on the side the move leaves.
         let wall = |x: f64, _: f64| x <= 18.9;
         let problems = run_onto(&mut cleared_but(wall), bit(), "G0 X20.000 Y10.000\nG0 Z0.000\nG1 X20.001 Z-5.000 F90\n");
-        assert_eq!(problems, [SimProblem { line: 10, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 10, SHANK)]);
         // Within the shoulder all the way, nothing.
         let problems = run_onto(&mut cleared_but(wall), bit(), "G0 X20.000 Y10.000\nG0 Z0.000\nG1 X20.001 Z-2.900 F90\n");
         assert_eq!(problems, []);
@@ -2014,12 +2011,12 @@ mod tests {
         let ring = Some(Holder { radius: 8.0, spindle: None });
         // Both: the shank's sentence, and the holder's least.
         let (problems, _, leasts) = held(small_bit(None, Some(3.0), 3.175), ring);
-        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 8, SHANK)]);
         assert_eq!(leasts.len(), 1);
         assert!((leasts[0].least - 6.0).abs() < 1e-6, "{leasts:?}");
         // The shank alone, with no holder known.
         let (problems, _, leasts) = held(small_bit(None, Some(3.0), 3.175), None);
-        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 8, SHANK)]);
         assert_eq!(leasts, []);
         // The holder alone, on a shank no wider than the bit.
         let (problems, _, leasts) = held(small_bit(None, Some(3.0), 1.0), ring);
@@ -2077,7 +2074,7 @@ mod tests {
         let (mut ahead, mut simulated) = (HeightMap::new(40.0, 20.0, CELL), HeightMap::new(40.0, 20.0, CELL));
         cut_ahead(&mut ahead, &segments, &tools, 10.0);
         let (problems, _) = simulate_segments_timed(&mut simulated, &segments, &tools, 10.0);
-        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 8, SHANK)]);
         assert_eq!(ahead, simulated);
         // Its run looks for no shank.
         let mut map = HeightMap::new(40.0, 20.0, CELL);
@@ -2094,11 +2091,12 @@ mod tests {
         }
         body += "G0 X20.000 Y15.000\n";
         let problems = run_small(small_bit(None, Some(3.0), 3.175), &body);
+        let said: Vec<_> = problems.iter().map(|p| (p.line, p.message.as_str(), p.kind)).collect();
         assert_eq!(
-            problems,
+            said,
             [
-                SimProblem { line: 8, message: SHANK.into() },
-                SimProblem { line: 109, message: "a rapid move goes through the stock".into() },
+                (8, SHANK, ProblemKind::Shank),
+                (109, "a rapid move goes through the stock", ProblemKind::Rapid),
             ]
         );
     }
@@ -2143,7 +2141,7 @@ mod tests {
     fn a_tool_with_no_shoulder_given_has_its_shank_from_where_its_flutes_end() {
         let problems = run_small(small_bit(Some(2.5), None, 3.175), "G1 Z-2.800 F90\nG1 X30.000 F300\n");
         let said = "the shank, 3.175 mm wide from 2.5 mm above the tip, meets material";
-        assert!(problems.contains(&SimProblem { line: 8, message: said.into() }), "{problems:?}");
+        assert!(problems.contains(&SimProblem::new(ProblemKind::Shank, 8, said)), "{problems:?}");
         // Nor flutes nor shoulder known: no shank is checked.
         let problems = run_small(small_bit(None, None, 3.175), "G1 Z-5.000 F90\nG1 X30.000 F300\n");
         assert_eq!(problems, []);
@@ -2160,7 +2158,7 @@ mod tests {
     #[test]
     fn a_plunge_into_solid_deeper_than_the_shoulder_is_reported_once() {
         let problems = run_small(small_bit(None, Some(3.0), 3.175), "G1 Z-5.000 F90\n");
-        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 8, SHANK)]);
         // To the shoulder and no deeper, nothing.
         assert_eq!(run_small(small_bit(None, Some(3.0), 3.175), "G1 Z-3.000 F90\n"), []);
     }
@@ -2171,7 +2169,7 @@ mod tests {
         // surface over the last 8 mm of it.
         let bit = || small_bit(None, Some(3.0), 3.175);
         let problems = run_small(bit(), "G1 Z0.000 F90\nG1 X30.000 Z-5.000 F300\n");
-        assert_eq!(problems, [SimProblem { line: 9, message: SHANK.into() }]);
+        assert_eq!(problems, [SimProblem::new(ProblemKind::Shank, 9, SHANK)]);
         // Down to 2.5 mm only, nothing.
         assert_eq!(run_small(bit(), "G1 Z0.000 F90\nG1 X30.000 Z-2.500 F300\n"), []);
         // Down to 5 mm in a slot cleared wide to 3 mm on the ramp's first half
