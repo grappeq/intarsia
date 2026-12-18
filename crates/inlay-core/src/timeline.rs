@@ -6826,22 +6826,32 @@ mod rest {
         let mut highest = (0.0, String::new());
         let mut taken = 0;
         let mut tripped: Vec<String> = Vec::new();
-        for (name, p) in projects_at_hand() {
-            let Ok(t) = timeline(&p) else {
+        // Each list is taken through on a thread of its own, as they do not depend on one
+        // another: one after another they took two minutes. A thread hands back, of each
+        // step, its id, its minutes and whether it says it runs in the air; what is said of
+        // them, and judged, is in the order of the projects as before.
+        let projects = projects_at_hand();
+        let through: Vec<_> = std::thread::scope(|s| {
+            let steps = |p| timeline(p).ok().map(|t| t.steps.iter().map(|w| (w.step_id.clone(), w.feed_minutes, w.air_minutes, air_said(w).is_some())).collect::<Vec<_>>());
+            let at_work: Vec<_> = projects.iter().map(|(_, p)| s.spawn(move || steps(p))).collect();
+            at_work.into_iter().map(|w| w.join().unwrap()).collect()
+        });
+        for ((name, _), steps) in projects.iter().zip(through) {
+            let Some(steps) = steps else {
                 eprintln!("{name}: the list could not be taken through");
                 continue;
             };
             taken += 1;
-            for went in &t.steps {
-                let (Some(feed), Some(air)) = (went.feed_minutes, went.air_minutes) else {
+            for (step_id, feed, air, said) in &steps {
+                let (Some(feed), Some(air)) = (*feed, *air) else {
                     continue;
                 };
                 let share = if feed > 0.0 { air / feed } else { 0.0 };
-                eprintln!("{name} | {} | feed {feed:.2} min | air {air:.2} min | {:.1} %", went.step_id, 100.0 * share);
-                if air_said(went).is_some() {
-                    tripped.push(format!("{name} {}", went.step_id));
+                eprintln!("{name} | {step_id} | feed {feed:.2} min | air {air:.2} min | {:.1} %", 100.0 * share);
+                if *said {
+                    tripped.push(format!("{name} {step_id}"));
                 } else if share > highest.0 {
-                    highest = (share, format!("{name} {}", went.step_id));
+                    highest = (share, format!("{name} {step_id}"));
                 }
             }
         }
