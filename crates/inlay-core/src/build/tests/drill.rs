@@ -674,3 +674,52 @@ fn a_drills_cutting_edges_are_measured_from_where_its_holes_start() {
         "{reasons}"
     );
 }
+
+/// A tied drilling of a shape that gives no hole's width is refused, saying
+/// which shape and why, as a tied thread is: alone, and beside a hole that
+/// could be drilled. If this fails, a hole the user asked for is left out
+/// of the file with nothing said, or the step is refused with no reason.
+#[test]
+fn a_tied_drilling_of_a_shape_with_no_hole_width_says_so() {
+    let mut p = with_holes_and_edges(vec![]);
+    for (id, at) in [(47, [30.0, 20.0]), (48, [38.0, 20.0])] {
+        another_shape(&mut p, 11, id, circle_ring(at, 3.0), |f| {
+            f.kind = crate::project::FeatureKind::Hole;
+            f.top = Some(6.0);
+            f.floor = 2.0;
+        });
+    }
+    // Refused as the project is read; built as it stands.
+    assert!(p.validate().is_err());
+    let said = |n: u32| format!("Shape {n} is a hole whose width the part does not give, so it is not drilled.");
+    // Every shape left out: the reasons, one for each.
+    p.steps = vec![tied_drilling("d", vec![47, 48], "t-drill")];
+    assert_eq!(build(&p, "d", Part::Pocket).unwrap_err(), [said(47), said(48)]);
+    // Beside a hole right through that the drill fits: no file with a hole
+    // missing from it.
+    p.steps = vec![tied_drilling("d", vec![12, 47], "t-drill")];
+    assert_eq!(build(&p, "d", Part::Pocket).unwrap_err(), [said(47)]);
+    // Beside a shape refused for another reason: both are said.
+    flat_hole(&mut p, 49, [20.0, 24.0], 3.0, 6.0, 0.0);
+    p.steps = vec![tied_drilling("d", vec![49, 47], "t-drill")];
+    let reasons = build(&p, "d", Part::Pocket).unwrap_err();
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(reasons[0].starts_with("Shape 49 has its flat floor on the stock's bottom"), "{reasons:?}");
+    assert_eq!(reasons[1], said(47));
+    // Without that shape the step builds, and nothing is said of a width.
+    p.steps = vec![tied_drilling("d", vec![12], "t-drill")];
+    let built = build(&p, "d", Part::Pocket).unwrap();
+    assert!(!built.warnings.iter().chain(&built.notes).any(|t| t.contains("does not give")), "{:?}", built.warnings);
+    // The same shape in a thread: the same words, of a thread.
+    let mut t = with_thread_holes(vec![]);
+    another_shape(&mut t, 11, 47, circle_ring([30.0, 20.0], 3.3), |f| {
+        f.kind = crate::project::FeatureKind::Hole;
+        f.top = Some(6.0);
+        f.floor = 2.0;
+    });
+    t.steps = vec![tied_thread("t", vec![47], true)];
+    assert_eq!(
+        build(&t, "t", Part::Pocket).unwrap_err(),
+        ["Shape 47 is a hole whose width the part does not give, so it is not threaded."]
+    );
+}
