@@ -100,6 +100,7 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Glue { .. }) => "glue-up",
         (_, Task::Saw { .. }) => "sawing",
         (_, Task::Turn(_)) => "turn",
+        (Part::Plug, Task::Locate(_)) => "board",
     }
 }
 
@@ -557,6 +558,10 @@ pub fn build_listed(
             return Err(refused);
         }
     }
+    // Locating holes are built by the builders there are: see `crate::locate`.
+    if let Task::Locate(locate) = &project.steps[index].task {
+        return crate::locate::build(project, index, locate, part, stock, parts);
+    }
     let side = crate::turn::FileSide::of(project, index);
     // After a turn, tabs laid by spacing stand where the step lays them as
     // the material first lay, or it says they cannot.
@@ -577,7 +582,7 @@ pub(crate) fn laid_tabs(project: &Project, step_id: &str, part: Part) -> Result<
 /// where they were worked out elsewhere (`given`). With the tabs it laid by
 /// spacing, ring by ring.
 #[allow(clippy::too_many_arguments)]
-fn build_lying(
+pub(crate) fn build_lying(
     project: &Project,
     step_id: &str,
     part: Part,
@@ -690,7 +695,7 @@ fn build_lying(
             project.base.thickness,
         ),
         // Worked out from the V-bit once it is known.
-        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_)) => {
+        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => {
             (0.0, project.base.thickness)
         }
         (Part::Pocket, Task::Flat { pocket_depth, .. }) => (*pocket_depth, project.base.thickness),
@@ -962,7 +967,7 @@ fn build_lying(
     };
     let cut = match (part, &step.task) {
         // Turned away above.
-        (_, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_)) => None,
+        (_, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => None,
         (
             _,
             Task::Pocket {
@@ -1335,20 +1340,21 @@ fn build_lying(
     };
     let mut program = Program {
         name: title.clone(),
-        origin: Some(project.base.origin.describe(part == Part::Plug)),
+        origin: Some(side.origin(&project.base.origin, part == Part::Plug)),
         side: side.header(part == Part::Pocket),
         tools: cut.tools,
         safe_z: Setup::of(project, step).safe_height,
         moves: cut.moves,
     };
     project_numbers(project, &mut program);
-    let origin_at = project.base.origin.offset(width, height, thickness);
     let blank = part == Part::Plug;
+    let origin_at = side.offset(&project.base.origin, [width, height, thickness], blank);
     let (gcode, interpreted, stats, stick_out) =
         finish(&program, machine, name, origin_at, thickness, blank)?;
     before.extend(origin_before(project, thickness, blank));
     before.extend(origin_probe_before(project, blank));
-    if size_given {
+    before.extend(side.before(blank));
+    if size_given && !side.moved(blank) {
         before.extend(exact_board_before(project, width, height, blank));
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));

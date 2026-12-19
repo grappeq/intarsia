@@ -199,7 +199,7 @@ pub fn join(
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
     let mut program = Program {
         name: format!("{} - {label} - {}", project.name, names.join(", ")),
-        origin: Some(project.base.origin.describe(false)),
+        origin: Some(side.origin(&project.base.origin, false)),
         side: side.header(true),
         tools,
         safe_z: parts
@@ -211,7 +211,7 @@ pub fn join(
     project_numbers(project, &mut program);
     let (width, height) = design.placed_size();
     let thickness = project.base.thickness;
-    let origin_at = project.base.origin.offset(width, height, thickness);
+    let origin_at = side.offset(&project.base.origin, [width, height, thickness], false);
     let (gcode, interpreted, stats, stick_out) =
         finish(&program, &project.machine, "file", origin_at, thickness, false)?;
 
@@ -236,7 +236,8 @@ pub fn join(
     let once: Vec<String> = origin_before(project, thickness, false)
         .into_iter()
         .chain(origin_probe_before(project, false))
-        .chain(exact_board_before(project, width, height, false))
+        .chain(side.before(false))
+        .chain(exact_board_before(project, width, height, false).filter(|_| !side.moved(false)))
         .collect();
     let mut said: Vec<String> = Vec::new();
     for (name, built) in parts {
@@ -536,9 +537,10 @@ pub(crate) fn project_file_name(project: &Project, first: usize, what: &str) -> 
 }
 
 /// What one entry's file cuts, in words, for [`project_file_name`]: an
-/// operation by its name; an inlay's file also says which part it is.
+/// operation by its name; an inlay's file also says which part it is, and
+/// so does the second file of any other step.
 pub(crate) fn cut_label(step: &Step, part: Part) -> String {
-    if step.task.is_inlay() {
+    if step.task.is_inlay() || part == Part::Plug {
         format!("{} {}", step.name, part_name(part, &step.task))
     } else {
         step.name.clone()

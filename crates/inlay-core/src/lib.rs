@@ -17,6 +17,7 @@ pub mod heights;
 pub mod holes;
 pub mod import;
 pub mod levels;
+pub mod locate;
 pub mod matching;
 pub mod model;
 pub mod naming;

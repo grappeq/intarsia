@@ -306,7 +306,7 @@ top.
   line of its own and makes the view of that angle the one that is up: new work, with the
   lint beside it. An A on a cutting line is refused until slice 8.
 
-## The project file (version 21)
+## The project file (version 22)
 
 - A new kind of step, `turn`. Proposed: `{ "type": "turn", "about": "y", "angle": 180 }`
   by hand, and from slice 6 `{ "type": "turn", "to": 90 }` on the 4th axis. What a slice
@@ -315,7 +315,11 @@ top.
   change, which the files' hashes hold.
 - Where a part's shapes of another side are kept, and how a shape says its side, is
   settled in slice 3 and written in `formats.md` there.
-- Slice 4 adds, to a turn, the origin of the files after it where that is a locator hole.
+- Slice 4 (version 22) adds locating holes, `{ "type": "locate", "with": "probe"|"pins",
+  "diameter", "depth", "boardDepth", "toolId" }`, and to a turn the origin of the files
+  after it, `"origin": { "hole": 2, "second": 3 }`, shapes named by their ids. A version 21
+  file reads as it is. An unknown `with`, a depth with pins, a size not above 0 and an
+  origin of another form are refused on reading, in words.
 - Slice 6 adds how the material is held (on the module), the bar's shape, and to the
   machine the height of the axis and where the chuck and the tailstock stand.
 
