@@ -5,8 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# Three kinds of job side by side, after the guards: the core's tests in shards, the page with
+# its core, and the image. `test` at the end is the one answer: it fails when any of them did.
 jobs:
-  test:
+  # First, and alone: no scratch files, no file grown too long. Then the MCP server's tests and
+  # the check's own, which need no build.
+  guard:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,6 +18,42 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/check.mjs --guard
+      - run: npm test
+
+  # The core's tests are bound by the processor: 17 minutes on a runner's four cores as one
+  # job. Each shard builds the same test binaries and runs every sixth test, taken in turn
+  # down the list of names, so the heavy tests that stand together are dealt out. Every test
+  # runs in exactly one shard on every push; none is left out. nextest runs each test in a
+  # process of its own and goes on after a failure, so every failure is listed.
+  core:
+    needs: guard
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # One cache for the six, written by the first.
+          shared-key: core-tests
+          save-if: ${{ matrix.shard == 1 }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: cargo nextest run --workspace --no-fail-fast --partition count:${{ matrix.shard }}/6
+      # nextest runs no doc tests: cargo does, once.
+      - if: matrix.shard == 1
+        run: cargo test --workspace --doc
+
+  # The page on the core built for it.
+  page:
+    needs: guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -26,8 +66,6 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: cargo test --workspace
-      - run: npm test
       - run: npm ci
         working-directory: web
       - run: npm run wasm
@@ -36,6 +74,16 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+
+  # One name that says whether the tests passed, whatever the jobs above are split into.
+  test:
+    if: always()
+    needs: [guard, core, page]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "guard: ${{ needs.guard.result }}, core: ${{ needs.core.result }}, page: ${{ needs.page.result }}"
+          test "${{ needs.guard.result }}" = success -a "${{ needs.core.result }}" = success -a "${{ needs.page.result }}" = success
 
   # The Dockerfile built, not pushed: it broke once after a merge because nothing built it
   # before main (it had missed vendor/ and .cargo). image.yml only runs after the merge.

@@ -1272,37 +1272,69 @@ fn simulated_with(p: &Project, flutes: f64, shank: f64) -> Vec<String> {
 /// was faced cannot be cut out with a mill that reaches, or one is buried
 /// past its edges at the corners.
 #[test]
-fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing() {
-    for (margin, reaches) in [(0.0, false), (1.0, false), (2.0, false), (2.5, true), (7.0, true)] {
-        let mut n = a_plate_faced_and_cut_out(margin);
-        let steps = n.p.steps.clone();
-        let went = n.went(steps.clone());
-        let wood = n.wood(steps.clone(), "out", None).unwrap().shapes[&n.outline];
-        assert_eq!(went.step("out").problems, [], "{margin}");
-        if reaches {
-            assert_eq!(went.step("out").errors, [""; 0], "{margin}");
-            assert_eq!(simulated(went.built("out").clone()).problems, [], "{margin}");
-            assert_eq!((wood.over, wood.reach_from), (3.0, 3.0), "{margin}");
-            assert_eq!(
-                went.after("out"),
-                ["Run this after \"Facing 1\" is done: it takes away material this file counts on being gone."]
-            );
-        } else {
-            let said = &went.step("out").errors;
-            assert_eq!(said.len(), 1, "{margin}");
-            let sentence = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the material beside it stands from 0 mm. It stands so high near X 7.";
-            assert!(said[0].starts_with(sentence) && said[0].ends_with(" Y 0 mm, and lower elsewhere."), "{margin}: {said:?}");
-            assert_eq!((wood.over, wood.reach_from), (0.0, 0.0), "{margin}");
-        }
-        // Without tabs the laps short of the wall go right down beside
-        // that waste, and the simulation says the same.
-        if let Task::Contour { tabs, .. } = &mut n.p.steps[1].task {
-            *tabs = false;
-        }
-        let steps = n.p.steps.clone();
-        assert_eq!(n.went(steps).step("out").errors.is_empty(), reaches, "{margin}");
-        assert_eq!(simulated_with(&n.p, 28.0, 6.0).is_empty(), reaches, "{margin}");
+fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing_margin_0() {
+    a_faced_part_is_cut_out_at(0.0, false);
+}
+
+/// The second case of the one above.
+#[test]
+fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing_margin_1() {
+    a_faced_part_is_cut_out_at(1.0, false);
+}
+
+/// The third case of the one above.
+#[test]
+fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing_margin_2() {
+    a_faced_part_is_cut_out_at(2.0, false);
+}
+
+/// The fourth case of the one above.
+#[test]
+fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing_margin_2_5() {
+    a_faced_part_is_cut_out_at(2.5, true);
+}
+
+/// The fifth case of the one above.
+#[test]
+fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing_margin_7() {
+    a_faced_part_is_cut_out_at(7.0, true);
+}
+
+fn a_faced_part_is_cut_out_at(margin: f64, reaches: bool) {
+    let mut n = a_plate_faced_and_cut_out(margin);
+    let steps = n.p.steps.clone();
+    let went = n.went(steps.clone());
+    let wood = n.wood(steps.clone(), "out", None).unwrap().shapes[&n.outline];
+    assert_eq!(went.step("out").problems, [], "{margin}");
+    if reaches {
+        assert_eq!(went.step("out").errors, [""; 0], "{margin}");
+        assert_eq!(simulated(went.built("out").clone()).problems, [], "{margin}");
+        assert_eq!((wood.over, wood.reach_from), (3.0, 3.0), "{margin}");
+        assert_eq!(
+            went.after("out"),
+            ["Run this after \"Facing 1\" is done: it takes away material this file counts on being gone."]
+        );
+    } else {
+        let said = &went.step("out").errors;
+        assert_eq!(said.len(), 1, "{margin}");
+        let sentence = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the material beside it stands from 0 mm. It stands so high near X 7.";
+        assert!(said[0].starts_with(sentence) && said[0].ends_with(" Y 0 mm, and lower elsewhere."), "{margin}: {said:?}");
+        assert_eq!((wood.over, wood.reach_from), (0.0, 0.0), "{margin}");
     }
+    // Without tabs the laps short of the wall go right down beside
+    // that waste, and the simulation says the same.
+    if let Task::Contour { tabs, .. } = &mut n.p.steps[1].task {
+        *tabs = false;
+    }
+    let steps = n.p.steps.clone();
+    assert_eq!(n.went(steps).step("out").errors.is_empty(), reaches, "{margin}");
+    assert_eq!(simulated_with(&n.p, 28.0, 6.0).is_empty(), reaches, "{margin}");
+}
+
+/// The rest of the one above, after its margins: the length of the mill,
+/// the facing left out or not to be made, and the stock not known.
+#[test]
+fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing_short_edges_and_no_facing() {
     // Just long enough from the faced top, and a hair too short.
     let mut n = a_plate_faced_and_cut_out(7.0);
     for (flutes, said) in [
@@ -1977,7 +2009,18 @@ fn every_contour_a_short_bit_is_let_make_simulates_clean_and_one_refused_lacks_w
 /// counted though the bit has cut it, the file run by itself counts on too
 /// little, or the many shapes take minutes.
 #[test]
-fn a_contour_round_many_shapes_side_by_side_is_measured_at_each() {
+fn a_contour_round_many_shapes_side_by_side_is_measured_at_each_where_it_reaches() {
+    a_contour_round_many_shapes(30, true);
+}
+
+/// The second case of the one above: the strip the mill runs in leaves a
+/// peg's waste, and the file is refused.
+#[test]
+fn a_contour_round_many_shapes_side_by_side_is_measured_at_each_where_it_is_refused() {
+    a_contour_round_many_shapes(31, false);
+}
+
+fn a_contour_round_many_shapes(on: u32, reaches: bool) {
     let peg = |k: usize| -> Region {
         let at = [10.0 + 8.0 * (k % 6) as f64, 9.0 + 8.0 * (k / 6) as f64];
         Region::new((0..48).map(|k| (k as f64 * 7.5).to_radians()).map(|a| [at[0] + 1.5 * a.cos(), at[1] + 1.5 * a.sin()]).collect())
@@ -1987,16 +2030,14 @@ fn a_contour_round_many_shapes_side_by_side_is_measured_at_each() {
     let mut p = drawn_board(&shapes);
     p.tools.last_mut().unwrap().cutting[0].stepdown = 4.0;
     let cut = drawn_contour(&p, &(0..30).collect::<Vec<_>>(), Side::Outside, Some(12.0), false);
-    for (on, reaches) in [(30, true), (31, false)] {
-        let steps = vec![drawn_pocket(&p, "pocket", &[on], 8.0), cut.clone()];
-        let said = said_of_the_contour(&mut p, steps);
-        assert_eq!(said.is_empty(), reaches, "{said:?}");
-        if reaches {
-            let built = crate::timeline::listed_part(&p, "c", &mut Default::default()).unwrap().unwrap();
-            assert_eq!(simulated(built).problems, []);
-        } else {
-            let x = said[0].split(" near X ").nth(1).and_then(|s| s.split(' ').next()).and_then(|x| x.parse::<f64>().ok());
-            assert!(x.is_some_and(|x| x > 34.0), "{said:?}");
-        }
+    let steps = vec![drawn_pocket(&p, "pocket", &[on], 8.0), cut.clone()];
+    let said = said_of_the_contour(&mut p, steps);
+    assert_eq!(said.is_empty(), reaches, "{said:?}");
+    if reaches {
+        let built = crate::timeline::listed_part(&p, "c", &mut Default::default()).unwrap().unwrap();
+        assert_eq!(simulated(built).problems, []);
+    } else {
+        let x = said[0].split(" near X ").nth(1).and_then(|s| s.split(' ').next()).and_then(|x| x.parse::<f64>().ok());
+        assert!(x.is_some_and(|x| x > 34.0), "{said:?}");
     }
 }

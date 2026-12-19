@@ -75,9 +75,35 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   a pocket down to the part set to "Only what is left": on the test parts a 3.175 mm
   tool's step after a 6 mm one's took 1.4 to 6.1 minutes where clearing everything took
   12.9 to 46.5.
+- **A notch cut on its own.** Since 2026-12-18 a part's floor is split at its narrow necks,
+  and a notch cut alone runs out through its mouth where the floor beside it is cleared
+  from the same start and no less deep. Nothing of it has been cut. To watch for: the two
+  corners at a notch's mouth, after a large bit for the floor and a small one for the
+  notches, and a mouth that stayed a wall because the floor was cut otherwise.
 
 **In the real programs and the browser**
 
+- **A level's pieces, on a real part.** The floor and each notch joined to it are levels
+  of their own (C, C1, C2...). Seen in a browser on a made part with 14 notches: the
+  clicks, the table's rows, four builds with no material left on the part, and the table
+  at a phone's width. Not seen: the owner's own parts; an old project, or a part's file
+  replaced, in the page; the mouths close up in the stock view; a notch no tool fits; a
+  rapid move's alert over a notch, which a test holds. To judge on a real part: the rule
+  cuts a mouth under half the width of the piece behind it, and "half" is a first guess;
+  and whether the part's outline is under the cap on the search (see "To build").
+- **The alert for rapid moves through material, in the page.** Seen in a browser on a
+  test part with a From typed for one level, at a usual width: the red block with the
+  level, a move's facts and the cause, the red mark on the chip and the Export row, the
+  moves in 3D, and "Go to From" scrolling to its row; at a phone's width the red block
+  only. Not seen: moves over several levels, the cause "material never cut above the
+  part's top", the block in a step's own panel, the red callout for problems of other
+  kinds, and the Export row and the 3D view at a phone's width.
+- **A step beside a pocket down to the part, in the page.** Since 2026-12-18 a step that
+  needs no part builds at once. It was tried against the real core by script, not by hand
+  in a browser, and before its last mend: that a facing which takes the material above
+  from the list waits for every part rests on one test.
+- **`step_update` changing a thread's mill**, through the relay with a real page. Held by
+  tests only; a thread on a part's holes and undo after the change have no test.
 - **The libraries the app writes**, imported into Makera CAM, Makera Studio and Fusion
   360. They match the old tooling library's output byte for byte for a made-up list, and
   have not been opened in the programs themselves.
@@ -136,11 +162,15 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 
 **Cutting**
 
-- **More than one setup.** Left for later by the owner's decision of 2026-11-29. In a
-  job in brass each setup's check was clean, and together they left a web 0.36 mm thick
-  along both ends of a plate. A first part of it: the flip as a step done by hand, the
-  stock carried over it, and what still joins a part to the bar said after the last step.
-  It also covers an indexed 4th axis.
+- **More than one setup.** Left for later by the owner's decision of 2026-11-29, which
+  the owner took back on 2026-12-18 by asking for a plan:
+  [design/setups-plan.md](design/setups-plan.md). In a job in brass each setup's check
+  was clean, and together they left a web 0.36 mm thick along both ends of a plate. A
+  first part of it: the flip as a step done by hand, the stock carried over it, and what
+  still joins a part to the bar said after the last step. It also covers an indexed 4th
+  axis. Nothing of it is built. The plan holds what the owner decided that day and seven
+  points still to decide, the approach itself among them (a turn of the material as a
+  step in the list); its first slice changes the screen and waits for a mockup.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
@@ -162,6 +192,17 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   touches by up to 0.0112 mm today. On paper more than 0.02 mm is possible without them;
   none was found. They are what makes the file slow past the stair's cap. The session
   that measured would take them out, as a task of its own.
+- **The floor with all its notches in one click, with a pocket open.** With no step open
+  a second click on a piece picks the floor with all its notches. With a pocket open a
+  click on a picked level takes it out, as it did before, so there the notches are added
+  one by one, or the whole part by a double click.
+- **A note when a notch's mouth stays a wall.** With the floor cut otherwise than its
+  notches the tool stays behind the mouth, and only "Not cut as drawn" grows. A short
+  note could say why.
+- **A least stepdown, or a most to the passes.** A stepdown that is no number above 0 is
+  refused since 2026-12-18; a tiny one above 0 still passes. At a millionth of a
+  millimetre a contour made 144 million segments in 190 s, and a smaller one would run
+  out of memory.
 
 **Tools**
 
@@ -190,6 +231,14 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   only "0 tools". The starter set's tools go to neither app. A warning, or the menu item
   off.
 - **Whether "Cancel" on a tool's sheet should ask** before it drops changes. It does not.
+- **A thread changed by an agent, against the panel.** Since 2026-12-18 `step_update`
+  picks the mill by the panel's rule when a thread's width or pitch changes. Two things
+  differ still:
+  - The panel sets the hole back to the usual drill; the agent keeps a typed hole, and a
+    hole that no longer fits is refused or warned of at the build.
+  - `step_add` picks by another rule than the panel: where the chosen mill has the new
+    thread's pitch and another mill is sold for the new thread exactly, the panel and
+    `step_update` keep the chosen one, and `step_add`'s rule would switch.
 
 **The page and the repository**
 
@@ -223,9 +272,21 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
     not by the feeds model.
 - **A chamfer all round a rim ramps in.** One along part of a rim does; one all round
   still plunges straight down. Changing it moves G-code that tests hold by hash.
-- **A stepdown of 0 for a contour panics in the core.** Seen while the ball end mill was
-  built, and older than it. Whether the page refuses such a row before the core gets it
-  was not checked.
+- **Numbers of a row that the build does not refuse.** A stepdown that is no number above
+  0 is refused in words by the build, and before a build by the tool's sheet, by the
+  agent's commands and by the project's validation (`validate_tools`), so only a project
+  that was not validated got to the panic. Found by reading while that was mended on
+  2026-12-18, and not tested or mended; whether the page and the validation refuse these
+  first was not checked:
+  - A stepover of 0 or less: the pattern in rings runs without end; the pattern side to
+    side makes rows without end at 0, and below 0 one row, leaving the rest uncut
+    without a word.
+  - A feed, plunge or spindle speed of 0 is a build error worded "Internal error: the
+    G-code does not read back".
+  - The cut that frees a flat inlay's blank drops any error from its profile.
+  - The refusal of a stepdown does not say where the number is changed, and refuses a
+    thread mill too, which is not cut by its stepdown. None of the page's own refusals of
+    such a row has a test for stepdown.
 - **Sawing as the machine would see it.** What the saw leaves is one typed height, level;
   a hand saw leaves neither.
 
@@ -258,11 +319,24 @@ In the order proposed:
   a pass takes 110 minutes where about 47 would do, and a 1 mm bit 2565 against about 95.
   To mend it the levels must end on the same rings at the bound. The run of it with two
   tools in one step passed once and is an ignored test, as it takes a quarter of an hour.
-- **A plain step in a project with a pocket down to the part** is refused with "This
-  part has not been given to the core" until the stock is worked out once. Reported by
-  the session that built thread milling, on 2026-12-13, as older than its work: it mended
-  it for a thread, and left it for a drilling and for a thread with "The holes are
-  already there" ticked.
+- **A level's pieces, what is left**, from the session that built them on 2026-12-18:
+  - The search for necks stops at a cap on its work, so an outline with very many
+    corners stays whole, with no word on the screen: a hundred teeth a side is over it,
+    which split in 1.2 s before the cap, where four hundred took 43 s. A faster search
+    would lift it.
+  - How a step's picks are carried to the pieces may be written twice. The session
+    reported it so, in the core (`carried_levels`) and in the page; a reviewer read the
+    page (`keysCarried`, `stepsWithLevelsCarried`) as keeping the keys the core returns.
+    Not settled.
+  - A tester once saw a notch's letter change with how it was taken out (a click on the
+    part against the row's ×). Neither the builder nor the session could make it happen
+    again; tests now hold the letters.
+- **Which parts a step's build wants** is written out in the wasm wrapper's `wanted_for`
+  (`crates/inlay-wasm/src/lib.rs`) and must match which steps the core builds through
+  the list, by the reading of the reviewer of 2026-12-18. A new kind of step built
+  through the list could be missed, as a facing was. Tying them is a change in the core.
+  Not looked into: in a tester's fixture a pocket of what is left built the same with
+  and without the part.
 - **Stage 7**, which can wait or be dropped: the stairs that clearing by levels leaves on
   a slope are finished with a ball end mill, with a finer simulation over a model. A ball
   end mill cuts only a contour's groove today, so the stairs stay.
@@ -286,11 +360,9 @@ hole, right or left hand, from the tables or typed. Not built:
   one row.
 - **The thread that fits a part's hole**, offered in the panel. Today the size is picked
   or typed.
-- **`step_update` switching the mill**: when an agent changes a thread's width or pitch,
-  the tool is not changed to the mill sold for it; only `step_add` picks it. Reported by
-  the builder on 2026-12-13; whether the reviewer's mends took it up was not checked.
-- **A drilling tied to a shape with no hole width** skips it without a word. A thread
-  says so.
+- **`step_update` on a thread whose mill has several rows of teeth** refuses the call
+  before the mill is chosen, where the panel would switch. Such a step can only come of
+  changing the tool list afterwards, and naming `toolId` in the call gets past it.
 - **The Tools tab shows stepover and stepdown for a thread mill**, which mean nothing
   for it. Hiding them changes a table every tool shares.
 - External threads, "Add the drilling", and the fit kept on a tool's row: later, each by
@@ -334,6 +406,33 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
+- **The alert for rapid moves, what is left**, from the session that built it on
+  2026-12-18:
+  - The cause "material never cut above the part's top" has no button: nothing adds a
+    Facing in one click. The mockup showed one.
+  - The moves are drawn as thin as the others; they differ from moves in the air by a
+    brighter red, a point at the deepest place and a ring on the move in hand.
+  - A step's chip has a hover title with the count, not a card, and does not name the
+    levels. "Show the moves in 3D" is a link beside the mark, as a card holds no button.
+  - Where one G-code line reads back as several rapid moves, only the first is kept, as
+    before.
+  - `.step-mark.error` in `app.css` is no longer used.
+  - The helper that scrolls to a From and the red callout for other problems have no
+    test.
+- **"Notes: Changed since last generated" opened nothing when clicked**, for a tester on
+  2026-12-18. Not looked into; it looks older than that day's work.
+
+### The tests
+
+- **Faster tests, here and on CI.** Asked for by the owner on 2026-12-18; a session for
+  it is proposed and measures first. CI's test job takes 21 to 23 minutes, 19 of them
+  `cargo test`, its build and its run not known apart; the full check here took 8 to 14
+  minutes that day with other sessions building. Everything runs one after another, and
+  the core is built for the page three times on a push to main.
+- **A page test that times out once in a while.** Three times on 2026-12-18 a different
+  sound test passed the default limit of 5 s once, under the load of other sessions, and
+  passed when run again: one in `DrillDiagram.test.tsx`, one in `against.test.ts`, one
+  not caught.
 
 ### Documentation
 

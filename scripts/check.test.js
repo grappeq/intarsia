@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   LINE_LIMIT, SCRATCH_PATTERNS, allowedSize, gitPaths, guardReport, isMeasured, isTestFile, makeExceptions, measureFile, missingFor,
-  parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary,
+  parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary, lanesFor, runLanes, wasmUpToDate, inputsFingerprint,
 } from "./check-lib.mjs";
 
 test("gitPaths: names come whole from git's NUL-ended list, with their spaces and letters outside ASCII", () => {
@@ -83,6 +85,126 @@ test("stepsFor: quick is guard, MCP, page tests; full builds the wasm before the
   assert.deepEqual(full, ["scratch-file guard", "file-size guard", "cargo test", "wasm build", "page tests", "page build", "MCP tests"]);
 });
 
+test("lanesFor: full has cargo test first, then the wasm-tests-build lane, then MCP; the guards come before", () => {
+  const { before, lanes } = lanesFor("full");
+  assert.deepEqual(before.map((s) => s.name), ["scratch-file guard", "file-size guard"]);
+  assert.deepEqual(lanes.map((l) => l.map((s) => s.name)), [["cargo test"], ["wasm build", "page tests", "page build"], ["MCP tests"]]);
+  assert.equal(lanes[1][0].skipWhenUpToDate, true);
+  assert.deepEqual(lanesFor("guard").lanes, []);
+  assert.equal(lanesFor("quick").lanes.length, 1);
+});
+
+test("wasmUpToDate: only the wasm the check built, from the inputs as they are now; doubt builds", () => {
+  const stamp = { inputs: "aa", wasm: "ww" };
+  assert.equal(wasmUpToDate(stamp, { inputs: "aa", wasm: "ww" }), true);
+  // An input changed, added or deleted since.
+  assert.equal(wasmUpToDate(stamp, { inputs: "bb", wasm: "ww" }), false);
+  // The wasm built again by hand, from who knows what.
+  assert.equal(wasmUpToDate(stamp, { inputs: "aa", wasm: "xx" }), false);
+  // No stamp, a broken one, or a tree that could not be read.
+  for (const [s, n] of [[null, stamp], [stamp, null], [{}, stamp], [{ inputs: "aa" }, stamp], [{ inputs: "", wasm: "" }, { inputs: "", wasm: "" }], [{ inputs: 1, wasm: 2 }, { inputs: 1, wasm: 2 }], ["aa", stamp]]) {
+    assert.equal(wasmUpToDate(s, n), false, JSON.stringify([s, n]));
+  }
+});
+
+test("inputsFingerprint: the same files in any order are the same; a file changed, added, deleted or renamed is not", () => {
+  const a = { path: "crates/inlay-core/src/lib.rs", hash: "1" };
+  const b = { path: "Cargo.lock", hash: "2" };
+  const base = inputsFingerprint([a, b]);
+  assert.equal(inputsFingerprint([b, a]), base);
+  assert.notEqual(inputsFingerprint([a, { ...b, hash: "3" }]), base);
+  assert.notEqual(inputsFingerprint([a, b, { path: "vendor/x.rs", hash: "4" }]), base);
+  assert.notEqual(inputsFingerprint([a]), base);
+  assert.notEqual(inputsFingerprint([a, { ...b, path: "Cargo.toml" }]), base);
+  // A name and a hash cannot run into one another.
+  assert.notEqual(inputsFingerprint([{ path: "a", hash: "bc" }]), inputsFingerprint([{ path: "ab", hash: "c" }]));
+});
+
+test("runLanes: a runner that answers nothing, or not a plain yes, has failed the step", async () => {
+  const answers = { none: undefined, empty: {}, truthy: { ok: "yes" }, yes: { ok: true } };
+  const results = await runLanes([Object.keys(answers).map((name) => ({ name }))], { run: async (step) => answers[step.name], have: () => ({ node_modules: true, wasm: true }), upToDate: () => null });
+  assert.deepEqual(results.map((r) => r.status), ["failed", "failed", "failed", "passed"]);
+});
+
+const gate = () => {
+  let open;
+  const promise = new Promise((r) => (open = r));
+  return { promise, open };
+};
+const quiet = (extra = {}) => ({ have: () => ({ node_modules: true, wasm: true }), upToDate: () => null, ...extra });
+
+test("runLanes: lanes run at the same time, a lane's steps in order, the first lane starts first", async () => {
+  const log = [];
+  const g = gate();
+  const lanes = [[{ name: "a1" }, { name: "a2" }], [{ name: "b1" }], [{ name: "c1" }]];
+  const run = async (step) => {
+    log.push(`start ${step.name}`);
+    if (step.name === "a1") await g.promise;
+    log.push(`end ${step.name}`);
+    return { ok: true, output: step.name };
+  };
+  const pending = runLanes(lanes, quiet({ run }));
+  await new Promise((r) => setImmediate(r));
+  // a1 is still open while b1 and c1 ran: the lanes overlap.
+  assert.deepEqual(log.filter((l) => l.startsWith("start")), ["start a1", "start b1", "start c1"]);
+  assert.ok(!log.includes("start a2"));
+  g.open();
+  const results = await pending;
+  assert.ok(log.indexOf("end a1") < log.indexOf("start a2"));
+  assert.deepEqual(results.map((r) => r.name), ["a1", "a2", "b1", "c1"]);
+  assert.ok(results.every((r) => r.status === "passed"));
+});
+
+test("runLanes: a failure stops no lane, the later steps of its lane still run, and every failure is in the results", async () => {
+  const lanes = [[{ name: "a1" }, { name: "a2" }], [{ name: "b1" }, { name: "b2" }]];
+  const ran = [];
+  const run = async (step) => {
+    ran.push(step.name);
+    return { ok: step.name !== "a1" && step.name !== "b2", output: `out ${step.name}` };
+  };
+  const results = await runLanes(lanes, quiet({ run }));
+  assert.deepEqual([...ran].sort(), ["a1", "a2", "b1", "b2"]);
+  assert.deepEqual(results.filter((r) => r.status === "failed").map((r) => r.name).sort(), ["a1", "b2"]);
+  assert.equal(results.find((r) => r.name === "a1").output, "out a1");
+});
+
+test("runLanes: a step that throws is a failure; a missing need is skipped, read when the step starts", async () => {
+  let wasm = false;
+  const lanes = [[{ name: "build" }, { name: "tests", needs: ["wasm"] }], [{ name: "boom" }, { name: "needs node", needs: ["node_modules"] }]];
+  const run = async (step) => {
+    if (step.name === "boom") throw new Error("no shell");
+    if (step.name === "build") wasm = true;
+    return { ok: true, output: "" };
+  };
+  const have = () => ({ node_modules: false, wasm });
+  const results = await runLanes(lanes, { run, have, upToDate: () => null });
+  const by = Object.fromEntries(results.map((r) => [r.name, r]));
+  assert.equal(by.tests.status, "passed");
+  assert.equal(by.boom.status, "failed");
+  assert.match(by.boom.output, /no shell/);
+  assert.equal(by["needs node"].status, "skipped");
+  assert.match(by["needs node"].note, /npm ci/);
+  const text = summary(results);
+  assert.match(text, /FAILED: boom, needs node/);
+});
+
+test("runLanes: a step with skipWhenUpToDate is left out with the note, and not run, when it is up to date", async () => {
+  const ran = [];
+  const run = async (step) => (ran.push(step.name), { ok: true, output: "" });
+  const lanes = [[{ name: "wasm build", skipWhenUpToDate: true }, { name: "page tests" }]];
+  let results = await runLanes(lanes, quiet({ run, upToDate: () => "built after crates/ last changed" }));
+  assert.deepEqual(ran, ["page tests"]);
+  assert.equal(results[0].status, "uptodate");
+  results = await runLanes(lanes, quiet({ run, upToDate: () => null }));
+  assert.equal(results[0].status, "passed");
+});
+
+test("runLanes: calls onStart and onEnd for each step", async () => {
+  const events = [];
+  await runLanes([[{ name: "x" }]], quiet({ run: async () => ({ ok: true, output: "o" }), onStart: (s) => events.push(`s ${s.name}`), onEnd: (s, r) => events.push(`e ${s.name} ${r.status}`) }));
+  assert.deepEqual(events, ["s x", "e x passed"]);
+});
+
 test("missingFor: says what to run when the page's dependencies or wasm are absent", () => {
   const page = stepsFor("quick")[3];
   assert.deepEqual(missingFor(page, { node_modules: true, wasm: true }), []);
@@ -106,6 +228,17 @@ test("summary: one line per step with its seconds, and a verdict", () => {
   ]);
   assert.match(bad, /FAILED: a, b/);
   assert.match(bad, /SKIPPED/);
+});
+
+test("summary: an up-to-date step reads plainly and is no failure; the last line has the wall seconds", () => {
+  const text = summary([
+    { name: "wasm build", status: "uptodate", seconds: 0, note: "built after crates/ last changed" },
+    { name: "page tests", status: "passed", seconds: 2 },
+  ], 12.34);
+  assert.match(text, /wasm build\s+UP TO DATE\s+built after crates\/ last changed/);
+  assert.match(text, /All passed\./);
+  assert.ok(text.endsWith("Whole check: 12.3s"));
+  assert.ok(!summary([{ name: "a", status: "passed", seconds: 1 }]).includes("Whole check"));
 });
 
 // ---- The file-size guard ----
@@ -253,4 +386,29 @@ test("size-exceptions.json: every listed part is over the limit", () => {
   for (const [path, parts] of Object.entries(listed)) {
     for (const n of Object.values(parts)) assert.ok(n > LINE_LIMIT, path);
   }
+});
+
+// check.mjs itself: what the tests above do not load. A slip in it would otherwise show
+// only when someone ran the check.
+test("check.mjs: runs, refuses an unknown option with 2, and passes its guards on this tree", () => {
+  const script = fileURLToPath(new URL("./check.mjs", import.meta.url));
+  const bad = spawnSync(process.execPath, [script, "--nope"], { encoding: "utf8" });
+  assert.equal(bad.status, 2, bad.stderr);
+  assert.match(bad.stderr, /Unknown option: --nope/);
+  const guard = spawnSync(process.execPath, [script, "--guard"], { encoding: "utf8" });
+  assert.match(guard.stdout, /Summary[\s\S]*scratch-file guard[\s\S]*file-size guard[\s\S]*Whole check:/);
+  assert.equal(guard.status, /FAILED/.test(guard.stdout) ? 1 : 0, guard.stdout);
+});
+
+// .config/nextest.toml names tests by their functions. A test renamed would drop out of the
+// list without a word, and be timed beside others on CI again.
+test("nextest.toml: every test it names is a test function in crates/", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const named = [...readFileSync(`${root}.config/nextest.toml`, "utf8").matchAll(/test\(([a-z0-9_]+)\)/g)].map((m) => m[1]);
+  assert.ok(named.length >= 4, `${named}`);
+  const rust = readdirSync(`${root}crates`, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".rs"))
+    .map((e) => readFileSync(`${e.parentPath}/${e.name}`, "utf8"))
+    .join("\n");
+  for (const name of named) assert.equal(rust.split(`fn ${name}()`).length - 1, 1, name);
 });
