@@ -30,6 +30,15 @@ impl<'a> Stands<'a> {
         Some(Stands { z: &map.z, under, nx: map.nx, ny: map.ny, cell: map.cell, start: map.start })
     }
 
+    /// Of a top and an underside given cell by cell, on the grid of `part`:
+    /// for the tests of the rules that read the stock.
+    #[cfg(test)]
+    pub(crate) fn given(z: &'a [f32], under: &'a [f32], part: &crate::against::ModelMap) -> Stands<'a> {
+        let grid = part.grid();
+        assert_eq!((z.len(), under.len()), (grid.nx * grid.ny, grid.nx * grid.ny));
+        Stands { z, under, nx: grid.nx, ny: grid.ny, cell: grid.cell, start: grid.start }
+    }
+
     /// The top and the underside at cell `c`.
     pub(crate) fn faces(&self, c: usize) -> (f32, f32) {
         (self.z[c], self.under[c])

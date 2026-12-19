@@ -16,7 +16,8 @@
 //! - **Left between two sides** (`web`): a cell counts where both faces have
 //!   cut over one another, material still stands, and no part checked holds
 //!   material. Cells that count make places, a place a part's where it lies
-//!   in a way through of the part or touches it. The stock is read cell by
+//!   in a way through of the part, touches it, or reaches it through one cell
+//!   that stands, not a tab's (a ledge a cell wide). The stock is read cell by
 //!   cell ([`stands`]). Of each place, the later
 //!   step of the list that cut there is found from the steps' own moves, as
 //!   the simulation cuts them, and told how far it stops short.
