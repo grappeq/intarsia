@@ -40,6 +40,15 @@ describe("the client of the core", () => {
     expect(await version).toBe("0.1.0");
   });
 
+  it("asks which side each step is cut from by the project alone", async () => {
+    const { client, workers } = setup();
+    const project = { steps: [] } as unknown as Parameters<typeof client.call<"stepSides">>[1];
+    const sides = client.call("stepSides", project);
+    expect(workers[0].sent).toEqual([{ id: 1, method: "stepSides", args: [project] }]);
+    workers[0].say({ id: 1, ok: true, value: [{ stepId: "a", side: 1 }] });
+    expect(await sides).toEqual([{ stepId: "a", side: 1 }]);
+  });
+
   it("tells a watcher how far its call is", async () => {
     const { client, workers } = setup();
     const seen: number[] = [];

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Built, Step, PocketPreview, Project, StockTimeline, TimelineStep } from "../core/types";
-import { aboveOrBelow, fmt, isByHand, stepColor, stockColor } from "../state/model";
+import { aboveOrBelow, fmt, isInlayBound, stepColor, stockColor } from "../state/model";
 import { originOf } from "../state/origin";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { STOCK, isCancelled, stockCalledOff, stockOf, stockRows } from "../state/work";
@@ -207,7 +207,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const chip = (index: number) => {
     const s = result.steps[index];
     const j = stepOf(s.stepId);
-    const glued = j && isByHand(j.task) ? stepOf(j.task.inlayId) : undefined;
+    const glued = j && isInlayBound(j.task) ? stepOf(j.task.inlayId) : undefined;
     return (
       <button
         key={s.stepId}

@@ -1,0 +1,153 @@
+/*
+ * The turn over of the material: the heading of each side in the list of operations, the turn's panel with its picture, and the
+ * line over the drawing. In a sheet of its own: app.css is on the size guard's list.
+ */
+:root {
+  /* The stock in the turn's picture: the tan the app shows it in, its under face a little paler. Not themed, as the stock is not. */
+  --turn-top: #dcbd8e;
+  --turn-under: #cfae7c;
+}
+
+/* The heading of a side: short facts in one line, which wraps on a narrow screen. It is no step: nothing in it is dragged or opened. */
+.jobs .side-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 8px 0 5px;
+  padding: 6px 2px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  min-width: 0;
+}
+.jobs .side-head:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.side-name {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.side-head span + span::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--line-strong);
+}
+
+/* The line over the drawing, while a step that cuts from another side than the first is open. */
+.canvas-side-note {
+  flex: none;
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0;
+  padding: 3px 8px;
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+/* The turn's panel: the picture of what the turn does, and the facts under it. */
+.turn-pic {
+  margin: 8px 0;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.turn-pic svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.turn-caps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.turn-plate {
+  fill: var(--turn-top);
+  stroke: var(--shape-edge);
+  stroke-width: 1;
+}
+.turn-plate-under {
+  fill: var(--turn-under);
+}
+.turn-mark {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.turn-origin-x {
+  stroke: var(--axis-x);
+  stroke-width: 2.5;
+}
+.turn-origin-y {
+  stroke: var(--axis-y);
+  stroke-width: 2.5;
+}
+.turn-axis-x {
+  stroke: var(--axis-x);
+  stroke-width: 1.5;
+  fill: none;
+}
+.turn-axis-y {
+  stroke: var(--axis-y);
+  stroke-width: 1.5;
+  fill: none;
+}
+.turn-head.turn-axis-x {
+  fill: var(--axis-x);
+  stroke: none;
+}
+.turn-head.turn-axis-y {
+  fill: var(--axis-y);
+  stroke: none;
+}
+.turn-letter {
+  font-size: 11px;
+  stroke: none;
+}
+.turn-letter.turn-axis-x {
+  fill: var(--axis-x);
+}
+.turn-letter.turn-axis-y {
+  fill: var(--axis-y);
+}
+.turn-arrow {
+  stroke: var(--muted);
+  stroke-width: 2;
+  fill: none;
+}
+.turn-arrow-head {
+  fill: var(--muted);
+}
+.turn-facts {
+  margin: 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.turn-fact {
+  display: grid;
+  grid-template-columns: minmax(0, 8.5em) minmax(0, 1fr);
+  gap: 0 12px;
+}
+.turn-fact dt {
+  color: var(--muted);
+}
+.turn-fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -216,7 +216,8 @@ const ids = (description: string): Schema => ({
   minItems: 1,
   description,
 });
-const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
+// The turn over is not offered to an agent yet: its commands come with the slice that gives them.
+const STEP_TYPES = (Object.keys(STEP_LABELS) as StepType[]).filter((type) => type !== "turn");
 
 function designOf(state: AppState) {
   const design = state.project.design;
@@ -755,6 +756,7 @@ const OPTIONAL_KEYS: Record<StepType, string[]> = {
   thread: ["fromModel"],
   glue: [],
   saw: [],
+  turn: [],
 };
 
 /** What each setting of a step means, for step_settings. From the data model (core/types.ts). */
@@ -866,6 +868,7 @@ const SETUP_USES: Record<StepType, string> = {
   thread: "safeHeight, plungeClearance and throughCut (a thread right through). rampAngle, helix and finishAllowance do not touch it.",
   glue: "Nothing: it is done by hand.",
   saw: "Nothing: it is done by hand.",
+  turn: "Nothing: it is done by hand.",
 };
 
 /** What `helix` does, for the schema and step_settings. */

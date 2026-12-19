@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary } from "./types";
+import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -147,6 +147,8 @@ export interface CoreApi {
   exportSteps(project: Project, stepIds: string[], given?: GivenMaps): Built;
   /** The ids of the project's models whose triangles the core lacks for building and can still be given (model/buildParts.ts): none for a project with no pocket down to the part. With `stepId`, the parts of that step's build, which the core holds before the others. */
   buildPartsLacking(project: Project, stepId?: string): number[];
+  /** Which side of the material each step of the list is cut from, and how the material lies, in the order of the list. Of the steps and their turns only: the drawing is not read. */
+  stepSides(project: Project): StepSide[];
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */
   checkFit(project: Project, stepId: string, given?: GivenMaps): FitCheck;
 }
