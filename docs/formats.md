@@ -1298,11 +1298,16 @@ stock, the header names the hole (how wide, and where it lies from the left and 
 edges of the stock as it lies now) and where the second lies from it in X and Y, or that
 there is none and the angle is set against an edge of the stock; what to do before says
 to set X0 Y0 on the hole's centre. No file probes: the operator finds the centre. Refused
-in words on the files after the turn: a hole whose shape is no longer in the drawing,
-one no locating holes for the probe above the turn are cut for (not suppressed), and a
-second that is the first. Said as a problem on the turn (`locator`), from the stock as
-the side it brings up sees it: a hole not open there (cut blind from another side, cut
-away, or not cut), and one with less than 2 mm of material standing round it.
+in words on the files after the turn: a hole whose shape is no longer in the drawing or
+is an open line, one no locating holes for the probe above the turn are cut for (not
+suppressed), and a second that is the first. Said as a problem on the turn (`locator`),
+from the stock as the side it brings up sees it, with what the other side cut beneath: a
+hole not open there (cut blind from another side, cut away, or not cut); one whose edge
+comes within 2 mm of the stock's edge as it lies, or runs off it; and one round which,
+within 2 mm of its edge, less than 2 mm of material stands, or less than the stock is
+thick where it is thinner. At each place round it what stands is the lesser of how high
+the top stands above the hole's floor and how thick the material is there, so that a
+pocket cut round a hole from the other side counts as much as one cut from above.
 
 `task` for locating holes: a hole at the centre of each of its shapes (the centre of area
 of its outer ring), `diameter` wide whatever the shape's own size. Since version 22.
@@ -1314,7 +1319,7 @@ of its outer ring), `diameter` wide whatever the shape's own size. Since version
 | `diameter` | mm, greater than 0. Default 6 with the probe, 4.1 with pins. |
 | `depth` | mm at full width, greater than 0; or `null` (default) for right through the stock. Pin holes always go right through, and a `depth` with `pins` is refused. |
 | `boardDepth` | mm, greater than 0, default 6: how deep pin holes go at full width into the board under the stock. Written with the probe too, and used only with pins. |
-| `toolId` | A drill as wide as the holes (to within 0.01 mm), which drills them, or a flat end mill narrower, which clears each as a pocket on a circle of the holes' size. Any other tool is refused in words. |
+| `toolId` | A drill as wide as the holes (to within 0.01 mm), which drills them, or a flat end mill narrower, which clears each as a pocket on a circle of the holes' size. A flat end mill as wide as the holes or wider, and any other tool, is refused in words. |
 
 All fields are written. An unknown `with`, a `depth` with pins and a size not above 0 are
 refused as the file is read, in words. Pin holes with no turn below them are refused on
@@ -1323,7 +1328,9 @@ the step. After a turn, the holes are cut where the shapes lie as the material l
 Pin holes have a second file, as an inlay's plug: the same holes, at the same X and Y from
 the same X0 Y0 as the step's own file, `boardDepth` deep into the board the stock is to lie
 on, with Z0 on the board's top whatever the stock's origin says. It is cut before the stock
-is laid on, says no side, and is named as the board's (`Plate-01-Pins-board.cnc`). Locating
+is laid on, says no side, and is named as the board's (`Plate-01-Pins-board.cnc`). It is
+cut with the tools' rows for the stock's material, which its notes say: no setting says
+what the board is made of. Locating
 holes are never glued in nor sawn. The files after a turn whose stretch before holds pin
 holes (not suppressed) say in their header that the stock lies on their pins.
 

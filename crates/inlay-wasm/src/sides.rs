@@ -29,15 +29,18 @@ pub(crate) fn sides(project_json: &str) -> Result<String, String> {
 
 /// Each step of the project's list, in its order, as `FoundAgain` JSON:
 /// how the origin of its side is found again, for the side's heading.
-/// `{ stepId, by, sizeError: { x, y }, words, locator? }`: `by` is
-/// `corner` (the stock's own point, against the L-bracket, and side 1),
-/// `locator` (the centre of a locator hole, with the probe) or `pins`;
-/// `sizeError.x` and `.y` how much of an error in the stock's width and
-/// depth moves the side, `all`, `half` or `none`; `words` one short line;
-/// `locator`, on a locator hole, `{ hole, at, diameter, second?, secondAt? }`:
-/// the hole's shape, its centre from the left and front edges of the stock
-/// as it lies, mm, its diameter, and the second hole's shape and where it
-/// lies from the first in X and Y.
+/// `{ stepId, by, sizeError?: { x, y }, words, locator?, refused? }`: `by`
+/// is `corner` (the stock's own point, against the L-bracket, and side 1),
+/// `locator` (the centre of a locator hole, with the probe), `pins`, or
+/// `nothing` (the turn above names a locator hole the side's files cannot
+/// be measured from: they are refused); `sizeError.x` and `.y` how much of
+/// an error in the stock's width and depth moves the side, `all`, `half` or
+/// `none`, left out with `nothing`; `words` one short line; `locator`, on a
+/// locator hole, `{ hole, at, diameter, second?, secondAt? }`: the hole's
+/// shape, its centre from the left and front edges of the stock as it lies,
+/// mm, its diameter, and the second hole's shape and where it lies from the
+/// first in X and Y; `refused`, with `nothing` alone, why, as the files are
+/// refused, a sentence each.
 #[wasm_bindgen(js_name = foundAgain)]
 pub fn found_again(project_json: &str) -> Result<String, JsError> {
     found(project_json).map_err(|e| JsError::new(&e))
@@ -111,6 +114,15 @@ mod tests {
         assert_eq!(at("b")["locator"]["secondAt"], serde_json::json!([-18.0, 1.0]));
         assert_eq!(at("c")["by"], "pins");
         assert!(at("c").get("locator").is_none());
+        assert!(at("b").get("refused").is_none());
         assert!(found("not json").unwrap_err().starts_with("Internal error"));
+        // The locator holes not cut: the side's origin cannot be found.
+        let mut not_cut = project.clone();
+        not_cut.steps.iter_mut().find(|s| s.id == "l").unwrap().suppressed = true;
+        let said: serde_json::Value = serde_json::from_str(&found(&serde_json::to_string(&not_cut).unwrap()).unwrap()).unwrap();
+        let b = said.as_array().unwrap().iter().find(|s| s["stepId"] == "b").unwrap().clone();
+        assert_eq!(b["by"], "nothing");
+        assert!(b.get("sizeError").is_none() && b.get("locator").is_none(), "{b}");
+        assert!(b["refused"][0].as_str().unwrap().starts_with("No locating holes for the probe above the turn are cut for shape 2"), "{b}");
     }
 }

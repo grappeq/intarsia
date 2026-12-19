@@ -9,7 +9,8 @@ fn of(p: &Project, id: &str) -> FoundAgain {
 }
 
 fn shares(f: &FoundAgain) -> (Share, Share) {
-    (f.size_error.x, f.size_error.y)
+    let error = f.size_error.unwrap_or_else(|| panic!("{f:?}"));
+    (error.x, error.y)
 }
 
 #[test]
@@ -73,10 +74,49 @@ fn on_a_locator_hole_the_size_does_not_matter_and_the_hole_is_given() {
     assert_eq!(json["by"], "locator");
     assert_eq!(json["sizeError"]["x"], "none");
     assert_eq!(json["locator"]["secondAt"][0], -18.0);
-    // One the files cannot be measured from is not said to be.
-    let mut gone = p.clone();
-    gone.steps[0].suppressed = true;
-    assert_eq!(of(&gone, "b").by, FoundBy::Corner);
+    // Found where it is found: nothing is refused, and none is written.
+    assert!(f.refused.is_empty() && json.get("refused").is_none(), "{json}");
+}
+
+#[test]
+fn where_the_locator_hole_is_refused_the_origin_is_found_by_nothing_and_why_is_given() {
+    let p = plate(vec![
+        locate("l", vec![2, 3], With::Probe, "t-d6"),
+        turned("t", Axis::Y, 2, Some(3)),
+        pocket("b", 0, 1.0),
+    ]);
+    // Not cut: the files after the turn are refused, and so not said to be
+    // found on the corner, nor on the hole.
+    let mut not_cut = p.clone();
+    not_cut.steps[0].suppressed = true;
+    let words = "The origin cannot be found: the locator hole it is measured from is refused";
+    for id in ["t", "b"] {
+        let f = of(&not_cut, id);
+        assert_eq!((f.by, f.size_error, f.locator, f.words.as_str()), (FoundBy::Nothing, None, None, words), "{id}");
+        assert_eq!(f.refused, origin_refusals(&not_cut, 2), "{id}");
+        assert!(f.refused[0].starts_with("No locating holes for the probe above the turn are cut for shape 2"), "{f:?}");
+    }
+    // Before the turn, as the material first lay.
+    assert_eq!(of(&not_cut, "l").by, FoundBy::Corner);
+    // Each refusal is given: here the hole gone and the second the first.
+    let mut both = p.clone();
+    both.design.as_mut().unwrap().regions.retain(|r| r.id != 2);
+    let Task::Turn(turn) = &mut both.steps[1].task else { panic!() };
+    turn.origin = Some(TurnOrigin { hole: 2, second: Some(2) });
+    let f = of(&both, "b");
+    assert_eq!(f.by, FoundBy::Nothing);
+    assert_eq!(
+        f.refused,
+        vec![
+            "The locator hole the files after the turn are measured from, shape 2, is no longer in the drawing.".to_string(),
+            "The second locator hole is the shape of the first: choose another shape, or none.".to_string(),
+        ]
+    );
+    // Written for the page: no error in the size is said, and why is.
+    let json = serde_json::to_value(&f).unwrap();
+    assert_eq!(json["by"], "nothing");
+    assert!(json.get("sizeError").is_none() && json.get("locator").is_none(), "{json}");
+    assert_eq!(json["refused"][0], f.refused[0].as_str());
 }
 
 #[test]

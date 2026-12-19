@@ -18,6 +18,9 @@ pub enum FoundBy {
     /// Pins in the board under the stock, through holes mirrored about the
     /// line of the turn.
     Pins,
+    /// Nothing: the turn above names a locator hole the files of the side
+    /// cannot be measured from, and they are refused.
+    Nothing,
 }
 
 /// How much of an error in the stock's size moves a side, along one axis.
@@ -72,11 +75,18 @@ pub struct LocatorPlace {
 pub struct FoundAgain {
     pub step_id: String,
     pub by: FoundBy,
-    pub size_error: SizeError,
+    /// None where the origin cannot be found: nothing is said of what an
+    /// error in the stock's size does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_error: Option<SizeError>,
     /// One short line for the side's heading.
     pub words: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locator: Option<LocatorPlace>,
+    /// Where the origin cannot be found, why: the words the files of the
+    /// side are refused with.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
 }
 
 /// What an error in the stock's size does along an axis, with the origin
@@ -95,7 +105,9 @@ fn share(flipped: bool, middle: bool) -> Share {
 /// found again: before the first turn on the stock's own point, which
 /// nothing moves; after a turn on a locator hole where the turn names one,
 /// else on pins where a step with pins stands in the stretch before the
-/// turn, else on the stock's own point, against the L-bracket.
+/// turn, else on the stock's own point, against the L-bracket. Where the
+/// turn names a locator hole the files cannot be measured from, nothing:
+/// the origin cannot be found, and the refusal's words are given.
 pub fn found_again(project: &Project) -> Vec<FoundAgain> {
     let stretches = stretches(project);
     let lies = lies(project);
@@ -109,14 +121,26 @@ pub fn found_again(project: &Project) -> Vec<FoundAgain> {
             let found = |by, size_error, words: &str, locator| FoundAgain {
                 step_id: step.id.clone(),
                 by,
-                size_error,
+                size_error: Some(size_error),
                 words: words.to_string(),
                 locator,
+                refused: Vec::new(),
             };
             if stretches[index] == 0 {
                 return found(FoundBy::Corner, none, "As the material first lay: nothing to find again", None);
             }
-            if let Some(Ok(located)) = located(project, stretch_start(project, index)) {
+            let located = located(project, stretch_start(project, index));
+            if let Some(Err(refused)) = located {
+                return FoundAgain {
+                    step_id: step.id.clone(),
+                    by: FoundBy::Nothing,
+                    size_error: None,
+                    words: "The origin cannot be found: the locator hole it is measured from is refused".to_string(),
+                    locator: None,
+                    refused,
+                };
+            }
+            if let Some(Ok(located)) = located {
                 // To the thousandth, as the files say them.
                 let micro = |v: f64| (v * 1000.0).round() / 1000.0 + 0.0;
                 let (hole, second) = (located.hole, located.second);

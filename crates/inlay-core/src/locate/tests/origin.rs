@@ -113,6 +113,97 @@ fn with_z0_on_the_bed_the_hole_still_gives_x0_y0() {
 }
 
 #[test]
+fn the_work_origin_of_the_stock_does_not_move_the_files_measured_from_the_hole() {
+    use crate::project::{OriginX, OriginY};
+    for about in [Axis::Y, Axis::X] {
+        let corner = through(&on_the_corner(&located(about, true)));
+        for (x, y, at) in [
+            (OriginX::Right, OriginY::Bottom, [60.0, 0.0]),
+            (OriginX::Left, OriginY::Top, [0.0, 40.0]),
+            (OriginX::Right, OriginY::Top, [60.0, 40.0]),
+            (OriginX::Middle, OriginY::Middle, [30.0, 20.0]),
+        ] {
+            let mut p = located(about, true);
+            (p.base.origin.x, p.base.origin.y) = (x, y);
+            let t = through(&p);
+            // After the turn: from the hole's centre, whatever the stock's
+            // origin, each cut where it lies with the corner as origin.
+            for id in ["b", "c"] {
+                let (a, b) = (moves(&file_of(&t, id).gcode, hole_lies(about)), moves(&file_of(&corner, id).gcode, [0.0, 0.0]));
+                assert_eq!(a.len(), b.len(), "{about:?} {x:?} {y:?} {id}");
+                for (m, n) in a.iter().zip(&b) {
+                    assert!(m.iter().zip(n).all(|(u, v)| (u - v).abs() <= 0.0015), "{about:?} {x:?} {y:?} {id}: {m:?} {n:?}");
+                }
+                let before = file_of(&t, id).before.join("\n");
+                assert!(!before.contains("exactly"), "{before}");
+            }
+            // The very file it is with the origin at the left front corner.
+            assert_eq!(file_of(&t, "b").gcode, file_of(&through(&located(about, true)), "b").gcode, "{about:?} {x:?} {y:?}");
+            // Before it, from the point of the stock its origin names.
+            for id in ["l", "a"] {
+                let (a, b) = (moves(&file_of(&t, id).gcode, at), moves(&file_of(&corner, id).gcode, [0.0, 0.0]));
+                assert!(a.iter().zip(&b).all(|(m, n)| m.iter().zip(n).all(|(u, v)| (u - v).abs() <= 0.0015)), "{about:?} {x:?} {y:?} {id}");
+            }
+            assert!(**t.snapshots.last().unwrap() == **corner.snapshots.last().unwrap(), "{about:?} {x:?} {y:?}");
+        }
+    }
+}
+
+/// Locator holes at shapes 2 and 3, a turn about Y measured from hole 2, a
+/// pocket, a second turn about X, measured from hole `second` where given,
+/// and pockets after it.
+fn turned_twice(second: Option<u32>) -> Project {
+    plate(vec![
+        locate("l", vec![2, 3], With::Probe, "t-d6"),
+        turned("t", Axis::Y, 2, None),
+        pocket("b", 0, 1.5),
+        match second {
+            Some(hole) => turned("u", Axis::X, hole, None),
+            None => turn("u", Axis::X),
+        },
+        pocket("d", 1, 1.0),
+        pocket("e", 0, 2.0),
+    ])
+}
+
+#[test]
+fn after_a_second_turn_the_files_are_measured_from_its_own_origin() {
+    let corner = through(&on_the_corner(&turned_twice(None)));
+    let same = |t: &Timeline, id: &str, at: [f64; 2]| {
+        let (a, b) = (moves(&file_of(t, id).gcode, at), moves(&file_of(&corner, id).gcode, [0.0, 0.0]));
+        a.len() == b.len() && a.iter().zip(&b).all(|(m, n)| m.iter().zip(n).all(|(u, v)| (u - v).abs() <= 0.0015))
+    };
+    // With none of its own, from the stock's own point again.
+    let plain = through(&turned_twice(None));
+    for id in ["d", "e"] {
+        assert_eq!(file_of(&plain, id).gcode, file_of(&corner, id).gcode, "{id}");
+    }
+    assert!(same(&plain, "b", hole_lies(Axis::Y)));
+    // With its own, hole 3: spun half round, shape 3 at 28, 33 lies at 32, 7.
+    let own_hole = through(&turned_twice(Some(3)));
+    for id in ["d", "e"] {
+        assert!(same(&own_hole, id, [32.0, 7.0]), "{id}");
+        let head = header(&file_of(&own_hole, id).gcode).join("\n");
+        assert!(head.contains("The hole is 32 mm from the left edge and 7 mm from the front edge of the stock as it lies now"), "{head}");
+    }
+    assert_eq!(file_of(&own_hole, "b").gcode, file_of(&plain, "b").gcode);
+    // Hole 2 again, as the material lies then: at 50, 8.
+    let again = through(&turned_twice(Some(2)));
+    assert!(same(&again, "d", [50.0, 8.0]));
+    assert!(header(&file_of(&again, "d").gcode).join("\n").contains("The hole is 50 mm from the left edge and 8 mm from the front edge"));
+    // Its hole is open on side 3, right through: nothing is said of it.
+    assert!(went(&own_hole, "u").problems.iter().all(|s| s.kind != crate::sim::ProblemKind::Locator), "{:?}", went(&own_hole, "u").problems);
+    // What a file is kept by differs with the origin it is measured from,
+    // and not before the second turn.
+    let (p, q, r) = (turned_twice(None), turned_twice(Some(3)), turned_twice(Some(2)));
+    for index in [4, 5] {
+        let keys = [key(&p, index), key(&q, index), key(&r, index)];
+        assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2], "{keys:?}");
+    }
+    assert!(key(&p, 2) == key(&q, 2) && key(&q, 2) == key(&r, 2));
+}
+
+#[test]
 fn no_file_probes() {
     for about in [Axis::Y, Axis::X] {
         let t = through(&located(about, true));
@@ -139,6 +230,14 @@ fn a_locator_hole_that_cannot_be_found_is_refused_in_words() {
     let mut gone = located(Axis::Y, false);
     gone.design.as_mut().unwrap().regions.retain(|r| r.id != 2);
     assert!(refused(&gone).contains("The locator hole the files after the turn are measured from, shape 2, is no longer in the drawing."), "{}", refused(&gone));
+    // An open line has no centre a hole is cut at.
+    let mut line = located(Axis::Y, false);
+    line.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 2).unwrap().open = true;
+    assert!(
+        refused(&line).contains("The locator hole the files after the turn are measured from, shape 2, is an open line: a hole is cut at the centre of a closed shape. Choose a closed shape."),
+        "{}",
+        refused(&line)
+    );
     let mut not_cut = located(Axis::Y, false);
     not_cut.steps[0].suppressed = true;
     assert!(

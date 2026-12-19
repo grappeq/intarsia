@@ -263,11 +263,17 @@ pub fn located(project: &Project, turn: usize) -> Option<Result<Located, Vec<Str
     let origin = turn_at(project, turn)?.origin?;
     let find = |shape: u32, label: &str| -> Result<Hole, String> {
         let design = project.design.as_ref();
+        let open = design.is_some_and(|d| d.regions.iter().any(|r| r.id == shape && r.open));
         let region = design
             .map(|d| d.placed_regions(&[shape]))
             .and_then(|found| found.into_iter().next())
-            .ok_or_else(|| {
-                format!("The {label} the files after the turn are measured from, shape {shape}, is no longer in the drawing.")
+            .ok_or_else(|| match open {
+                true => format!(
+                    "The {label} the files after the turn are measured from, shape {shape}, is an open line: a hole is cut at the centre of a closed shape. Choose a closed shape."
+                ),
+                false => format!(
+                    "The {label} the files after the turn are measured from, shape {shape}, is no longer in the drawing."
+                ),
             })?;
         let cut = project.steps[..turn].iter().rev().find_map(|s| match &s.task {
             Task::Locate(l) if l.with == With::Probe && !project.is_suppressed(s) && s.region_ids.contains(&shape) => {
