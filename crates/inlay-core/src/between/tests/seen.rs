@@ -81,3 +81,23 @@ fn a_part_flat_underneath_keeps_no_underside() {
 fn column_of(v: f64, grid: Grid) -> usize {
     (v / grid.cell) as usize
 }
+
+/// The part seen turned is kept by the material's size too, which the
+/// mirror reads: a width edited by a hundredth, on the same grid, makes it
+/// anew, as a cold taking through would.
+#[test]
+fn the_part_seen_is_made_anew_for_a_size_edited_on_the_same_grid() {
+    let (own, grid, size) = small();
+    let lie = Lie::FIRST.turned(crate::turn::Turn::over(Axis::Y));
+    let (mut cache, mut used) = (Seen::default(), Vec::new());
+    let first = cache.map(&mut used, &own, lie, lie.up(), size);
+    cache.maps = used;
+    let wider = [size[0] + 0.01, size[1], size[2]];
+    assert_eq!(Grid::of_stock(wider[0], wider[1]), grid, "the same grid");
+    let mut used = Vec::new();
+    let again = cache.map(&mut used, &own, lie, lie.up(), wider);
+    assert!(!Rc::ptr_eq(&first, &again), "made anew");
+    let cold = Seen::default().map(&mut Vec::new(), &own, lie, lie.up(), wider);
+    assert_eq!((again.key(), again.window()), (cold.key(), cold.window()));
+    assert_ne!(again.key(), first.key());
+}

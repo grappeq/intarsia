@@ -110,7 +110,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let now = sides.stretch(at.steps.len() - 1);
     let size = sides.kept.size;
     let lies = &sides.kept.lies;
-    let Some(stands) = Stands::of(stock) else {
+    let Some(stands) = Stands::of(stock, sides.axes()) else {
         return Ends::default();
     };
     // The tabs of the steps, held against the stock: not left between the sides.
@@ -124,7 +124,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
     // The stock seen from each face, as it was last cut from there.
     let faces: Vec<(Face, Option<(Lie, HeightMap, Vec<u8>)>)> =
         [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face, size))).collect();
-    let found = left_between(sides, at, now, &list, &tabs::mask(&tabs, stock.map.z.len()));
+    let found = left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len()));
     let tab_of: std::collections::HashMap<usize, usize> =
         tabs.iter().enumerate().flat_map(|(k, tab)| tab.cells.iter().map(move |&c| (c, k))).collect();
     let ids: Vec<String> = at.steps.iter().map(|went| went.step_id.clone()).collect();
@@ -185,15 +185,26 @@ fn made(sides: &Sides, at: &End) -> Ends {
 
 /// The places left between the sides at the end of the list, of the parts
 /// as stretch `now`, the last, sees them, each with the later step that cut
-/// there; the cells of `not`, the tabs', are not left between.
-fn left_between(sides: &Sides, at: &End, now: usize, list: &List, not: &[bool]) -> Vec<Found> {
+/// there, the stock read as `stands` reads it; the cells of `not`, the
+/// tabs', are not left between.
+///
+/// How far the later step stops short is the thickest that stands where it
+/// cut last, and the depth that meets is the other side's cut from its own
+/// face, the deepest over those cells: the depth a flat end mill's floor
+/// must reach. A V-bit or a ball end cuts less with its flank than with its
+/// tip, so where one is the later step, the cells its flank grazes at the
+/// groove's edge count: it is said short by up to the other side's floor
+/// beside the groove, never more, and by at least what stands under its
+/// tip. Cut to the depth said, its tip meets the other side, and its flank
+/// still leaves material either side of the groove.
+fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stands, not: &[bool]) -> Vec<Found> {
     let stock = at.stock;
     let ups: Vec<&crate::against::ModelMap> = sides.lists[now].iter().map(|(_, _, part)| *part).collect();
-    let places = web::places(stock, &ups, not);
+    let places = web::places(stock, stands, &ups, not);
     if places.is_empty() {
         return Vec::new();
     }
-    let Some((under, t)) = stock.underside() else {
+    let Some((_, t)) = stock.underside() else {
         return Vec::new();
     };
     let map = &stock.map;
@@ -212,7 +223,7 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, not: &[bool]) 
         let n = place.cells.len();
         let range = from..from + n;
         from += n;
-        let thick = |c: usize| map.z[c] - under[c];
+        let thick = |c: usize| stands.thick(c);
         let thickest = place.cells.iter().map(|&c| thick(c)).fold(f32::NEG_INFINITY, f32::max);
         let most: Vec<usize> = place.cells.iter().copied().filter(|&c| thick(c) >= thickest - MOST_HAIR).collect();
         let at_cell = middle(&most, map.nx);
@@ -227,7 +238,13 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, not: &[bool]) 
                 let mine: Vec<usize> = range.clone().filter(|&i| lasts[face][i] == Some(index)).map(|i| cells[i]).collect();
                 let short = mine.iter().map(|&c| thick(c)).fold(0.0f32, f32::max);
                 // The other side's cut, from the step's own face.
-                let meets = mine.iter().map(|&c| if face == 0 { -under[c] } else { t + map.z[c] }).fold(0.0f32, f32::max);
+                let meets = mine
+                    .iter()
+                    .map(|&c| {
+                        let (z, u) = stands.reading(c);
+                        if face == 0 { -u } else { t + z }
+                    })
+                    .fold(0.0f32, f32::max);
                 Some((index, numbers.get(other).copied().unwrap_or(1), rounded(f64::from(short), 4), rounded(f64::from(meets), 4)))
             }
             _ => None,

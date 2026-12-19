@@ -16,7 +16,10 @@
 //! - **Left between two sides** (`web`): a cell counts where both faces have
 //!   cut over one another, material still stands, and no part checked holds
 //!   material. Cells that count make places, a place a part's where it lies
-//!   in a way through of the part or touches it. Of each place, the later
+//!   in a way through of the part or touches it. Where the material's size
+//!   is not a whole number of cells, a side after a turn is cut on a grid a
+//!   part of a cell off the first, and the stock is read through it
+//!   ([`stands`]). Of each place, the later
 //!   step of the list that cut there is found from the steps' own moves, as
 //!   the simulation cuts them, and told how far it stops short.
 //! - **What still joins a part** after the last step ([`joins`]), and **the
@@ -171,28 +174,33 @@ impl PartialEq for Below {
 /// list to the next, and what the end of the list came to.
 #[derive(Debug, Default, Clone)]
 pub struct Seen {
-    /// By the part's map's key, the lie, and the face of the part up.
-    maps: Vec<(String, Lie, Face, Rc<ModelMap>)>,
+    maps: Vec<SeenMap>,
     ends: Option<(u64, Rc<end::Ends>)>,
 }
+
+/// A part as a lie sees it, by the part's map's key, the lie, the face of
+/// the part up, and the material's size as it first lay, to the bit: the
+/// mirror reads the true size.
+type SeenMap = (String, Lie, Face, [u64; 3], Rc<ModelMap>);
 
 impl Seen {
     /// The part of `map` as the material lying as `lie` sees it with
     /// `face` of it up, of a material `size` large as it first lay: kept,
     /// or made; `used` keeps it.
-    fn map(&mut self, used: &mut Vec<(String, Lie, Face, Rc<ModelMap>)>, map: &ModelMap, lie: Lie, face: Face, size: [f64; 3]) -> Rc<ModelMap> {
-        let same = |(key, l, f, _): &&(String, Lie, Face, Rc<ModelMap>)| key == map.key() && *l == lie && *f == face;
+    fn map(&mut self, used: &mut Vec<SeenMap>, map: &ModelMap, lie: Lie, face: Face, size: [f64; 3]) -> Rc<ModelMap> {
+        let bits = size.map(f64::to_bits);
+        let same = |(key, l, f, s, _): &&SeenMap| key == map.key() && *l == lie && *f == face && *s == bits;
         if let Some(made) = used.iter().find(same) {
-            return made.3.clone();
+            return made.4.clone();
         }
-        let found = self.maps.iter().find(same).map(|kept| kept.3.clone());
+        let found = self.maps.iter().find(same).map(|kept| kept.4.clone());
         let seen = found.unwrap_or_else(|| {
             let grid = map.grid();
             let flip = Flip::on(Lie::FIRST, lie, size, grid.cell, grid.nx, grid.ny);
-            let key = format!("{}|seen {:?} {face:?}", map.key(), lie.rotation());
+            let key = format!("{}|seen {:?} {face:?} {bits:?}", map.key(), lie.rotation());
             Rc::new(map.seen(key, flip.window(map.window()), |i, j| flip.read(i, j), face == Face::Bottom, size[2] as f32))
         });
-        used.push((map.key().to_string(), lie, face, seen.clone()));
+        used.push((map.key().to_string(), lie, face, bits, seen.clone()));
         seen
     }
 }
@@ -278,6 +286,12 @@ impl<'a> Sides<'a> {
     /// Whether the list turns the material.
     pub(crate) fn turns(&self) -> bool {
         self.kept.lies.len() > 1
+    }
+
+    /// Along X and along Y: whether the material lies reversed along it in
+    /// a stretch of the list ([`stands::reversed`]).
+    pub(crate) fn axes(&self) -> [bool; 2] {
+        stands::reversed(&self.kept.lies)
     }
 
     /// How the material lies in stretch `now`.

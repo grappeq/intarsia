@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use super::stands::Stands;
 use super::{asked_as, web, Below, Sides, THIN_BETWEEN};
 use crate::against::{self, ModelMap, THIN_ON_PART};
 use crate::asked::Asked;
@@ -43,10 +44,13 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let (mut worst, mut kinds) = against::thinned(&from_below, &parts, &by, &floors, smallest, stride);
     let ups: Vec<&ModelMap> = list.iter().map(|(_, _, part)| *part).collect();
     let dx = map.nx.div_ceil(stride);
-    for place in web::places(stock, &ups, &[]) {
+    let Some(stands) = Stands::of(stock, sides.axes()) else {
+        return;
+    };
+    for place in web::places(stock, &stands, &ups, &[]) {
         for &at in &place.cells {
             let block = (at / map.nx / stride) * dx + (at % map.nx) / stride;
-            let left = map.z[at] - under[at];
+            let left = stands.thick(at);
             between(&mut snapshot.against, &mut snapshot.against_kinds, block, left);
             between(&mut worst, &mut kinds, block, left);
         }

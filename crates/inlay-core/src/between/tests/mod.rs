@@ -11,8 +11,11 @@ use crate::turn::tests::{step, turn};
 use crate::turn::Axis;
 
 mod brass;
+mod coarse;
 mod joins;
+mod mirror;
 mod seen;
+mod sloped;
 mod tabs;
 mod under;
 
@@ -82,11 +85,17 @@ fn pocket(id: &str, regions: Vec<u32>, depth: f64) -> Step {
 /// A material `W` by `H`, `T` thick, with the parts and the shapes given
 /// and the steps.
 fn material(parts: &[(PlacedModel, Vec<Triangle>)], shapes: Vec<DesignRegion>, steps: Vec<Step>) -> (Project, Maps) {
+    sized(W, H, parts, shapes, steps)
+}
+
+/// As [`material`], of a material `w` by `h`, on a machine that takes it.
+fn sized(w: f64, h: f64, parts: &[(PlacedModel, Vec<Triangle>)], shapes: Vec<DesignRegion>, steps: Vec<Step>) -> (Project, Maps) {
     let mut p = crate::build::tests::project();
     p.base.thickness = T;
     p.steps = steps;
+    p.machine.travel = [p.machine.travel[0].max(w + 10.0), p.machine.travel[1].max(h + 10.0)];
     let design = p.design.as_mut().unwrap();
-    (design.width, design.height) = (W, H);
+    (design.width, design.height) = (w, h);
     design.layers = vec![Layer { id: 0, name: "Drawing".into(), hidden: false, locked: false, color: None, model: None }];
     for (placed, _) in parts {
         design.layers.push(Layer { id: placed.id, name: placed.name.clone(), hidden: false, locked: true, color: None, model: Some(placed.id) });

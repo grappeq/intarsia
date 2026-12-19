@@ -9,13 +9,16 @@
 //!   frame of the side up at the end by the cell-to-cell rule of the views.
 //! - **Its thickness as cut** is that top above the face underneath as the
 //!   material lay: what the step meant it to be.
-//! - **Cut into**: a step later in the list lowered one of its cells, from
-//!   either face, as its own moves cut (`super::web::last_lowered`), and the
-//!   tab is thinner there than as cut, or open. The last such step is said,
-//!   with its side.
+//! - **Cut into**: the tab is thinner than as cut at one of its cells, or
+//!   open there. The step said is the last of the list, other than the one
+//!   that made it, that lowered such a cell, from either face, as its own
+//!   moves cut (`super::web::last_lowered`), with its side; where none is
+//!   found (a step by hand, or one whose moves or tools are not known), the
+//!   tab is still said cut into, with no step.
 //! - **What is left**: the least thickness over its cells that still stand
-//!   (`super::stands`); nothing where none does. Only a tab of which nothing
-//!   is left is a warning on the step that made it: a tab thinned is a fact.
+//!   (`super::stands`); nothing where none does. Only a tab cut into of
+//!   which nothing is left is a warning on the step that made it: a tab
+//!   thinned is a fact.
 
 use serde::Serialize;
 
@@ -37,8 +40,8 @@ const TOP_HAIR: f64 = 1e-3;
 const THINNER: f32 = 1e-3;
 
 /// Of a step with tabs, at the end of a list that turns the material: how
-/// many it has on the stock, how many stand whole, and each that a later
-/// step cut into, at most [`MOST_HELD`], with how many more there are.
+/// many it has on the stock, how many stand whole, and each that is cut
+/// into, at most [`MOST_HELD`], with how many more there are.
 /// Lengths mm to a ten-thousandth, places to a hundredth.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,7 +54,7 @@ pub struct TabsHeld {
     pub more: usize,
 }
 
-/// A tab cut into by a later step.
+/// A tab cut into by another step.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabCut {
@@ -60,9 +63,12 @@ pub struct TabCut {
     /// Its thickness as cut, and what is left: None where nothing is.
     pub as_cut: f64,
     pub left: Option<f64>,
-    /// The side and the step that cut into it last.
-    pub side: usize,
-    pub step_id: String,
+    /// The side and the step that cut into it last: None where no step is
+    /// found to have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_id: Option<String>,
 }
 
 /// One tab of a step, held against the stock at the end.
@@ -77,7 +83,9 @@ pub(crate) struct Tab {
     pub cells: Vec<usize>,
     pub as_cut: f64,
     pub left: Option<f64>,
-    /// The step that cut into it last, by its place in the list.
+    /// Whether it is cut into, and the step found to have cut into it last,
+    /// by its place in the list.
+    pub cut: bool,
     pub cut_by: Option<usize>,
 }
 
@@ -132,7 +140,7 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
                 continue;
             }
             let as_cut = (top + t).clamp(0.0, t);
-            out.push(Tab { step: index, at: first_frame(lie, list.size, tab.at), cells, as_cut: rounded(as_cut, 4), left: None, cut_by: None });
+            out.push(Tab { step: index, at: first_frame(lie, list.size, tab.at), cells, as_cut: rounded(as_cut, 4), left: None, cut: false, cut_by: None });
         }
     }
     held(&mut out, list, stock, end);
@@ -152,8 +160,8 @@ fn window_of(ring: &[[f64; 2]], cell: f64, nx: usize, ny: usize) -> Option<Windo
     (i1 > i0 && j1 > j0).then(|| Window { x0: i0, y0: j0, w: i1 - i0, h: j1 - j0 })
 }
 
-/// What is left of each tab at the end, and the later step that cut into
-/// it, where one did.
+/// What is left of each tab at the end, whether it is cut into, and the
+/// step found to have cut into it, where one is.
 fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
     let cells: Vec<usize> = tabs.iter().flat_map(|tab| tab.cells.iter().copied()).collect();
     if cells.is_empty() {
@@ -167,13 +175,13 @@ fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
         let range = from..from + tab.cells.len();
         from = range.end;
         let (as_cut, step) = (tab.as_cut as f32, tab.step);
-        // Open, or thinner: not a cell of the mirror's sliver, which is as
-        // thick as cut and only beside what is open.
+        // Open, or thinner, as the stock is read (`super::stands`).
         let thinner = |c: usize| stock.open(c) || stock.thick(c) < as_cut - THINNER;
-        let later = |k: usize| lasts.iter().filter_map(|last| last[k]).filter(|&index| index > step).max();
-        let cut_by = range.zip(&tab.cells).filter(|(_, &c)| thinner(c)).filter_map(|(k, _)| later(k)).max();
+        let other = |k: usize| lasts.iter().filter_map(|last| last[k]).filter(|&index| index != step).max();
+        let cut: Vec<usize> = range.zip(&tab.cells).filter(|(_, &c)| thinner(c)).map(|(k, _)| k).collect();
+        let cut_by = cut.iter().filter_map(|&k| other(k)).max();
         let left = tab.cells.iter().filter(|&&c| stock.stands(c)).map(|&c| stock.thick(c)).reduce(f32::min);
-        (tab.cut_by, tab.left) = (cut_by, left.map(|v| rounded(f64::from(v), 4)));
+        (tab.cut, tab.cut_by, tab.left) = (!cut.is_empty(), cut_by, left.map(|v| rounded(f64::from(v), 4)));
     }
 }
 
@@ -191,28 +199,31 @@ pub(crate) fn of_steps(tabs: &[Tab], project: &Project, steps: &[StepRun]) -> Ve
             let mine: Vec<&Tab> = tabs.iter().filter(|tab| tab.step == index).collect();
             let cut: Vec<TabCut> = mine
                 .iter()
-                .filter_map(|tab| {
-                    let by = tab.cut_by?;
-                    Some(TabCut { at: tab.at, as_cut: tab.as_cut, left: tab.left, side: side(by), step_id: steps.get(by).map_or(String::new(), |w| w.step_id.clone()) })
+                .filter(|tab| tab.cut)
+                .map(|tab| TabCut {
+                    at: tab.at,
+                    as_cut: tab.as_cut,
+                    left: tab.left,
+                    side: tab.cut_by.map(side),
+                    step_id: tab.cut_by.map(|by| steps.get(by).map_or(String::new(), |w| w.step_id.clone())),
                 })
                 .collect();
-            let gone: Vec<&Tab> = mine.iter().copied().filter(|tab| tab.cut_by.is_some() && tab.left.is_none()).collect();
-            // One warning for each step that cut tabs away.
+            let gone: Vec<&Tab> = mine.iter().copied().filter(|tab| tab.cut && tab.left.is_none()).collect();
+            // One warning for each step that cut tabs away, and one for
+            // those cut away by no step found, last.
             let mut said = Vec::new();
-            let mut cutters: Vec<usize> = gone.iter().filter_map(|tab| tab.cut_by).collect();
-            cutters.sort_unstable();
+            let mut cutters: Vec<Option<usize>> = gone.iter().map(|tab| tab.cut_by).collect();
+            cutters.sort_unstable_by_key(|by| (by.is_none(), *by));
             cutters.dedup();
             for by in cutters {
-                let of: Vec<&&Tab> = gone.iter().filter(|tab| tab.cut_by == Some(by)).collect();
+                let of: Vec<&&Tab> = gone.iter().filter(|tab| tab.cut_by == by).collect();
                 let [x, y] = of[0].at;
                 let (which, them) = if of.len() == 1 { ("1 of its tabs, at".to_string(), "it") } else { (format!("{} of its tabs, the first at", of.len()), "them") };
-                said.push(format!(
-                    "Nothing is left of {which} X {} Y {} mm: \"{}\" cut {them} away from {}.",
-                    said_mm(x),
-                    said_mm(y),
-                    name(by),
-                    side_name(side(by))
-                ));
+                let how = match by {
+                    Some(by) => format!("\"{}\" cut {them} away from {}", name(by), side_name(side(by))),
+                    None => format!("{them} {} cut away, by no step that can be named", if of.len() == 1 { "was" } else { "were" }),
+                };
+                said.push(format!("Nothing is left of {which} X {} Y {} mm: {how}.", said_mm(x), said_mm(y)));
             }
             let more = cut.len().saturating_sub(MOST_HELD);
             let held = TabsHeld {

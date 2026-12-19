@@ -1,10 +1,14 @@
 //! A tab held against the stock: cut into from the other side, thinned or
-//! cut away; tabs laid by spacing on parts that are not rectangles; the
-//! same answers warm and cold; nothing new in a list with no turn.
+//! cut away, by a step known or not, after one turn or two; tabs laid by
+//! spacing on parts that are not rectangles; the same answers warm and
+//! cold; nothing new in a list with no turn.
 
-use super::joins::{contour, tabbed};
+use super::joins::{contour, long_tabs, tabbed, LONG, REBATE};
 use super::*;
+use crate::between::stands::{reversed, Stands};
+use crate::between::web::List;
 use crate::between::{JointKind, StillJoined, TabsHeld};
+use crate::timeline::tests::stock_after;
 
 /// The tab across which the rebate runs, as the material first lay: on the
 /// tool's centre line, halfway along where it lifts.
@@ -29,7 +33,7 @@ fn a_tab_thinned_from_side_2(about: Axis, second: f64) {
     assert_eq!((held.tabs, held.whole, held.gone, held.cut_into.len(), held.more), (4, 3, 0, 1, 0), "{held:#?}");
     let cut = &held.cut_into[0];
     assert!(near(cut.at, TAB), "{cut:?}");
-    assert_eq!((cut.as_cut, cut.left, cut.side, cut.step_id.as_str()), (1.0, Some(0.4), 2, "four"));
+    assert_eq!((cut.as_cut, cut.left, cut.side, cut.step_id.as_deref()), (1.0, Some(0.4), Some(2), Some("four")));
     for went in &t.steps {
         assert!(!went.warnings.iter().any(|w| w.starts_with("Nothing is left") || w.starts_with("Stops")) || (second < 3.0 && went.step_id == "two"), "{}: {:?}", went.step_id, went.warnings);
     }
@@ -73,7 +77,7 @@ fn a_tab_cut_away_from_side_2(about: Axis, depth: f64) {
     assert_eq!((held.tabs, held.whole, held.gone), (4, 3, 1), "{depth}: {held:#?}");
     let cut = &held.cut_into[0];
     assert!(near(cut.at, TAB), "{cut:?}");
-    assert_eq!((cut.as_cut, cut.left, cut.side, cut.step_id.as_str()), (1.0, None, 2, "four"));
+    assert_eq!((cut.as_cut, cut.left, cut.side, cut.step_id.as_deref()), (1.0, None, Some(2), Some("four")));
     let long = t.steps.iter().find(|w| w.step_id == "long").unwrap();
     assert_eq!(
         long.warnings.iter().filter(|w| w.starts_with("Nothing")).collect::<Vec<_>>(),
@@ -229,4 +233,104 @@ fn a_list_with_no_turn_says_nothing_of_it() {
     let t = timeline_with(&q, &mut Cache::default(), Some(&maps)).unwrap();
     assert!(t.steps.iter().all(|w| w.tabs_held.is_none()));
     assert!(t.models[0].turned.still_joined.is_none());
+}
+
+/// The brass case with tabs, the rebate `depth` deep across one tab, the
+/// rebate's step taken as one whose moves are not known (as a step done by
+/// hand is): the tabs held as the list leaves them, of the contour.
+fn cut_by_a_step_not_known(depth: f64) -> (TabsHeld, Vec<String>) {
+    let (p, _) = tabbed(Axis::Y, 3.0, Some(depth));
+    let mut cache = Cache::default();
+    let t = timeline_with(&p, &mut cache, None).unwrap();
+    let stock = stock_after(&cache, &p, 4).expect("kept");
+    let lies = crate::turn::lies(&p);
+    let stands = Stands::of(&stock, reversed(&lies)).unwrap();
+    let mut steps = t.steps.clone();
+    steps[4].by_hand = true;
+    let list = List { lies: &lies, steps: &steps, files: &t.files, size: crate::views::size_of(&p) };
+    let tabs = crate::between::tabs::tabs(&list, &stands, stock.lie());
+    let mut held = crate::between::tabs::of_steps(&tabs, &p, &steps);
+    assert_eq!(held.len(), 1);
+    let (index, held, said) = held.remove(0);
+    assert_eq!(index, 1);
+    (held, said)
+}
+
+/// A tab cut away by a step whose cutter is not found is said cut into,
+/// with no step, and warned of; one thinned so is said cut into, with what
+/// is left, and not warned of.
+#[test]
+fn a_tab_cut_by_a_step_not_known_is_said_cut_into_with_no_step() {
+    let (held, said) = cut_by_a_step_not_known(1.0);
+    assert_eq!((held.tabs, held.whole, held.gone, held.cut_into.len()), (4, 3, 1, 1), "{held:#?}");
+    let cut = &held.cut_into[0];
+    assert!(near(cut.at, TAB), "{cut:?}");
+    assert_eq!((cut.as_cut, cut.left, cut.side, cut.step_id.as_deref()), (1.0, None, None, None));
+    assert_eq!(said, vec!["Nothing is left of 1 of its tabs, at X 30 Y 8.41 mm: it was cut away, by no step that can be named."]);
+    let json = serde_json::to_value(&held).unwrap();
+    assert!(json["cutInto"][0].get("stepId").is_none() && json["cutInto"][0].get("side").is_none(), "{json}");
+    let (held, said) = cut_by_a_step_not_known(0.6);
+    assert_eq!((held.tabs, held.whole, held.gone), (4, 3, 0), "{held:#?}");
+    assert_eq!((held.cut_into[0].left, held.cut_into[0].step_id.as_deref()), (Some(0.4), None));
+    assert!(said.is_empty(), "{said:?}");
+}
+
+/// A tab laid over a rebate an earlier step cut right through, from the
+/// same face: nothing is left of it, and the earlier step is named.
+#[test]
+fn a_tab_laid_where_an_earlier_step_cut_through_is_said_cut_away_by_it() {
+    let (p, maps) = material(
+        &[(placed(1, [10.0, 10.0], [100.0, 40.0, T]), plate(100.0, 40.0, T))],
+        vec![shape(10, LEFT), shape(11, RIGHT), shape(16, LONG), shape(17, REBATE)],
+        vec![pocket("one", vec![10, 11], 3.0), pocket("first", vec![17], T), contour("long", vec![16], long_tabs()), turn("t", Axis::Y), pocket("two", vec![10, 11], 3.0)],
+    );
+    let t = run(&p, &maps);
+    let held = held(&t);
+    assert_eq!((held.tabs, held.whole, held.gone), (4, 3, 1), "{held:#?}");
+    assert_eq!((held.cut_into[0].side, held.cut_into[0].step_id.as_deref()), (Some(1), Some("first")));
+    let long = t.steps.iter().find(|w| w.step_id == "long").unwrap();
+    assert_eq!(long.warnings.iter().filter(|w| w.starts_with("Nothing")).count(), 1, "{:?}", long.warnings);
+}
+
+/// After a second turn: a tab thinned from side 2 before it, or from the
+/// face it was cut from by side 3, is said cut into by that step, with
+/// what is left.
+fn tab_after_two_turns(turns: [Axis; 2], from_side_3: bool) {
+    let mut steps = vec![pocket("one", vec![10, 11], 3.0), contour("long", vec![16], long_tabs()), turn("t", turns[0]), pocket("two", vec![10, 11], 3.0)];
+    if !from_side_3 {
+        steps.push(pocket("four", vec![17], 0.6));
+    }
+    steps.push(turn("u", turns[1]));
+    // From the face the tab was cut from, 5.6 deep: 0.4 of the tab is left.
+    steps.push(pocket("three", vec![if from_side_3 { 17 } else { 12 }], if from_side_3 { 5.6 } else { 1.0 }));
+    let (p, maps) = material(
+        &[(placed(1, [10.0, 10.0], [100.0, 40.0, T]), plate(100.0, 40.0, T))],
+        vec![shape(10, LEFT), shape(11, RIGHT), shape(12, [112.0, 52.0, 118.0, 58.0]), shape(16, LONG), shape(17, REBATE)],
+        steps,
+    );
+    let t = run(&p, &maps);
+    let held = held(&t);
+    let why = format!("{turns:?} {from_side_3}");
+    assert_eq!((held.tabs, held.whole, held.gone, held.cut_into.len()), (4, 3, 0, 1), "{why}: {held:#?}");
+    let cut = &held.cut_into[0];
+    assert!(near(cut.at, TAB), "{why}: {cut:?}");
+    let by = if from_side_3 { (Some(3), Some("three")) } else { (Some(2), Some("four")) };
+    assert_eq!((cut.left, cut.side, cut.step_id.as_deref()), (Some(0.4), by.0, by.1), "{why}");
+    let joined = t.models[0].turned.still_joined.as_ref().unwrap();
+    assert_eq!((joined.places, joined.tabs, joined.others, joined.thinnest), (4, 4, 0, Some(0.4)), "{why}: {joined:#?}");
+}
+
+#[test]
+fn after_turns_about_x_then_y_a_tab_thinned_from_side_2_is_said() {
+    tab_after_two_turns([Axis::X, Axis::Y], false);
+}
+
+#[test]
+fn after_turns_about_x_then_y_a_tab_thinned_from_side_3_is_said() {
+    tab_after_two_turns([Axis::X, Axis::Y], true);
+}
+
+#[test]
+fn after_two_turns_about_y_a_tab_thinned_from_side_3_is_said() {
+    tab_after_two_turns([Axis::Y, Axis::Y], true);
 }
