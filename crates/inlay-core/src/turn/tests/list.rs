@@ -101,11 +101,12 @@ fn an_inlay_over_a_turn_is_refused_on_its_glue_up_and_sawing() {
     assert!(t.glued.is_empty());
 }
 
-/// The parts are seen as the material first lay: the cuts after a turn are
-/// not held against them, and each part's check says so. What is said of a
-/// part is the stock before the turn.
+/// The cuts after a turn are held against the part as the side up sees it:
+/// a pocket from side 2 over the part cuts its underside, said on the step
+/// and on side 2, where it is in the drawing. Before the turn all is as it
+/// was, and a list with no turn says no side.
 #[test]
-fn cuts_after_a_turn_are_not_held_against_the_part() {
+fn cuts_after_a_turn_are_held_against_the_part_as_the_side_up_sees_it() {
     use crate::model::fixtures::plate_with_pocket;
     use crate::timeline::tests::{maps_of, on_block};
     let before = on_block(vec![pocket("a", 0, 1.0)]);
@@ -115,21 +116,18 @@ fn cuts_after_a_turn_are_not_held_against_the_part() {
     let now = timeline_with(&after, &mut Cache::default(), Some(&maps)).unwrap();
     assert!(now.steps[0].against[0].cut_into.is_some(), "the cut before the turn is held");
     assert_eq!(now.steps[0].against, was.steps[0].against);
-    for went in &now.steps[1..] {
-        assert_eq!(went.against.len(), 1);
-        assert_eq!(went.against[0].cut_into, None, "{}", went.step_id);
-        assert_eq!(went.against[0].held, was.steps[0].against[0].held);
-    }
+    // Pocket 0, 5 to 35 across as drawn, lies over the part at 5 to 45 turned over too.
+    let cut = now.steps[2].against[0].cut_into.expect("the cut from side 2 is held");
+    assert!(cut.at[0] >= 5.0 && cut.at[0] <= 35.0 && cut.at[1] >= 5.0 && cut.at[1] <= 25.0, "{cut:?}");
     let part = &now.models[0];
-    assert_eq!(part.end, was.models[0].end);
-    assert_eq!(part.drawn.as_ref().map(|w| w.step_id.as_str()), Some("a"));
-    assert!(part.shapes.is_empty());
-    assert_eq!(
-        part.not_held.as_deref(),
-        Some("Cuts after the turn are not held against it: what is said is the part as side 1 leaves it.")
-    );
-    assert_eq!(was.models[0].not_held, None);
-    assert!(now.snapshots[2..].iter().all(|shot| shot.against.is_empty()));
+    let sides = &part.turned.sides;
+    assert_eq!(sides.iter().map(|s| s.side).collect::<Vec<_>>(), vec![1, 2]);
+    assert_eq!(sides[0].drawn.as_ref().map(|w| w.step_id.as_str()), Some("a"));
+    assert_eq!(sides[1].drawn.as_ref().map(|w| w.step_id.as_str()), Some("b"));
+    assert!(now.snapshots[3].against.iter().any(|v| !v.is_nan()), "the difference after the turn");
+    assert!(was.models[0].turned.sides.is_empty() && was.models[0].turned.left_between.is_none());
+    assert!(was.snapshots.iter().all(|shot| shot.below.is_none()));
     let json = serde_json::to_value(&was.models[0]).unwrap();
-    assert!(json.get("notHeld").is_none());
+    assert!(json.get("sides").is_none() && json.get("leftBetween").is_none() && json.get("notHeld").is_none());
+    assert!(serde_json::to_value(part).unwrap().get("sides").is_some());
 }

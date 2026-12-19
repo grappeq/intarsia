@@ -1,0 +1,181 @@
+//! What is left between two sides: the cells that count, the places they
+//! make, and the step of each face that last cut each cell.
+
+use std::collections::HashMap;
+
+use crate::against::{ModelMap, Window};
+use crate::gcode::Segment;
+use crate::sim::{ToolProfile, THROUGH};
+use crate::timeline::{StepRun, StockFile, Workpiece};
+use crate::tools::Tool;
+use crate::turn::{Face, Lie};
+use crate::views::Flip;
+
+/// A face has cut a cell where the stock stands more than this below it,
+/// mm; a step lowered a cell where it went more than this below what stood.
+const HAIR: f32 = 1e-4;
+
+/// Material left between two sides that hangs together, side to side or
+/// corner to corner, on the stock after a turn.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Place {
+    /// Its cells, by their places in the stock's map as the side up sees
+    /// it, in the order of the map.
+    pub cells: Vec<usize>,
+    /// The parts it is of, by their places in the list of parts given: it
+    /// lies in a way through of each or touches it.
+    pub parts: Vec<usize>,
+}
+
+/// The places left between two sides on the stock, each of a part of
+/// `parts`, seen as the side up sees them: those of no part are left out.
+/// A cell counts where both faces have cut over one another (the view up
+/// stands below its face, and the underside above the other face), material
+/// still stands, and no part holds material: it is off every part or in a
+/// way through of one. Nothing before a turn.
+pub(crate) fn places(stock: &Workpiece, parts: &[&ModelMap]) -> Vec<Place> {
+    let Some((under, t)) = stock.underside() else {
+        return Vec::new();
+    };
+    let map = &stock.map;
+    let (nx, ny) = (map.nx, map.ny);
+    let held = |at: usize| parts.iter().any(|part| part.at(at % nx, at / nx).top.is_some());
+    let counts: Vec<bool> = (0..nx * ny)
+        .map(|at| {
+            let (z, u) = (map.z[at], under[at]);
+            z < -HAIR && u > -t + HAIR && z - u > THROUGH as f32 && !held(at)
+        })
+        .collect();
+    let mut seen = vec![false; counts.len()];
+    let mut out = Vec::new();
+    let mut stack = Vec::new();
+    for first in 0..counts.len() {
+        if !counts[first] || seen[first] {
+            continue;
+        }
+        seen[first] = true;
+        stack.push(first);
+        let mut cells = Vec::new();
+        while let Some(k) = stack.pop() {
+            cells.push(k);
+            for n in around(k, nx, ny) {
+                if counts[n] && !seen[n] {
+                    seen[n] = true;
+                    stack.push(n);
+                }
+            }
+        }
+        cells.sort_unstable();
+        let of: Vec<usize> = (0..parts.len()).filter(|&k| of_part(&cells, parts[k], nx, ny)).collect();
+        if !of.is_empty() {
+            out.push(Place { cells, parts: of });
+        }
+    }
+    out
+}
+
+/// The eight cells round cell `k` of a grid `nx` by `ny`, those on it.
+fn around(k: usize, nx: usize, ny: usize) -> impl Iterator<Item = usize> {
+    let (i, j) = ((k % nx) as isize, (k / nx) as isize);
+    (-1..=1isize)
+        .flat_map(move |dj| (-1..=1isize).map(move |di| (i + di, j + dj)))
+        .filter(move |&(x, y)| (x, y) != (i, j) && x >= 0 && y >= 0 && (x as usize) < nx && (y as usize) < ny)
+        .map(move |(x, y)| y as usize * nx + x as usize)
+}
+
+/// Whether a place of `cells` is a part's: one of them lies in a way
+/// through of it, or within a cell of a cell it holds.
+fn of_part(cells: &[usize], part: &ModelMap, nx: usize, ny: usize) -> bool {
+    let Window { x0, y0, w, h } = part.window();
+    let near = |k: usize| {
+        let (i, j) = (k % nx, k / nx);
+        i + 1 >= x0 && j + 1 >= y0 && i <= x0 + w && j <= y0 + h
+    };
+    cells.iter().filter(|&&k| near(k)).any(|&k| {
+        part.at(k % nx, k / nx).through || around(k, nx, ny).any(|n| part.at(n % nx, n / nx).top.is_some())
+    })
+}
+
+/// What [`last_lowered`] reads of the list.
+pub(crate) struct List<'a> {
+    /// How the material lies at each step, and the steps as they went, with
+    /// the files they are cut by.
+    pub lies: &'a [Lie],
+    pub steps: &'a [StepRun],
+    pub files: &'a [StockFile],
+    /// The material's size as it first lay.
+    pub size: [f64; 3],
+}
+
+/// Of each of `cells`, by their places in the stock's map as the material
+/// lies as `end`, the last step of the list cut with `face` up that lowered
+/// it, by its index in the list: from each step's own moves, cut over the
+/// cell as the simulation cuts them, tool by tool. None where no step did.
+pub(crate) fn last_lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize)) -> Vec<Option<usize>> {
+    let (cell, nx, ny) = grid;
+    let mut low = vec![0.0f32; cells.len()];
+    let mut last = vec![None; cells.len()];
+    for (index, went) in list.steps.iter().enumerate() {
+        let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
+        if went.by_hand || went.suppressed || went.segments.is_empty() || lie.up() != face {
+            continue;
+        }
+        let tools = tools_of(went, list.files);
+        // Each cell as the step's own frame has it.
+        let flip = Flip::on(lie, end, list.size, cell, nx, ny);
+        let mine: Vec<(usize, usize)> = cells.iter().map(|&k| flip.read(k % nx, k / nx)).collect();
+        let (Some(x0), Some(y0)) = (mine.iter().map(|m| m.0).min(), mine.iter().map(|m| m.1).min()) else {
+            continue;
+        };
+        let (x1, y1) = (mine.iter().map(|m| m.0).max().unwrap_or(x0), mine.iter().map(|m| m.1).max().unwrap_or(y0));
+        let window = Window { x0, y0, w: x1 + 1 - x0, h: y1 + 1 - y0 };
+        let depths = depths(&went.segments, &tools, window, cell);
+        for (k, &(i, j)) in mine.iter().enumerate() {
+            let depth = depths[(j - y0) * window.w + i - x0];
+            if depth < low[k] - HAIR {
+                (low[k], last[k]) = (depth, Some(index));
+            }
+        }
+    }
+    last
+}
+
+/// The tools of a step's moves, by the numbers its moves call them by: its
+/// file's, or its own where it could not be joined into one.
+fn tools_of(went: &StepRun, files: &[StockFile]) -> HashMap<u32, Tool> {
+    let file = went.file.and_then(|at| files.get(at)).and_then(|file| file.built.as_ref());
+    let built = file.or_else(|| went.part.as_deref().and_then(|part| part.as_ref().ok()));
+    built.map_or_else(HashMap::new, |built| built.program.tools.iter().map(|t| (t.number, t.tool.clone())).collect())
+}
+
+/// The lowest any of `segments` takes the tool's underside over each cell
+/// of `window`, cells of `cell` mm, row by row: infinite where none goes.
+/// Worked out per cell as the simulation lowers a cell.
+fn depths(segments: &[Segment], tools: &HashMap<u32, Tool>, window: Window, cell: f64) -> Vec<f32> {
+    let Window { x0, y0, w, h } = window;
+    let mut out = vec![f32::INFINITY; w * h];
+    let mut profiles: HashMap<u32, Option<ToolProfile>> = HashMap::new();
+    for s in segments {
+        let Some(tool) = profiles.entry(s.tool).or_insert_with(|| tools.get(&s.tool).map(ToolProfile::of)) else {
+            continue;
+        };
+        let (from, to, r) = (s.from, s.to, tool.radius);
+        let first = |v: f64, n: usize| ((v / cell).floor().max(0.0) as usize).max(n);
+        let end = |v: f64, n: usize| ((v / cell).ceil().max(0.0) as usize).min(n);
+        let (i0, i1) = (first(from[0].min(to[0]) - r, x0), end(from[0].max(to[0]) + r, x0 + w));
+        let (j0, j1) = (first(from[1].min(to[1]) - r, y0), end(from[1].max(to[1]) + r, y0 + h));
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let a = dx * dx + dy * dy;
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let (cx, cy) = ((i as f64 + 0.5) * cell, (j as f64 + 0.5) * cell);
+                let (ex, ey) = (from[0] - cx, from[1] - cy);
+                if let Some(z) = tool.lowest_over(a, 2.0 * (ex * dx + ey * dy), ex * ex + ey * ey, from[2], dz) {
+                    let at = &mut out[(j - y0) * w + i - x0];
+                    *at = at.min(z as f32);
+                }
+            }
+        }
+    }
+    out
+}

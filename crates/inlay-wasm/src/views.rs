@@ -21,6 +21,24 @@ impl StockTimeline {
             .unwrap_or_default()
     }
 
+    /// After a turn, the difference from the parts of the face underneath,
+    /// in the frame of the side up and thinned as [`StockTimeline::underside`]
+    /// is, as [`StockTimeline::against`] is of the face up: positive for
+    /// material left on the part's underside or between the sides, negative
+    /// for a cut into it, mm; NaN where nothing is said. Empty before the
+    /// first turn, in a list with none, or where no part is checked.
+    #[wasm_bindgen(js_name = againstBelow)]
+    pub fn against_below(&self, at: usize) -> Vec<f32> {
+        self.below(at).map(|below| below.against.clone()).unwrap_or_default()
+    }
+
+    /// Per cell of [`StockTimeline::against_below`], its bits, as those of
+    /// `againstKinds`: 16 for material left between the sides.
+    #[wasm_bindgen(js_name = againstBelowKinds)]
+    pub fn against_below_kinds(&self, at: usize) -> Vec<u8> {
+        self.below(at).map(|below| below.kinds.clone()).unwrap_or_default()
+    }
+
     /// What is left between the sides over the rectangle from `x0`, `y0` to
     /// `x1`, `y1` mm of the stock as it lies at a point of the list, as
     /// `Left` JSON: `{ thinnest, at, cells, open }`, the thinnest material
@@ -38,6 +56,12 @@ impl StockTimeline {
     #[wasm_bindgen(js_name = thicknessAt)]
     pub fn thickness_at(&self, at: usize, x: f64, y: f64) -> f64 {
         self.timeline.thickness_at(at, x, y).unwrap_or(f64::NAN)
+    }
+}
+
+impl StockTimeline {
+    fn below(&self, at: usize) -> Option<&inlay_core::between::Below> {
+        self.timeline.snapshots.get(at).and_then(|shot| shot.below.as_deref())
     }
 }
 
@@ -75,5 +99,7 @@ mod tests {
         assert!((timeline.thickness_at(3, 25.0, 25.0) - 4.0).abs() < 1e-3);
         assert!(timeline.thickness_at(3, -1.0, 25.0).is_nan());
         assert_eq!(timeline.left(9, 0.0, 0.0, 1.0, 1.0), "null");
+        // No part checked: nothing of the face underneath's difference.
+        assert!(timeline.against_below(3).is_empty() && timeline.against_below_kinds(3).is_empty());
     }
 }

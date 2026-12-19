@@ -843,6 +843,9 @@ impl StockTimeline {
                 if !step.rest_without.is_empty() {
                     went["restWithout"] = serde_json::json!(step.rest_without);
                 }
+                if let Some(short) = &step.short_of {
+                    went["shortOf"] = serde_json::json!(short);
+                }
                 went
             })
             .collect();
@@ -916,7 +919,8 @@ impl StockTimeline {
 
     /// Per cell of [`StockTimeline::against`], its bits: 1 on a part, 2 the
     /// difference on a sloped face, 4 a cut by a drawn step, 8 a cut by a
-    /// step tied to the model. Empty where no part is checked.
+    /// step tied to the model, 16 material left between two sides, its
+    /// thickness. Empty where no part is checked.
     #[wasm_bindgen(js_name = againstKinds)]
     pub fn against_kinds(&self, at: usize) -> Vec<u8> {
         self.timeline

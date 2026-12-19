@@ -1,0 +1,344 @@
+//! The check against the parts in a list that turns the material: the part
+//! as each side sees it, and what is left between two sides.
+//!
+//! - **The part as a side sees it** is the part's own map, made as the
+//!   material first lay ([`ModelMap`]), brought into the frame of the side up
+//!   by the very cell-to-cell rule the stock's views are brought across by
+//!   ([`crate::views::Flip`]), so that part and stock agree cell for cell.
+//!   With the face first underneath up, the part's underside, as its map
+//!   holds it, is its top, upside down. A part is its top and its underside
+//!   over a cell: what lies between them, an undercut, is not seen. The maps
+//!   are kept from one taking through of the list to the next ([`Seen`]).
+//! - **The check goes on after a turn**, against the part as the side up sees
+//!   it, as it went before: what the stock holds over it, what each step cut
+//!   into it, who cut. Every place said (`at`) is in the drawing's frame, the
+//!   first lie, whichever side is up.
+//! - **Left between two sides** (`web`): a cell counts where both faces have
+//!   cut over one another, material still stands, and no part checked holds
+//!   material. Cells that count make places, a place a part's where it lies
+//!   in a way through of the part or touches it. Of each place, the later
+//!   step of the list that cut there is found from the steps' own moves, as
+//!   the simulation cuts them, and told how far it stops short.
+
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use serde::Serialize;
+
+use crate::against::{Compared, Found, Grid, ModelMap, Places};
+use crate::project::Project;
+use crate::timeline::Worst;
+use crate::turn::{Face, Lie};
+use crate::views::Flip;
+
+pub(crate) mod end;
+pub(crate) mod shot;
+pub(crate) mod web;
+
+/// The bit of a thinned cell of a snapshot's difference, beside those of
+/// `crate::against` (`THIN_ON_PART` and the rest): its value is material
+/// left between two sides, its thickness.
+pub const THIN_BETWEEN: u8 = 16;
+
+/// A part as the list leaves it, where the list turns the material. Nothing
+/// of it in a list with no turn that counts.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnedCheck {
+    /// One for each side of the list, by its number: side 1, side 2, and
+    /// after a second turn over side 3, the face first up again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sides: Vec<SideCheck>,
+    /// What is left between two sides at the part, where anything is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_between: Option<LeftBetween>,
+}
+
+/// A part as one side of the list cuts it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideCheck {
+    /// The side's number and what it is called, and the face of the
+    /// material, as it first lay, that is up.
+    pub side: usize,
+    pub side_name: String,
+    pub face: Face,
+    /// The worst any step tied to the model of this side took of the part,
+    /// and the worst any drawn step of it did, each with the step.
+    pub tied: Option<Worst>,
+    pub drawn: Option<Worst>,
+    /// On the last side of its face: what the stock holds over the part seen
+    /// from that face at the end of the list, a cell open where every view
+    /// has it open, and where material is left on its level faces.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<Compared>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub places: Option<Places>,
+}
+
+/// What is left between two sides at a part, at the end of the list.
+/// Lengths mm to a ten-thousandth, places and areas to a hundredth.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftBetween {
+    /// How many places, the thickest of what stands, where that is, and the
+    /// area of all of them.
+    pub places: usize,
+    pub thickest: f64,
+    pub at: [f64; 2],
+    pub area: f64,
+    /// The two sides that cut over one another at the thickest place, by
+    /// their numbers, the lower first.
+    pub between: [usize; 2],
+    /// The later step of the list that cut at the thickest place, with how
+    /// far it stops short over every place of the part it cut last at.
+    pub last_cut: Option<LastCut>,
+    /// The largest places, at most [`crate::against::MOST_PLACES`].
+    pub largest: Vec<WebPlace>,
+}
+
+/// One place left between two sides.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebPlace {
+    pub thickest: f64,
+    /// Of the cells where it is thickest, the one nearest their middle.
+    pub at: [f64; 2],
+    pub area: f64,
+    pub cells: usize,
+    pub between: [usize; 2],
+    pub last_cut: Option<LastCut>,
+}
+
+/// The later step of the list that cut at a place left between two sides.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastCut {
+    pub step_id: String,
+    pub side: usize,
+    /// How far it stops short: the thickest of what stands where it cut
+    /// last. And the depth from its own face that would meet the other
+    /// side's cut everywhere there.
+    pub short_by: f64,
+    pub meets: f64,
+}
+
+/// Of a step that stops short of another side's cut, what it is told: the
+/// other side, in how many places, how far short at most, the depth that
+/// would meet it everywhere, and where the thickest is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortOf {
+    pub from_side: usize,
+    pub places: usize,
+    pub short_by: f64,
+    pub meets: f64,
+    pub at: [f64; 2],
+}
+
+/// After a turn, the difference from the parts of the face underneath, in
+/// the frame of the side up and thinned as the underside is: per cell the
+/// worst of its block, as seen from that face, and its bits, as
+/// `against::thinned` gives them, with [`THIN_BETWEEN`].
+#[derive(Debug, Clone)]
+pub struct Below {
+    pub against: Vec<f32>,
+    pub kinds: Vec<u8>,
+}
+
+/// Two are the same when every cell is: "nothing here" is the same as itself.
+impl PartialEq for Below {
+    fn eq(&self, other: &Self) -> bool {
+        self.kinds == other.kinds
+            && self.against.len() == other.against.len()
+            && self.against.iter().zip(&other.against).all(|(a, b)| a.to_bits() == b.to_bits())
+    }
+}
+
+/// The parts as each side sees them, kept from one taking through of the
+/// list to the next, and what the end of the list came to.
+#[derive(Debug, Default, Clone)]
+pub struct Seen {
+    /// By the part's map's key, the lie, and the face of the part up.
+    maps: Vec<(String, Lie, Face, Rc<ModelMap>)>,
+    ends: Option<(u64, Rc<end::Ends>)>,
+}
+
+impl Seen {
+    /// The part of `map` as the material lying as `lie` sees it with
+    /// `face` of it up, of a material `size` large as it first lay: kept,
+    /// or made; `used` keeps it.
+    fn map(&mut self, used: &mut Vec<(String, Lie, Face, Rc<ModelMap>)>, map: &ModelMap, lie: Lie, face: Face, size: [f64; 3]) -> Rc<ModelMap> {
+        let same = |(key, l, f, _): &&(String, Lie, Face, Rc<ModelMap>)| key == map.key() && *l == lie && *f == face;
+        if let Some(made) = used.iter().find(same) {
+            return made.3.clone();
+        }
+        let found = self.maps.iter().find(same).map(|kept| kept.3.clone());
+        let seen = found.unwrap_or_else(|| {
+            let grid = map.grid();
+            let flip = Flip::on(Lie::FIRST, lie, size, grid.cell, grid.nx, grid.ny);
+            let key = format!("{}|seen {:?} {face:?}", map.key(), lie.rotation());
+            Rc::new(map.seen(key, flip.window(map.window()), |i, j| flip.read(i, j), face == Face::Bottom, size[2] as f32))
+        });
+        used.push((map.key().to_string(), lie, face, seen.clone()));
+        seen
+    }
+}
+
+/// The parts checked as each stretch of the list sees them: see [`seen`].
+pub(crate) struct Kept {
+    size: [f64; 3],
+    grid: Option<Grid>,
+    /// Of each stretch, how the material lies; of each step, its stretch.
+    lies: Vec<Lie>,
+    stretches: Vec<usize>,
+    /// Of each stretch, each part with the face up seen, None where that
+    /// is the part's own map; and with the face underneath, after a turn.
+    up: Vec<Vec<Option<Rc<ModelMap>>>>,
+    below: Vec<Vec<Rc<ModelMap>>>,
+}
+
+/// The parts `checked` as each stretch of the list sees them, kept in
+/// `cache` from the last time. In a list with no turn that counts, the
+/// parts' own maps and nothing made.
+pub(crate) fn seen(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &ModelMap)]) -> Kept {
+    let stretches = crate::turn::stretches(project);
+    let step_lies = crate::turn::lies(project);
+    let count = stretches.last().map_or(1, |last| last + 1);
+    let mut lies = vec![Lie::FIRST; count];
+    for (stretch, lie) in stretches.iter().zip(&step_lies) {
+        lies[*stretch] = *lie;
+    }
+    let size = crate::views::size_of(project);
+    let mut used = Vec::new();
+    let (mut up, mut below) = (Vec::with_capacity(count), Vec::with_capacity(count));
+    for (stretch, lie) in lies.iter().enumerate() {
+        let face = lie.up();
+        up.push(checked.iter().map(|(_, _, map)| (*lie != Lie::FIRST).then(|| cache.map(&mut used, map, *lie, face, size))).collect());
+        let under = crate::views::opposite(face);
+        below.push(if stretch == 0 { Vec::new() } else { checked.iter().map(|(_, _, map)| cache.map(&mut used, map, *lie, under, size)).collect() });
+    }
+    // What this list does not see is let go; what the end came to stays,
+    // under the key of the list it came from.
+    cache.maps = used;
+    let grid = checked.first().map(|(_, _, map)| map.grid());
+    Kept { size, grid, lies, stretches, up, below }
+}
+
+impl Kept {
+    /// The parts checked with the face up of each stretch, as the check
+    /// takes them: of each, its id, its name and its map.
+    pub(crate) fn sides<'a>(&'a self, checked: &[(u32, &'a str, &'a ModelMap)]) -> Sides<'a> {
+        let lists = self
+            .up
+            .iter()
+            .map(|maps| {
+                checked
+                    .iter()
+                    .zip(maps)
+                    .map(|(&(id, name, own), seen)| (id, name, seen.as_deref().unwrap_or(own)))
+                    .collect()
+            })
+            .collect();
+        Sides { kept: self, lists }
+    }
+}
+
+/// The parts checked as each stretch sees them, for the timeline.
+pub(crate) struct Sides<'a> {
+    kept: &'a Kept,
+    lists: Vec<Vec<(u32, &'a str, &'a ModelMap)>>,
+}
+
+impl<'a> Sides<'a> {
+    /// The stretch of step `index`: that of the last step where `index` is
+    /// past the end of the list.
+    pub(crate) fn stretch(&self, index: usize) -> usize {
+        let stretches = &self.kept.stretches;
+        stretches.get(index.min(stretches.len().saturating_sub(1))).copied().unwrap_or(0)
+    }
+
+    /// The parts checked as step `index` sees them.
+    pub(crate) fn list(&self, index: usize) -> &[(u32, &'a str, &'a ModelMap)] {
+        &self.lists[self.stretch(index)]
+    }
+
+    /// Whether the list turns the material.
+    pub(crate) fn turns(&self) -> bool {
+        self.kept.lies.len() > 1
+    }
+
+    /// How the material lies in stretch `now`.
+    fn lie(&self, now: usize) -> Lie {
+        self.kept.lies[now]
+    }
+
+    /// A place of the material as it lies in stretch `now`, in the drawing's
+    /// frame, to a hundredth: as it is before the first turn.
+    pub(crate) fn point(&self, now: usize, at: [f64; 2]) -> [f64; 2] {
+        first_frame(self.lie(now), self.kept.size, at)
+    }
+
+    /// What the check found as stretch `now` sees the part, with every place
+    /// in the drawing's frame.
+    pub(crate) fn drawn(&self, now: usize, held: Compared, took: Option<Found>) -> (Compared, Option<Found>) {
+        let lie = self.lie(now);
+        let found = |f: Option<Found>| f.map(|f| Found { at: first_frame(lie, self.kept.size, f.at), ..f });
+        (Compared { left: found(held.left), left_sloped: found(held.left_sloped), cut_into: found(held.cut_into) }, found(took))
+    }
+
+    /// The floors steps asked of a part, `floors` as the material first lay,
+    /// as stretch `now` sees the part with the face up.
+    pub(crate) fn asked<'x>(&self, now: usize, floors: &'x [f32]) -> Cow<'x, [f32]> {
+        asked_as(self.lie(now), self.lie(now).up(), floors, self.kept.size, self.kept.grid)
+    }
+}
+
+/// The floors asked of a part, `floors` as the material first lay, with
+/// the material lying as `lie` and `face` of the part seen: only the face
+/// first up has any.
+fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], size: [f64; 3], grid: Option<Grid>) -> Cow<'x, [f32]> {
+    match grid {
+        _ if face != Face::Top || floors.is_empty() => Cow::Borrowed(&[]),
+        _ if lie == Lie::FIRST => Cow::Borrowed(floors),
+        Some(grid) => Cow::Owned(Flip::on(Lie::FIRST, lie, size, grid.cell, grid.nx, grid.ny).cells(floors)),
+        None => Cow::Borrowed(&[]),
+    }
+}
+
+/// A place of the material lying as `lie`, of a material `size` large as it
+/// first lay, in the drawing's frame, to a hundredth. Unchanged as it first
+/// lay. A turn over undoes itself, so the place is found by the same turn.
+fn first_frame(lie: Lie, size: [f64; 3], at: [f64; 2]) -> [f64; 2] {
+    if lie == Lie::FIRST {
+        return at;
+    }
+    let [x, y] = lie.plan_point(at, size[0], size[1]);
+    [rounded(x, 2), rounded(y, 2)]
+}
+
+/// Rounds to a number of decimals.
+fn rounded(v: f64, decimals: i32) -> f64 {
+    let scale = 10f64.powi(decimals);
+    (v * scale).round() / scale + 0.0
+}
+
+/// The stock at the end of the list as the face first up sees it, in the
+/// drawing's frame, a cell open where every view has it open: the stock's
+/// own map before any turn. `size` is the material's as it first lay.
+pub(crate) fn first_face(stock: &crate::timeline::Workpiece, size: [f64; 3]) -> Cow<'_, crate::sim::HeightMap> {
+    if stock.underside().is_none() || stock.lie() == Lie::FIRST {
+        return Cow::Borrowed(&stock.map);
+    }
+    let Some((lie, map, _)) = stock.seen_from(Face::Top, size) else {
+        return Cow::Borrowed(&stock.map);
+    };
+    if lie == Lie::FIRST {
+        return Cow::Owned(map);
+    }
+    let z = Flip::on(lie, Lie::FIRST, size, map.cell, map.nx, map.ny).cells(&map.z);
+    Cow::Owned(crate::sim::HeightMap { z, ..map })
+}
+
+#[cfg(test)]
+mod tests;

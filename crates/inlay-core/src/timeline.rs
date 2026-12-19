@@ -241,6 +241,7 @@ impl Workpiece {
             against: Vec::new(),
             against_kinds: Vec::new(),
             underside: self.aside.as_ref().map(|aside| aside.shown()),
+            below: None,
         }
     }
 }
@@ -310,6 +311,8 @@ pub struct StepRun {
     /// it to keep off the stock as it was, with the file's lines: empty
     /// while the holder's diameter is not set.
     pub leasts: Vec<crate::stick_out::Held>,
+    /// Where it stops short of another side's cut at the end of the list.
+    pub short_of: Option<crate::between::ShortOf>,
 }
 
 /// A part cut loose by a step: which, and the piece, the middle of its box
@@ -382,11 +385,10 @@ pub struct ModelCheck {
     /// are areas, not open lines, and not lost. A lost shape is cut by
     /// nothing, and is left out.
     pub shapes: Vec<Judged>,
-    /// Where the list turns the material: that the cuts after the turn are
-    /// not held against it, in words. Everything above is the part as the
-    /// steps before the first turn leave it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub not_held: Option<String>,
+    /// Where the list turns the material: side by side, and what is left
+    /// between two sides; `end`, `places` and `shapes` are then the face first up.
+    #[serde(flatten)]
+    pub turned: crate::between::TurnedCheck,
 }
 
 /// The worst cut into a part, with the step that made it.
@@ -419,6 +421,7 @@ impl StepRun {
             air_minutes: None,
             rest_without: Vec::new(),
             leasts: Vec::new(),
+            short_of: None,
         }
     }
 }
@@ -531,6 +534,8 @@ pub struct Snapshot {
     /// After a turn, the underside as the side up sees it, thinned as the
     /// heights are: see [`crate::views`]. None before the first turn.
     pub underside: Option<Rc<Vec<f32>>>,
+    /// After a turn, the difference of the face underneath: see [`crate::between::Below`].
+    pub below: Option<Rc<crate::between::Below>>,
 }
 
 /// Two are the same when every cell is: "no material here" is the same as itself.
@@ -545,6 +550,7 @@ impl PartialEq for Snapshot {
             && same(&self.floors, &other.floors)
             && same(&self.against, &other.against)
             && self.against_kinds == other.against_kinds
+            && self.below == other.below
             && match (&self.underside, &other.underside) {
                 (Some(a), Some(b)) => same(a, b),
                 (a, b) => a.is_none() && b.is_none(),
@@ -649,6 +655,8 @@ pub struct Cache {
     named: Option<(u64, Vec<(Places, Vec<Judged>)>)>,
     /// Where the parts checked overlap, by the key of the check.
     overlaps: Option<(u64, Vec<Overlap>)>,
+    /// The parts as each side sees them, and what the end of a list that turns came to.
+    seen: crate::between::Seen,
     /// The step, by its key, that [`wood_before`] asked for the stock after
     /// last: that is kept too, where it stands too far up the list for the
     /// list to keep it.
@@ -863,6 +871,9 @@ fn taken_through(
     });
     let (nx, ny) = (grid.nx, grid.ny);
     let stride = nx.max(ny).div_ceil(DISPLAY_CELLS).max(1);
+    // The parts as each side of the list sees them.
+    let kept_sides = crate::between::seen(&mut cache.seen, project, &checked);
+    let sides = kept_sides.sides(&checked);
 
     // What a step's outcome hangs on.
     let Keys { base, texts, at_hand, keys: of_all } = keys_of(project, parts);
@@ -995,7 +1006,9 @@ fn taken_through(
         stock,
         cache,
         used_builds: HashSet::new(),
-        checked: &checked,
+        checked: sides.list(resume),
+        sides: &sides,
+        now: sides.stretch(resume),
         smallest,
         check_key,
         last_held: fresh_held.clone(),
@@ -1045,10 +1058,9 @@ fn taken_through(
     // What is named of each part at the end of the list: from the stock at
     // the end, made again only where the list or the check is another.
     let named_key = hash_of(keys.last().copied().unwrap_or(base), &[&format!("{check_key:?}")]);
-    // The stock at the end is seen from the side up last: not held against
-    // the parts as they first lay.
-    let turned = crate::turn::first_turn(project).is_some_and(|at| at < count);
-    if !checked.is_empty() && !turned && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
+    // After a turn, the stock as the face first up sees it, every view counted.
+    let first_face = crate::between::first_face(&pass.stock, crate::views::size_of(project));
+    if !checked.is_empty() && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
         let named: Vec<(Places, Vec<Judged>)> = checked
             .iter()
             .map(|(id, _, map)| {
@@ -1079,14 +1091,14 @@ fn taken_through(
                             .map(|points| crate::edges::Stretch { points }),
                     })
                     .collect();
-                let mut places = against::places(&pass.stock.map, map, smallest);
+                let mut places = against::places(&first_face, map, smallest);
                 against::place_shapes(&mut places, map, thickness, &shapes);
-                (places, against::judge(&pass.stock.map, map, smallest, thickness, &shapes))
+                (places, against::judge(&first_face, map, smallest, thickness, &shapes))
             })
             .collect();
         pass.cache.named = Some((named_key, named));
     }
-    let named: Vec<(Places, Vec<Judged>)> = if checked.is_empty() || turned {
+    let named: Vec<(Places, Vec<Judged>)> = if checked.is_empty() {
         Vec::new()
     } else {
         pass.cache.named.as_ref().map(|(_, named)| named.clone()).unwrap_or_default()
@@ -1102,6 +1114,10 @@ fn taken_through(
         Some(_) => pass.cache.overlaps.as_ref().map(|(_, found)| found.clone()).unwrap_or_default(),
         None => Vec::new(),
     };
+    // Where the list turns: each part side by side, what is left between the sides, who stops short.
+    let at_end = crate::between::end::End { project, stock: &pass.stock, first: &first_face, steps: &steps, files: &files, asked: &pass.asked, smallest };
+    let ends = crate::between::end::ends(&mut pass.cache.seen, named_key, &sides, at_end);
+    ends.tell(&mut steps);
 
     // What is not part of this list any more is let go.
     let Pass {
@@ -1179,15 +1195,15 @@ fn taken_through(
                         cut_loose: None,
                         places: Places::default(),
                         shapes: Vec::new(),
-                        not_held: None,
+                        turned: Default::default(),
                     }
                 }
             };
             let at = checked.iter().position(|(id, ..)| *id == placed.id).unwrap_or(0);
-            let end = steps
+            let end = ends.end(at).unwrap_or_else(|| steps
                 .last()
                 .and_then(|went| went.against.iter().find(|a| a.model == placed.id))
-                .map_or(fresh_held[at], |a| a.held);
+                .map_or(fresh_held[at], |a| a.held));
             let worst = |tied: bool| {
                 steps
                     .iter()
@@ -1224,7 +1240,7 @@ fn taken_through(
                 }),
                 places,
                 shapes,
-                not_held: turned.then(|| crate::turn::not_held(project)).flatten(),
+                turned: ends.part(at),
             }
         })
         .collect();
@@ -1413,9 +1429,12 @@ struct Pass<'a> {
     /// What the steps so far asked of the parts (see `asked`): of each part,
     /// how low the stock may stand at each cell.
     asked: Rc<Asked>,
-    /// The material has been turned over: the parts, seen as it first lay,
-    /// are not held against the cuts from here on.
+    /// The material has been turned over: nothing is asked of the parts from
+    /// here on, and their difference is made anew whole.
     turned: bool,
+    /// The parts checked as each stretch sees them, and the stretch at hand.
+    sides: &'a crate::between::Sides<'a>,
+    now: usize,
 }
 
 /// Whether two windows of the stock's grid share a cell.
@@ -1483,28 +1502,31 @@ impl Pass<'_> {
     }
 
     /// The floors asked of each part checked, in their order.
-    fn asked_of_parts(&self) -> Vec<&[f32]> {
-        self.checked.iter().map(|(model, _, _)| self.asked.of(*model)).collect()
+    fn asked_of_parts(&self) -> Vec<std::borrow::Cow<'_, [f32]>> {
+        self.checked.iter().map(|(model, _, _)| self.sides.asked(self.now, self.asked.of(*model))).collect()
     }
 
     /// Keeps what a step came to, with the stock after it if the step is
     /// near enough to the end of the list.
     fn keep(&mut self, index: usize, went: &StepRun, start: u32) -> Rc<Snapshot> {
         let mut snapshot = self.stock.snapshot(self.stride);
-        // After a turn nothing is said against the parts as they first lay.
-        if !self.checked.is_empty() && !self.turned {
-            // Made again only where the entry changed the stock over a part.
-            if self.changed {
+        if !self.checked.is_empty() {
+            // Made again only where the entry changed the stock over a part;
+            // after a turn whole, with what is left between the sides.
+            if self.changed || (self.turned && self.touched.is_some()) {
                 let parts: Vec<&ModelMap> = self.checked.iter().map(|(_, _, map)| *map).collect();
                 let asked = self.asked_of_parts();
+                let asked: Vec<&[f32]> = asked.iter().map(|floors| floors.as_ref()).collect();
                 let last = (&self.last_snapshot.against[..], &self.last_snapshot.against_kinds[..]);
-                (snapshot.against, snapshot.against_kinds) = match self.touched {
+                (snapshot.against, snapshot.against_kinds) = match self.touched.filter(|_| !self.turned) {
                     Some(region) => against::rethinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride, last, region),
                     None => against::thinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride),
                 };
+                crate::between::shot::shot(&mut snapshot, &self.stock, self.sides, self.now, &self.asked, self.smallest, self.stride);
             } else {
                 snapshot.against = self.last_snapshot.against.clone();
                 snapshot.against_kinds = self.last_snapshot.against_kinds.clone();
+                snapshot.below = self.last_snapshot.below.clone();
             }
         }
         let snapshot = Rc::new(snapshot);
@@ -1595,7 +1617,7 @@ impl Pass<'_> {
             .iter()
             .map(|(_, _, map)| {
                 touched
-                    .filter(|t| !self.turned && meet(*t, map.window()))
+                    .filter(|t| meet(*t, map.window()))
                     .map(|_| against::heights_over(&self.stock.map, map))
             })
             .collect()
@@ -1646,7 +1668,7 @@ impl Pass<'_> {
                 .and_then(|step| crate::heights::typed_past_said(project, step))
         };
         let windows: Vec<Window> = self.checked.iter().map(|(_, _, map)| map.window()).collect();
-        let asked = self.asked.clone();
+        let (asked, sides, now) = (self.asked.clone(), self.sides, self.now);
         let Workpiece { map: stock, cut_by, .. } = &mut self.stock;
         let by = if went.tied { against::CUT_BY_TIED } else { against::CUT_BY_DRAWN };
         let mut against = Vec::with_capacity(self.checked.len());
@@ -1668,7 +1690,8 @@ impl Pass<'_> {
                 .map(|(_, w)| *w)
                 .collect();
             let nx = stock.nx;
-            let (held, took) = against::check_part(stock, map, smallest, asked.of(*model), cutting.then_some(before.as_slice()), None, |at, cut, taken| {
+            let floors = sides.asked(now, asked.of(*model));
+            let (held, took) = against::check_part(stock, map, smallest, &floors, cutting.then_some(before.as_slice()), None, |at, cut, taken| {
                 let Some(mark) = cut_by.get_mut(at) else {
                     return;
                 };
@@ -1686,6 +1709,7 @@ impl Pass<'_> {
                     }
                 }
             });
+            let (held, took) = sides.drawn(now, held, took);
             let cut_into = if cutting { took } else { None };
             if let (true, Some(cut)) = (went.tied, &cut_into) {
                 let mut said = cut_into_check(name, cut);
@@ -1738,7 +1762,8 @@ impl Pass<'_> {
             Task::Turn(_) => {
                 let lie = crate::turn::lies(project)[index];
                 went.problems.extend(self.stock.turn(lie, crate::views::size_of(project), self.stride));
-                self.turned = true;
+                let sides = self.sides;
+                (self.turned, self.now, self.checked) = (true, sides.stretch(index), sides.list(index));
             }
             Task::Glue { inlay_id } => {
                 let later = project.steps[index..].iter().any(|j| &j.id == inlay_id);
@@ -1789,7 +1814,9 @@ impl Pass<'_> {
         if !went.errors.is_empty() {
             self.failed.push(index);
         }
-        let touched = self.bodies_window();
+        // After a turn every part is seen anew.
+        let whole = Window { x0: 0, y0: 0, w: self.stock.map.nx, h: self.stock.map.ny };
+        let touched = if matches!(step.task, Task::Turn(_)) { Some(whole) } else { self.bodies_window() };
         let before = self.over_parts(touched);
         self.check(&mut went, &before, false, touched);
         let snapshot = self.keep(index, &went, 0);
@@ -2119,7 +2146,6 @@ impl Pass<'_> {
                     went.warnings.extend(air_warning(step, feeding));
                     if let Some(material_before) = material_before {
                         let map = &self.stock.map;
-                        let turned = self.turned;
                         let (freed, found) = sim::cut_free_found(&material_before, &map.material(bottom), map.nx, map.cell);
                         // Which of the pieces are parts checked: those that
                         // hold most of a part's cells.
@@ -2130,13 +2156,13 @@ impl Pass<'_> {
                                 let Some(found) = &found else {
                                     return of;
                                 };
-                                for (id, name, part) in self.checked.iter().filter(|_| !turned) {
+                                for (id, name, part) in self.checked {
                                     match piece_of_part(&found.of, found.of[piece.first], map.nx, map.cell, part) {
                                         Some(true) => {
                                             let [x, y] = piece.middle();
                                             went.cut_loose.push(Loose {
                                                 model: *id,
-                                                at: [rounded2(x), rounded2(y)],
+                                                at: self.sides.point(self.now, [rounded2(x), rounded2(y)]),
                                                 area: rounded2(piece.area),
                                             });
                                             of.whole.push(*name);
