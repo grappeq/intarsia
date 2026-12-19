@@ -75,22 +75,26 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   a pocket down to the part set to "Only what is left": on the test parts a 3.175 mm
   tool's step after a 6 mm one's took 1.4 to 6.1 minutes where clearing everything took
   12.9 to 46.5.
-- **A notch cut on its own.** Since 2026-12-18 a part's floor is split at its narrow necks,
-  and a notch cut alone runs out through its mouth where the floor beside it is cleared
-  from the same start and no less deep. Nothing of it has been cut. To watch for: the two
-  corners at a notch's mouth, after a large bit for the floor and a small one for the
-  notches, and a mouth that stayed a wall because the floor was cut otherwise.
+- **A notch cut on its own.** Since 2026-12-19 a part's level is split where its flat
+  floors lie apart, and a notch cut alone runs out through its mouth into what an
+  earlier step really cleared: a level cleared from the notch's start and no less deep,
+  or a hole a pocket has cut right through. Nothing of it has been cut. To watch for:
+  the two corners at a notch's mouth, after a large bit for the hole or the floor and a
+  small one for the notches; what the earlier bit left in the hole's corners, which the
+  notch's bit is to leave standing; and a mouth that stayed a wall.
 
 **In the real programs and the browser**
 
-- **A level's pieces, on a real part.** The floor and each notch joined to it are levels
-  of their own (C, C1, C2...). Seen in a browser on a made part with 14 notches: the
-  clicks, the table's rows, four builds with no material left on the part, and the table
-  at a phone's width. Not seen: the owner's own parts; an old project, or a part's file
-  replaced, in the page; the mouths close up in the stock view; a notch no tool fits; a
-  rapid move's alert over a notch, which a test holds. To judge on a real part: the rule
-  cuts a mouth under half the width of the piece behind it, and "half" is a first guess;
-  and whether the part's outline is under the cap on the search (see "To build").
+- **A level's pieces, in the page.** A level whose flat floors lie apart is a level for
+  each floor, and one for what of it lies over something deeper (C, C1, C2...). Tried on
+  2026-12-19 on a part of the owner's and on a made part with 14 notches, by scripts
+  against the page, the browser's pane being hidden: the pieces and their rows, a pocket
+  of every piece building the file it built whole, the notches alone running out to a
+  hole cut first with no material left and no cut into the part, the open sides staying
+  walls with the hole not yet cut, and undo after "Write the shapes anew". Not seen: the
+  stock at the notches with the eye, as no picture was taken; a new version of a part's
+  file; a part standing on its side; a notch no tool fits; a rapid move's alert over a
+  notch, which a test holds.
 - **The alert for rapid moves through material, in the page.** Seen in a browser on a
   test part with a From typed for one level, at a usual width: the red block with the
   level, a move's facts and the cause, the red mark on the chip and the Export row, the
@@ -319,11 +323,17 @@ In the order proposed:
   a pass takes 110 minutes where about 47 would do, and a 1 mm bit 2565 against about 95.
   To mend it the levels must end on the same rings at the bound. The run of it with two
   tools in one step passed once and is an ignored test, as it takes a quarter of an hour.
-- **A level's pieces, what is left**, from the session that built them on 2026-12-18:
-  - The search for necks stops at a cap on its work, so an outline with very many
-    corners stays whole, with no word on the screen: a hundred teeth a side is over it,
-    which split in 1.2 s before the cap, where four hundred took 43 s. A faster search
-    would lift it.
+- **A level's pieces, what is left**, from the session that built them on 2026-12-18 and
+  changed the rule on 2026-12-19, from a search for narrow necks to the part's own
+  floors:
+  - Floors that touch only at a corner keep their level whole, with no note.
+  - Only a pocket counts as having cleared a shape: a hole right through cut by a
+    contour or a drilling does not open the notches' mouths.
+  - A pocket on the hole right through alone starts at the notches' depth unless a start
+    of 0 is typed, and only then counts as clearing the hole from the top.
+  - A project from before can gain pieces when its part's shapes are found again: a top
+    face in two places becomes "Top" and "Top-1". Picks of the whole level are carried
+    to the pieces.
   - How a step's picks are carried to the pieces may be written twice. The session
     reported it so, in the core (`carried_levels`) and in the page; a reviewer read the
     page (`keysCarried`, `stepsWithLevelsCarried`) as keeping the keys the core returns.
@@ -424,15 +434,20 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ### The tests
 
-- **Faster tests, here and on CI.** Asked for by the owner on 2026-12-18; a session for
-  it is proposed and measures first. CI's test job takes 21 to 23 minutes, 19 of them
-  `cargo test`, its build and its run not known apart; the full check here took 8 to 14
-  minutes that day with other sessions building. Everything runs one after another, and
-  the core is built for the page three times on a push to main.
-- **A page test that times out once in a while.** Three times on 2026-12-18 a different
-  sound test passed the default limit of 5 s once, under the load of other sessions, and
-  passed when run again: one in `DrillDiagram.test.tsx`, one in `against.test.ts`, one
-  not caught.
+- **Faster tests, what is left.** Since 2026-12-19 CI's tests take about 7 minutes where
+  they took 22.5, and the full check here 3 to 5 where it took about 9, on a quiet
+  machine. Left by the session that did it:
+  - Debug info in test builds is as it was. One clean measurement gave 91 s against
+    115 s to build the core's test binary without it; two later ones were spoiled by
+    another session's build.
+  - Five heavy tests of the core stay whole, as an assertion spans their cases or they
+    are one seeded sequence.
+  - On CI a shard now builds for longer than it runs, and the core is still built for
+    the page by CI, by the pages workflow and by the image on a push to main.
+  - A guard that fails on CI skips the other jobs, so their failures are not listed on
+    that run.
+- **CI's image job on main was red on 2026-12-18** at `8d9e9c0`: it could not download
+  binaryen. Not a test, and not looked into.
 
 ### Documentation
 
