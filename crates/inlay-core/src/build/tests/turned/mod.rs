@@ -25,9 +25,12 @@ use std::collections::BTreeMap;
 use crate::turn::Axis;
 
 mod check;
+mod cut_into;
 mod files;
 mod meet;
 mod scenes;
+mod shifted;
+mod wood;
 
 pub(super) use super::golden::sha256_hex;
 

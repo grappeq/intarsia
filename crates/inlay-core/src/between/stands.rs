@@ -50,6 +50,13 @@ impl<'a> Stands<'a> {
         !self.open(c)
     }
 
+    /// Whether `part`'s map is on this grid, its start counted: its cells
+    /// are these.
+    pub(crate) fn fits(&self, part: &crate::against::ModelMap) -> bool {
+        let grid = part.grid();
+        (grid.cell, grid.nx, grid.ny, grid.start) == (self.cell, self.nx, self.ny, self.start)
+    }
+
     /// The middle of cell `c`, mm, in the frame of the side up.
     pub(crate) fn centre(&self, c: usize) -> [f64; 2] {
         [crate::sheet::middle(self.start[0], self.cell, c % self.nx), crate::sheet::middle(self.start[1], self.cell, c / self.nx)]

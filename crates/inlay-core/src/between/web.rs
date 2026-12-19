@@ -41,6 +41,7 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
     let Some((_, t)) = stock.underside() else {
         return Vec::new();
     };
+    debug_assert!(parts.iter().all(|part| stands.fits(part)), "a part not on the grid of the side up");
     let (nx, ny) = (stands.nx, stands.ny);
     let held = |at: usize| parts.iter().any(|part| part.at(at % nx, at / nx).top.is_some());
     let counts: Vec<bool> = (0..nx * ny)

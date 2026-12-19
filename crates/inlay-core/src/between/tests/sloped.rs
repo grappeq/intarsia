@@ -104,3 +104,25 @@ fn a_ball_end_groove_over_a_web_is_its_later_step() {
     let t = grooved("t-ball", 10.0 - 0.005 - half, 1.0);
     the_groove_is_the_later_step(&t, 2.0);
 }
+
+/// Open for the owner: the ball end groove drawn 0.05 short of the plate, as
+/// it was before the one sheet. Its flank reaches no further than the cell
+/// before the one beside the plate, so what stands under it, 2 to 3 thick,
+/// touches no cell of the plate, and nothing is said of it: no web left
+/// between the sides, no step told it stops short. What joins the part is
+/// said, but as the cell beside the plate has it, only cut from side 1: 3
+/// thick, not the 2 under the groove's tip one cell farther out. This pins
+/// what the check says now; whether a web a cell away from a part is to be
+/// said with the part is the owner's to choose.
+#[test]
+fn a_ball_end_groove_a_cell_short_of_the_plate_says_no_web() {
+    let r: f64 = 3.175 / 2.0;
+    let half = (r * r - (r - 1.0) * (r - 1.0)).sqrt();
+    let t = grooved("t-ball", 10.0 - 0.05 - half, 1.0);
+    let part = &t.models[0].turned;
+    assert_eq!(part.left_between, None, "{:#?}", part.left_between);
+    assert!(t.steps.iter().all(|s| s.short_of.is_none()), "{:?}", t.steps.iter().map(|s| &s.short_of).collect::<Vec<_>>());
+    let joined = part.still_joined.as_ref().expect("what joins the part");
+    assert_eq!((joined.places, joined.tabs, joined.others, joined.thinnest), (1, 0, 1, Some(3.0)), "{joined:#?}");
+    assert!(part.sides.iter().all(|s| s.drawn.is_none() && s.end.is_some_and(|e| e.cut_into.is_none())), "{:#?}", part.sides);
+}

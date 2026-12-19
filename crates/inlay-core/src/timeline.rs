@@ -1097,6 +1097,7 @@ fn taken_through(
                             .map(|points| crate::edges::Stretch { points }),
                     })
                     .collect();
+                debug_assert!(map.grid().fits(&first_face), "a part not on the grid of the face first up");
                 let mut places = against::places(&first_face, map, smallest);
                 against::place_shapes(&mut places, map, thickness, &shapes);
                 (places, against::judge(&first_face, map, smallest, thickness, &shapes))
@@ -1521,6 +1522,7 @@ impl Pass<'_> {
             // after a turn whole, with what is left between the sides.
             if self.changed || (self.turned && self.touched.is_some()) {
                 let parts: Vec<&ModelMap> = self.checked.iter().map(|(_, _, map)| *map).collect();
+                debug_assert!(parts.iter().all(|map| map.grid().fits(&self.stock.map)), "a part not on the stock's grid");
                 let asked = self.asked_of_parts();
                 let asked: Vec<&[f32]> = asked.iter().map(|floors| floors.as_ref()).collect();
                 let last = (&self.last_snapshot.against[..], &self.last_snapshot.against_kinds[..]);
@@ -2283,7 +2285,8 @@ pub fn listed_part_given(
 
 /// The steps of `shots`, each with the stock after it, thinned to blocks of
 /// `cell` mm, `nx` to a row, that lowered the stock somewhere in `over`, from
-/// a height to another that `counts`. The stock begins at its surface.
+/// a height to another that `counts`. The stock begins at its surface. The
+/// shots are of one lie, on one grid: cell by cell they are the same places.
 fn lowered(
     shots: &[(usize, Rc<Snapshot>)],
     nx: usize,
@@ -2294,6 +2297,7 @@ fn lowered(
     let Some((ny, start)) = shots.first().map(|(_, shot)| (shot.heights.len() / nx.max(1), shot.start)) else {
         return Vec::new();
     };
+    debug_assert!(shots.iter().all(|(_, shot)| shot.start == start), "the shots of more than one lie");
     // The blocks whose middles lie in it. Its regions may overlap.
     let blocks = over
         .iter()
@@ -2421,9 +2425,9 @@ fn wood_along(map: &HeightMap, [from, to]: [Point; 2], thickness: f64) -> WoodLi
         .map(|k| {
             let t = k as f64 / places as f64;
             let [x, y] = [from[0] + t * (to[0] - from[0]), from[1] + t * (to[1] - from[1])];
-            // On the stock's far edges the last cell.
-            let on_edge = |v: f64, n: usize| if v >= 0.0 && v <= n as f64 * map.cell { v.min((n as f64 - 0.5) * map.cell) } else { v };
-            let top = map.sample(on_edge(x, map.nx), on_edge(y, map.ny));
+            // On the stock or the grid, past the grid's edge, the nearest cell.
+            let on_edge = |v: f64, s: f64, n: usize| if v >= s.min(0.0) && v <= s + n as f64 * map.cell { v.max(s).min(s + (n as f64 - 0.5) * map.cell) } else { v };
+            let top = map.sample(on_edge(x, map.start[0], map.nx), on_edge(y, map.start[1], map.ny));
             let deep = top.map_or(thickness, |top| (-f64::from(top)).min(thickness));
             (deep * 1000.0).round() / 1000.0 + 0.0
         })
@@ -2782,6 +2786,8 @@ pub(crate) mod tests {
     use crate::build::tests::{backer_project, project, short_and_long, vcarve_project};
     use crate::project::{DesignRegion, PassDirection, Pattern, Side};
     use crate::tools::Material;
+
+    mod sheet;
 
     fn step(id: &str, task: Task) -> Step {
         Step {

@@ -108,6 +108,7 @@ pub(crate) struct Joins<'a> {
 /// rest of the stock; nothing of a part cut loose (`loose`).
 pub(crate) fn still_joined(part: &ModelMap, loose: bool, at: &Joins) -> StillJoined {
     let stock = at.stock;
+    debug_assert!(stock.fits(part), "a part not on the grid of the side up");
     let (nx, ny, cell) = (stock.nx, stock.ny, stock.cell);
     let Window { x0, y0, w, h } = part.window();
     if loose || w == 0 || h == 0 {

@@ -503,6 +503,33 @@ mod tests {
         assert!(Cells::of(&map, &[]).is_empty() && !Cells::of(&map, &areas[0]).is_empty());
     }
 
+    /// On a grid that starts short of the stock's corner, or in from it, as a
+    /// side after a turn has it, the cells of an area are still those whose
+    /// middles lie in it. If this fails, what is left is looked for a part
+    /// of a cell off where it stands.
+    #[test]
+    fn cells_of_areas_on_a_grid_that_starts_off_the_corner_are_those_whose_middles_lie_in_them() {
+        let holed = Region::with_holes(rect(5.03, 5.0, 25.0, 15.0), vec![rect_cw(8.0, 7.0, 12.0, 11.05)]);
+        let slanted = Region::new(vec![[-3.0, 2.0], [31.0, 9.0], [44.0, 33.0], [9.0, 14.03]]);
+        let near = Region::new(rect(0.013, 0.027, 3.991, 2.983));
+        for start in [[-0.043, -0.031], [-0.017, 0.044], [0.036, -0.012]] {
+            let map = HeightMap { start, ..HeightMap::new(40.0, 30.0, 0.1) };
+            for area in [vec![holed.clone()], vec![slanted.clone()], vec![near.clone()]] {
+                let cells = Cells::of(&map, &area);
+                let mut found = 0;
+                for iy in 0..map.ny {
+                    for ix in 0..map.nx {
+                        let inside = area.iter().any(|r| r.contains(map.centre(ix, iy)));
+                        let said = cells.row(iy).iter().any(|&(from, to)| from <= ix && ix < to);
+                        assert_eq!(said, inside, "{start:?}: {ix} {iy} at {:?}", map.centre(ix, iy));
+                        found += usize::from(inside);
+                    }
+                }
+                assert!(found > 1000, "{start:?}: {found}");
+            }
+        }
+    }
+
     #[test]
     fn the_highest_over_cells_is_the_highest_of_any_of_them() {
         let mut map = block();

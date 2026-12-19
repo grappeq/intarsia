@@ -41,6 +41,7 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let floors: Vec<Cow<[f32]>> = list.iter().map(|(id, _, _)| asked_as(lie, face, asked.of(*id), sides.kept.grid)).collect();
     let floors: Vec<&[f32]> = floors.iter().map(|f| f.as_ref()).collect();
     let parts: Vec<&ModelMap> = sides.kept.below[now].iter().map(|part| &**part).collect();
+    debug_assert!(parts.iter().all(|part| part.grid().fits(&from_below)), "a part not on the grid of the side up");
     let (mut worst, mut kinds) = against::thinned(&from_below, &parts, &by, &floors, smallest, stride);
     let ups: Vec<&ModelMap> = list.iter().map(|(_, _, part)| *part).collect();
     let dx = map.nx.div_ceil(stride);
