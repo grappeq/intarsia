@@ -266,18 +266,6 @@ pub fn one_stretch(project: &Project, step_ids: &[String]) -> Result<(), Vec<Str
     Ok(())
 }
 
-/// What a part's check says where the list turns the material: the cuts after
-/// the first turn are not held against the part. None for a list with no turn
-/// that counts.
-pub fn not_held(project: &Project) -> Option<String> {
-    first_turn(project).map(|_| {
-        format!(
-            "Cuts after the turn are not held against it: what is said is the part as {} leaves it.",
-            side_name(1)
-        )
-    })
-}
-
 /// What a file of the stock says of the side up, in its header and its
 /// name, in a list with a turn that counts: before the first turn the side
 /// alone ("Side 1 up"); after it the side, how the material lies, where the

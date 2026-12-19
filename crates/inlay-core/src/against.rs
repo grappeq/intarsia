@@ -178,6 +178,8 @@ const THROUGH: u8 = 2;
 /// Of an empty cell reached from the window's edge while ways through are
 /// looked for; cleared once they are found.
 const OUTSIDE: u8 = 4;
+/// The underside here is sloped, as [`SLOPED`] says of the top.
+const UNDER_SLOPED: u8 = 8;
 
 /// One placed part on the stock's grid. See the module's notes.
 #[derive(Debug, Clone, PartialEq)]
@@ -187,13 +189,19 @@ pub struct ModelMap {
     window: Window,
     /// Per cell of the window, row by row from its lowest: the top, the
     /// highest and the lowest of nine, NaN for nothing; and the flags
-    /// [`SLOPED`] and [`THROUGH`].
+    /// [`SLOPED`], [`THROUGH`] and [`UNDER_SLOPED`].
     top: Vec<f32>,
     highest: Vec<f32>,
     lowest: Vec<f32>,
     flags: Vec<u8>,
-    /// The part's bottom in the stock's Z: its lowest point.
+    /// Per cell, the part's underside: the lowest of its triangles over the
+    /// cell's centre, NaN off the part. Empty where it is `bottom` on every
+    /// cell of the part and level, as for a part that is flat underneath.
+    under: Vec<f32>,
+    /// The part's bottom in the stock's Z: its lowest point; and its peak,
+    /// its highest.
     bottom: f32,
+    peak: f32,
 }
 
 impl ModelMap {
@@ -265,20 +273,22 @@ impl ModelMap {
         };
         let (w, h) = (window.w, window.h);
         let mut top = vec![f32::NAN; w * h];
+        let mut under = vec![f32::NAN; w * h];
         let mut flags = vec![0u8; w * h];
         if w > 0 {
             for triangle in kept {
-                lay(triangle, grid, window, thickness, &mut top, &mut flags);
+                lay(triangle, grid, window, thickness, [&mut top, &mut under], &mut flags);
             }
         }
         let (highest, lowest) = nine(&top, w, h);
         through(&top, w, h, &mut flags);
-        let bottom = part
-            .iter()
-            .flatten()
-            .filter(|p| p.iter().all(|v| v.is_finite()))
-            .map(|p| p[2])
-            .fold(f64::INFINITY, f64::min);
+        let corners = || part.iter().flatten().filter(|p| p.iter().all(|v| v.is_finite())).map(|p| p[2]);
+        let (bottom, peak) = (corners().fold(f64::INFINITY, f64::min), corners().fold(f64::NEG_INFINITY, f64::max));
+        let bottom = if bottom.is_finite() { (bottom - thickness) as f32 } else { -thickness as f32 };
+        // Flat underneath: nothing kept of it but the bottom.
+        if (0..w * h).all(|k| top[k].is_nan() || (under[k] == bottom && flags[k] & UNDER_SLOPED == 0)) {
+            under = Vec::new();
+        }
         ModelMap {
             key,
             grid,
@@ -287,8 +297,64 @@ impl ModelMap {
             highest,
             lowest,
             flags,
-            bottom: if bottom.is_finite() { (bottom - thickness) as f32 } else { -thickness as f32 },
+            under,
+            bottom,
+            peak: if peak.is_finite() { (peak - thickness) as f32 } else { 0.0 },
         }
+    }
+
+    /// The part as it is seen with the material lying otherwise, on the
+    /// same grid, kept by `key`: each cell of `window` is read from the cell
+    /// of this map `read` gives, off the part where that lies outside it.
+    /// With `over` the face that was underneath is up: the part is seen
+    /// upside down in a stock `thickness` thick, a height `z` coming to
+    /// `-thickness - z`, so that its underside is its top. The ways through
+    /// are those of this map.
+    pub(crate) fn seen(&self, key: String, window: Window, read: impl Fn(usize, usize) -> (usize, usize), over: bool, thickness: f32) -> ModelMap {
+        let Window { w, h, .. } = window;
+        let (mut top, mut under, mut flags) = (vec![f32::NAN; w * h], vec![f32::NAN; w * h], vec![0u8; w * h]);
+        for j in 0..h {
+            for i in 0..w {
+                let (x, y) = read(window.x0 + i, window.y0 + j);
+                let Window { x0, y0, w: sw, h: sh } = self.window;
+                if x < x0 || y < y0 || x >= x0 + sw || y >= y0 + sh {
+                    continue;
+                }
+                let (k, at) = ((y - y0) * sw + x - x0, j * w + i);
+                let (t, u, f) = (self.top[k], self.under_at(k), self.flags[k]);
+                (top[at], under[at], flags[at]) = if over {
+                    let swapped = u8::from(f & UNDER_SLOPED != 0) * SLOPED | u8::from(f & SLOPED != 0) * UNDER_SLOPED;
+                    (-thickness - u, -thickness - t, (f & THROUGH) | swapped)
+                } else {
+                    (t, u, f)
+                };
+            }
+        }
+        let (highest, lowest) = nine(&top, w, h);
+        let (bottom, peak) = if over { (-thickness - self.peak, -thickness - self.bottom) } else { (self.bottom, self.peak) };
+        ModelMap { key, grid: self.grid, window, top, highest, lowest, flags, under, bottom, peak }
+    }
+
+    /// The underside at a cell of the window, by its place there: NaN off
+    /// the part.
+    fn under_at(&self, k: usize) -> f32 {
+        match self.under.get(k) {
+            Some(&under) => under,
+            None if self.top[k].is_nan() => f32::NAN,
+            None => self.bottom,
+        }
+    }
+
+    /// The part's underside over cell (`ix`, `iy`) of the stock's grid, and
+    /// whether it is sloped there: None off the part.
+    pub fn underside(&self, ix: usize, iy: usize) -> Option<(f32, bool)> {
+        let Window { x0, y0, w, h } = self.window;
+        if ix < x0 || iy < y0 || ix >= x0 + w || iy >= y0 + h {
+            return None;
+        }
+        let k = (iy - y0) * w + ix - x0;
+        let under = self.under_at(k);
+        (!under.is_nan()).then_some((under, self.flags[k] & UNDER_SLOPED != 0))
     }
 
     /// The part's bottom in the stock's Z, its lowest point: the stock's
@@ -343,7 +409,7 @@ impl ModelMap {
 
     /// How many bytes its cells take.
     pub fn bytes(&self) -> usize {
-        self.top.len() * (3 * std::mem::size_of::<f32>() + 1)
+        self.top.len() * (3 * std::mem::size_of::<f32>() + 1) + self.under.len() * std::mem::size_of::<f32>()
     }
 
     fn cell_at(&self, k: usize) -> Cell {
@@ -401,8 +467,9 @@ fn past(v: f64, cell: f64, n: usize) -> usize {
 }
 
 /// Lays one triangle on the cells of `window` whose centres it covers: each
-/// keeps the highest top laid on it, and whether that is sloped.
-fn lay(t: &Triangle, grid: Grid, window: Window, thickness: f64, top: &mut [f32], flags: &mut [u8]) {
+/// keeps the highest top laid on it and the lowest underside, and whether
+/// each is sloped.
+fn lay(t: &Triangle, grid: Grid, window: Window, thickness: f64, [top, under]: [&mut [f32]; 2], flags: &mut [u8]) {
     let Window { x0, y0, w, h } = window;
     let cell = grid.cell;
     let [a, b, c] = *t;
@@ -478,9 +545,15 @@ fn lay(t: &Triangle, grid: Grid, window: Window, thickness: f64, top: &mut [f32]
             let k = row + ix - x0;
             if top[k].is_nan() || z > top[k] {
                 top[k] = z;
-                flags[k] = if level { 0 } else { SLOPED };
+                flags[k] = (flags[k] & !SLOPED) | if level { 0 } else { SLOPED };
             } else if z == top[k] && level {
-                flags[k] = 0;
+                flags[k] &= !SLOPED;
+            }
+            if under[k].is_nan() || z < under[k] {
+                under[k] = z;
+                flags[k] = (flags[k] & !UNDER_SLOPED) | if level { 0 } else { UNDER_SLOPED };
+            } else if z == under[k] && level {
+                flags[k] &= !UNDER_SLOPED;
             }
         }
     }

@@ -532,7 +532,7 @@ impl ToolProfile {
     /// point is convex in t. Inside the ball the height's derivative in t
     /// vanishes where `(2a t + b)² = 4 dz² (R² − q)`, a quadratic in t solved
     /// outright. So the lowest point is among the candidates, with no search.
-    fn lowest_over(&self, a: f64, b: f64, c: f64, z0: f64, dz: f64) -> Option<f64> {
+    pub(crate) fn lowest_over(&self, a: f64, b: f64, c: f64, z0: f64, dz: f64) -> Option<f64> {
         let mut candidates = [f64::NAN; 32];
         candidates[0] = 0.0;
         candidates[1] = 1.0;

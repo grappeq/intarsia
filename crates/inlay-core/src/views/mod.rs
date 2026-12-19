@@ -138,7 +138,7 @@ pub fn size_of(project: &Project) -> [f64; 3] {
 }
 
 /// The face opposite another.
-fn opposite(face: Face) -> Face {
+pub(crate) fn opposite(face: Face) -> Face {
     match face {
         Face::Top => Face::Bottom,
         Face::Bottom => Face::Top,
@@ -152,8 +152,9 @@ fn opposite(face: Face) -> Face {
 /// How each cell of a grid as the material lies at one lie is found in the
 /// same grid as it lay at another: for each column and row, the column and
 /// row read (see the module's notes for the sampling), and whether heights
-/// are turned upside down.
-struct Flip {
+/// are turned upside down. A part is seen from each side by the same rule
+/// (`crate::between`), so that part and stock agree cell for cell.
+pub(crate) struct Flip {
     xs: Vec<usize>,
     ys: Vec<usize>,
     over: bool,
@@ -165,6 +166,11 @@ impl Flip {
     /// keeps the edges along X and Y: a quarter turn is refused as the file
     /// is read.
     fn between(from: Lie, to: Lie, size: [f64; 3], map: &HeightMap) -> Flip {
+        Flip::on(from, to, size, map.cell, map.nx, map.ny)
+    }
+
+    /// As [`Flip::between`], on a grid of `nx` by `ny` cells of `cell` mm.
+    pub(crate) fn on(from: Lie, to: Lie, size: [f64; 3], cell: f64, nx: usize, ny: usize) -> Flip {
         let (a, b) = (from.rotation(), to.rotation());
         // A direction as the material lies at `to`, as it lay at `from`.
         let rel = |i: usize, j: usize| -> i32 { (0..3).map(|k| i32::from(a[i][k]) * i32::from(b[j][k])).sum() };
@@ -173,22 +179,39 @@ impl Flip {
         let along = |n: usize, length: f64, turned: bool| -> Vec<usize> {
             (0..n)
                 .map(|i| {
-                    let middle = (i as f64 + 0.5) * map.cell;
+                    let middle = (i as f64 + 0.5) * cell;
                     let there = if turned { length - middle } else { middle };
-                    ((there / map.cell).floor().max(0.0) as usize).min(n - 1)
+                    ((there / cell).floor().max(0.0) as usize).min(n - 1)
                 })
                 .collect()
         };
-        Flip { xs: along(map.nx, w, rel(0, 0) < 0), ys: along(map.ny, h, rel(1, 1) < 0), over: rel(2, 2) < 0 }
+        Flip { xs: along(nx, w, rel(0, 0) < 0), ys: along(ny, h, rel(1, 1) < 0), over: rel(2, 2) < 0 }
     }
 
     /// The cell read for column `i`, row `j`.
-    fn of(&self, i: usize, j: usize) -> usize {
+    pub(crate) fn of(&self, i: usize, j: usize) -> usize {
         self.ys[j] * self.xs.len() + self.xs[i]
     }
 
+    /// The column and row read for column `i`, row `j`.
+    pub(crate) fn read(&self, i: usize, j: usize) -> (usize, usize) {
+        (self.xs[i], self.ys[j])
+    }
+
+    /// The cells whose cells read lie in `window`: no cells where none do.
+    pub(crate) fn window(&self, window: Window) -> Window {
+        let span = |read: &[usize], from: usize, len: usize| {
+            let inside = || (0..read.len()).filter(move |&i| read[i] >= from && read[i] < from + len);
+            Some((inside().next()?, inside().last()? + 1))
+        };
+        match (span(&self.xs, window.x0, window.w), span(&self.ys, window.y0, window.h)) {
+            (Some((x0, x1)), Some((y0, y1))) => Window { x0, y0, w: x1 - x0, h: y1 - y0 },
+            _ => Window { x0: 0, y0: 0, w: 0, h: 0 },
+        }
+    }
+
     /// A value per cell brought across; nothing of nothing.
-    fn cells<T: Copy>(&self, from: &[T]) -> Vec<T> {
+    pub(crate) fn cells<T: Copy>(&self, from: &[T]) -> Vec<T> {
         if from.is_empty() {
             return Vec::new();
         }
@@ -337,6 +360,10 @@ impl Workpiece {
                 if *z > -t && *z <= under[at] + THROUGH as f32 {
                     *z = -t;
                     in_glued |= self.owner[at] != 0;
+                    // Cut through from the other side: by the kind of step that cut it there.
+                    if let (Some(mark), Some((view, flip))) = (self.cut_by.get_mut(at), &below) {
+                        *mark = (*mark).max(view.cut_by.get(flip.of(i, j)).copied().unwrap_or(0));
+                    }
                 }
             }
         }
@@ -488,6 +515,53 @@ impl Workpiece {
     pub fn thickness_at(&self, thickness: f64, x: f64, y: f64) -> Option<f64> {
         let under = self.aside.as_ref().map(|aside| aside.under.as_slice());
         thickness_over(&self.map.z, under, self.map.nx, self.map.cell, thickness, x, y)
+    }
+
+    /// After a turn, the underside per cell of the view up, as the side up
+    /// sees it, and how thick the material is as it lies. None before.
+    pub(crate) fn underside(&self) -> Option<(&[f32], f32)> {
+        self.aside.as_ref().map(|aside| (aside.under.as_slice(), aside.thickness))
+    }
+
+    /// The stock seen from `face`, of a material `size` large as it first
+    /// lay: how the material lay when that face was last up, which is the
+    /// frame of what is given; its top as it was last cut from there, with
+    /// every cell that is open by every view lowered to right through, `-t`;
+    /// and the byte of who cut into a part there. None for a face never up,
+    /// and for every face but the top before the first turn.
+    pub(crate) fn seen_from(&self, face: Face, size: [f64; 3]) -> Option<(Lie, HeightMap, Vec<u8>)> {
+        if face == self.up() {
+            return Some((self.lie(), self.map.clone(), self.cut_by.clone()));
+        }
+        let aside = self.aside.as_ref()?;
+        let view = aside.views.iter().find(|view| view.face == face)?;
+        let (map, nx) = (&self.map, self.map.nx);
+        // Each cell of the view, in the frame of the side up.
+        let flip = Flip::between(aside.lie, view.lie, size, map);
+        let mut seen = view.map.clone();
+        for j in 0..view.map.ny {
+            for i in 0..view.map.nx {
+                let up = flip.of(i, j);
+                if map.z[up] - aside.under[up] <= THROUGH as f32 {
+                    seen.z[j * nx + i] = -aside.thickness;
+                }
+            }
+        }
+        Some((view.lie, seen, view.cut_by.clone()))
+    }
+
+    /// After a turn, the byte of who cut into a part from the face
+    /// underneath, per cell of the view up, of a material `size` large as it
+    /// first lay. Empty before, and while no part is checked.
+    pub(crate) fn cut_by_underneath(&self, size: [f64; 3]) -> Vec<u8> {
+        let Some(aside) = &self.aside else {
+            return Vec::new();
+        };
+        let down = opposite(self.up());
+        let Some(view) = aside.views.iter().find(|view| view.face == down) else {
+            return Vec::new();
+        };
+        Flip::between(view.lie, aside.lie, size, &self.map).cells(&view.cut_by)
     }
 }
 
