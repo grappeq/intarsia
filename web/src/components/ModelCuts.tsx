@@ -20,6 +20,7 @@ import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
 import { clearsOf, DOWN_TO_PART_ONLY, firstBit, heldToLine, holdsSlope, leastDeepest, levelsLine, MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, SLOPE_DOWN_ONLY, toModelOf, toModelProblem, withClears, withToModelNumber, type ToModelKey } from "../model/downToPart";
 import { LEVEL_LOST, levelRows, pointedLevel, pointedWhole, pointingAt, targetOf, targetOfMembers, withShapeTakenOut, type Target } from "../model/levels";
+import { pieceOffers, pieceTarget, pieceWords, withPiecesAdded, type PieceOffer } from "../model/pieceOffers";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, withShapesAdded, type FocusAfter, type TableRow } from "../model/alike";
 import { fmt, resolveTool } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
@@ -240,6 +241,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const clearsName = useId();
   // What a step can add of shapes alike: asked again only when what it depends on changes.
   const offers = useMemo(() => alikeOffers(step, design), [step.regionIds, step.task.type, tie !== undefined, design]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What a pocket can add of the pieces of a level it holds some of: by row, asked again as the rows change.
+  const pieces = useMemo(() => (groups && !down ? pieceOffers(step, design, groups) : undefined), [groups, down, step, design]);
   // Where the focus goes once the button it was on is gone: a row's X, of a shape or a level, or the heading.
   const heading = useRef<HTMLParagraphElement>(null);
   const focusTo = useRef<FocusAfter | null>(null);
@@ -326,6 +329,12 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     focusTo.current = focusWhenChanged({ shape }, step, design ? withShapesAdded(step, design, ids) : step);
     point(null);
     dispatch({ type: "updateStep", id: step.id, update: (j) => (design ? withShapesAdded(j, design, ids) : j) });
+  };
+  // The other pieces of a level put in all at once, as a click on them in the drawing puts them in.
+  const addPieces = (offer: PieceOffer) => {
+    focusTo.current = focusWhenChanged({ shape: offer.shape, key: offer.keys[0] }, step, withPiecesAdded(step, design, offer));
+    point(null);
+    dispatch({ type: "updateStep", id: step.id, update: (j) => withPiecesAdded(j, design, offer) });
   };
   const pick = (group: Group) => dispatch({ type: "pickGroup", stepId: step.id, members: membersOfGroup(group) });
   // A number typed for one end of every shape or level of a group, as one change: the part's own typed is none typed.
@@ -463,6 +472,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           memberMarks={memberMarks}
           fresh={known.fresh}
           offers={offers}
+          pieces={pieces}
+          addPieces={addPieces}
           open={open}
           body={body}
           overTable={overTable}
@@ -606,6 +617,9 @@ export interface DepthTableProps {
   /** The rows are of the step as it stands: see `SideSource.fresh`. Taken as so where missing. */
   fresh?: boolean;
   offers: Map<number, number[]>;
+  /** By row id: the pieces of a level the step holds some of, that the row can add. */
+  pieces?: Map<string, PieceOffer>;
+  addPieces?: (offer: PieceOffer) => void;
   open: ReadonlySet<string>;
   body: React.RefObject<HTMLTableSectionElement | null>;
   overTable: React.MutableRefObject<boolean>;
@@ -629,6 +643,7 @@ export interface DepthTableProps {
  */
 export function DepthTable(props: DepthTableProps) {
   const { step, groups, thickness, hovered, picked, marks, offers } = props;
+  const { pieces, addPieces } = props;
   // Why what was typed in a field is no number, by row and end, under the row.
   const [refused, setRefused] = useState<Record<string, string>>({});
   const refuse = (key: string, text: string | null) =>
@@ -660,6 +675,7 @@ export function DepthTable(props: DepthTableProps) {
           const notes = [...new Set(group.members.flatMap((m) => props.memberMarks.get(memberId(m)) ?? []))];
           const alike = group.members.map((m) => (m.key === undefined ? offers.get(m.shape) : undefined)).find((a) => a !== undefined);
           const alikeAt = group.members.find((m) => m.key === undefined && offers.get(m.shape) !== undefined)?.shape;
+          const pieceOffer = pieces?.get(group.id);
           const warnings = props.readOnly ? [] : groupWarnings(group, props.wood, props.edge);
           const was = [...new Set(group.members.map((m) => m.was?.text).filter((t): t is string => t !== undefined))];
           const target = targetOfMembers(group.members) ?? { shape: first.shape, key: first.key };
@@ -709,6 +725,21 @@ export function DepthTable(props: DepthTableProps) {
                           onBlur={() => props.point(null)}
                         >
                           {alikeWords(alike.length).label}
+                        </button>
+                      )}
+                      {pieceOffer && !props.readOnly && addPieces && (
+                        <button
+                          type="button"
+                          className="tool quiet alike"
+                          title={pieceWords(pieceOffer).title}
+                          aria-label={pieceWords(pieceOffer).aria}
+                          onClick={() => addPieces(pieceOffer)}
+                          onMouseEnter={() => props.point(pieceTarget(pieceOffer))}
+                          onMouseLeave={() => props.point(target)}
+                          onFocus={() => props.point(pieceTarget(pieceOffer))}
+                          onBlur={() => props.point(null)}
+                        >
+                          {pieceWords(pieceOffer).label}
                         </button>
                       )}
                     </span>
