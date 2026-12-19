@@ -58,3 +58,54 @@ export function wallSpan(top: number, foot: number): [number, number] {
 export function underHeights(under: Float32Array, thickness: number): Float32Array {
   return Float32Array.from(under, (_, k) => footAt(under, k, thickness));
 }
+
+/** What the grid says of each block of `step` cells when the heights and the underside are thinned together. */
+export interface Blocks {
+  /** 1 where at least one cell of the block is open (its height at or below its underside): only there is the block drawn open. */
+  open: Uint8Array;
+  /** The least thickness any cell of the block has, height less underside, mm; NaN where the block has no cell with a height. */
+  least: Float32Array;
+}
+
+/**
+ * The blocks of the display grid, looked at cell by cell: a block is open only where a cell of it is, and else it keeps the least
+ * thickness of its cells, so that a thin web is never drawn thicker than it is nor as open when it is not. Null without an
+ * underside (as `thinUnderside`), when the old rule holds.
+ */
+export function thinBlocks(heights: ArrayLike<number>, underside: Float32Array | undefined, nx: number, ny: number, step: number, thickness: number): Blocks | null {
+  if (!underside || underside.length !== nx * ny || underside.length === 0 || heights.length !== nx * ny) return null;
+  const dx = Math.ceil(nx / step);
+  const dy = Math.ceil(ny / step);
+  const open = new Uint8Array(dx * dy);
+  const least = new Float32Array(dx * dy).fill(NaN);
+  for (let j = 0; j < dy; j++) {
+    for (let i = 0; i < dx; i++) {
+      let min = Infinity;
+      let any = 0;
+      for (let jj = j * step; jj < Math.min(ny, (j + 1) * step); jj++) {
+        for (let ii = i * step; ii < Math.min(nx, (i + 1) * step); ii++) {
+          const k = jj * nx + ii;
+          const h = heights[k];
+          if (!Number.isFinite(h)) continue;
+          const foot = Number.isFinite(underside[k]) ? underside[k] : -thickness;
+          if (h <= foot + SLIVER) any = 1;
+          if (h - foot < min) min = h - foot;
+        }
+      }
+      open[j * dx + i] = any;
+      if (min < Infinity) least[j * dx + i] = min;
+    }
+  }
+  return { open, least };
+}
+
+/**
+ * The foot to draw at each display cell: where the block is open, the highest underside of the block (as `thinUnderside` has it);
+ * else its top less the least thickness any of its cells has. `tops` are the heights drawn.
+ */
+export function drawnFeet(tops: ArrayLike<number>, highest: Float32Array, blocks: Blocks): Float32Array {
+  return Float32Array.from(highest, (u, k) => {
+    if (blocks.open[k] || !Number.isFinite(blocks.least[k])) return u;
+    return tops[k] - Math.max(0, blocks.least[k]);
+  });
+}

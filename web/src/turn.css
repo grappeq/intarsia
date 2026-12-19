@@ -34,24 +34,40 @@
   text-transform: uppercase;
   color: var(--text);
 }
-.side-head span + span::before {
+/* The dot after a fact, but the last: it ends a line when the heading wraps and never begins one. */
+.jobs .side-head > :not(:last-child)::after {
   content: "·";
-  margin-right: 8px;
+  margin-left: 8px;
   color: var(--line-strong);
 }
+.jobs .side-head .side-name {
+  margin: 0;
+}
+/* The heading of a side nothing is in yet, after a turn that is last. */
+.jobs .side-head-empty {
+  margin-top: 8px;
+}
 
-/* The line over the drawing, while a step that cuts from another side than the first is open. */
-.canvas-side-note {
-  flex: none;
-  align-self: flex-start;
-  max-width: 100%;
+/* The line over the foot of the drawing, while a step that cuts from another side than the first is open: it floats over the
+   stage, so that the drawing and its Layers row stay where they are. Above the readout when there is one. */
+.canvas-wrap > .canvas-side-note {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  max-width: calc(100% - 8px);
   margin: 0;
   padding: 3px 8px;
   font-size: 12px;
+  color: var(--text);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
   overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.canvas-wrap > .canvas-readout ~ .canvas-side-note {
+  bottom: 30px;
 }
 
 /* The turn's panel: the picture of what the turn does, and the facts under it. */
@@ -132,6 +148,16 @@
 .turn-arrow-head {
   fill: var(--muted);
 }
+.turn-fact dd .help-mark {
+  margin-left: 6px;
+}
+.tag.turn-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
+  padding: 0;
+}
 .turn-facts {
   margin: 0 0 10px;
   display: flex;
@@ -163,7 +189,16 @@
 /* ---- Stock view: the sides among the chips, and the switch that looks from above or below ---- */
 
 /* The small label before the first chip of a side: no button, no step. */
+.timeline-steps .side-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+}
 .timeline-steps .side-label {
+  white-space: nowrap;
   padding: 0 2px 0 6px;
   font-size: 11px;
   font-weight: 600;

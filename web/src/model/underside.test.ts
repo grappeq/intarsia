@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { footAt, openCells, thinUnderside, underHeights, wallSpan } from "./underside";
+import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "./underside";
 
 describe("the underside thinned for display", () => {
   it("keeps the highest of each block, so that a thin web is never drawn thicker than it is", () => {
@@ -62,5 +62,47 @@ describe("a wall", () => {
   it("runs from the top down to the underside, and has no height where the top is at it", () => {
     expect(wallSpan(0, -1.5)).toEqual([0, -1.5]);
     expect(wallSpan(-2, -1.5)).toEqual([-1.5, -1.5]);
+  });
+});
+
+describe("the blocks of a coarse display step", () => {
+  // Two blocks of two cells, the underside at -1.5 everywhere, the board 4 thick.
+  const under = new Float32Array([-1.5, -1.5, -1.5, -1.5]);
+
+  it("are open only where a cell of them is open, though the lowest top is below the highest underside", () => {
+    // Block 0: -3 (open) and -0.5 (a web 1 thick). Block 1: -1.2 and -0.4: webs, none open.
+    const blocks = thinBlocks([-3, -0.5, -1.2, -0.4], under, 4, 1, 2, 4)!;
+    expect(Array.from(blocks.open)).toEqual([1, 0]);
+    expect(blocks.least[1]).toBeCloseTo(0.3);
+    // Cell 0 is 0.5 over its underside (-1.5), cell 1 is 0.1 over its own (-0.2): the old rule compared the lowest top, -1.0, with
+    // the highest underside, -0.2, and opened the block; no cell is open.
+    const high = new Float32Array([-1.5, -0.2, -1.5, -1.5]);
+    const mixed = thinBlocks([-1.0, -0.1, -1.2, -1.2], high, 4, 1, 2, 4)!;
+    expect(Array.from(mixed.open)).toEqual([0, 0]);
+    expect(mixed.least[0]).toBeCloseTo(0.1);
+  });
+
+  it("are drawn with the least thickness of any cell, so that a thin web is not drawn thicker", () => {
+    const high = new Float32Array([-1.5, -0.2, -1.5, -1.5]);
+    const blocks = thinBlocks([-1.0, -0.1, -1.2, -1.2], high, 4, 1, 2, 4)!;
+    // The top is the lowest of the block, -1.0; the foot that top less 0.1.
+    const feet = drawnFeet([-1.0, -1.2], new Float32Array([-0.2, -1.5]), blocks);
+    expect(feet[0]).toBeCloseTo(-1.1);
+    expect(feet[1]).toBeCloseTo(-1.2 - 0.3);
+    // An open block keeps the highest underside, as before.
+    const opened = thinBlocks([-3, -0.5, -1.2, -0.4], under, 4, 1, 2, 4)!;
+    expect(drawnFeet([-3, -1.2], new Float32Array([-1.5, -1.5]), opened)[0]).toBe(-1.5);
+  });
+
+  it("take a cell the core says nothing of as bottomed on the board's bottom, and skip cells with no height", () => {
+    const blocks = thinBlocks([-2, NaN], new Float32Array([NaN, -1]), 2, 1, 2, 4)!;
+    expect(blocks.open[0]).toBe(0);
+    expect(blocks.least[0]).toBeCloseTo(2);
+    expect(thinBlocks([NaN, NaN], new Float32Array([-1, -1]), 2, 1, 2, 4)!.least[0]).toBeNaN();
+  });
+
+  it("are none without an underside", () => {
+    expect(thinBlocks([0, 0], undefined, 2, 1, 2, 4)).toBeNull();
+    expect(thinBlocks([0, 0, 0], new Float32Array([-1, -1]), 2, 1, 2, 4)).toBeNull();
   });
 });

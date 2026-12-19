@@ -95,7 +95,7 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
             <button className="link" onClick={back}>
               ‹ All operations
             </button>
-            <span className="tag">
+            <span className="tag turn-tag">
               <StepIcon type="turn" />
               Turn, by hand
             </span>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { BuildStats, Built, SimProblem, Step, StepType, StockTimeline } from "../core/types";
 import { aboveOrBelow, isInlay, isInlayBound, stepColor } from "../state/model";
 import { byHandWords, fileSideLines } from "../state/exportSide";
-import { useStepSides } from "../state/useStepSides";
+import { useSidesOf } from "../state/useStepSides";
 import { HelpTip } from "./HelpTip";
 import { message, useApp, useDispatch } from "../state/store";
 import { downloadText } from "../util/files";
@@ -145,7 +145,6 @@ export function ExportList() {
   const { project, timeline } = useApp();
   const dispatch = useDispatch();
   const { busy, task, calledOff, workOut } = useWorkOut();
-  const sides = useStepSides();
   const joining = useTask(FILES);
   const result = timeline?.result ?? null;
   const started = useRef(false);
@@ -162,6 +161,13 @@ export function ExportList() {
   // Names and colours are those of the project as it was when the list was worked out.
   const made = timeline?.project ?? project;
   const stale = timeline !== null && made !== project;
+  // The sides the files were made from: the worked-out list's own, else the core's for the project they were made from (not the open
+  // one, which a turn dragged since has changed).
+  const madeSides = useSidesOf(made);
+  const sides = useMemo(() => {
+    const own = result?.steps.flatMap((s) => (s.side ? [s.side] : [])) ?? [];
+    return own.length > 0 ? own : madeSides;
+  }, [result, madeSides]);
   const rows = useMemo(() => (result ? rowsOf(result, made.steps) : []), [result, made]);
   // Everything is ticked until it is unticked.
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());

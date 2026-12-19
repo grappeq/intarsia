@@ -266,8 +266,15 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
           </button>
           {result.steps.map((_, index) => (
             <Fragment key={result.steps[index].stepId}>
-              {sideLabels[index] && <span className="side-label">{sideLabels[index]}</span>}
-              {chip(index)}
+              {sideLabels[index] ? (
+                // The label stays with the first chip of its side when the row wraps.
+                <span className="side-group">
+                  <span className="side-label">{sideLabels[index]}</span>
+                  {chip(index)}
+                </span>
+              ) : (
+                chip(index)
+              )}
             </Fragment>
           ))}
         </div>

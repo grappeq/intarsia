@@ -27,3 +27,17 @@ export function mirroredPosition(position: [number, number, number], thickness: 
 export function positionFor(side: LookFrom, position: [number, number, number], thickness: number): [number, number, number] {
   return sideOfCamera(position[2], thickness) === side ? position : mirroredPosition(position, thickness);
 }
+
+/**
+ * The camera and its target to look from `side`: where they are when the camera is on that side already, else both mirrored through
+ * the stock's middle plane, so that Below is an exact mirror of Above, the target kept on the stock as the position is.
+ */
+export function viewFor(
+  side: LookFrom,
+  position: [number, number, number],
+  target: [number, number, number],
+  thickness: number,
+): { position: [number, number, number]; target: [number, number, number] } {
+  if (sideOfCamera(position[2], thickness) === side) return { position, target };
+  return { position: mirroredPosition(position, thickness), target: mirroredPosition(target, thickness) };
+}

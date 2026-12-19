@@ -13,7 +13,7 @@ import { fileChecks } from "./fileStatus";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 import { useLogRun } from "./LogRunDialog";
 import { logRunItem } from "../state/runForm";
-import { isTurn } from "../state/turn";
+import { canDuplicate } from "../state/turn";
 
 /**
  * What is done with an inlay once it is cut, as the steps they are: the
@@ -260,8 +260,8 @@ export function StepMenu({ step, x, y, files, close }: { step: Step; x: number; 
           Trim its plug flush
         </button>
       )}
-      {/* A glue-up or a sawing off is one of an inlay and is not copied; a turn is. */}
-      {(!byHand || isTurn(step.task)) && (
+      {/* A glue-up or a sawing off is one of an inlay and is not copied; nor is a turn: a copy below it would turn the material back. */}
+      {canDuplicate(step.task) && (
         <>
           <hr />
           <button type="button" role="menuitem" onClick={then(duplicate)}>

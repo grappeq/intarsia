@@ -2,8 +2,8 @@
 // the turn does. Nothing here knows of the window, so that it can be tried without one. Which side a step is cut from is the
 // core's to say (`stepSides`); this only shows it.
 
-import type { Step, StepSide, Task, TurnStep } from "../core/types";
-import { newId, fmt } from "./model";
+import type { Material, Step, StepSide, Task, TurnStep } from "../core/types";
+import { newId, fmt, isByHand } from "./model";
 import { originShort, type Origin } from "./origin";
 
 /** What a new turn is called. */
@@ -12,6 +12,14 @@ export const TURN_NAME = "Turn over";
 /** True for the turn over of the material, a step done by hand that has no file, no tools and no inlay. */
 export function isTurn(task: Task): task is TurnStep {
   return task.type === "turn";
+}
+
+/**
+ * Whether the menu offers Duplicate: not for a step done by hand. A copy of a turn right below it would turn the material back and
+ * move every step under it to another side; a second turn is added with the button.
+ */
+export function canDuplicate(task: Task): boolean {
+  return !isByHand(task);
 }
 
 /** The letter of the line a turn is about, as the screen writes it. */
@@ -24,11 +32,11 @@ export function aboutWords(about: TurnStep["about"]): string {
   return `about ${aboutLetter(about)}`;
 }
 
-/** A new turn, about Y unless said, by the name no step has yet: "Turn over", "Turn over 2". */
-export function turnStep(existing: Step[], about: TurnStep["about"] = "y"): Step {
+/** A new turn, about Y unless said, by the name no step has yet: "Turn over", "Turn over 2". It has the stock's material, as a glue-up has its owner's. */
+export function turnStep(existing: Step[], about: TurnStep["about"] = "y", material: Material = "hardwood"): Step {
   let name = TURN_NAME;
   for (let n = 2; existing.some((j) => j.name === name); n++) name = `${TURN_NAME} ${n}`;
-  return { id: newId(), name, material: "hardwood", regionIds: [], task: { type: "turn", about, angle: 180 } };
+  return { id: newId(), name, material, regionIds: [], task: { type: "turn", about, angle: 180 } };
 }
 
 /** The same step turned about the other line, or the one said. */
@@ -114,22 +122,37 @@ export function sidesKey(steps: Step[]): string {
  * the sides do not know yet, as one just added, is taken to lie as the one above it, until the core has said.
  */
 export function sideHeadings(steps: Step[], sides: StepSide[], origin: string): (SideHeading | null)[] {
-  if (!sides.some((s) => s.stretch > 0)) return steps.map(() => null);
+  return walkSides(steps, sides, origin).heads;
+}
+
+/**
+ * The heading of the side a turn at the end of the list begins, to show after the last step with nothing under it; null where
+ * the last step is not a turn that counts.
+ */
+export function tailHeading(steps: Step[], sides: StepSide[], origin: string): SideHeading | null {
+  return walkSides(steps, sides, origin).tail;
+}
+
+function walkSides(steps: Step[], sides: StepSide[], origin: string): { heads: (SideHeading | null)[]; tail: SideHeading | null } {
+  if (!sides.some((s) => s.stretch > 0)) return { heads: steps.map(() => null), tail: null };
   const by = new Map(sides.map((s) => [s.stepId, s]));
   let before: StepSide | undefined;
   let shown = 0;
-  let lie: string | null = null;
-  return steps.map((step) => {
+  const heads = steps.map((step) => {
     const said = by.get(step.id) ?? before ?? sides[0];
     const ends = isTurn(step.task) && said.stretch > (before?.stretch ?? 0);
     const side = ends ? said.side - 1 : said.side;
-    const own = ends ? lie : said.lie;
+    // A turn stays in the side it ends, so it lies as the step above it did, whatever the heading above it said.
+    const own = ends ? (before?.lie ?? null) : said.lie;
     before = said;
     if (side === shown) return null;
     shown = side;
-    lie = own;
     return { side, name: `Side ${side}`, lie: lieWords(own), origin };
   });
+  // A turn last in the list begins a side nothing is in yet.
+  const last = before;
+  const tail = last && last.side !== shown ? { side: last.side, name: `Side ${last.side}`, lie: lieWords(last.lie), origin } : null;
+  return { heads, tail };
 }
 
 /** The line over the drawing while a step on another side than the first is open; null for side 1. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Step, StepSide } from "../core/types";
 import { defaultInlay, duplicateStep, fileNumbers, isByHand, isInlayBound, isSuppressed, missingFor, newStep, stepSummary, stepToolIds, withSuppressed, withoutOrphans, withoutStep, STEP_LABELS, DEFAULT_SETUP } from "./model";
 import { DEFAULT_ORIGIN } from "./origin";
-import { depthsAfterTurn, drawnFromNote, isTurn, lieWords, sideHeadings, sideOf, sidesKey, turnDrawn, turnEdges, turnFacts, turnSentence, turnStep, turnedAbout } from "./turn";
+import { canDuplicate, depthsAfterTurn, drawnFromNote, isTurn, lieWords, sideHeadings, sideOf, sidesKey, tailHeading, turnDrawn, turnEdges, turnFacts, turnSentence, turnStep, turnedAbout } from "./turn";
 
 const pocket = (id: string): Step => ({ ...newStep("pocket", [0], [], DEFAULT_SETUP), id, name: id });
 const turn = (id: string, about: "x" | "y" = "y", suppressed = false): Step => ({ ...turnStep([]), id, name: id, task: { type: "turn", about, angle: 180 }, ...(suppressed ? { suppressed } : {}) });
@@ -205,5 +205,46 @@ describe("the picture of a turn", () => {
   it("draws 2 to 1 for a stock with no size", () => {
     const d = turnDrawn("y", 0, 0);
     expect(d.before.w / d.before.h).toBeCloseTo(2);
+  });
+});
+
+describe("the headings of a list with two turns in a row, and of a turn last", () => {
+  const tl = "turned over about Y: the left edge is now on the right";
+  it("says of a side that begins with a turn how the material lies on it, not as laid down", () => {
+    const steps = [pocket("a"), turn("t1"), turn("t2"), pocket("c")];
+    const said = [side("a", 1, 0), side("t1", 2, 1, tl), side("t2", 3, 2, null), side("c", 3, 2, null)];
+    const heads = sideHeadings(steps, said, "o");
+    expect(heads.map((h) => h?.name ?? null)).toEqual(["Side 1", null, "Side 2", "Side 3"]);
+    expect(heads[2]!.lie).toBe("turned over about Y");
+    expect(heads[3]!.lie).toBe("as laid down");
+  });
+
+  it("keeps each side's own words in a list of three sides", () => {
+    const steps = [pocket("a"), turn("t1", "y"), pocket("b"), turn("t2", "x"), pocket("c")];
+    const said = [side("a", 1, 0), side("t1", 2, 1, tl), side("b", 2, 1, tl), side("t2", 3, 2, "turned over about X: the back edge is now at the front"), side("c", 3, 2, "turned over about X: the back edge is now at the front")];
+    const heads = sideHeadings(steps, said, "o");
+    expect(heads[2]!.lie).toBe("turned over about Y");
+    expect(heads[4]!.lie).toBe("turned over about X");
+  });
+
+  it("shows a heading after a turn that is last, and none otherwise", () => {
+    const steps = [pocket("a"), turn("t")];
+    const said = [side("a", 1, 0), side("t", 2, 1, tl)];
+    expect(tailHeading(steps, said, "o")).toEqual({ side: 2, name: "Side 2", lie: "turned over about Y", origin: "o" });
+    expect(sideHeadings(steps, said, "o").map((h) => h?.name ?? null)).toEqual(["Side 1", null]);
+    expect(tailHeading([...steps, pocket("c")], [...said, side("c", 2, 1, tl)], "o")).toBeNull();
+    expect(tailHeading([pocket("a")], [side("a", 1, 0)], "o")).toBeNull();
+    expect(tailHeading(steps, [], "o")).toBeNull();
+    expect(tailHeading([pocket("a"), turn("t", "y", true)], [side("a", 1, 0), side("t", 1, 0)], "o")).toBeNull();
+  });
+
+  it("is not offered to be duplicated, nor is any step done by hand", () => {
+    expect(canDuplicate(turn("t").task)).toBe(false);
+    expect(canDuplicate(pocket("p").task)).toBe(true);
+  });
+
+  it("gives a new turn the stock's material", () => {
+    expect(turnStep([], "y", "maple").material).toBe("maple");
+    expect(turnStep([]).material).toBe("hardwood");
   });
 });

@@ -72,7 +72,7 @@ import { useApp, useDispatch, type PanelPage } from "../state/store";
 import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
-import { isTurn, sideHeadings, turnStep } from "../state/turn";
+import { isTurn, sideHeadings, tailHeading, turnStep } from "../state/turn";
 import { useStepSides } from "../state/useStepSides";
 import { originOf, originShort } from "../state/origin";
 import { InlayDiagram, type InlayHot } from "./InlayDiagram";
@@ -432,7 +432,7 @@ function StepsSection({ design }: { design: Design }) {
     });
   // A turn goes at the end of the list, about Y, and is dragged to where the material is turned.
   const addTurn = () => {
-    const step = turnStep(project.steps);
+    const step = turnStep(project.steps, "y", project.base.material);
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
@@ -441,7 +441,17 @@ function StepsSection({ design }: { design: Design }) {
   const sortable = useSortable(project.steps.length, move);
   // A heading over each stretch of the list between turns, once a turn counts in it.
   const sides = useStepSides();
-  const headings = sideHeadings(project.steps, sides, originShort(originOf(project.base.origin)));
+  const headingOrigin = originShort(originOf(project.base.origin));
+  const headings = sideHeadings(project.steps, sides, headingOrigin);
+  // A turn last in the list begins a side nothing is in yet: its heading stands after it, so that the next step is seen to land there.
+  const tail = tailHeading(project.steps, sides, headingOrigin);
+  const headingOf = (h: NonNullable<typeof tail>) => (
+    <>
+      <h3 className="side-name">{h.name}</h3>
+      <span>{h.lie}</span>
+      <span>origin {h.origin}</span>
+    </>
+  );
   // The line a right click opened the menu of, and where in the window.
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuStep = project.steps.find((j) => j.id === menu?.id);
@@ -484,10 +494,8 @@ function StepsSection({ design }: { design: Design }) {
           {project.steps.map((step, index) => (
             <Fragment key={step.id}>
             {headings[index] && (
-              <li className="side-head" aria-label={`${headings[index]!.name}, ${headings[index]!.lie}, origin ${headings[index]!.origin}`} {...sortable.above(index)}>
-                <span className="side-name">{headings[index]!.name}</span>
-                <span>{headings[index]!.lie}</span>
-                <span>origin {headings[index]!.origin}</span>
+              <li className="side-head" {...sortable.above(index)}>
+                {headingOf(headings[index]!)}
               </li>
             )}
             <li
@@ -525,6 +533,7 @@ function StepsSection({ design }: { design: Design }) {
             </li>
             </Fragment>
           ))}
+          {tail && <li className="side-head side-head-empty">{headingOf(tail)}</li>}
         </ul>
       )}
       {menuStep && menu && <StepMenu key={`${menu.id} ${menu.x} ${menu.y}`} step={menuStep} x={menu.x} y={menu.y} files={files} close={() => setMenu(null)} />}

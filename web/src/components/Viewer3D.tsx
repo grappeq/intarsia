@@ -5,8 +5,8 @@ import type { PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { openSurface } from "./holes";
-import { footAt, openCells, thinUnderside, underHeights, wallSpan } from "../model/underside";
-import { positionFor, sideOfCamera, type LookFrom } from "../model/lookFrom";
+import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
+import { sideOfCamera, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
@@ -175,12 +175,16 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.1));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     scene.add(sun);
+    // A light from below, on only while the camera is under the stock, so that the under surface and the walls of its cuts read as the top does.
+    const lamp = new THREE.DirectionalLight(0xffffff, 0);
+    scene.add(lamp);
 
     const width = preview.nx * preview.cell;
     const depth = preview.ny * preview.cell;
     const centre = new THREE.Vector3(width / 2, depth / 2, 0);
     const reach = Math.max(width, depth);
     sun.position.set(centre.x - reach, centre.y - reach * 0.6, reach * 1.2);
+    lamp.position.set(centre.x - reach, centre.y - reach * 0.6, -thickness - reach * 1.2);
 
     const camera = new THREE.PerspectiveCamera(35, 1, reach / 100, reach * 20);
     camera.up.set(0, 0, 1);
@@ -210,10 +214,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       camera.position.copy(centre).add(from);
       controls.update();
     };
-    // To the mirror of where the camera is, under the stock's middle plane or back above it: the target stays, so that it still looks at the stock.
+    // To the mirror of where the camera is, under the stock's middle plane or back above it, the target mirrored with it.
     look.current = (side) => {
       userMoved = true;
-      camera.position.set(...positionFor(side, camera.position.toArray(), thickness));
+      const to = viewFor(side, camera.position.toArray(), controls.target.toArray(), thickness);
+      controls.target.set(...to.target);
+      camera.position.set(...to.position);
       controls.update();
       if (keepCamera) {
         keepCamera.position = camera.position.toArray();
@@ -315,6 +321,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       }
     };
     const render = () => {
+      lamp.intensity = sideOfCamera(camera.position.z, thickness) === "below" ? 1.6 : 0;
       renderer.render(scene, camera);
       placeLabels();
     };
@@ -740,14 +747,18 @@ function buildStock(
     }
   }
   // After a turn: the underside as the side up sees it, thinned to this grid keeping the highest of each block.
-  const foots = thinUnderside(underside, nx, ny, step);
+  const highest = thinUnderside(underside, nx, ny, step);
+  const blocks = thinBlocks(heights, underside, nx, ny, step, thickness);
   const bodies = below !== undefined && whose.some((w) => w > 0);
   // With glued-in inlays drawn as bodies of their own, the stock is what lies under them.
   const lifted = (k: number) => bodies && whose[k] > 0 && !Number.isNaN(floor[k]);
   const board = (k: number) => (lifted(k) ? floor[k] : z[k]);
   // Where the board is cut right through, nothing of it is drawn.
-  // Without an underside that is where the cut reaches the bottom of the board; with one, where the top is at or below it.
-  const hole = openCells(Float32Array.from({ length: dx * dy }, (_, k) => board(k)), foots, thickness);
+  // Without an underside that is where the cut reaches the bottom of the board;
+  // With one, where a cell of the block is open: a block with none is a web, drawn with the least thickness its cells have.
+  const tops = Float32Array.from({ length: dx * dy }, (_, k) => board(k));
+  const hole = blocks ? blocks.open : openCells(tops, null, thickness);
+  const foots = highest && blocks ? drawnFeet(tops, highest, blocks) : null;
   for (let k = 0; k < dx * dy; k++) {
     // The deepest floor that is drawn is the darkest.
     if (!hole[k] && board(k) < lowest) lowest = board(k);
@@ -823,13 +834,17 @@ function buildStock(
   group.add(new THREE.Mesh(sides, sideMaterial));
   if (rims.length > 0) group.add(new THREE.Mesh(walls, sideMaterial));
   if (foots) {
-    // The under surface, seen from below and through the open places: a shade darker, as it lies in shadow.
+    // The under surface, seen from below and through the open places: the colour of the top, a shade darker for each cut, the further
+    // from the under face the darker, as the top is by depth.
     const heightsUnder = underHeights(foots, thickness);
     const belly = new Float32Array(dx * dy * 3);
-    const shade = top.clone().multiplyScalar(0.6);
+    let furthest = 0;
+    for (let k = 0; k < dx * dy; k++) furthest = Math.max(furthest, heightsUnder[k] + thickness);
+    const shade = new THREE.Color();
     const underPositions = new Float32Array(dx * dy * 3);
     for (let k = 0; k < dx * dy; k++) {
       underPositions.set([positions[k * 3], positions[k * 3 + 1], heightsUnder[k]], k * 3);
+      shade.copy(top).multiplyScalar(0.9 - (furthest > 0 ? Math.min(1, (heightsUnder[k] + thickness) / furthest) * 0.4 : 0));
       belly.set([shade.r, shade.g, shade.b], k * 3);
     }
     const underGeometry = new THREE.BufferGeometry();

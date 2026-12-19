@@ -1630,18 +1630,24 @@ in the list: its number, how the material lies, and where the origin is. A list 
 turn looks as it did.
 
 **Shapes keep their place in the material.** A drawn shape is where it is drawn on the
-material, and a step after a turn cuts it from the side that is up, at that place. While a step that cuts from another side
-than the first is open, one line over the drawing says the drawing is still seen from Side 1.
-Tabs laid by spacing stand where the step puts them on the material as it first lay; one that
-has to be spaced anew after a turn says so in the step's warnings.
+material, and a step after a turn cuts it from the side that is up, at that place. While a
+step that cuts from another side than the first is open, one line over the drawing says the
+drawing is still seen from Side 1. Tabs laid by spacing stand where the step puts them on
+the material as it first lay; one that has to be spaced anew after a turn says so in the
+step's warnings. What the step's files leave is drawn over the shapes it belongs to, on the
+drawing as it is seen from Side 1: the tabs, the narrow stretches and the outline it cuts.
+An agent is told the same places in the same frame, as its own shapes are: the tabs in
+`step_build` and in `project_get` (`tabsLeft`). A problem's place and a line number are of
+the file, as the material lies when it is cut.
 
 **The files.** The lines from one turn to the next are one file, and none goes across a
 turn. In a list with a turn each file says its side in its name (`Plate-01-side-2-stock.cnc`)
 and in its header: the side, how the material lies, and that X0 Y0 and Z0 are taken on the
-material as it lies now. Side 1's file says only that side 1 is up. With Z0 on the top of the
-material, the header also says that its depths count on the material being as thick as the
-project says, so measure the material. A plug's or an insert's file is cut on a board of its own and names no side. **Export** says the side
-under each file. A list with no turn writes the files it always wrote.
+material as it lies now. Side 1's file says only that side 1 is up. With Z0 on the top of
+the material, the header also says that its depths count on the material being as thick as
+the project says, so measure the material. A plug's or an insert's file is cut on a board
+of its own and names no side. **Export** says the side under each file. A list with no turn
+writes the files it always wrote.
 
 **The 3D view.** After a turn, the stock in 3D can be looked at from above, the side that is up
 and the cuts made from it, and from below, the face that is down, with the cuts of the other
@@ -1652,9 +1658,11 @@ before it.
 **What is not there yet.** A step on a 3D part's shapes, or one that takes its numbers
 from the part, after a turn is refused in words; the part's check stops at the first turn.
 What is left between the sides, the web of material that stands between a cut from one side
-and a cut from the other, is not yet checked or said as a check. The drawing is shown as seen from Side 1 whichever step is open. An inlay whose glue-up or sawing stands after
-a turn its pocket stands before is refused, and so are steps on either side of a turn
-exported as one file. A turn is half a turn only: other angles, and a 4th axis, are not built.
+and a cut from the other, is not yet checked or said as a check. The drawing is shown as
+seen from Side 1 whichever step is open. An inlay whose glue-up or sawing stands after a
+turn its pocket stands before is refused, and so are steps on either side of a turn
+exported as one file. A turn is half a turn only: other angles, and a 4th axis, are not
+built.
 
 ### The stock, step by step
 

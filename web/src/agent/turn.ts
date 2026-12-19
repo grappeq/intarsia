@@ -4,8 +4,13 @@
 // carries it into the answers.
 
 import { core } from "../core/client";
-import type { Project, Step, StepSide, TurnStep } from "../core/types";
+import type { Built, BuiltTab, Project, Step, StepSide, StockTimeline, TurnStep } from "../core/types";
+import { flipsOfStep, tabsBack, type Board } from "../state/lieFrame";
+import { stockColor } from "../state/model";
 import { aboutWords, isTurn, sidesKey, turnStep } from "../state/turn";
+import { reliefPng } from "./render";
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** What an input is refused for, in words: the same text goes in the command's `invalid_input` error. */
 type Refusal = string | null;
@@ -67,8 +72,8 @@ export function turnUpdateRefused(input: Record<string, any>): Refusal {
  * The turn step_add makes: what the page's Turn over button makes (`turnStep`), about Y unless the task names the line, and named as
  * the input says. The caller has run `turnAddRefused`.
  */
-export function newTurn(input: Record<string, any>, existing: Step[]): Step {
-  const step = turnStep(existing, (input.task?.about as TurnStep["about"] | undefined) ?? "y");
+export function newTurn(input: Record<string, any>, existing: Step[], material?: Step["material"]): Step {
+  const step = turnStep(existing, (input.task?.about as TurnStep["about"] | undefined) ?? "y", material);
   return typeof input.name === "string" && input.name.trim() !== "" ? { ...step, name: input.name } : step;
 }
 
@@ -83,7 +88,7 @@ export function hasTurnCounted(sides: StepSide[]): boolean {
  * The sides of the project's steps, as the core says them, or none for a list with no turn (the core is not asked then). A core that
  * cannot say gives `error` in words and no sides: the answers go on without them.
  */
-export async function sidesFor(project: Project): Promise<{ sides: StepSide[]; error?: string }> {
+export async function sidesFor(project: Project): Promise<SidesSaid> {
   if (sidesKey(project.steps) === "") return { sides: [] };
   try {
     // Without the drawing, which the sides do not read.
@@ -91,6 +96,62 @@ export async function sidesFor(project: Project): Promise<{ sides: StepSide[]; e
   } catch (e) {
     return { sides: [], error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** What the core said of the sides: them, or in words why it could not. */
+export interface SidesSaid {
+  sides: StepSide[];
+  error?: string;
+}
+
+/** For an answer made without asking the core: nothing is known of how the material lies, and a list with a turn is told so. */
+export const UNASKED: SidesSaid = { sides: [], error: "the sides were not asked for in this answer" };
+
+/**
+ * What every answer that leaves the side lines out says when the core could not tell the sides: the reason, once, in the same field
+ * (`sidesError`) as project_get has always said it. The side lines and the places that depend on how the material lies are then left
+ * out of the answer, and nothing of them is guessed.
+ */
+export function sidesError(said: SidesSaid): { sidesError?: string } {
+  return said.error ? { sidesError: said.error } : {};
+}
+
+/**
+ * The tabs a build leaves, in the drawing's frame, as the shapes are: a step after a turn is built from the material as it lies, and
+ * its places are taken back. Undefined where they cannot be told: the core could not say how the material lies, or it lies in a way
+ * that is no turn over. A list with no turn needs nothing asked.
+ */
+function drawnTabs(steps: Step[], said: SidesSaid, stepId: string, board: Board, tabs: BuiltTab[]): BuiltTab[] | undefined {
+  if (sidesKey(steps) === "") return tabs;
+  if (said.error) return undefined;
+  const flips = flipsOfStep(said.sides, stepId);
+  return flips ? tabsBack(flips, board, tabs) : undefined;
+}
+
+/** A tab a file leaves, as an agent is told of it: its middle, mm on the drawing, and whether it was placed. */
+export const builtTab = (tab: BuiltTab) => ({ x: r3(tab.at[0]), y: r3(tab.at[1]), placed: tab.placed });
+
+/** A build's tabs as step_build says them, in the drawing's frame: none where the core could not say how the material lies. */
+export function tabsOfBuilt(built: Built, said: SidesSaid, stepId: string, steps: Step[]) {
+  const tabs = built.tabs ? drawnTabs(steps, said, stepId, built.stock, built.tabs) : undefined;
+  return tabs ? { tabs: tabs.map(builtTab) } : {};
+}
+
+/** The tabs of a step's files, each with its part, in the drawing's frame; each by the board its own file is cut on. */
+export function tabsAsDrawn(
+  steps: Step[],
+  said: SidesSaid,
+  stepId: string,
+  boardOf: (part: "pocket" | "plug") => Board,
+  tabs: { part: "pocket" | "plug"; tab: BuiltTab }[],
+): { part: "pocket" | "plug"; tab: BuiltTab }[] | undefined {
+  const out: { part: "pocket" | "plug"; tab: BuiltTab }[] = [];
+  for (const { part, tab } of tabs) {
+    const back = drawnTabs(steps, said, stepId, boardOf(part), [tab]);
+    if (!back) return undefined;
+    out.push({ part, tab: back[0] });
+  }
+  return out;
 }
 
 /** "Side 2": the name the page gives a side. */
@@ -177,26 +238,69 @@ export type From = "above" | "below";
 /**
  * The picture's heights for the underside of the stock after `at` steps, drawn as the top is: 0 where the face is uncut, down to
  * -(how far it was cut) where it was. `underside` is the face now down as the core gives it, in the stock's Z (0 the top, the
- * thickness down to the bed), from the worker's snapshot, as a field the snapshot may or may not carry yet. The picture is seen
- * from below, so left and right are as one sees them looking up. Null where there is no underside (before the first turn, or a
- * worker that does not give it), with the reason in words.
+ * thickness down to the bed), from the worker's snapshot, as a field the snapshot may or may not carry yet. A cell that is open right
+ * through, its top at or below its underside (`heights`, where the snapshot has them), is drawn as open. The picture is seen from
+ * below, so left and right are as one sees them looking up. Null where there is no underside (before the first turn, or a worker that
+ * does not give it), with the reason in words.
  */
 export function belowHeights(
   snapshot: unknown,
   nx: number,
   ny: number,
   thickness: number,
-): { heights: Float32Array } | { why: string } {
-  const under = (snapshot as { underside?: ArrayLike<number> } | undefined)?.underside;
+): { heights: Float32Array; open: number } | { why: string } {
+  const { underside: under, heights: top } = (snapshot ?? {}) as { underside?: ArrayLike<number>; heights?: ArrayLike<number> };
   if (!under) return { why: "The underside is not available: this page's core does not give it with the stock yet. Look from above." };
   if (under.length === 0) return { why: "There is no underside to look at: the list has no turn over by this point (at), so the stock has been cut from one side only." };
   if (under.length !== nx * ny) return { why: "The underside is not available: its grid does not match the stock's." };
+  const tops = top && top.length === nx * ny ? top : null;
   const heights = new Float32Array(nx * ny);
+  let open = 0;
   for (let y = 0; y < ny; y++)
     for (let x = 0; x < nx; x++) {
-      const u = under[y * nx + x];
-      // The cut from the other side: how far the underside stands up from the bed; NaN stays NaN and is drawn as uncut.
-      heights[y * nx + (nx - 1 - x)] = Number.isFinite(u) ? 0 - (thickness + u) : 0;
+      const at = y * nx + x;
+      const u = under[at];
+      let h = Number.isFinite(u) ? 0 - (thickness + u) : 0;
+      // Open right through: the top has been cut down to the underside, or below it.
+      if (tops && Number.isFinite(u) && Number.isFinite(tops[at]) && tops[at] <= u) {
+        h = -thickness;
+        open++;
+      }
+      heights[y * nx + (nx - 1 - x)] = h;
     }
-  return { heights };
+  return { heights, open };
+}
+
+/**
+ * stock_render's picture from below, the stock after `at` steps of the timeline: the answer, or in `why` what is in the way. It shows
+ * the cuts of the face now down, and the cells open right through where the snapshot gives them.
+ */
+export async function belowSaid(
+  result: StockTimeline,
+  project: Project,
+  lists: Parameters<typeof stockColor>[1],
+  at: number,
+  width: number,
+): Promise<{ why: string } | { said: Record<string, unknown> }> {
+  const seen = belowHeights(result.snapshots[at], result.nx, result.ny, result.thickness);
+  if ("why" in seen) return seen;
+  const picture = reliefPng({ nx: result.nx, ny: result.ny, cell: result.cell, heights: seen.heights, colors: [stockColor(project, lists)], thickness: result.thickness }, width);
+  const said = await sidesFor(project);
+  // The side that is up as the list stands there: the one the steps now cut from.
+  const side = said.sides.find((s) => s.stepId === result.steps[Math.max(at, 1) - 1]?.stepId)?.side;
+  const last = at === 0 ? undefined : project.steps.find((j) => j.id === result.steps[at - 1].stepId);
+  return {
+    said: {
+      what: `the underside of the stock after ${at === 0 ? "none of the steps" : `"${last?.name ?? at}"`}`,
+      from: "below",
+      at,
+      of: result.steps.length,
+      ...(side ? { sideUp: side, sideUpName: sideName(side) } : {}),
+      ...sidesError(said),
+      shows: "the cuts of the face now down; cells open right through (cut down from the side up to the underside) are clear",
+      deepest: r3(-picture.lowest),
+      ...(picture.through ? { cutThrough: true } : {}),
+      images: [{ mimeType: "image/png", data: picture.data, label: "From below: the face now down, as simulated, left and right as one sees them looking up; darker where it is cut further, clear where it is open right through." }],
+    },
+  };
 }

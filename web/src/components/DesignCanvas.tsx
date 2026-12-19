@@ -782,11 +782,6 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
 
   return (
     <div className="canvas-column">
-    {sideNote && (
-      <p className="canvas-side-note" role="status">
-        {sideNote}
-      </p>
-    )}
     <div className="canvas-wrap">
       <svg
         ref={svg}
@@ -1251,6 +1246,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       {readout && (
         <p className="canvas-readout" aria-live="off">
           {readout}
+        </p>
+      )}
+      {/* Over the foot of the drawing, so that the drawing does not move when a step on another side is opened. */}
+      {sideNote && (
+        <p className="canvas-side-note" role="status">
+          {sideNote}
         </p>
       )}
     </div>

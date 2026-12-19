@@ -355,7 +355,7 @@ describe("stock_render from below", () => {
   });
 
   it("belowHeights turns the underside to heights of a cut, and not a number where the grid does not fit", () => {
-    expect(belowHeights({ underside: under }, 3, 2, 4)).toEqual({ heights: Float32Array.from([0, 0, -2, 0, 0, 0]) });
+    expect(belowHeights({ underside: under }, 3, 2, 4)).toEqual({ heights: Float32Array.from([0, 0, -2, 0, 0, 0]), open: 0 });
     expect(belowHeights({ underside: under }, 2, 2, 4)).toHaveProperty("why");
   });
 });
