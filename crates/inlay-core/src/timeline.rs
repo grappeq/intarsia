@@ -313,6 +313,8 @@ pub struct StepRun {
     pub leasts: Vec<crate::stick_out::Held>,
     /// Where it stops short of another side's cut at the end of the list.
     pub short_of: Option<crate::between::ShortOf>,
+    /// Of a step with tabs, at the end of a list that turns the material.
+    pub tabs_held: Option<crate::between::TabsHeld>,
 }
 
 /// A part cut loose by a step: which, and the piece, the middle of its box
@@ -422,6 +424,7 @@ impl StepRun {
             rest_without: Vec::new(),
             leasts: Vec::new(),
             short_of: None,
+            tabs_held: None,
         }
     }
 }

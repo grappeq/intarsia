@@ -32,8 +32,9 @@ pub(crate) struct Place {
 /// A cell counts where both faces have cut over one another (the view up
 /// stands below its face, and the underside above the other face), material
 /// still stands, and no part holds material: it is off every part or in a
-/// way through of one. Nothing before a turn.
-pub(crate) fn places(stock: &Workpiece, parts: &[&ModelMap]) -> Vec<Place> {
+/// way through of one. A cell of `not`, a mask over the map (empty for
+/// none), does not count: a tab's. Nothing before a turn.
+pub(crate) fn places(stock: &Workpiece, parts: &[&ModelMap], not: &[bool]) -> Vec<Place> {
     let Some((under, t)) = stock.underside() else {
         return Vec::new();
     };
@@ -43,7 +44,7 @@ pub(crate) fn places(stock: &Workpiece, parts: &[&ModelMap]) -> Vec<Place> {
     let counts: Vec<bool> = (0..nx * ny)
         .map(|at| {
             let (z, u) = (map.z[at], under[at]);
-            z < -HAIR && u > -t + HAIR && z - u > THROUGH as f32 && !held(at)
+            z < -HAIR && u > -t + HAIR && z - u > THROUGH as f32 && !held(at) && !not.get(at).copied().unwrap_or(false)
         })
         .collect();
     let mut seen = vec![false; counts.len()];
@@ -142,7 +143,7 @@ pub(crate) fn last_lowered(list: &List, cells: &[usize], end: Lie, face: Face, g
 
 /// The tools of a step's moves, by the numbers its moves call them by: its
 /// file's, or its own where it could not be joined into one.
-fn tools_of(went: &StepRun, files: &[StockFile]) -> HashMap<u32, Tool> {
+pub(super) fn tools_of(went: &StepRun, files: &[StockFile]) -> HashMap<u32, Tool> {
     let file = went.file.and_then(|at| files.get(at)).and_then(|file| file.built.as_ref());
     let built = file.or_else(|| went.part.as_deref().and_then(|part| part.as_ref().ok()));
     built.map_or_else(HashMap::new, |built| built.program.tools.iter().map(|t| (t.number, t.tool.clone())).collect())
@@ -151,7 +152,7 @@ fn tools_of(went: &StepRun, files: &[StockFile]) -> HashMap<u32, Tool> {
 /// The lowest any of `segments` takes the tool's underside over each cell
 /// of `window`, cells of `cell` mm, row by row: infinite where none goes.
 /// Worked out per cell as the simulation lowers a cell.
-fn depths(segments: &[Segment], tools: &HashMap<u32, Tool>, window: Window, cell: f64) -> Vec<f32> {
+pub(super) fn depths(segments: &[Segment], tools: &HashMap<u32, Tool>, window: Window, cell: f64) -> Vec<f32> {
     let Window { x0, y0, w, h } = window;
     let mut out = vec![f32::INFINITY; w * h];
     let mut profiles: HashMap<u32, Option<ToolProfile>> = HashMap::new();

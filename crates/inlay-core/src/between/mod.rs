@@ -19,6 +19,9 @@
 //!   in a way through of the part or touches it. Of each place, the later
 //!   step of the list that cut there is found from the steps' own moves, as
 //!   the simulation cuts them, and told how far it stops short.
+//! - **What still joins a part** after the last step ([`joins`]), and **the
+//!   tabs held against the stock** ([`tabs`]): which a later step cut into,
+//!   and what is left of each.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -32,8 +35,14 @@ use crate::turn::{Face, Lie};
 use crate::views::Flip;
 
 pub(crate) mod end;
+pub(crate) mod joins;
 pub(crate) mod shot;
+mod stands;
+pub(crate) mod tabs;
 pub(crate) mod web;
+
+pub use joins::{Joint, JointKind, StillJoined, TabOf};
+pub use tabs::{TabCut, TabsHeld};
 
 /// The bit of a thinned cell of a snapshot's difference, beside those of
 /// `crate::against` (`THIN_ON_PART` and the rest): its value is material
@@ -52,6 +61,9 @@ pub struct TurnedCheck {
     /// What is left between two sides at the part, where anything is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left_between: Option<LeftBetween>,
+    /// What still joins it to the rest of the stock after the last step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub still_joined: Option<StillJoined>,
 }
 
 /// A part as one side of the list cuts it.

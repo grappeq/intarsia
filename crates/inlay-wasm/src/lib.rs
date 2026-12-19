@@ -3,6 +3,7 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod held;
 mod problems;
 mod sides;
 mod thread_numbers;
@@ -845,6 +846,9 @@ impl StockTimeline {
                 }
                 if let Some(short) = &step.short_of {
                     went["shortOf"] = serde_json::json!(short);
+                }
+                if let Some(held) = &step.tabs_held {
+                    went["tabsHeld"] = serde_json::json!(held);
                 }
                 went
             })

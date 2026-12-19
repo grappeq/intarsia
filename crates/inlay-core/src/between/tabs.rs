@@ -1,0 +1,243 @@
+//! The tabs of the steps held against the stock at the end of a list that
+//! turns the material: which a later step cut into, from which side, and
+//! what is left of each.
+//!
+//! - **A tab's cells** are those of the stock's grid, in the frame the step
+//!   was cut in, whose middles lie in the tab's outline ([`TabLeft`]) and
+//!   that the step's own moves left at the tab's top: the highest its moves
+//!   take the tool's underside over the outline. They are brought into the
+//!   frame of the side up at the end by the cell-to-cell rule of the views.
+//! - **Its thickness as cut** is that top above the face underneath as the
+//!   material lay: what the step meant it to be.
+//! - **Cut into**: a step later in the list lowered one of its cells, from
+//!   either face, as its own moves cut (`super::web::last_lowered`), and the
+//!   tab is thinner there than as cut, or open. The last such step is said,
+//!   with its side.
+//! - **What is left**: the least thickness over its cells that still stand
+//!   (`super::stands`); nothing where none does. Only a tab of which nothing
+//!   is left is a warning on the step that made it: a tab thinned is a fact.
+
+use serde::Serialize;
+
+use super::stands::Stands;
+use super::web::{self, List};
+use super::{first_frame, rounded};
+use crate::against::{Window, MOST_HELD};
+use crate::geom::Region;
+use crate::project::Project;
+use crate::timeline::StepRun;
+use crate::turn::{side_name, Lie};
+use crate::views::{opposite, Flip};
+
+/// A cell of a tab is at its top where the step's moves left it within this
+/// of the highest they left any, mm.
+const TOP_HAIR: f64 = 1e-3;
+
+/// A tab is thinner than as cut where it is by more than this, mm.
+const THINNER: f32 = 1e-3;
+
+/// Of a step with tabs, at the end of a list that turns the material: how
+/// many it has on the stock, how many stand whole, and each that a later
+/// step cut into, at most [`MOST_HELD`], with how many more there are.
+/// Lengths mm to a ten-thousandth, places to a hundredth.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabsHeld {
+    pub tabs: usize,
+    pub whole: usize,
+    /// Of those cut into, how many have nothing left.
+    pub gone: usize,
+    pub cut_into: Vec<TabCut>,
+    pub more: usize,
+}
+
+/// A tab cut into by a later step.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabCut {
+    /// Its middle, in the drawing's frame.
+    pub at: [f64; 2],
+    /// Its thickness as cut, and what is left: None where nothing is.
+    pub as_cut: f64,
+    pub left: Option<f64>,
+    /// The side and the step that cut into it last.
+    pub side: usize,
+    pub step_id: String,
+}
+
+/// One tab of a step, held against the stock at the end.
+#[derive(Debug, Clone)]
+pub(crate) struct Tab {
+    /// The step that made it, by its place in the list.
+    pub step: usize,
+    /// Its middle, in the drawing's frame.
+    pub at: [f64; 2],
+    /// Its cells, by their places in the stock's map as the side up at the
+    /// end sees it.
+    pub cells: Vec<usize>,
+    pub as_cut: f64,
+    pub left: Option<f64>,
+    /// The step that cut into it last, by its place in the list.
+    pub cut_by: Option<usize>,
+}
+
+/// Every tab of the list's steps on the stock, held against the stock at
+/// the end, with the material lying as `end`: those of a step not cut, and
+/// those with no cell on the stock, are left out.
+pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
+    let (cell, nx, ny) = (stock.cell, stock.nx, stock.ny);
+    let mut out = Vec::new();
+    for (index, went) in list.steps.iter().enumerate() {
+        if went.by_hand || went.suppressed || went.segments.is_empty() {
+            continue;
+        }
+        let Some(built) = went.part.as_deref().and_then(|part| part.as_ref().ok()) else {
+            continue;
+        };
+        if built.tabs.is_empty() {
+            continue;
+        }
+        let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
+        let t = lie.size(list.size)[2];
+        let tools = web::tools_of(went, list.files);
+        let flip = Flip::on(lie, end, list.size, cell, nx, ny);
+        for tab in &built.tabs {
+            // Its cells as the step's frame has them.
+            let outline = Region::new(tab.outline.clone());
+            let Some(window) = window_of(&tab.outline, cell, nx, ny) else {
+                continue;
+            };
+            let depths = web::depths(&went.segments, &tools, window, cell);
+            let inside = |l: usize| {
+                let (i, j) = (window.x0 + l % window.w, window.y0 + l / window.w);
+                depths[l].is_finite() && outline.contains([(i as f64 + 0.5) * cell, (j as f64 + 0.5) * cell])
+            };
+            let top = (0..depths.len()).filter(|&l| inside(l)).map(|l| f64::from(depths[l])).fold(f64::NEG_INFINITY, f64::max);
+            if !top.is_finite() {
+                continue;
+            }
+            let mine: Vec<bool> = (0..depths.len()).map(|l| inside(l) && f64::from(depths[l]) >= top - TOP_HAIR).collect();
+            // The same cells as the material lies at the end.
+            let seen = flip.window(window);
+            let mut cells = Vec::new();
+            for j in seen.y0..seen.y0 + seen.h {
+                for i in seen.x0..seen.x0 + seen.w {
+                    let (a, b) = flip.read(i, j);
+                    if a >= window.x0 && b >= window.y0 && a < window.x0 + window.w && b < window.y0 + window.h && mine[(b - window.y0) * window.w + a - window.x0] {
+                        cells.push(j * nx + i);
+                    }
+                }
+            }
+            if cells.is_empty() {
+                continue;
+            }
+            let as_cut = (top + t).clamp(0.0, t);
+            out.push(Tab { step: index, at: first_frame(lie, list.size, tab.at), cells, as_cut: rounded(as_cut, 4), left: None, cut_by: None });
+        }
+    }
+    held(&mut out, list, stock, end);
+    out
+}
+
+/// The window of the cells of a grid `nx` by `ny` of `cell` mm that a ring
+/// lies over; None where it lies off it.
+fn window_of(ring: &[[f64; 2]], cell: f64, nx: usize, ny: usize) -> Option<Window> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in ring {
+        (x0, y0, x1, y1) = (x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1]));
+    }
+    let first = |v: f64, n: usize| ((v / cell).floor().max(0.0) as usize).min(n);
+    let end = |v: f64, n: usize| ((v / cell).ceil().max(0.0) as usize).min(n);
+    let (i0, i1, j0, j1) = (first(x0, nx), end(x1, nx), first(y0, ny), end(y1, ny));
+    (i1 > i0 && j1 > j0).then(|| Window { x0: i0, y0: j0, w: i1 - i0, h: j1 - j0 })
+}
+
+/// What is left of each tab at the end, and the later step that cut into
+/// it, where one did.
+fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
+    let cells: Vec<usize> = tabs.iter().flat_map(|tab| tab.cells.iter().copied()).collect();
+    if cells.is_empty() {
+        return;
+    }
+    let grid = (stock.cell, stock.nx, stock.ny);
+    let up = end.up();
+    let lasts = [web::last_lowered(list, &cells, end, up, grid), web::last_lowered(list, &cells, end, opposite(up), grid)];
+    let mut from = 0;
+    for tab in tabs.iter_mut() {
+        let range = from..from + tab.cells.len();
+        from = range.end;
+        let (as_cut, step) = (tab.as_cut as f32, tab.step);
+        // Open, or thinner: not a cell of the mirror's sliver, which is as
+        // thick as cut and only beside what is open.
+        let thinner = |c: usize| stock.open(c) || stock.thick(c) < as_cut - THINNER;
+        let later = |k: usize| lasts.iter().filter_map(|last| last[k]).filter(|&index| index > step).max();
+        let cut_by = range.zip(&tab.cells).filter(|(_, &c)| thinner(c)).filter_map(|(k, _)| later(k)).max();
+        let left = tab.cells.iter().filter(|&&c| stock.stands(c)).map(|&c| stock.thick(c)).reduce(f32::min);
+        (tab.cut_by, tab.left) = (cut_by, left.map(|v| rounded(f64::from(v), 4)));
+    }
+}
+
+/// Of each step with tabs, by its place in the list, what is held of them,
+/// and the warning where nothing is left of any: in the order of the list.
+pub(crate) fn of_steps(tabs: &[Tab], project: &Project, steps: &[StepRun]) -> Vec<(usize, TabsHeld, Vec<String>)> {
+    let numbers = crate::turn::side_numbers(project);
+    let side = |index: usize| numbers.get(index).copied().unwrap_or(1);
+    let name = |index: usize| project.steps.iter().find(|s| Some(&s.id) == steps.get(index).map(|w| &w.step_id)).map_or(String::new(), |s| s.name.clone());
+    let mut indexes: Vec<usize> = tabs.iter().map(|tab| tab.step).collect();
+    indexes.dedup();
+    indexes
+        .into_iter()
+        .map(|index| {
+            let mine: Vec<&Tab> = tabs.iter().filter(|tab| tab.step == index).collect();
+            let cut: Vec<TabCut> = mine
+                .iter()
+                .filter_map(|tab| {
+                    let by = tab.cut_by?;
+                    Some(TabCut { at: tab.at, as_cut: tab.as_cut, left: tab.left, side: side(by), step_id: steps.get(by).map_or(String::new(), |w| w.step_id.clone()) })
+                })
+                .collect();
+            let gone: Vec<&Tab> = mine.iter().copied().filter(|tab| tab.cut_by.is_some() && tab.left.is_none()).collect();
+            // One warning for each step that cut tabs away.
+            let mut said = Vec::new();
+            let mut cutters: Vec<usize> = gone.iter().filter_map(|tab| tab.cut_by).collect();
+            cutters.sort_unstable();
+            cutters.dedup();
+            for by in cutters {
+                let of: Vec<&&Tab> = gone.iter().filter(|tab| tab.cut_by == Some(by)).collect();
+                let [x, y] = of[0].at;
+                let (which, them) = if of.len() == 1 { ("1 of its tabs, at".to_string(), "it") } else { (format!("{} of its tabs, the first at", of.len()), "them") };
+                said.push(format!(
+                    "Nothing is left of {which} X {} Y {} mm: \"{}\" cut {them} away from {}.",
+                    said_mm(x),
+                    said_mm(y),
+                    name(by),
+                    side_name(side(by))
+                ));
+            }
+            let more = cut.len().saturating_sub(MOST_HELD);
+            let held = TabsHeld {
+                tabs: mine.len(),
+                whole: mine.len() - cut.len(),
+                gone: gone.len(),
+                cut_into: cut.into_iter().take(MOST_HELD).collect(),
+                more,
+            };
+            (index, held, said)
+        })
+        .collect()
+}
+
+/// A place as it is said: to a hundredth, without zeros that say nothing.
+fn said_mm(v: f64) -> String {
+    let text = format!("{:.2}", v + 0.0);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The cells of all `tabs`, as a mask over a grid of `n` cells.
+pub(crate) fn mask(tabs: &[Tab], n: usize) -> Vec<bool> {
+    let mut out = vec![false; if tabs.is_empty() { 0 } else { n }];
+    for &c in tabs.iter().flat_map(|tab| tab.cells.iter()) {
+        out[c] = true;
+    }
+    out
+}

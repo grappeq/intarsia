@@ -3,6 +3,9 @@
 
 use std::rc::Rc;
 
+use super::joins::{still_joined, Joins};
+use super::stands::Stands;
+use super::tabs::{self, TabsHeld};
 use super::web::{self, List, Place};
 use super::{asked_as, first_frame, rounded, LastCut, LeftBetween, Seen, ShortOf, SideCheck, Sides, TurnedCheck, WebPlace};
 use crate::against::{self, Compared, Place as LeftPlace, Places, MOST_PLACES};
@@ -27,6 +30,9 @@ pub(crate) struct Ends {
     /// The steps that stop short of another side's cut, by their places in
     /// the list: what each is told, as data and in words.
     short: Vec<(usize, ShortOf, String)>,
+    /// The steps with tabs, by their places in the list: what is held of
+    /// them, and what each is warned of.
+    tabs: Vec<(usize, TabsHeld, Vec<String>)>,
 }
 
 impl Ends {
@@ -51,6 +57,12 @@ impl Ends {
                 went.short_of = Some(short.clone());
             }
         }
+        for (index, held, said) in &self.tabs {
+            if let Some(went) = steps.get_mut(*index) {
+                went.warnings.extend(said.iter().cloned());
+                went.tabs_held = Some(held.clone());
+            }
+        }
     }
 }
 
@@ -69,9 +81,10 @@ pub(crate) struct End<'a> {
 
 /// What the end of the list comes to, for the parts as `sides` sees them:
 /// kept in `cache` by `key`, which names the list and the check. Nothing in
-/// a list that has not turned the material by its end, or checks no part.
+/// a list that has not turned the material by its end; of the parts nothing
+/// where it checks none.
 pub(crate) fn ends(cache: &mut Seen, key: u64, sides: &Sides, at: End) -> Rc<Ends> {
-    if !sides.turns() || sides.lists[0].is_empty() || at.steps.is_empty() || at.stock.underside().is_none() {
+    if !sides.turns() || at.steps.is_empty() || at.stock.underside().is_none() {
         return Rc::new(Ends::default());
     }
     if let Some((_, kept)) = cache.ends.as_ref().filter(|(k, _)| *k == key) {
@@ -97,10 +110,26 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let now = sides.stretch(at.steps.len() - 1);
     let size = sides.kept.size;
     let lies = &sides.kept.lies;
+    let Some(stands) = Stands::of(stock) else {
+        return Ends::default();
+    };
+    // The tabs of the steps, held against the stock: not left between the sides.
+    let step_lies = crate::turn::lies(project);
+    let list = List { lies: &step_lies, steps: at.steps, files: at.files, size };
+    let tabs = tabs::tabs(&list, &stands, sides.lie(now));
+    let held = tabs::of_steps(&tabs, project, at.steps);
+    if sides.lists[0].is_empty() {
+        return Ends { tabs: held, ..Ends::default() };
+    }
     // The stock seen from each face, as it was last cut from there.
     let faces: Vec<(Face, Option<(Lie, HeightMap, Vec<u8>)>)> =
         [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face, size))).collect();
-    let found = left_between(sides, at, now);
+    let found = left_between(sides, at, now, &list, &tabs::mask(&tabs, stock.map.z.len()));
+    let tab_of: std::collections::HashMap<usize, usize> =
+        tabs.iter().enumerate().flat_map(|(k, tab)| tab.cells.iter().map(move |&c| (c, k))).collect();
+    let ids: Vec<String> = at.steps.iter().map(|went| went.step_id.clone()).collect();
+    let numbers = crate::turn::side_numbers(project);
+    let joins = Joins { stock: &stands, sides, now, tabs: &tabs, tab_of: &tab_of, ids: &ids, numbers: &numbers };
     let mut parts = Vec::new();
     let mut end = Vec::new();
     for (k, &(model, _, own)) in sides.lists[0].iter().enumerate() {
@@ -146,19 +175,21 @@ fn made(sides: &Sides, at: &End) -> Ends {
                 places,
             });
         }
-        parts.push(TurnedCheck { sides: side_checks, left_between: of_part(&found, k) });
+        let loose = at.steps.iter().any(|went| went.cut_loose.iter().any(|l| l.model == model));
+        let joined = still_joined(sides.lists[now][k].2, loose, &joins);
+        parts.push(TurnedCheck { sides: side_checks, left_between: of_part(&found, k), still_joined: Some(joined) });
     }
     let short = told(&found, at.steps);
-    Ends { parts, end, short }
+    Ends { parts, end, short, tabs: held }
 }
 
 /// The places left between the sides at the end of the list, of the parts
 /// as stretch `now`, the last, sees them, each with the later step that cut
-/// there.
-fn left_between(sides: &Sides, at: &End, now: usize) -> Vec<Found> {
+/// there; the cells of `not`, the tabs', are not left between.
+fn left_between(sides: &Sides, at: &End, now: usize, list: &List, not: &[bool]) -> Vec<Found> {
     let stock = at.stock;
     let ups: Vec<&crate::against::ModelMap> = sides.lists[now].iter().map(|(_, _, part)| *part).collect();
-    let places = web::places(stock, &ups);
+    let places = web::places(stock, &ups, not);
     if places.is_empty() {
         return Vec::new();
     }
@@ -166,14 +197,12 @@ fn left_between(sides: &Sides, at: &End, now: usize) -> Vec<Found> {
         return Vec::new();
     };
     let map = &stock.map;
-    let (lie, size) = (sides.lie(now), sides.kept.size);
+    let lie = sides.lie(now);
     let numbers = crate::turn::side_numbers(at.project);
-    let lies = crate::turn::lies(at.project);
-    let list = List { lies: &lies, steps: at.steps, files: at.files, size };
     let cells: Vec<usize> = places.iter().flat_map(|p| p.cells.iter().copied()).collect();
     let grid = (map.cell, map.nx, map.ny);
     let up = lie.up();
-    let lasts = [web::last_lowered(&list, &cells, lie, up, grid), web::last_lowered(&list, &cells, lie, opposite(up), grid)];
+    let lasts = [web::last_lowered(list, &cells, lie, up, grid), web::last_lowered(list, &cells, lie, opposite(up), grid)];
     // The last side of a face, where no step of it is found.
     let last_side = |face: Face| (0..=now).rev().find(|&s| sides.lie(s).up() == face).map_or(1, |s| s + 1);
     let side_of = |index: Option<usize>, face: Face| index.and_then(|i| numbers.get(i).copied()).unwrap_or_else(|| last_side(face));

@@ -11,7 +11,9 @@ use crate::turn::tests::{step, turn};
 use crate::turn::Axis;
 
 mod brass;
+mod joins;
 mod seen;
+mod tabs;
 mod under;
 
 /// The material of the brass case: 120 by 60, 6 thick.
