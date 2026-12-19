@@ -5,7 +5,6 @@
 //! every size, about X and about Y, and after a second turn.
 
 use super::*;
-use crate::between::stands::Stands;
 use crate::timeline::tests::stock_after;
 
 /// A part 40 in from each edge of a material `w` by `h`: inset 20.
@@ -133,9 +132,8 @@ fn after_two_turns_about_y_the_webs_of_sides_2_and_3_are_said() {
 /// A material `w` by 15, 6 thick, a pocket 3 deep from each side over the
 /// same rectangle, whose edges are not on the cells' edges, meeting: the
 /// cells of the stock as the views hold them along a row across it, by
-/// kind: open, cut from one face only, whole; and those read as cut from
-/// one face only.
-fn across(w: f64) -> (usize, usize, usize, usize) {
+/// kind: open, cut from one face only, whole.
+fn across(w: f64) -> (usize, usize, usize) {
     let rect = [5.02, 4.0, 12.03, 11.0];
     let (p, _) = sized(w, 15.0, &[], vec![shape(10, rect)], vec![pocket("one", vec![10], 3.0), turn("t", Axis::Y), pocket("two", vec![10], 3.0)]);
     let mut cache = Cache::default();
@@ -143,10 +141,9 @@ fn across(w: f64) -> (usize, usize, usize, usize) {
     assert!(t.steps.iter().all(|s| s.errors.is_empty() && s.problems.is_empty()));
     let stock = stock_after(&cache, &p, 2).expect("kept");
     let (under, _) = stock.underside().unwrap();
-    let stands = Stands::of(&stock, [true, false]).unwrap();
     let map = &stock.map;
     let j = (7.5 / map.cell) as usize;
-    let (mut open, mut one, mut whole, mut read_one) = (0, 0, 0, 0);
+    let (mut open, mut one, mut whole) = (0, 0, 0);
     for i in 0..map.nx {
         let c = j * map.nx + i;
         let thick = map.z[c] - under[c];
@@ -157,9 +154,8 @@ fn across(w: f64) -> (usize, usize, usize, usize) {
         } else {
             whole += 1;
         }
-        read_one += usize::from(!stands.open(c) && stands.thick(c) < T as f32 - 0.01);
     }
-    (open, one, whole, read_one)
+    (open, one, whole)
 }
 
 /// The stock of slice 1, on the one sheet ([`crate::sheet`]): at a width
@@ -168,10 +164,10 @@ fn across(w: f64) -> (usize, usize, usize, usize) {
 /// views read it open over as many cells as side 1 cut.
 #[test]
 fn the_views_leave_no_cell_cut_from_one_face_at_any_size() {
-    let (open, one, whole, read_one) = across(25.0);
+    let (open, one, whole) = across(25.0);
     assert!(open > 100 && whole > 300, "{open} {whole}");
-    assert_eq!((one, read_one), (0, 0), "a whole number of cells");
-    let (off, one, _, read_one) = across(25.03);
-    assert_eq!((one, read_one), (0, 0), "25.03: no cell cut from one face only");
+    assert_eq!(one, 0, "a whole number of cells");
+    let (off, one, _) = across(25.03);
+    assert_eq!(one, 0, "25.03: no cell cut from one face only");
     assert_eq!(off, open, "25.03: open over the same cells as at 25");
 }

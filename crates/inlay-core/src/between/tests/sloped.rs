@@ -94,9 +94,13 @@ fn a_v_bit_groove_over_a_web_is_its_later_step() {
 
 #[test]
 fn a_ball_end_groove_over_a_web_is_its_later_step() {
-    // 3.175, 1 deep: 2.95 wide at the face, its edge 0.05 short of the plate.
+    // 3.175, 1 deep: 2.95 wide at the face, its edge 0.005 short of the
+    // plate, over the cell beside it (cells of 0.06, the plate's first at
+    // 10.05). A ball's flank ends where it is drawn: 0.05 short, it reaches
+    // no further than the cell before that one, and what stands under it
+    // touches no cell of the plate.
     let r: f64 = 3.175 / 2.0;
     let half = (r * r - (r - 1.0) * (r - 1.0)).sqrt();
-    let t = grooved("t-ball", 10.0 - 0.05 - half, 1.0);
+    let t = grooved("t-ball", 10.0 - 0.005 - half, 1.0);
     the_groove_is_the_later_step(&t, 2.0);
 }

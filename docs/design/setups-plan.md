@@ -267,6 +267,10 @@ reasoning and is not tried.
   material runs from the part to the rest, with its thickness.
 - **A tab** is held against the stock: where another side has cut into it, it says how
   much is left.
+- **Cell for cell.** Every side is cut on one sheet of cells, so a cell seen from the other
+  face is the same cell, whatever the material's size. The check reads each cell as it
+  stands and guesses nothing from the cells beside it: a ledge or a lip one cell wide is
+  said as thick as it is.
 - **What no simulation sees** is said in the file: with Z0 on the top, the header of every
   file after a turn says that its depths count on the material being as thick as the
   project says.

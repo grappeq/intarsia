@@ -191,8 +191,7 @@ fn a_part_cut_right_round_half_from_each_side_is_joined_nowhere_about_x() {
 
 /// As [`cut_right_round_from_both_sides`], with tabs laid by spacing on the
 /// cut from side 1: the plate hangs on them alone, not cut loose, and the
-/// sliver the mirror's half cell leaves along the rest of the cut joins
-/// nothing.
+/// rest of the cut, met from both faces, leaves nothing standing that joins.
 fn held_by_tabs_cut_half_from_each_side(about: Axis) {
     let half = |id: &str, tabs: bool| {
         let mut c = contour(id, vec![18], Vec::new());

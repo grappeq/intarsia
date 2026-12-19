@@ -16,8 +16,8 @@
 //! - **Left between two sides** (`web`): a cell counts where both faces have
 //!   cut over one another, material still stands, and no part checked holds
 //!   material. Cells that count make places, a place a part's where it lies
-//!   in a way through of the part or touches it. The stock is read through
-//!   [`stands`]. Of each place, the later
+//!   in a way through of the part or touches it. The stock is read cell by
+//!   cell ([`stands`]). Of each place, the later
 //!   step of the list that cut there is found from the steps' own moves, as
 //!   the simulation cuts them, and told how far it stops short.
 //! - **What still joins a part** after the last step ([`joins`]), and **the
@@ -285,12 +285,6 @@ impl<'a> Sides<'a> {
     /// Whether the list turns the material.
     pub(crate) fn turns(&self) -> bool {
         self.kept.lies.len() > 1
-    }
-
-    /// Along X and along Y: whether the material lies reversed along it in
-    /// a stretch of the list ([`stands::reversed`]).
-    pub(crate) fn axes(&self) -> [bool; 2] {
-        stands::reversed(&self.kept.lies)
     }
 
     /// How the material lies in stretch `now`.

@@ -110,7 +110,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let now = sides.stretch(at.steps.len() - 1);
     let size = sides.kept.size;
     let lies = &sides.kept.lies;
-    let Some(stands) = Stands::of(stock, sides.axes()) else {
+    let Some(stands) = Stands::of(stock) else {
         return Ends::default();
     };
     // The tabs of the steps, held against the stock: not left between the sides.
@@ -185,7 +185,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
 
 /// The places left between the sides at the end of the list, of the parts
 /// as stretch `now`, the last, sees them, each with the later step that cut
-/// there, the stock read as `stands` reads it; the cells of `not`, the
+/// there, the stock read cell by cell (`stands`); the cells of `not`, the
 /// tabs', are not left between.
 ///
 /// How far the later step stops short is the thickest that stands where it
@@ -241,7 +241,7 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
                 let meets = mine
                     .iter()
                     .map(|&c| {
-                        let (z, u) = stands.reading(c);
+                        let (z, u) = stands.faces(c);
                         if face == 0 { -u } else { t + z }
                     })
                     .fold(0.0f32, f32::max);

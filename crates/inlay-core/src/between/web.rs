@@ -34,9 +34,9 @@ pub(crate) struct Place {
 /// A cell counts where both faces have cut over one another (the view up
 /// stands below its face, and the underside above the other face), material
 /// still stands, and no part holds material: it is off every part or in a
-/// way through of one. The stock is read as [`Stands`] reads it, a sliver
-/// with the other face's cut. A cell of `not`, a mask over the map (empty
-/// for none), does not count: a tab's. Nothing before a turn.
+/// way through of one. The stock is read cell by cell ([`Stands`]). A cell
+/// of `not`, a mask over the map (empty for none), does not count: a tab's.
+/// Nothing before a turn.
 pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], not: &[bool]) -> Vec<Place> {
     let Some((_, t)) = stock.underside() else {
         return Vec::new();
@@ -45,7 +45,7 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
     let held = |at: usize| parts.iter().any(|part| part.at(at % nx, at / nx).top.is_some());
     let counts: Vec<bool> = (0..nx * ny)
         .map(|at| {
-            let (z, u) = stands.reading(at);
+            let (z, u) = stands.faces(at);
             z < -HAIR && u > -t + HAIR && z - u > THROUGH as f32 && !held(at) && !not.get(at).copied().unwrap_or(false)
         })
         .collect();
@@ -69,7 +69,7 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
             }
         }
         cells.sort_unstable();
-        let of: Vec<usize> = (0..parts.len()).filter(|&k| of_part(&cells, parts[k], stands)).collect();
+        let of: Vec<usize> = (0..parts.len()).filter(|&k| of_part(&cells, parts[k], nx, ny)).collect();
         if !of.is_empty() {
             out.push(Place { cells, parts: of });
         }
@@ -86,18 +86,17 @@ fn around(k: usize, nx: usize, ny: usize) -> impl Iterator<Item = usize> {
         .map(move |(x, y)| y as usize * nx + x as usize)
 }
 
-/// Whether a place of `cells` is a part's: one of them lies in a way
-/// through of it, or within a cell of a cell it holds, as the stock reads
-/// the part's edge ([`Stands::of_part`]).
-fn of_part(cells: &[usize], part: &ModelMap, stands: &Stands) -> bool {
-    let (nx, ny) = (stands.nx, stands.ny);
+/// Whether a place of `cells`, on a grid `nx` by `ny`, is a part's: one of
+/// them lies in a way through of it, or within a cell of a cell it holds.
+fn of_part(cells: &[usize], part: &ModelMap, nx: usize, ny: usize) -> bool {
     let Window { x0, y0, w, h } = part.window();
-    // A cell of the part's edge lies within a cell of its window.
     let near = |k: usize| {
         let (i, j) = (k % nx, k / nx);
-        i + 2 >= x0 && j + 2 >= y0 && i <= x0 + w + 1 && j <= y0 + h + 1
+        i + 1 >= x0 && j + 1 >= y0 && i <= x0 + w && j <= y0 + h
     };
-    cells.iter().filter(|&&k| near(k)).any(|&k| part.at(k % nx, k / nx).through || around(k, nx, ny).any(|n| stands.of_part(part, n)))
+    cells.iter().filter(|&&k| near(k)).any(|&k| {
+        part.at(k % nx, k / nx).through || around(k, nx, ny).any(|n| part.at(n % nx, n / nx).top.is_some())
+    })
 }
 
 /// What [`last_lowered`] reads of the list.

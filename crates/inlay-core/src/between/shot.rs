@@ -44,7 +44,7 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let (mut worst, mut kinds) = against::thinned(&from_below, &parts, &by, &floors, smallest, stride);
     let ups: Vec<&ModelMap> = list.iter().map(|(_, _, part)| *part).collect();
     let dx = map.nx.div_ceil(stride);
-    let Some(stands) = Stands::of(stock, sides.axes()) else {
+    let Some(stands) = Stands::of(stock) else {
         return;
     };
     for place in web::places(stock, &stands, &ups, &[]) {
