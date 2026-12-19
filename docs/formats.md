@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 20 and the tool library format at version 4. They may still change until the
+is at version 21 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,11 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 20** is the current one. A step may mill a screw thread in holes already there
+**Version 21** is the current one. A step may turn the material over by hand
+(`task.type` `turn`, see its `task` below). Nothing in an older file changes. The version is
+raised so that an older app refuses a file with a step it does not know.
+
+Version 20: a step may mill a screw thread in holes already there
 (`task.type` `thread`, see its `task` below). Nothing in an older file changes. The version is
 raised so that an older app refuses a file with a step it does not know.
 
@@ -856,7 +860,8 @@ Lengths other than heights are at most 100000.
 ### Step
 
 One inlay (a pocket and its matching plug or insert), one plain operation on the stock
-(a pocket, a facing, a contour, a chamfer or a drilling), or one thing done by hand (a glue-up). What
+(a pocket, a facing, a contour, a chamfer or a drilling), or one thing done by hand (a glue-up,
+a sawing, a turn). What
 it is and its numbers are its `task`. The order of the steps is the order the stock goes
 through them.
 
@@ -1236,6 +1241,37 @@ refuses a file that has one.
 Like a glue-up it has no file, tools or regions, and says what it says by its place: the
 steps after it find the plug `leave` high and nothing of its blank around it. It does
 nothing before the inlay's glue-up.
+
+`task` for a turn: the material turned over by hand, half round about an axis of the stock,
+so that the face under it comes up. Since version 21.
+
+| Field | Meaning |
+|---|---|
+| `type` | `turn` |
+| `about` | `x` or `y`: the stock's axis it turns about. About `y` the left edge goes to the right, about `x` the front edge to the back. |
+| `angle` | `180`. No other angle is read yet. |
+
+Both fields are written. A turn about `z`, by any other angle, or a turn of a 4th axis to
+an angle (`{ "type": "turn", "to": 90 }`) is refused as the file is read, saying it is not
+built yet. Like a glue-up it has no file, tools or regions, and says what it says by its
+place. It ends a file, as every step by hand does. A suppressed turn does nothing.
+
+The face first up is side 1, the face under it side 2. The turns above a step, in order,
+say how the material lies for it: about `y`, a place `x, y` at `z` under the top lies at
+`w - x, y` and `-t - z`, with `w` the stock's width and `t` its thickness; about `x`, at
+`x, h - y`, with `h` its depth; about `x` then about `y`, at `w - x, h - y` and `z`, side 1
+up again. The shapes stay where they are drawn on the material: a step after a turn is
+built from them as they lie, each outline cut the same way round as before the turn, and
+its file is measured from the work origin taken on the stock as it lies then. A file after a
+turn says the side in its name and in its header, with how the material lies, and, with Z0
+on the top, that its depths count on the stock being as thick as the project says.
+
+What a step after a turn takes from steps of the other side is nothing: a rest pocket, a
+run-out through a level's mouth or a facing above the surface counts only the steps since
+the last turn. Not built yet, and refused in words on the step: a step that takes its
+numbers from the part, or is on a part's shapes, after a turn; an inlay whose glue-up or
+sawing stands after a turn its pocket stands before; steps on either side of a turn
+exported as one file. The cuts after a turn are not held against the parts.
 
 ## SVG import
 

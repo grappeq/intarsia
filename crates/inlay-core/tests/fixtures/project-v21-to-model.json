@@ -1,0 +1,700 @@
+{
+  "app": "wooden-inlays",
+  "formatVersion": 21,
+  "kind": "project",
+  "project": {
+    "base": {
+      "material": "hardwood",
+      "thickness": 18.0
+    },
+    "design": {
+      "height": 100.0,
+      "layers": [
+        {
+          "id": 0,
+          "name": "Drawing"
+        },
+        {
+          "id": 1,
+          "locked": true,
+          "model": 1,
+          "name": "bracket.step"
+        },
+        {
+          "id": 2,
+          "locked": true,
+          "model": 2,
+          "name": "bracket \"B\".step"
+        }
+      ],
+      "mirror": false,
+      "models": [
+        {
+          "at": [
+            5.0,
+            4.0
+          ],
+          "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "id": 1,
+          "name": "bracket.step",
+          "size": [
+            40.0,
+            20.0,
+            6.0
+          ],
+          "up": "-y"
+        },
+        {
+          "at": [
+            50.0,
+            4.0
+          ],
+          "body": 1,
+          "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "id": 2,
+          "lift": 1.5,
+          "name": "bracket \"B\".step",
+          "size": [
+            40.0,
+            20.0,
+            6.0
+          ],
+          "turn": 90.0,
+          "up": "+x"
+        }
+      ],
+      "regions": [
+        {
+          "color": "#000000",
+          "holes": [
+            [
+              [
+                20.0,
+                20.0
+              ],
+              [
+                20.0,
+                30.0
+              ],
+              [
+                30.0,
+                30.0
+              ],
+              [
+                30.0,
+                20.0
+              ]
+            ]
+          ],
+          "id": 0,
+          "outer": [
+            [
+              10.0,
+              10.0
+            ],
+            [
+              40.0,
+              10.0
+            ],
+            [
+              40.0,
+              40.0
+            ],
+            [
+              10.0,
+              40.0
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 1,
+          "outer": [
+            [
+              60.0,
+              60.0
+            ],
+            [
+              90.0,
+              60.0
+            ],
+            [
+              75.0,
+              90.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "floor": 0.0,
+            "hole": {
+              "diameter": 2.0,
+              "end": "through"
+            },
+            "key": "area@15.00,0.00,-12.00",
+            "kind": "area",
+            "model": 1,
+            "top": 3.0
+          },
+          "holes": [],
+          "id": 12,
+          "layer": 1,
+          "outer": [
+            [
+              14.0,
+              11.0
+            ],
+            [
+              16.0,
+              11.0
+            ],
+            [
+              16.0,
+              13.0
+            ],
+            [
+              14.0,
+              13.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "areas": [
+              {
+                "floor": 6.0,
+                "open": true,
+                "outer": [
+                  [
+                    5.0,
+                    24.0
+                  ],
+                  [
+                    5.0,
+                    4.0
+                  ],
+                  [
+                    45.0,
+                    4.0
+                  ],
+                  [
+                    45.0,
+                    24.0
+                  ]
+                ]
+              },
+              {
+                "floor": 3.0,
+                "outer": [
+                  [
+                    10.0,
+                    16.0
+                  ],
+                  [
+                    10.0,
+                    8.0
+                  ],
+                  [
+                    20.0,
+                    8.0
+                  ],
+                  [
+                    20.0,
+                    16.0
+                  ]
+                ],
+                "top": 6.0
+              }
+            ],
+            "floor": 0.0,
+            "key": "outline@20.00,0.00,-10.00",
+            "kind": "outline",
+            "model": 1
+          },
+          "holes": [
+            [
+              [
+                14.0,
+                13.0
+              ],
+              [
+                16.0,
+                13.0
+              ],
+              [
+                16.0,
+                11.0
+              ],
+              [
+                14.0,
+                11.0
+              ]
+            ]
+          ],
+          "id": 13,
+          "layer": 1,
+          "outer": [
+            [
+              5.0,
+              4.0
+            ],
+            [
+              45.0,
+              4.0
+            ],
+            [
+              45.0,
+              24.0
+            ],
+            [
+              5.0,
+              24.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "floor": 2.0,
+            "hole": {
+              "angle": 118.0,
+              "diameter": 2.0,
+              "end": "point",
+              "tip": 1.4
+            },
+            "key": "hole@35.00,2.00,-12.00",
+            "kind": "hole",
+            "model": 1,
+            "top": 6.0
+          },
+          "holes": [],
+          "id": 14,
+          "layer": 1,
+          "outer": [
+            [
+              34.0,
+              11.0
+            ],
+            [
+              36.0,
+              11.0
+            ],
+            [
+              36.0,
+              13.0
+            ],
+            [
+              34.0,
+              13.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "edge": {
+              "angle": 45.0,
+              "side": "outside",
+              "width": 1.0
+            },
+            "floor": 5.0,
+            "key": "edge@20.00,5.00,-10.00",
+            "kind": "edge",
+            "model": 1,
+            "top": 6.0
+          },
+          "holes": [],
+          "id": 15,
+          "layer": 1,
+          "outer": [
+            [
+              5.0,
+              4.0
+            ],
+            [
+              45.0,
+              4.0
+            ],
+            [
+              45.0,
+              24.0
+            ],
+            [
+              5.0,
+              24.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "floor": 1.5,
+            "key": "outline@20.00,0.00,-10.00",
+            "kind": "outline",
+            "model": 2
+          },
+          "holes": [],
+          "id": 20,
+          "layer": 2,
+          "outer": [
+            [
+              50.0,
+              4.0
+            ],
+            [
+              70.0,
+              4.0
+            ],
+            [
+              70.0,
+              44.0
+            ],
+            [
+              50.0,
+              44.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "floor": 3.0,
+            "key": "surface@10.00,3.00,-5.00",
+            "kind": "surface",
+            "model": 2,
+            "top": 7.5
+          },
+          "holes": [],
+          "id": 21,
+          "layer": 2,
+          "outer": [
+            [
+              55.0,
+              10.0
+            ],
+            [
+              65.0,
+              10.0
+            ],
+            [
+              65.0,
+              20.0
+            ],
+            [
+              55.0,
+              20.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "edge": {
+              "radius": 2.0,
+              "side": "inside",
+              "width": 2.0
+            },
+            "floor": 5.5,
+            "key": "edge@30.00,5.50,-5.00#2",
+            "kind": "edge",
+            "model": 2,
+            "top": 7.5
+          },
+          "holes": [],
+          "id": 22,
+          "layer": 2,
+          "outer": [
+            [
+              55.0,
+              25.0
+            ],
+            [
+              65.0,
+              25.0
+            ],
+            [
+              65.0,
+              40.0
+            ],
+            [
+              55.0,
+              40.0
+            ]
+          ]
+        },
+        {
+          "feature": {
+            "edge": {
+              "side": "inside",
+              "width": 0.0
+            },
+            "floor": 3.0,
+            "key": "edge@15.00,3.00,-12.00/plain-in",
+            "kind": "edge",
+            "model": 1,
+            "top": 3.0
+          },
+          "holes": [],
+          "id": 17,
+          "layer": 1,
+          "outer": [
+            [
+              14.0,
+              11.0
+            ],
+            [
+              16.0,
+              11.0
+            ],
+            [
+              16.0,
+              13.0
+            ],
+            [
+              14.0,
+              13.0
+            ]
+          ]
+        }
+      ],
+      "scale": 1.0,
+      "sourceName": "coaster.svg",
+      "width": 100.0
+    },
+    "id": "p1",
+    "machine": {
+      "firstTool": 1,
+      "maxRpm": 13000,
+      "minRpm": 5000,
+      "name": "Carvera Air",
+      "rapidRate": 2000.0,
+      "travel": [
+        300.0,
+        200.0
+      ]
+    },
+    "name": "Coaster",
+    "setup": {
+      "cutOutBorder": 5.0,
+      "finishAllowance": 0.1,
+      "insertFitExtra": 0.5,
+      "plungeClearance": 1.0,
+      "rampAngle": 5.0,
+      "rampByMaterial": true,
+      "safeHeight": 5.0,
+      "tabSpacing": 40.0,
+      "tabThickness": 1.0,
+      "tabWidth": 4.0,
+      "throughCut": 0.2
+    },
+    "steps": [
+      {
+        "id": "j1",
+        "material": "hardwood",
+        "name": "Walnut square",
+        "regionIds": [
+          0
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "cutOut": false,
+          "engagementDepth": 3.0,
+          "glueGap": 0.3,
+          "plugMargin": 8.0,
+          "plugThickness": 10.0,
+          "relief": true,
+          "sawGap": 1.5,
+          "tabs": false,
+          "type": "vcarve",
+          "vbitToolId": "t-vbit"
+        }
+      },
+      {
+        "id": "j2",
+        "material": "softwood",
+        "name": "Maple triangle",
+        "regionIds": [
+          1
+        ],
+        "task": {
+          "allowance": 0.1,
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "cutOut": true,
+          "insertMargin": 8.0,
+          "insertStyle": "backer",
+          "insertThickness": 8.0,
+          "pocketDepth": 2.5,
+          "sawGap": 1.0,
+          "tabs": true,
+          "type": "flat"
+        }
+      },
+      {
+        "id": "m-pocket",
+        "material": "hardwood",
+        "name": "m-pocket",
+        "regionIds": [
+          13,
+          12
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 2.0,
+          "fromModel": {
+            "built": {
+              "12": [
+                14.5,
+                18.0
+              ],
+              "13": [
+                0.0,
+                14.5
+              ]
+            },
+            "leave": 0.5,
+            "margin": 0.0
+          },
+          "pattern": "offset",
+          "startDepth": 0.5,
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "m-contour",
+        "material": "hardwood",
+        "name": "m-contour",
+        "regionIds": [
+          13,
+          20
+        ],
+        "task": {
+          "depth": 3.0,
+          "fromModel": {},
+          "side": "outside",
+          "tabs": true,
+          "toolId": "t-endmill",
+          "type": "contour"
+        }
+      },
+      {
+        "id": "m-chamfer",
+        "material": "hardwood",
+        "name": "m-chamfer",
+        "regionIds": [
+          15,
+          17
+        ],
+        "task": {
+          "fromModel": {
+            "widths": {
+              "15": 1.25,
+              "17": 0.8
+            }
+          },
+          "side": "outside",
+          "toolId": "t-vbit",
+          "type": "chamfer",
+          "width": 1.0
+        }
+      },
+      {
+        "id": "m-drill",
+        "material": "hardwood",
+        "name": "m-drill",
+        "regionIds": [
+          14
+        ],
+        "task": {
+          "depth": null,
+          "fromModel": {
+            "depths": {
+              "14": 16.6
+            }
+          },
+          "toolId": null,
+          "type": "drill"
+        }
+      },
+      {
+        "id": "m-lost",
+        "material": "hardwood",
+        "name": "m-lost",
+        "regionIds": [
+          13
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 2.0,
+          "fromModel": {
+            "margin": 0.0
+          },
+          "pattern": "offset",
+          "startDepth": 0.5,
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "m-to-model",
+        "material": "hardwood",
+        "name": "Down to the part",
+        "regionIds": [
+          13
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 2.0,
+          "fromModel": {
+            "toModel": {
+              "allowance": 0.3,
+              "deepest": 12.0,
+              "start": 2.0
+            }
+          },
+          "pattern": "offset",
+          "startDepth": 0.5,
+          "type": "pocket"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "cutting": [
+          {
+            "feed": 600.0,
+            "material": "hardwood",
+            "plunge": 90.0,
+            "rpm": 12000,
+            "stepdown": 0.62,
+            "stepover": 1.27
+          }
+        ],
+        "diameter": 3.175,
+        "fluteLength": 22.0,
+        "flutes": 1,
+        "id": "t-endmill",
+        "kind": "flat_end",
+        "length": 45.0,
+        "name": "Ø3.175×22 1F Downcut",
+        "shankDiameter": 3.175
+      },
+      {
+        "cutting": [],
+        "diameter": 12.0,
+        "fluteLength": 15.5,
+        "flutes": 2,
+        "id": "t-vbit",
+        "kind": "v_bit",
+        "length": 46.5,
+        "name": "60° V-groove Ø12 S6",
+        "shankDiameter": 6.0,
+        "tipAngle": 60.0,
+        "tipDiameter": 0.1
+      }
+    ]
+  }
+}

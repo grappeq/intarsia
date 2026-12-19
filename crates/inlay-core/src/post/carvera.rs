@@ -117,6 +117,9 @@ pub fn write(program: &Program) -> String {
     if let Some(origin) = &program.origin {
         out.comment(origin);
     }
+    for line in &program.side {
+        out.comment(line);
+    }
     out.line("G90 G94");
     out.line("G17");
     out.line("G21");
@@ -333,6 +336,7 @@ mod tests {
         Program {
             name: "Coaster - Flat inlay 1 - pocket".into(),
             origin: None,
+            side: Vec::new(),
             tools: vec![ProgramTool {
                 number: 7,
                 tool: end_mill(),

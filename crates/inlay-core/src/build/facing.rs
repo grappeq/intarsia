@@ -71,8 +71,14 @@ pub fn facing_margin(project: &Project, step: &Step) -> f64 {
 /// there. `None` for any other step. The rectangle is the area, grown by how
 /// far the tool's centre goes past its edge when it stops past it.
 pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)> {
-    let design = project.design.as_ref()?;
     let index = project.steps.iter().position(|j| j.id == step_id)?;
+    if !matches!(project.steps[index].task, Task::Facing { .. }) {
+        return None;
+    }
+    // After a turn, on the material as it lies, from what this side's steps did.
+    let lying = crate::turn::as_it_lies(project, index);
+    let project = &*lying;
+    let design = project.design.as_ref()?;
     let step = &project.steps[index];
     let Task::Facing {
         above, above_auto, ..

@@ -65,6 +65,9 @@ pub struct Program {
     pub name: String,
     /// Where the file's Z0 and X0 Y0 are, said in a comment of the header.
     pub origin: Option<String>,
+    /// After a turn of the material, the side up and how it lies, said in
+    /// comments of the header after the origin. Empty before any turn.
+    pub side: Vec<String>,
     pub tools: Vec<ProgramTool>,
     /// Height above the stock at which the tool may travel freely.
     pub safe_z: f64,

@@ -99,6 +99,7 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Thread { .. }) => "thread",
         (_, Task::Glue { .. }) => "glue-up",
         (_, Task::Saw { .. }) => "sawing",
+        (_, Task::Turn(_)) => "turn",
     }
 }
 
@@ -532,6 +533,11 @@ pub type TakenBy<'a> = dyn Fn(&[Region], f64) -> Vec<usize> + 'a;
 /// at its place: a pocket that clears only what is left, on drawn shapes, on
 /// a model's or down to the part, and a pocket or a contour that
 /// [`stands_on_the_stock`].
+///
+/// A step after a turn of the material is built from the project as the
+/// material then lies ([`crate::turn::as_it_lies`]), and its file of the
+/// stock says the side in its header and its name. `stock` is then the stock
+/// as seen from the side up.
 pub fn build_listed(
     project: &Project,
     step_id: &str,
@@ -539,6 +545,33 @@ pub fn build_listed(
     standing: Option<f64>,
     stock: Option<OnStock>,
     parts: &Parts,
+) -> Result<Built, Vec<String>> {
+    let index = project
+        .steps
+        .iter()
+        .position(|j| j.id == step_id)
+        .ok_or_else(|| vec!["This inlay no longer exists.".to_string()])?;
+    if !project.steps[index].task.is_by_hand() {
+        let refused = crate::turn::refusals(project, index);
+        if !refused.is_empty() {
+            return Err(refused);
+        }
+    }
+    let side = crate::turn::FileSide::of(project, index);
+    let lying = crate::turn::as_it_lies(project, index);
+    build_lying(&lying, step_id, part, standing, stock, parts, &side)
+}
+
+/// As [`build_listed`], of a project as the material lies at the step, with
+/// what its file says of the side up.
+fn build_lying(
+    project: &Project,
+    step_id: &str,
+    part: Part,
+    standing: Option<f64>,
+    stock: Option<OnStock>,
+    parts: &Parts,
+    side: &crate::turn::FileSide,
 ) -> Result<Built, Vec<String>> {
     progress::report(Stage::Paths, 0, 0);
     let machine = &project.machine;
@@ -643,7 +676,7 @@ pub fn build_listed(
             project.base.thickness,
         ),
         // Worked out from the V-bit once it is known.
-        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. }) => {
+        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_)) => {
             (0.0, project.base.thickness)
         }
         (Part::Pocket, Task::Flat { pocket_depth, .. }) => (*pocket_depth, project.base.thickness),
@@ -913,7 +946,7 @@ pub fn build_listed(
     };
     let cut = match (part, &step.task) {
         // Turned away above.
-        (_, Task::Glue { .. } | Task::Saw { .. }) => None,
+        (_, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_)) => None,
         (
             _,
             Task::Pocket {
@@ -1286,6 +1319,7 @@ pub fn build_listed(
     let mut program = Program {
         name: title.clone(),
         origin: Some(project.base.origin.describe(part == Part::Plug)),
+        side: side.header(part == Part::Pocket),
         tools: cut.tools,
         safe_z: Setup::of(project, step).safe_height,
         moves: cut.moves,
@@ -1319,7 +1353,11 @@ pub fn build_listed(
         cut_width,
         shapes,
         tabs: tabs_left,
-        file_name: project_file_name(project, place_of(project, &step.id), &cut_label(step, part)),
+        file_name: project_file_name(
+            project,
+            place_of(project, &step.id),
+            &side.label(&cut_label(step, part), part == Part::Pocket),
+        ),
         stats,
         gcode,
         before,
@@ -1489,7 +1527,7 @@ fn finish(
     });
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
-    let header = 1 + program.tools.len() + usize::from(program.origin.is_some());
+    let header = 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
     let mut gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A

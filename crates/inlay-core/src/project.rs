@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 20;
+pub const PROJECT_FORMAT_VERSION: u32 = 21;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -37,7 +37,18 @@ const MIGRATIONS: &[Migration] = &[
     to_model,
     typed_ends,
     threads,
+    turns,
 ];
+
+/// Version 20 to 21. The material may be turned over by hand between two
+/// steps (`task.type` `turn`). Nothing in an older file changes: it has no
+/// such step. The version is raised so that an older app says the file is
+/// from a newer version, in place of cutting the steps after a turn as if
+/// the material had not been turned.
+fn turns(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 21.into();
+    Ok(file)
+}
 
 /// Version 19 to 20. A step may mill a screw thread in holes already there
 /// (`task.type` `thread`). Nothing in an older file changes: it has no such
@@ -3082,6 +3093,10 @@ pub enum Task {
         /// standing, mm.
         leave: f64,
     },
+    /// A step done by hand, with no file: the material turned over, about X
+    /// or Y. The steps after it are cut from the side then up, as the
+    /// material lies ([`crate::turn`]).
+    Turn(crate::turn::Turn),
 }
 
 /// The finer points of a V-carve inlay. Each has a usual value, is left out
@@ -3583,7 +3598,7 @@ impl Task {
             | Task::Chamfer { tool_id, .. }
             | Task::Drill { tool_id, .. }
             | Task::Thread { tool_id, .. } => tool_id.iter().map(String::as_str).collect(),
-            Task::Glue { .. } | Task::Saw { .. } => Vec::new(),
+            Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => Vec::new(),
         }
     }
 
@@ -3611,7 +3626,7 @@ impl Task {
 
     /// True for a step done by hand, which has no file.
     pub fn is_by_hand(&self) -> bool {
-        matches!(self, Task::Glue { .. } | Task::Saw { .. })
+        matches!(self, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_))
     }
 
     /// True for an inlay, which has a second part; false for a plain
@@ -3659,8 +3674,9 @@ impl Task {
             )?;
         }
         match *self {
-            // What it refers to is checked with the rest of the project.
-            Task::Glue { .. } => Ok(()),
+            // What it refers to is checked with the rest of the project; a
+            // turn's own numbers when it is read.
+            Task::Glue { .. } | Task::Turn(_) => Ok(()),
             Task::Saw { leave, .. } => check(
                 leave.is_finite() && leave >= 0.0,
                 "what the saw leaves standing must be 0 or more",
@@ -4246,7 +4262,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tools::fixtures::{end_mill, v_bit};
 
-    fn sample() -> Project {
+    pub(crate) fn sample() -> Project {
         Project {
             id: "p1".into(),
             name: "Coaster".into(),
@@ -4966,7 +4982,7 @@ pub(crate) mod tests {
 
     /// The sample with two models placed in it: one as a model usually
     /// stands, one with everything that can be said of a placing.
-    fn sample_with_model() -> Project {
+    pub(crate) fn sample_with_model() -> Project {
         let mut project = sample();
         let design = project.design.as_mut().unwrap();
         design.models.push(placed_model());
@@ -7000,7 +7016,7 @@ pub(crate) mod tests {
 
     /// A contour and a flat inlay with tabs put where they are wanted and
     /// stretches kept free of them.
-    fn sample_with_placed_tabs() -> Project {
+    pub(crate) fn sample_with_placed_tabs() -> Project {
         let mut project = sample();
         if let Task::Flat {
             tabs_at, tabs_free, ..
@@ -7092,7 +7108,7 @@ pub(crate) mod tests {
 
     /// A contour with a tab put on the hole of its shape, and a stretch of
     /// the hole kept free, beside those on the outer outline.
-    fn sample_with_hole_tabs() -> Project {
+    pub(crate) fn sample_with_hole_tabs() -> Project {
         let mut project = sample_with_placed_tabs();
         if let Task::Contour {
             tabs_at, tabs_free, ..
@@ -7620,7 +7636,7 @@ pub(crate) mod tests {
             let project = project_from_file_json(v19).unwrap();
             assert_eq!(project, sample);
             // Written back the same but for the version.
-            let now = v19.replace("\"formatVersion\": 19", "\"formatVersion\": 20");
+            let now = v19.replace("\"formatVersion\": 19", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
             assert_eq!(project_to_file_json(&project).trim(), now.trim());
             if let Some(v18) = v18 {
                 assert_eq!(project_from_file_json(v18).unwrap(), sample);
@@ -7711,8 +7727,9 @@ pub(crate) mod tests {
     }
 
     /// Version 20 lets a step mill a screw thread (`task.type` `thread`).
-    /// The fixtures load as the samples and are written back as they were;
-    /// a version 19 file becomes the same but for the version. The one test
+    /// The fixtures load as the samples and are written back the same but
+    /// for the version; a version 19 file becomes the same but for the
+    /// version. The one test
     /// of this version's fixtures: to renumber it, rename the fixtures and
     /// the numbers here.
     #[test]
@@ -7743,7 +7760,9 @@ pub(crate) mod tests {
             assert!(v20.contains("\"formatVersion\": 20"));
             let project = project_from_file_json(v20).unwrap();
             assert_eq!(project, sample);
-            assert_eq!(project_to_file_json(&project).trim(), v20.trim());
+            // Written back the same but for the version.
+            let now = v20.replace("\"formatVersion\": 20", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+            assert_eq!(project_to_file_json(&project).trim(), now.trim());
             if let Some(v19) = v19 {
                 assert_eq!(project_from_file_json(v19).unwrap(), sample);
                 assert_eq!(v19.replace("\"formatVersion\": 19", "\"formatVersion\": 20").trim(), v20.trim());
@@ -8526,6 +8545,16 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-typed-ends.json"),
             project_to_file_json(&sample_with_typed_ends()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-threads.json"),
+            project_to_file_json(&sample_with_threads()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-turns.json"),
+            project_to_file_json(&crate::turn::tests::file::sample_with_turns()),
         )
         .unwrap();
         std::fs::write(

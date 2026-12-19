@@ -4,6 +4,7 @@
 //! TypeScript types are in `web/src/core/types.ts`.
 
 mod problems;
+mod sides;
 mod thread_numbers;
 
 use problems::problems_json;
@@ -767,6 +768,8 @@ fn path_of(segments: &[inlay_core::gcode::Segment]) -> Vec<f32> {
 #[wasm_bindgen]
 pub struct StockTimeline {
     timeline: inlay_core::timeline::Timeline,
+    /// Of each step, the side it is cut from and how the material lies.
+    sides: Vec<inlay_core::turn::StepSide>,
 }
 
 #[wasm_bindgen]
@@ -775,7 +778,8 @@ impl StockTimeline {
     /// for the stock, and each step with its problems (each as
     /// [`problems_json`] gives it, as are a file's and a part's), errors and seat, and
     /// what the stock holds over each part checked after it and what it cut
-    /// into it (`against`); the smallest difference said; and each of the
+    /// into it (`against`), and the side it is cut from (`side`, as
+    /// `stepSides` gives it); the smallest difference said; and each of the
     /// drawing's models as the list leaves it (`models`).
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
@@ -822,6 +826,7 @@ impl StockTimeline {
                     "suppressed": step.suppressed,
                     "tied": step.tied,
                     "against": step.against,
+                    "side": self.sides.iter().find(|s| s.step_id == step.step_id),
                     "stats": step
                         .part
                         .as_deref()
@@ -980,7 +985,7 @@ fn stock_timeline_now(project_json: &str) -> Result<StockTimeline, JsError> {
     // first that changed are done again.
     TIMELINE.with(|kept| {
         MODEL_MAPS.with(|maps| inlay_core::timeline::timeline_given(&project, &mut kept.borrow_mut(), Some(&maps.borrow()), &parts))
-            .map(|timeline| StockTimeline { timeline })
+            .map(|timeline| StockTimeline { timeline, sides: inlay_core::turn::step_sides(&project) })
             .map_err(reasons)
     })
 }

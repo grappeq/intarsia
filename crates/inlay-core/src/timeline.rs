@@ -370,6 +370,11 @@ pub struct ModelCheck {
     /// are areas, not open lines, and not lost. A lost shape is cut by
     /// nothing, and is left out.
     pub shapes: Vec<Judged>,
+    /// Where the list turns the material: that the cuts after the turn are
+    /// not held against it, in words. Everything above is the part as the
+    /// steps before the first turn leave it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_held: Option<String>,
 }
 
 /// The worst cut into a part, with the step that made it.
@@ -738,7 +743,9 @@ fn keys_of(project: &Project, parts: &Parts) -> Keys {
         bare.check = Check::default();
         hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default()])
     };
-    let texts: Vec<String> = project.steps.iter().map(text).collect();
+    // A step after a turn is cut as the material then lies.
+    let texts: Vec<String> =
+        project.steps.iter().enumerate().map(|(at, step)| text(step) + &crate::turn::key(project, at)).collect();
     // Of a pocket that clears down to the part, which of its parts are at
     // hand; None for every other step.
     let at_hand: Vec<Option<String>> = project
@@ -978,6 +985,7 @@ fn taken_through(
         touched: None,
         failed: Vec::new(),
         asked: Rc::new(Asked::default()),
+        turned: crate::turn::first_turn(project).is_some_and(|at| at < resume),
     };
     let mut glued: Vec<String> = Vec::new();
     let mut files: Vec<StockFile> = Vec::new();
@@ -1018,7 +1026,10 @@ fn taken_through(
     // What is named of each part at the end of the list: from the stock at
     // the end, made again only where the list or the check is another.
     let named_key = hash_of(keys.last().copied().unwrap_or(base), &[&format!("{check_key:?}")]);
-    if !checked.is_empty() && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
+    // The stock at the end is seen from the side up last: not held against
+    // the parts as they first lay.
+    let turned = crate::turn::first_turn(project).is_some_and(|at| at < count);
+    if !checked.is_empty() && !turned && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
         let named: Vec<(Places, Vec<Judged>)> = checked
             .iter()
             .map(|(id, _, map)| {
@@ -1056,7 +1067,7 @@ fn taken_through(
             .collect();
         pass.cache.named = Some((named_key, named));
     }
-    let named: Vec<(Places, Vec<Judged>)> = if checked.is_empty() {
+    let named: Vec<(Places, Vec<Judged>)> = if checked.is_empty() || turned {
         Vec::new()
     } else {
         pass.cache.named.as_ref().map(|(_, named)| named.clone()).unwrap_or_default()
@@ -1148,6 +1159,7 @@ fn taken_through(
                         cut_loose: None,
                         places: Places::default(),
                         shapes: Vec::new(),
+                        not_held: None,
                     }
                 }
             };
@@ -1192,6 +1204,7 @@ fn taken_through(
                 }),
                 places,
                 shapes,
+                not_held: turned.then(|| crate::turn::not_held(project)).flatten(),
             }
         })
         .collect();
@@ -1379,6 +1392,9 @@ struct Pass<'a> {
     /// What the steps so far asked of the parts (see `asked`): of each part,
     /// how low the stock may stand at each cell.
     asked: Rc<Asked>,
+    /// The material has been turned over: the parts, seen as it first lay,
+    /// are not held against the cuts from here on.
+    turned: bool,
 }
 
 /// Whether two windows of the stock's grid share a cell.
@@ -1421,7 +1437,7 @@ impl Pass<'_> {
     /// last time brings back what was asked up to it (`known`). `before` is
     /// the stock over each part checked before the step, as `check` takes it.
     fn ask(&mut self, index: usize, before: &[Option<Vec<f32>>]) {
-        if self.checked.is_empty() {
+        if self.checked.is_empty() || self.turned {
             return;
         }
         let step = &self.project.steps[index];
@@ -1454,7 +1470,8 @@ impl Pass<'_> {
     /// near enough to the end of the list.
     fn keep(&mut self, index: usize, went: &StepRun, start: u32) -> Rc<Snapshot> {
         let mut snapshot = self.stock.snapshot(self.stride);
-        if !self.checked.is_empty() {
+        // After a turn nothing is said against the parts as they first lay.
+        if !self.checked.is_empty() && !self.turned {
             // Made again only where the entry changed the stock over a part.
             if self.changed {
                 let parts: Vec<&ModelMap> = self.checked.iter().map(|(_, _, map)| *map).collect();
@@ -1557,7 +1574,7 @@ impl Pass<'_> {
             .iter()
             .map(|(_, _, map)| {
                 touched
-                    .filter(|t| meet(*t, map.window()))
+                    .filter(|t| !self.turned && meet(*t, map.window()))
                     .map(|_| against::heights_over(&self.stock.map, map))
             })
             .collect()
@@ -1693,7 +1710,17 @@ impl Pass<'_> {
             return (went, snapshot);
         }
         let project = self.project;
+        let over_a_turn = crate::turn::over_a_turn(project, index);
         match &step.task {
+            _ if over_a_turn.is_some() => went.errors.extend(over_a_turn),
+            // The side now up as a whole block: what the other side cut is
+            // not seen from it yet. It has at least the material there is.
+            Task::Turn(_) => {
+                if let Some(grid) = Grid::of(project) {
+                    self.stock = Workpiece::on(grid, !self.checked.is_empty());
+                }
+                self.turned = true;
+            }
             Task::Glue { inlay_id } => {
                 let later = project.steps[index..].iter().any(|j| &j.id == inlay_id);
                 match glue(
@@ -1792,7 +1819,8 @@ impl Pass<'_> {
             if !self.cache.builds.contains_key(&key) {
                 progress::report(Stage::Build, index, self.project.steps.len());
                 let map = &on.unwrap_or(&self.stock).map;
-                let shots: Vec<(usize, Rc<Snapshot>)> = (0..index)
+                // Of this side's steps alone.
+                let shots: Vec<(usize, Rc<Snapshot>)> = (crate::turn::stretch_start(self.project, index)..index)
                     .filter_map(|i| {
                         let cut = ahead.iter().find(|(at, _)| *at == i).map(|(_, shot)| shot);
                         let shot = cut.or_else(|| self.cache.outcomes.get(&self.keys[i]).map(|o| &o.snapshot))?;
@@ -1809,7 +1837,9 @@ impl Pass<'_> {
                 let whole = !self.lacks_wood(index);
                 // The steps above that could not be made: a thread says them
                 // where its holes are not there.
-                let stock = build::OnStock { map, whole, taken_by: Some(&taken_by), not_made: &self.failed };
+                let side = crate::turn::stretch_start(self.project, index);
+                let not_made: Vec<usize> = self.failed.iter().copied().filter(|&at| at >= side).collect();
+                let stock = build::OnStock { map, whole, taken_by: Some(&taken_by), not_made: &not_made };
                 let built = build::build_listed(self.project, &step.id, Part::Pocket, None, Some(stock), self.parts);
                 self.cache.builds.insert(key, Rc::new(built));
             }
@@ -1882,7 +1912,8 @@ impl Pass<'_> {
         let mut without: Vec<Vec<usize>> = Vec::new();
         for (k, &index) in cutting.iter().enumerate() {
             without.push(if is_rest(&project.steps[index].task) {
-                self.failed.clone()
+                let side = crate::turn::stretch_start(project, index);
+                self.failed.iter().copied().filter(|&at| at >= side).collect()
             } else {
                 Vec::new()
             });
@@ -2064,6 +2095,7 @@ impl Pass<'_> {
                     went.warnings.extend(air_warning(step, feeding));
                     if let Some(material_before) = material_before {
                         let map = &self.stock.map;
+                        let turned = self.turned;
                         let (freed, found) = sim::cut_free_found(&material_before, &map.material(bottom), map.nx, map.cell);
                         // Which of the pieces are parts checked: those that
                         // hold most of a part's cells.
@@ -2074,7 +2106,7 @@ impl Pass<'_> {
                                 let Some(found) = &found else {
                                     return of;
                                 };
-                                for (id, name, part) in self.checked {
+                                for (id, name, part) in self.checked.iter().filter(|_| !turned) {
                                     match piece_of_part(&found.of, found.of[piece.first], map.nx, map.cell, part) {
                                         Some(true) => {
                                             let [x, y] = piece.middle();
@@ -2280,7 +2312,8 @@ pub fn wood_before(
     let index = project.steps.iter().position(|s| s.id == step_id)?;
     let step = &project.steps[index];
     step.from_model.as_ref()?;
-    if !matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. }) {
+    // One after a turn is refused: the part's shapes are of the first lie.
+    if !matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. }) || crate::turn::stretches(project)[index] > 0 {
         return None;
     }
     let grid = Grid::of(project)?;
@@ -2687,7 +2720,7 @@ fn num(v: f64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::build::tests::{backer_project, project, short_and_long, vcarve_project};
     use crate::project::{DesignRegion, PassDirection, Pattern, Side};
@@ -4170,7 +4203,7 @@ mod tests {
 
     /// The test board, 10 thick, with the block placed in it, its pocket's
     /// shape (20) and the same 1 mm to the right (21), and these steps.
-    fn on_block(steps: Vec<Step>) -> Project {
+    pub(crate) fn on_block(steps: Vec<Step>) -> Project {
         let mut p = project();
         p.base.thickness = 10.0;
         p.steps = steps;
@@ -4241,7 +4274,7 @@ mod tests {
     }
 
     /// The maps of `parts` of the project, each from its triangles.
-    fn maps_of(p: &Project, parts: &[(u32, Vec<Triangle>)]) -> Maps {
+    pub(crate) fn maps_of(p: &Project, parts: &[(u32, Vec<Triangle>)]) -> Maps {
         let grid = Grid::of(p).unwrap();
         let mut maps = Maps::default();
         for (id, triangles) in parts {
