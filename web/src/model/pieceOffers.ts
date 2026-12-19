@@ -21,20 +21,27 @@ interface Row {
   members: readonly { shape: number; key?: string; letter?: string }[];
 }
 
-/** The letter of the level whose piece has `letter`: the pieces are "C", "C1", "C2", the level's the first. */
-const levelLetter = (letter: string): string => /^[A-Z]+\d+$/.test(letter) ? letter.replace(/\d+$/, "") : letter;
+/**
+ * The letter of the level whose piece has `letter`, where the level's own piece (its largest, the first of its pieces, which has the
+ * bare name) is not among the letters known: the others are named "C1", "AA12" for a lettered level and "Top-1", "Top 2-1" for a top.
+ */
+const levelLetter = (letter: string): string => (/^[A-Z]+\d+$/.test(letter) ? letter.replace(/\d+$/, "") : letter.replace(/-\d+$/, ""));
 
 /**
- * The offer of each row, by row id, for a pocket's `rows` (in order): the first row that holds a piece of a split level, where the
- * step holds some pieces of it and not all. None for an outline held whole, a level that is not split, or a level held whole. A
- * piece that the part no longer has is neither held nor missing.
+ * The offers of each row, by row id, for a pocket's `rows` (in order): the first row that holds a piece of a split level, where the
+ * step holds some pieces of it and not all. A row holds one offer for each such level among its pieces, in the row's order. None for
+ * an outline held whole, a level that is not split, or a level held whole. A piece that the part no longer has is neither held nor
+ * missing.
  */
-export function pieceOffers(step: Step, design: Design | null | undefined, rows: readonly Row[]): Map<string, PieceOffer> {
-  const offers = new Map<string, PieceOffer>();
+export function pieceOffers(step: Step, design: Design | null | undefined, rows: readonly Row[]): Map<string, PieceOffer[]> {
+  const offers = new Map<string, PieceOffer[]>();
   if (!design || step.task.type !== "pocket" || !tieOf(step)) return offers;
   const held = stepPicked(step).levels;
   const prefixed = new Set(rows.flatMap((row) => row.members).filter((m) => m.key !== undefined).map((m) => m.shape)).size > 1;
   const offered = new Set<string>();
+  // The letters the rows say, by outline and piece: a level's own is the letter of its first piece.
+  const letters = new Map<string, string>();
+  for (const row of rows) for (const m of row.members) if (m.key !== undefined && m.letter !== undefined) letters.set(`${m.shape}:${m.key}`, m.letter);
   for (const row of rows) {
     for (const member of row.members) {
       if (member.key === undefined || !isPiece(member.key) || !step.regionIds.includes(member.shape)) continue;
@@ -47,8 +54,11 @@ export function pieceOffers(step: Step, design: Design | null | undefined, rows:
       const missing = piecesOfFloor(all, member.key).filter((key) => !has.includes(key));
       if (missing.length === 0) continue;
       offered.add(level);
-      offers.set(row.id, { shape: member.shape, keys: missing, letter: letterWords(levelLetter(member.letter ?? ""), member.shape, prefixed) });
-      break;
+      const largest = piecesOfFloor(all, member.key)[0];
+      const own = (largest !== undefined ? letters.get(`${member.shape}:${largest}`) : undefined) ?? levelLetter(member.letter ?? "");
+      const list = offers.get(row.id) ?? [];
+      list.push({ shape: member.shape, keys: missing, letter: letterWords(own, member.shape, prefixed) });
+      offers.set(row.id, list);
     }
   }
   return offers;

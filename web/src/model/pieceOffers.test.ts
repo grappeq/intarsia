@@ -42,7 +42,38 @@ describe("what a pocket can add of a level's pieces", () => {
   it("offers the 2 others for one piece held, on its row, with the level's letter", () => {
     const step = tied([13], { levels: { "13": [C1] } });
     const offers = pieceOffers(step, d, rowsOf([row(13, C1, "C1")]));
-    expect(offers.get(`13/${C1}`)).toEqual({ shape: 13, keys: [C, C2], letter: "C" });
+    expect(offers.get(`13/${C1}`)).toEqual([{ shape: 13, keys: [C, C2], letter: "C" }]);
+  });
+
+  it("names a level by its largest piece's letter, whichever piece is held or shown", () => {
+    const only = (letter: string, rest: Record<string, string> = {}) => {
+      const step = tied([13], { levels: { "13": [C1] } });
+      const rows = rowsOf([row(13, C1, letter)], ...Object.entries(rest).map(([k, l]) => [row(13, k, l)]));
+      return pieceOffers(step, d, rows).get(`13/${C1}`)![0].letter;
+    };
+    // Held "Top-1" only: the text rule strips the dash and the number.
+    expect(only("Top-1")).toBe("Top");
+    expect(only("Top 2-1")).toBe("Top 2");
+    expect(only("AA12")).toBe("AA");
+    // The largest piece's letter is taken where the rows say it, held or not.
+    expect(only("Top 2-1", { [C]: "Top 2" })).toBe("Top 2");
+    const two = design(13, 14);
+    const step = tied([13, 14], { levels: { "13": [C1], "14": [C1] } });
+    const offers = pieceOffers(step, two, rowsOf([row(13, C1, "Top-1")], [row(14, C1, "Top-1")]));
+    expect(offers.get(`13/${C1}`)![0].letter).toBe("13 Top");
+    expect(offers.get(`14/${C1}`)![0].letter).toBe("14 Top");
+  });
+
+  it("gives one folded row an offer for each of two outlines' levels, in the row's order", () => {
+    const two = design(13, 14);
+    const step = tied([13, 14], { levels: { "13": [C], "14": [C2] } });
+    const rows = [{ id: "r", members: [row(13, C, "C"), row(14, C2, "C2")] }];
+    const offers = pieceOffers(step, two, rows);
+    expect([...offers.keys()]).toEqual(["r"]);
+    expect(offers.get("r")).toEqual([
+      { shape: 13, keys: [C1, C2], letter: "13C" },
+      { shape: 14, keys: [C, C1], letter: "14C" },
+    ]);
   });
 
   it("offers on the first row of a level only, where its pieces are in rows of their own or a folded row", () => {
@@ -50,7 +81,7 @@ describe("what a pocket can add of a level's pieces", () => {
     const rows = rowsOf([row(13, "a", "A")], [row(13, C, "C"), row(13, C1, "C1")]);
     const offers = pieceOffers(step, d, rows);
     expect([...offers.keys()]).toEqual([`13/${C}`]);
-    expect(offers.get(`13/${C}`)!.keys).toEqual([C2]);
+    expect(offers.get(`13/${C}`)![0].keys).toEqual([C2]);
     const apart = pieceOffers(step, d, rowsOf([row(13, C, "C")], [row(13, C1, "C1")]));
     expect([...apart.keys()]).toEqual([`13/${C}`]);
   });
@@ -64,7 +95,7 @@ describe("what a pocket can add of a level's pieces", () => {
 
   it("counts a lost piece neither as held nor as missing", () => {
     const lost = tied([13], { levels: { "13": [C, C1, "gone/p@9"] } });
-    expect(pieceOffers(lost, d, rowsOf([row(13, C, "C")])).get(`13/${C}`)!.keys).toEqual([C2]);
+    expect(pieceOffers(lost, d, rowsOf([row(13, C, "C")])).get(`13/${C}`)![0].keys).toEqual([C2]);
     const full = tied([13], { levels: { "13": [C, C1, C2, "c/p@9"] } });
     expect(pieceOffers(full, d, rowsOf([row(13, C, "C")])).size).toBe(0);
   });
@@ -73,8 +104,8 @@ describe("what a pocket can add of a level's pieces", () => {
     const two = design(13, 14);
     const step = tied([13, 14], { levels: { "13": [C], "14": [C2] } });
     const offers = pieceOffers(step, two, rowsOf([row(13, C, "C")], [row(14, C2, "C2")]));
-    expect(offers.get(`13/${C}`)).toMatchObject({ shape: 13, letter: "13C", keys: [C1, C2] });
-    expect(offers.get(`14/${C2}`)).toMatchObject({ shape: 14, letter: "14C", keys: [C, C1] });
+    expect(offers.get(`13/${C}`)![0]).toMatchObject({ shape: 13, letter: "13C", keys: [C1, C2] });
+    expect(offers.get(`14/${C2}`)![0]).toMatchObject({ shape: 14, letter: "14C", keys: [C, C1] });
   });
 });
 
@@ -84,7 +115,7 @@ describe("the words and the pointing", () => {
     expect(pieceWords({ shape: 13, keys: [C], letter: "13C" })).toMatchObject({ label: "+ 1 of 13C", title: "Add the 1 other level of 13C" });
     expect(pieceWords({ shape: 13, keys: [C], letter: "13 Top" }).title).toBe("Add the 1 other level of 13 Top");
     const step = tied([13, 14], { levels: { "13": [C], "14": [C] } });
-    expect(pieceOffers(step, design(13, 14), rowsOf([row(13, C, "Top")], [row(14, C, "Top")])).get(`13/${C}`)!.letter).toBe("13 Top");
+    expect(pieceOffers(step, design(13, 14), rowsOf([row(13, C, "Top")], [row(14, C, "Top")])).get(`13/${C}`)![0].letter).toBe("13 Top");
   });
 
   it("point at the pieces it adds", () => {
@@ -96,7 +127,7 @@ describe("the words and the pointing", () => {
 describe("adding the pieces", () => {
   it("puts them in the outline's order, keeps what was typed and what else is picked, as one new step", () => {
     const step = tied([13], { levels: { "13": [C1, "a"] }, levelCuts: { "13": { [C1]: { start: 1 } } }, margin: 3 });
-    const offer = pieceOffers(step, d, rowsOf([row(13, C1, "C1")])).get(`13/${C1}`)!;
+    const offer = pieceOffers(step, d, rowsOf([row(13, C1, "C1")])).get(`13/${C1}`)![0];
     const next = withPiecesAdded(step, d, offer);
     expect(stepPicked(next).levels).toEqual({ "13": ["a", C, C1, C2] });
     expect(tieOf(next)?.levelCuts).toEqual(tieOf(step)?.levelCuts);
@@ -109,7 +140,7 @@ describe("adding the pieces", () => {
   it("changes only its outline when two are in one step, and keeps a lost piece", () => {
     const two = design(13, 14);
     const step = tied([13, 14], { levels: { "13": [C, "gone"], "14": [C2] } });
-    const offer = pieceOffers(step, two, rowsOf([row(13, C, "C")], [row(14, C2, "C2")])).get(`13/${C}`)!;
+    const offer = pieceOffers(step, two, rowsOf([row(13, C, "C")], [row(14, C2, "C2")])).get(`13/${C}`)![0];
     expect(stepPicked(withPiecesAdded(step, two, offer)).levels).toEqual({ "13": [C, C1, C2, "gone"], "14": [C2] });
   });
 

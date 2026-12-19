@@ -618,7 +618,7 @@ export interface DepthTableProps {
   fresh?: boolean;
   offers: Map<number, number[]>;
   /** By row id: the pieces of a level the step holds some of, that the row can add. */
-  pieces?: Map<string, PieceOffer>;
+  pieces?: Map<string, PieceOffer[]>;
   addPieces?: (offer: PieceOffer) => void;
   open: ReadonlySet<string>;
   body: React.RefObject<HTMLTableSectionElement | null>;
@@ -675,7 +675,7 @@ export function DepthTable(props: DepthTableProps) {
           const notes = [...new Set(group.members.flatMap((m) => props.memberMarks.get(memberId(m)) ?? []))];
           const alike = group.members.map((m) => (m.key === undefined ? offers.get(m.shape) : undefined)).find((a) => a !== undefined);
           const alikeAt = group.members.find((m) => m.key === undefined && offers.get(m.shape) !== undefined)?.shape;
-          const pieceOffer = pieces?.get(group.id);
+          const rowPieces = pieces?.get(group.id) ?? [];
           const warnings = props.readOnly ? [] : groupWarnings(group, props.wood, props.edge);
           const was = [...new Set(group.members.map((m) => m.was?.text).filter((t): t is string => t !== undefined))];
           const target = targetOfMembers(group.members) ?? { shape: first.shape, key: first.key };
@@ -727,8 +727,9 @@ export function DepthTable(props: DepthTableProps) {
                           {alikeWords(alike.length).label}
                         </button>
                       )}
-                      {pieceOffer && !props.readOnly && addPieces && (
+                      {!props.readOnly && addPieces && rowPieces.map((pieceOffer) => (
                         <button
+                          key={`${pieceOffer.shape}:${pieceOffer.keys[0]}`}
                           type="button"
                           className="tool quiet alike"
                           title={pieceWords(pieceOffer).title}
@@ -741,7 +742,7 @@ export function DepthTable(props: DepthTableProps) {
                         >
                           {pieceWords(pieceOffer).label}
                         </button>
-                      )}
+                      ))}
                     </span>
                   </div>
                 </td>
