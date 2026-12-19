@@ -1655,10 +1655,25 @@ sides. An agent's `stock_render` takes `from: "below"` for the same, and `projec
 `timeline_build` and `gcode_export` say the side of each step and file and the turn
 before it.
 
+**What is left between the sides.** Where a cut from one side and a cut from the other
+meet, material may stand between them and still join a part to the rest of the stock: a web.
+Each part's line over the 3D view and in Export then says "Left between the sides: up to
+0.36 mm in 2 places", marked as something to mend; the file is still given. The step that cut
+last there is told it stops short of the other side's cut, with the depth that would meet it,
+in its warnings, on its chip in the stock view and under its Depth ("0.36 mm short of the cut
+from side 1. 3 mm meets it."). Open the part's row in Layers for the rest: a row for each side
+that has something to say, its number at the start ("Side 2 · Cut into by ..."), and one row,
+"Still joined in 6 places: 4 tabs, 2 others", which opens a table of what still holds the part
+after the last step: what it is, where (X and Y of the drawing) and how thick. A tab another
+side has cut into reads "Tab, cut into from side 2 · 0.4 of 1.0 mm", and the step that made the
+tabs says so under its Tabs ("After the last step: 1 of 4 tabs cut into from side 2, 0.4 mm
+left."), marked only where nothing is left of a tab. An agent has the same in `timeline_build`
+and `stock_render`: per part `sides`, `leftBetweenSides` and `stillJoined`, per step
+`shortOf` and `tabsHeld`. A list with no turn says none of it.
+
 **What is not there yet.** A step on a 3D part's shapes, or one that takes its numbers
 from the part, after a turn is refused in words; the part's check stops at the first turn.
-What is left between the sides, the web of material that stands between a cut from one side
-and a cut from the other, is not yet checked or said as a check. The drawing is shown as
+The places left between the sides are not marked on the drawing. The drawing is shown as
 seen from Side 1 whichever step is open. An inlay whose glue-up or sawing stands after a
 turn its pocket stands before is refused, and so are steps on either side of a turn
 exported as one file. A turn is half a turn only: other angles, and a 4th axis, are not

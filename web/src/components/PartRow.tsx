@@ -1,11 +1,12 @@
 // What the layers say of the parts of the 3D models: a part's row, opened, with its size, where it lies, its marks and what the list
 // came to for it; and the foot of the list, which says the state of the stock once for all of them.
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import type { Design, PlacedModel } from "../core/types";
 import { featureNotes } from "../model/live";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
-import { goActions, partWhere, type CardLine, type Go } from "../model/partCard";
+import type { JoinedTable } from "../model/between";
+import { goActions, partWhere, ringClickActions, type CardLine, type Go } from "../model/partCard";
 import { partsSaid, type PartSaid, type StockSaid } from "../model/partRow";
 import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { useModelChecks } from "../model/useModelChecks";
@@ -129,6 +130,8 @@ export function CardRow({ line, go }: { line: CardLine; go: (to: Go) => void }) 
   const text = line.tone === "check" ? `▲ ${line.text}` : line.text;
   const className = line.tone === "check" ? "mark warn" : line.tone === "quiet" ? "muted" : "";
   const to = line.go;
+  const table = line.table;
+  if (table) return <JoinedRows line={line} table={table} text={text} go={go} />;
   return (
     <li>
       {to ? (
@@ -139,6 +142,68 @@ export function CardRow({ line, go }: { line: CardLine; go: (to: Go) => void }) 
         <span className={className}>{text}</span>
       )}
       {line.title && <Tip entry={{ title: line.text, text: line.title }} label={`About: ${line.text}`} />}
+    </li>
+  );
+}
+
+/**
+ * The row of what still joins a part: its words open the table of places, the "?" and "Show" stay on that line, and the table lies
+ * under them. A click on a row of the table goes to the stock at the end and rings the place in the 3D view; a second one clears it.
+ */
+function JoinedRows({ line, table, text, go }: { line: CardLine; table: JoinedTable; text: string; go: (to: Go) => void }) {
+  const { arranging, activeStepId, ringedPlace } = useApp();
+  const dispatch = useDispatch();
+  const [open, setOpen] = useState(false);
+  const to = line.go;
+  const id = useId();
+  return (
+    <li className="joined">
+      <button type="button" className="link joined-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        {open ? "▾" : "▸"} {text}
+      </button>
+      {line.title && <Tip entry={{ title: line.text, text: line.title }} label={`About: ${line.text}`} />}
+      {to && (
+        <button type="button" className="link" onClick={() => go(to)}>
+          Show
+        </button>
+      )}
+      {open && (
+        <table className="joined-table" id={id}>
+          <thead>
+            <tr>
+              <th scope="col">What holds it</th>
+              <th scope="col">How thick</th>
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, i) => {
+              const on = ringedPlace?.model === table.model && ringedPlace.place === i;
+              return (
+                <tr key={i} className={on ? "ringed" : undefined}>
+                  <td>
+                    <button
+                      type="button"
+                      className="link joined-pick"
+                      aria-pressed={on}
+                      title={on ? "Clear the ring in the 3D view" : "Ring this place in the 3D view"}
+                      onClick={() => ringClickActions(table, i, to, ringedPlace, { arranging, activeStepId }).forEach(dispatch)}
+                    >
+                      {row.what}
+                      <span className="muted">{row.at}</span>
+                    </button>
+                  </td>
+                  <td>{row.thick}</td>
+                </tr>
+              );
+            })}
+            {table.more > 0 && (
+              <tr className="muted">
+                <td colSpan={2}>And {table.more} more {table.more === 1 ? "place" : "places"}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      )}
     </li>
   );
 }

@@ -10,6 +10,7 @@ import "@fontsource/ibm-plex-sans/latin-ext-600.css";
 import "./app.css";
 import "./rapid.css";
 import "./turn.css";
+import "./between.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

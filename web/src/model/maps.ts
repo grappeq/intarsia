@@ -24,6 +24,8 @@ export const AGAINST_BITS = {
   drawn: 4,
   /** That difference is a cut into the part by a step tied to the model. */
   tied: 8,
+  /** That difference is material left between the sides of a turned list: a thickness that stands between two cuts. Coloured as material left; the bit is for the words under the pointer. */
+  between: 16,
 } as const;
 
 /** A part handed to the core with the stock, for the map it lacks: which of the drawing's models, which of its triangles (`bodyRange`), and the part. */
@@ -146,6 +148,9 @@ export interface TimelineSnapshots {
   againstKinds?: (at: number) => Uint8Array;
   /** After a turn, the underside as the side up sees it; empty before the first turn. Missing from a core older than the turn. */
   underside?: (at: number) => Float32Array;
+  /** After a turn, the difference of the face underneath from the parts, in the frame of the side up, thinned as the underside is; empty before the first turn. */
+  againstBelow?: (at: number) => Float32Array;
+  againstBelowKinds?: (at: number) => Uint8Array;
 }
 
 /** The snapshots of a core's timeline of `steps` steps: the fresh stock, then the stock after each. The difference from the parts where the core gives it. */
@@ -158,5 +163,8 @@ export function snapshotsOf(timeline: TimelineSnapshots, steps: number): StockTi
     floors: timeline.floors(i),
     ...(checked ? { against: timeline.against!(i), againstKinds: timeline.againstKinds!(i) } : {}),
     ...(typeof timeline.underside === "function" ? { underside: timeline.underside(i) } : {}),
+    ...(typeof timeline.againstBelow === "function" && typeof timeline.againstBelowKinds === "function"
+      ? { againstBelow: timeline.againstBelow(i), againstBelowKinds: timeline.againstBelowKinds(i) }
+      : {}),
   }));
 }

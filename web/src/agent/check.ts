@@ -8,6 +8,7 @@ import { isPlainEdge } from "../model/features";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
+import { BETWEEN_MEANING, betweenAs, listTurns } from "./between";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -150,6 +151,7 @@ function said(part: PartChecked, project: Project, smallest: number): string {
   if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
   const standing = unaccountedCut(part, smallest);
   if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
+  if (part.leftBetween && usable(part.leftBetween.thickest)) bits.push(`FAULT: up to ${r3(part.leftBetween.thickest)} mm of material is left between the sides in ${part.leftBetween.places} place${part.leftBetween.places === 1 ? "" : "s"}, joining the part to the stock (the file is still given)`);
   if (part.end?.left && usable(part.end.left.most)) bits.push(`material left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}${usable(part.places.area) ? `, ${r3(part.places.area)} mm² in all` : ""}` : ""}`);
   if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
   const loose = (part.shapes ?? []).filter((s) => s.verdict === "notCut" || s.verdict === "inPart").length;
@@ -166,7 +168,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
   if (!models || models.length === 0) return {};
   const smallest = usable(result.smallest) ? result.smallest : smallestSaid(project);
   return {
-    againstMeaning: AGAINST_MEANING,
+    againstMeaning: listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING : AGAINST_MEANING,
     smallestDifference: smallest,
     againstModels: models.map((part) => {
       if (typeof part.unchecked === "string") {
@@ -190,6 +192,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
               },
             }
           : {}),
+        ...betweenAs(part, project),
         cutLooseByStep: looseAs(part.cutLoose, project),
         tookOutByStepTiedToTheModel: byStep(part.tied, project),
         tookOutByDrawnStep: byStep(part.drawn, project),

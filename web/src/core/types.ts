@@ -1326,6 +1326,10 @@ export interface TimelineStep {
   against?: StepAgainst[];
   /** The side the step is cut from and how the material lies, as `stepSides` says it. Missing from an older core. */
   side?: StepSide | null;
+  /** In a list with a turn: this step stops short of another side's cut. Its warnings say so too. */
+  shortOf?: ShortOf;
+  /** In such a list, of a step with tabs: how many stand whole after the last step. */
+  tabsHeld?: TabsHeld;
 }
 
 /** A difference between the stock and a part over some of its cells. Lengths mm, area mm², `at` in the drawing's millimetres, origin lower left. */
@@ -1376,6 +1380,106 @@ export interface PartChecked {
   places?: Places;
   /** How far each of its shapes in the drawing is cut at the end of the list, in the order of the drawing's regions: its areas that are not lost; a lost shape is cut by nothing and left out. Missing from an older core. */
   shapes?: ShapeJudged[];
+  /** In a list with a turn that counts only: the part as each side of the list cuts it. */
+  sides?: SideChecked[];
+  /** In such a list: what stands between two sides' cuts at the part, where anything does. */
+  leftBetween?: LeftBetween;
+  /** In such a list: what still joins the part to the rest of the stock after the last step. */
+  stillJoined?: StillJoined;
+}
+
+/** A part as one side of a list that turns the material cuts it. */
+export interface SideChecked {
+  side: number;
+  /** The core's name for it: "side 2". */
+  sideName: string;
+  face: Face;
+  /** The worst any step of this side tied to the model took of the part, and the worst any drawn step of it did. */
+  tied: (Found & { stepId: string }) | null;
+  drawn: (Found & { stepId: string }) | null;
+  /** On the last side of each face: what the stock holds over the part seen from that face at the end, and where material is left on its level faces. */
+  end?: Compared;
+  places?: Places;
+}
+
+/** The later step that cut at a place left between two sides: how far short it stops, and the depth from its own face that would meet. */
+export interface LastCut {
+  stepId: string;
+  side: number;
+  shortBy: number;
+  meets: number;
+}
+
+/** One place left between two sides. */
+export interface WebPlace {
+  thickest: number;
+  at: [number, number];
+  area: number;
+  cells: number;
+  between: [number, number];
+  lastCut?: LastCut | null;
+}
+
+/** What stands between two sides' cuts at a part, joining it to the stock. */
+export interface LeftBetween {
+  places: number;
+  thickest: number;
+  at: [number, number];
+  area: number;
+  between: [number, number];
+  lastCut?: LastCut | null;
+  largest: WebPlace[];
+}
+
+/** One place where material runs from a part to the rest of the stock; a tab also says what became of it. */
+export interface Joint {
+  kind: "tab" | "other";
+  at: [number, number];
+  length: number;
+  thickest: number;
+  thinnest: number;
+  stepId?: string;
+  asCut?: number;
+  left?: number;
+  cutIntoFrom?: number;
+  cutIntoBy?: string;
+}
+
+/** What still joins a part after the last step: the places, the first at most 12 (`list`), with how many more there are. */
+export interface StillJoined {
+  places: number;
+  tabs: number;
+  others: number;
+  thinnest: number | null;
+  list: Joint[];
+  more: number;
+}
+
+/** Of a step that stops short of another side's cut. */
+export interface ShortOf {
+  fromSide: number;
+  places: number;
+  shortBy: number;
+  meets: number;
+  at: [number, number];
+}
+
+/** A tab cut into by another step: what it was as cut, and what is left (null where nothing). */
+export interface TabCut {
+  at: [number, number];
+  asCut: number;
+  left: number | null;
+  side?: number;
+  stepId?: string;
+}
+
+/** Of a step with tabs, at the end of a list that turns the material. */
+export interface TabsHeld {
+  tabs: number;
+  whole: number;
+  gone: number;
+  cutInto: TabCut[];
+  more: number;
 }
 
 /** Material left on a part's level faces that hangs together, side to side. */
