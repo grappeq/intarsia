@@ -1,4 +1,4 @@
-// A level now split at its necks, carried by a step to every piece, with what was typed and recorded for it on each.
+// A level now split by height, carried by a step to every piece, with what was typed and recorded for it on each.
 
 import { describe, expect, it, vi } from "vitest";
 

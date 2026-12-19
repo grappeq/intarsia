@@ -97,11 +97,11 @@ pub(super) fn tied_bands(
                     continue;
                 }
             };
-            // The pieces of an area split at its necks, all cleared alike,
+            // The pieces of an area split by height, all cleared alike,
             // cut as the area whole: as it was cut before it was split.
             // A piece cut alone runs out through its mouths into the pieces
             // beyond them cleared as deep (mouths.rs).
-            let joined = crate::necks::joined_alike(areas.clone(), &feature.areas);
+            let joined = crate::pieces::joined_alike(areas.clone(), &feature.areas);
             let (areas, also): (Vec<crate::heights::AreaCut>, Vec<Vec<String>>) =
                 super::mouths::through_mouths(project, step, cut.shape, feature, &areas, joined).into_iter().unzip();
             let own: Vec<Region> = design

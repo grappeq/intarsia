@@ -259,7 +259,7 @@ export function withLevelsPruned(project: Project): Project {
 
 /**
  * The steps with the levels they pick carried to a part's new file: by outline's id, each old key to the new keys of its level,
- * `keys`: one, or every piece where the level is now split at its necks. A key not named stays as it is; two that come to one are one.
+ * `keys`: one, or every piece where the level is now split by height. A key not named stays as it is; two that come to one are one.
  */
 export function stepsWithLevelsCarried(steps: Step[], keys: ReadonlyMap<number, ReadonlyMap<string, readonly string[]>>): Step[] {
   if (keys.size === 0) return steps;

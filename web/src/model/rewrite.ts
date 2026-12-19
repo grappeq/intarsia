@@ -8,6 +8,7 @@
 
 import type { FoundShape, PlacedModel, Project } from "../core/types";
 import { normaliseDesign } from "../state/model";
+import { stepsWithFloorsSplit } from "./floorPieces";
 import { movedFound, sameStanding, shapesOf, withFeatures } from "./features";
 
 /** What writing a part's shapes works with. */
@@ -52,7 +53,9 @@ export function withFound(project: Project, before: PlacedModel, wanted: PlacedM
   const drawing = normaliseDesign(project.design);
   const placed = { ...drawing, models: drawing.models!.map((model) => (model.id === now.id ? next : model)) };
   const design = withFeatures(placed, now.id, movedFound(found, wanted, next), project.steps);
-  return JSON.stringify(design) === JSON.stringify(project.design) ? project : { ...project, design };
+  // A floor a step picked whole, now split by height, is picked piece by piece, in the same step to undo.
+  const steps = stepsWithFloorsSplit(project.steps, design, now.id);
+  return JSON.stringify(design) === JSON.stringify(project.design) && steps === project.steps ? project : { ...project, design, steps };
 }
 
 /**

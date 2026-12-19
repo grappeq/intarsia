@@ -81,11 +81,11 @@ pub const SLACK: f64 = 0.001;
 
 /// A key without the number `features_with` gives a key found twice, which
 /// follows the order of the shapes and is no part of what a shape is; of a
-/// piece of an area split at its necks, without the number of the area's
+/// piece of an area split by height, without the number of the area's
 /// key and without its own.
 fn bare(key: &str) -> std::borrow::Cow<'_, str> {
     let plain = |key: &str| key.split('#').next().unwrap_or(key).to_string();
-    match key.find(crate::necks::PIECE) {
+    match key.find(crate::pieces::PIECE) {
         Some(at) => std::borrow::Cow::Owned(format!("{}{}", plain(&key[..at]), plain(&key[at..]))),
         None => std::borrow::Cow::Borrowed(key.split('#').next().unwrap_or(key)),
     }
@@ -345,7 +345,7 @@ pub fn match_levels(old: &[FlatArea], new: &[FlatArea]) -> Vec<Option<usize>> {
 /// is, lost, so that the step says it lacks it. Each once, in the order
 /// picked.
 ///
-/// A level whose area is now split at its necks is every piece of it
+/// A level whose area is now split by height is every piece of it
 /// ([`carried_level_map`]).
 pub fn carried_levels(picked: &[String], old: &[FlatArea], new: &[FlatArea]) -> Vec<String> {
     let map = carried_level_map(old, new);
@@ -366,8 +366,8 @@ pub fn carried_levels(picked: &[String], old: &[FlatArea], new: &[FlatArea]) -> 
 
 /// Of each of an outline's old areas with a key, in the order given, the
 /// keys of the new areas its level is, as [`match_levels`] finds them; none
-/// for one not found again. One to many where the new area is split at its
-/// necks ([`crate::necks`]):
+/// for one not found again. One to many where the new area is split by
+/// height ([`crate::pieces`]):
 ///
 /// - an old area kept whole whose key no new area has, where new pieces of
 ///   that key are (`{key}/p@...`), is every one of them;
@@ -381,7 +381,7 @@ pub fn carried_levels(picked: &[String], old: &[FlatArea], new: &[FlatArea]) -> 
 /// to one larger, as its floor whole again, it is found again as none, and
 /// the step says it lacks it.
 pub fn carried_level_map(old: &[FlatArea], new: &[FlatArea]) -> Vec<(String, Vec<String>)> {
-    use crate::necks::whole_of;
+    use crate::pieces::whole_of;
     let found = match_levels(old, new);
     let pieces_of = |whole: &str| -> Vec<String> { new.iter().filter(|a| whole_of(&a.key) == Some(whole)).map(|a| a.key.clone()).collect() };
     old.iter()
@@ -1186,16 +1186,18 @@ mod tests {
         }
     }
 
-    /// A floor 60 by 20 at height 6 with a notch in its top wall and one in
-    /// its bottom wall, whole under `key`, and split at its necks into
-    /// pieces keyed after it.
+    /// An area 60 by 20 at height 6 with a notch in its top wall and one in
+    /// its bottom wall, whole under `key`, and split by height into pieces
+    /// keyed after it: the notches are its floors, and what lies between them
+    /// is a piece too.
     fn notched_floor(key: &str) -> (FlatArea, Vec<FlatArea>) {
         let ring = vec![
             [0.0, 0.0], [40.0, 0.0], [40.0, -3.0], [43.0, -3.0], [43.0, 0.0], [60.0, 0.0],
             [60.0, 20.0], [14.0, 20.0], [14.0, 26.0], [10.0, 26.0], [10.0, 20.0], [0.0, 20.0],
         ];
         let whole = FlatArea { key: key.into(), outer: ring.clone(), holes: Vec::new(), top: Some(10.0), floor: 6.0, open: false };
-        let pieces = crate::necks::split_at_necks(&Region::new(ring), &[]);
+        let floors = [Region::new(vec![[40.0, -3.0], [43.0, -3.0], [43.0, 0.0], [40.0, 0.0]]), Region::new(vec![[10.0, 20.0], [14.0, 20.0], [14.0, 26.0], [10.0, 26.0]])];
+        let pieces = crate::pieces::by_height(&Region::new(ring), &floors, None);
         assert_eq!(pieces.len(), 3);
         let pieces = pieces
             .into_iter()
@@ -1206,7 +1208,7 @@ mod tests {
     }
 
     #[test]
-    fn a_level_now_split_at_its_necks_is_carried_to_every_piece() {
+    fn a_level_now_split_by_height_is_carried_to_every_piece() {
         let (whole, pieces) = notched_floor("area@1.00,2.00,3.00");
         let keys: Vec<String> = pieces.iter().map(|p| p.key.clone()).collect();
         let other = level("area@9.00,9.00,9.00", [70.0, 0.0, 80.0, 10.0], 8.0, false);
@@ -1267,7 +1269,8 @@ mod tests {
             ]
         };
         let keyed = |ring: Vec<Point>, at: &str| -> Vec<FlatArea> {
-            crate::necks::split_at_necks(&Region::new(ring), &[])
+            let floors = [Region::new(vec![[40.0, -3.0], [43.0, -3.0], [43.0, 0.0], [40.0, 0.0]]), Region::new(vec![[10.0, 20.0], [ring[7][0], 20.0], [ring[7][0], 26.0], [10.0, 26.0]])];
+            crate::pieces::by_height(&Region::new(ring), &floors, None)
                 .into_iter()
                 .enumerate()
                 .map(|(k, p)| FlatArea { key: format!("k/p@{k}.{at},0.00"), outer: p.outer, holes: p.holes, top: Some(10.0), floor: 6.0, open: false })

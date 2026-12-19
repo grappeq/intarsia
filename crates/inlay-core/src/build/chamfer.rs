@@ -180,6 +180,20 @@ fn along(tracks: &[Region]) -> Vec<Point> {
 /// bit's tip runs, mm.
 const BESIDE_THE_EDGE: f64 = 0.01;
 
+/// Of two areas of a part that hold a place, by their size and floor, the
+/// one whose floor the part has there first: the smaller, and of two as
+/// large, within a millionth of a mm² for each mm² of them, the lower. A
+/// piece of an area split by height that lies over something deeper is the
+/// deeper area's outline, at the floor of the area it is cut from: there the
+/// deeper area's floor holds.
+fn smaller(a: f64, a_floor: f64, b: f64, b_floor: f64) -> std::cmp::Ordering {
+    if (a - b).abs() <= 1e-6 * a.max(b).max(1.0) {
+        a_floor.total_cmp(&b_floor)
+    } else {
+        a.total_cmp(&b)
+    }
+}
+
 /// Of a bit run along `tracks`, each with the depths its tip goes to below
 /// the edge's top at `top` (mm above the stock's bottom), its surface `lift`
 /// above its tip at a distance from its axis, `body` wide each way: the
@@ -697,7 +711,7 @@ pub(super) fn chamfer_tied(
                 let Some((id, _, floor, ..)) = areas
                     .iter()
                     .filter(|(_, r, ..)| r.contains(q))
-                    .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+                    .min_by(|a, b| smaller(a.1.area(), a.2, b.1.area(), b.2))
                 else {
                     continue;
                 };
@@ -789,7 +803,7 @@ pub(super) fn chamfer_tied(
                 .filter(|(_, b)| q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3])
                 .map(|(a, _)| a)
                 .filter(|(_, r, ..)| r.contains(q))
-                .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+                .min_by(|a, b| smaller(a.1.area(), a.2, b.1.area(), b.2))
                 .map(|(id, _, floor, ..)| (*id, *floor))
         };
         let edge_top = thickness - start;

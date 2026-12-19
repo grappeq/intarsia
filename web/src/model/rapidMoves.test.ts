@@ -308,7 +308,7 @@ describe("a mirrored drawing", () => {
 });
 
 describe("a floor kept as pieces", () => {
-  // The floor C of a part split at its necks: the floor's piece and three notches, each a level of its own keyed `{floor}/p@x,y`.
+  // The floor C of a part split by height: the floor's piece and three notches, each a level of its own keyed `{floor}/p@x,y`.
   const FLOOR = "area@60,30,6";
   const piece = (x: number, y: number) => `${FLOOR}/p@${x},${y}`;
   const PIECES: FlatArea[] = [
