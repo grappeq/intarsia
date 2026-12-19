@@ -10,6 +10,7 @@ mod across;
 mod builds;
 mod list;
 mod places;
+mod tabs;
 
 /// A stock 120 wide, 80 deep and 18 thick: not square.
 const SIZE: [f64; 3] = [120.0, 80.0, 18.0];

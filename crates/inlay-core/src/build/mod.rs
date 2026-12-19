@@ -22,7 +22,7 @@ use crate::ops::clear::{
     centres, clear_centres, finish_wall_pieces, finish_walls, raster_centres, tracks_within, ClearParams,
 };
 use crate::ops::profile::{
-    follow, follow_depths, follow_line, follow_runs, follow_with, profile, profile_with, Laps, Placed,
+    follow, follow_depths, follow_line, follow_runs, follow_with, profile, profile_with, LaidRing, Laps, Placed,
     ProfileError, ProfileParams, ProfileReport, Tabs,
 };
 use crate::ops::vcarve::narrow_parts;
@@ -558,12 +558,25 @@ pub fn build_listed(
         }
     }
     let side = crate::turn::FileSide::of(project, index);
+    // After a turn, tabs laid by spacing stand where the step lays them as
+    // the material first lay.
+    let given = crate::turn::tabs::as_first_laid(project, index, part);
     let lying = crate::turn::as_it_lies(project, index);
-    build_lying(&lying, step_id, part, standing, stock, parts, &side)
+    build_lying(&lying, step_id, part, standing, stock, parts, &side, given.as_deref()).map(|(built, _)| built)
+}
+
+/// The tabs a step's part lays by spacing, ring by ring, as they sit on the
+/// stock: the part built from `project` as it is, on its own.
+pub(crate) fn laid_tabs(project: &Project, step_id: &str, part: Part) -> Result<Vec<LaidRing>, Vec<String>> {
+    let side = crate::turn::FileSide::default();
+    build_lying(project, step_id, part, None, None, &Parts::none(), &side, None).map(|(_, laid)| laid)
 }
 
 /// As [`build_listed`], of a project as the material lies at the step, with
-/// what its file says of the side up.
+/// what its file says of the side up, and the tabs it is to lay by spacing
+/// where they were worked out elsewhere (`given`). With the tabs it laid by
+/// spacing, ring by ring.
+#[allow(clippy::too_many_arguments)]
 fn build_lying(
     project: &Project,
     step_id: &str,
@@ -572,7 +585,8 @@ fn build_lying(
     stock: Option<OnStock>,
     parts: &Parts,
     side: &crate::turn::FileSide,
-) -> Result<Built, Vec<String>> {
+    given: Option<&[LaidRing]>,
+) -> Result<(Built, Vec<LaidRing>), Vec<String>> {
     progress::report(Stage::Paths, 0, 0);
     let machine = &project.machine;
     let step = project
@@ -914,6 +928,8 @@ fn build_lying(
         stock,
         counted: Vec::new(),
         laps: Vec::new(),
+        tabs_given: given,
+        tabs_laid: Vec::new(),
     };
     // What is to be gone first: of a pocket's or a contour's bands; of a
     // drilling's holes and a chamfer's edges, each from where it starts. A
@@ -1268,6 +1284,7 @@ fn build_lying(
         mut warnings,
         mut notes,
         helices,
+        tabs_laid,
         ..
     } = ctx;
     notes.extend(helix_notes(helices));
@@ -1336,7 +1353,7 @@ fn build_lying(
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
 
-    Ok(Built {
+    let built = Built {
         part,
         stock: Stock {
             width,
@@ -1392,7 +1409,8 @@ fn build_lying(
         gone,
         stick_out,
         machine: machine.clone(),
-    })
+    };
+    Ok((built, tabs_laid))
 }
 
 /// Gives a program's tools the numbers the project has for them, so that

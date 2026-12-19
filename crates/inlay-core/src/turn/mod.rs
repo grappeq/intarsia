@@ -15,10 +15,12 @@
 //! of every other stretch left out. The builders there are then cut the
 //! shapes as they cut any shape, the way round they always go; the finished
 //! file is never mirrored, which would turn a climb cut into a conventional
-//! one.
+//! one. Tabs laid by spacing are worked out as the material first lay, and
+//! given to the step as they stand there ([`tabs`]).
 
 mod lie;
 pub use lie::{Axis, Face, Lie, Turn};
+pub(crate) mod tabs;
 
 use std::borrow::Cow;
 
@@ -108,6 +110,18 @@ pub fn key(project: &Project, index: usize) -> String {
 /// that tabs placed on them stay where they were put, and every builder cuts
 /// them as it cuts any shape.
 pub fn as_it_lies(project: &Project, index: usize) -> Cow<'_, Project> {
+    of_stretch(project, index, true)
+}
+
+/// As [`as_it_lies`], but the drawing left as the material first lay: the
+/// step as it would be cut with the turns above it taken out of account.
+pub(crate) fn as_first_lay(project: &Project, index: usize) -> Cow<'_, Project> {
+    of_stretch(project, index, false)
+}
+
+/// The project of the stretch of step `index`, as [`as_it_lies`] has it,
+/// the drawing turned into the frame as the material lies where `lay`.
+fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
     let stretches = stretches(project);
     if stretches.last().is_none_or(|last| *last == 0) {
         return Cow::Borrowed(project);
@@ -125,8 +139,8 @@ pub fn as_it_lies(project: &Project, index: usize) -> Cow<'_, Project> {
         }
     }
     if let Some(design) = &mut out.design {
-        if let Some(flips) = lie.plan_flips() {
-            lay(design, flips);
+        if let Some(flips) = lie.plan_flips().filter(|_| lay) {
+            self::lay(design, flips);
         }
         if mine > 0 {
             design.models.clear();

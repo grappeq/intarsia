@@ -13,6 +13,9 @@ use crate::ops::clear::{nearest_vertex, ramp_in, ramp_start, ring_run};
 use crate::ops::pass_count;
 use crate::toolpath::PathBuilder;
 
+mod given;
+pub use given::LaidRing;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileParams {
     pub tool_diameter: f64,
@@ -106,6 +109,10 @@ pub struct ProfileReport {
     pub gone: usize,
     /// Every way the tool's centre was taken, in the order it was.
     pub laps: Vec<Laps>,
+    /// Of each outline ring that tabs are asked for, and not put by hand, in
+    /// the order they were cut: the tabs worked out on it, to be given to
+    /// the same ring elsewhere ([`Placed::given`]).
+    pub laid: Vec<LaidRing>,
 }
 
 /// One way the tool's centre goes round a ring, or along a line, again and
@@ -152,6 +159,12 @@ pub struct Placed {
     /// cut (`cut_by`), as the report says.
     pub uncut_at: usize,
     pub uncut_free: usize,
+    /// Tabs worked out elsewhere, ring by ring, in the coordinates of the
+    /// tracks: each outline ring that one of them lies along has those tabs,
+    /// where they stand, as worked out and not put by hand, and is left
+    /// without for the reason it was there. `free` is then only counted, as
+    /// it was where they were worked out. Not with `by_hand`.
+    pub given: Option<Vec<LaidRing>>,
 }
 
 /// How near an outline of what is cut a place on a hole is to lie for that
@@ -175,10 +188,19 @@ impl Placed {
         }
     }
 
-    /// Nothing to change of the tabs worked out: not by hand, and nothing
-    /// kept free.
+    /// Nothing to change of the tabs worked out: not by hand, nothing kept
+    /// free, and none given.
     pub fn is_empty(&self) -> bool {
-        !self.by_hand && self.free.is_empty() && self.hole_free.is_empty()
+        !self.by_hand && self.free.is_empty() && self.hole_free.is_empty() && self.given.is_none()
+    }
+
+    /// These places, with the tabs worked out elsewhere where there are
+    /// any: see `given`. Tabs put by hand stay as they are.
+    pub fn with_given(self, given: Option<Vec<LaidRing>>) -> Placed {
+        Placed {
+            given: given.filter(|_| !self.by_hand),
+            ..self
+        }
     }
 
     /// These places, but for those on a hole the parts cut do not have, as
@@ -317,6 +339,10 @@ pub fn follow(
 /// a tab, it comes in at the next point of the ring clear of them with room
 /// for its ramp behind, or else in the middle of the widest gap; where
 /// nothing between the tabs is as wide as the tool, the outline has none.
+/// Given tabs worked out elsewhere (`placed.given`), each outline ring one
+/// of them lies along has those where they stand, as they were, and is
+/// entered off them in the same way; a ring none lies along is cut as
+/// without them.
 pub fn follow_with(
     path: &mut PathBuilder,
     parts: &[Vec<Region>],
@@ -442,6 +468,9 @@ pub fn follow_with(
                 _ => report.free_lost += 1,
             }
         }
+        if let Some(given) = placed.given.as_deref().filter(|_| !placed.by_hand) {
+            given::assign(given, &outlines, &mut mine);
+        }
     }
     let tab_top = p.tabs.map_or(p.depth, |t| p.depth - t.height);
     // How long a ramp a pass from `from` down to `to` takes: each ring is
@@ -557,6 +586,9 @@ pub fn follow_with(
                     Some(at) if !outline && !at.is_empty() => Some(Placed::by_hand_at(at.clone())),
                     _ => None,
                 };
+                // Why an outline ring planned with what was put on it is
+                // left without tabs, if it is.
+                let mut planned_bare: Option<Option<Bare>> = None;
                 let (owned, start, planned) = match (p.tabs, &on_hole) {
                     (Some(tabs), Some(on_hole)) => {
                         let plan = plan_ring(ring, start, p.tool_diameter, tabs, on_hole, longest);
@@ -576,6 +608,7 @@ pub fn follow_with(
                         if plan.bare != Some(Bare::Short) {
                             short = false;
                         }
+                        planned_bare = Some(plan.bare);
                         (plan.ring, plan.start, Some(plan.tabs))
                     }
                     (_, _) => (None, start, None),
@@ -592,6 +625,11 @@ pub fn follow_with(
                     }
                     _ => (Vec::new(), Vec::new()),
                 };
+                if outline && p.tabs.is_some() && !placed.by_hand {
+                    // Worked out as usual, it has none only for being short.
+                    let bare = planned_bare.unwrap_or_else(|| tabs.is_empty().then_some(Bare::Short));
+                    report.laid.push(LaidRing::of(ring, &stations, &tabs, bare));
+                }
                 if outline {
                     tabs_left += tabs.len();
                 } else {
@@ -1250,7 +1288,11 @@ fn plan_ring(
 ) -> RingPlan {
     let first = stations(ring, start);
     let length = first.last().map_or(0.0, |s| s.1);
-    let (planned, crowded) = if here.by_hand {
+    // Tabs worked out elsewhere, as they stand there.
+    let laid = here.given.as_ref().and_then(|given| given.first()).filter(|_| !here.by_hand);
+    let (planned, crowded) = if let Some(laid) = laid {
+        laid.planned(&first)
+    } else if here.by_hand {
         let at: Vec<f64> = here.at.iter().map(|q| place_along(&first, *q)).collect();
         plan_tabs(length, tool_diameter, tabs, Ask::Hand(&at))
     } else {
@@ -1264,6 +1306,8 @@ fn plan_ring(
     let bare = match () {
         _ if crowded => Some(Bare::Crowded),
         _ if !planned.is_empty() => None,
+        // Left without for the reason it was where they were worked out.
+        _ if laid.is_some() => laid.and_then(LaidRing::bare).or(Some(Bare::Short)),
         _ if here.by_hand => Some(Bare::Unplaced),
         _ if tab_stretches(length, tool_diameter, tabs).is_empty() => Some(Bare::Short),
         _ => Some(Bare::Free),
