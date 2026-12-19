@@ -158,6 +158,13 @@ export function edgeMarks(stock: { width: number; height: number }, reach: Reach
   return marks;
 }
 
+/** The box the stock's grid covers in the scene, mm: its middle and its size. The grid begins at `start`, off the corner after some turns. */
+export function gridBox(preview: Pick<PocketPreview, "nx" | "ny" | "cell" | "start">): { centre: [number, number]; width: number; depth: number } {
+  const [sx, sy] = preview.start ?? [0, 0];
+  const [width, depth] = [preview.nx * preview.cell, preview.ny * preview.cell];
+  return { centre: [sx + width / 2, sy + depth / 2], width, depth };
+}
+
 /**
  * Where a ray first meets the simulated surface from above: the point's X and
  * Y on the board and the height of the surface there. Null when the ray

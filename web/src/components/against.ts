@@ -268,6 +268,16 @@ export function cellAt(map: AgainstMap, cell: number, x: number, y: number): { d
   return { diff: map.diff[j * map.dx + i], bits: map.bits[j * map.dx + i] };
 }
 
+/**
+ * The cell of a thinned map under a point of the scene, mm: the map's grid begins at `start` (where the core says, off the corner by
+ * under half a cell after some turns), so the point is found on the grid as if it began at the corner. `x`, `y` are the scene's, as
+ * the pointer's hit gives them; they are not moved twice, nor for a map whose grid begins at the corner (`start` missing or [0, 0]).
+ */
+export function cellUnder(map: AgainstMap, cell: number, start: readonly [number, number] | undefined, x: number, y: number): { diff: number; bits: number } | null {
+  const [sx, sy] = start ?? [0, 0];
+  return cellAt(map, cell, x - sx, y - sy);
+}
+
 /** A length in the legend and under the pointer: two decimals, and none that is not needed. */
 function mm(size: number, plain = false): string {
   return plain ? String(Number(size.toFixed(2))) : size.toFixed(2);

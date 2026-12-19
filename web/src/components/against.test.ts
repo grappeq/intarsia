@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AGAINST_BITS } from "../model/maps";
 import { ALL_SWATCHES, DEFAULT_STOCK_COLOR } from "../state/swatches";
-import { AGAINST_COLOURS, AGAINST_STAND_INS, FULL_AT, againstColours, againstColoursKept, CHOSEN_KEPT, againstFit, MAX_DISPLAY, WEAKEST, againstColour, againstText, blendHex, cellAt, displayStep, fullAt, kindOfDifference, legendEntries, legendRamp, PART_COLOUR, PART_COLOUR_COMPARING, legendScale, legendSteps, saidSmallest, strength, thinAgainst, type AgainstKind } from "./against";
+import { AGAINST_COLOURS, AGAINST_STAND_INS, FULL_AT, againstColours, againstColoursKept, CHOSEN_KEPT, againstFit, MAX_DISPLAY, WEAKEST, againstColour, againstText, blendHex, cellAt, cellUnder, displayStep, fullAt, kindOfDifference, legendEntries, legendRamp, PART_COLOUR, PART_COLOUR_COMPARING, legendScale, legendSteps, saidSmallest, strength, thinAgainst, type AgainstKind } from "./against";
 
 const { onPart, sloped, drawn, tied } = AGAINST_BITS;
 const SMALLEST = 0.05;
@@ -170,6 +170,19 @@ describe("the number under the pointer", () => {
     expect(cellAt(map, 1, 0.5, 1.5)).toMatchObject({ diff: Math.fround(0.3), bits: onPart });
     expect(cellAt(map, 1, 3.9, 0.1)).toMatchObject({ diff: Math.fround(-0.2), bits: onPart | drawn });
     expect(cellAt(map, 0.5, 1.9, 0.4)).toMatchObject({ diff: Math.fround(-0.2) });
+  });
+
+  it("finds the block under a point of the scene for a grid that begins off the corner", () => {
+    // The two blocks meet at x 2 of the grid: at 2.4 in the scene when it begins 0.4 in, and at 1.6 when it begins 0.4 before the corner.
+    expect(cellUnder(map, 1, [0.4, -0.3], 2.3, 1)).toMatchObject({ diff: Math.fround(0.3) });
+    expect(cellUnder(map, 1, [0.4, -0.3], 2.5, 1)).toMatchObject({ diff: Math.fround(-0.2) });
+    expect(cellUnder(map, 1, [-0.4, 0.2], 1.7, 1)).toMatchObject({ diff: Math.fround(-0.2) });
+    expect(cellUnder(map, 1, [-0.4, 0.2], 1.5, 1)).toMatchObject({ diff: Math.fround(0.3) });
+  });
+
+  it("is cellAt where the grid begins at the corner or does not say", () => {
+    expect(cellUnder(map, 1, undefined, 2.3, 1)).toEqual(cellAt(map, 1, 2.3, 1));
+    expect(cellUnder(map, 1, [0, 0], 1.9, 1)).toEqual(cellAt(map, 1, 1.9, 1));
   });
 
   it("is the edge's block just past it and just before it, and none for what is not a number", () => {

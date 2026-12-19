@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Built } from "../core/types";
-import { dimensionMarks, edgeMarks, pathReach, radiusAt, surfaceHit } from "./dimensions";
+import { dimensionMarks, edgeMarks, gridBox, pathReach, radiusAt, surfaceHit } from "./dimensions";
 
 function built(change: Partial<Built>): Built {
   return {
@@ -179,5 +179,17 @@ describe("surfaceHit", () => {
     expect(surfaceHit(map, [5, 5, 50], [0, 0, 1])).toBeNull();
     expect(surfaceHit(map, [5, -9, 10], [0, -1, -1])).toBeNull();
     expect(surfaceHit(map, [5, -5, -1], [0, 1, 0])).toBeNull();
+  });
+});
+
+describe("gridBox", () => {
+  it("is the board's box where the grid begins at the corner or does not say", () => {
+    expect(gridBox({ nx: 10, ny: 4, cell: 0.5 })).toEqual({ centre: [2.5, 1], width: 5, depth: 2 });
+    expect(gridBox({ nx: 10, ny: 4, cell: 0.5, start: [0, 0] })).toEqual({ centre: [2.5, 1], width: 5, depth: 2 });
+  });
+
+  it("puts the middle where the grid lies, off the corner by a positive or a negative start", () => {
+    expect(gridBox({ nx: 10, ny: 4, cell: 0.5, start: [0.2, -0.25] })).toEqual({ centre: [2.7, 0.75], width: 5, depth: 2 });
+    expect(gridBox({ nx: 10, ny: 4, cell: 0.5, start: [-0.2, 0.25] })).toEqual({ centre: [2.3, 1.25], width: 5, depth: 2 });
   });
 });
