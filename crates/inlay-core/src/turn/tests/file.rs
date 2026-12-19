@@ -17,8 +17,8 @@ pub(crate) fn sample_with_turns() -> Project {
 }
 
 /// Version 21 lets a step turn the material over (`task.type` `turn`). The
-/// fixtures load as the samples and are written back as they were; a
-/// version 20 file becomes the same but for the version. The one test of
+/// fixtures load as the samples and are written back the same but for the
+/// version; a version 20 file becomes the same but for the version. The one test of
 /// this version's fixtures: to renumber it, rename the fixtures and the
 /// numbers here.
 #[test]
@@ -50,7 +50,9 @@ fn version_21_fixtures_load_and_are_what_version_20_becomes() {
         assert!(v21.contains("\"formatVersion\": 21"));
         let project = project_from_file_json(v21).unwrap();
         assert_eq!(project, sample);
-        assert_eq!(project_to_file_json(&project).trim(), v21.trim());
+        // Written back the same but for the version.
+        let now = v21.replace("\"formatVersion\": 21", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+        assert_eq!(project_to_file_json(&project).trim(), now.trim());
         if let Some(v20) = v20 {
             // A version 20 file has no turn, and reads as it is.
             assert_eq!(project_from_file_json(v20).unwrap(), sample);
@@ -64,18 +66,18 @@ fn version_21_fixtures_load_and_are_what_version_20_becomes() {
     let task = |id: &str| file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["task"].clone();
     assert_eq!(task("t-y"), serde_json::json!({ "type": "turn", "about": "y", "angle": 180 }));
     assert_eq!(task("t-x"), serde_json::json!({ "type": "turn", "about": "x", "angle": 180 }));
-    assert_eq!(PROJECT_FORMAT_VERSION, 21);
 }
 
 /// A version 20 project, with no turn, reads as it is and is written back
-/// at version 21 with nothing else changed.
+/// at the version now with nothing else changed.
 #[test]
 fn a_version_20_project_reads_as_it_is() {
     let v20 = include_str!("../../../tests/fixtures/project-v20.json");
     let project = project_from_file_json(v20).unwrap();
     assert!(!project.steps.iter().any(|s| matches!(s.task, Task::Turn(_))));
     assert_eq!(first_turn(&project), None);
-    assert_eq!(project_to_file_json(&project), v20.replace("\"formatVersion\": 20", "\"formatVersion\": 21"));
+    let now = format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}");
+    assert_eq!(project_to_file_json(&project), v20.replace("\"formatVersion\": 20", &now));
 }
 
 /// The text of the sample with turns, with its first turn's task as `task`.

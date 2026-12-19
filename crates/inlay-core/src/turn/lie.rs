@@ -22,6 +22,11 @@ pub enum Axis {
 pub struct Turn {
     pub about: Axis,
     pub angle: u16,
+    /// Where the files of the stock after the turn, up to the next, are
+    /// measured from in X and Y: the centre of a locator hole. None for the
+    /// origin the stock has ([`crate::locate`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::locate::TurnOrigin>,
 }
 
 /// A turn as a file or the page may give it, before what is not built is
@@ -37,6 +42,8 @@ struct TurnInFile {
     /// The 4th axis's form: to an angle counted from how the bar first lay.
     #[serde(default)]
     to: Option<serde_json::Value>,
+    #[serde(default)]
+    origin: Option<serde_json::Value>,
 }
 
 impl TryFrom<TurnInFile> for Turn {
@@ -54,8 +61,9 @@ impl TryFrom<TurnInFile> for Turn {
             Some(None) => return Err("a turn is about \"x\" or \"y\", written as text".into()),
             None => return Err("a turn says the axis it goes about: \"x\" or \"y\"".into()),
         };
+        let origin = crate::locate::TurnOrigin::read(file.origin.as_ref())?;
         match file.angle.as_ref().map(serde_json::Value::as_f64) {
-            Some(Some(angle)) if angle == 180.0 => Ok(Turn { about, angle: 180 }),
+            Some(Some(angle)) if angle == 180.0 => Ok(Turn { about, angle: 180, origin }),
             Some(Some(angle)) => Err(format!(
                 "a turn by {} degrees is not built yet: by hand the material is turned over, by 180 degrees",
                 said(angle)
@@ -75,7 +83,7 @@ fn said(value: f64) -> String {
 impl Turn {
     /// A turn over about `about`, by 180 degrees.
     pub fn over(about: Axis) -> Turn {
-        Turn { about, angle: 180 }
+        Turn { about, angle: 180, origin: None }
     }
 
     /// The rotation the turn makes, of directions in the frame of the

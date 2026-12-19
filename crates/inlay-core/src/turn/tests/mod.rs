@@ -81,7 +81,7 @@ fn turned_about_x_then_y_is_the_first_face_spun_half_round() {
 /// the material is as deep as it was thick.
 #[test]
 fn a_quarter_turn_composes_as_a_rotation() {
-    let stood = Lie::FIRST.turned(Turn { about: Axis::X, angle: 90 });
+    let stood = Lie::FIRST.turned(Turn { about: Axis::X, angle: 90, origin: None });
     assert_eq!(stood.up(), Face::Back);
     // Its words name the face up, not a side, which the list numbers.
     assert_eq!(stood.words().unwrap(), "turned: the back edge up");
@@ -90,7 +90,7 @@ fn a_quarter_turn_composes_as_a_rotation() {
     // face is 3 from the front, which the top now faces.
     assert_eq!(stood.point([10.0, 20.0, -3.0], SIZE), [10.0, 3.0, -60.0]);
     assert_eq!(stood.plan_flips(), None);
-    let back = stood.turned(Turn { about: Axis::X, angle: 270 });
+    let back = stood.turned(Turn { about: Axis::X, angle: 270, origin: None });
     assert_eq!(back, Lie::FIRST);
 }
 
