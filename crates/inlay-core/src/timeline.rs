@@ -184,11 +184,10 @@ impl Workpiece {
     /// The cells of the grid that lie within the rectangle, as a window:
     /// first cell and size.
     fn window(&self, [x0, y0, x1, y1]: [f64; 4]) -> Option<(usize, usize, usize, usize)> {
-        let cell = self.map.cell;
-        let first = |v: f64| (v / cell).floor().max(0.0) as usize;
-        let end = |v: f64, n: usize| ((v / cell).ceil().max(0.0) as usize).min(n);
-        let (ix0, iy0) = (first(x0), first(y0));
-        let (ix1, iy1) = (end(x1, self.map.nx), end(y1, self.map.ny));
+        let map = &self.map;
+        let (first, end) = (|v: f64| v.floor().max(0.0) as usize, |v: f64, n: usize| (v.ceil().max(0.0) as usize).min(n));
+        let (ix0, iy0) = (first(map.column_of(x0)), first(map.row_of(y0)));
+        let (ix1, iy1) = (end(map.column_of(x1), map.nx), end(map.row_of(y1), map.ny));
         (ix1 > ix0 && iy1 > iy0).then(|| (ix0, iy0, ix1 - ix0, iy1 - iy0))
     }
 
@@ -242,6 +241,7 @@ impl Workpiece {
             against_kinds: Vec::new(),
             underside: self.aside.as_ref().map(|aside| aside.shown()),
             below: None,
+            start: self.map.start,
         }
     }
 }
@@ -539,6 +539,8 @@ pub struct Snapshot {
     pub underside: Option<Rc<Vec<f32>>>,
     /// After a turn, the difference of the face underneath: see [`crate::between::Below`].
     pub below: Option<Rc<crate::between::Below>>,
+    /// Where the grid's first cell begins, mm, as the material lies: see [`crate::sheet`].
+    pub start: [f64; 2],
 }
 
 /// Two are the same when every cell is: "no material here" is the same as itself.
@@ -554,6 +556,7 @@ impl PartialEq for Snapshot {
             && same(&self.against, &other.against)
             && self.against_kinds == other.against_kinds
             && self.below == other.below
+            && self.start == other.start
             && match (&self.underside, &other.underside) {
                 (Some(a), Some(b)) => same(a, b),
                 (a, b) => a.is_none() && b.is_none(),
@@ -1062,7 +1065,7 @@ fn taken_through(
     // the end, made again only where the list or the check is another.
     let named_key = hash_of(keys.last().copied().unwrap_or(base), &[&format!("{check_key:?}")]);
     // After a turn, the stock as the face first up sees it, every view counted.
-    let first_face = crate::between::first_face(&pass.stock, crate::views::size_of(project));
+    let first_face = crate::between::first_face(&pass.stock);
     if !checked.is_empty() && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
         let named: Vec<(Places, Vec<Judged>)> = checked
             .iter()
@@ -1463,9 +1466,9 @@ fn swept(map: &HeightMap, segments: &[Segment], tools: &HashMap<u32, Tool>) -> O
     if !lo[0].is_finite() {
         return None;
     }
-    let first = |v: f64, n: usize| ((v / map.cell).floor().max(0.0) as usize).min(n);
-    let (x0, y0) = (first(lo[0] - radius, map.nx), first(lo[1] - radius, map.ny));
-    let (x1, y1) = (first(hi[0] + radius, map.nx - 1) + 1, first(hi[1] + radius, map.ny - 1) + 1);
+    let first = |v: f64, n: usize| (v.floor().max(0.0) as usize).min(n);
+    let (x0, y0) = (first(map.column_of(lo[0] - radius), map.nx), first(map.row_of(lo[1] - radius), map.ny));
+    let (x1, y1) = (first(map.column_of(hi[0] + radius), map.nx - 1) + 1, first(map.row_of(hi[1] + radius), map.ny - 1) + 1);
     (x1 > x0 && y1 > y0).then_some(Window { x0, y0, w: x1 - x0, h: y1 - y0 })
 }
 
@@ -2150,7 +2153,7 @@ impl Pass<'_> {
                     went.warnings.extend(air_warning(step, feeding));
                     if let Some(material_before) = material_before {
                         let map = &self.stock.map;
-                        let (freed, found) = sim::cut_free_found(&material_before, &map.material(bottom), map.nx, map.cell);
+                        let (freed, found) = sim::cut_free_found(&material_before, &map.material(bottom), map.nx, map.cell, map.start);
                         // Which of the pieces are parts checked: those that
                         // hold most of a part's cells.
                         let parts: Vec<sim::OfParts> = freed
@@ -2288,13 +2291,13 @@ fn lowered(
     over: &[Region],
     counts: impl Fn(f32, f32) -> bool,
 ) -> Vec<usize> {
-    let Some(ny) = shots.first().map(|(_, shot)| shot.heights.len() / nx.max(1)) else {
+    let Some((ny, start)) = shots.first().map(|(_, shot)| (shot.heights.len() / nx.max(1), shot.start)) else {
         return Vec::new();
     };
     // The blocks whose middles lie in it. Its regions may overlap.
     let blocks = over
         .iter()
-        .map(|region| Cells::on(cell, [nx, ny], std::slice::from_ref(region)))
+        .map(|region| Cells::on(cell, start, [nx, ny], std::slice::from_ref(region)))
         .reduce(|all, its| all.either(&its));
     let at: Vec<usize> =
         blocks.iter().flat_map(Cells::spans).flat_map(|(iy, from, to)| iy * nx + from..iy * nx + to).collect();
@@ -5166,6 +5169,7 @@ pub(crate) mod tests {
                 cell: alone.map.cell,
                 nx: alone.map.nx,
                 ny: alone.map.ny,
+                start: alone.map.start,
             };
             assert_eq!(of_file, grid, "{scale} {mirror} {size:?}");
             assert_eq!(timeline(&p).unwrap().grid, grid, "{scale} {mirror} {size:?}");

@@ -3,8 +3,8 @@
 //!
 //! - **What stands** is read cell by cell with every view counted: the top
 //!   less the underside, a cell open where every view has it open, a sliver
-//!   along the edge of two cuts on grids a cell apart read with the other
-//!   face's cut, and the part's edge as the stock has it ([`super::stands`]).
+//!   along the edge of two cuts one cell apart read with the other face's
+//!   cut, and the part's edge as the stock has it ([`super::stands`]).
 //! - **What runs from the part to the rest**: standing material off the
 //!   part, beside a cell of the part that stands, that hangs together, side
 //!   to side, out past the box round the part by more than [`RIM`], or to

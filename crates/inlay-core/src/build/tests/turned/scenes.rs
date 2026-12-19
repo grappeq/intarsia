@@ -3,9 +3,9 @@
 //! the steps after them, with their cuts near the stock's edges on both axes
 //! so that a shift of a cell along either would show.
 //!
-//! The sizes, and how far side 2's grid lies off side 1's along each axis the
-//! lie reverses, `e = w - nx * cell` (the cell is 0.05 mm up to 5,000 mm² of
-//! material, 0.08 mm at 100 by 100):
+//! The sizes, and where side 2's grid starts along each axis the lie
+//! reverses, `e = w - nx * cell`, so that its cells are side 1's (the cell is
+//! 0.05 mm up to 5,000 mm² of material, 0.08 mm at 100 by 100):
 //!
 //! | Kind | Whole | e | Off | e along X, Y |
 //! |---|---|---|---|---|

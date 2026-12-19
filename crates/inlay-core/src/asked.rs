@@ -272,7 +272,7 @@ impl Asked {
     /// by its model id: a wall of the part standing in the band is not the
     /// face the bevel is cut from. Where several ask, the lowest.
     pub fn add<'a>(&mut self, bevels: &[Bevel], stock: &HeightMap, part: impl Fn(u32) -> Option<&'a ModelMap>) {
-        let grid = Grid { cell: stock.cell, nx: stock.nx, ny: stock.ny };
+        let grid = Grid { cell: stock.cell, nx: stock.nx, ny: stock.ny, start: stock.start };
         for bevel in bevels {
             let k = match self.parts.iter().position(|(m, _)| *m == bevel.model) {
                 Some(k) => k,
@@ -302,7 +302,7 @@ impl Asked {
         part: impl Fn(u32) -> Option<&'a ModelMap>,
         before: impl Fn(u32, usize, usize) -> Option<f32>,
     ) {
-        let grid = Grid { cell: stock.cell, nx: stock.nx, ny: stock.ny };
+        let grid = Grid { cell: stock.cell, nx: stock.nx, ny: stock.ny, start: stock.start };
         if grid.nx == 0 || grid.ny == 0 {
             return;
         }
@@ -316,13 +316,13 @@ impl Asked {
             };
             let map = part(ring.model);
             let floors = &mut self.parts[k].1;
-            let range = |c: f64, n: usize| {
-                let low = ((c - ring.outer) / grid.cell - 0.5).ceil().max(0.0) as usize;
-                let high = (((c + ring.outer) / grid.cell - 0.5).floor().max(-1.0) + 1.0) as usize;
+            let range = |c: f64, s: f64, n: usize| {
+                let low = ((c - ring.outer - s) / grid.cell - 0.5).ceil().max(0.0) as usize;
+                let high = (((c + ring.outer - s) / grid.cell - 0.5).floor().max(-1.0) + 1.0) as usize;
                 low..high.min(n)
             };
-            for iy in range(ring.at[1], grid.ny) {
-                for ix in range(ring.at[0], grid.nx) {
+            for iy in range(ring.at[1], grid.start[1], grid.ny) {
+                for ix in range(ring.at[0], grid.start[0], grid.nx) {
                     let [x, y] = grid.centre(ix, iy);
                     let off = (x - ring.at[0]).hypot(y - ring.at[1]);
                     if off <= ring.inner || off > ring.outer {
@@ -403,14 +403,14 @@ pub fn floors(bevels: &[Bevel], grid: Grid, cut: Option<&[f32]>, part: Option<&M
             None => segments.clone(),
         };
         // The cells of the grid from `lo` to `hi`, as columns or rows.
-        let first = |v: f64, n: usize| ((v / grid.cell).floor().max(0.0) as usize).min(n);
-        let span = |lo: f64, hi: f64, n: usize| (first(lo - width, n), (first(hi + width, n - 1) + 1).min(n));
+        let first = |v: f64, s: f64, n: usize| (((v - s) / grid.cell).floor().max(0.0) as usize).min(n);
+        let span = |lo: f64, hi: f64, s: f64, n: usize| (first(lo - width, s, n), (first(hi + width, s, n - 1) + 1).min(n));
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for &(a, b) in &near_to {
             lo = [lo[0].min(a[0]).min(b[0]), lo[1].min(a[1]).min(b[1])];
             hi = [hi[0].max(a[0]).max(b[0]), hi[1].max(a[1]).max(b[1])];
         }
-        let ((x0, x1), (y0, y1)) = (span(lo[0], hi[0], grid.nx), span(lo[1], hi[1], grid.ny));
+        let ((x0, x1), (y0, y1)) = (span(lo[0], hi[0], grid.start[0], grid.nx), span(lo[1], hi[1], grid.start[1], grid.ny));
         if x1 <= x0 || y1 <= y0 {
             continue;
         }
@@ -420,8 +420,8 @@ pub fn floors(bevels: &[Bevel], grid: Grid, cut: Option<&[f32]>, part: Option<&M
         let mut near = vec![f64::INFINITY; w * (y1 - y0)];
         let mut touched: Vec<usize> = Vec::new();
         for &(a, b) in &near_to {
-            let (sx0, sx1) = span(a[0].min(b[0]), a[0].max(b[0]), grid.nx);
-            let (sy0, sy1) = span(a[1].min(b[1]), a[1].max(b[1]), grid.ny);
+            let (sx0, sx1) = span(a[0].min(b[0]), a[0].max(b[0]), grid.start[0], grid.nx);
+            let (sy0, sy1) = span(a[1].min(b[1]), a[1].max(b[1]), grid.start[1], grid.ny);
             for iy in sy0.max(y0)..sy1.min(y1) {
                 for ix in sx0.max(x0)..sx1.min(x1) {
                     let d = point_segment_distance(grid.centre(ix, iy), a, b);
@@ -661,7 +661,7 @@ mod tests {
         assert_eq!(part.floor_at([25.5, 11.0]), None, "past the other");
         assert_eq!(part.floor_at([11.0, 20.0]), None, "beside the rest of the rim");
         assert_eq!(part.floor_at([20.0, 9.0]), None, "on the side cut away");
-        let grid = Grid { cell: 1.0, nx: 40, ny: 40 };
+        let grid = Grid { cell: 1.0, nx: 40, ny: 40, start: [0.0; 2] };
         let mut walked = Vec::new();
         floors(std::slice::from_ref(&part), grid, None, None, &mut walked);
         let every = floors_everywhere(std::slice::from_ref(&part), grid);
@@ -676,7 +676,7 @@ mod tests {
     /// asked for that no bevel reaches, or one is missed.
     #[test]
     fn the_cells_asked_are_those_a_bevel_reaches_each_at_the_lowest() {
-        let grid = Grid { cell: 1.0, nx: 40, ny: 40 };
+        let grid = Grid { cell: 1.0, nx: 40, ny: 40, start: [0.0; 2] };
         let mut asked = Vec::new();
         floors(&[], grid, None, None, &mut asked);
         assert!(asked.is_empty(), "nothing asked, nothing made");
@@ -702,7 +702,7 @@ mod tests {
     /// silent.
     #[test]
     fn what_is_asked_is_of_its_own_part_and_no_lower_than_was_cut() {
-        let grid = Grid { cell: 1.0, nx: 40, ny: 40 };
+        let grid = Grid { cell: 1.0, nx: 40, ny: 40, start: [0.0; 2] };
         let mut stock = grid.block();
         // The chamfer cut only half its slope at cell (10, 20), and past it at (11, 20).
         stock.z[20 * 40 + 10] = -2.0;
@@ -759,7 +759,7 @@ mod tests {
     /// other floors, than the bevel does.
     #[test]
     fn the_band_walked_asks_what_every_cell_asked_does() {
-        let grid = Grid { cell: 0.25, nx: 160, ny: 140 };
+        let grid = Grid { cell: 0.25, nx: 160, ny: 140, start: [0.0; 2] };
         let mut holed = square();
         holed.holes.push(vec![[16.0, 26.0], [16.0, 24.0], [14.0, 24.0], [14.0, 26.0]]);
         for bevels in [
@@ -782,7 +782,7 @@ mod tests {
     /// a large round part holds up every pass of the list.
     #[test]
     fn a_long_curve_is_asked_in_a_moment() {
-        let grid = Grid { cell: 0.12, nx: (200.0 / 0.12) as usize, ny: (150.0 / 0.12) as usize };
+        let grid = Grid { cell: 0.12, nx: (200.0 / 0.12) as usize, ny: (150.0 / 0.12) as usize, start: [0.0; 2] };
         let curve = Bevel { region: ellipse(100.0, 75.0, 190.0, 140.0, 400), width: 2.5, ..bevel(Side::Outside) };
         let start = std::time::Instant::now();
         let mut asked = Vec::new();

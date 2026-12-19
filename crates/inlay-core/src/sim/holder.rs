@@ -144,14 +144,15 @@ impl Holding {
 
     /// The cells within `r` of the move's box: `[x0, x1)` and `[y0, y1)`.
     fn cells(&self, map: &HeightMap, from: P3, to: P3, r: f64) -> (usize, usize, usize, usize) {
-        if from[0].max(to[0]) + r < 0.0 || from[1].max(to[1]) + r < 0.0 {
+        let [sx, sy] = map.start;
+        if from[0].max(to[0]) + r < sx || from[1].max(to[1]) + r < sy {
             return (0, 0, 0, 0);
         }
-        let low = |v: f64| ((v - r) / map.cell).floor().max(0.0) as usize;
-        let x0 = low(from[0].min(to[0])).min(map.nx);
-        let y0 = low(from[1].min(to[1])).min(map.ny);
-        let x1 = (((from[0].max(to[0]) + r) / map.cell).ceil().min(map.nx as f64)) as usize;
-        let y1 = (((from[1].max(to[1]) + r) / map.cell).ceil().min(map.ny as f64)) as usize;
+        let low = |v: f64, start: f64| ((v - r - start) / map.cell).floor().max(0.0) as usize;
+        let x0 = low(from[0].min(to[0]), sx).min(map.nx);
+        let y0 = low(from[1].min(to[1]), sy).min(map.ny);
+        let x1 = (((from[0].max(to[0]) + r - sx) / map.cell).ceil().min(map.nx as f64)) as usize;
+        let y1 = (((from[1].max(to[1]) + r - sy) / map.cell).ceil().min(map.ny as f64)) as usize;
         (x0, y0, x1.max(x0), y1.max(y0))
     }
 

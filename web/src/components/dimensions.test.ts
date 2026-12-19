@@ -156,6 +156,24 @@ describe("surfaceHit", () => {
     expect(surfaceHit(map, [5, 1, 2], [0, 1, -1])!.y).toBeCloseTo(3, 2);
   });
 
+  it("reads a grid that begins off the corner where its cells lie", () => {
+    const off = { ...map, start: [0.4, -0.3] as [number, number] };
+    // The pocket's cells now lie over x 4.4..6.4, y 3.7..5.7.
+    expect(surfaceHit(off, [4.2, 5, 50], [0, 0, -1])).toEqual({ x: 4.2, y: 5, z: 0 });
+    expect(surfaceHit(off, [6.3, 3.8, 50], [0, 0, -1])).toEqual({ x: 6.3, y: 3.8, z: -2 });
+    expect(surfaceHit(map, [6.3, 3.8, 50], [0, 0, -1])!.z).toBe(0);
+    // Its edge is the grid's: past x 10.4 and below y -0.3 there is no board, and short of them there is.
+    expect(surfaceHit(off, [10.2, 5, 50], [0, 0, -1])).toEqual({ x: 10.2, y: 5, z: 0 });
+    expect(surfaceHit(off, [10.5, 5, 50], [0, 0, -1])).toBeNull();
+    expect(surfaceHit(off, [5, -0.2, 50], [0, 0, -1])).not.toBeNull();
+    // A slanted ray lands on the same place of the grid as it would at the corner, moved with it.
+    const at = surfaceHit(off, [5.4, -9.3, 10], [0, 1, -1])!;
+    const there = surfaceHit(map, [5, -9, 10], [0, 1, -1])!;
+    expect(at.x).toBeCloseTo(there.x + 0.4, 9);
+    expect(at.y).toBeCloseTo(there.y - 0.3, 9);
+    expect(at.z).toBe(there.z);
+  });
+
   it("misses beside the board, looking away, and through a side", () => {
     expect(surfaceHit(map, [20, 5, 50], [0, 0, -1])).toBeNull();
     expect(surfaceHit(map, [5, 5, 50], [0, 0, 1])).toBeNull();

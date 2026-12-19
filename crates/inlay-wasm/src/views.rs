@@ -39,6 +39,19 @@ impl StockTimeline {
         self.below(at).map(|below| below.kinds.clone()).unwrap_or_default()
     }
 
+    /// Where the first cell of the heights at a point of the list begins,
+    /// `[x, y]` mm, as the material lies: cell `i`, `j` has its middle at
+    /// `x + (i + 0.5) · cell`, `y + (j + 0.5) · cell`. `[0, 0]` before the
+    /// first turn and wherever the material's size is a whole number of the
+    /// simulated cells; after a turn that reverses an axis of a material
+    /// that is not, under half a simulated cell either way, so that every
+    /// side's cells are the same cells of the material. Empty for a point
+    /// the list does not have.
+    #[wasm_bindgen(js_name = gridStart)]
+    pub fn grid_start(&self, at: usize) -> Vec<f64> {
+        self.timeline.snapshots.get(at).map(|shot| shot.start.to_vec()).unwrap_or_default()
+    }
+
     /// What is left between the sides over the rectangle from `x0`, `y0` to
     /// `x1`, `y1` mm of the stock as it lies at a point of the list, as
     /// `Left` JSON: `{ thinnest, at, cells, open }`, the thinnest material
@@ -101,5 +114,28 @@ mod tests {
         assert_eq!(timeline.left(9, 0.0, 0.0, 1.0, 1.0), "null");
         // No part checked: nothing of the face underneath's difference.
         assert!(timeline.against_below(3).is_empty() && timeline.against_below_kinds(3).is_empty());
+        // The fixture's width is a whole number of cells: every grid starts at the corner.
+        assert!((0..4).all(|at| timeline.grid_start(at) == vec![0.0, 0.0]));
+        assert!(timeline.grid_start(9).is_empty());
+    }
+
+    /// On a material 0.02 wider than a whole number of cells, the grid of
+    /// the side after a turn about Y starts 0.02 in along X, and before the
+    /// turn at the corner.
+    #[test]
+    fn where_the_grid_starts_reaches_the_page() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v21-turns.json");
+        let mut project = serde_json::to_value(inlay_core::project::project_from_file_json(text).unwrap()).unwrap();
+        let turn = serde_json::json!({"id": "t", "name": "t", "material": "hardwood", "regionIds": [], "task": {"type": "turn", "about": "y", "angle": 180}});
+        project["steps"] = serde_json::json!([turn]);
+        let width = project["design"]["width"].as_f64().unwrap();
+        project["design"]["width"] = serde_json::json!(width + 0.02);
+        let project: inlay_core::project::Project = serde_json::from_value(project).unwrap();
+        let timeline = StockTimeline { timeline: inlay_core::timeline::timeline(&project).unwrap(), sides: Vec::new() };
+        let cell = timeline.timeline.cell;
+        assert!(cell >= 0.05, "{cell}");
+        assert_eq!(timeline.grid_start(0), vec![0.0, 0.0]);
+        let start = timeline.grid_start(1);
+        assert!((start[0] - 0.02).abs() < 1e-9 && start[1] == 0.0, "{start:?}");
     }
 }

@@ -16,10 +16,8 @@
 //! - **Left between two sides** (`web`): a cell counts where both faces have
 //!   cut over one another, material still stands, and no part checked holds
 //!   material. Cells that count make places, a place a part's where it lies
-//!   in a way through of the part or touches it. Where the material's size
-//!   is not a whole number of cells, a side after a turn is cut on a grid a
-//!   part of a cell off the first, and the stock is read through it
-//!   ([`stands`]). Of each place, the later
+//!   in a way through of the part or touches it. The stock is read through
+//!   [`stands`]. Of each place, the later
 //!   step of the list that cut there is found from the steps' own moves, as
 //!   the simulation cuts them, and told how far it stops short.
 //! - **What still joins a part** after the last step ([`joins`]), and **the
@@ -196,9 +194,10 @@ impl Seen {
         let found = self.maps.iter().find(same).map(|kept| kept.4.clone());
         let seen = found.unwrap_or_else(|| {
             let grid = map.grid();
-            let flip = Flip::on(Lie::FIRST, lie, size, grid.cell, grid.nx, grid.ny);
+            let flip = Flip::on(Lie::FIRST, lie, grid.nx, grid.ny);
             let key = format!("{}|seen {:?} {face:?} {bits:?}", map.key(), lie.rotation());
-            Rc::new(map.seen(key, flip.window(map.window()), |i, j| flip.read(i, j), face == Face::Bottom, size[2] as f32))
+            let lying = grid.as_lying(lie, size);
+            Rc::new(map.seen(key, lying, flip.window(map.window()), |i, j| flip.read(i, j), face == Face::Bottom, size[2] as f32))
         });
         used.push((map.key().to_string(), lie, face, bits, seen.clone()));
         seen
@@ -316,18 +315,18 @@ impl<'a> Sides<'a> {
     /// The floors steps asked of a part, `floors` as the material first lay,
     /// as stretch `now` sees the part with the face up.
     pub(crate) fn asked<'x>(&self, now: usize, floors: &'x [f32]) -> Cow<'x, [f32]> {
-        asked_as(self.lie(now), self.lie(now).up(), floors, self.kept.size, self.kept.grid)
+        asked_as(self.lie(now), self.lie(now).up(), floors, self.kept.grid)
     }
 }
 
 /// The floors asked of a part, `floors` as the material first lay, with
 /// the material lying as `lie` and `face` of the part seen: only the face
 /// first up has any.
-fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], size: [f64; 3], grid: Option<Grid>) -> Cow<'x, [f32]> {
+fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], grid: Option<Grid>) -> Cow<'x, [f32]> {
     match grid {
         _ if face != Face::Top || floors.is_empty() => Cow::Borrowed(&[]),
         _ if lie == Lie::FIRST => Cow::Borrowed(floors),
-        Some(grid) => Cow::Owned(Flip::on(Lie::FIRST, lie, size, grid.cell, grid.nx, grid.ny).cells(floors)),
+        Some(grid) => Cow::Owned(Flip::on(Lie::FIRST, lie, grid.nx, grid.ny).cells(floors)),
         None => Cow::Borrowed(&[]),
     }
 }
@@ -351,19 +350,19 @@ fn rounded(v: f64, decimals: i32) -> f64 {
 
 /// The stock at the end of the list as the face first up sees it, in the
 /// drawing's frame, a cell open where every view has it open: the stock's
-/// own map before any turn. `size` is the material's as it first lay.
-pub(crate) fn first_face(stock: &crate::timeline::Workpiece, size: [f64; 3]) -> Cow<'_, crate::sim::HeightMap> {
+/// own map before any turn.
+pub(crate) fn first_face(stock: &crate::timeline::Workpiece) -> Cow<'_, crate::sim::HeightMap> {
     if stock.underside().is_none() || stock.lie() == Lie::FIRST {
         return Cow::Borrowed(&stock.map);
     }
-    let Some((lie, map, _)) = stock.seen_from(Face::Top, size) else {
+    let Some((lie, map, _)) = stock.seen_from(Face::Top) else {
         return Cow::Borrowed(&stock.map);
     };
     if lie == Lie::FIRST {
         return Cow::Owned(map);
     }
-    let z = Flip::on(lie, Lie::FIRST, size, map.cell, map.nx, map.ny).cells(&map.z);
-    Cow::Owned(crate::sim::HeightMap { z, ..map })
+    let z = Flip::on(lie, Lie::FIRST, map.nx, map.ny).cells(&map.z);
+    Cow::Owned(crate::sim::HeightMap { z, start: [0.0; 2], ..map })
 }
 
 #[cfg(test)]

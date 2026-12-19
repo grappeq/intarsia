@@ -28,9 +28,9 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let (map, stride) = (&stock.map, stride.max(1));
     // The stock as the face underneath sees it, in the frame of the side up.
     let z = map.z.iter().zip(under).map(|(&z, &u)| if z - u <= THROUGH as f32 { -t } else { -t - u }).collect();
-    let from_below = HeightMap { z, cell: map.cell, nx: map.nx, ny: map.ny };
+    let from_below = HeightMap { z, cell: map.cell, nx: map.nx, ny: map.ny, start: map.start };
     // Who cut a part from underneath; where nothing did, a cut through from above.
-    let mut by = stock.cut_by_underneath(sides.kept.size);
+    let mut by = stock.cut_by_underneath();
     for (below, up) in by.iter_mut().zip(&stock.cut_by) {
         if *below == 0 {
             *below = *up;
@@ -38,7 +38,7 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     }
     let lie = sides.lie(now);
     let face = opposite(lie.up());
-    let floors: Vec<Cow<[f32]>> = list.iter().map(|(id, _, _)| asked_as(lie, face, asked.of(*id), sides.kept.size, sides.kept.grid)).collect();
+    let floors: Vec<Cow<[f32]>> = list.iter().map(|(id, _, _)| asked_as(lie, face, asked.of(*id), sides.kept.grid)).collect();
     let floors: Vec<&[f32]> = floors.iter().map(|f| f.as_ref()).collect();
     let parts: Vec<&ModelMap> = sides.kept.below[now].iter().map(|part| &**part).collect();
     let (mut worst, mut kinds) = against::thinned(&from_below, &parts, &by, &floors, smallest, stride);

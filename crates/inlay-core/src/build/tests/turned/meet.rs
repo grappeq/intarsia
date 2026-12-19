@@ -6,7 +6,7 @@
 //!
 //! Held: the cells of the stock at full size over the rectangles and a
 //! millimetre round them, open, whole, and left standing cut from one face
-//! only, these counted and listed row by row (none at 60 by 40); the
+//! only, these counted and listed row by row (none at any size); the
 //! underside; and as the page reads them, of the stock thinned for drawing,
 //! the underside, what is left over each rectangle (`left`) and the
 //! thickness at places just inside and just outside each edge of each
@@ -14,11 +14,10 @@
 //!
 //! At the size that is not a whole number of cells (60.02 by 40.03, e of
 //! +0.02 along X and -0.02 along Y, 0.4 of a 0.05 mm cell each), side 2's
-//! grid lies off side 1's, so cells along the edges of each meeting cut are
-//! left standing, cut from one face only (343 about X, 280 about Y), and
-//! `left` says 3 mm stands there, which the material does not have. That is
-//! the fault the next slice mends: it is written down here as it is, so that
-//! the mending shows as a change of these texts.
+//! grid starts at e along each axis its turn reverses, so that its cells are
+//! side 1's ([`crate::sheet`]): the cuts that meet open right through, with
+//! no cell along their edges left cut from one face only, about X, about Y
+//! and about X then Y.
 
 use super::{mm, pin, rounded, Over, Size};
 use crate::project::{PassDirection, Pattern, Project, Step, Task};
@@ -106,9 +105,7 @@ pub(super) fn texts(size: Size, over: Over) -> Vec<(String, String)> {
     }).collect();
     let mut text = format!("cell {} cells {} by {} thickness {}\n", mm(map.cell), map.nx, map.ny, mm(f64::from(thickness)));
     // The cells cut from one face only, as the views hold them: thinner than
-    // the material and not open. Where the cuts meet there should be none;
-    // those the size that is not whole cells leaves are the fault to be
-    // mended, held here as they are.
+    // the material and not open. Where the cuts meet there are none.
     let (mut open, mut one, mut whole) = (0usize, 0usize, 0usize);
     let mut rows: Vec<String> = Vec::new();
     for iy in 0..map.ny {
@@ -137,6 +134,7 @@ pub(super) fn texts(size: Size, over: Over) -> Vec<(String, String)> {
             rows.push(format!("  row {iy}: {}", said.join(" ")));
         }
     }
+    assert_eq!(one, 0, "{} {}: cells cut from one face only where the cuts meet: {rows:?}", size.name(), over.name());
     text.push_str(&format!("where the cuts meet: open {open} cut from one face only {one} whole {whole}\n"));
     text.push_str("cut from one face only, row by row\n");
     for row in rows {

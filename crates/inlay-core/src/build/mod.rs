@@ -278,7 +278,8 @@ impl Heights {
             let row = (iy - y0) * nx;
             z[row + from - x0..row + to - x0].copy_from_slice(&map.z[iy * map.nx + from..iy * map.nx + to]);
         }
-        Some(Heights { cell: map.cell, origin: [x0 as f64 * map.cell, y0 as f64 * map.cell], nx, z })
+        let [sx, sy] = map.start;
+        Some(Heights { cell: map.cell, origin: [sx + x0 as f64 * map.cell, sy + y0 as f64 * map.cell], nx, z })
     }
 
     /// Lowers `map` to it, cell by cell, at the height of the piece's cell
@@ -291,9 +292,9 @@ impl Heights {
         let [x0, y0] = self.origin;
         let (x1, y1) = (x0 + self.nx as f64 * self.cell, y0 + ny as f64 * self.cell);
         // The map's cells whose middles may lie in the piece.
-        let index = |v: f64, n: usize| ((v / map.cell - 0.5).floor().max(0.0) as usize).min(n);
-        for iy in index(y0, map.ny)..(index(y1, map.ny) + 1).min(map.ny) {
-            for ix in index(x0, map.nx)..(index(x1, map.nx) + 1).min(map.nx) {
+        let index = |v: f64, n: usize| ((v - 0.5).floor().max(0.0) as usize).min(n);
+        for iy in index(map.row_of(y0), map.ny)..(index(map.row_of(y1), map.ny) + 1).min(map.ny) {
+            for ix in index(map.column_of(x0), map.nx)..(index(map.column_of(x1), map.nx) + 1).min(map.nx) {
                 let [x, y] = map.centre(ix, iy);
                 let (u, v) = (((x - x0) / self.cell).floor(), ((y - y0) / self.cell).floor());
                 if u < 0.0 || v < 0.0 || u >= self.nx as f64 || v >= ny as f64 {
@@ -407,9 +408,9 @@ impl Gone {
             let Some([x0, y0, x1, y1]) = extent(std::slice::from_ref(region)) else {
                 continue;
             };
-            let index = |v: f64, n: usize| ((v / map.cell).floor().max(0.0) as usize).min(n);
-            for iy in index(y0, map.ny)..index(y1 + map.cell, map.ny) {
-                for ix in index(x0, map.nx)..index(x1 + map.cell, map.nx) {
+            let index = |v: f64, n: usize| (v.floor().max(0.0) as usize).min(n);
+            for iy in index(map.row_of(y0), map.ny)..index(map.row_of(y1 + map.cell), map.ny) {
+                for ix in index(map.column_of(x0), map.nx)..index(map.column_of(x1 + map.cell), map.nx) {
                     let centre = map.centre(ix, iy);
                     if region.contains(centre) {
                         let z = &mut map.z[iy * map.nx + ix];

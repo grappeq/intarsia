@@ -192,6 +192,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       cell: result.cell,
       nx: result.nx,
       ny: result.ny,
+      ...(result.snapshots[at].start ? { start: result.snapshots[at].start } : {}),
       heights: result.snapshots[at].heights,
       path: shown?.path ?? NO_PATH,
     };

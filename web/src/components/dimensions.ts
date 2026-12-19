@@ -163,7 +163,13 @@ export function edgeMarks(stock: { width: number; height: number }, reach: Reach
  * Y on the board and the height of the surface there. Null when the ray
  * misses the board's top, such as when it meets a side first.
  */
-export function surfaceHit(preview: Pick<PocketPreview, "nx" | "ny" | "cell" | "heights">, origin: Vec3, direction: Vec3): { x: number; y: number; z: number } | null {
+export function surfaceHit(preview: Pick<PocketPreview, "nx" | "ny" | "cell" | "heights" | "start">, origin: Vec3, direction: Vec3): { x: number; y: number; z: number } | null {
+  // A grid that begins off the corner: found on the grid as if it began there, and moved back.
+  const [sx, sy] = preview.start ?? [0, 0];
+  if (sx !== 0 || sy !== 0) {
+    const hit = surfaceHit({ ...preview, start: undefined }, [origin[0] - sx, origin[1] - sy, origin[2]], direction);
+    return hit && { x: hit.x + sx, y: hit.y + sy, z: hit.z };
+  }
   const { nx, ny, cell, heights } = preview;
   const [width, depth] = [nx * cell, ny * cell];
   const heightAt = (x: number, y: number) => {

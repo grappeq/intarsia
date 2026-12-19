@@ -2,21 +2,15 @@
 //! cell by cell, every view counted: what is left between the sides, what
 //! still joins a part and what is left of a tab read it.
 //!
-//! **Two grids a cell apart.** Each side is simulated on the grid of its
-//! own lie, its cells' middles at `(i + 0.5) · cell` from its own corner.
-//! Along an axis a turn reverses, the grid of the side after the turn lies
-//! off that of the side before by `e = w − nx · cell`, the part of a cell the
-//! material's size is not a whole number of cells by (under half a cell):
-//! the views bring a cell across by its number ([`crate::views::Flip`]),
-//! which keeps each cut where it is to within that, but an edge cut on one
-//! grid and the same edge cut on the other fall on cells' edges that are
-//! `e` apart, so they can lie a whole cell apart. So can a part's edge, its
-//! map made as the material first lay and brought across the same way, and
-//! a cut of a side whose grid is the other. Where the size is a whole number
-//! of cells, or along an axis no turn of the list reverses, nothing of this
-//! comes up. Two rules read the stock through it, each only along an axis a
-//! turn of the list reverses, and each only where the two edges are one
-//! cell apart:
+//! **Two grids a cell apart, no longer.** Every side is now cut on the one
+//! sheet of cells ([`crate::sheet`]): along an axis a turn reverses, the grid
+//! of the side after the turn starts where it must for its cells to be the
+//! very cells of the first, so an edge cut from one face and the same edge
+//! cut from the other fall on the same cells' edges, and so does a part's.
+//! The two rules below were written for when a later side's grid lay `e =
+//! w − nx · cell` off the first; they are kept until they are taken out on
+//! their own, and still read the stock, each only along an axis a turn of
+//! the list reverses, and each only where two edges are one cell apart:
 //!
 //! - **The sliver**: a cell one face cut, between a cell the other face cut
 //!   deeper and a cell the first face did not cut as deep, the first face's
@@ -52,6 +46,8 @@ pub(crate) struct Stands<'a> {
     pub nx: usize,
     pub ny: usize,
     pub cell: f64,
+    /// Where the grid's first cell begins, mm.
+    start: [f64; 2],
     /// Along X and along Y: whether a turn of the list reverses it.
     axes: [bool; 2],
 }
@@ -69,7 +65,7 @@ impl<'a> Stands<'a> {
     pub(crate) fn of(stock: &'a Workpiece, axes: [bool; 2]) -> Option<Stands<'a>> {
         let (under, _) = stock.underside()?;
         let map = &stock.map;
-        Some(Stands { z: &map.z, under, nx: map.nx, ny: map.ny, cell: map.cell, axes })
+        Some(Stands { z: &map.z, under, nx: map.nx, ny: map.ny, cell: map.cell, start: map.start, axes })
     }
 
     /// The top and the underside at cell `c` as the stock is read: the
@@ -147,7 +143,7 @@ impl<'a> Stands<'a> {
 
     /// The middle of cell `c`, mm, in the frame of the side up.
     pub(crate) fn centre(&self, c: usize) -> [f64; 2] {
-        [((c % self.nx) as f64 + 0.5) * self.cell, ((c / self.nx) as f64 + 0.5) * self.cell]
+        [crate::sheet::middle(self.start[0], self.cell, c % self.nx), crate::sheet::middle(self.start[1], self.cell, c / self.nx)]
     }
 }
 

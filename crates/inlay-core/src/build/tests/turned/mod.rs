@@ -1,11 +1,11 @@
 //! What is built from the stock as it stands after a turn, held as it is.
 //!
-//! Each side's grid of cells starts at 0 in the frame the material lies in,
-//! so where the material's size is not a whole number of cells, side 2's grid
-//! lies `e = w - nx * cell` off side 1's along each axis the lie reverses. A
-//! change to where a later side's grid lies may move a cut built from the
-//! stock after a turn by up to a cell. These tests pin, before anything
-//! moves, for every kind of step that reads the stock after a turn, each
+//! Every side is cut on the one sheet of cells ([`crate::sheet`]): where the
+//! material's size is not a whole number of cells, a later side's grid
+//! starts `e = w - nx * cell` in along each axis its lie reverses, so that its
+//! cells are side 1's. A change to where a later side's grid lies may move a
+//! cut built from the stock after a turn by up to a cell. These tests pin,
+//! for every kind of step that reads the stock after a turn, each
 //! turned about X and about Y on a material of a whole number of cells and on
 //! one that is not (and about X then Y on that one):
 //!

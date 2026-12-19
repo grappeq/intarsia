@@ -237,6 +237,9 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     };
 
     const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside);
+    // The grid's cells begin where the core says, off the corner by under half a cell after some turns.
+    const [startX, startY] = preview.start ?? [0, 0];
+    stock.position.set(startX, startY, 0);
     scene.add(stock);
     stockGroup.current = stock;
     // The parts of the 3D models, where they lie in the stock: drawn over the stock whatever is in front of them, as something
@@ -345,7 +348,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       if (!hit) return;
       const said: string[] = [];
       if (dimensionsOn.current) said.push(`X ${hit.x.toFixed(1)}   Y ${hit.y.toFixed(1)}   Z ${hit.z === 0 ? "0, surface" : hit.z.toFixed(2)}`);
-      const off = against ? againstText(cellAt(against, preview.cell, hit.x, hit.y)) : null;
+      const off = against ? againstText(cellAt(against, preview.cell, hit.x - startX, hit.y - startY)) : null;
       if (off) said.push(off);
       if (said.length === 0) return;
       readout.textContent = said.join("   ");
