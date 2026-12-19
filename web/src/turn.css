@@ -151,3 +151,68 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* Export: the side lines under a file after a turn. They wrap and never scroll sideways. */
+.export-file-depths {
+  overflow-wrap: anywhere;
+}
+.export-file-depths .help-mark {
+  margin-left: 4px;
+}
+
+/* ---- Stock view: the sides among the chips, and the switch that looks from above or below ---- */
+
+/* The small label before the first chip of a side: no button, no step. */
+.timeline-steps .side-label {
+  padding: 0 2px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* The view and the switch laid over its corner. It is what the canvas was to the column: it grows as the canvas did. */
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.viewer-stage > .viewer-canvas {
+  min-width: 0;
+}
+.look-from {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 12px);
+  font-size: 12px;
+  color: var(--muted);
+}
+.look-from .seg {
+  display: inline-flex;
+}
+.look-from .seg button {
+  margin-left: -1px;
+  padding: 2px 9px;
+  font-size: 12px;
+  border-radius: 0;
+}
+.look-from .seg button:first-child {
+  margin-left: 0;
+  border-radius: 5px 0 0 5px;
+}
+.look-from .seg button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.look-from .seg button[aria-pressed="true"] {
+  position: relative;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}

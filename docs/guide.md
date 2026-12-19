@@ -1479,7 +1479,7 @@ stock only, not the material standing on it; "Stock, step by step" shows the plu
 ### The glue-up as a step
 
 Gluing a plug or inserts in is done by hand, and has no file. It can still be a line of
-the list: **Glue-up**, under "Steps done by hand" where inlays and operations are added,
+the list: **Glue-up**, under "By hand" where inlays and operations are added,
 adds it. With one inlay that has none yet it is for that one; with several it asks which,
 by name and material, or takes all of them; with shapes selected it is for their inlays. An
 inlay's own panel has it as well: **After the cut** lists what is done with the inlay once
@@ -1609,6 +1609,52 @@ rest. `stock_render` at an earlier point says what the stock holds over each par
 with `against` draws the difference in the same colours. An agent sets the smallest
 difference with `check_set`. `project_get` says what the last stock found of each part,
 and whether that is out of date, failed or not worked out.
+
+### Turning the material over
+
+Some work is cut from both faces: a pocket from the top, then the material turned over and
+a pocket from the other face. **Turn over**, under "By hand" where inlays and operations are
+added, puts that turn in the list as a step, at the end, about Y. Like a glue-up it is done
+by hand and has no file, tool or inlay. Drag it to where the material is turned, open it,
+rename it, suppress it, duplicate it or delete it like any other line. A suppressed turn
+does nothing.
+
+**About X or about Y.** Its panel picks the line the material turns about, and shows the
+plate before and after with one edge marked. About Y the left and right edges swap
+places, about X the front and back swap. It is always half a turn: 180 degrees.
+
+**Sides.** What is cut before the first turn is **Side 1**; each turn begins the next side,
+Side 2, then Side 3 after a second turn, whichever face is up (after two turns the first
+face is up again, and it is still Side 3). A list with a turn has a heading over each side
+in the list: its number, how the material lies, and where the origin is. A list with no
+turn looks as it did.
+
+**Shapes keep their place in the material.** A drawn shape is where it is drawn on the
+material, and a step after a turn cuts it from the side that is up, at that place. While a step that cuts from another side
+than the first is open, one line over the drawing says the drawing is still seen from Side 1.
+Tabs laid by spacing stand where the step puts them on the material as it first lay; one that
+has to be spaced anew after a turn says so in the step's warnings.
+
+**The files.** The lines from one turn to the next are one file, and none goes across a
+turn. In a list with a turn each file says its side in its name (`Plate-01-side-2-stock.cnc`)
+and in its header: the side, how the material lies, and that X0 Y0 and Z0 are taken on the
+material as it lies now. Side 1's file says only that side 1 is up. With Z0 on the top of the
+material, the header also says that its depths count on the material being as thick as the
+project says, so measure the material. A plug's or an insert's file is cut on a board of its own and names no side. **Export** says the side
+under each file. A list with no turn writes the files it always wrote.
+
+**The 3D view.** After a turn, the stock in 3D can be looked at from above, the side that is up
+and the cuts made from it, and from below, the face that is down, with the cuts of the other
+sides. An agent's `stock_render` takes `from: "below"` for the same, and `project_get`,
+`timeline_build` and `gcode_export` say the side of each step and file and the turn
+before it.
+
+**What is not there yet.** A step on a 3D part's shapes, or one that takes its numbers
+from the part, after a turn is refused in words; the part's check stops at the first turn.
+What is left between the sides, the web of material that stands between a cut from one side
+and a cut from the other, is not yet checked or said as a check. The drawing is shown as seen from Side 1 whichever step is open. An inlay whose glue-up or sawing stands after
+a turn its pocket stands before is refused, and so are steps on either side of a turn
+exported as one file. A turn is half a turn only: other angles, and a 4th axis, are not built.
 
 ### The stock, step by step
 

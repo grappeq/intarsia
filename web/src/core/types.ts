@@ -1324,6 +1324,8 @@ export interface TimelineStep {
   tied?: boolean;
   /** Each part checked, in the order of the drawing's models: what the stock holds over it after this step, and what this step cut into it. Missing from an older core. */
   against?: StepAgainst[];
+  /** The side the step is cut from and how the material lies, as `stepSides` says it. Missing from an older core. */
+  side?: StepSide | null;
 }
 
 /** A difference between the stock and a part over some of its cells. Lengths mm, area mm², `at` in the drawing's millimetres, origin lower left. */
@@ -1506,6 +1508,11 @@ export interface StockTimeline {
      */
     against?: Float32Array;
     againstKinds?: Uint8Array;
+    /**
+     * After a turn: per cell of the same grid, the underside as the side up sees it, mm, `-thickness` where the face underneath is
+     * uncut; a cell whose height is at or below it is open. Empty before the first turn and in a list with none; missing from an older core.
+     */
+    underside?: Float32Array;
   }[];
 }
 

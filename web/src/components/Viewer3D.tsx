@@ -4,7 +4,9 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
-import { isHole, openSurface } from "./holes";
+import { openSurface } from "./holes";
+import { footAt, openCells, thinUnderside, underHeights, wallSpan } from "../model/underside";
+import { positionFor, sideOfCamera, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
@@ -56,6 +58,12 @@ interface Props {
    * drawn as a body of its own, standing off the stock where it does.
    */
   below?: { unders: Float32Array; floors: Float32Array };
+  /**
+   * After a turn over of the material: the underside as the side up sees it, per cell of `preview`'s grid (`StockTimeline.snapshots`).
+   * With it the stock is drawn with an under surface, open where the top is at or below it, and a switch looks from above or below.
+   * Empty or missing: the stock is drawn as it always was, over a bottom at its thickness.
+   */
+  underside?: Float32Array;
   /** The colours `owners` points into, as #rrggbb. */
   colors?: string[];
   /** Filled in as the camera is moved, and read when the view is set up again. */
@@ -84,7 +92,7 @@ interface Props {
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, origin = DEFAULT_ORIGIN, scope }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, origin = DEFAULT_ORIGIN, scope }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -101,6 +109,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
   // Draws the lines from the edges to the tool path; none for an empty list.
   const edges = useRef<(marks: Mark[]) => void>(() => {});
   const [showDimensions, setShowDimensions] = useState(false);
+  // Where the camera is, above the stock's middle plane or below it: kept up with the camera as it moves, however it is moved.
+  const [lookFrom, setLookFrom] = useState<LookFrom>("above");
+  // Whether this point of the list has an underside to look at.
+  const hasUnder = underside !== undefined && underside.length > 0 && underside.length === preview.nx * preview.ny;
+  // Sends the camera to a side: set by the view as it is made.
+  const look = useRef<(side: LookFrom) => void>(() => {});
   // Read by the pointer handler, which outlives a change of the tick box.
   const dimensionsOn = useRef(false);
   const [showPath, setShowPath] = useState(true);
@@ -183,6 +197,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       userMoved = true;
     }
     controls.addEventListener("change", () => {
+      setLookFrom(sideOfCamera(camera.position.z, thickness));
       if (!keepCamera || !userMoved) return;
       keepCamera.position = camera.position.toArray();
       keepCamera.target = controls.target.toArray();
@@ -195,6 +210,16 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       camera.position.copy(centre).add(from);
       controls.update();
     };
+    // To the mirror of where the camera is, under the stock's middle plane or back above it: the target stays, so that it still looks at the stock.
+    look.current = (side) => {
+      userMoved = true;
+      camera.position.set(...positionFor(side, camera.position.toArray(), thickness));
+      controls.update();
+      if (keepCamera) {
+        keepCamera.position = camera.position.toArray();
+        keepCamera.target = controls.target.toArray();
+      }
+    };
     // Looks at a place, from the side the camera is on, no farther than the board's reach: the view then stays where it is put.
     aim.current = (place) => {
       userMoved = true;
@@ -205,7 +230,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       controls.update();
     };
 
-    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least);
+    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside);
     scene.add(stock);
     stockGroup.current = stock;
     // The parts of the 3D models, where they lie in the stock: drawn over the stock whatever is in front of them, as something
@@ -294,6 +319,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       placeLabels();
     };
     redraw.current = render;
+    // The camera as it was set up, which may be under the stock when it was kept there.
+    setLookFrom(sideOfCamera(camera.position.z, thickness));
     controls.addEventListener("change", render);
 
     // The point of the simulated surface under the cursor, while no button is held.
@@ -383,7 +410,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
       stockGroup.current = null;
       modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, hot]);
+  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, hot]);
 
   useEffect(() => {
     modelOn.current = showModel;
@@ -400,7 +427,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
     if (at) aim.current([at.x, at.y, at.bit]);
     // Once for each move put in hand, and again where the view is made anew.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handTick, preview, thickness, color, owners, below, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z]);
+  }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z]);
 
   useEffect(() => {
     const path = pathView.current;
@@ -511,7 +538,21 @@ export function Viewer3D({ preview, thickness, color, owners, below, colors, kee
           </>
         )}
       </div>
-      <div className="viewer-canvas" ref={host} role="img" aria-label="3D preview of the stock after cutting" />
+      <div className="viewer-stage">
+        <div className="viewer-canvas" ref={host} role="img" aria-label="3D preview of the stock after cutting" />
+        {hasUnder && (
+          <span className="look-from">
+            Look from
+            <span className="seg" role="group" aria-label="Look at the stock from above or from below">
+              {(["above", "below"] as const).map((side) => (
+                <button key={side} type="button" aria-pressed={lookFrom === side} onClick={() => look.current(side)}>
+                  {side === "above" ? "Above" : "Below"}
+                </button>
+              ))}
+            </span>
+          </span>
+        )}
+      </div>
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>
@@ -659,6 +700,7 @@ function buildStock(
   below?: { unders: Float32Array; floors: Float32Array },
   against?: AgainstMap,
   smallest?: number,
+  underside?: Float32Array,
 ): THREE.Group {
   // Cut surfaces are drawn darker the deeper they lie; the sides a shade darker than the top.
   const top = new THREE.Color(color);
@@ -697,14 +739,16 @@ function buildStock(
       z[j * dx + i] = min;
     }
   }
+  // After a turn: the underside as the side up sees it, thinned to this grid keeping the highest of each block.
+  const foots = thinUnderside(underside, nx, ny, step);
   const bodies = below !== undefined && whose.some((w) => w > 0);
   // With glued-in inlays drawn as bodies of their own, the stock is what lies under them.
   const lifted = (k: number) => bodies && whose[k] > 0 && !Number.isNaN(floor[k]);
   const board = (k: number) => (lifted(k) ? floor[k] : z[k]);
   // Where the board is cut right through, nothing of it is drawn.
-  const hole = new Uint8Array(dx * dy);
+  // Without an underside that is where the cut reaches the bottom of the board; with one, where the top is at or below it.
+  const hole = openCells(Float32Array.from({ length: dx * dy }, (_, k) => board(k)), foots, thickness);
   for (let k = 0; k < dx * dy; k++) {
-    hole[k] = isHole(board(k), thickness) ? 1 : 0;
     // The deepest floor that is drawn is the darkest.
     if (!hole[k] && board(k) < lowest) lowest = board(k);
   }
@@ -749,7 +793,8 @@ function buildStock(
   edge.forEach((k, e) => {
     const [x, y, top] = [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]];
     // Where a hole reaches the edge, the side is cut away there too.
-    sidePositions.set([x, y, Math.max(top, -thickness), x, y, -thickness], e * 6);
+    const [from, to] = wallSpan(top, footAt(foots, k, thickness));
+    sidePositions.set([x, y, from, x, y, to], e * 6);
     const next = (e + 1) % edge.length;
     sideIndex.set([e * 2, e * 2 + 1, next * 2, next * 2, e * 2 + 1, next * 2 + 1], e * 6);
   });
@@ -763,7 +808,8 @@ function buildStock(
   for (let r = 0; r < rims.length; r += 2) {
     const [p, q] = [rims[r] * 3, rims[r + 1] * 3];
     const [px, py, pz, qx, qy, qz] = [positions[p], positions[p + 1], positions[p + 2], positions[q], positions[q + 1], positions[q + 2]];
-    wallPositions.set([px, py, pz, px, py, -thickness, qx, qy, qz, qx, qy, qz, px, py, -thickness, qx, qy, -thickness], r * 9);
+    const [pf, qf] = [footAt(foots, rims[r], thickness), footAt(foots, rims[r + 1], thickness)];
+    wallPositions.set([px, py, pz, px, py, pf, qx, qy, qz, qx, qy, qz, px, py, pf, qx, qy, qf], r * 9);
   }
   const walls = new THREE.BufferGeometry();
   walls.setAttribute("position", new THREE.BufferAttribute(wallPositions, 3));
@@ -776,6 +822,23 @@ function buildStock(
   const sideMaterial = new THREE.MeshStandardMaterial({ color: side, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, ...behind });
   group.add(new THREE.Mesh(sides, sideMaterial));
   if (rims.length > 0) group.add(new THREE.Mesh(walls, sideMaterial));
+  if (foots) {
+    // The under surface, seen from below and through the open places: a shade darker, as it lies in shadow.
+    const heightsUnder = underHeights(foots, thickness);
+    const belly = new Float32Array(dx * dy * 3);
+    const shade = top.clone().multiplyScalar(0.6);
+    const underPositions = new Float32Array(dx * dy * 3);
+    for (let k = 0; k < dx * dy; k++) {
+      underPositions.set([positions[k * 3], positions[k * 3 + 1], heightsUnder[k]], k * 3);
+      belly.set([shade.r, shade.g, shade.b], k * 3);
+    }
+    const underGeometry = new THREE.BufferGeometry();
+    underGeometry.setAttribute("position", new THREE.BufferAttribute(underPositions, 3));
+    underGeometry.setAttribute("color", new THREE.BufferAttribute(belly, 3));
+    underGeometry.setIndex(new THREE.BufferAttribute(index, 1));
+    underGeometry.computeVertexNormals();
+    group.add(new THREE.Mesh(underGeometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, ...behind })));
+  }
   if (bodies) group.add(buildBodies({ dx, dy, z, whose, under, lowest, xAt, yAt, tones, deeps, behind, against: against && against.dx === dx && against.dy === dy ? against : undefined, smallest, stock: color }));
   return group;
 }
