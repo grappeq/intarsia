@@ -8,6 +8,8 @@ import { answerPairing, getLink, startLink, subscribeLink } from "./agent/link";
 import { ArrangeBar, StageBar } from "./components/ArrangeBar";
 import { DesignCanvas } from "./components/DesignCanvas";
 import { freshTabs } from "./state/tabPlaces";
+import { flipsOfStep, placedBoard, placesBack, tabsBack } from "./state/lieFrame";
+import { useStepSides } from "./state/useStepSides";
 import { DesignPanel } from "./components/DesignPanel";
 import { FitView } from "./components/FitView";
 import { Header } from "./components/Header";
@@ -133,6 +135,8 @@ function DesignView() {
   const { parts: stockParts } = useShownParts(project.design?.models, stage === "pocket");
   // The levels of a part kept before they had keys get them once its file is at hand, so that they can be picked.
   useLevelKeys();
+  // Which side each step is cut from: what a build says in places is of the material as it lies, and is taken back to the drawing.
+  const sides = useStepSides();
   if (!project.design) return <StartGuide />;
 
   const step = project.steps.find((j) => j.id === activeStepId);
@@ -156,6 +160,11 @@ function DesignView() {
     step && isInlay(step.task) ? stepColor(step, project.steps) : stock;
   const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
   const marks = pocket ?? plug;
+  // A step after a turn is built from the material as it lies: its narrow stretches and outline are taken back into the drawing's
+  // frame, over the shapes they belong to. Nothing is drawn where the lie is not one the core builds.
+  const flips = step ? flipsOfStep(sides, step.id) : null;
+  const lay = marks ? placesBack(flips, marks.built, placedBoard(project.design)) : null;
+  const laidTabs = step ? freshTabs(mine, step.id, project) : null;
   // What there is to look at, besides the drawing.
   const tabs: [Stage, string][] = [["drawing", "Drawing"]];
   if (step && pocket)
@@ -219,11 +228,12 @@ function DesignView() {
             {arranging && <ArrangeBar design={project.design} />}
             <DesignCanvas
               design={project.design}
-              narrow={marks?.built.narrow ?? []}
+              narrow={lay?.narrow ?? []}
               // A thread's holes: the thread's outer width, as the core has it, and the drilled width inside it.
-              cuttable={step?.task.type === "thread" && marks ? withHoleCircles(marks.built.cuttable, step.task.fromModel ? holeWidthAt(step.regionIds, project.design, holeOf(step.task)) : holeOf(step.task)) : (marks?.built.cuttable ?? [])}
+              cuttable={step?.task.type === "thread" && marks ? withHoleCircles(lay?.cuttable ?? [], step.task.fromModel ? holeWidthAt(step.regionIds, project.design, holeOf(step.task)) : holeOf(step.task)) : (lay?.cuttable ?? [])}
               // Every tab the step's last files leave, a contour's in its file and loose inserts' in theirs: while they are of the project as it is.
-              tabs={(step && freshTabs(mine, step.id, project)?.map(({ tab }) => tab)) ?? []}
+              // Tabs are of the board each file is cut on, so each part's are taken back by its own board.
+              tabs={(flips && laidTabs?.flatMap(({ part, tab }) => tabsBack(flips, mine!.parts[part]!.built.stock, [tab]))) ?? []}
             />
           </>
         )}

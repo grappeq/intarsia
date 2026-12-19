@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef } from "react";
 import type { Built, Step, PocketPreview, Project, StockTimeline, TimelineStep } from "../core/types";
-import { aboveOrBelow, fmt, isByHand, stepColor, stockColor } from "../state/model";
+import { aboveOrBelow, fmt, isInlayBound, stepColor, stockColor } from "../state/model";
 import { originOf } from "../state/origin";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { STOCK, isCancelled, stockCalledOff, stockOf, stockRows } from "../state/work";
@@ -15,6 +15,7 @@ import { hasRapid, rapidOf } from "../model/rapid";
 import { PartLines } from "./PartLines";
 import { RapidAlert } from "./RapidAlert";
 import { ChipStop } from "./StopMark";
+import { chipLabels, sideSentence } from "../model/stockSides";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
 export function troubled(step: TimelineStep): boolean {
@@ -207,7 +208,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const chip = (index: number) => {
     const s = result.steps[index];
     const j = stepOf(s.stepId);
-    const glued = j && isByHand(j.task) ? stepOf(j.task.inlayId) : undefined;
+    const glued = j && isInlayBound(j.task) ? stepOf(j.task.inlayId) : undefined;
     return (
       <button
         key={s.stepId}
@@ -232,6 +233,9 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       </button>
     );
   };
+
+  // The small label before the first chip of each side, for a list with a turn that counts.
+  const sideLabels = useMemo(() => chipLabels(made.steps, result.steps), [made, result]);
 
   const label = (index: number) => (index === 0 ? "the fresh stock" : `after "${stepOf(result.steps[index - 1].stepId)?.name ?? "?"}"`);
 
@@ -260,7 +264,19 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
           <button className="step" aria-pressed={at === 0} onClick={() => go(0)}>
             Fresh stock
           </button>
-          {result.steps.map((_, index) => chip(index))}
+          {result.steps.map((_, index) => (
+            <Fragment key={result.steps[index].stepId}>
+              {sideLabels[index] ? (
+                // The label stays with the first chip of its side when the row wraps.
+                <span className="side-group">
+                  <span className="side-label">{sideLabels[index]}</span>
+                  {chip(index)}
+                </span>
+              ) : (
+                chip(index)
+              )}
+            </Fragment>
+          ))}
         </div>
         {busy && task?.shown ? (
           // The stock as it was last worked out stays, dimmed, while it is worked out again.
@@ -284,6 +300,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         color={colors[0]}
         owners={result.snapshots[at].owners}
         below={result.snapshots[at]}
+        underside={result.snapshots[at].underside}
         colors={colors}
         keepCamera={camera.current}
         simulatedCell={result.simulatedCell}
@@ -338,6 +355,7 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
     <>
       <p className="status-line" role="status">
         {stepNoteHead(at, result.steps.length, name, (made.design?.models?.length ?? 0) > 0)}{" "}
+        {sideSentence(result.steps, step) && `${sideSentence(result.steps, step)} `}
         {seat
           ? `Glued in by hand, its top is ${aboveOrBelow(seat.above)} the surface${
               Math.abs(seat.proud) >= 0.02 ? `, ${fmt(Math.round(Math.abs(seat.proud) * 100) / 100)} mm ${seat.proud > 0 ? "higher" : "lower"} than designed` : ""

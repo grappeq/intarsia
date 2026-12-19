@@ -1,0 +1,253 @@
+/*
+ * The turn over of the material: the heading of each side in the list of operations, the turn's panel with its picture, and the
+ * line over the drawing. In a sheet of its own: app.css is on the size guard's list.
+ */
+:root {
+  /* The stock in the turn's picture: the tan the app shows it in, its under face a little paler. Not themed, as the stock is not. */
+  --turn-top: #dcbd8e;
+  --turn-under: #cfae7c;
+}
+
+/* The heading of a side: short facts in one line, which wraps on a narrow screen. It is no step: nothing in it is dragged or opened. */
+.jobs .side-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 8px 0 5px;
+  padding: 6px 2px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  min-width: 0;
+}
+.jobs .side-head:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.side-name {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+/* The dot after a fact, but the last: it ends a line when the heading wraps and never begins one. */
+.jobs .side-head > :not(:last-child)::after {
+  content: "·";
+  margin-left: 8px;
+  color: var(--line-strong);
+}
+.jobs .side-head .side-name {
+  margin: 0;
+}
+/* The heading of a side nothing is in yet, after a turn that is last. */
+.jobs .side-head-empty {
+  margin-top: 8px;
+}
+
+/* The line over the foot of the drawing, while a step that cuts from another side than the first is open: it floats over the
+   stage, so that the drawing and its Layers row stay where they are. Above the readout when there is one. */
+.canvas-wrap > .canvas-side-note {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  max-width: calc(100% - 8px);
+  margin: 0;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.canvas-wrap > .canvas-readout ~ .canvas-side-note {
+  bottom: 30px;
+}
+
+/* The turn's panel: the picture of what the turn does, and the facts under it. */
+.turn-pic {
+  margin: 8px 0;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.turn-pic svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.turn-caps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.turn-plate {
+  fill: var(--turn-top);
+  stroke: var(--shape-edge);
+  stroke-width: 1;
+}
+.turn-plate-under {
+  fill: var(--turn-under);
+}
+.turn-mark {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.turn-origin-x {
+  stroke: var(--axis-x);
+  stroke-width: 2.5;
+}
+.turn-origin-y {
+  stroke: var(--axis-y);
+  stroke-width: 2.5;
+}
+.turn-axis-x {
+  stroke: var(--axis-x);
+  stroke-width: 1.5;
+  fill: none;
+}
+.turn-axis-y {
+  stroke: var(--axis-y);
+  stroke-width: 1.5;
+  fill: none;
+}
+.turn-head.turn-axis-x {
+  fill: var(--axis-x);
+  stroke: none;
+}
+.turn-head.turn-axis-y {
+  fill: var(--axis-y);
+  stroke: none;
+}
+.turn-letter {
+  font-size: 11px;
+  stroke: none;
+}
+.turn-letter.turn-axis-x {
+  fill: var(--axis-x);
+}
+.turn-letter.turn-axis-y {
+  fill: var(--axis-y);
+}
+.turn-arrow {
+  stroke: var(--muted);
+  stroke-width: 2;
+  fill: none;
+}
+.turn-arrow-head {
+  fill: var(--muted);
+}
+.turn-fact dd .help-mark {
+  margin-left: 6px;
+}
+.tag.turn-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
+  padding: 0;
+}
+.turn-facts {
+  margin: 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.turn-fact {
+  display: grid;
+  grid-template-columns: minmax(0, 8.5em) minmax(0, 1fr);
+  gap: 0 12px;
+}
+.turn-fact dt {
+  color: var(--muted);
+}
+.turn-fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Export: the side lines under a file after a turn. They wrap and never scroll sideways. */
+.export-file-depths {
+  overflow-wrap: anywhere;
+}
+.export-file-depths .help-mark {
+  margin-left: 4px;
+}
+
+/* ---- Stock view: the sides among the chips, and the switch that looks from above or below ---- */
+
+/* The small label before the first chip of a side: no button, no step. */
+.timeline-steps .side-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+}
+.timeline-steps .side-label {
+  white-space: nowrap;
+  padding: 0 2px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* The view and the switch laid over its corner. It is what the canvas was to the column: it grows as the canvas did. */
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.viewer-stage > .viewer-canvas {
+  min-width: 0;
+}
+.look-from {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 12px);
+  font-size: 12px;
+  color: var(--muted);
+}
+.look-from .seg {
+  display: inline-flex;
+}
+.look-from .seg button {
+  margin-left: -1px;
+  padding: 2px 9px;
+  font-size: 12px;
+  border-radius: 0;
+}
+.look-from .seg button:first-child {
+  margin-left: 0;
+  border-radius: 5px 0 0 5px;
+}
+.look-from .seg button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.look-from .seg button[aria-pressed="true"] {
+  position: relative;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}

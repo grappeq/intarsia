@@ -29,6 +29,8 @@ import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
+import { drawnFromNote, sideOf } from "../state/turn";
+import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
 
@@ -173,6 +175,10 @@ const mm = (v: number) => fmt(Math.round(v * 100) / 100);
 export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const { project, selection, selectedLevels, hovered, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer, tabMode, lists, pickedGroup } = useApp();
   const dispatch = useDispatch();
+  // The drawing is as seen from side 1: a step that cuts from another side says so while it is open.
+  const sides = useStepSides();
+  const sideStep = arranging ? undefined : project.steps.find((j) => j.id === activeStepId);
+  const sideNote = sideStep && !isByHand(sideStep.task) ? drawnFromNote(sideOf(sides, sideStep.id)) : null;
   const svg = useRef<SVGSVGElement>(null);
   const clip = useId();
   const press = useRef<Press | null>(null);
@@ -1240,6 +1246,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       {readout && (
         <p className="canvas-readout" aria-live="off">
           {readout}
+        </p>
+      )}
+      {/* Over the foot of the drawing, so that the drawing does not move when a step on another side is opened. */}
+      {sideNote && (
+        <p className="canvas-side-note" role="status">
+          {sideNote}
         </p>
       )}
     </div>

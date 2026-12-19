@@ -189,3 +189,22 @@ describe("the smallest difference said", () => {
     expect(smallestSaid({ check: { smallest: 5 } })).toBe(0.05);
   });
 });
+
+describe("the underside of the snapshots", () => {
+  const plain = {
+    heights: () => new Float32Array([0]),
+    owners: () => new Uint8Array([0]),
+    unders: () => new Float32Array([NaN]),
+    floors: () => new Float32Array([NaN]),
+  };
+
+  it("is carried where the core gives it, a point of the list each", () => {
+    const snapshots = snapshotsOf({ ...plain, underside: (at: number) => (at === 0 ? new Float32Array(0) : new Float32Array([-2])) }, 1);
+    expect(snapshots[0].underside).toEqual(new Float32Array(0));
+    expect(snapshots[1].underside).toEqual(new Float32Array([-2]));
+  });
+
+  it("is left out for a core that lacks it", () => {
+    expect("underside" in snapshotsOf(plain, 1)[0]).toBe(false);
+  });
+});

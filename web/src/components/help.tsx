@@ -638,6 +638,7 @@ export const HELP = {
     text: "How far past the edge of the area the tool's centre goes, more than 0 and at most 50 mm. The tool cuts this and its own radius beyond the area: with a 6 mm tool and 1 mm, 4 mm. For a clean edge all round, where the material beyond may be cut.",
   },
   byHand: { title: "A step done by hand", text: "Its place in the list is what counts: the steps below it find the stock as this one leaves it. Drag it in the list to move it." },
+  turnDepths: { title: "Depths after a turn", text: "Z0 is on the top face, so a cut after the turn is as deep as the project's thickness says. A blank that is thicker or thinner moves it by the difference." },
 
   // A tool's sheet.
   stepover: { title: "Stepover", text: "How far apart the passes lie where the tool clears an area. Less cuts lighter, leaves a smoother floor and takes longer.", picture: STEPOVER },

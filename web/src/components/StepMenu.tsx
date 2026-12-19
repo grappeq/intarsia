@@ -6,13 +6,14 @@ import { tasks } from "../state/tasks";
 import { GCODE, STOCK, buildBegins, exportStepsOf, isCancelled, recordBuilt, stockOf } from "../state/work";
 import { useTask } from "./Progress";
 import type { Built, Step } from "../core/types";
-import { duplicateStep, glueOf, glueStep, insertAfter, isByHand, isInlay, isSuppressed, sawOf, sawRoom, sawStep, standingPart, trimFacing, trimOf, withSuppressed, withoutStep } from "../state/model";
+import { duplicateStep, glueOf, glueStep, insertAfter, isByHand, isInlay, isInlayBound, isSuppressed, sawOf, sawRoom, sawStep, standingPart, trimFacing, trimOf, withSuppressed, withoutStep } from "../state/model";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { downloadText } from "../util/files";
 import { fileChecks } from "./fileStatus";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 import { useLogRun } from "./LogRunDialog";
 import { logRunItem } from "../state/runForm";
+import { canDuplicate } from "../state/turn";
 
 /**
  * What is done with an inlay once it is cut, as the steps they are: the
@@ -215,7 +216,7 @@ export function StepMenu({ step, x, y, files, close }: { step: Step; x: number; 
   const suppressed = isSuppressed(step, project.steps);
   const logRun = logRunItem(step, project.steps, working);
   // A step done by hand is left out with its inlay, and comes back with it.
-  const inlay = byHand && !step.suppressed && suppressed ? project.steps.find((j) => isByHand(step.task) && j.id === step.task.inlayId) : undefined;
+  const inlay = byHand && !step.suppressed && suppressed ? project.steps.find((j) => isInlayBound(step.task) && j.id === step.task.inlayId) : undefined;
 
   const duplicate = () => {
     const copy = duplicateStep(step, project.steps);
@@ -259,12 +260,17 @@ export function StepMenu({ step, x, y, files, close }: { step: Step; x: number; 
           Trim its plug flush
         </button>
       )}
-      {!byHand && (
+      {/* A glue-up or a sawing off is one of an inlay and is not copied; nor is a turn: a copy below it would turn the material back. */}
+      {canDuplicate(step.task) && (
         <>
           <hr />
           <button type="button" role="menuitem" onClick={then(duplicate)}>
             Duplicate
           </button>
+        </>
+      )}
+      {!byHand && (
+        <>
           <button
             type="button"
             role="menuitem"
