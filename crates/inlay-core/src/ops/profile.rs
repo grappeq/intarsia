@@ -111,7 +111,8 @@ pub struct ProfileReport {
     pub laps: Vec<Laps>,
     /// Of each outline ring that tabs are asked for, and not put by hand, in
     /// the order they were cut: the tabs worked out on it, to be given to
-    /// the same ring elsewhere ([`Placed::given`]).
+    /// the same ring elsewhere ([`Placed::given`]), and which of the rings
+    /// given it was laid from, if any.
     pub laid: Vec<LaidRing>,
 }
 
@@ -341,8 +342,13 @@ pub fn follow(
 /// nothing between the tabs is as wide as the tool, the outline has none.
 /// Given tabs worked out elsewhere (`placed.given`), each outline ring one
 /// of them lies along has those where they stand, as they were, and is
-/// entered off them in the same way; a ring none lies along is cut as
-/// without them.
+/// entered off them in the same way: one ring given to one outline ring at
+/// most, the nearest pairs first. An outline ring none lies along has its
+/// tabs worked out here as any other, from where it is entered, kept off
+/// `placed.free`: at other places than where they were worked out. Its ring
+/// in `laid` says it was laid from none of those given, as a ring given
+/// that went to no outline ring is laid from by none, for the step to say
+/// so ([`LaidRing::spaced_anew`]).
 pub fn follow_with(
     path: &mut PathBuilder,
     parts: &[Vec<Region>],
@@ -628,7 +634,8 @@ pub fn follow_with(
                 if outline && p.tabs.is_some() && !placed.by_hand {
                     // Worked out as usual, it has none only for being short.
                     let bare = planned_bare.unwrap_or_else(|| tabs.is_empty().then_some(Bare::Short));
-                    report.laid.push(LaidRing::of(ring, &stations, &tabs, bare));
+                    let from = here.given.as_ref().and_then(|given| given.first()).and_then(LaidRing::laid_from);
+                    report.laid.push(LaidRing::of(&stations, &tabs, bare, from));
                 }
                 if outline {
                     tabs_left += tabs.len();

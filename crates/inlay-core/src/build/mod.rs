@@ -562,7 +562,7 @@ pub fn build_listed(
     // the material first lay, or it says they cannot.
     let given = crate::turn::tabs::as_first_laid(project, index, part);
     let lying = crate::turn::as_it_lies(project, index);
-    build_lying(&lying, step_id, part, standing, stock, parts, &side, given.tabs()).map(|(built, _)| given.said(built))
+    build_lying(&lying, step_id, part, standing, stock, parts, &side, given.tabs()).map(|(built, laid)| given.said(built, &laid))
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the

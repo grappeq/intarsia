@@ -261,6 +261,7 @@ fn tabs_by_spacing_on_inserts_after_a_turn_stand_where_they_stood() {
             if let Err(why) = kept_off(&after) {
                 panic!("{name} {flips:?}: {why}");
             }
+            assert!(!after.warnings.iter().any(|w| w.contains("spaced anew")), "{name} {flips:?}: {:?}", after.warnings);
         }
     }
 }
@@ -360,11 +361,48 @@ fn tabs_that_cannot_be_laid_as_the_material_first_lay_are_said_to_be_spaced_anew
     let failed = as_first_laid(&lost, 1, Part::Pocket);
     assert_eq!(failed, FirstLaid::Failed);
     assert_eq!(failed.tabs(), None);
-    let said = failed.said(built.clone());
+    let said = failed.said(built.clone(), &[]);
     assert_eq!(said.warnings.last().map(String::as_str), Some(SPACED_ANEW));
     assert_eq!(said.warnings.len(), built.warnings.len() + 1);
     assert!(SPACED_ANEW.contains("material") && !SPACED_ANEW.contains("wood"));
-    for nothing in [FirstLaid::Not, as_first_laid(&p, 1, Part::Pocket)] {
-        assert_eq!(nothing.said(built.clone()).warnings, built.warnings);
+    assert_eq!(FirstLaid::Not.said(built.clone(), &[]).warnings, built.warnings);
+}
+
+/// After a turn, a ring of the step as the material lies that was laid
+/// from none of the rings as it first lay has its tabs spaced anew, and the
+/// file says some of them are; so it does where a ring as it first lay
+/// with tabs was laid on no ring, and where none was laid as it first lay
+/// but tabs are laid now. Where every ring was found, nothing is said: the
+/// step built after the turn about Y, X and both says neither warning.
+#[test]
+fn tabs_of_rings_not_found_as_the_material_first_lay_are_said_to_be_spaced_anew() {
+    use crate::build::laid_tabs;
+    use crate::turn::tabs::{as_first_laid, FirstLaid, SPACED_ANEW, SPACED_SOME};
+    let cut = spaced("c", vec![0, 1, 2], Side::Outside);
+    for (turns, flips) in turnings() {
+        let mut steps = turns.clone();
+        steps.push(cut.clone());
+        let p = plate(steps);
+        let at = p.steps.len() - 1;
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        let spoken = |b: &Built| b.warnings.iter().filter(|w| *w == SPACED_ANEW || *w == SPACED_SOME).count();
+        assert_eq!(spoken(&built), 0, "{flips:?}: {:?}", built.warnings);
+        let FirstLaid::Laid(given) = as_first_laid(&p, at, Part::Pocket) else {
+            panic!("{flips:?}: laid as the material first lay");
+        };
+        assert_eq!(given.len(), 3, "{flips:?}");
+        // The step as it lies, built with nothing given: its rings are laid
+        // from none.
+        let anew = laid_tabs(&as_it_lies(&p, at), "c", Part::Pocket).unwrap();
+        assert!(anew.iter().all(|ring| ring.has_tabs() && ring.laid_from().is_none()), "{flips:?}");
+        for (first, now) in [(given.clone(), anew.clone()), (Vec::new(), anew.clone()), (given.clone(), Vec::new())] {
+            let said = FirstLaid::Laid(first).said(built.clone(), &now);
+            assert_eq!(said.warnings.last().map(String::as_str), Some(SPACED_SOME), "{flips:?}");
+            assert_eq!(said.warnings.len(), built.warnings.len() + 1, "{flips:?}");
+        }
+        // Nothing laid either way says nothing.
+        assert_eq!(FirstLaid::Laid(Vec::new()).said(built.clone(), &[]).warnings, built.warnings);
     }
+    assert!(SPACED_SOME.contains("material") && !SPACED_SOME.contains("wood"));
+    assert!(SPACED_SOME.starts_with("Some of its tabs are spaced anew"));
 }

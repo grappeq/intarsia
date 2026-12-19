@@ -11,7 +11,10 @@
 //!
 //! Where the step cannot be built as the material first lay, it lays its
 //! own tabs by spacing as the material lies, at other places of the
-//! material, and says so ([`FirstLaid::said`]).
+//! material, and says so ([`FirstLaid::said`]). So does a ring of the step
+//! as the material lies that none of the rings as it first lay is found
+//! along, and it says that some of its tabs are spaced anew; a ring as it
+//! first lay with tabs that is found along no ring is said the same way.
 
 use super::{as_first_lay, lies, stretches};
 use crate::build::{laid_tabs, Built, Part};
@@ -37,6 +40,12 @@ pub(crate) enum FirstLaid {
 pub(crate) const SPACED_ANEW: &str =
     "Its tabs are spaced anew as the material lies now, at other places of the material than as it first lay: the step could not be built that way.";
 
+/// Said of a step some of whose tabs could not be laid as the material
+/// first lay: their outline as it lies now was not found among those as it
+/// first lay.
+pub(crate) const SPACED_SOME: &str =
+    "Some of its tabs are spaced anew as the material lies now, at other places of the material than as it first lay: their outline was not found as it first lay.";
+
 impl FirstLaid {
     /// The tabs to give the build, where there are any.
     pub(crate) fn tabs(&self) -> Option<&[LaidRing]> {
@@ -46,11 +55,16 @@ impl FirstLaid {
         }
     }
 
-    /// The step's file, with a warning where its tabs could not be laid as
-    /// the material first lay.
-    pub(crate) fn said(&self, mut built: Built) -> Built {
-        if *self == FirstLaid::Failed {
-            built.warnings.push(SPACED_ANEW.to_string());
+    /// The step's file, which laid the rings `laid` by spacing, with a
+    /// warning where its tabs, or some of them, could not be laid as the
+    /// material first lay.
+    pub(crate) fn said(&self, mut built: Built, laid: &[LaidRing]) -> Built {
+        match self {
+            FirstLaid::Failed => built.warnings.push(SPACED_ANEW.to_string()),
+            FirstLaid::Laid(given) if LaidRing::spaced_anew(given, laid) => {
+                built.warnings.push(SPACED_SOME.to_string())
+            }
+            _ => {}
         }
         built
     }
@@ -80,7 +94,9 @@ pub(crate) fn as_first_laid(project: &Project, index: usize, part: Part) -> Firs
     let mut first = as_first_lay(project, index).into_owned();
     // A contour's way round does not hang on how long its tool's cutting
     // edges are, which the stock as it stands may let it go past: they are
-    // not held against the depth here.
+    // not held against the depth here. They only refuse the step or let it
+    // be: its tool is the one named, its passes come from the tool's row,
+    // and its tracks, ramps and entries are the same either way.
     if let Task::Contour { tool_id: Some(id), .. } = &step.task {
         for tool in first.tools.iter_mut().filter(|t| &t.id == id) {
             tool.flute_length = None;
