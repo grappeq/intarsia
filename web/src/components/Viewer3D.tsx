@@ -6,12 +6,15 @@ import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
-import { sideOfCamera, viewFor, type LookFrom } from "../model/lookFrom";
+import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
 import { rapidOf } from "../model/rapid";
 import { useApp, useDispatch } from "../state/store";
+import "./between3d.css";
+import { isRinged, ringVisible, straightDown, type JoinRing, type RingedPlace } from "../model/joinedRings";
+import { mapFor } from "../model/againstSeen";
 import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
 
@@ -85,6 +88,19 @@ interface Props {
   difference?: Float32Array;
   differenceKinds?: Uint8Array;
   smallest?: number;
+  /**
+   * After a turn: the difference of the face underneath from the parts, in the frame of the side up, as `difference` is (`StockTimeline.snapshots`).
+   * Coloured on the underside and read under the pointer while the camera is below. Empty or missing: nothing is coloured there.
+   */
+  differenceBelow?: Float32Array;
+  differenceBelowKinds?: Uint8Array;
+  /**
+   * The places that still join a part, in the frame of the side up (`ringsOf`): ringed, each with its thickness, while the stock is
+   * looked at straight down from above and the difference is compared with the part (or a place is `ringed`).
+   */
+  rings?: JoinRing[];
+  /** The place a row of the part's table asks to have ringed: its ring is drawn heavier, and shown whenever the camera is straight down. */
+  ringed?: RingedPlace | null;
   /** Where the work origin lies on the board shown: the default is bottom left, on the top face. */
   origin?: Origin;
   /** Which file this is, as the alert that lists its rapid moves names it (`AppState.rapidHand`): without it no move is put in hand from here. */
@@ -92,7 +108,7 @@ interface Props {
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, origin = DEFAULT_ORIGIN, scope }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -115,6 +131,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const hasUnder = underside !== undefined && underside.length > 0 && underside.length === preview.nx * preview.ny;
   // Sends the camera to a side: set by the view as it is made.
   const look = useRef<(side: LookFrom) => void>(() => {});
+  // Turns the camera to look straight down from above: set by the view as it is made.
+  const lookDown = useRef<() => void>(() => {});
   // Read by the pointer handler, which outlives a change of the tick box.
   const dimensionsOn = useRef(false);
   const [showPath, setShowPath] = useState(true);
@@ -146,6 +164,17 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     () => (againstOn && onAgainst ? thinAgainst(difference, differenceKinds, preview.nx, preview.ny, displayStep(preview.nx, preview.ny)) : null),
     [againstOn, onAgainst, difference, differenceKinds, preview.nx, preview.ny],
   );
+
+  // After a turn, the face underneath's difference, thinned the same way: coloured on the underside, read while the camera is below.
+  const againstBelow = useMemo(
+    () => (againstOn && onAgainst ? thinAgainst(differenceBelow, differenceBelowKinds, preview.nx, preview.ny, displayStep(preview.nx, preview.ny)) : null),
+    [againstOn, onAgainst, differenceBelow, differenceBelowKinds, preview.nx, preview.ny],
+  );
+  // Read by the view, which outlives a change of either.
+  const ringedNow = useRef<RingedPlace | null>(null);
+  ringedNow.current = ringed ?? null;
+  const ringsOnNow = useRef(false);
+  ringsOnNow.current = againstOn && onAgainst !== undefined;
 
   const count = preview.path.length / PIECE;
   const shownMoves = upTo === null ? count : Math.min(upTo, count);
@@ -226,6 +255,16 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
         keepCamera.target = controls.target.toArray();
       }
     };
+    // To straight above the target, the target and the distance kept, so that the rings show: the view is made anew by this.
+    lookDown.current = () => {
+      userMoved = true;
+      camera.position.set(...straightDownPosition(camera.position.toArray(), controls.target.toArray()));
+      controls.update();
+      if (keepCamera) {
+        keepCamera.position = camera.position.toArray();
+        keepCamera.target = controls.target.toArray();
+      }
+    };
     // Looks at a place, from the side the camera is on, no farther than the board's reach: the view then stays where it is put.
     aim.current = (place) => {
       userMoved = true;
@@ -236,7 +275,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       controls.update();
     };
 
-    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside);
+    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside, againstBelow ?? undefined);
     // The grid's cells begin where the core says, off the corner by under half a cell after some turns.
     const [startX, startY] = preview.start ?? [0, 0];
     stock.position.set(startX, startY, 0);
@@ -306,13 +345,41 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       edgeLines.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points), 3));
       edgeLines.visible = points.length > 0;
     };
+    const seen = new THREE.Vector3();
     const readout = document.createElement("span");
     readout.className = "dim-label readout";
     readout.style.display = "none";
     overlay.appendChild(readout);
     dimensions.current = { group: dims.group, labels: overlay };
 
-    const seen = new THREE.Vector3();
+    // The places that still join a part, ringed while the stock is looked at straight down (model/joinedRings.ts): laid over the canvas,
+    // each put where its place projects. The heavier ring is the one a row of the table asked for.
+    const ringLayer = document.createElement("div");
+    ringLayer.className = "join-rings";
+    el.appendChild(ringLayer);
+    const ringTags = (rings ?? []).map((ring) => {
+      const tag = document.createElement("span");
+      tag.className = "join-ring";
+      const circle = document.createElement("i");
+      const text = document.createElement("b");
+      text.textContent = ring.label;
+      tag.append(circle, text);
+      ringLayer.appendChild(tag);
+      return { ring, tag, at: new THREE.Vector3(ring.at[0], ring.at[1], 0) };
+    });
+    const placeRings = () => {
+      if (ringTags.length === 0) return;
+      const { clientWidth: w, clientHeight: h } = el;
+      const down = (ringsOnNow.current || ringedNow.current !== null) && straightDown(camera.position.toArray(), controls.target.toArray());
+      for (const { ring, tag, at } of ringTags) {
+        seen.copy(at).project(camera);
+        const inFront = down && ringVisible(ring, ringedNow.current, ringsOnNow.current) && seen.z > -1 && seen.z < 1;
+        tag.style.display = inFront ? "block" : "none";
+        tag.classList.toggle("ringed", isRinged(ring, ringedNow.current));
+        if (inFront) tag.style.transform = `translate(${((seen.x + 1) / 2) * w}px, ${((1 - seen.y) / 2) * h}px)`;
+      }
+    };
+
     const placeLabels = () => {
       if (!dimensionsOn.current) return;
       const { clientWidth: w, clientHeight: h } = el;
@@ -327,6 +394,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       lamp.intensity = sideOfCamera(camera.position.z, thickness) === "below" ? 1.6 : 0;
       renderer.render(scene, camera);
       placeLabels();
+      placeRings();
     };
     redraw.current = render;
     // The camera as it was set up, which may be under the stock when it was kept there.
@@ -339,7 +407,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // What is under the pointer: shown as it moves with no button held, and, for a finger, where a tap lands.
     const show = (e: PointerEvent) => {
       readout.style.display = "none";
-      if (!dimensionsOn.current && !against) return;
+      if (!dimensionsOn.current && !against && !againstBelow) return;
       const box = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
       raycaster.setFromCamera(pointer, camera);
@@ -348,7 +416,9 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       if (!hit) return;
       const said: string[] = [];
       if (dimensionsOn.current) said.push(`X ${hit.x.toFixed(1)}   Y ${hit.y.toFixed(1)}   Z ${hit.z === 0 ? "0, surface" : hit.z.toFixed(2)}`);
-      const off = against ? againstText(cellAt(against, preview.cell, hit.x - startX, hit.y - startY)) : null;
+      // From above the side up's difference is read, from below the face underneath's.
+      const read = mapFor(sideOfCamera(camera.position.z, thickness), against, againstBelow, hasUnder);
+      const off = read ? againstText(cellAt(read, preview.cell, hit.x - startX, hit.y - startY)) : null;
       if (off) said.push(off);
       if (said.length === 0) return;
       readout.textContent = said.join("   ");
@@ -404,6 +474,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointerleave", onLeave);
       overlay.remove();
+      ringLayer.remove();
       dimensions.current = null;
       edges.current = () => {};
       controls.dispose();
@@ -420,13 +491,26 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       stockGroup.current = null;
       modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, hot]);
+  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot]);
 
   useEffect(() => {
     modelOn.current = showModel;
     if (modelGroup.current) modelGroup.current.visible = showModel;
     redraw.current();
   }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts]);
+
+  // The rings are drawn as the camera moves; a change of the comparison or of the row asked for draws them again.
+  useEffect(() => {
+    redraw.current();
+  }, [ringed, againstOn, onAgainst]);
+
+  // A place asked to be ringed: the camera turns to look straight down, so that its ring shows at once. Only when the ringed place changes
+  // to a new place, not on every new picture of the stock: the view made anew keeps the camera where it was put (`keepCamera`).
+  const ringedKey = ringed ? `${ringed.model}:${ringed.place}` : "";
+  useEffect(() => {
+    if (ringedKey) lookDown.current();
+    redraw.current();
+  }, [ringedKey]);
 
   // A move put in hand: the slider goes to it and the camera turns to its place. After the view is made, which sets the camera.
   const handTick = hand ? rapidHand?.tick : undefined;
@@ -502,7 +586,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
             Compare with the part
           </label>
         )}
-        {onAgainst && againstOn && against && (
+        {onAgainst && againstOn && (against || againstBelow) && (
           <ul className="path-legend against-legend" aria-label="Colours of the difference from the part">
             {legendEntries(color).map((entry) => (
               <li key={entry.kind}>
@@ -711,6 +795,7 @@ function buildStock(
   against?: AgainstMap,
   smallest?: number,
   underside?: Float32Array,
+  againstBelow?: AgainstMap,
 ): THREE.Group {
   // Cut surfaces are drawn darker the deeper they lie; the sides a shade darker than the top.
   const top = new THREE.Color(color);
@@ -848,6 +933,10 @@ function buildStock(
     for (let k = 0; k < dx * dy; k++) {
       underPositions.set([positions[k * 3], positions[k * 3 + 1], heightsUnder[k]], k * 3);
       shade.copy(top).multiplyScalar(0.9 - (furthest > 0 ? Math.min(1, (heightsUnder[k] + thickness) / furthest) * 0.4 : 0));
+      // The face underneath differs from a part: the colour of the difference over it, as the top has it (what is left between the sides is
+      // material left here too).
+      const said = againstBelow && againstBelow.dx === dx && againstBelow.dy === dy ? againstColour(againstBelow.diff[k], againstBelow.bits[k], smallest, differenceColours) : null;
+      if (said) shade.lerp(blend.set(said.colour), said.mix);
       belly.set([shade.r, shade.g, shade.b], k * 3);
     }
     const underGeometry = new THREE.BufferGeometry();

@@ -283,6 +283,9 @@ export function againstText(cell: { diff: number; bits: number } | null): string
   if (kind === null) return cell.bits & AGAINST_BITS.onPart ? "no difference" : null;
   // What rounds to nothing is said as smaller than the two decimals tell.
   const size = mm(Math.abs(cell.diff)) === "0.00" ? "under 0.01" : mm(Math.abs(cell.diff));
+  // What stands between two cuts from the two sides is coloured as material left, and said apart so that it is not taken for
+  // material no step has cut yet.
+  if (kind === "left" && cell.bits & AGAINST_BITS.between) return `left between the sides ${size} mm`;
   if (kind === "left") return `material left ${size} mm`;
   if (kind === "sloped") return `material left on slopes ${size} mm`;
   if (kind === "drawn") return `cut as drawn ${size} mm`;

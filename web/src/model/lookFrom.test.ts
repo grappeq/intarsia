@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { middleOf, mirroredHeight, mirroredPosition, positionFor, sideOfCamera, viewFor } from "./lookFrom";
+import { middleOf, mirroredHeight, mirroredPosition, positionFor, sideOfCamera, straightDownPosition, viewFor } from "./lookFrom";
+import { straightDown } from "./joinedRings";
+
+describe("the camera turned to look straight down", () => {
+  it("keeps the target and the distance, and looks down from above", () => {
+    const target: [number, number, number] = [50, 30, -1];
+    const to = straightDownPosition([50, -40, 60], target);
+    expect(straightDown(to, target)).toBe(true);
+    expect(Math.hypot(to[0] - 50, to[1] - 30, to[2] + 1)).toBeCloseTo(Math.hypot(0, 70, 61), 6);
+    // It stays on the side it looked from, a little off the pole.
+    expect(to[1]).toBeLessThan(30);
+  });
+
+  it("comes up from below, and stands where it is when it already looks down", () => {
+    const target: [number, number, number] = [0, 0, -2];
+    expect(straightDown(straightDownPosition([20, 0, -30], target), target)).toBe(true);
+    const near: [number, number, number] = [1, 1, 80];
+    expect(straightDownPosition(near, target)).toBe(near);
+    expect(straightDown(straightDownPosition([0, 0, -10], target), target)).toBe(true);
+  });
+});
 
 describe("the camera's side of the stock", () => {
   it("is above or below the middle plane, which lies half the thickness down", () => {

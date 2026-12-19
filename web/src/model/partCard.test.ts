@@ -4,7 +4,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 
 import type { Design, Found, Overlap, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { initial as start, reducer, type Action, type AppState } from "../state/store";
-import { cardOf, depth, detailsActions, endNote, goActions, layerRowActions, partLines, partLinesFor, partWhere, quoted, selectPartActions, type Card, type CardLine } from "./partCard";
+import { cardOf, depth, detailsActions, endNote, goActions, layerRowActions, partLines, partLinesFor, partWhere, quoted, ringClickActions, selectPartActions, type Card, type CardLine } from "./partCard";
 
 const found = (most: number, change: Partial<Found> = {}): Found => ({ most, at: [10, 20], area: 12, cells: 40, ...change });
 const model = { id: 1, name: "Block" } as unknown as PlacedModel;
@@ -553,6 +553,28 @@ describe("where a click leads", () => {
     expect(after).toMatchObject({ stage: "timeline", timelineAt: 2, stockAgainst: true, arranging: true, drawTool: "line" });
     // The stage tabs do the same: only the stage is set.
     expect(run(editing, [{ type: "setStage", stage: "timeline" }])).toMatchObject({ stage: "timeline", arranging: true, drawTool: "line" });
+  });
+
+  it("rings a place of the table: goes to the stock as Show does, and a second click on the same row clears it", () => {
+    const table = { model: 1 };
+    const go = { to: "stock", at: 2, colours: true } as const;
+    const first = ringClickActions(table, 3, go, null, still);
+    expect(first).toEqual([...goActions(go, still), { type: "setRingedPlace", place: { model: 1, place: 3 } }]);
+    // Another row of the same table, and the same row of another part, ring afresh.
+    expect(ringClickActions(table, 2, go, { model: 1, place: 3 }, still).at(-1)).toEqual({ type: "setRingedPlace", place: { model: 1, place: 2 } });
+    expect(ringClickActions(table, 3, go, { model: 0, place: 3 }, still).at(-1)).toEqual({ type: "setRingedPlace", place: { model: 1, place: 3 } });
+    expect(ringClickActions(table, 3, go, { model: 1, place: 3 }, still)).toEqual([{ type: "setRingedPlace", place: null }]);
+  });
+
+  it("keeps the ring while the same point is shown, and lets go of it at another point or a new stock", () => {
+    const worked = drawn({ timeline: { project, result: result([part()]), errors: [] } as never, stage: "timeline" });
+    const ringed = run(worked, [{ type: "setTimelineAt", at: 2 }, { type: "setRingedPlace", place: { model: 0, place: 1 } }]);
+    expect(ringed.ringedPlace).toEqual({ model: 0, place: 1 });
+    expect(run(ringed, [{ type: "setRingedPlace", place: { model: 0, place: 1 } }])).toBe(ringed);
+    expect(run(ringed, [{ type: "setTimelineAt", at: 2 }]).ringedPlace).toEqual({ model: 0, place: 1 });
+    expect(run(ringed, [{ type: "setTimelineAt", at: 1 }]).ringedPlace).toBeNull();
+    expect(run(ringed, [{ type: "setTimeline", timeline: null }]).ringedPlace).toBeNull();
+    expect(run(ringed, [{ type: "setRingedPlace", place: null }]).ringedPlace).toBeNull();
   });
 
   it("lights the shapes in the drawing", () => {
