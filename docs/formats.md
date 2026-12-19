@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 21 and the tool library format at version 4. They may still change until the
+is at version 22 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,12 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 21** is the current one. A step may turn the material over by hand
+**Version 22** is the current one. A step may cut locating holes (`task.type` `locate`),
+and a turn may measure the files after it from one of them (its `origin`), see their `task`
+below. Nothing in an older file changes. The version is raised so that an older app refuses
+a file with a step it does not know.
+
+Version 21: a step may turn the material over by hand
 (`task.type` `turn`, see its `task` below). Nothing in an older file changes. The version is
 raised so that an older app refuses a file with a step it does not know.
 
@@ -860,7 +865,7 @@ Lengths other than heights are at most 100000.
 ### Step
 
 One inlay (a pocket and its matching plug or insert), one plain operation on the stock
-(a pocket, a facing, a contour, a chamfer or a drilling), or one thing done by hand (a glue-up,
+(a pocket, a facing, a contour, a chamfer, a drilling or locating holes), or one thing done by hand (a glue-up,
 a sawing, a turn). What
 it is and its numbers are its `task`. The order of the steps is the order the stock goes
 through them.
@@ -1250,11 +1255,14 @@ so that the face under it comes up. Since version 21.
 | `type` | `turn` |
 | `about` | `x` or `y`: the stock's axis it turns about. About `y` the left edge goes to the right, about `x` the front edge to the back. |
 | `angle` | `180`. No other angle is read yet. |
+| `origin` | Optional, since version 22. `{ "hole": 2, "second": 3 }`: the files after the turn, up to the next turn, are measured in X and Y from the centre of the locator hole cut for shape `hole` (see locating holes below), as the material lies once turned; `second`, optional, a second locator hole to set the angle by. Shapes are named by their ids, whole numbers. Missing (or `null`): X0 Y0 taken on the stock, as before. Not written when missing. |
 
-Both fields are written. A turn about `z`, by any other angle, or a turn of a 4th axis to
+Both `about` and `angle` are written. A turn about `z`, by any other angle, or a turn of a 4th axis to
 an angle (`{ "type": "turn", "to": 90 }`) is refused as the file is read, saying it is not
 built yet. Like a glue-up it has no file, tools or regions, and says what it says by its
 place. It ends a file, as every step by hand does. A suppressed turn does nothing.
+An `origin` of another form (`"corner"`, a hole named by text, a field other than `hole` and
+`second`) is refused as the file is read, in words.
 
 A side is numbered by the turns: the steps before the first turn are cut from side 1, and
 each turn that counts begins the next side, side 2, side 3, whichever face it brings up. A
@@ -1281,6 +1289,50 @@ the last turn. Not built yet, and refused in words on the step: a step that take
 numbers from the part, or is on a part's shapes, after a turn; an inlay whose glue-up or
 sawing stands after a turn its pocket stands before; steps on either side of a turn
 exported as one file. The cuts after a turn are not held against the parts.
+
+With an `origin`, the files after the turn up to the next take X0 Y0 on the centre of the
+hole as the material then lies, and Z0 as the stock's origin says; the X and Y of the
+stock's origin are not used there. Their cuts land where they would with X0 Y0 on the
+stock: only the numbers move. In place of the line that X0 Y0 and Z0 are taken on the
+stock, the header names the hole (how wide, and where it lies from the left and front
+edges of the stock as it lies now) and where the second lies from it in X and Y, or that
+there is none and the angle is set against an edge of the stock; what to do before says
+to set X0 Y0 on the hole's centre. No file probes: the operator finds the centre. Refused
+in words on the files after the turn: a hole whose shape is no longer in the drawing or
+is an open line, one no locating holes for the probe above the turn are cut for (not
+suppressed), and a second that is the first. Said as a problem on the turn (`locator`),
+from the stock as the side it brings up sees it, with what the other side cut beneath: a
+hole not open there (cut blind from another side, cut away, or not cut); one whose edge
+comes within 2 mm of the stock's edge as it lies, or runs off it; and one round which,
+within 2 mm of its edge, less than 2 mm of material stands, or less than the stock is
+thick where it is thinner. At each place round it what stands is the lesser of how high
+the top stands above the hole's floor and how thick the material is there, so that a
+pocket cut round a hole from the other side counts as much as one cut from above.
+
+`task` for locating holes: a hole at the centre of each of its shapes (the centre of area
+of its outer ring), `diameter` wide whatever the shape's own size. Since version 22.
+
+| Field | Meaning |
+|---|---|
+| `type` | `locate` |
+| `with` | `probe`: locator holes, for a turn's `origin`. `pins`: holes for dowel pins, each cut beside its mirror about the line of the next turn that counts below the step (`x = w/2` for a turn about `y`, `y = h/2` about `x`, the stock as it lies; a hole on that line is cut once). |
+| `diameter` | mm, greater than 0. Default 6 with the probe, 4.1 with pins. |
+| `depth` | mm at full width, greater than 0; or `null` (default) for right through the stock. Pin holes always go right through, and a `depth` with `pins` is refused. |
+| `boardDepth` | mm, greater than 0, default 6: how deep pin holes go at full width into the board under the stock. Written with the probe too, and used only with pins. |
+| `toolId` | A drill as wide as the holes (to within 0.01 mm), which drills them, or a flat end mill narrower, which clears each as a pocket on a circle of the holes' size. A flat end mill as wide as the holes or wider, and any other tool, is refused in words. |
+
+All fields are written. An unknown `with`, a `depth` with pins and a size not above 0 are
+refused as the file is read, in words. Pin holes with no turn below them are refused on
+the step. After a turn, the holes are cut where the shapes lie as the material lies.
+
+Pin holes have a second file, as an inlay's plug: the same holes, at the same X and Y from
+the same X0 Y0 as the step's own file, `boardDepth` deep into the board the stock is to lie
+on, with Z0 on the board's top whatever the stock's origin says. It is cut before the stock
+is laid on, says no side, and is named as the board's (`Plate-01-Pins-board.cnc`). It is
+cut with the tools' rows for the stock's material, which its notes say: no setting says
+what the board is made of. Locating
+holes are never glued in nor sawn. The files after a turn whose stretch before holds pin
+holes (not suppressed) say in their header that the stock lies on their pins.
 
 ## SVG import
 

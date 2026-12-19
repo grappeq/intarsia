@@ -894,7 +894,7 @@ fn taken_through(
     let mut used_plugs: HashSet<u64> = HashSet::new();
     let mut plugs: HashMap<&str, Rc<Result<Preview, Vec<String>>>> = HashMap::new();
     for (index, step) in project.steps.iter().enumerate() {
-        if !step.task.is_inlay() || project.is_suppressed(step) {
+        if !step.task.has_second_file() || project.is_suppressed(step) {
             continue;
         }
         let key = hash_of(base, &[texts[index].as_str()]);
@@ -1765,6 +1765,7 @@ impl Pass<'_> {
             Task::Turn(_) => {
                 let lie = crate::turn::lies(project)[index];
                 went.problems.extend(self.stock.turn(lie, crate::views::size_of(project), self.stride));
+                went.problems.extend(crate::locate::at_turn(project, index, &self.stock));
                 let sides = self.sides;
                 (self.turned, self.now, self.checked) = (true, sides.stretch(index), sides.list(index));
             }

@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 21;
+pub const PROJECT_FORMAT_VERSION: u32 = 22;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -38,7 +38,18 @@ const MIGRATIONS: &[Migration] = &[
     typed_ends,
     threads,
     turns,
+    locating_holes,
 ];
+
+/// Version 21 to 22. A step may cut locating holes (`task.type` `locate`),
+/// and a turn may measure the files after it from one (`origin`). Nothing
+/// in an older file changes: it has neither. The version is raised so that
+/// an older app says the file is from a newer version, in place of cutting
+/// the files after such a turn from the stock's corner.
+fn locating_holes(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 22.into();
+    Ok(file)
+}
 
 /// Version 20 to 21. The material may be turned over by hand between two
 /// steps (`task.type` `turn`). Nothing in an older file changes: it has no
@@ -3097,6 +3108,9 @@ pub enum Task {
     /// or Y. The steps after it are cut from the side then up, as the
     /// material lies ([`crate::turn`]).
     Turn(crate::turn::Turn),
+    /// A plain operation: locating holes, to find the origin again after a
+    /// turn, at the centre of each shape ([`crate::locate`]).
+    Locate(crate::locate::Locate),
 }
 
 /// The finer points of a V-carve inlay. Each has a usual value, is left out
@@ -3597,7 +3611,8 @@ impl Task {
             | Task::Contour { tool_id, .. }
             | Task::Chamfer { tool_id, .. }
             | Task::Drill { tool_id, .. }
-            | Task::Thread { tool_id, .. } => tool_id.iter().map(String::as_str).collect(),
+            | Task::Thread { tool_id, .. }
+            | Task::Locate(crate::locate::Locate { tool_id, .. }) => tool_id.iter().map(String::as_str).collect(),
             Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => Vec::new(),
         }
     }
@@ -3633,6 +3648,13 @@ impl Task {
     /// operation on the stock.
     pub fn is_inlay(&self) -> bool {
         matches!(self, Task::Vcarve { .. } | Task::Flat { .. })
+    }
+
+    /// True for a step with a second file, cut on a board of its own: an
+    /// inlay's plug or inserts, or the holes of pins in the board under the
+    /// material. Only an inlay's is glued in.
+    pub fn has_second_file(&self) -> bool {
+        self.is_inlay() || matches!(self, Task::Locate(l) if l.with == crate::locate::With::Pins)
     }
 
     /// True for the operations that may take their heights from the model:
@@ -3675,8 +3697,8 @@ impl Task {
         }
         match *self {
             // What it refers to is checked with the rest of the project; a
-            // turn's own numbers when it is read.
-            Task::Glue { .. } | Task::Turn(_) => Ok(()),
+            // turn's and locating holes' own numbers when they are read.
+            Task::Glue { .. } | Task::Turn(_) | Task::Locate(_) => Ok(()),
             Task::Saw { leave, .. } => check(
                 leave.is_finite() && leave >= 0.0,
                 "what the saw leaves standing must be 0 or more",
@@ -8554,6 +8576,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-turns.json"),
             project_to_file_json(&crate::turn::tests::file::sample_with_turns()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-locate.json"),
+            project_to_file_json(&crate::locate::tests::file::sample_with_locating_holes()),
         )
         .unwrap();
         std::fs::write(

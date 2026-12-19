@@ -144,6 +144,8 @@ export interface TimelineSnapshots {
   floors(at: number): Float32Array;
   against?: (at: number) => Float32Array;
   againstKinds?: (at: number) => Uint8Array;
+  /** After a turn, the underside as the side up sees it; empty before the first turn. Missing from a core older than the turn. */
+  underside?: (at: number) => Float32Array;
 }
 
 /** The snapshots of a core's timeline of `steps` steps: the fresh stock, then the stock after each. The difference from the parts where the core gives it. */
@@ -155,5 +157,6 @@ export function snapshotsOf(timeline: TimelineSnapshots, steps: number): StockTi
     unders: timeline.unders(i),
     floors: timeline.floors(i),
     ...(checked ? { against: timeline.against!(i), againstKinds: timeline.againstKinds!(i) } : {}),
+    ...(typeof timeline.underside === "function" ? { underside: timeline.underside(i) } : {}),
   }));
 }

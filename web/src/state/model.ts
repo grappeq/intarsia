@@ -7,7 +7,7 @@ import { withDepthToPart } from "../model/facingDepth";
 import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
 import { THREAD_LIMITS, threadName, threadSummary } from "../model/threads";
 import { linesOf, shapesFor } from "./arrange";
-import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
+import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, TurnStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
 import { DEFAULT_STOCK_COLOR, newInlayColor, suggestedStockColor } from "./swatches";
@@ -222,6 +222,9 @@ export function defaultInlay(type: StepType): Task {
       return { type, inlayId: "" };
     case "saw":
       return { type, inlayId: "", leave: 1.5 };
+    case "turn":
+      // About Y, as a turn is first added: left and right swap.
+      return { type, about: "y", angle: 180 };
   }
 }
 
@@ -245,6 +248,7 @@ export const STEP_LABELS: Record<StepType, string> = {
   thread: "Thread",
   glue: "Glue-up",
   saw: "Sawing off",
+  turn: "Turn over",
 };
 
 /** True for an inlay, which has a second part; false for a plain operation on the stock. */
@@ -252,8 +256,13 @@ export function isInlay(inlay: Task): inlay is TrueInlay {
   return inlay.type === "vcarve" || inlay.type === "flat";
 }
 
-/** True for a step done by hand, which has no file and no tools. */
-export function isByHand(inlay: Task): inlay is GlueStep | SawStep {
+/** True for a step done by hand, which has no file and no tools: a glue-up, a sawing off, or a turn of the material. */
+export function isByHand(inlay: Task): inlay is GlueStep | SawStep | TurnStep {
+  return inlay.type === "glue" || inlay.type === "saw" || inlay.type === "turn";
+}
+
+/** True for a step done by hand for an inlay, which goes with it: a glue-up or a sawing off. A turn is by hand but is of no inlay. */
+export function isInlayBound(inlay: Task): inlay is GlueStep | SawStep {
   return inlay.type === "glue" || inlay.type === "saw";
 }
 
@@ -323,7 +332,7 @@ export function withoutStep(steps: Step[], id: string): Step[] {
 export function withoutOrphans(steps: Step[]): Step[] {
   const kept = steps.filter((j) => {
     const task = j.task;
-    if (!isByHand(task)) return true;
+    if (!isInlayBound(task)) return true;
     const inlay = steps.find((other) => other.id === task.inlayId);
     return inlay !== undefined && isInlay(inlay.task) && (task.type !== "saw" || hasBacker(inlay.task));
   });
@@ -338,7 +347,7 @@ export function withoutOrphans(steps: Step[]): Step[] {
 export function isSuppressed(step: Step, steps: Step[]): boolean {
   if (step.suppressed) return true;
   const task = step.task;
-  return isByHand(task) && steps.some((j) => j.id === task.inlayId && j.suppressed === true);
+  return isInlayBound(task) && steps.some((j) => j.id === task.inlayId && j.suppressed === true);
 }
 
 /** The list with a step suppressed, or no longer. */
@@ -380,10 +389,10 @@ export function insertAfter(steps: Step[], afterId: string | undefined, step: St
 /**
  * A copy of an inlay or operation, with every setting of the one it is made
  * from. A copied inlay has no shapes, since a shape can be in one inlay only.
- * Null for a step done by hand, of which an inlay has one.
+ * Null for a glue-up or a sawing off, of which an inlay has one. A turn is copied.
  */
 export function duplicateStep(step: Step, existing: Step[]): Step | null {
-  if (isByHand(step.task)) return null;
+  if (isInlayBound(step.task)) return null;
   const copy = structuredClone(step);
   // A copy tied to the model is tied as its step is; what was cut when that step was last made is that step's own.
   const tie = "fromModel" in copy.task ? copy.task.fromModel : undefined;
@@ -577,7 +586,7 @@ export function stepToolIds(step: Step): string[] {
       ? [...inlay.clearingToolIds, inlay.vbitToolId]
       : inlay.type === "flat" || inlay.type === "pocket"
         ? [...inlay.clearingToolIds]
-        : inlay.type === "glue" || inlay.type === "saw"
+        : inlay.type === "glue" || inlay.type === "saw" || inlay.type === "turn"
           ? []
           : [inlay.toolId];
   if (step.cutOutToolId !== undefined && cutsPlugOut(inlay)) ids.push(step.cutOutToolId);
@@ -639,6 +648,7 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
       return inlay.toolId === null ? "Choose a thread mill first." : null;
     case "glue":
     case "saw":
+    case "turn":
       return null;
   }
 }
@@ -1875,6 +1885,8 @@ export function stepSummary(step: Step, design: Design | null = null): string {
     case "glue":
     case "saw":
       return "By hand, no file";
+    case "turn":
+      return `By hand, about ${inlay.about === "x" ? "X" : "Y"}`;
   }
 }
 

@@ -32,16 +32,30 @@ export function useSortable(count: number, onMove: (from: number, to: number) =>
       const gap = e.clientY > box.top + box.height / 2 ? index + 1 : index;
       if (gap !== d.gap) setDrag({ ...d, gap });
     },
-    onDrop: (e: DragEvent<HTMLElement>) => {
+    onDrop,
+  });
+
+  function onDrop(e: DragEvent<HTMLElement>) {
+    const d = now.current;
+    if (!d) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDrag(null);
+    if (d.gap === null) return;
+    const to = dropIndex(d.from, d.gap);
+    if (to !== d.from) onMove(d.from, to);
+  }
+
+  /** For what stands between the lines and is no line, a heading: a line dropped on it goes in above line `index`, which stands under it. */
+  const above = (index: number) => ({
+    onDragOver: (e: DragEvent<HTMLElement>) => {
       const d = now.current;
       if (!d) return;
       e.preventDefault();
-      e.stopPropagation();
-      setDrag(null);
-      if (d.gap === null) return;
-      const to = dropIndex(d.from, d.gap);
-      if (to !== d.from) onMove(d.from, to);
+      e.dataTransfer.dropEffect = "move";
+      if (d.gap !== index) setDrag({ ...d, gap: index });
     },
+    onDrop,
   });
 
   const grip = (index: number, name: string) => ({
@@ -70,7 +84,7 @@ export function useSortable(count: number, onMove: (from: number, to: number) =>
     },
   });
 
-  return { row, grip };
+  return { row, grip, above };
 }
 
 /** The handle a line is dragged by. */

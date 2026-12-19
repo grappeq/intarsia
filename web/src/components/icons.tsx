@@ -100,6 +100,16 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
       <path d="M4 2.5h12v3H4z" fill="currentColor" stroke="none" transform="rotate(-7 10 4)" />
     </>
   ),
+  // The plate in section, with an arc over it that turns it over: the other face comes up.
+  turn: (
+    <>
+      <path d="M2 11.5h16v3H2z" {...SOLID} stroke="none" />
+      <path d="M2 11.5h16" />
+      <path d="M4.5 8.2a6 6 0 0 1 11 0" />
+      <path d="M15.6 4.4l-.1 3.9-3.6-1.2" />
+      <path d="M3 17.5h14" strokeDasharray="2 2" />
+    </>
+  ),
   // In section: the plug, turned over, going down into its pocket.
   glue: (
     <>

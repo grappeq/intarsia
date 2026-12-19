@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
-import type { ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
+import type { TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, linesOf, removeShapes, trimBoard, unusedLines } from "../state/arrange";
 import {
   STEP_LABELS,
@@ -38,6 +38,7 @@ import {
   inlayMargin,
   insertAfter,
   isByHand,
+  isInlayBound,
   sawOf,
   sawStep,
   isInlay,
@@ -70,6 +71,10 @@ import { pickable } from "../state/layers";
 import { useApp, useDispatch, type PanelPage } from "../state/store";
 import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
+import { TurnPanel } from "./TurnPanel";
+import { isTurn, sideHeadings, tailHeading, turnStep } from "../state/turn";
+import { useStepSides } from "../state/useStepSides";
+import { originOf, originShort } from "../state/origin";
 import { InlayDiagram, type InlayHot } from "./InlayDiagram";
 import { Grip, useSortable } from "./sortable";
 import { ArrangePanel } from "./ArrangePanel";
@@ -132,6 +137,7 @@ export function DesignPanel({ design }: { design: Design }) {
   const setPage = (to: PanelPage) => dispatch({ type: "setPanelPage", page: to });
 
   if (arranging) return <ArrangePanel design={design} />;
+  if (active && isTurn(active.task)) return <TurnPanel key={active.id} step={active as Step & { task: TurnStep }} />;
   if (active && isByHand(active.task)) return <HandEditor key={active.id} step={active} />;
   if (active) return isInlay(active.task) ? <StepEditor key={active.id} step={active as InlayStep} /> : <OpEditor key={active.id} step={active} />;
   return (
@@ -335,13 +341,14 @@ const OPERATION_HINTS: Record<StepType, string> = {
   drill: "Drills a hole at the centre of each shape, as wide as the drill: to a depth or right through.",
   thread: "Mills a screw thread in the hole at the centre of each shape, with a thread mill: to a length or right through.",
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
+  turn: "Done by hand, with no file: the material is turned over, about X or about Y. The steps below it are cut from the side that is then up.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
 
 /** The colour of what a line of the list is about: an inlay's own, or that of the inlay a step done by hand is about. */
 function colourOf(step: Step, steps: Step[]): string | undefined {
   const task = step.task;
-  const inlay = isByHand(task) ? steps.find((j) => j.id === task.inlayId) : step;
+  const inlay = isInlayBound(task) ? steps.find((j) => j.id === task.inlayId) : step;
   return inlay && isInlay(inlay.task) ? stepColor(inlay, steps) : undefined;
 }
 
@@ -423,9 +430,28 @@ function StepsSection({ design }: { design: Design }) {
         return { ...p, steps };
       },
     });
+  // A turn goes at the end of the list, about Y, and is dragged to where the material is turned.
+  const addTurn = () => {
+    const step = turnStep(project.steps, "y", project.base.material);
+    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
+    dispatch({ type: "setActiveStep", id: step.id });
+  };
   const none = selection.length === 0;
   const several = project.steps.length > 1;
   const sortable = useSortable(project.steps.length, move);
+  // A heading over each stretch of the list between turns, once a turn counts in it.
+  const sides = useStepSides();
+  const headingOrigin = originShort(originOf(project.base.origin));
+  const headings = sideHeadings(project.steps, sides, headingOrigin);
+  // A turn last in the list begins a side nothing is in yet: its heading stands after it, so that the next step is seen to land there.
+  const tail = tailHeading(project.steps, sides, headingOrigin);
+  const headingOf = (h: NonNullable<typeof tail>) => (
+    <>
+      <h3 className="side-name">{h.name}</h3>
+      <span>{h.lie}</span>
+      <span>origin {h.origin}</span>
+    </>
+  );
   // The line a right click opened the menu of, and where in the window.
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuStep = project.steps.find((j) => j.id === menu?.id);
@@ -466,8 +492,13 @@ function StepsSection({ design }: { design: Design }) {
       {project.steps.length > 0 && (
         <ul className="jobs">
           {project.steps.map((step, index) => (
+            <Fragment key={step.id}>
+            {headings[index] && (
+              <li className="side-head" {...sortable.above(index)}>
+                {headingOf(headings[index]!)}
+              </li>
+            )}
             <li
-              key={step.id}
               className={`job-row${several ? " ordered" : ""}${isByHand(step.task) ? " by-hand" : ""}${isSuppressed(step, project.steps) ? " suppressed" : ""}`}
               data-step={step.id}
               data-menu={menu?.id === step.id ? true : undefined}
@@ -500,7 +531,9 @@ function StepsSection({ design }: { design: Design }) {
                 </span>
               </button>
             </li>
+            </Fragment>
           ))}
+          {tail && <li className="side-head side-head-empty">{headingOf(tail)}</li>}
         </ul>
       )}
       {menuStep && menu && <StepMenu key={`${menu.id} ${menu.x} ${menu.y}`} step={menuStep} x={menu.x} y={menu.y} files={files} close={() => setMenu(null)} />}
@@ -531,10 +564,10 @@ function StepsSection({ design }: { design: Design }) {
           {(["pocket", "contour", "chamfer", "drill", "thread"] as const).map((type) => choice(type, STEP_LABELS[type], design.regions.length === 0))}
           {choice("facing", "Facing", false)}
         </div>
-        {project.steps.some((j) => isInlay(j.task)) && (
-          <>
-            <h4 className="choice-group">Steps done by hand</h4>
-            <div className="choices">
+        <h4 className="choice-group">By hand</h4>
+        <div className="choices">
+          {project.steps.some((j) => isInlay(j.task)) && (
+            <>
               <button
                 className="choice"
                 disabled={toGlue.length === 0}
@@ -563,7 +596,23 @@ function StepsSection({ design }: { design: Design }) {
                 <StepIcon type="saw" />
                 <strong>Saw off the backer{toSaw.length > 1 ? "…" : ""}</strong>
               </button>
-            </div>
+            </>
+          )}
+          <button
+            className="choice"
+            title={OPERATION_HINTS.turn}
+            onClick={addTurn}
+            onPointerEnter={() => setAbout("turn")}
+            onPointerLeave={() => setAbout(null)}
+            onFocus={() => setAbout("turn")}
+            onBlur={() => setAbout(null)}
+          >
+            <StepIcon type="turn" />
+            <strong>Turn over</strong>
+          </button>
+        </div>
+        {project.steps.some((j) => isInlay(j.task)) && (
+          <>
             {picking && candidates.length > 1 && (
               <div className="pick-inlay" role="group" aria-label={picking === "glue" ? "Which inlay to glue in" : "Which inlay's backer to saw off"}>
                 <span className="muted">{picking === "glue" ? "Glue in which inlay?" : "Saw the backer off which inlay?"}</span>
@@ -624,7 +673,7 @@ function SuppressedNote({ step }: { step: Step }) {
   const dispatch = useDispatch();
   if (!isSuppressed(step, project.steps)) return null;
   const task = step.task;
-  const inlay = !step.suppressed && isByHand(task) ? project.steps.find((j) => j.id === task.inlayId) : undefined;
+  const inlay = !step.suppressed && isInlayBound(task) ? project.steps.find((j) => j.id === task.inlayId) : undefined;
   if (inlay) {
     return (
       <p className="callout">
@@ -1024,7 +1073,7 @@ function HandEditor({ step }: { step: Step }) {
   const { project } = useApp();
   const dispatch = useDispatch();
   const task = step.task;
-  const inlay = isByHand(task) ? project.steps.find((j) => j.id === task.inlayId) : undefined;
+  const inlay = isInlayBound(task) ? project.steps.find((j) => j.id === task.inlayId) : undefined;
   const part = inlay ? standingPart(inlay) : null;
   const what = part?.what === "inserts" ? "inserts" : "plug";
   const sawing = task.type === "saw";

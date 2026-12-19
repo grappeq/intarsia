@@ -1069,6 +1069,7 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
             ..
         } => cut(start_depth, Some(start_depth + pocket_depth)),
         Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => cut(0.0, Some(0.0)),
+        Task::Locate(ref locate) => cut(0.0, locate.depth),
     }
 }
 

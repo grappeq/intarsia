@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BuildStats, Built, SimProblem, Step, StepType, StockTimeline } from "../core/types";
-import { aboveOrBelow, isByHand, isInlay, stepColor } from "../state/model";
+import { aboveOrBelow, isInlay, isInlayBound, stepColor } from "../state/model";
+import { byHandWords, fileSideLines } from "../state/exportSide";
+import { useSidesOf } from "../state/useStepSides";
+import { HelpTip } from "./HelpTip";
 import { message, useApp, useDispatch } from "../state/store";
 import { downloadText } from "../util/files";
 import { StepIcon } from "./icons";
@@ -41,7 +44,7 @@ interface Cut {
 }
 
 /** One line of the list: something to cut, or a step done by hand. */
-type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; seat: string; notes: string[]; warnings: string[]; at: number };
+type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; how: string; seat: string; notes: string[]; warnings: string[]; at: number };
 
 /** Everything there is to cut and to do, in the order to do it: a part is cut before the glue-up that needs it. */
 export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
@@ -72,7 +75,9 @@ export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
     // Left out: there is nothing to cut or to do.
     if (!listed || step.suppressed) return;
     if (step.byHand) {
-      const inlay = isByHand(listed.task) ? steps.find((j) => j.id === (listed.task as { inlayId: string }).inlayId) : undefined;
+      const task = listed.task;
+      // A turn has no inlay: only a glue-up or a sawing off does.
+      const inlay = isInlayBound(task) ? steps.find((j) => j.id === task.inlayId) : undefined;
       if (inlay) part(inlay.id);
       out.push({
         kind: "hand",
@@ -80,6 +85,7 @@ export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
         name: listed.name,
         type: listed.task.type,
         color: inlay ? stepColor(inlay, steps) : undefined,
+        how: byHandWords(task),
         seat: step.seat ? `Its top is ${aboveOrBelow(step.seat.above)} the surface.` : "",
         notes: step.errors,
         warnings: step.warnings,
@@ -155,6 +161,13 @@ export function ExportList() {
   // Names and colours are those of the project as it was when the list was worked out.
   const made = timeline?.project ?? project;
   const stale = timeline !== null && made !== project;
+  // The sides the files were made from: the worked-out list's own, else the core's for the project they were made from (not the open
+  // one, which a turn dragged since has changed).
+  const madeSides = useSidesOf(made);
+  const sides = useMemo(() => {
+    const own = result?.steps.flatMap((s) => (s.side ? [s.side] : [])) ?? [];
+    return own.length > 0 ? own : madeSides;
+  }, [result, madeSides]);
   const rows = useMemo(() => (result ? rowsOf(result, made.steps) : []), [result, made]);
   // Everything is ticked until it is unticked.
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
@@ -295,7 +308,10 @@ export function ExportList() {
     );
   };
   /** What comes to one file, in a frame: its lines, and under them the file the ticked ones make. */
-  const card = (key: string, lines: Cut[], out: Out | undefined) => (
+  const card = (key: string, lines: Cut[], out: Out | undefined) => {
+    // Where the file's stretch lies: the side of its first step, said once a turn counts in the list. Not for a board of its own.
+    const said = out && out.built && lines[0].run !== null ? fileSideLines(sides.find((s) => s.stepId === lines[0].stepId), sides, originOf(made.base.origin), made.base.thickness) : null;
+    return (
     <li className="export-card" key={key}>
       <ul>{lines.map(line)}</ul>
       <div className="export-file">
@@ -305,7 +321,14 @@ export function ExportList() {
           <>
             <span className="export-file-name">{out.built ? out.built.fileName : out.errors.length > 0 ? "No file" : "Making the file…"}</span>
             <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) : ""}</span>
-            {out.built && <span className="export-file-origin muted">· origin {originShort(originOf(made.base.origin))}</span>}
+            {out.built && (
+              <span className="export-file-origin muted">{said ? said.head : `· origin ${originShort(originOf(made.base.origin))}`}</span>
+            )}
+            {said?.depths && (
+              <span className="export-file-origin export-file-depths muted">
+                {said.depths} <HelpTip topic="turnDepths" />
+              </span>
+            )}
             {out.errors.length > 0 && <span className="export-notes">{out.errors.join(" ")}</span>}
             {out.built && changedNotes(out.built.notes).length > 0 && <span className="export-notes warn">{changedNotes(out.built.notes).join(" ")}</span>}
             {out.built && (out.built.warnings.length > 0 || out.built.before.length > 0) && (
@@ -323,7 +346,8 @@ export function ExportList() {
         )}
       </div>
     </li>
-  );
+    );
+  };
 
   return (
     <section className="export">
@@ -388,7 +412,7 @@ export function ExportList() {
                   <button className="link" onClick={() => show(group.at)} title={`${group.seat} Show the stock after this step in 3D`.trim()}>
                     {group.name}
                   </button>
-                  <span className="muted">by hand</span>
+                  <span className="muted">{group.how}</span>
                   {group.notes.length > 0 && <span className="export-notes">{group.notes.join(" ")}</span>}
                   <ChecksHere texts={group.warnings} />
                 </li>

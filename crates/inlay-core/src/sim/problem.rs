@@ -38,6 +38,10 @@ pub enum ProblemKind {
     /// A cut from one side reaches a piece glued in from another, which is
     /// not worked out.
     GluedIn,
+    /// A locator hole the files after a turn are measured from is not
+    /// there to be found as the turn's side comes up, or has too little
+    /// wall. Said on the turn: line 0.
+    Locator,
 }
 
 impl ProblemKind {
@@ -52,6 +56,7 @@ impl ProblemKind {
             ProblemKind::StickOut => "stick-out",
             ProblemKind::NotFlat => "not-flat",
             ProblemKind::GluedIn => "glued-in",
+            ProblemKind::Locator => "locator",
         }
     }
 }

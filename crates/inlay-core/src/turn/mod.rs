@@ -103,10 +103,12 @@ pub fn stretch_start(project: &Project, index: usize) -> usize {
 /// What the cuts of step `index` hang on of the turns above it, for keeping
 /// what it came to: nothing before the first turn.
 pub fn key(project: &Project, index: usize) -> String {
-    match stretches(project).get(index) {
+    let turned = match stretches(project).get(index) {
         Some(&stretch) if stretch > 0 => format!("|turned {stretch} {:?}", lies(project)[index].rotation()),
         _ => String::new(),
-    }
+    };
+    // And where its file is measured from, and what pin holes mirror about.
+    turned + &crate::locate::key(project, index)
 }
 
 /// The word the file of step `index` is kept by in the timeline's cache,
@@ -229,6 +231,8 @@ pub fn refusals(project: &Project, index: usize) -> Vec<String> {
     } else if part_shapes {
         out.push("Its shapes are the part's, as the material first lay: the part's shapes as the material lies after a turn are not built yet. Draw the shapes, or move the step above the turn.".to_string());
     }
+    // A locator hole its file is to be measured from that cannot be.
+    out.extend(crate::locate::origin_refusals(project, index));
     out
 }
 
@@ -268,10 +272,14 @@ pub fn one_stretch(project: &Project, step_ids: &[String]) -> Result<(), Vec<Str
 /// origin is taken and what the depths count on. Nothing in a list with no
 /// turn that counts, and nothing for a plug's or an insert's board, which is
 /// not the stock.
+///
+/// After a turn whose origin is a locator hole, the file of the stock is
+/// measured from the hole in X and Y, and says so ([`crate::locate`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileSide {
     lines: Vec<String>,
     name: Option<String>,
+    origin: Option<crate::locate::SideOrigin>,
 }
 
 impl FileSide {
@@ -286,11 +294,16 @@ impl FileSide {
         let up = format!("{} up", crate::heights::capital(&side));
         // Nothing of a turn is true of the first side.
         if stretch == 0 {
-            return FileSide { lines: vec![up], name: Some(side) };
+            return FileSide { lines: vec![up], name: Some(side), origin: None };
         }
         let lie = lies(project)[index];
         let how = lie.words().unwrap_or_else(|| "as it first lay".to_string());
-        let mut lines = vec![format!("{up}, {how}"), "X0 Y0 and Z0 are taken on the stock as it lies now".to_string()];
+        let mut lines = vec![format!("{up}, {how}")];
+        let origin = crate::locate::side_origin(project, index);
+        match &origin {
+            Some(origin) => lines.extend(origin.lines.iter().cloned()),
+            None => lines.push("X0 Y0 and Z0 are taken on the stock as it lies now".to_string()),
+        }
         // With Z0 on the bed every file says to check the thickness already.
         if project.base.origin.z == OriginZ::Top {
             lines.push(format!(
@@ -298,7 +311,49 @@ impl FileSide {
                 said(project.base.thickness)
             ));
         }
-        FileSide { lines, name: Some(side) }
+        lines.extend(crate::locate::on_pins(project, index));
+        FileSide { lines, name: Some(side), origin }
+    }
+
+    /// The file of a board of its own that is measured as the stock's files
+    /// are: with these lines in its header and no side, its origin `origin`.
+    pub(crate) fn of_board(lines: Vec<String>, origin: crate::locate::SideOrigin) -> FileSide {
+        FileSide { lines, name: None, origin: Some(origin) }
+    }
+
+    /// The origin's own line of the header, `Z0 = ..., X0 Y0 = ...`, of a
+    /// file whose work origin is `origin`, on a board of its own (`blank`)
+    /// or the stock.
+    pub fn origin(&self, origin: &crate::project::WorkOrigin, blank: bool) -> String {
+        match &self.origin {
+            Some(moved) if !blank => moved.line.clone(),
+            _ => origin.describe(blank),
+        }
+    }
+
+    /// Where the file's zero lies on a board `size` large, in the board's
+    /// frame, as [`crate::project::WorkOrigin::offset`] has it: in X and Y
+    /// at the place the origin is moved to, where it is.
+    pub fn offset(&self, origin: &crate::project::WorkOrigin, [w, h, t]: [f64; 3], blank: bool) -> [f64; 3] {
+        let mut at = origin.offset(w, h, t);
+        if let Some(place) = self.origin.as_ref().filter(|_| !blank).and_then(|moved| moved.at) {
+            let micro = |v: f64| {
+                let r = (v * 1000.0).round() / 1000.0;
+                if r == 0.0 { 0.0 } else { r }
+            };
+            (at[0], at[1]) = (micro(place[0]), micro(place[1]));
+        }
+        at
+    }
+
+    /// What is to be done before the file is run of where its origin is.
+    pub fn before(&self, blank: bool) -> Vec<String> {
+        self.origin.as_ref().filter(|_| !blank).map_or_else(Vec::new, |moved| moved.before.clone())
+    }
+
+    /// Whether X0 Y0 are moved off the point of the stock its origin names.
+    pub fn moved(&self, blank: bool) -> bool {
+        !blank && self.origin.as_ref().is_some_and(|moved| moved.at.is_some())
     }
 
     /// The lines of the header, after where the origin is: of a file of the

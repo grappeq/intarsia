@@ -27,6 +27,32 @@ pub(crate) fn sides(project_json: &str) -> Result<String, String> {
     Ok(serde_json::to_string(&inlay_core::turn::step_sides(&project)).expect("sides always serialize"))
 }
 
+/// Each step of the project's list, in its order, as `FoundAgain` JSON:
+/// how the origin of its side is found again, for the side's heading.
+/// `{ stepId, by, sizeError?: { x, y }, words, locator?, refused? }`: `by`
+/// is `corner` (the stock's own point, against the L-bracket, and side 1),
+/// `locator` (the centre of a locator hole, with the probe), `pins`, or
+/// `nothing` (the turn above names a locator hole the side's files cannot
+/// be measured from: they are refused); `sizeError.x` and `.y` how much of
+/// an error in the stock's width and depth moves the side, `all`, `half` or
+/// `none`, left out with `nothing`; `words` one short line; `locator`, on a
+/// locator hole, `{ hole, at, diameter, second?, secondAt? }`: the hole's
+/// shape, its centre from the left and front edges of the stock as it lies,
+/// mm, its diameter, and the second hole's shape and where it lies from the
+/// first in X and Y; `refused`, with `nothing` alone, why, as the files are
+/// refused, a sentence each.
+#[wasm_bindgen(js_name = foundAgain)]
+pub fn found_again(project_json: &str) -> Result<String, JsError> {
+    found(project_json).map_err(|e| JsError::new(&e))
+}
+
+/// [`found_again`], its error in words.
+pub(crate) fn found(project_json: &str) -> Result<String, String> {
+    let project: Project =
+        serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    Ok(serde_json::to_string(&inlay_core::locate::found_again(&project)).expect("found again always serializes"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +96,33 @@ mod tests {
             assert_eq!(at(id)["sideName"], format!("side {side}"), "{id}");
             assert_eq!(at(id)["face"], face, "{id}");
         }
+    }
+
+    #[test]
+    fn each_step_says_how_its_origin_is_found_again() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v22-locate.json");
+        let project = inlay_core::project::project_from_file_json(text).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&found(&serde_json::to_string(&project).unwrap()).unwrap()).unwrap();
+        let list = said.as_array().unwrap();
+        assert_eq!(list.len(), project.steps.len());
+        let at = |id: &str| list.iter().find(|s| s["stepId"] == id).unwrap().clone();
+        assert_eq!(at("a")["by"], "corner");
+        assert_eq!(at("a")["sizeError"], serde_json::json!({ "x": "none", "y": "none" }));
+        assert_eq!(at("b")["by"], "locator");
+        assert_eq!(at("b")["locator"]["hole"], 2);
+        assert_eq!(at("b")["locator"]["at"], serde_json::json!([50.0, 32.0]));
+        assert_eq!(at("b")["locator"]["secondAt"], serde_json::json!([-18.0, 1.0]));
+        assert_eq!(at("c")["by"], "pins");
+        assert!(at("c").get("locator").is_none());
+        assert!(at("b").get("refused").is_none());
+        assert!(found("not json").unwrap_err().starts_with("Internal error"));
+        // The locator holes not cut: the side's origin cannot be found.
+        let mut not_cut = project.clone();
+        not_cut.steps.iter_mut().find(|s| s.id == "l").unwrap().suppressed = true;
+        let said: serde_json::Value = serde_json::from_str(&found(&serde_json::to_string(&not_cut).unwrap()).unwrap()).unwrap();
+        let b = said.as_array().unwrap().iter().find(|s| s["stepId"] == "b").unwrap().clone();
+        assert_eq!(b["by"], "nothing");
+        assert!(b.get("sizeError").is_none() && b.get("locator").is_none(), "{b}");
+        assert!(b["refused"][0].as_str().unwrap().starts_with("No locating holes for the probe above the turn are cut for shape 2"), "{b}");
     }
 }

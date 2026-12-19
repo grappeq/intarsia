@@ -907,12 +907,42 @@ export interface SawStep {
   leave: number;
 }
 
+/** A step done by hand, with no file: the material is turned over, about X or about Y by 180 degrees. */
+export interface TurnStep {
+  type: "turn";
+  /** The line the material turns about: Y swaps left and right, X swaps front and back. */
+  about: "x" | "y";
+  /** Degrees. 180 is the only turn by hand for now. */
+  angle: number;
+}
+
+/** The face of the material, as it first lay, that is up as a step is cut. */
+export type Face = "top" | "bottom";
+
+/** Which side of the material a step is cut from, as the core counts them (`stepSides`). */
+export interface StepSide {
+  stepId: string;
+  /** The side's number: the turns that count at or above the step, plus one. 1, 2, then 3 after a second turn. */
+  side: number;
+  /** What the core calls it: "side 2". */
+  sideName: string;
+  face: Face;
+  /** How many turns that count stand at or above the step: 0 before the first. */
+  stretch: number;
+  /** How the material lies in words against how it first lay; null for the first lie. */
+  lie: string | null;
+  /** The rotation of the first lie into this one, row by row. */
+  rotation: number[][];
+  /** Of a turn alone: the turn in words, "turned over about Y". */
+  turn?: string;
+}
+
 /** An inlay proper: a pocket in the stock and the plug or insert that fills it. */
 export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
 export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
-export type Task = TrueInlay | Operation | GlueStep | SawStep;
+export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep;
 export type StepType = Task["type"];
 
 /** The numbers of a tool's cutting row that one step changes. A number left out is the row's own. Lengths mm, feeds mm/min. */
@@ -1220,7 +1250,8 @@ export interface EdgePlan {
 }
 
 /** What the simulation found wrong in a file: the line it is at, what it says, and of what kind. */
-export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out";
+/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. */
+export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in";
 
 /** Where a rapid move went through material: its two ends, mm from the board's lower-left corner and below its top face (z up, 0 at the top). */
 export interface RapidAt {
@@ -1293,6 +1324,8 @@ export interface TimelineStep {
   tied?: boolean;
   /** Each part checked, in the order of the drawing's models: what the stock holds over it after this step, and what this step cut into it. Missing from an older core. */
   against?: StepAgainst[];
+  /** The side the step is cut from and how the material lies, as `stepSides` says it. Missing from an older core. */
+  side?: StepSide | null;
 }
 
 /** A difference between the stock and a part over some of its cells. Lengths mm, area mm², `at` in the drawing's millimetres, origin lower left. */
@@ -1475,6 +1508,11 @@ export interface StockTimeline {
      */
     against?: Float32Array;
     againstKinds?: Uint8Array;
+    /**
+     * After a turn: per cell of the same grid, the underside as the side up sees it, mm, `-thickness` where the face underneath is
+     * uncut; a cell whose height is at or below it is open. Empty before the first turn and in a list with none; missing from an older core.
+     */
+    underside?: Float32Array;
   }[];
 }
 
