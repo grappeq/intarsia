@@ -945,7 +945,7 @@ fn taken_through(
                 ))
     };
     if let Some(lost) =
-        (0..resume).find(|&i| on_the_stock(i) && !cache.builds.contains_key(&hash_of(keys[i], &["part"])))
+        (0..resume).find(|&i| on_the_stock(i) && !cache.builds.contains_key(&hash_of(keys[i], &[&crate::turn::part_key(project, i)])))
     {
         resume = kept_before(lost);
     }
@@ -1110,8 +1110,9 @@ fn taken_through(
     // The files of the steps below, by either of the keys [`Pass::part`] may
     // keep them by.
     for index in count..of_all.len() {
-        used_builds.insert(hash_of(of_all[index], &["part"]));
-        used_builds.insert(own_part_key(base, &texts[index], at_hand[index].as_deref()));
+        let word = crate::turn::part_key(project, index);
+        used_builds.insert(hash_of(of_all[index], &[&word]));
+        used_builds.insert(own_part_key(base, &texts[index], &word, at_hand[index].as_deref()));
     }
     cache.stood = stood.filter(|key| of_all.contains(key));
     cache.outcomes.retain(|key, _| of_all.contains(key));
@@ -1353,10 +1354,11 @@ pub fn file_numbers(project: &Project) -> Vec<Option<usize>> {
 
 /// What the file of a step is kept by that hangs on the step itself alone,
 /// and of a pocket that clears down to the part on which parts are at hand.
-fn own_part_key(base: u64, text: &str, at_hand: Option<&str>) -> u64 {
+/// `word` is [`crate::turn::part_key`].
+fn own_part_key(base: u64, text: &str, word: &str, at_hand: Option<&str>) -> u64 {
     match at_hand {
-        Some(here) => hash_of(base, &[text, "part", here]),
-        None => hash_of(base, &[text, "part"]),
+        Some(here) => hash_of(base, &[text, word, here]),
+        None => hash_of(base, &[text, word]),
     }
 }
 
@@ -1826,10 +1828,11 @@ impl Pass<'_> {
         // A pocket or a contour built on the stock hangs on it, which hangs on every step
         // above it, as its key does.
         let rest = is_rest(&step.task) || self.stands[index];
+        let word = crate::turn::part_key(self.project, index);
         let key = if listed || hangs || rest {
-            hash_of(self.keys[index], &["part"])
+            hash_of(self.keys[index], &[&word])
         } else {
-            own_part_key(self.base, &self.texts[index], self.at_hand[index].as_deref())
+            own_part_key(self.base, &self.texts[index], &word, self.at_hand[index].as_deref())
         };
         self.used_builds.insert(key);
         if rest {

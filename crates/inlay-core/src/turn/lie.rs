@@ -121,16 +121,16 @@ pub enum Face {
 }
 
 impl Face {
-    /// Its number: 1 for the face first up, 2 for its opposite; the edges
-    /// from 3, for when the material is stood on one.
-    pub fn number(self) -> u8 {
+    /// The face in words. Not a side: a side is numbered by the turns
+    /// before it ([`super::side_numbers`]), whichever face is up.
+    pub fn words(self) -> &'static str {
         match self {
-            Face::Top => 1,
-            Face::Bottom => 2,
-            Face::Front => 3,
-            Face::Right => 4,
-            Face::Back => 5,
-            Face::Left => 6,
+            Face::Top => "the face first up",
+            Face::Bottom => "the face first underneath",
+            Face::Front => "the front edge",
+            Face::Right => "the right edge",
+            Face::Back => "the back edge",
+            Face::Left => "the left edge",
         }
     }
 }
@@ -249,7 +249,7 @@ impl Lie {
         } else if diagonal(-1, -1, 1) {
             "spun half round: the left edge is now on the right, the front edge at the back".to_string()
         } else {
-            format!("turned: {} up", super::side_name(self.up()))
+            format!("turned: {} up", self.up().words())
         })
     }
 }

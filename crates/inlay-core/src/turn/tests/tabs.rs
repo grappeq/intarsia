@@ -211,7 +211,8 @@ fn tabs_by_spacing_after_a_turn_stand_where_they_stood_as_the_material_first_lay
         let before = build(&plate(vec![cut.clone()]), &id, Part::Pocket).unwrap();
         assert!(lifts(&before).len() >= 2, "{name}: {:?}", lifts(&before));
         let ahead = build(&plate(vec![cut.clone(), turn("later", Axis::Y)]), &id, Part::Pocket).unwrap();
-        assert_eq!((&ahead.gcode, &ahead.file_name), (&before.gcode, &before.file_name), "{name}");
+        assert_eq!(without_side_one(&ahead.gcode), before.gcode, "{name}");
+        assert_eq!(ahead.file_name, before.file_name.replace("-01-", "-01-side-1-"), "{name}");
         for (turns, flips) in turnings() {
             let mut steps = turns.clone();
             steps.push(cut.clone());
@@ -313,25 +314,57 @@ fn tabs_by_spacing_moved_as_the_material_first_lay_move_after_the_turn_with_a_wa
 /// are worked out, and nothing is built a second time.
 #[test]
 fn tabs_as_the_material_first_lay_are_worked_out_only_after_a_turn_with_tabs_by_spacing() {
-    use crate::turn::tabs::as_first_laid;
+    use crate::turn::tabs::{as_first_laid, FirstLaid};
     let cut = spaced("c", vec![0, 1, 2], Side::Outside);
     let p = plate(vec![turn("t", Axis::X), cut.clone()]);
-    let laid = as_first_laid(&p, 1, Part::Pocket).unwrap();
+    let FirstLaid::Laid(laid) = as_first_laid(&p, 1, Part::Pocket) else {
+        panic!("laid as the material first lay");
+    };
     assert_eq!(laid.len(), 3);
     let mut short = p.clone();
     short.tools[0].flute_length = Some(2.0);
     assert!(build(&short, "c", Part::Pocket).is_err(), "too short to build on its own");
-    assert_eq!(as_first_laid(&short, 1, Part::Pocket), Some(laid));
-    assert_eq!(as_first_laid(&plate(vec![cut.clone(), turn("t", Axis::X)]), 0, Part::Pocket), None);
-    assert_eq!(as_first_laid(&p, 1, Part::Plug), None);
+    assert_eq!(as_first_laid(&short, 1, Part::Pocket), FirstLaid::Laid(laid));
+    assert_eq!(as_first_laid(&plate(vec![cut.clone(), turn("t", Axis::X)]), 0, Part::Pocket), FirstLaid::Not);
+    assert_eq!(as_first_laid(&p, 1, Part::Plug), FirstLaid::Not);
     let mut by_hand = p.clone();
     if let Task::Contour { tabs_by, .. } = &mut by_hand.steps[1].task {
         *tabs_by = TabsBy::Hand;
     }
-    assert_eq!(as_first_laid(&by_hand, 1, Part::Pocket), None);
+    assert_eq!(as_first_laid(&by_hand, 1, Part::Pocket), FirstLaid::Not);
     let mut none = p.clone();
     if let Task::Contour { tabs, .. } = &mut none.steps[1].task {
         *tabs = false;
     }
-    assert_eq!(as_first_laid(&none, 1, Part::Pocket), None);
+    assert_eq!(as_first_laid(&none, 1, Part::Pocket), FirstLaid::Not);
+}
+
+/// Where the step cannot be built as the material first lay, it lays its
+/// tabs by spacing anew as the material lies, at other places of the
+/// material, and its file says so among its warnings; where it can, or has
+/// nothing to lay as the material first lay, nothing is said.
+#[test]
+fn tabs_that_cannot_be_laid_as_the_material_first_lay_are_said_to_be_spaced_anew() {
+    use crate::turn::tabs::{as_first_laid, FirstLaid, SPACED_ANEW};
+    let cut = spaced("c", vec![0, 1, 2], Side::Outside);
+    let p = plate(vec![turn("t", Axis::Y), cut.clone()]);
+    let built = build(&p, "c", Part::Pocket).unwrap();
+    assert!(!built.warnings.iter().any(|w| w == SPACED_ANEW), "{:?}", built.warnings);
+    // A step whose build as the material first lay fails: its tool is not
+    // in the list, so the step's own build fails too, and the warning is
+    // seen on another file.
+    let mut lost = p.clone();
+    if let Task::Contour { tool_id, .. } = &mut lost.steps[1].task {
+        *tool_id = Some("t-gone".into());
+    }
+    let failed = as_first_laid(&lost, 1, Part::Pocket);
+    assert_eq!(failed, FirstLaid::Failed);
+    assert_eq!(failed.tabs(), None);
+    let said = failed.said(built.clone());
+    assert_eq!(said.warnings.last().map(String::as_str), Some(SPACED_ANEW));
+    assert_eq!(said.warnings.len(), built.warnings.len() + 1);
+    assert!(SPACED_ANEW.contains("material") && !SPACED_ANEW.contains("wood"));
+    for nothing in [FirstLaid::Not, as_first_laid(&p, 1, Part::Pocket)] {
+        assert_eq!(nothing.said(built.clone()).warnings, built.warnings);
+    }
 }

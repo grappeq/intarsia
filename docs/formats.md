@@ -1256,15 +1256,24 @@ an angle (`{ "type": "turn", "to": 90 }`) is refused as the file is read, saying
 built yet. Like a glue-up it has no file, tools or regions, and says what it says by its
 place. It ends a file, as every step by hand does. A suppressed turn does nothing.
 
-The face first up is side 1, the face under it side 2. The turns above a step, in order,
-say how the material lies for it: about `y`, a place `x, y` at `z` under the top lies at
-`w - x, y` and `-t - z`, with `w` the stock's width and `t` its thickness; about `x`, at
-`x, h - y`, with `h` its depth; about `x` then about `y`, at `w - x, h - y` and `z`, side 1
-up again. The shapes stay where they are drawn on the material: a step after a turn is
-built from them as they lie, each outline cut the same way round as before the turn, and
-its file is measured from the work origin taken on the stock as it lies then. A file after a
-turn says the side in its name and in its header, with how the material lies, and, with Z0
-on the top, that its depths count on the stock being as thick as the project says.
+A side is numbered by the turns: the steps before the first turn are cut from side 1, and
+each turn that counts begins the next side, side 2, side 3, whichever face it brings up. A
+suppressed turn does not count. The turns above a step, in order, say how the material
+lies for it: about `y`, a place `x, y` at `z` under the top lies at `w - x, y` and `-t - z`,
+with `w` the stock's width and `t` its thickness; about `x`, at `x, h - y`, with `h` its
+depth; about `x` then about `y`, at `w - x, h - y` and `z`: side 3, with the face first up
+up again and the cuts of side 1 on it. The shapes stay where they are drawn on the
+material: a step after a turn is built from them as they lie, each outline cut the same way
+round as before the turn, and its file is measured from the work origin taken on the stock
+as it lies then.
+
+In a list with a turn that counts, every file cut from the stock says its side in its name
+(`Plate-01-side-1-stock.cnc`) and in its header. A file of side 1 says only `(Side 1 up)`,
+and is otherwise the file of the same list without the turn. A file after a turn says the
+side with how the material lies, that X0 Y0 and Z0 are taken on the stock as it lies now,
+and, with Z0 on the top, that its depths count on the stock being as thick as the project
+says. A plug's or an insert's file, cut on a board of its own, says no side. A list with no
+turn that counts names and writes its files as it did before turns.
 
 What a step after a turn takes from steps of the other side is nothing: a rest pocket, a
 run-out through a level's mouth or a facing above the surface counts only the steps since

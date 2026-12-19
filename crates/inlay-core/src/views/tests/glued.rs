@@ -137,9 +137,9 @@ fn a_piece_glued_in_is_said_by_the_step_that_reaches_it_and_not_by_later_ones() 
 }
 
 /// A piece glued in on side 1, the plate turned about X and then about Y:
-/// side 1 is up again, spun half round, and the piece is where the spin
-/// puts it, its own material, and a cut there from side 1 says nothing of a
-/// piece glued in from underneath.
+/// the face first up is up again as side 3, spun half round, and the piece
+/// is where the spin puts it, its own material, and a cut there from side 3
+/// says nothing of a piece glued in from underneath.
 #[test]
 fn a_piece_glued_in_on_side_one_is_carried_through_two_turns() {
     let p = glued_in(vec![saw(0.0), turn("t", Axis::X), turn("u", Axis::Y), pocket("again", 0, 1.0)]);
@@ -168,4 +168,33 @@ fn a_piece_glued_in_on_side_one_is_carried_through_two_turns() {
     let [x, y] = lying(&p, 4, [20.0, 15.0]);
     assert!(x > 30.0 && y > 20.0, "{x} {y}");
     assert!(of_kind(went(&t, "again"), ProblemKind::GluedIn).is_empty());
+}
+
+/// What a turn and a cut say names a side by its number in the list: the
+/// backer left standing on side 1 is said by the first turn as above side 1
+/// and, the face first up going down again at the third turn, as above
+/// side 3; a piece glued in on side 1 and reached from side 4 is glued in
+/// from side 1; one glued in on side 3, the face first up again, is glued in
+/// from side 3.
+#[test]
+fn a_turn_and_a_cut_name_the_side_by_its_number_in_the_list() {
+    let p = glued_in(vec![turn("t1", Axis::Y), turn("t2", Axis::Y), turn("t3", Axis::Y), pocket("after", 0, 1.0)]);
+    let (t, _) = through(&p);
+    let stands = |id: &str| of_kind(went(&t, id), ProblemKind::NotFlat).iter().map(|said| said.message.clone()).collect::<Vec<_>>();
+    assert!(stands("t1")[0].starts_with("material stands 2 mm above side 1, the face the turn puts down"), "{:?}", stands("t1"));
+    assert!(stands("t2").is_empty(), "{:?}", stands("t2"));
+    assert!(stands("t3")[0].starts_with("material stands 2 mm above side 3, the face the turn puts down"), "{:?}", stands("t3"));
+
+    let reached = |p: &Project| {
+        let (t, _) = through(p);
+        let said = of_kind(went(&t, "under"), ProblemKind::GluedIn).iter().map(|said| said.message.clone()).collect::<Vec<_>>();
+        assert_eq!(said.len(), 1, "{said:?}");
+        said[0].clone()
+    };
+    let from_four = glued_in(vec![saw(0.0), turn("t1", Axis::Y), turn("t2", Axis::Y), turn("t3", Axis::Y), pocket("under", 0, 4.2)]);
+    assert!(reached(&from_four).starts_with("reaches a piece glued in from side 1, 0.2 mm past"), "{}", reached(&from_four));
+    let mut on_three = glued_in(vec![saw(0.0), turn("t3", Axis::Y), pocket("under", 0, 4.2)]);
+    on_three.steps.splice(0..0, [turn("t1", Axis::Y), turn("t2", Axis::Y)]);
+    assert_eq!(crate::turn::side_numbers(&on_three)[2], 3, "the inlay on side 3");
+    assert!(reached(&on_three).starts_with("reaches a piece glued in from side 3, 0.2 mm past"), "{}", reached(&on_three));
 }

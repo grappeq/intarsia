@@ -47,9 +47,9 @@ fn a_flat_inlay_whole_on_side_two_fits_its_pocket_as_cut() {
 
 /// A sawing a turn stands between its glue-up and itself is refused, as the
 /// glued piece lies on a side the sawing cannot reach, and is never said to
-/// have nothing to saw off: also two turns on, with side 1 up again, spun or
-/// as it first lay. So no sawing ever meets a piece glued in on the side
-/// that is down.
+/// have nothing to saw off: also two turns on, with the face first up up
+/// again as side 3, spun or as it first lay. So no sawing ever meets a
+/// piece glued in on the side that is down.
 #[test]
 fn a_sawing_over_a_turn_is_refused_and_never_finds_nothing_to_saw() {
     for turns in [vec![Axis::Y], vec![Axis::X, Axis::Y], vec![Axis::Y, Axis::Y], vec![Axis::X, Axis::X]] {
@@ -133,10 +133,16 @@ fn a_file_of_steps_after_a_turn_says_the_side_as_one_step_does() {
     assert_eq!(one.file_name, alone.file_name);
     assert_eq!(body(&one.gcode), body(&alone.gcode));
     assert!(one.gcode.contains("(Side 2 up,"));
-    // Before the turn, the file of no turn.
+    // Before the turn, the file of no turn but for the side, which it says
+    // as the step's own file does.
     let first = build_combined_given(&p, &ids(&["a"]), &Parts::none()).unwrap();
     let none = build_combined_given(&board(vec![pocket("a", 0, 1.0)]), &ids(&["a"]), &Parts::none()).unwrap();
-    assert_eq!((&first.gcode, &first.file_name), (&none.gcode, &none.file_name));
+    assert_eq!(without_side_one(&first.gcode), none.gcode);
+    assert_eq!((first.file_name.as_str(), none.file_name.as_str()), ("Test-board-01-side-1-a.cnc", "Test-board-01-a.cnc"));
+    let own = build(&p, "a", Part::Pocket).unwrap();
+    assert_eq!(own.file_name, first.file_name);
+    assert_eq!(body(&own.gcode), body(&first.gcode));
+    assert!(own.gcode.contains("\n(Side 1 up)\n") && first.gcode.contains("\n(Side 1 up)\n"));
 }
 
 /// The stocks and the files of a list taken through.
@@ -188,9 +194,9 @@ fn short_mill() -> crate::tools::Tool {
 /// A contour 5 mm deep with a bit whose edges are 4 mm long, round a shape
 /// inside the rectangle pocketed 2 mm deep, counts on that pocket: before a
 /// turn its file says to run it after the pocket. With two turns between,
-/// side 1 up again as it first lay, the pocket is of another side's run and
-/// done before the turns: nothing is said, and never the turn, which takes
-/// nothing.
+/// the face first up up again as side 3, as it first lay, the pocket is of
+/// another side's run and done before the turns: nothing is said, and never
+/// the turn, which takes nothing.
 #[test]
 fn what_a_step_counts_on_gone_is_never_said_of_a_turn() {
     let mut contour_in = contour("c", 3, Vec::new());

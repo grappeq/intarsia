@@ -120,16 +120,18 @@ fn a_file_after_a_turn_says_the_side_in_its_header_and_its_name() {
     }
     assert_eq!(b.file_name, "Test-board-03-side-2-b.cnc");
     assert!(crate::post::carvera::lint(&b.gcode).is_empty());
-    // Before the turn, the file is the one it is without the turn.
+    // Before the turn, the file is the one it is without the turn but for
+    // the side, in its name and in one line of its header.
     let a = build(&p, "a", Part::Pocket).unwrap();
     let alone = build(&board(vec![pocket("a", 0, 1.0), pocket("b", 1, 1.0)]), "a", Part::Pocket).unwrap();
-    assert_eq!((&a.gcode, &a.file_name), (&alone.gcode, &alone.file_name));
-    assert!(!a.gcode.contains("ide 2") && !a.file_name.contains("side"));
-    // Spun half round, side 1 is up again.
+    assert_eq!(without_side_one(&a.gcode), alone.gcode);
+    assert_eq!((a.file_name.as_str(), alone.file_name.as_str()), ("Test-board-01-side-1-a.cnc", "Test-board-01-a.cnc"));
+    assert!(!a.gcode.contains("ide 2") && !a.gcode.contains("as it lies") && !a.gcode.contains("Its depths count"));
+    // Spun half round, the face first up is up again: the third side.
     let spun = board(vec![turn("t", Axis::X), turn("u", Axis::Y), pocket("b", 1, 1.0)]);
     let b = build(&spun, "b", Part::Pocket).unwrap();
-    assert!(b.gcode.contains("(Side 1 up, spun half round: the left edge is now on the right, the front edge at the back)"));
-    assert_eq!(b.file_name, "Test-board-03-side-1-b.cnc");
+    assert!(b.gcode.contains("(Side 3 up, spun half round: the left edge is now on the right, the front edge at the back)"));
+    assert_eq!(b.file_name, "Test-board-03-side-3-b.cnc");
     // With Z0 on the bed, every file says to check the thickness already.
     let mut bed = p.clone();
     bed.base.origin.z = OriginZ::Bed;

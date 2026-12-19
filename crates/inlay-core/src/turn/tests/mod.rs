@@ -10,7 +10,23 @@ mod across;
 mod builds;
 mod list;
 mod places;
+mod sides;
 mod tabs;
+
+/// A file of side 1 in a list with a turn, as the same file is in the list
+/// without the turn: its one header line that says the side taken out, and
+/// the side taken out of the name in its first line, where a file joined
+/// from steps has it. Fails where the header does not say side 1.
+pub(crate) fn without_side_one(gcode: &str) -> String {
+    let mut lines: Vec<&str> = gcode.split_inclusive('\n').collect();
+    let header = lines.iter().take_while(|l| l.starts_with('(')).count();
+    let said: Vec<usize> = (1..header).filter(|&k| lines[k].contains("Side") || lines[k].contains("as it lies")).collect();
+    assert!(said.len() == 1 && lines[said[0]].trim_end() == "(Side 1 up)", "{:?}", &lines[..header]);
+    lines.remove(said[0]);
+    let first = lines[0].replacen(" side 1 ", " ", 1);
+    lines[0] = &first;
+    lines.concat()
+}
 
 /// A stock 120 wide, 80 deep and 18 thick: not square.
 const SIZE: [f64; 3] = [120.0, 80.0, 18.0];
@@ -24,7 +40,6 @@ fn turned_over_about_y_a_place_lies_at_w_minus_x_and_under_the_other_face() {
     let lie = over(Axis::Y);
     assert_eq!(lie.point([10.0, 20.0, -3.0], SIZE), [110.0, 20.0, -15.0]);
     assert_eq!(lie.up(), Face::Bottom);
-    assert_eq!(side_name(lie.up()), "side 2");
     assert_eq!(lie.words().unwrap(), "turned over about Y: the left edge is now on the right");
     assert!(lie.mirrors_plan());
     assert_eq!(lie.plan_flips(), Some((true, false)));
@@ -42,14 +57,13 @@ fn turned_over_about_x_a_place_lies_at_h_minus_y() {
     assert_eq!(lie.plan_flips(), Some((false, true)));
 }
 
-/// About X then about Y is side 1 again, spun half round.
+/// About X then about Y the face first up is up again, spun half round.
 #[test]
-fn turned_about_x_then_y_is_the_first_side_spun_half_round() {
+fn turned_about_x_then_y_is_the_first_face_spun_half_round() {
     let lie = over(Axis::X).turned(Turn::over(Axis::Y));
     assert_eq!(lie, over(Axis::Y).turned(Turn::over(Axis::X)));
     assert_eq!(lie.point([10.0, 20.0, -3.0], SIZE), [110.0, 60.0, -3.0]);
     assert_eq!(lie.up(), Face::Top);
-    assert_eq!(side_name(lie.up()), "side 1");
     assert!(!lie.mirrors_plan());
     assert_eq!(lie.plan_flips(), Some((true, true)));
     assert_eq!(
@@ -59,7 +73,7 @@ fn turned_about_x_then_y_is_the_first_side_spun_half_round() {
     // Twice about the same axis is as it first lay.
     assert_eq!(over(Axis::Y).turned(Turn::over(Axis::Y)), Lie::FIRST);
     assert_eq!(Lie::FIRST.words(), None);
-    assert_eq!(Lie::FIRST.up().number(), 1);
+    assert_eq!(Lie::FIRST.up(), Face::Top);
 }
 
 /// A lie is a rotation composed from an axis and an angle, so that a quarter
@@ -69,6 +83,8 @@ fn turned_about_x_then_y_is_the_first_side_spun_half_round() {
 fn a_quarter_turn_composes_as_a_rotation() {
     let stood = Lie::FIRST.turned(Turn { about: Axis::X, angle: 90 });
     assert_eq!(stood.up(), Face::Back);
+    // Its words name the face up, not a side, which the list numbers.
+    assert_eq!(stood.words().unwrap(), "turned: the back edge up");
     assert_eq!(stood.size(SIZE), [120.0, 18.0, 80.0]);
     // 20 from the front is 60 under the back edge, now up; 3 under the top
     // face is 3 from the front, which the top now faces.
@@ -145,6 +161,7 @@ fn the_lie_of_each_step_takes_the_turns_above_it_in_order() {
     let xy = y.turned(Turn::over(Axis::X));
     assert_eq!(lies(&p), vec![Lie::FIRST, y, y, xy, xy]);
     assert_eq!(stretches(&p), vec![0, 1, 1, 2, 2]);
+    assert_eq!(side_numbers(&p), vec![1, 2, 2, 3, 3]);
     assert_eq!(first_turn(&p), Some(1));
     assert_eq!(stretch_start(&p, 0), 0);
     assert_eq!(stretch_start(&p, 2), 1);
@@ -154,9 +171,15 @@ fn the_lie_of_each_step_takes_the_turns_above_it_in_order() {
     let x = over(Axis::X);
     assert_eq!(lies(&p), vec![Lie::FIRST, Lie::FIRST, Lie::FIRST, x, x]);
     assert_eq!(stretches(&p), vec![0, 0, 0, 1, 1]);
+    assert_eq!(side_numbers(&p), vec![1, 1, 1, 2, 2]);
     assert_eq!(first_turn(&p), Some(3));
     assert_eq!(key(&p, 2), "");
     assert_ne!(key(&p, 4), "");
+    // The file before the first turn says its side, and is kept by it.
+    assert_eq!(part_key(&p, 2), "part|side 1");
+    assert_eq!(part_key(&p, 4), "part");
+    p.steps[3].suppressed = true;
+    assert_eq!(part_key(&p, 2), "part");
 }
 
 /// A list with no turn that counts is built from the project itself.
@@ -302,13 +325,15 @@ fn steps_a_turn_stands_between_are_not_one_file() {
 fn each_step_says_its_side() {
     let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 1, 1.0)]);
     let sides = step_sides(&p);
-    let said: Vec<(u8, &str, usize)> = sides.iter().map(|s| (s.side, s.side_name.as_str(), s.stretch)).collect();
-    assert_eq!(said, vec![(1, "side 1", 0), (2, "side 2", 1), (2, "side 2", 1)]);
+    let said: Vec<(usize, &str, Face, usize)> = sides.iter().map(|s| (s.side, s.side_name.as_str(), s.face, s.stretch)).collect();
+    assert_eq!(said, vec![(1, "side 1", Face::Top, 0), (2, "side 2", Face::Bottom, 1), (2, "side 2", Face::Bottom, 1)]);
     assert_eq!(sides[0].lie, None);
     assert_eq!(sides[1].turn.as_deref(), Some("turned over about Y"));
     assert_eq!(sides[2].lie.as_deref(), Some("turned over about Y: the left edge is now on the right"));
     let json = serde_json::to_value(&sides[2]).unwrap();
     assert_eq!(json["sideName"], "side 2");
+    assert_eq!(json["side"], 2);
+    assert_eq!(json["face"], "bottom");
     assert_eq!(json["rotation"], serde_json::json!([[-1, 0, 0], [0, 1, 0], [0, 0, -1]]));
     assert!(json.get("turn").is_none());
 }

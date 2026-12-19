@@ -11,7 +11,8 @@ fn height(t: &crate::timeline::Timeline, at: usize, [x, y]: [f64; 2]) -> f32 {
 }
 
 /// A turn ends a file; the file after it says the side in its header and
-/// its name; the file before it is the one it is without the turn.
+/// its name; the file before it is the one it is without the turn, but for
+/// its side, in its name and in one line of its header.
 #[test]
 fn a_turn_ends_a_file_and_the_file_after_it_says_the_side() {
     let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 1, 1.0), contour("c", 0, Vec::new())]);
@@ -26,7 +27,9 @@ fn a_turn_ends_a_file_and_the_file_after_it_says_the_side() {
     assert!(after.gcode.lines().next().unwrap().contains("03 side 2 stock"));
     let alone = timeline(&board(vec![pocket("a", 0, 1.0)])).unwrap();
     let (was, now) = (alone.files[0].built.as_ref().unwrap(), t.files[0].built.as_ref().unwrap());
-    assert_eq!((&now.gcode, &now.file_name), (&was.gcode, &was.file_name));
+    assert_eq!(without_side_one(&now.gcode), was.gcode);
+    assert_eq!((now.file_name.as_str(), was.file_name.as_str()), ("Test-board-01-side-1-a.cnc", "Test-board-01-a.cnc"));
+    assert!(now.gcode.lines().next().unwrap().contains("01 side 1 a"), "{}", now.gcode.lines().next().unwrap());
     // Exported, the same; across the turn, not one file.
     let mut cache = Cache::default();
     let ids = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();

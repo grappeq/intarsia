@@ -5,7 +5,9 @@
 //! file before it. How the material lies at a step is worked out by taking
 //! the turns above it in order from the first lie ([`lies`]); a turn that is
 //! suppressed does nothing, as any suppressed step does. The steps between
-//! two turns are a stretch ([`stretches`]).
+//! two turns are a stretch ([`stretches`]), and a side by its number
+//! ([`side_numbers`]): side 1, side 2, side 3, counted by the turns, apart
+//! from which face of the material is up ([`Face`]).
 //!
 //! The drawing stays the page of the first lie: a drawn shape keeps its place
 //! in the material. A step after a turn is built from the project as it lies
@@ -28,10 +30,20 @@ use serde::Serialize;
 
 use crate::project::{Design, OriginZ, Project, Step, Task};
 
-/// What a heading, a file's header and a file's name call a side: "side 2".
-/// The one place that says it.
-pub fn side_name(face: Face) -> String {
-    format!("side {}", face.number())
+/// What a heading, a file's header, a file's name and a problem call the
+/// side numbered `number` ([`side_numbers`]): "side 2". The one place that
+/// says it.
+pub fn side_name(number: usize) -> String {
+    format!("side {number}")
+}
+
+/// For each step of the list, the number of the side it is cut from: the
+/// turns that count at or above it, plus one. So "side 1" before the first
+/// turn, and one more after each turn that counts, whichever face that
+/// brings up: after a second turn over, side 3 is the face first up again.
+/// A turn's own is the side it begins. Which face is up is [`Lie::up`].
+pub fn side_numbers(project: &Project) -> Vec<usize> {
+    stretches(project).into_iter().map(|stretch| stretch + 1).collect()
 }
 
 /// The turn a step makes, where it is one that counts: a turn that is not
@@ -88,12 +100,26 @@ pub fn stretch_start(project: &Project, index: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// What the file of step `index` hangs on of the turns above it, for keeping
-/// it: nothing before the first turn.
+/// What the cuts of step `index` hang on of the turns above it, for keeping
+/// what it came to: nothing before the first turn.
 pub fn key(project: &Project, index: usize) -> String {
     match stretches(project).get(index) {
         Some(&stretch) if stretch > 0 => format!("|turned {stretch} {:?}", lies(project)[index].rotation()),
         _ => String::new(),
+    }
+}
+
+/// The word the file of step `index` is kept by in the timeline's cache,
+/// beside what [`key`] says: "part", and before the first turn of a list
+/// that has one, the side too, which the file's name and header say
+/// ([`FileSide`]) though its cuts are the same. After the first turn [`key`]
+/// holds the side already.
+pub fn part_key(project: &Project, index: usize) -> String {
+    let stretches = stretches(project);
+    let turned = stretches.last().is_some_and(|last| *last > 0);
+    match stretches.get(index) {
+        Some(0) if turned => format!("part|{}", side_name(1)),
+        _ => "part".to_string(),
     }
 }
 
@@ -243,14 +269,17 @@ pub fn not_held(project: &Project) -> Option<String> {
     first_turn(project).map(|_| {
         format!(
             "Cuts after the turn are not held against it: what is said is the part as {} leaves it.",
-            side_name(Face::Top)
+            side_name(1)
         )
     })
 }
 
-/// What a file of the stock cut after a turn says of the side up, in its
-/// header and its name. Nothing for a file before the first turn, and for a
-/// plug's or an insert's board, which is not the stock.
+/// What a file of the stock says of the side up, in its header and its
+/// name, in a list with a turn that counts: before the first turn the side
+/// alone ("Side 1 up"); after it the side, how the material lies, where the
+/// origin is taken and what the depths count on. Nothing in a list with no
+/// turn that counts, and nothing for a plug's or an insert's board, which is
+/// not the stock.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileSide {
     lines: Vec<String>,
@@ -260,16 +289,20 @@ pub struct FileSide {
 impl FileSide {
     /// Of the file whose first step stands at `index`.
     pub fn of(project: &Project, index: usize) -> FileSide {
-        if stretches(project).get(index).is_none_or(|stretch| *stretch == 0) {
+        let stretches = stretches(project);
+        if stretches.last().is_none_or(|last| *last == 0) {
             return FileSide::default();
         }
+        let stretch = stretches.get(index).copied().unwrap_or(0);
+        let side = side_name(stretch + 1);
+        let up = format!("{} up", crate::heights::capital(&side));
+        // Nothing of a turn is true of the first side.
+        if stretch == 0 {
+            return FileSide { lines: vec![up], name: Some(side) };
+        }
         let lie = lies(project)[index];
-        let side = side_name(lie.up());
         let how = lie.words().unwrap_or_else(|| "as it first lay".to_string());
-        let mut lines = vec![
-            format!("{} up, {how}", crate::heights::capital(&side)),
-            "X0 Y0 and Z0 are taken on the stock as it lies now".to_string(),
-        ];
+        let mut lines = vec![format!("{up}, {how}"), "X0 Y0 and Z0 are taken on the stock as it lies now".to_string()];
         // With Z0 on the bed every file says to check the thickness already.
         if project.base.origin.z == OriginZ::Top {
             lines.push(format!(
@@ -311,10 +344,14 @@ fn said(value: f64) -> String {
 #[serde(rename_all = "camelCase")]
 pub struct StepSide {
     pub step_id: String,
-    /// The number of the face up as the step is cut (1 the face first up, 2
-    /// its opposite), and what it is called.
-    pub side: u8,
+    /// The number of the side the step is cut from ([`side_numbers`]), and
+    /// what it is called.
+    pub side: usize,
     pub side_name: String,
+    /// The face of the material, as it first lay, that is up as the step is
+    /// cut: "top" for the face first up, "bottom" for its opposite. After a
+    /// second turn over, side 3 is the top again.
+    pub face: Face,
     /// How many turns that count stand at or above it: 0 before the first.
     pub stretch: usize,
     /// How the material lies, in words, against how it first lay. None for
@@ -340,8 +377,9 @@ pub fn step_sides(project: &Project) -> Vec<StepSide> {
         .zip(stretches)
         .map(|((step, lie), stretch)| StepSide {
             step_id: step.id.clone(),
-            side: lie.up().number(),
-            side_name: side_name(lie.up()),
+            side: stretch + 1,
+            side_name: side_name(stretch + 1),
+            face: lie.up(),
             stretch,
             lie: lie.words(),
             rotation: lie.rotation(),

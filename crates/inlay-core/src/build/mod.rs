@@ -535,9 +535,9 @@ pub type TakenBy<'a> = dyn Fn(&[Region], f64) -> Vec<usize> + 'a;
 /// [`stands_on_the_stock`].
 ///
 /// A step after a turn of the material is built from the project as the
-/// material then lies ([`crate::turn::as_it_lies`]), and its file of the
-/// stock says the side in its header and its name. `stock` is then the stock
-/// as seen from the side up.
+/// material then lies ([`crate::turn::as_it_lies`]), and in a list with a
+/// turn its file of the stock says the side in its header and its name.
+/// `stock` is then the stock as seen from the side up.
 pub fn build_listed(
     project: &Project,
     step_id: &str,
@@ -559,10 +559,10 @@ pub fn build_listed(
     }
     let side = crate::turn::FileSide::of(project, index);
     // After a turn, tabs laid by spacing stand where the step lays them as
-    // the material first lay.
+    // the material first lay, or it says they cannot.
     let given = crate::turn::tabs::as_first_laid(project, index, part);
     let lying = crate::turn::as_it_lies(project, index);
-    build_lying(&lying, step_id, part, standing, stock, parts, &side, given.as_deref()).map(|(built, _)| built)
+    build_lying(&lying, step_id, part, standing, stock, parts, &side, given.tabs()).map(|(built, _)| given.said(built))
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the

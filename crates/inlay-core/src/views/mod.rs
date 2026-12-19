@@ -44,12 +44,18 @@
 //! - A glue-up and a sawing off work on the view up; the piece glued in stays
 //!   with that view (`Body::face`).
 //! - A turn with material standing above the face it puts down is a problem
-//!   said on the turn ([`ProblemKind::NotFlat`]). The stock is taken as said,
-//!   the view of that face as it is: its material stands below `-t`, as seen
-//!   from the side up, and is left there.
+//!   said on the turn ([`ProblemKind::NotFlat`]), naming the side the turn
+//!   ends. The stock is taken as said, the view of that face as it is: its
+//!   material stands below `-t`, as seen from the side up, and is left there.
 //! - A cut from the side up that reaches a piece glued in from underneath is a
 //!   problem said on that step ([`ProblemKind::GluedIn`]), where it lowers the
-//!   stock, and what it leaves of the piece is not worked out.
+//!   stock, naming the side the piece was glued in on as the list numbered it
+//!   then; what it leaves of the piece is not worked out.
+//!
+//! A side is named by its number in the list ([`crate::turn::side_numbers`]),
+//! which the stock counts at each turn ([`Workpiece::side`]); the views are
+//! kept by the face, so that after a second turn over side 3 finds side 1's
+//! cuts.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -89,6 +95,13 @@ pub(crate) struct View {
 pub(crate) struct Aside {
     /// How the material lies for the view up: the frame of what follows.
     lie: Lie,
+    /// The number of the side up: one more than the turns so far, as
+    /// [`crate::turn::side_numbers`] counts it, whichever face is up.
+    side: usize,
+    /// For each piece glued in before the side up began, the side it was
+    /// glued in on, in the order they were glued in. One glued in since is
+    /// of the side up.
+    glued_on: Vec<usize>,
     /// How thick the material is as it lies.
     thickness: f32,
     /// The views that are not up, each once. In this slice only the face up
@@ -103,6 +116,9 @@ pub(crate) struct Aside {
     /// reached, the floor it rests on as seen from the side up; NaN where
     /// there is none. Empty where nothing is glued in underneath.
     glued: Vec<f32>,
+    /// Per cell, beside `glued`: the number of the piece reached, counted
+    /// from 1 as the owners are, 0 where there is none.
+    glued_by: Vec<u8>,
     /// The underside thinned for drawing: of each block its highest, so that
     /// a narrow cut from underneath stays visible.
     shown: Rc<Vec<f32>>,
@@ -209,18 +225,23 @@ impl Flip {
 
 /// Where the surface of a view, at cell `at` of its grid `nx` cells to a
 /// row, is in a piece glued in on `face`: the floor the piece rests on there,
-/// in that view's frame. None elsewhere.
-fn floor_under(bodies: &[Body], owner: &[u8], at: usize, face: Face, nx: usize) -> Option<f32> {
+/// in that view's frame, and the piece's number from 1. None elsewhere.
+fn floor_under(bodies: &[Body], owner: &[u8], at: usize, face: Face, nx: usize) -> Option<(f32, u8)> {
     let body = bodies.get(usize::from(owner[at].checked_sub(1)?))?;
     let (x, y) = (at % nx, at / nx);
     let inside = x >= body.x0 && y >= body.y0 && x < body.x0 + body.w && y < body.y0 + body.h;
-    (body.face == face && inside).then(|| body.floor[(y - body.y0) * body.w + x - body.x0])
+    (body.face == face && inside).then(|| (body.floor[(y - body.y0) * body.w + x - body.x0], owner[at]))
 }
 
 impl Workpiece {
     /// How the material lies for the view up.
     pub(crate) fn lie(&self) -> Lie {
         self.aside.as_ref().map_or(Lie::FIRST, |aside| aside.lie)
+    }
+
+    /// The number of the side up: 1 before the first turn.
+    pub(crate) fn side(&self) -> usize {
+        self.aside.as_ref().map_or(1, |aside| aside.side)
     }
 
     /// The face up.
@@ -236,6 +257,10 @@ impl Workpiece {
     /// that goes down.
     pub(crate) fn turn(&mut self, to: Lie, size: [f64; 3], stride: usize) -> Vec<SimProblem> {
         let from = self.lie();
+        // The side the turn ends; the pieces glued in on it are of it.
+        let ending = self.side();
+        let mut glued_on = self.aside.as_ref().map(|aside| aside.glued_on.clone()).unwrap_or_default();
+        glued_on.resize(self.bodies.len(), ending);
         let t = to.size(size)[2] as f32;
         let (cell, nx, ny) = (self.map.cell, self.map.nx, self.map.ny);
         let parts = !self.cut_by.is_empty();
@@ -290,6 +315,7 @@ impl Workpiece {
         let mut under = vec![-t; n];
         let mut shown = vec![f32::NEG_INFINITY; dx * dy];
         let mut glued = if glued_down { vec![f32::NAN; n] } else { Vec::new() };
+        let mut glued_by = if glued_down { vec![0; n] } else { Vec::new() };
         let (mut stands, mut in_glued) = (0.0f32, false);
         for j in 0..ny {
             for i in 0..nx {
@@ -300,8 +326,8 @@ impl Workpiece {
                     stands = stands.max(height);
                     under[at] = -t - height;
                     if glued_down {
-                        if let Some(floor) = floor_under(&self.bodies, &view.owner, from, down, nx) {
-                            glued[at] = -t - floor;
+                        if let Some((floor, body)) = floor_under(&self.bodies, &view.owner, from, down, nx) {
+                            (glued[at], glued_by[at]) = (-t - floor, body);
                         }
                     }
                 }
@@ -322,12 +348,13 @@ impl Workpiece {
                 format!(
                     "material stands {} mm above {}, the face the turn puts down: the stock would not lie flat. Saw or face it off before the turn.",
                     num(f64::from(stands)),
-                    side_name(down)
+                    side_name(ending)
                 ),
             ));
         }
         let shown = Rc::new(shown);
-        self.aside = Some(Rc::new(Aside { lie: to, thickness: t, views, under, glued, shown }));
+        let side = ending + 1;
+        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, views, under, glued, glued_by, shown }));
         if in_glued {
             self.settle();
         }
@@ -402,7 +429,8 @@ impl Workpiece {
     /// After a cut by `segments` with `tools`, of which `before` holds the
     /// stock before it: where it reached a piece glued in from underneath,
     /// at a cell it lowered, the problem, on the line of the first cutting
-    /// move that went there that deep. The deepest place is said. A cell an
+    /// move that went there that deep. The deepest place is said, and the
+    /// side the piece there was glued in on. A cell an
     /// earlier step took down to the piece, and this one does not lower, is
     /// not this step's to say.
     pub(crate) fn glued_reached(&self, segments: &[Segment], tools: &HashMap<u32, Tool>, before: Option<BeforeCut>) -> Option<SimProblem> {
@@ -423,6 +451,9 @@ impl Workpiece {
             }
         }
         let (past, at) = most?;
+        // The side the piece was glued in on, as the list numbered it then.
+        let body = usize::from(aside.glued_by[at].saturating_sub(1));
+        let glued_on = aside.glued_on.get(body).copied().unwrap_or(aside.side);
         let [x, y] = self.map.centre(at % nx, at / nx);
         let level = f64::from(aside.glued[at] + SLIVER);
         let reach = |s: &Segment| tools.get(&s.tool).map_or(0.0, |tool| sim::ToolProfile::of(tool).radius) + self.map.cell;
@@ -436,7 +467,7 @@ impl Workpiece {
             line,
             format!(
                 "reaches a piece glued in from {}, {} mm past the floor it rests on, at X {} Y {} mm: what is left of it there is not worked out",
-                side_name(opposite(self.up())),
+                side_name(glued_on),
                 num(f64::from(past.max(0.0))),
                 num(x),
                 num(y)

@@ -9,9 +9,9 @@ fn turned_twice(first: Axis, second: Axis) -> Project {
     plate(vec![pocket("one", 0, 2.0), turn("t", first), turn("u", second)])
 }
 
-/// About X then about Y side 1 comes up spun half round: its earlier cut is
-/// where the spin puts it, cell for cell. About Y twice it comes up as it
-/// was.
+/// About X then about Y the face first up comes up again, as side 3, spun
+/// half round: side 1's cut is where the spin puts it, cell for cell. About
+/// Y twice it comes up as it was.
 #[test]
 fn two_turns_bring_the_first_side_up_with_its_cut_where_it_lies() {
     let p = turned_twice(Axis::X, Axis::Y);
@@ -28,8 +28,9 @@ fn two_turns_bring_the_first_side_up_with_its_cut_where_it_lies() {
     let [x, y] = lying(&p, 2, [9.0, 8.0]);
     close(spun.thickness_at(6.0, x, y).unwrap(), 4.0, "the cut, spun");
     assert!(x > 45.0 && y > 28.0, "{x} {y}");
-    // The underside is side 2's, uncut.
+    // The underside is side 2's, uncut; the side up is numbered 3.
     assert!(spun.aside.as_ref().unwrap().under.iter().all(|&u| u == -6.0));
+    assert_eq!((cut.side(), spun.side()), (1, 3));
 
     let p = turned_twice(Axis::Y, Axis::Y);
     let (t, cache) = through(&p);

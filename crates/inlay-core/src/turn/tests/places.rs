@@ -184,14 +184,16 @@ fn same_cut(before: &Built, after: &Built, lie: Lie, (w, h): (f64, f64)) -> Resu
 /// place taken where the lie puts it: the drill's holes, an open line, a
 /// chamfer, a pocket round an island, a contour inside the L and one outside
 /// with tabs put by hand. A contour runs the same way round as before. And
-/// before a turn the file is the one without it, byte for byte.
+/// before a turn the file is the one without it, byte for byte, but for its
+/// side, in its name and in one line of its header.
 #[test]
 fn every_step_after_a_turn_cuts_the_image_of_what_it_cuts_before_it() {
     for (cut, round) in steps() {
         let id = cut.id.clone();
         let before = build(&plate(vec![cut.clone()]), &id, Part::Pocket).unwrap();
         let ahead = build(&plate(vec![cut.clone(), turn("later", Axis::X)]), &id, Part::Pocket).unwrap();
-        assert_eq!((&ahead.gcode, &ahead.file_name), (&before.gcode, &before.file_name), "{id}");
+        assert_eq!(without_side_one(&ahead.gcode), before.gcode, "{id}");
+        assert_eq!(ahead.file_name, before.file_name.replace("-01-", "-01-side-1-"), "{id}");
         for (turns, flips) in turnings() {
             let mut steps = turns.clone();
             steps.push(cut.clone());
