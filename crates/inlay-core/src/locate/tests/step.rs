@@ -153,6 +153,61 @@ fn a_tool_that_cannot_cut_the_holes_is_refused_in_words() {
     assert!(build(&p, "l", Part::Pocket).is_ok());
 }
 
+/// The test's end mill, `diameter` wide, called `id`.
+fn mill(id: &str, diameter: f64) -> Tool {
+    Tool { id: id.into(), diameter, name: format!("Ø{diameter} mill"), ..crate::tools::fixtures::end_mill() }
+}
+
+#[test]
+fn a_flat_end_mill_as_wide_as_the_holes_or_wider_is_refused_in_words() {
+    for (width, said_as) in [(6.0, "6"), (8.0, "8"), (6.002, "6.002")] {
+        let mut p = plate(vec![locate("l", vec![2, 3], With::Probe, "t-m")]);
+        p.tools.push(mill("t-m", width));
+        let said = build(&p, "l", Part::Pocket).unwrap_err();
+        assert_eq!(
+            said,
+            vec![format!("\"Ø{width} mill\" is a flat end mill {said_as} mm wide, too wide for holes of 6 mm: it would leave them uncut. Choose a flat end mill narrower than 6 mm, or a drill of 6 mm.")],
+            "{width}"
+        );
+        // The list refuses its file, and cuts nothing of it.
+        let t = through(&p);
+        let file = t.files.iter().find(|f| f.step_ids.contains(&"l".to_string())).unwrap();
+        assert!(file.built.is_none() && !went(&t, "l").errors.is_empty(), "{width}");
+    }
+}
+
+#[test]
+fn a_flat_end_mill_a_hair_narrower_than_the_holes_cuts_them_whole_or_is_refused() {
+    // Never built with a hole left uncut: at the bottom of each, right
+    // through, the mill reaches out to the hole's edge, or the step is
+    // refused in words.
+    for width in [5.9, 5.99, 5.995, 5.997, 5.998, 5.999, 5.9999] {
+        let mut p = plate(vec![locate("l", vec![2, 3], With::Probe, "t-m")]);
+        p.tools.push(mill("t-m", width));
+        let through_cut = crate::project::Setup::of(&p, &p.steps[0]).through_cut;
+        // 5.99 and 5.995 cut them; from 5.997 the pocket's builder finds
+        // no room in them, and refuses.
+        match build(&p, "l", Part::Pocket) {
+            Err(said) => assert!(said.iter().any(|s| s.contains(&format!("Ø{width} mill"))), "{width}: {said:?}"),
+            Ok(built) => {
+                assert!(built.warnings.iter().all(|w| !w.contains("not cut")), "{width}: {:?}", built.warnings);
+                let read = crate::gcode::interpret_at(&built.gcode, [0.0; 3]).unwrap();
+                for centre in [SHAPE_2, SHAPE_3] {
+                    let farthest = read
+                        .segments
+                        .iter()
+                        .filter(|s| !s.rapid && s.to[2] <= -6.0 - through_cut + 1e-6)
+                        .map(|s| (s.to[0] - centre[0]).hypot(s.to[1] - centre[1]))
+                        .filter(|d| *d < 3.0)
+                        .fold(None, |most: Option<f64>, d| Some(most.map_or(d, |m| m.max(d))));
+                    let farthest = farthest.unwrap_or_else(|| panic!("{width} {centre:?}: never at the bottom\n{}", built.gcode));
+                    assert!(farthest + width / 2.0 >= 3.0 - 0.003, "{width} {centre:?}: {farthest}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn locating_holes_after_a_turn_are_cut_at_their_place_as_the_material_lies() {
     let p = plate(vec![turn("t", Axis::Y), locate("l", vec![2], With::Probe, "t-d6")]);

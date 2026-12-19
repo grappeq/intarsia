@@ -45,7 +45,12 @@ fn cutter(project: &Project, locate: &Locate) -> Result<Cutter, String> {
             tool.name,
             said(tool.diameter)
         )),
-        ToolKind::FlatEnd => Ok(Cutter::Mill),
+        ToolKind::FlatEnd if tool.diameter < locate.diameter => Ok(Cutter::Mill),
+        ToolKind::FlatEnd => Err(format!(
+            "\"{}\" is a flat end mill {} mm wide, too wide for holes of {d} mm: it would leave them uncut. Choose a flat end mill narrower than {d} mm, or a drill of {d} mm.",
+            tool.name,
+            said(tool.diameter)
+        )),
         _ => Err(format!("\"{}\" is neither a drill nor a flat end mill: choose {want}.", tool.name)),
     }
 }
@@ -238,5 +243,10 @@ pub(crate) fn build(
     );
     let (mut built, _) = build_lying(&lying, &step.id, Part::Pocket, None, None, parts, &side, None)?;
     built.part = Part::Plug;
+    // It is cut as the stock is: no setting says what the board is.
+    built.notes.push(format!(
+        "The board is cut with the tools' rows for the stock's material, {}, whatever it is made of.",
+        project.base.material.key()
+    ));
     Ok(built)
 }

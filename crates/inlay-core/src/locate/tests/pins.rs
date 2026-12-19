@@ -88,6 +88,75 @@ fn the_boards_file_says_it_is_cut_before_the_stock_is_laid_on() {
 }
 
 #[test]
+fn the_boards_file_with_the_origin_off_the_corner_is_not_cut_to_the_stocks_size() {
+    use crate::project::{OriginX, OriginY};
+    for (x, y, at, point) in [
+        (OriginX::Right, OriginY::Top, [60.0, 40.0], "right top corner"),
+        (OriginX::Middle, OriginY::Middle, [30.0, 20.0], "centre"),
+        (OriginX::Left, OriginY::Top, [0.0, 40.0], "left top corner"),
+    ] {
+        let mut p = pinned(Axis::Y);
+        (p.base.origin.x, p.base.origin.y) = (x, y);
+        let board = build(&p, "p", Part::Plug).unwrap();
+        // The board is no size the file knows: nothing asks for it cut to
+        // the stock's.
+        let before = board.before.join("\n");
+        assert!(!before.contains("exactly") && !before.contains("Cut the stock"), "{x:?} {y:?}: {before}");
+        let head = header(&board.gcode).join("\n");
+        assert!(head.contains(&format!("X0 Y0 = where the {point} of the stock will lie")), "{x:?} {y:?}: {head}");
+        // Its holes as numbers from where the stock's point will lie: the
+        // stock's own file's, and where they lie with the corner as origin.
+        let holes = plunges(&board.gcode);
+        assert!(same_places(&holes, &plunges(&own(&p, "p").gcode), 0.0), "{x:?} {y:?}");
+        let from = |c: [f64; 2]| [thousandth(c[0] - at[0]), thousandth(c[1] - at[1])];
+        let lying: Vec<[f64; 2]> = mirrored(Axis::Y).into_iter().map(from).collect();
+        assert!(same_places(&holes, &lying, 0.001), "{x:?} {y:?}: {holes:?}");
+    }
+}
+
+#[test]
+fn the_boards_file_says_it_is_cut_with_the_rows_for_the_stocks_material() {
+    let p = pinned(Axis::Y);
+    let board = build(&p, "p", Part::Plug).unwrap();
+    assert!(board.notes.iter().any(|n| n == "The board is cut with the tools' rows for the stock's material, hardwood, whatever it is made of."), "{:?}", board.notes);
+    // Said of the board alone.
+    assert!(own(&p, "p").notes.iter().all(|n| !n.contains("whatever it is made of")));
+}
+
+#[test]
+fn pin_holes_after_a_turn_are_mirrored_about_the_next_turn_as_the_material_lies() {
+    // Turned about Y, then pin holes at shape 4 and the triangle, then a
+    // turn about X and a pocket.
+    let p = plate(vec![
+        pocket("a", 0, 1.0),
+        turn("t", Axis::Y),
+        locate("p", vec![4, 5], With::Pins, "t-d41"),
+        turn("u", Axis::X),
+        pocket("b", 0, 1.0),
+    ]);
+    // As the material lies on side 2: shape 4 at 48, 37 and the triangle's
+    // centre at 9, 22; each beside its mirror about Y 20.
+    let side_2 = [[48.0, 37.0], [9.0, 22.0]];
+    let mut want: Vec<[f64; 2]> = side_2.to_vec();
+    want.extend(side_2.iter().map(|c| [c[0], 40.0 - c[1]]));
+    let stock = plunges(&own(&p, "p").gcode);
+    assert!(same_places(&stock, &want, 0.001), "{stock:?}");
+    assert!(own(&p, "p").notes.iter().any(|n| n.contains("the line of the turn over about X is cut: Y 20 mm")), "{:?}", own(&p, "p").notes);
+    // The board's holes are the same, and each hole of the stock turned
+    // over about X comes to lie over one of them.
+    let board = plunges(&build(&p, "p", Part::Plug).unwrap().gcode);
+    assert!(same_places(&board, &stock, 0.0), "{board:?}");
+    for at in &stock {
+        let lies_at = [at[0], thousandth(40.0 - at[1])];
+        assert!(board.iter().any(|h| (h[0] - lies_at[0]).abs() < 0.001 && (h[1] - lies_at[1]).abs() < 0.001), "{at:?} lies at {lies_at:?}: {board:?}");
+    }
+    // The files after the second turn lie on its pins, and are found on them.
+    assert!(header(&own(&p, "b").gcode).join("\n").contains("The stock lies on the pins of p"));
+    assert_eq!(found_again(&p)[4].by, FoundBy::Pins);
+    assert!(!header(&own(&p, "p").gcode).join("\n").contains("pins of"));
+}
+
+#[test]
 fn the_files_after_the_turn_say_the_stock_lies_on_the_pins() {
     let p = pinned(Axis::X);
     let head = header(&own(&p, "b").gcode).join("\n");
