@@ -8,7 +8,9 @@ import { StepIcon } from "./icons";
 import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
-import { againstAt, hasAgainst } from "../model/againstSeen";
+import { againstAt, againstBelowAt, hasAgainst } from "../model/againstSeen";
+import { ringsOf, sideUpFlips, type JoinedModel } from "../model/joinedRings";
+import { placedBoard } from "../state/lieFrame";
 import { endNote, partLinesFor } from "../model/partCard";
 import { stepNoteHead } from "../model/choices";
 import { hasRapid, rapidOf } from "../model/rapid";
@@ -155,7 +157,7 @@ function noFile(project: Project, thickness: number): Built {
 
 /** The stock in 3D at one point of the list, with the list to step through above it. */
 export function TimelineView({ timeline, result }: { timeline: Timeline; result: StockTimeline }) {
-  const { project, timelineAt, panelPage, activeStepId, stockAgainst, lists } = useApp();
+  const { project, timelineAt, panelPage, activeStepId, stockAgainst, ringedPlace, lists } = useApp();
   const dispatch = useDispatch();
   const { busy, task, calledOff, workOut } = useWorkOut();
   // While the panel is on what to export, it stays there to be looked through.
@@ -201,6 +203,12 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const checked = useMemo(() => hasAgainst(result), [result]);
   const onAgainst = useCallback((on: boolean) => dispatch({ type: "setStockAgainst", on }), [dispatch]);
   const seen = againstAt(result, at);
+  // After a turn: the face underneath's difference, and the places that still join a part, ringed in the frame of the side up.
+  const seenBelow = againstBelowAt(result, at);
+  const rings = useMemo(
+    () => (made.design ? ringsOf(result.models as JoinedModel[] | undefined, sideUpFlips(result.steps, at), placedBoard(made.design)) : []),
+    [result, made, at],
+  );
 
   // The panel follows to the entry shown, unless it stays.
   const go = (to: number) => dispatch({ type: "setTimelineAt", at: to, open: !stay });
@@ -310,6 +318,10 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         onAgainst={checked ? onAgainst : undefined}
         difference={seen?.difference}
         differenceKinds={seen?.kinds}
+        differenceBelow={seenBelow?.difference}
+        differenceBelowKinds={seenBelow?.kinds}
+        rings={rings}
+        ringed={ringedPlace}
         smallest={result.smallest}
         scope={step ? `tl:${step.stepId}` : undefined}
       />

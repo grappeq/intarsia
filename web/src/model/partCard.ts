@@ -14,6 +14,7 @@ import type { Action } from "../state/store";
 import { hasAgainst } from "./againstSeen";
 import { partWords, type Named } from "./partName";
 import { smallestSaid } from "./smallest";
+import { cleanSides, leftBetweenRow, sideRows, stillJoinedRow, type JoinedTable, type Say } from "./between";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[] };
@@ -28,6 +29,10 @@ export interface CardLine {
   go?: Go;
   /** The words of the button that works the stock out, where the line says there is nothing to go by yet. */
   action?: string;
+  /** What the part's line over the 3D view says in its place, where that is not the row's words. */
+  lineText?: string;
+  /** The places a row opens into: what still joins a part. */
+  table?: JoinedTable;
 }
 
 /** What the card says of a part. */
@@ -121,6 +126,15 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   // The rows: faults first, then what is still to cut as one line, then the plain facts. One line to a row, eight at most.
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
+  // In a list with a turn each side says its own; the rows of the list as a whole (what a step took, what is left) are not said twice.
+  const turned = (part.sides?.length ?? 0) > 0;
+  const say: Say = {
+    names,
+    quoted,
+    unaccounted: (side) => unaccountedCut(side as PartChecked, smallest),
+    toStep,
+    toEnd,
+  };
 
   // A step cut the part free of the stock and nothing holds it at the end: the worst there is.
   const loose = (part as PartChecked & { cutLoose?: CutLoose | null }).cutLoose;
@@ -141,7 +155,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const worst = (found: (Found & { stepId: string }) | null | undefined) => (found && usable(found.most) ? found : null);
   const tied = worst(part.tied);
   const drawn = worst(part.drawn);
-  if (tied) {
+  if (tied && !turned) {
     const name = names.get(tied.stepId);
     faults.push({
       key: "tied",
@@ -153,7 +167,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   }
   // A cut standing at the end that no step named accounts for: where none is named, or where it is deeper than the worst of them.
   const standing = unaccountedCut(part, smallest);
-  if (standing) {
+  if (standing && !turned) {
     faults.push({
       key: "cut",
       tone: "check",
@@ -186,10 +200,19 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
 
   // What is still to cut, as one line.
   const todo = toCutLine(part.shapes, project);
-  const held = heldOutlineRow(part.shapes, project);
+  // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
+  const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
+  const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
+  const between = turned ? leftBetweenRow(part.leftBetween, say) : null;
+  const eachSide = turned ? sideRows(part.sides ?? [], say) : { faults: [], facts: [] };
+  if (between) faults.push(between);
+  faults.push(...eachSide.faults);
+  // Nothing to say of any side, and nothing left between: one quiet line, after what joins.
+  const sidesClean = turned && !between && eachSide.faults.length === 0 && eachSide.facts.length === 0 ? [cleanSides(part.sides?.length ?? 0)] : [];
+  facts.unshift(...eachSide.facts);
 
   // What a drawn step did, plainly; material left; material on slopes.
-  if (drawn) {
+  if (drawn && !turned) {
     const name = names.get(drawn.stepId);
     facts.push({
       key: "drawn",
@@ -199,7 +222,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toStep(drawn.stepId),
     });
   }
-  if (usable(final.left?.most)) {
+  if (!turned && usable(final.left?.most)) {
     const places = part.places?.count;
     facts.push({
       key: "left",
@@ -210,7 +233,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  if (usable(final.leftSloped?.most)) {
+  if (!turned && usable(final.leftSloped?.most)) {
     facts.push({
       key: "sloped",
       tone: "plain",
@@ -219,7 +242,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  const lines = [...faults, ...(todo ? [todo] : []), ...(held ? [held] : []), ...facts];
+  const lines = [...faults, ...(todo ? [todo] : []), ...(held ? [held] : []), ...sidesClean, ...facts];
   if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the part has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
   return { state: "checked", lines };
 }
@@ -338,6 +361,15 @@ export function goActions(go: Go, now: { arranging: boolean; activeStepId: strin
   ];
 }
 
+/**
+ * What a click on a row of the table of what still joins a part does: on the row already ringed, it clears the ring; on another, it
+ * goes to the stock where the row's "Show" goes and rings that place.
+ */
+export function ringClickActions(table: { model: number }, place: number, go: Go | undefined, ringed: { model: number; place: number } | null, now: { arranging: boolean; activeStepId: string | null }): Action[] {
+  if (ringed && ringed.model === table.model && ringed.place === place) return [{ type: "setRingedPlace", place: null }];
+  return [...(go ? goActions(go, now) : []), { type: "setRingedPlace", place: { model: table.model, place } }];
+}
+
 /** One line of the stock view, and of Export, for a part: its name, and the one thing most worth saying of it. */
 export interface PartLine {
   /** The part's id; -1 for the line that says how many more parts there are. */
@@ -362,7 +394,9 @@ export function lineOf(card: Card): CardLine | null {
   if (card.state === "notWorked" || card.state === "calledOff" || card.state === "stale") return { key: "state", tone: "quiet", text: card.text, action: card.action };
   if (card.state === "failed") return { key: "state", tone: "check", text: card.text, title: card.title, action: card.action };
   if (card.state !== "checked") return null;
-  return card.lines.find((l) => l.tone === "check") ?? card.lines.find((l) => l.key === "tocut") ?? card.lines[0] ?? null;
+  const first = card.lines.find((l) => l.tone === "check") ?? card.lines.find((l) => l.key === "tocut") ?? card.lines[0] ?? null;
+  // The line over the 3D view may say a row in other words; the row's own are the card's.
+  return first?.lineText !== undefined ? { ...first, text: first.lineText, lineText: undefined, table: undefined } : first;
 }
 
 /** The most lines of parts there are room for: the faults first, and a word for the rest. */

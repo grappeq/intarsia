@@ -23,3 +23,22 @@ export function againstAt<T extends Float32Array | Uint8Array>(
   if (!snapshot?.against || snapshot.against.length === 0) return undefined;
   return { difference: snapshot.against, kinds: snapshot.againstKinds };
 }
+
+/**
+ * The difference of the face underneath at one point of the list, in the frame of the side up, as the 3D view is given it: undefined
+ * before the first turn (the core gives it empty) and for a core that lacks it. The snapshot's type does not name it yet, so it is
+ * read through a structure of its own.
+ */
+export function againstBelowAt(
+  result: { snapshots?: object[] } | null | undefined,
+  at: number,
+): { difference: Float32Array; kinds: Uint8Array | undefined } | undefined {
+  const snapshot = result?.snapshots?.[at] as { againstBelow?: Float32Array; againstBelowKinds?: Uint8Array } | undefined;
+  if (!snapshot?.againstBelow || snapshot.againstBelow.length === 0) return undefined;
+  return { difference: snapshot.againstBelow, kinds: snapshot.againstBelowKinds };
+}
+
+/** The map the words under the pointer and the colours are read from: the side up's looked at from above, the face underneath's looked at from below. */
+export function mapFor<T>(look: "above" | "below", above: T | null, below: T | null): T | null {
+  return look === "below" ? below : above;
+}

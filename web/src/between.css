@@ -1,0 +1,64 @@
+/*
+ * What is left between the sides and what still joins a part: the row of the part's detail that opens into a table of places, and the
+ * short lines under a step's Depth and Tabs. In a sheet of its own: app.css is on the size guard's list.
+ */
+
+/* The row "Still joined in N places" is a button that opens the table; the "?" and "Show" stay on its line, the table lies under them
+   at the full width of the card and wraps: it does not scroll sideways. */
+.part-rows li.joined {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.part-rows li.joined > .joined-head {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.joined-table {
+  flex: 1 1 100%;
+  min-width: 0;
+  width: 100%;
+  margin: 4px 0 2px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.joined-table th,
+.joined-table td {
+  padding: 2px 0;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.joined-table th:last-child,
+.joined-table td:last-child {
+  width: 6.5em;
+  padding-left: 8px;
+}
+.joined-table th {
+  font-weight: 600;
+  color: var(--muted);
+}
+.joined-table tr.ringed td {
+  background: color-mix(in srgb, var(--accent, currentColor) 12%, transparent);
+}
+/* The row's button holds the what and, under it in muted, where. */
+.joined-table .joined-pick {
+  display: block;
+  min-width: 0;
+  text-align: left;
+}
+.joined-table .joined-pick > .muted {
+  display: block;
+}
+
+/* A line under a step's Depth or Tabs that says what a later side did to it. */
+.after-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.after-note.warn {
+  color: var(--warn, inherit);
+}

@@ -30,6 +30,7 @@ import type {
   Tool,
   ToolLists,
 } from "../core/types";
+import type { RingedPlace } from "../model/joinedRings";
 import * as db from "../storage/home";
 import { keepsOnlyHere, startProblem } from "../storage/places";
 import { sweepModels } from "../storage/db";
@@ -185,6 +186,8 @@ export interface AppState {
   timelineAt: number;
   /** The stock's 3D view compares the stock with the parts, in colours: on unless unticked, and it starts on. Unticked, the address says so. */
   stockAgainst: boolean;
+  /** The place that still joins a part which a row of the part's table asked to have ringed in the stock's 3D view; null for none. Not kept. */
+  ringedPlace: RingedPlace | null;
   /**
    * The rapid move through material in hand, which the alert lists and the 3D view shows: where it is (`scope`, the file the 3D view
    * shows it in), its number among the file's rapid problems from 1, and the line it is at, to tell that the file is the one. `tick`
@@ -334,6 +337,7 @@ export type Action =
   | { type: "setTimelineAt"; at: number; open?: boolean }
   /** Ticks the stock's 3D view to be coloured by its difference from the 3D models, or not. */
   | { type: "setStockAgainst"; on: boolean }
+  | { type: "setRingedPlace"; place: RingedPlace | null }
   /** Puts a rapid move through material in hand, or none: see `rapidHand`. */
   | { type: "setRapidHand"; hand: Omit<RapidHand, "tick"> | null }
   | { type: "setPanelPage"; page: PanelPage }
@@ -399,6 +403,7 @@ export const initial: AppState = {
   timeline: null,
   timelineAt: 0,
   stockAgainst: true,
+  ringedPlace: null,
   rapidHand: null,
   stage: "drawing",
   panelPage: "list",
@@ -560,6 +565,7 @@ function step(state: AppState, action: Action): AppState {
         timeline: null,
         timelineAt: 0,
         stockAgainst: true,
+        ringedPlace: null,
         rapidHand: null,
         stage: "drawing",
         restore: null,
@@ -723,6 +729,7 @@ function step(state: AppState, action: Action): AppState {
       return {
         ...state,
         timeline: action.timeline,
+        ringedPlace: null,
         stockAt: null,
         timelineAt: Math.min(
           state.timelineAt,
@@ -733,6 +740,11 @@ function step(state: AppState, action: Action): AppState {
       return { ...state, rapidHand: action.hand ? { ...action.hand, tick: (state.rapidHand?.tick ?? 0) + 1 } : null };
     case "setStockAgainst":
       return state.stockAgainst === action.on ? state : { ...state, stockAgainst: action.on };
+    case "setRingedPlace": {
+      const was = state.ringedPlace;
+      const now = action.place;
+      return was === now || (was && now && was.model === now.model && was.place === now.place) ? state : { ...state, ringedPlace: now };
+    }
     case "setPanelPage":
       return { ...state, panelPage: action.page };
     case "setTimelineAt": {
@@ -740,7 +752,9 @@ function step(state: AppState, action: Action): AppState {
         0,
         Math.min(action.at, state.timeline?.result?.steps.length ?? 0),
       );
-      if (!action.open) return { ...state, timelineAt: at };
+      // Another point of the list is another picture: a place ringed on the first is not asked for on it.
+      const ringedPlace = at === state.timelineAt ? state.ringedPlace : null;
+      if (!action.open) return { ...state, timelineAt: at, ringedPlace };
       // The entry as the project has it now; one that is gone since leaves the list.
       const id =
         at > 0 ? state.timeline?.result?.steps[at - 1]?.stepId : undefined;
@@ -748,6 +762,7 @@ function step(state: AppState, action: Action): AppState {
       return {
         ...state,
         timelineAt: at,
+        ringedPlace,
         activeStepId: step?.id ?? null,
         selection: [],
         selectedParts: [],
@@ -770,6 +785,7 @@ function step(state: AppState, action: Action): AppState {
           output: null,
           timeline: null,
           timelineAt: 0,
+          ringedPlace: null,
           stage: "drawing",
           view: "design",
           arranging: false,

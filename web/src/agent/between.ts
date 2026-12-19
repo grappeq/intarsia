@@ -1,0 +1,138 @@
+// What an agent is told of how a list that turns the material leaves each part: what each side did to it, what stands between two
+// sides' cuts, what still joins it, and for a step that stops short of another side's cut or has tabs, what became of them. Free of the
+// window and of the core. A list with no turn gives the core none of it, and none of these names are in its answers.
+
+import type { Found, Joint, LastCut, PartChecked, Project, StockTimeline, TimelineStep } from "../core/types";
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+
+/** What the words of the sides, of what stands between them and of what joins mean, said once with the answer of a list with a turn. */
+export const BETWEEN_MEANING =
+  " The list turns the material over, so each part is also told side by side (sides: what each side's own steps took out of it, and on the last side of each face what stands over it seen from that face; a side's number is its place in the list, side 1 first). leftBetweenSides is material that stands between the cuts of two sides where both have cut over one another and the part has nothing between: it joins the part to the rest of the stock, and is a FAULT to report (places, the thickest in mm and where, its area; lastCutBy is the later step that cut there, shortBy how far it stops short of the other side's cut and meetsAtDepth the depth from its own face that would meet it). The file is still given. stillJoined is what holds the part to the stock after the last step, place by place: a tab (with the step that made it, asCut its thickness as cut, and where a later side cut into it cutIntoFrom the side and cutIntoBy the step; thickness is what is left) or other material beside the part; list holds at most 12 and more says how many it left out. A tab cut into is a plain fact, a FAULT only where nothing is left of it. Every `at` is in the drawing's frame, whichever side is up. In steps, shortOf says a step stops short of another side's cut and tabsHeld how many of a step's tabs stand whole after the last step.";
+
+/** The name of a step, or its id where the project has none such. */
+function stepName(project: Project, id: string): string {
+  return project.steps.find((s) => s.id === id)?.name ?? id;
+}
+
+function foundIn(found: Found | null | undefined) {
+  if (!found || !usable(found.most)) return null;
+  return {
+    most: r3(found.most),
+    ...(Array.isArray(found.at) && usable(found.at[0]) && usable(found.at[1]) ? { at: [r3(found.at[0]), r3(found.at[1])] } : {}),
+    ...(usable(found.area) ? { area: r3(found.area) } : {}),
+  };
+}
+
+function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project) {
+  const said = foundIn(found);
+  return said && found ? { ...said, stepId: found.stepId, step: stepName(project, found.stepId) } : null;
+}
+
+/** A side's line: what it did, said as the part's own says it. */
+function sideSays(side: NonNullable<PartChecked["sides"]>[number]): string {
+  const bits: string[] = [];
+  if (side.tied && usable(side.tied.most)) bits.push(`FAULT: a step of this side tied to the model took up to ${r3(side.tied.most)} mm out of the part`);
+  if (side.drawn && usable(side.drawn.most)) bits.push(`a drawn step of this side took up to ${r3(side.drawn.most)} mm out of the part, as drawn`);
+  if (side.end?.cutInto && usable(side.end.cutInto.most)) bits.push(`seen from this face the stock stands up to ${r3(side.end.cutInto.most)} mm below the part`);
+  if (side.end?.left && usable(side.end.left.most)) bits.push(`material left up to ${r3(side.end.left.most)} mm${side.places ? ` in ${side.places.count} place${side.places.count === 1 ? "" : "s"}` : ""}`);
+  if (side.end?.leftSloped && usable(side.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(side.end.leftSloped.most)} mm`);
+  return bits.length > 0 ? bits.join("; ") : "this side is as the part has it";
+}
+
+function lastCutIn(last: LastCut | null | undefined, project: Project) {
+  if (!last) return null;
+  return { stepId: last.stepId, step: stepName(project, last.stepId), side: last.side, shortBy: r3(last.shortBy), meetsAtDepth: r3(last.meets) };
+}
+
+function jointIn(joint: Joint, project: Project) {
+  const tab = joint.kind === "tab";
+  return {
+    kind: joint.kind,
+    ...(tab && joint.stepId !== undefined ? { stepId: joint.stepId, step: stepName(project, joint.stepId) } : {}),
+    at: [r3(joint.at[0]), r3(joint.at[1])],
+    length: r3(joint.length),
+    // What it holds by: of a tab, what is left of it.
+    thickness: r3(tab && usable(joint.left) ? joint.left : joint.thickest),
+    ...(tab ? { ...(usable(joint.asCut) ? { asCut: r3(joint.asCut) } : {}), ...(joint.cutIntoFrom !== undefined ? { cutIntoFrom: joint.cutIntoFrom } : {}), ...(joint.cutIntoBy !== undefined ? { cutIntoBy: stepName(project, joint.cutIntoBy), cutIntoByStepId: joint.cutIntoBy } : {}) } : {}),
+  };
+}
+
+/** For a part, what a list with a turn adds: its sides, what stands between them and what still joins it. Nothing for a part of a list with no turn. */
+export function betweenAs(part: PartChecked, project: Project) {
+  const { sides, leftBetween: web, stillJoined: joined } = part;
+  return {
+    ...(sides && sides.length > 0
+      ? {
+          sides: sides.map((side) => ({
+            side: side.side,
+            face: side.face,
+            says: sideSays(side),
+            tookOutByStepTiedToTheModel: worstIn(side.tied, project),
+            tookOutByDrawnStep: worstIn(side.drawn, project),
+            ...(side.end ? { left: foundIn(side.end.left), leftSloped: foundIn(side.end.leftSloped), cutInto: foundIn(side.end.cutInto) } : {}),
+            ...(side.places ? { placesLeft: { count: side.places.count, area: r3(side.places.area) } } : {}),
+          })),
+        }
+      : {}),
+    ...(web
+      ? {
+          leftBetweenSides: {
+            places: web.places,
+            thickest: r3(web.thickest),
+            at: [r3(web.at[0]), r3(web.at[1])],
+            area: r3(web.area),
+            between: web.between,
+            lastCutBy: lastCutIn(web.lastCut, project),
+            largest: web.largest.map((p) => ({ thickest: r3(p.thickest), at: [r3(p.at[0]), r3(p.at[1])], area: r3(p.area), between: p.between, lastCutBy: lastCutIn(p.lastCut, project) })),
+          },
+        }
+      : {}),
+    ...(joined
+      ? {
+          stillJoined: {
+            places: joined.places,
+            tabs: joined.tabs,
+            others: joined.others,
+            thinnest: joined.thinnest === null || !usable(joined.thinnest) ? null : r3(joined.thinnest),
+            list: joined.list.map((j) => jointIn(j, project)),
+            ...(joined.more > 0 ? { more: joined.more } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** For a step of the list, what a turn adds: that it stops short of another side's cut, and what became of its tabs. */
+export function stepBetweenAs(step: TimelineStep, project: Project) {
+  const short = step.shortOf;
+  const held = step.tabsHeld;
+  return {
+    ...(short
+      ? { shortOf: { fromSide: short.fromSide, places: short.places, shortBy: r3(short.shortBy), meetsAtDepth: r3(short.meets), at: [r3(short.at[0]), r3(short.at[1])] } }
+      : {}),
+    ...(held
+      ? {
+          tabsHeld: {
+            tabs: held.tabs,
+            whole: held.whole,
+            gone: held.gone,
+            cutInto: held.cutInto.map((t) => ({
+              at: [r3(t.at[0]), r3(t.at[1])],
+              asCut: r3(t.asCut),
+              left: t.left === null || !usable(t.left) ? null : r3(t.left),
+              ...(t.side !== undefined ? { cutIntoFromSide: t.side } : {}),
+              ...(t.stepId !== undefined ? { cutIntoBy: stepName(project, t.stepId), cutIntoByStepId: t.stepId } : {}),
+            })),
+            ...(held.more > 0 ? { more: held.more } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Whether the list the core worked out turns the material, as far as it says: some part has sides. */
+export function listTurns(result: StockTimeline): boolean {
+  return (result.models ?? []).some((m) => (m.sides?.length ?? 0) > 0);
+}

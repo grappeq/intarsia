@@ -6,6 +6,7 @@ import { useApp, useDispatch, type TabMode } from "../state/store";
 import { escapeOnMode, evenShown, placesWords, startFromEven, tabsShown, withEvenStart, withUsedCleared, type EvenPress, type TabsWay } from "../state/tabPlaces";
 import { PictureChoice, TABS_PICTURES } from "./PictureChoice";
 import { TabFields } from "./SetupFields";
+import { TabsHeldNote } from "./AfterNotes";
 
 /**
  * A step's one Tabs section: the pictures None, Evenly and By hand, one of them chosen, and under them only what that one needs
@@ -35,6 +36,7 @@ export function TabsSection(props: {
       <PictureChoice label="Tabs" help="tabs" value={way} options={options} onChange={props.onWay} />
       {shown.size && <TabFields setup={setup} onChange={onSetup} spacing={shown.spacing} />}
       {shown.places && way !== "none" && <TabPlaces step={step} way={way} />}
+      {shown.size && <TabsHeldNote stepId={step.id} />}
       {shown.vbit && <p className="hint warn">{sentenceCase(props.bitName ?? "a V-bit")} leaves no tabs.</p>}
       {props.hint && <p className="hint">{props.hint}</p>}
     </>

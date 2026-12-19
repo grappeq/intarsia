@@ -95,6 +95,7 @@ import { ToolShape } from "./ToolShape";
 import { HelpTip } from "./HelpTip";
 import { restPatch } from "../model/restMarks";
 import { TabsSection } from "./TabPlaces";
+import { ShortOfNote } from "./AfterNotes";
 import { withTabsWay, type TabsWay } from "../state/tabPlaces";
 import type { HelpTopic } from "./help";
 import { OriginField } from "./OriginField";
@@ -825,6 +826,7 @@ function OpEditor({ step }: { step: Step }) {
                 <StartDepthField value={inlay.startDepth} help="pocketStart" onChange={(startDepth) => setInlay({ startDepth })} />
               </div>
               <StartDepthNote start={inlay.startDepth} end={inlay.depth} what="pocket" />
+              <ShortOfNote stepId={step.id} />
               <div className="check-row">
                 <label className="check">
                   <input type="checkbox" checked={inlay.rest === true} onChange={(e) => setInlay(restPatch(e.target.checked))} />
@@ -1241,7 +1243,10 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
         // Only a file written elsewhere has both: typing the start, or ticking the box, keeps one.
         <p className="hint warn">This facing has both material above the surface and a start {fmt(start)} mm below it, which cannot be cut: type where it starts.</p>
       ) : (
-        <StartDepthNote start={start} end={inlay.depth} what="facing" />
+        <>
+          <StartDepthNote start={start} end={inlay.depth} what="facing" />
+          <ShortOfNote stepId={step.id} />
+        </>
       )}
       {!whole && fromInlay !== null && (
         <label className="check">
@@ -1552,6 +1557,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
         </p>
       )}
       <StartDepthNote start={inlay.startDepth} end={inlay.depth ?? thickness} what="cut" />
+      <ShortOfNote stepId={step.id} />
       {(bit ? inlay.tabs : !onlyLines) && (
         <TabsSection
           step={step}

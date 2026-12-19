@@ -1,0 +1,245 @@
+// What a list that turns the material says of a part and of its steps once the sides are held against one another: what stands between
+// two sides' cuts, each side's own check, what still joins the part, a step that stops short of another side's cut and the tabs of a
+// step held. Plain functions free of the window; the part's card (model/partCard.ts), the step's panel and an agent's answers say them.
+// Nothing here is called for a list with no turn: the core gives none of it there.
+
+import type { Found, Joint, LeftBetween, PartChecked, ShortOf, SideChecked, StillJoined, TabsHeld } from "../core/types";
+import type { CardLine, Go } from "./partCard";
+
+/** What the words of the rows need from the card: the steps' names, how a name and a depth are said, and where a click leads. */
+export interface Say {
+  names: ReadonlyMap<string, string>;
+  quoted: (name: string, short?: boolean) => string;
+  /** The cut into a part at the end of a side that no step named accounts for, or null. */
+  unaccounted: (part: Pick<PartChecked, "end" | "tied" | "drawn">) => Found | null;
+  toStep: (stepId: string) => Go | undefined;
+  toEnd: Go;
+}
+
+/** One row of the table of what still joins a part. */
+export interface JoinedRow {
+  what: string;
+  at: string;
+  thick: string;
+}
+
+/** The table behind the row "Still joined": the rows the core listed, and how many more places there are that it did not. */
+export interface JoinedTable {
+  rows: JoinedRow[];
+  more: number;
+  /** The part's index among the timeline's models, as the rings of the 3D view number it (`ringsOf`); a row's place is its index in `rows`. */
+  model: number;
+}
+
+const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Millimetres to a hundredth, without a trailing zero: 0.36, 3, 0.4. */
+export function mmShort(n: number): string {
+  return `${Math.round(n * 100) / 100 + 0}`;
+}
+
+/** Millimetres to a hundredth with at least one decimal, to set two thicknesses beside each other: 1.0, 0.4, 0.36. */
+export function mmOne(n: number): string {
+  const text = mmShort(n);
+  return text.includes(".") ? text : `${text}.0`;
+}
+
+/** A side as the screen names it, from its number: "Side 2". */
+export function sideLabel(side: number): string {
+  return `Side ${side}`;
+}
+
+/** Where, for a hover or a row: "X 30.0 Y 10.0". */
+function whereAt(at: [number, number]): string {
+  return `X ${at[0].toFixed(1)} Y ${at[1].toFixed(1)}`;
+}
+
+/** The sides' numbers said together: "side 1", "sides 1 and 3". */
+function sidesWords(sides: number[]): string {
+  const sorted = [...new Set(sides)].sort((a, b) => a - b);
+  if (sorted.length === 1) return `side ${sorted[0]}`;
+  return `sides ${sorted.slice(0, -1).join(", ")} and ${sorted[sorted.length - 1]}`;
+}
+
+/** The row of what stands between two sides at a part, a fault: the file is still given. Null where nothing does. */
+export function leftBetweenRow(between: LeftBetween | undefined, say: Say): CardLine | null {
+  if (!between || between.places < 1 || !usable(between.thickest)) return null;
+  const last = between.lastCut;
+  const name = last ? say.names.get(last.stepId) : undefined;
+  const lastWords = last
+    ? ` The last step to cut there, ${name !== undefined ? say.quoted(name, false) : "a later step"}, stops ${mmShort(last.shortBy)} mm short of the cut from side ${between.between[0] === last.side ? between.between[1] : between.between[0]}: a depth of ${mmShort(last.meets)} mm meets it.`
+    : "";
+  return {
+    key: "between",
+    tone: "check",
+    text: `Left between the sides: up to ${mmShort(between.thickest)} mm in ${plural(between.places, "place", "places")}`,
+    title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, the thickest ${mmShort(between.thickest)} mm at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
+    go: say.toEnd,
+  };
+}
+
+/**
+ * The rows of what each side did to a part, a side only where it has something to say, its number at the start of the row: a cut into
+ * by a step tied to the model (a fault), a cut no step named accounts for (a fault), a cut as drawn, material left, material left on
+ * slopes. `faults` and `facts` are kept apart so that the card sets faults first.
+ */
+export function sideRows(sides: SideChecked[], say: Say): { faults: CardLine[]; facts: CardLine[] } {
+  const faults: CardLine[] = [];
+  const facts: CardLine[] = [];
+  const worst = (found: (Found & { stepId: string }) | null | undefined) => (found && usable(found.most) ? found : null);
+  for (const side of sides) {
+    const label = sideLabel(side.side);
+    const tied = worst(side.tied);
+    const drawn = worst(side.drawn);
+    const tiedName = tied ? say.names.get(tied.stepId) : undefined;
+    const drawnName = drawn ? say.names.get(drawn.stepId) : undefined;
+    if (tied) {
+      faults.push({
+        key: `side${side.side}-tied`,
+        tone: "check",
+        text: `${label} · Cut into by ${tiedName !== undefined ? say.quoted(tiedName) : "an operation with depths from the part"}: up to ${mmShort(tied.most)} mm`,
+        title: `${tiedName !== undefined ? say.quoted(tiedName, false) : "An operation with depths from the part"}, cut from ${side.sideName}, took ${mmShort(tied.most)} mm out of the part. The picture after that step shows it. The file is still given.`,
+        go: say.toStep(tied.stepId),
+      });
+    }
+    const standing = say.unaccounted({ end: side.end ?? { left: null, leftSloped: null, cutInto: null }, tied: side.tied, drawn: side.drawn });
+    if (standing) {
+      faults.push({
+        key: `side${side.side}-cut`,
+        tone: "check",
+        text: `${label} · Cut into, by no step known: up to ${mmShort(standing.most)} mm`,
+        title: `Seen from the face of ${side.sideName}, the stock stands below the part, deeper than any step named took it.`,
+        go: say.toEnd,
+      });
+    }
+    if (drawn) {
+      facts.push({
+        key: `side${side.side}-drawn`,
+        tone: "plain",
+        text: `${label} · Cut as drawn${drawnName !== undefined ? ` by ${say.quoted(drawnName)}` : ""}: up to ${mmShort(drawn.most)} mm`,
+        title: `${drawnName !== undefined ? say.quoted(drawnName, false) : "An operation on drawn shapes"}, cut from ${side.sideName}, took ${mmShort(drawn.most)} mm out of the part: an inlay or an engraving over it, as meant.`,
+        go: say.toStep(drawn.stepId),
+      });
+    }
+    const left = side.end?.left;
+    if (left && usable(left.most)) {
+      const places = side.places?.count;
+      facts.push({
+        key: `side${side.side}-left`,
+        tone: "plain",
+        text: `${label} · Material left: up to ${mmShort(left.most)} mm${places ? ` in ${plural(places, "place", "places")}` : ""}`,
+        title: `Seen from the face of ${side.sideName}, material stands over the part's level faces by up to ${mmShort(left.most)} mm.`,
+        go: say.toEnd,
+      });
+    }
+    const sloped = side.end?.leftSloped;
+    if (sloped && usable(sloped.most)) {
+      facts.push({
+        key: `side${side.side}-sloped`,
+        tone: "plain",
+        text: `${label} · Material left on slopes: up to ${mmShort(sloped.most)} mm`,
+        title: `Seen from the face of ${side.sideName}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm. A pocket down to the part cuts it, as stairs.`,
+        go: say.toEnd,
+      });
+    }
+  }
+  return { faults, facts };
+}
+
+/** The one quiet row for sides that have nothing to say. */
+export function cleanSides(count: number): CardLine {
+  return { key: "sides-clean", tone: "quiet", text: count === 2 ? "Both sides are as the part has them" : "Every side is as the part has it" };
+}
+
+/** A length along an edge, short: whole millimetres from 10 on, a tenth below ("40", "2.5"). */
+function lengthShort(mm: number): string {
+  return mm >= 10 ? `${Math.round(mm)}` : mmShort(Math.round(mm * 10) / 10);
+}
+
+/** Where, in a row of the table, whole millimetres: "X 10, Y 30". */
+function placeShort(at: [number, number]): string {
+  return `X ${Math.round(at[0])}, Y ${Math.round(at[1])}`;
+}
+
+/** One place that joins, as a row of the table: what holds it (and where, as a muted second line), how thick. */
+export function joinedRow(joint: Joint): JoinedRow {
+  const at = placeShort(joint.at);
+  if (joint.kind === "tab") {
+    const asCut = joint.asCut ?? joint.thickest;
+    const left = joint.left ?? joint.thinnest;
+    const cut = joint.cutIntoFrom !== undefined;
+    return {
+      what: cut ? `Tab, cut into from side ${joint.cutIntoFrom}` : "Tab",
+      at,
+      thick: cut || left < asCut - 1e-6 ? `${mmOne(left)} of ${mmOne(asCut)} mm` : `${mmOne(asCut)} mm`,
+    };
+  }
+  return {
+    what: `Other material, ${lengthShort(joint.length)} mm long`,
+    at,
+    thick: Math.abs(joint.thickest - joint.thinnest) < 0.005 ? `${mmShort(joint.thickest)} mm` : `${mmShort(joint.thinnest)} to ${mmShort(joint.thickest)} mm`,
+  };
+}
+
+/**
+ * The one row of what still joins a part after the last step, which opens a table of the places. `lineText` is what the part's line
+ * over the 3D view says: the thinnest as well. Null where nothing joins it.
+ */
+export function stillJoinedRow(joined: StillJoined | undefined, say: Say, model = 0): (CardLine & { table: JoinedTable }) | null {
+  if (!joined || joined.places < 1) return null;
+  const kinds = [joined.tabs > 0 ? plural(joined.tabs, "tab", "tabs") : "", joined.others > 0 ? plural(joined.others, "other", "others") : ""].filter(Boolean).join(", ");
+  const text = `Still joined in ${plural(joined.places, "place", "places")}${kinds ? `: ${kinds}` : ""}`;
+  const thinnest = usable(joined.thinnest) ? `, the thinnest ${mmShort(joined.thinnest)} mm` : "";
+  return {
+    key: "joined",
+    tone: "plain",
+    text,
+    lineText: `${text}${thinnest}`,
+    title: `After the last step, material still runs from the part to the rest of the stock in ${plural(joined.places, "place", "places")}. Tabs are as meant; other material is left beside the part and holds it too.`,
+    go: say.toEnd,
+    table: { rows: joined.list.map(joinedRow), more: joined.more, model },
+  };
+}
+
+/** What a step that stops short of another side's cut says in its panel, under Depth. */
+export function shortOfWords(short: ShortOf | undefined): string | null {
+  if (!short || !usable(short.shortBy) || !usable(short.meets)) return null;
+  return `${mmShort(short.shortBy)} mm short of the cut from side ${short.fromSide}. ${mmShort(short.meets)} mm meets it.`;
+}
+
+/**
+ * What a step with tabs says under its Tabs once the list is done: how many are cut into, from which side, and what is left. A
+ * fault only where nothing is left of a tab. Null where every tab stands whole.
+ */
+export function tabsHeldWords(held: TabsHeld | undefined): { text: string; warn: boolean } | null {
+  if (!held || held.tabs < 1) return null;
+  const cut = held.tabs - held.whole;
+  if (cut < 1) return null;
+  const sides = held.cutInto.flatMap((t) => (t.side !== undefined ? [t.side] : []));
+  const from = sides.length > 0 ? ` from ${sidesWords(sides)}` : "";
+  const lefts = held.cutInto.flatMap((t) => (t.left !== null && usable(t.left) ? [t.left] : []));
+  const least = lefts.length > 0 ? Math.min(...lefts) : null;
+  const tail =
+    held.gone > 0
+      ? `, nothing left of ${held.gone === cut ? (cut === 1 ? "it" : "them") : `${held.gone} of them`}`
+      : least !== null
+        ? cut === 1
+          ? `, ${mmShort(least)} mm left`
+          : `, the least left ${mmShort(least)} mm`
+        : "";
+  return { text: `After the last step: ${cut} of ${plural(held.tabs, "tab", "tabs")} cut into${from}${tail}.`, warn: held.gone > 0 };
+}
+
+/**
+ * The words under a step's Depth and Tabs, from what the stock was last worked out to be. Nothing where it is not worked out, was
+ * worked out for another project than the one now (its numbers would not be this step's), or the step says nothing.
+ */
+export function stepAfterWords(
+  timeline: { project: unknown; result: { steps: { stepId: string; shortOf?: ShortOf; tabsHeld?: TabsHeld }[] } | null } | null,
+  project: unknown,
+  stepId: string,
+): { short: string | null; tabs: { text: string; warn: boolean } | null } {
+  const step = timeline && timeline.project === project ? timeline.result?.steps.find((s) => s.stepId === stepId) : undefined;
+  return { short: shortOfWords(step?.shortOf), tabs: tabsHeldWords(step?.tabsHeld) };
+}
