@@ -2,9 +2,8 @@
 //! that turns the material.
 //!
 //! - **What stands** is read cell by cell with every view counted: the top
-//!   less the underside, a cell open where every view has it open, a sliver
-//!   along the edge of two cuts on grids a cell apart read with the other
-//!   face's cut, and the part's edge as the stock has it ([`super::stands`]).
+//!   less the underside, a cell open where every view has it open
+//!   ([`super::stands`]). A cell is the part's where the part's map holds it.
 //! - **What runs from the part to the rest**: standing material off the
 //!   part, beside a cell of the part that stands, that hangs together, side
 //!   to side, out past the box round the part by more than [`RIM`], or to
@@ -109,6 +108,7 @@ pub(crate) struct Joins<'a> {
 /// rest of the stock; nothing of a part cut loose (`loose`).
 pub(crate) fn still_joined(part: &ModelMap, loose: bool, at: &Joins) -> StillJoined {
     let stock = at.stock;
+    debug_assert!(stock.fits(part), "a part not on the grid of the side up");
     let (nx, ny, cell) = (stock.nx, stock.ny, stock.cell);
     let Window { x0, y0, w, h } = part.window();
     if loose || w == 0 || h == 0 {
@@ -120,7 +120,7 @@ pub(crate) fn still_joined(part: &ModelMap, loose: bool, at: &Joins) -> StillJoi
     let (wx1, wy1) = ((x0 + w + grow).min(nx), (y0 + h + grow).min(ny));
     let (ww, wh) = (wx1 - wx0, wy1 - wy0);
     let global = |l: usize| (wy0 + l / ww) * nx + wx0 + l % ww;
-    let is_part: Vec<bool> = (0..ww * wh).map(|l| stock.of_part(part, global(l))).collect();
+    let is_part: Vec<bool> = (0..ww * wh).map(|l| part.at(wx0 + l % ww, wy0 + l / ww).top.is_some()).collect();
     let off: Vec<bool> = (0..ww * wh).map(|l| !is_part[l] && stock.stands(global(l))).collect();
     let part_stands = |l: usize| is_part[l] && !stock.open(global(l));
     // On the edge of the window where it is not the stock's own edge; or on
@@ -239,8 +239,6 @@ fn joint(group: &[usize], touching: &[bool], holds: &[f32], ww: usize, wh: usize
 /// hangs together with first reaches out past.
 fn held_by(off: &[bool], ww: usize, wh: usize, thick: impl Fn(usize) -> f32, out_past: impl Fn(usize) -> bool) -> Vec<f32> {
     let n = ww * wh;
-    let thicks: Vec<f32> = (0..n).map(|l| if off[l] { thick(l) } else { f32::NAN }).collect();
-    let thick = |l: usize| thicks[l];
     let mut order: Vec<usize> = (0..n).filter(|&l| off[l]).collect();
     order.sort_by(|&a, &b| thick(b).total_cmp(&thick(a)).then(a.cmp(&b)));
     let mut out = vec![f32::NAN; n];

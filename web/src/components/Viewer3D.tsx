@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PocketPreview } from "../core/types";
-import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
+import { dimensionMarks, edgeMarks, gridBox, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
@@ -15,7 +15,7 @@ import { useApp, useDispatch } from "../state/store";
 import "./between3d.css";
 import { isRinged, ringVisible, straightDown, type JoinRing, type RingedPlace } from "../model/joinedRings";
 import { mapFor } from "../model/againstSeen";
-import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
+import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellUnder, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
 
 /** The farthest a finger may move between landing and lifting, px, for it to be a tap. */
@@ -208,9 +208,10 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     const lamp = new THREE.DirectionalLight(0xffffff, 0);
     scene.add(lamp);
 
-    const width = preview.nx * preview.cell;
-    const depth = preview.ny * preview.cell;
-    const centre = new THREE.Vector3(width / 2, depth / 2, 0);
+    // The board the grid covers, where the grid lies: off the corner by under half a cell after some turns.
+    const box = gridBox(preview);
+    const { width, depth } = box;
+    const centre = new THREE.Vector3(box.centre[0], box.centre[1], 0);
     const reach = Math.max(width, depth);
     sun.position.set(centre.x - reach, centre.y - reach * 0.6, reach * 1.2);
     lamp.position.set(centre.x - reach, centre.y - reach * 0.6, -thickness - reach * 1.2);
@@ -276,6 +277,9 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     };
 
     const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside, againstBelow ?? undefined);
+    // The grid's cells begin where the core says, off the corner by under half a cell after some turns.
+    const [startX, startY] = preview.start ?? [0, 0];
+    stock.position.set(startX, startY, 0);
     scene.add(stock);
     stockGroup.current = stock;
     // The parts of the 3D models, where they lie in the stock: drawn over the stock whatever is in front of them, as something
@@ -405,8 +409,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     const show = (e: PointerEvent) => {
       readout.style.display = "none";
       if (!dimensionsOn.current && !against && !againstBelow) return;
-      const box = renderer.domElement.getBoundingClientRect();
-      pointer.set(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
       raycaster.setFromCamera(pointer, camera);
       const { origin, direction } = raycaster.ray;
       const hit = surfaceHit(preview, origin.toArray() as Vec3, direction.toArray() as Vec3);
@@ -415,14 +419,14 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       if (dimensionsOn.current) said.push(`X ${hit.x.toFixed(1)}   Y ${hit.y.toFixed(1)}   Z ${hit.z === 0 ? "0, surface" : hit.z.toFixed(2)}`);
       // From above the side up's difference is read, from below the face underneath's.
       const read = mapFor(sideOfCamera(camera.position.z, thickness), against, againstBelow, hasUnder);
-      const off = read ? againstText(cellAt(read, preview.cell, hit.x, hit.y)) : null;
+      const off = read ? againstText(cellUnder(read, preview.cell, preview.start, hit.x, hit.y)) : null;
       if (off) said.push(off);
       if (said.length === 0) return;
       readout.textContent = said.join("   ");
       // Beside the cursor, flipped to its other side near the right and bottom edges.
-      const [x, y] = [e.clientX - box.left, e.clientY - box.top];
-      const flipX = x > box.width - 190 ? "translate(-100%, 0) translate(-14px, 0)" : "translate(14px, 0)";
-      const flipY = y > box.height - 50 ? "translate(0, -100%) translate(0, -10px)" : "translate(0, 16px)";
+      const [x, y] = [e.clientX - rect.left, e.clientY - rect.top];
+      const flipX = x > rect.width - 190 ? "translate(-100%, 0) translate(-14px, 0)" : "translate(14px, 0)";
+      const flipY = y > rect.height - 50 ? "translate(0, -100%) translate(0, -10px)" : "translate(0, 16px)";
       readout.style.transform = `translate(${x}px, ${y}px) ${flipX} ${flipY}`;
       readout.style.display = "";
     };

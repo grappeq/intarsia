@@ -154,3 +154,40 @@ fn a_locator_hole_right_through_stock_thinner_than_the_wall_needs_its_thickness_
     let said = said_of(&p, "t");
     assert!(said.len() == 1 && said[0].contains("has only 0.5 mm of material standing round it on side 2, now up, within 2 mm of its edge, less than the 1.5 mm it needs"), "{said:?}");
 }
+
+/// A locator hole of 6 mm, right through, at 20, 20 moved `by` along the
+/// axis the turn `about` reverses, and a pocket 4.5 deep from side 1, a
+/// rectangle whose near edge lies at 25 along that axis; then that turn,
+/// measured from the hole, on a material `w` by `h`.
+fn beside_a_pocket(w: f64, h: f64, about: Axis, by: f64) -> Project {
+    let (at, rect) = if about == Axis::Y { ([20.0 + by, 20.0], [25.0, 14.0, 31.0, 26.0]) } else { ([20.0, 20.0 + by], [14.0, 25.0, 26.0, 31.0]) };
+    let mut p = one_hole(at, vec![pocket("a", 8, 4.5)]);
+    if let Task::Turn(turn) = &mut p.steps[2].task {
+        *turn = Turn { origin: turn.origin.clone(), ..Turn::over(about) };
+    }
+    let design = p.design.as_mut().unwrap();
+    (design.width, design.height) = (w, h);
+    let [x0, y0, x1, y1] = rect;
+    design.regions.push(DesignRegion { outer: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], ..circle(8, [0.0, 0.0], 1.0) });
+    p
+}
+
+/// On the one sheet of cells, a material whose size is not a whole number
+/// of cells says of its locator hole what one of a whole number says, with
+/// the hole at every place, 0.01 mm apart, across where the ring round it
+/// that is looked at, 5 mm from its centre, comes over the pocket's cells:
+/// some places say the material is too thin, some do not, the same on both.
+#[test]
+fn a_locator_hole_after_a_turn_is_judged_on_the_cells_where_they_lie() {
+    for (w, h, about) in [(60.02, 40.0, Axis::Y), (59.98, 40.0, Axis::Y), (60.0, 40.02, Axis::X), (60.0, 39.98, Axis::X)] {
+        let mut said = Vec::new();
+        for k in -8..=8 {
+            let by = k as f64 * 0.01;
+            let whole = said_of(&beside_a_pocket(60.0, 40.0, about, by), "t");
+            let off = said_of(&beside_a_pocket(w, h, about, by), "t");
+            assert_eq!(whole, off, "{w} by {h}, the hole moved {by}");
+            said.push(!whole.is_empty());
+        }
+        assert!(said.contains(&true) && said.contains(&false), "{w} by {h}: {said:?}");
+    }
+}

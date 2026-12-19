@@ -33,13 +33,16 @@ pub const MOST_CELLS: f64 = 2_000_000.0;
 pub const FINEST_CELL: f64 = 0.05;
 
 /// The grid the stock is simulated on: square cells of `cell` mm, `nx` along
-/// x and `ny` along y. Cell (ix, iy) has its centre at ((ix + 0.5) * cell,
-/// (iy + 0.5) * cell) from the stock's lower left corner.
+/// x and `ny` along y. Cell (ix, iy) has its centre at (`start[0]` + (ix +
+/// 0.5) * cell, `start[1]` + (iy + 0.5) * cell) from the stock's lower left
+/// corner. The start is 0 as the material first lies, and where a side's lie
+/// reverses an axis it is where the one sheet puts it ([`crate::sheet`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grid {
     pub cell: f64,
     pub nx: usize,
     pub ny: usize,
+    pub start: [f64; 2],
 }
 
 impl Grid {
@@ -54,12 +57,19 @@ impl Grid {
             cell,
             nx: cells_along(width, cell),
             ny: cells_along(height, cell),
+            start: [0.0; 2],
         }
     }
 
     /// A fresh block on this grid, to be simulated on.
     pub fn block(&self) -> HeightMap {
-        HeightMap::on(self.cell, self.nx, self.ny)
+        HeightMap { start: self.start, ..HeightMap::on(self.cell, self.nx, self.ny) }
+    }
+
+    /// The same grid as the material lies as `lie`, of a material `size`
+    /// large as it first lay: its start where the one sheet puts it.
+    pub fn as_lying(&self, lie: crate::turn::Lie, size: [f64; 3]) -> Grid {
+        Grid { start: crate::sheet::start(lie, size, self.cell, [self.nx, self.ny]), ..*self }
     }
 
     /// The grid of a project's stock: that of its drawing's page as placed.
@@ -70,13 +80,13 @@ impl Grid {
     }
 
     pub fn centre(&self, ix: usize, iy: usize) -> [f64; 2] {
-        [(ix as f64 + 0.5) * self.cell, (iy as f64 + 0.5) * self.cell]
+        [crate::sheet::middle(self.start[0], self.cell, ix), crate::sheet::middle(self.start[1], self.cell, iy)]
     }
 
     /// Whether a simulated stock is on this grid, so that its cells are the
     /// map's.
     pub fn fits(&self, stock: &HeightMap) -> bool {
-        stock.cell == self.cell && stock.nx == self.nx && stock.ny == self.ny
+        stock.cell == self.cell && stock.nx == self.nx && stock.ny == self.ny && stock.start == self.start
     }
 }
 
@@ -262,8 +272,9 @@ impl ModelMap {
         let window = if kept.is_empty() {
             Window { x0: 0, y0: 0, w: 0, h: 0 }
         } else {
-            let (x0, x1) = (from(low[0], cell, grid.nx), past(high[0], cell, grid.nx));
-            let (y0, y1) = (from(low[1], cell, grid.ny), past(high[1], cell, grid.ny));
+            let [sx, sy] = grid.start;
+            let (x0, x1) = (from(low[0], sx, cell, grid.nx), past(high[0], sx, cell, grid.nx));
+            let (y0, y1) = (from(low[1], sy, cell, grid.ny), past(high[1], sy, cell, grid.ny));
             let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
             if w == 0 || h == 0 {
                 Window { x0: 0, y0: 0, w: 0, h: 0 }
@@ -304,13 +315,14 @@ impl ModelMap {
     }
 
     /// The part as it is seen with the material lying otherwise, on the
-    /// same grid, kept by `key`: each cell of `window` is read from the cell
-    /// of this map `read` gives, off the part where that lies outside it.
+    /// same cells as that lie has them, `grid`, kept by `key`: each cell of
+    /// `window` is read from the cell of this map `read` gives, off the part
+    /// where that lies outside it.
     /// With `over` the face that was underneath is up: the part is seen
     /// upside down in a stock `thickness` thick, a height `z` coming to
     /// `-thickness - z`, so that its underside is its top. The ways through
     /// are those of this map.
-    pub(crate) fn seen(&self, key: String, window: Window, read: impl Fn(usize, usize) -> (usize, usize), over: bool, thickness: f32) -> ModelMap {
+    pub(crate) fn seen(&self, key: String, grid: Grid, window: Window, read: impl Fn(usize, usize) -> (usize, usize), over: bool, thickness: f32) -> ModelMap {
         let Window { w, h, .. } = window;
         let (mut top, mut under, mut flags) = (vec![f32::NAN; w * h], vec![f32::NAN; w * h], vec![0u8; w * h]);
         for j in 0..h {
@@ -332,7 +344,7 @@ impl ModelMap {
         }
         let (highest, lowest) = nine(&top, w, h);
         let (bottom, peak) = if over { (-thickness - self.peak, -thickness - self.bottom) } else { (self.bottom, self.peak) };
-        ModelMap { key, grid: self.grid, window, top, highest, lowest, flags, under, bottom, peak }
+        ModelMap { key, grid, window, top, highest, lowest, flags, under, bottom, peak }
     }
 
     /// The underside at a cell of the window, by its place there: NaN off
@@ -424,11 +436,13 @@ impl ModelMap {
     }
 }
 
-/// The first of `n` cells of `cell` mm whose centre lies at or past `v`, or
-/// `n` for none.
-fn from(v: f64, cell: f64, n: usize) -> usize {
-    let centre = |i: usize| (i as f64 + 0.5) * cell;
-    let guess = (v / cell - 0.5).ceil();
+/// The first of `n` cells of `cell` mm from `start` whose centre lies at or
+/// past `v`, or `n` for none. The centre is the very one the cells are read
+/// at ([`crate::sheet::middle`]), so that a cell is taken in where its centre
+/// is, to the bit.
+fn from(v: f64, start: f64, cell: f64, n: usize) -> usize {
+    let centre = |i: usize| crate::sheet::middle(start, cell, i);
+    let guess = ((v - start) / cell - 0.5).ceil();
     let mut i = if guess <= 0.0 {
         0
     } else if guess >= n as f64 {
@@ -445,11 +459,11 @@ fn from(v: f64, cell: f64, n: usize) -> usize {
     i
 }
 
-/// The first of `n` cells of `cell` mm whose centre lies past `v`, or `n`
-/// for none.
-fn past(v: f64, cell: f64, n: usize) -> usize {
-    let centre = |i: usize| (i as f64 + 0.5) * cell;
-    let guess = (v / cell - 0.5).floor() + 1.0;
+/// The first of `n` cells of `cell` mm from `start` whose centre lies past
+/// `v`, or `n` for none: as [`from`].
+fn past(v: f64, start: f64, cell: f64, n: usize) -> usize {
+    let centre = |i: usize| crate::sheet::middle(start, cell, i);
+    let guess = ((v - start) / cell - 0.5).floor() + 1.0;
     let mut i = if guess <= 0.0 {
         0
     } else if guess >= n as f64 {
@@ -471,7 +485,7 @@ fn past(v: f64, cell: f64, n: usize) -> usize {
 /// each is sloped.
 fn lay(t: &Triangle, grid: Grid, window: Window, thickness: f64, [top, under]: [&mut [f32]; 2], flags: &mut [u8]) {
     let Window { x0, y0, w, h } = window;
-    let cell = grid.cell;
+    let (cell, [sx, sy]) = (grid.cell, grid.start);
     let [a, b, c] = *t;
     let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
     let normal = [
@@ -496,7 +510,7 @@ fn lay(t: &Triangle, grid: Grid, window: Window, thickness: f64, [top, under]: [
         }
     };
     let (ylo, yhi) = (a[1].min(b[1]).min(c[1]), a[1].max(b[1]).max(c[1]));
-    let rows = from(ylo, cell, y0 + h).max(y0)..past(yhi, cell, y0 + h);
+    let rows = from(ylo, sy, cell, y0 + h).max(y0)..past(yhi, sy, cell, y0 + h);
     // Each edge from its lower end, the lower in x where it is level, so
     // that two triangles that share an edge cross it at the same point.
     let edges = [(a, b), (b, c), (c, a)].map(|(p, q)| {
@@ -507,7 +521,7 @@ fn lay(t: &Triangle, grid: Grid, window: Window, thickness: f64, [top, under]: [
         }
     });
     for iy in rows {
-        let y = (iy as f64 + 0.5) * cell;
+        let y = crate::sheet::middle(sy, cell, iy);
         let mut xs = (f64::INFINITY, f64::NEG_INFINITY);
         for (p, q) in edges {
             if y < p[1] || y > q[1] {
@@ -534,10 +548,10 @@ fn lay(t: &Triangle, grid: Grid, window: Window, thickness: f64, [top, under]: [
         // the hair, the height being held to the triangle's span.
         let hair = 1e-9 * (1.0 + xs.0.abs().max(xs.1.abs()));
         let xs = (xs.0 - hair, xs.1 + hair);
-        let columns = from(xs.0, cell, x0 + w).max(x0)..past(xs.1, cell, x0 + w);
+        let columns = from(xs.0, sx, cell, x0 + w).max(x0)..past(xs.1, sx, cell, x0 + w);
         let row = (iy - y0) * w;
         for ix in columns {
-            let x = (ix as f64 + 0.5) * cell;
+            let x = crate::sheet::middle(sx, cell, ix);
             let z = (height(x, y) - thickness) as f32;
             if !z.is_finite() {
                 continue;
@@ -1035,7 +1049,8 @@ pub fn cut_since(before: &[f32], stock: &HeightMap, map: &ModelMap, smallest: f6
 /// is told each cell, by its place in the stock's map, whether it is cut
 /// into the part now, and whether the step took of it. `asked` is how low
 /// the stock may stand at each cell of its map by a step's asking (see
-/// [`as_asked`]), or empty for nowhere.
+/// [`as_asked`]), or empty for nowhere. The map is on the stock's grid, its
+/// start counted: a cell of one is the same place as the cell of the other.
 pub fn check_part(
     stock: &HeightMap,
     map: &ModelMap,
@@ -1045,6 +1060,7 @@ pub fn check_part(
     mut thin: Option<Thin<'_>>,
     mut each: impl FnMut(usize, bool, bool),
 ) -> (Compared, Option<Found>) {
+    debug_assert!(map.grid().fits(stock), "a part on {:?} checked against a stock on another grid", map.grid());
     let (mut left, mut sloped, mut cut, mut took) = (Gather::default(), Gather::default(), Gather::default(), Gather::default());
     let least = smallest as f32 - HAIR;
     let bottom = map.bottom();
@@ -1511,8 +1527,9 @@ fn region_mask(region: &Region, grid: Grid) -> Option<(Window, Vec<bool>)> {
     if !lo[0].is_finite() {
         return None;
     }
-    let (x0, x1) = (from(lo[0], grid.cell, grid.nx), past(hi[0], grid.cell, grid.nx));
-    let (y0, y1) = (from(lo[1], grid.cell, grid.ny), past(hi[1], grid.cell, grid.ny));
+    let [sx, sy] = grid.start;
+    let (x0, x1) = (from(lo[0], sx, grid.cell, grid.nx), past(hi[0], sx, grid.cell, grid.nx));
+    let (y0, y1) = (from(lo[1], sy, grid.cell, grid.ny), past(hi[1], sy, grid.cell, grid.ny));
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
@@ -1520,7 +1537,7 @@ fn region_mask(region: &Region, grid: Grid) -> Option<(Window, Vec<bool>)> {
     let mut mask = vec![false; window.w * window.h];
     let mut xs: Vec<f64> = Vec::new();
     for iy in y0..y1 {
-        let y = (iy as f64 + 0.5) * grid.cell;
+        let y = crate::sheet::middle(sy, grid.cell, iy);
         xs.clear();
         for ring in region.rings() {
             for k in 0..ring.len() {
@@ -1533,7 +1550,7 @@ fn region_mask(region: &Region, grid: Grid) -> Option<(Window, Vec<bool>)> {
         xs.sort_by(f64::total_cmp);
         for pair in xs.chunks(2) {
             let [a, b] = [pair[0], *pair.get(1).unwrap_or(&pair[0])];
-            for ix in from(a, grid.cell, x1).max(x0)..past(b, grid.cell, x1) {
+            for ix in from(a, sx, grid.cell, x1).max(x0)..past(b, sx, grid.cell, x1) {
                 mask[(iy - y0) * window.w + ix - x0] = true;
             }
         }
@@ -1892,9 +1909,11 @@ fn judge_cells(
     }
 }
 
-/// The length of a region's outer outline that lies on the stock, mm.
+/// The length of a region's outer outline that lies on the stock, mm: on
+/// the grid's cells.
 fn length_on(region: &Region, grid: Grid) -> f64 {
-    let (w, h) = (grid.nx as f64 * grid.cell, grid.ny as f64 * grid.cell);
+    let [sx, sy] = grid.start;
+    let (w, h) = (sx + grid.nx as f64 * grid.cell, sy + grid.ny as f64 * grid.cell);
     let ring = &region.outer;
     (0..ring.len())
         .map(|k| {
@@ -1902,7 +1921,7 @@ fn length_on(region: &Region, grid: Grid) -> f64 {
             // The piece of p to q within the stock's rectangle.
             let (mut t0, mut t1) = (0.0f64, 1.0f64);
             let d = [q[0] - p[0], q[1] - p[1]];
-            for (from, delta, lo, hi) in [(p[0], d[0], 0.0, w), (p[1], d[1], 0.0, h)] {
+            for (from, delta, lo, hi) in [(p[0], d[0], sx, w), (p[1], d[1], sy, h)] {
                 if delta == 0.0 {
                     if from < lo || from > hi {
                         return 0.0;
@@ -2135,7 +2154,7 @@ fn judge_wall(
 pub fn place_shapes(places: &mut Places, map: &ModelMap, thickness: f64, shapes: &[Shape]) {
     let grid = map.grid();
     for place in &mut places.largest {
-        let (ix, iy) = ((place.at[0] / grid.cell) as usize, (place.at[1] / grid.cell) as usize);
+        let (ix, iy) = (((place.at[0] - grid.start[0]) / grid.cell) as usize, ((place.at[1] - grid.start[1]) / grid.cell) as usize);
         let cell = map.at(ix, iy);
         let centre = grid.centre(ix, iy);
         let on = |floor: f64| {
@@ -2195,6 +2214,8 @@ mod tests {
     use crate::holes::Solid;
     use crate::model::fixtures::*;
 
+    mod sheet;
+
     /// The stock's thickness in the tests, mm.
     const THICK: f64 = 18.0;
 
@@ -2222,6 +2243,7 @@ mod tests {
             cell,
             nx: (width / cell) as usize,
             ny: (height / cell) as usize,
+            start: [0.0; 2],
         }
     }
 
@@ -3723,7 +3745,7 @@ mod tests {
         };
         let level = face(&|_, _| 5.0);
         let tilted = face(&|x, y| 5.0 + 0.3 * x + 0.1 * y);
-        let grid = Grid { cell: 0.5, nx: 4000, ny: 4000 };
+        let grid = Grid { cell: 0.5, nx: 4000, ny: 4000, start: [0.0; 2] };
         for part in [&level, &tilted] {
             for (i, j) in (0..40).map(|k| (k * 37 % 113, k * 53 % 97)) {
                 let at = [i as f64 * 15.5 + 0.5, j as f64 * 19.0 + 0.5];
@@ -3751,7 +3773,7 @@ mod tests {
         let p = |q: [f64; 2]| [q[0], q[1], 5.0];
         let (c, d) = ([b[0], a[1]], [a[0], b[1]]);
         let part = vec![[p(a), p(c), p(b)], [p(a), p(m), p(d)], [p(m), p(b), p(d)]];
-        let grid = Grid { cell: 0.5, nx: 20, ny: 200 };
+        let grid = Grid { cell: 0.5, nx: 20, ny: 200, start: [0.0; 2] };
         let map = ModelMap::of_placed(&part, grid, THICK, String::new());
         assert_eq!(map.at(3, 134).top, Some(-13.0));
         for (ix, iy, cell) in map.cells() {

@@ -28,6 +28,7 @@ use super::{first_frame, rounded};
 use crate::against::{Window, MOST_HELD};
 use crate::geom::Region;
 use crate::project::Project;
+use crate::sheet::{cells_from, middle};
 use crate::timeline::StepRun;
 use crate::turn::{side_name, Lie};
 use crate::views::{opposite, Flip};
@@ -108,17 +109,19 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
         let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
         let t = lie.size(list.size)[2];
         let tools = web::tools_of(went, list.files);
-        let flip = Flip::on(lie, end, list.size, cell, nx, ny);
+        let flip = Flip::on(lie, end, nx, ny);
+        // The step's own grid, as its frame has it.
+        let start = crate::sheet::start(lie, list.size, cell, [nx, ny]);
         for tab in &built.tabs {
             // Its cells as the step's frame has them.
             let outline = Region::new(tab.outline.clone());
-            let Some(window) = window_of(&tab.outline, cell, nx, ny) else {
+            let Some(window) = window_of(&tab.outline, cell, start, nx, ny) else {
                 continue;
             };
-            let depths = web::depths(&went.segments, &tools, window, cell);
+            let depths = web::depths(&went.segments, &tools, window, cell, start);
             let inside = |l: usize| {
                 let (i, j) = (window.x0 + l % window.w, window.y0 + l / window.w);
-                depths[l].is_finite() && outline.contains([(i as f64 + 0.5) * cell, (j as f64 + 0.5) * cell])
+                depths[l].is_finite() && outline.contains([middle(start[0], cell, i), middle(start[1], cell, j)])
             };
             let top = (0..depths.len()).filter(|&l| inside(l)).map(|l| f64::from(depths[l])).fold(f64::NEG_INFINITY, f64::max);
             if !top.is_finite() {
@@ -147,16 +150,17 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
     out
 }
 
-/// The window of the cells of a grid `nx` by `ny` of `cell` mm that a ring
-/// lies over; None where it lies off it.
-fn window_of(ring: &[[f64; 2]], cell: f64, nx: usize, ny: usize) -> Option<Window> {
+/// The window of the cells of a grid `nx` by `ny` of `cell` mm from `start`
+/// that a ring lies over; None where it lies off it.
+fn window_of(ring: &[[f64; 2]], cell: f64, start: [f64; 2], nx: usize, ny: usize) -> Option<Window> {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in ring {
         (x0, y0, x1, y1) = (x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1]));
     }
-    let first = |v: f64, n: usize| ((v / cell).floor().max(0.0) as usize).min(n);
-    let end = |v: f64, n: usize| ((v / cell).ceil().max(0.0) as usize).min(n);
-    let (i0, i1, j0, j1) = (first(x0, nx), end(x1, nx), first(y0, ny), end(y1, ny));
+    let first = |v: f64, s: f64, n: usize| ((cells_from(s, cell, v)).floor().max(0.0) as usize).min(n);
+    let end = |v: f64, s: f64, n: usize| ((cells_from(s, cell, v)).ceil().max(0.0) as usize).min(n);
+    let [sx, sy] = start;
+    let (i0, i1, j0, j1) = (first(x0, sx, nx), end(x1, sx, nx), first(y0, sy, ny), end(y1, sy, ny));
     (i1 > i0 && j1 > j0).then(|| Window { x0: i0, y0: j0, w: i1 - i0, h: j1 - j0 })
 }
 

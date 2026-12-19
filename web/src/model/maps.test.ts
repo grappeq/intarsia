@@ -208,3 +208,23 @@ describe("the underside of the snapshots", () => {
     expect("underside" in snapshotsOf(plain, 1)[0]).toBe(false);
   });
 });
+
+describe("where the grid of a snapshot begins", () => {
+  const plain = {
+    heights: () => new Float32Array([0]),
+    owners: () => new Uint8Array([0]),
+    unders: () => new Float32Array([NaN]),
+    floors: () => new Float32Array([NaN]),
+  };
+
+  it("is carried where the core gives one off the corner, and left out at the corner", () => {
+    const snapshots = snapshotsOf({ ...plain, gridStart: (at: number) => new Float64Array(at === 2 ? [0.02, -0.015] : [0, 0]) }, 2);
+    expect("start" in snapshots[0] || "start" in snapshots[1]).toBe(false);
+    expect(snapshots[2].start).toEqual([0.02, -0.015]);
+  });
+
+  it("is left out for a core that lacks it, or gives nothing for a point", () => {
+    expect("start" in snapshotsOf(plain, 1)[1]).toBe(false);
+    expect("start" in snapshotsOf({ ...plain, gridStart: () => [] }, 1)[1]).toBe(false);
+  });
+});

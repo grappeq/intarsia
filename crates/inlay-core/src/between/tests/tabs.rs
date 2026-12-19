@@ -5,7 +5,7 @@
 
 use super::joins::{contour, long_tabs, tabbed, LONG, REBATE};
 use super::*;
-use crate::between::stands::{reversed, Stands};
+use crate::between::stands::Stands;
 use crate::between::web::List;
 use crate::between::{JointKind, StillJoined, TabsHeld};
 use crate::timeline::tests::stock_after;
@@ -244,7 +244,7 @@ fn cut_by_a_step_not_known(depth: f64) -> (TabsHeld, Vec<String>) {
     let t = timeline_with(&p, &mut cache, None).unwrap();
     let stock = stock_after(&cache, &p, 4).expect("kept");
     let lies = crate::turn::lies(&p);
-    let stands = Stands::of(&stock, reversed(&lies)).unwrap();
+    let stands = Stands::of(&stock).unwrap();
     let mut steps = t.steps.clone();
     steps[4].by_hand = true;
     let list = List { lies: &lies, steps: &steps, files: &t.files, size: crate::views::size_of(&p) };

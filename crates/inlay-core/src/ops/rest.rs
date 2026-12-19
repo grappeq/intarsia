@@ -36,8 +36,9 @@ pub struct LeftOver {
 
 /// Calls `row` for each row of a grid's cells whose middles lie in `area`,
 /// in order from the lowest, with the row's number and the cells of it that
-/// do: each span as its first cell and one past its last.
-fn rows_in(cell: f64, [nx, ny]: [usize; 2], area: &[Region], mut row: impl FnMut(usize, &[(usize, usize)])) {
+/// do: each span as its first cell and one past its last. The grid's first
+/// cell begins at `start`.
+fn rows_in(cell: f64, [sx, sy]: [f64; 2], [nx, ny]: [usize; 2], area: &[Region], mut row: impl FnMut(usize, &[(usize, usize)])) {
     let rings: Vec<&Vec<[f64; 2]>> = area.iter().flat_map(Region::rings).collect();
     let (low, high) = rings
         .iter()
@@ -46,8 +47,8 @@ fn rows_in(cell: f64, [nx, ny]: [usize; 2], area: &[Region], mut row: impl FnMut
     if !low.is_finite() {
         return;
     }
-    let first = ((low / cell - 0.5).ceil().max(0.0) as usize).min(ny);
-    let end = ((high / cell - 0.5).ceil().max(0.0) as usize).min(ny);
+    let first = (((low - sy) / cell - 0.5).ceil().max(0.0) as usize).min(ny);
+    let end = (((high - sy) / cell - 0.5).ceil().max(0.0) as usize).min(ny);
     // Where the rows of cell middles cross the area's rings: inside between
     // the first and the second of a row, the third and the fourth.
     let mut crossings: Vec<(usize, f64)> = Vec::new();
@@ -56,10 +57,10 @@ fn rows_in(cell: f64, [nx, ny]: [usize; 2], area: &[Region], mut row: impl FnMut
             let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
             let (low, high) = (a[1].min(b[1]), a[1].max(b[1]));
             // A row to spare on either side, and each looked at.
-            let from = ((low / cell - 1.5).floor().max(0.0) as usize).max(first);
-            let to = ((high / cell + 1.5).max(0.0) as usize).min(end);
+            let from = (((low - sy) / cell - 1.5).floor().max(0.0) as usize).max(first);
+            let to = (((high - sy) / cell + 1.5).max(0.0) as usize).min(end);
             for iy in from..to {
-                let y = (iy as f64 + 0.5) * cell;
+                let y = crate::sheet::middle(sy, cell, iy);
                 if (a[1] <= y && y < b[1]) || (b[1] <= y && y < a[1]) {
                     crossings.push((iy, a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])));
                 }
@@ -73,8 +74,8 @@ fn rows_in(cell: f64, [nx, ny]: [usize; 2], area: &[Region], mut row: impl FnMut
         let its = crossings.iter().take_while(|(row, _)| *row == iy).count();
         spans.clear();
         for pair in crossings[..its].as_chunks::<2>().0 {
-            let from = ((pair[0].1 / cell - 0.5).ceil().max(0.0) as usize).min(nx);
-            let to = ((pair[1].1 / cell - 0.5).ceil().max(0.0) as usize).min(nx);
+            let from = (((pair[0].1 - sx) / cell - 0.5).ceil().max(0.0) as usize).min(nx);
+            let to = (((pair[1].1 - sx) / cell - 0.5).ceil().max(0.0) as usize).min(nx);
             if to > from {
                 spans.push((from, to));
             }
@@ -104,14 +105,14 @@ impl Cells {
 
     /// Those of `area`, of regions that do not overlap, on `map`'s grid.
     pub fn of(map: &HeightMap, area: &[Region]) -> Cells {
-        Cells::on(map.cell, [map.nx, map.ny], area)
+        Cells::on(map.cell, map.start, [map.nx, map.ny], area)
     }
 
-    /// Those of `area` on a grid of cells of `cell` mm, so many along x and
-    /// along y.
-    pub fn on(cell: f64, along: [usize; 2], area: &[Region]) -> Cells {
+    /// Those of `area` on a grid of cells of `cell` mm from `start`, so many
+    /// along x and along y.
+    pub fn on(cell: f64, start: [f64; 2], along: [usize; 2], area: &[Region]) -> Cells {
         let mut cells = Cells { spans: Vec::new(), ends: Vec::with_capacity(along[1]) };
-        rows_in(cell, along, area, |iy, spans| {
+        rows_in(cell, start, along, area, |iy, spans| {
             cells.ends.resize(iy, cells.spans.len());
             for &span in spans {
                 cells.add(iy, span);
@@ -126,13 +127,13 @@ impl Cells {
     /// what a round tool of that radius covers with its centre taken along
     /// them, as the simulation cuts it.
     pub fn along(map: &HeightMap, lines: &[Vec<Point>], reach: f64) -> Cells {
-        let cell = map.cell;
+        let (cell, [sx, sy]) = (map.cell, map.start);
         let mut found: Vec<(usize, usize, usize)> = Vec::new();
         for pair in lines.iter().flat_map(|line| line.windows(2)) {
             let (a, b) = (pair[0], pair[1]);
             let (low, high) = (a[1].min(b[1]) - reach, a[1].max(b[1]) + reach);
-            let first = ((low / cell - 0.5).ceil().max(0.0) as usize).min(map.ny);
-            let end = ((high / cell + 0.5).floor().max(0.0) as usize).min(map.ny);
+            let first = (((low - sy) / cell - 0.5).ceil().max(0.0) as usize).min(map.ny);
+            let end = (((high - sy) / cell + 0.5).floor().max(0.0) as usize).min(map.ny);
             let length = distance(a, b);
             // The corners of the straight strip between the two ends, one
             // side's and back along the other's.
@@ -141,7 +142,7 @@ impl Cells {
             let corners =
                 [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]];
             for iy in first..end {
-                let y = (iy as f64 + 0.5) * cell;
+                let y = crate::sheet::middle(sy, cell, iy);
                 // A row crosses the round ends and the strip in one piece.
                 let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
                 for q in [a, b] {
@@ -157,8 +158,8 @@ impl Cells {
                         (from, to) = (from.min(x), to.max(x));
                     }
                 }
-                let from = ((from / cell - 0.5).ceil().max(0.0) as usize).min(map.nx);
-                let to = ((to / cell + 0.5).floor().max(0.0) as usize).min(map.nx);
+                let from = (((from - sx) / cell - 0.5).ceil().max(0.0) as usize).min(map.nx);
+                let to = (((to - sx) / cell + 0.5).floor().max(0.0) as usize).min(map.nx);
                 if to > from {
                     found.push((iy, from, to));
                 }
@@ -311,7 +312,7 @@ impl<'a> Tops<'a> {
 /// lie in it. None where none does.
 pub fn highest(map: &HeightMap, area: &[Region]) -> Option<f64> {
     let mut top = f32::NEG_INFINITY;
-    rows_in(map.cell, [map.nx, map.ny], area, |iy, spans| {
+    rows_in(map.cell, map.start, [map.nx, map.ny], area, |iy, spans| {
         for &(from, to) in spans {
             for z in &map.z[iy * map.nx + from..iy * map.nx + to] {
                 top = top.max(*z);
@@ -324,7 +325,7 @@ pub fn highest(map: &HeightMap, area: &[Region]) -> Option<f64> {
 /// What `map` holds over `area` down to `floor` mm below the surface. Where
 /// no cell's middle lies in the area, all of it is taken as left.
 pub fn left_over(map: &HeightMap, area: &[Region], floor: f64) -> LeftOver {
-    let cell = map.cell;
+    let (cell, [sx, sy]) = (map.cell, map.start);
     let on_floor = (-floor + ON_THE_FLOOR) as f32;
     let (mut cells, mut gone_cells) = (0usize, 0usize);
     let mut top = f32::NEG_INFINITY;
@@ -335,14 +336,14 @@ pub fn left_over(map: &HeightMap, area: &[Region], floor: f64) -> LeftOver {
     let close = |run: (usize, usize, usize), to: usize, rects: &mut Vec<Region>| {
         let (x0, x1, y0) = run;
         rects.push(Region::new(vec![
-            [x0 as f64 * cell, y0 as f64 * cell],
-            [x1 as f64 * cell, y0 as f64 * cell],
-            [x1 as f64 * cell, to as f64 * cell],
-            [x0 as f64 * cell, to as f64 * cell],
+            [sx + x0 as f64 * cell, sy + y0 as f64 * cell],
+            [sx + x1 as f64 * cell, sy + y0 as f64 * cell],
+            [sx + x1 as f64 * cell, sy + to as f64 * cell],
+            [sx + x0 as f64 * cell, sy + to as f64 * cell],
         ]));
     };
     let mut last_row = 0;
-    rows_in(map.cell, [map.nx, map.ny], area, |iy, spans| {
+    rows_in(map.cell, map.start, [map.nx, map.ny], area, |iy, spans| {
         last_row = iy + 1;
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for &(from, to) in spans {
@@ -500,6 +501,33 @@ mod tests {
             }
         }
         assert!(Cells::of(&map, &[]).is_empty() && !Cells::of(&map, &areas[0]).is_empty());
+    }
+
+    /// On a grid that starts short of the stock's corner, or in from it, as a
+    /// side after a turn has it, the cells of an area are still those whose
+    /// middles lie in it. If this fails, what is left is looked for a part
+    /// of a cell off where it stands.
+    #[test]
+    fn cells_of_areas_on_a_grid_that_starts_off_the_corner_are_those_whose_middles_lie_in_them() {
+        let holed = Region::with_holes(rect(5.03, 5.0, 25.0, 15.0), vec![rect_cw(8.0, 7.0, 12.0, 11.05)]);
+        let slanted = Region::new(vec![[-3.0, 2.0], [31.0, 9.0], [44.0, 33.0], [9.0, 14.03]]);
+        let near = Region::new(rect(0.013, 0.027, 3.991, 2.983));
+        for start in [[-0.043, -0.031], [-0.017, 0.044], [0.036, -0.012]] {
+            let map = HeightMap { start, ..HeightMap::new(40.0, 30.0, 0.1) };
+            for area in [vec![holed.clone()], vec![slanted.clone()], vec![near.clone()]] {
+                let cells = Cells::of(&map, &area);
+                let mut found = 0;
+                for iy in 0..map.ny {
+                    for ix in 0..map.nx {
+                        let inside = area.iter().any(|r| r.contains(map.centre(ix, iy)));
+                        let said = cells.row(iy).iter().any(|&(from, to)| from <= ix && ix < to);
+                        assert_eq!(said, inside, "{start:?}: {ix} {iy} at {:?}", map.centre(ix, iy));
+                        found += usize::from(inside);
+                    }
+                }
+                assert!(found > 1000, "{start:?}: {found}");
+            }
+        }
     }
 
     #[test]

@@ -94,9 +94,35 @@ fn a_v_bit_groove_over_a_web_is_its_later_step() {
 
 #[test]
 fn a_ball_end_groove_over_a_web_is_its_later_step() {
-    // 3.175, 1 deep: 2.95 wide at the face, its edge 0.05 short of the plate.
+    // 3.175, 1 deep: 2.95 wide at the face, its edge 0.005 short of the
+    // plate, over the cell beside it (cells of 0.06, the plate's first at
+    // 10.05). A ball's flank ends where it is drawn: 0.05 short, it reaches
+    // no further than the cell before that one, and what stands under it
+    // touches no cell of the plate.
+    let r: f64 = 3.175 / 2.0;
+    let half = (r * r - (r - 1.0) * (r - 1.0)).sqrt();
+    let t = grooved("t-ball", 10.0 - 0.005 - half, 1.0);
+    the_groove_is_the_later_step(&t, 2.0);
+}
+
+/// The ball end groove drawn 0.05 short of the plate, as it was before the
+/// one sheet. Its flank reaches no further than the cell before the one
+/// beside the plate, so between what stands under it, 2 to 3 thick, and
+/// the plate lies a ledge one cell wide, 3 thick, cut from side 1 only. The
+/// web reaches the plate through that one standing cell, so it is said with
+/// the part, as thick as its own cells are, and the groove is told it stops
+/// short. What joins the part is said as the ledge has it: 3 thick.
+#[test]
+fn a_ball_end_groove_a_cell_short_of_the_plate_says_its_web() {
     let r: f64 = 3.175 / 2.0;
     let half = (r * r - (r - 1.0) * (r - 1.0)).sqrt();
     let t = grooved("t-ball", 10.0 - 0.05 - half, 1.0);
     the_groove_is_the_later_step(&t, 2.0);
+    let part = &t.models[0].turned;
+    // No cell of the web is the ledge's: none is 3 thick.
+    let left = part.left_between.as_ref().unwrap();
+    assert!(left.thickest < 3.0 && left.largest[0].thickest == left.thickest, "{left:#?}");
+    let joined = part.still_joined.as_ref().expect("what joins the part");
+    assert_eq!((joined.places, joined.tabs, joined.others, joined.thinnest), (1, 0, 1, Some(3.0)), "{joined:#?}");
+    assert!(part.sides.iter().all(|s| s.drawn.is_none() && s.end.is_some_and(|e| e.cut_into.is_none())), "{:#?}", part.sides);
 }

@@ -47,9 +47,9 @@ fn wall(stock: &Workpiece, size: [f64; 3], hole: &Hole) -> Wall {
     let reach = r + WALL.max(2.0 * cell);
     let (mut inside, mut just_outside) = (f32::NEG_INFINITY, f32::INFINITY);
     let mut round: Vec<(usize, usize)> = Vec::new();
-    let index = |v: f64, n: usize| ((v / cell).floor().max(0.0) as usize).min(n);
-    let (x0, x1) = (index(x - reach, map.nx), index(x + reach, map.nx - 1) + 1);
-    let (y0, y1) = (index(y - reach, map.ny), index(y + reach, map.ny - 1) + 1);
+    let index = |v: f64, n: usize| (v.floor().max(0.0) as usize).min(n);
+    let (x0, x1) = (index(map.column_of(x - reach), map.nx), index(map.column_of(x + reach), map.nx - 1) + 1);
+    let (y0, y1) = (index(map.row_of(y - reach), map.ny), index(map.row_of(y + reach), map.ny - 1) + 1);
     for iy in y0..y1.min(map.ny) {
         for ix in x0..x1.min(map.nx) {
             let [cx, cy] = map.centre(ix, iy);

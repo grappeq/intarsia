@@ -30,14 +30,12 @@
 //!   below the underside of an open place cuts air; one below `-t` is still
 //!   said to cut below the bottom of the stock.
 //!
-//! **How a cell of one view is found in another**: the middle of the cell is
-//! taken through both lies, with the stock's true width and depth (a place
-//! `x` across lies at `w - x` turned end for end), and the cell of the other
-//! view that holds that point is read. The grid has as many cells as the size
-//! rounds to, so it may overhang the stock, or fall short of it, by up to half
-//! a cell; the point found then still lies in the cell `nx - 1 - i`, off its
-//! middle by `|w - nx · cell|`. So a cut from the other side is seen where it
-//! is to within half a cell, under one cell.
+//! **How a cell of one view is found in another**: every view's grid lies on
+//! the one sheet ([`crate::sheet`]): along an axis a lie reverses, its grid
+//! starts where the first lie's grid ends, as seen from that side. So cell
+//! `i` along such an axis is cell `nx - 1 - i` of the other view, exactly,
+//! whatever the material's size, and a cut from the other side is seen in
+//! the very cells it cut.
 //!
 //! Beside the views stand the rules for what cuts alone do not say:
 //!
@@ -65,6 +63,7 @@ use serde::Serialize;
 use crate::against::Window;
 use crate::gcode::Segment;
 use crate::project::Project;
+use crate::sheet::{cells_from, middle};
 use crate::sim::{self, HeightMap, ProblemKind, SimProblem, THROUGH};
 use crate::timeline::{Body, Timeline, Workpiece};
 use crate::tools::Tool;
@@ -151,7 +150,7 @@ pub(crate) fn opposite(face: Face) -> Face {
 
 /// How each cell of a grid as the material lies at one lie is found in the
 /// same grid as it lay at another: for each column and row, the column and
-/// row read (see the module's notes for the sampling), and whether heights
+/// row read (the very cell: see the module's notes), and whether heights
 /// are turned upside down. A part is seen from each side by the same rule
 /// (`crate::between`), so that part and stock agree cell for cell.
 pub(crate) struct Flip {
@@ -161,31 +160,24 @@ pub(crate) struct Flip {
 }
 
 impl Flip {
-    /// From the lie `from` into the lie `to`, of a material `size` large as
-    /// it first lay, on the grid of `map`. Only a turn over is built, which
-    /// keeps the edges along X and Y: a quarter turn is refused as the file
-    /// is read.
-    fn between(from: Lie, to: Lie, size: [f64; 3], map: &HeightMap) -> Flip {
-        Flip::on(from, to, size, map.cell, map.nx, map.ny)
+    /// From the lie `from` into the lie `to`, on the grid of `map`. Only a
+    /// turn over is built, which keeps the edges along X and Y: a quarter
+    /// turn is refused as the file is read.
+    fn between(from: Lie, to: Lie, map: &HeightMap) -> Flip {
+        Flip::on(from, to, map.nx, map.ny)
     }
 
-    /// As [`Flip::between`], on a grid of `nx` by `ny` cells of `cell` mm.
-    pub(crate) fn on(from: Lie, to: Lie, size: [f64; 3], cell: f64, nx: usize, ny: usize) -> Flip {
+    /// As [`Flip::between`], on a grid of `nx` by `ny` cells. Every lie's
+    /// grid lies on the one sheet ([`crate::sheet`]), so a cell along an
+    /// axis the two lies run opposite ways is the cell as far from the other
+    /// end: the very cell, whatever the material's size.
+    pub(crate) fn on(from: Lie, to: Lie, nx: usize, ny: usize) -> Flip {
         let (a, b) = (from.rotation(), to.rotation());
         // A direction as the material lies at `to`, as it lay at `from`.
         let rel = |i: usize, j: usize| -> i32 { (0..3).map(|k| i32::from(a[i][k]) * i32::from(b[j][k])).sum() };
         debug_assert!((0..3).all(|i| (0..3).all(|j| i == j || rel(i, j) == 0)), "only a turn over is built");
-        let [w, h, _] = to.size(size);
-        let along = |n: usize, length: f64, turned: bool| -> Vec<usize> {
-            (0..n)
-                .map(|i| {
-                    let middle = (i as f64 + 0.5) * cell;
-                    let there = if turned { length - middle } else { middle };
-                    ((there / cell).floor().max(0.0) as usize).min(n - 1)
-                })
-                .collect()
-        };
-        Flip { xs: along(nx, w, rel(0, 0) < 0), ys: along(ny, h, rel(1, 1) < 0), over: rel(2, 2) < 0 }
+        let along = |n: usize, turned: bool| -> Vec<usize> { (0..n).map(|i| if turned { n - 1 - i } else { i }).collect() };
+        Flip { xs: along(nx, rel(0, 0) < 0), ys: along(ny, rel(1, 1) < 0), over: rel(2, 2) < 0 }
     }
 
     /// The cell read for column `i`, row `j`.
@@ -302,23 +294,25 @@ impl Workpiece {
         // brings a grid of other sizes.
         let up = to.up();
         let n = nx * ny;
+        // Where the grid starts as the material now lies: on the one sheet.
+        let start = crate::sheet::start(to, size, cell, [nx, ny]);
         match views.iter().position(|view| view.face == up) {
             Some(k) => {
                 let view = Rc::try_unwrap(views.remove(k)).unwrap_or_else(|kept| (*kept).clone());
                 if view.lie == to {
                     (self.map, self.owner, self.cut_by) = (view.map, view.owner, view.cut_by);
                 } else {
-                    let flip = Flip::between(view.lie, to, size, &view.map);
+                    let flip = Flip::between(view.lie, to, &view.map);
                     for body in self.bodies.iter_mut().filter(|body| body.face == up) {
                         flip.body(body);
                     }
                     self.owner = flip.cells(&view.owner);
                     self.cut_by = flip.cells(&view.cut_by);
-                    self.map = HeightMap { z: flip.cells(&view.map.z), ..view.map };
+                    self.map = HeightMap { z: flip.cells(&view.map.z), start, ..view.map };
                 }
             }
             None => {
-                self.map = HeightMap::on(cell, nx, ny);
+                self.map = HeightMap { start, ..HeightMap::on(cell, nx, ny) };
                 self.owner = vec![0; n];
             }
         }
@@ -331,7 +325,7 @@ impl Workpiece {
         // material stands on that face, where a piece glued in from it is
         // reached, the cells open, and the underside thinned for drawing.
         let down = opposite(up);
-        let below = views.iter().find(|view| view.face == down).map(|view| (view, Flip::between(view.lie, to, size, &view.map)));
+        let below = views.iter().find(|view| view.face == down).map(|view| (view, Flip::between(view.lie, to, &view.map)));
         debug_assert!(below.as_ref().is_none_or(|(_, flip)| flip.over));
         let glued_down = below.is_some() && self.bodies.iter().any(|body| body.face == down);
         let (dx, dy) = (nx.div_ceil(stride), ny.div_ceil(stride));
@@ -506,7 +500,7 @@ impl Workpiece {
     /// of the stock as it lies, a stock `thickness` thick: see [`Left`].
     pub fn left(&self, thickness: f64, rect: [f64; 4]) -> Left {
         let under = self.aside.as_ref().map(|aside| aside.under.as_slice());
-        left_over(&self.map.z, under, self.map.nx, self.map.cell, thickness, rect)
+        left_over(&self.map.z, under, self.map.nx, self.map.cell, self.map.start, thickness, rect)
     }
 
     /// How thick the material is at a place of the stock as it lies, a stock
@@ -514,7 +508,7 @@ impl Workpiece {
     /// None off the stock.
     pub fn thickness_at(&self, thickness: f64, x: f64, y: f64) -> Option<f64> {
         let under = self.aside.as_ref().map(|aside| aside.under.as_slice());
-        thickness_over(&self.map.z, under, self.map.nx, self.map.cell, thickness, x, y)
+        thickness_over(&self.map.z, under, self.map.nx, self.map.cell, self.map.start, thickness, x, y)
     }
 
     /// After a turn, the underside per cell of the view up, as the side up
@@ -523,13 +517,12 @@ impl Workpiece {
         self.aside.as_ref().map(|aside| (aside.under.as_slice(), aside.thickness))
     }
 
-    /// The stock seen from `face`, of a material `size` large as it first
-    /// lay: how the material lay when that face was last up, which is the
+    /// The stock seen from `face`: how the material lay when that face was last up, which is the
     /// frame of what is given; its top as it was last cut from there, with
     /// every cell that is open by every view lowered to right through, `-t`;
     /// and the byte of who cut into a part there. None for a face never up,
     /// and for every face but the top before the first turn.
-    pub(crate) fn seen_from(&self, face: Face, size: [f64; 3]) -> Option<(Lie, HeightMap, Vec<u8>)> {
+    pub(crate) fn seen_from(&self, face: Face) -> Option<(Lie, HeightMap, Vec<u8>)> {
         if face == self.up() {
             return Some((self.lie(), self.map.clone(), self.cut_by.clone()));
         }
@@ -537,7 +530,7 @@ impl Workpiece {
         let view = aside.views.iter().find(|view| view.face == face)?;
         let (map, nx) = (&self.map, self.map.nx);
         // Each cell of the view, in the frame of the side up.
-        let flip = Flip::between(aside.lie, view.lie, size, map);
+        let flip = Flip::between(aside.lie, view.lie, map);
         let mut seen = view.map.clone();
         for j in 0..view.map.ny {
             for i in 0..view.map.nx {
@@ -551,9 +544,9 @@ impl Workpiece {
     }
 
     /// After a turn, the byte of who cut into a part from the face
-    /// underneath, per cell of the view up, of a material `size` large as it
-    /// first lay. Empty before, and while no part is checked.
-    pub(crate) fn cut_by_underneath(&self, size: [f64; 3]) -> Vec<u8> {
+    /// underneath, per cell of the view up. Empty before, and while no part
+    /// is checked.
+    pub(crate) fn cut_by_underneath(&self) -> Vec<u8> {
         let Some(aside) = &self.aside else {
             return Vec::new();
         };
@@ -561,7 +554,7 @@ impl Workpiece {
         let Some(view) = aside.views.iter().find(|view| view.face == down) else {
             return Vec::new();
         };
-        Flip::between(view.lie, aside.lie, size, &self.map).cells(&view.cut_by)
+        Flip::between(view.lie, aside.lie, &self.map).cells(&view.cut_by)
     }
 }
 
@@ -596,19 +589,20 @@ pub struct Left {
 }
 
 /// What is left over `rect`, `[x0, y0, x1, y1]` mm, of a stock whose top is
-/// `heights`, `nx` cells to a row of `cell` mm, and whose underside is
-/// `under`, or `-thickness` everywhere before a turn. A cell counts where the
+/// `heights`, `nx` cells to a row of `cell` mm from `start`, and whose
+/// underside is `under`, or `-thickness` everywhere before a turn. A cell counts where the
 /// rectangle reaches it. Of a stock thinned for drawing, each block's top is
 /// its lowest and its underside its highest, so what is said there is the
 /// least it can be.
-pub fn left_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, thickness: f64, [x0, y0, x1, y1]: [f64; 4]) -> Left {
+#[allow(clippy::too_many_arguments)]
+pub fn left_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, start: [f64; 2], thickness: f64, [x0, y0, x1, y1]: [f64; 4]) -> Left {
     let ny = heights.len() / nx.max(1);
-    let first = |v: f64| (v / cell).floor().max(0.0) as usize;
-    let end = |v: f64, n: usize| ((v / cell).ceil().max(0.0) as usize).min(n);
+    let first = |v: f64, s: f64| (cells_from(s, cell, v)).floor().max(0.0) as usize;
+    let end = |v: f64, s: f64, n: usize| ((cells_from(s, cell, v)).ceil().max(0.0) as usize).min(n);
     let mut left = Left::default();
     let mut thinnest = f32::INFINITY;
-    for j in first(y0)..end(y1, ny) {
-        for i in first(x0)..end(x1, nx) {
+    for j in first(y0, start[1])..end(y1, start[1], ny) {
+        for i in first(x0, start[0])..end(x1, start[0], nx) {
             let at = j * nx + i;
             let here = heights[at] - under.map_or(-thickness as f32, |under| under[at]);
             left.cells += 1;
@@ -616,7 +610,7 @@ pub fn left_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, t
                 left.open += 1;
             } else if here < thinnest {
                 thinnest = here;
-                left.at = Some([(i as f64 + 0.5) * cell, (j as f64 + 0.5) * cell]);
+                left.at = Some([middle(start[0], cell, i), middle(start[1], cell, j)]);
             }
         }
     }
@@ -626,8 +620,10 @@ pub fn left_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, t
 
 /// How thick the material is at `x`, `y` of a stock as [`left_over`] takes
 /// it: 0 where it is open, None off the stock.
-pub fn thickness_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, thickness: f64, x: f64, y: f64) -> Option<f64> {
+#[allow(clippy::too_many_arguments)]
+pub fn thickness_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, start: [f64; 2], thickness: f64, x: f64, y: f64) -> Option<f64> {
     let ny = heights.len() / nx.max(1);
+    let (x, y) = (x - start[0], y - start[1]);
     if x < 0.0 || y < 0.0 {
         return None;
     }
@@ -647,13 +643,13 @@ impl Timeline {
     /// None for a point the list does not have.
     pub fn left(&self, at: usize, rect: [f64; 4]) -> Option<Left> {
         let shot = self.snapshots.get(at)?;
-        Some(left_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, self.thickness, rect))
+        Some(left_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, shot.start, self.thickness, rect))
     }
 
     /// How thick the material is at a place, as [`Timeline::left`] takes it.
     pub fn thickness_at(&self, at: usize, x: f64, y: f64) -> Option<f64> {
         let shot = self.snapshots.get(at)?;
-        thickness_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, self.thickness, x, y)
+        thickness_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, shot.start, self.thickness, x, y)
     }
 }
 

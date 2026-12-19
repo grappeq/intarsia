@@ -32,8 +32,11 @@ pub struct HeightMap {
     pub cell: f64,
     pub nx: usize,
     pub ny: usize,
-    /// Row by row from Y = 0 upwards; within a row from X = 0. The value is
-    /// the height at the centre of the cell.
+    /// Where the first cell begins along X and Y, mm: 0 but on the stock of
+    /// a side whose lie reverses an axis ([`crate::sheet`]).
+    pub start: [f64; 2],
+    /// Row by row from the first row upwards; within a row from the first
+    /// column. The value is the height at the centre of the cell.
     pub z: Vec<f32>,
 }
 
@@ -41,22 +44,30 @@ impl HeightMap {
     /// A fresh block `width` by `height` mm, sampled every `cell` mm.
     pub fn new(width: f64, height: f64, cell: f64) -> Self {
         let (nx, ny) = (cells_along(width, cell), cells_along(height, cell));
-        Self {
-            cell,
-            nx,
-            ny,
-            z: vec![0.0; nx * ny],
-        }
+        Self::on(cell, nx, ny)
     }
 
-    /// A fresh block on cells of `cell` mm, `nx` along x and `ny` along y.
+    /// A fresh block on cells of `cell` mm, `nx` along x and `ny` along y,
+    /// starting at 0.
     pub fn on(cell: f64, nx: usize, ny: usize) -> Self {
         Self {
             cell,
             nx,
             ny,
+            start: [0.0; 2],
             z: vec![0.0; nx * ny],
         }
+    }
+
+    /// Where `x` lies along the columns, in cells from the first: column
+    /// `i` holds from `i` up to `i + 1`.
+    pub fn column_of(&self, x: f64) -> f64 {
+        crate::sheet::cells_from(self.start[0], self.cell, x)
+    }
+
+    /// Where `y` lies along the rows, as [`Self::column_of`].
+    pub fn row_of(&self, y: f64) -> f64 {
+        crate::sheet::cells_from(self.start[1], self.cell, y)
     }
 
     /// A cell size that keeps the map near `target_cells`, no finer than `finest`.
@@ -66,7 +77,7 @@ impl HeightMap {
     }
 
     pub fn centre(&self, ix: usize, iy: usize) -> [f64; 2] {
-        [(ix as f64 + 0.5) * self.cell, (iy as f64 + 0.5) * self.cell]
+        [crate::sheet::middle(self.start[0], self.cell, ix), crate::sheet::middle(self.start[1], self.cell, iy)]
     }
 
     pub fn at(&self, ix: usize, iy: usize) -> f32 {
@@ -75,6 +86,7 @@ impl HeightMap {
 
     /// Height at the cell containing (`x`, `y`), or `None` outside the stock.
     pub fn sample(&self, x: f64, y: f64) -> Option<f32> {
+        let (x, y) = (x - self.start[0], y - self.start[1]);
         if x < 0.0 || y < 0.0 {
             return None;
         }
@@ -86,6 +98,7 @@ impl HeightMap {
     /// cell centres, or `None` outside the block.
     pub fn interpolate(&self, x: f64, y: f64) -> Option<f64> {
         let (width, height) = (self.nx as f64 * self.cell, self.ny as f64 * self.cell);
+        let (x, y) = (x - self.start[0], y - self.start[1]);
         if x < 0.0 || y < 0.0 || x > width || y > height {
             return None;
         }
@@ -141,15 +154,15 @@ impl HeightMap {
     /// and its middle.
     fn lower(&mut self, tool: &ToolProfile, from: P3, to: P3, mut lowered: impl FnMut(f32, f64, f64, f64, [f64; 2])) {
         let r = tool.radius;
-        let ix0 = (((from[0].min(to[0]) - r) / self.cell).floor().max(0.0)) as usize;
-        let iy0 = (((from[1].min(to[1]) - r) / self.cell).floor().max(0.0)) as usize;
-        let ix1 = (((from[0].max(to[0]) + r) / self.cell)
+        let ix0 = (((from[0].min(to[0]) - r - self.start[0]) / self.cell).floor().max(0.0)) as usize;
+        let iy0 = (((from[1].min(to[1]) - r - self.start[1]) / self.cell).floor().max(0.0)) as usize;
+        let ix1 = (((from[0].max(to[0]) + r - self.start[0]) / self.cell)
             .ceil()
             .min(self.nx as f64)) as usize;
-        let iy1 = (((from[1].max(to[1]) + r) / self.cell)
+        let iy1 = (((from[1].max(to[1]) + r - self.start[1]) / self.cell)
             .ceil()
             .min(self.ny as f64)) as usize;
-        if from[0].max(to[0]) + r < 0.0 || from[1].max(to[1]) + r < 0.0 {
+        if from[0].max(to[0]) + r < self.start[0] || from[1].max(to[1]) + r < self.start[1] {
             return;
         }
 
@@ -184,15 +197,15 @@ impl HeightMap {
     /// material the tool would rub away, not cut. 0 where there is none.
     pub fn rubbed(&self, tool: &ToolProfile, from: P3, to: P3, flutes: f64) -> f64 {
         let r = tool.radius;
-        if from[0].max(to[0]) + r < 0.0 || from[1].max(to[1]) + r < 0.0 {
+        if from[0].max(to[0]) + r < self.start[0] || from[1].max(to[1]) + r < self.start[1] {
             return 0.0;
         }
-        let ix0 = (((from[0].min(to[0]) - r) / self.cell).floor().max(0.0)) as usize;
-        let iy0 = (((from[1].min(to[1]) - r) / self.cell).floor().max(0.0)) as usize;
-        let ix1 = (((from[0].max(to[0]) + r) / self.cell)
+        let ix0 = (((from[0].min(to[0]) - r - self.start[0]) / self.cell).floor().max(0.0)) as usize;
+        let iy0 = (((from[1].min(to[1]) - r - self.start[1]) / self.cell).floor().max(0.0)) as usize;
+        let ix1 = (((from[0].max(to[0]) + r - self.start[0]) / self.cell)
             .ceil()
             .min(self.nx as f64)) as usize;
-        let iy1 = (((from[1].max(to[1]) + r) / self.cell)
+        let iy1 = (((from[1].max(to[1]) + r - self.start[1]) / self.cell)
             .ceil()
             .min(self.ny as f64)) as usize;
         let lowest = from[2].min(to[2]);
@@ -240,15 +253,15 @@ impl HeightMap {
     pub fn met_by_shank(&self, radius: f64, shank: &Shank, from: P3, to: P3) -> f64 {
         // A hair beyond the radius, past what the cut itself lowers.
         let (inner, outer) = (radius + 1e-6, shank.diameter / 2.0);
-        if inner >= outer || from[0].max(to[0]) + outer < 0.0 || from[1].max(to[1]) + outer < 0.0 {
+        if inner >= outer || from[0].max(to[0]) + outer < self.start[0] || from[1].max(to[1]) + outer < self.start[1] {
             return 0.0;
         }
-        let ix0 = (((from[0].min(to[0]) - outer) / self.cell).floor().max(0.0)) as usize;
-        let iy0 = (((from[1].min(to[1]) - outer) / self.cell).floor().max(0.0)) as usize;
-        let ix1 = (((from[0].max(to[0]) + outer) / self.cell)
+        let ix0 = (((from[0].min(to[0]) - outer - self.start[0]) / self.cell).floor().max(0.0)) as usize;
+        let iy0 = (((from[1].min(to[1]) - outer - self.start[1]) / self.cell).floor().max(0.0)) as usize;
+        let ix1 = (((from[0].max(to[0]) + outer - self.start[0]) / self.cell)
             .ceil()
             .min(self.nx as f64)) as usize;
-        let iy1 = (((from[1].max(to[1]) + outer) / self.cell)
+        let iy1 = (((from[1].max(to[1]) + outer - self.start[1]) / self.cell)
             .ceil()
             .min(self.ny as f64)) as usize;
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
@@ -1038,6 +1051,11 @@ impl Pieces {
     /// The pieces of a grid `nx` cells wide with `cell` mm cells, `material`
     /// saying for each cell, row by row, whether material is there.
     pub fn find(solid: &[bool], nx: usize, cell: f64) -> Pieces {
+        Pieces::find_on(solid, nx, cell, [0.0; 2])
+    }
+
+    /// As [`Pieces::find`], on a grid whose first cell begins at `start`.
+    fn find_on(solid: &[bool], nx: usize, cell: f64, start: [f64; 2]) -> Pieces {
         #[cfg(test)]
         SEARCHES.with(|s| s.set(s.get() + 1));
         let ny = solid.len() / nx.max(1);
@@ -1083,10 +1101,10 @@ impl Pieces {
                 cells,
                 area: cells as f64 * cell * cell,
                 bounds: [
-                    lo[0] as f64 * cell,
-                    lo[1] as f64 * cell,
-                    (hi[0] + 1) as f64 * cell,
-                    (hi[1] + 1) as f64 * cell,
+                    start[0] + lo[0] as f64 * cell,
+                    start[1] + lo[1] as f64 * cell,
+                    start[0] + (hi[0] + 1) as f64 * cell,
+                    start[1] + (hi[1] + 1) as f64 * cell,
                 ],
                 first,
                 wide: false,
@@ -1158,14 +1176,14 @@ pub fn reaches_bottom(segments: &[Segment], bottom: f64) -> bool {
 /// piece that was loose before is not cut free again, nor can it be the
 /// board now.
 pub fn cut_free(before: &[bool], after: &[bool], nx: usize, cell: f64) -> Vec<Piece> {
-    cut_free_found(before, after, nx, cell).0
+    cut_free_found(before, after, nx, cell, [0.0; 2]).0
 }
 
 /// As [`cut_free`], with the pieces of the material after the cut, by which a
 /// piece cut free is known by its cells: `of[cell] == of[piece.first]`. None
-/// where nothing was looked for.
-pub fn cut_free_found(before: &[bool], after: &[bool], nx: usize, cell: f64) -> (Vec<Piece>, Option<Pieces>) {
-    let now = Pieces::find(after, nx, cell);
+/// where nothing was looked for. The grid's first cell begins at `start`.
+pub fn cut_free_found(before: &[bool], after: &[bool], nx: usize, cell: f64, start: [f64; 2]) -> (Vec<Piece>, Option<Pieces>) {
+    let now = Pieces::find_on(after, nx, cell, start);
     // Only where there is more than one piece, and one of them is no
     // sliver, is the material before looked at.
     if now.pieces.len() < 2 || !now.pieces.iter().any(|p| p.wide) {

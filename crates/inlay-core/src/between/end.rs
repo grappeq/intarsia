@@ -110,7 +110,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let now = sides.stretch(at.steps.len() - 1);
     let size = sides.kept.size;
     let lies = &sides.kept.lies;
-    let Some(stands) = Stands::of(stock, sides.axes()) else {
+    let Some(stands) = Stands::of(stock) else {
         return Ends::default();
     };
     // The tabs of the steps, held against the stock: not left between the sides.
@@ -123,7 +123,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
     }
     // The stock seen from each face, as it was last cut from there.
     let faces: Vec<(Face, Option<(Lie, HeightMap, Vec<u8>)>)> =
-        [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face, size))).collect();
+        [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face))).collect();
     let found = left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len()));
     let tab_of: std::collections::HashMap<usize, usize> =
         tabs.iter().enumerate().flat_map(|(k, tab)| tab.cells.iter().map(move |&c| (c, k))).collect();
@@ -157,7 +157,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
             let (end, places) = match seen.filter(|_| last_of_face) {
                 Some((lie, from, _)) => {
                     let map = sides.lists[stretch][k].2;
-                    let floors = asked_as(*lie, face, floors, size, sides.kept.grid);
+                    let floors = asked_as(*lie, face, floors, sides.kept.grid);
                     let held = against::check_part(from, map, at.smallest, &floors, None, None, |_, _, _| {}).0;
                     let mut places = against::places(from, map, at.smallest);
                     places.largest = places.largest.iter().map(|p| LeftPlace { at: first_frame(*lie, size, p.at), ..*p }).collect();
@@ -185,7 +185,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
 
 /// The places left between the sides at the end of the list, of the parts
 /// as stretch `now`, the last, sees them, each with the later step that cut
-/// there, the stock read as `stands` reads it; the cells of `not`, the
+/// there, the stock read cell by cell (`stands`); the cells of `not`, the
 /// tabs', are not left between.
 ///
 /// How far the later step stops short is the thickest that stands where it
@@ -227,7 +227,7 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
         let thickest = place.cells.iter().map(|&c| thick(c)).fold(f32::NEG_INFINITY, f32::max);
         let most: Vec<usize> = place.cells.iter().copied().filter(|&c| thick(c) >= thickest - MOST_HAIR).collect();
         let at_cell = middle(&most, map.nx);
-        let centre = [(at_cell % map.nx) as f64 + 0.5, (at_cell / map.nx) as f64 + 0.5].map(|v| v * map.cell);
+        let centre = map.centre(at_cell % map.nx, at_cell / map.nx);
         let last = |face: usize| lasts[face][range.clone()].iter().copied().max().flatten();
         let (a, b) = (last(0), last(1));
         let mut between = [side_of(a, up), side_of(b, opposite(up))];
@@ -241,7 +241,7 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
                 let meets = mine
                     .iter()
                     .map(|&c| {
-                        let (z, u) = stands.reading(c);
+                        let (z, u) = stands.faces(c);
                         if face == 0 { -u } else { t + z }
                     })
                     .fold(0.0f32, f32::max);

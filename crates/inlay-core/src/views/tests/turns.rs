@@ -81,10 +81,11 @@ fn a_list_resumed_from_the_cache_gives_the_same_stock() {
 }
 
 /// A plate whose width is not a whole number of cells: the grid overhangs
-/// it, and a cell turned end for end is read from the cell that holds the
-/// mirrored middle, which is `nx - 1 - i`, off by the overhang alone.
+/// it or falls short, and turned end for end the grid starts where the first
+/// one ends ([`crate::sheet`]), so cell `i` is read from cell `nx - 1 - i`,
+/// whose middle is the mirror of its own, exactly.
 #[test]
-fn a_cell_turned_end_for_end_is_read_from_the_cell_that_holds_its_mirror() {
+fn a_cell_turned_end_for_end_is_read_from_the_very_cell() {
     // Overhanging, whole, falling short, and small.
     for width in [60.03, 60.0, 60.02, 7.33] {
         let mut p = plate(Vec::new());
@@ -93,20 +94,25 @@ fn a_cell_turned_end_for_end_is_read_from_the_cell_that_holds_its_mirror() {
         let map = grid.block();
         let size = size_of(&p);
         let over = Lie::FIRST.turned(Turn::over(Axis::Y));
-        let flip = Flip::between(Lie::FIRST, over, size, &map);
+        let flip = Flip::between(Lie::FIRST, over, &map);
         assert!(flip.over);
         let overhang = (grid.nx as f64 * grid.cell - width).abs();
         assert!(overhang <= grid.cell / 2.0 + 1e-9, "{width}: {overhang}");
+        let turned = grid.as_lying(over, size);
+        assert_eq!(turned.start[1], 0.0, "along Y nothing turns");
         for i in 0..grid.nx {
             assert_eq!(flip.xs[i], grid.nx - 1 - i, "{width}: column {i}");
-            // The middle read lies within half a cell of the true mirror.
-            let mirror = width - (i as f64 + 0.5) * grid.cell;
-            let read = (flip.xs[i] as f64 + 0.5) * grid.cell;
-            assert!((mirror - read).abs() <= grid.cell / 2.0 + 1e-9, "{width}: {mirror} {read}");
+            // The middle read is the true mirror of the cell's middle.
+            let mirror = width - turned.centre(i, 0)[0];
+            let read = grid.centre(flip.xs[i], 0)[0];
+            assert!((mirror - read).abs() <= 1e-9, "{width}: {mirror} {read}");
         }
         assert!(flip.ys.iter().enumerate().all(|(j, &y)| y == j), "along Y nothing turns");
         if width == 60.03 {
             assert!(overhang > 1e-3, "not a whole number of cells");
+        }
+        if width == 60.0 {
+            assert_eq!(turned.start, [0.0, 0.0]);
         }
     }
 }

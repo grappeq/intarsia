@@ -1285,6 +1285,8 @@ export interface PocketPreview {
   cell: number;
   nx: number;
   ny: number;
+  /** Where the first cell begins, [x, y] mm: cell i, j lies from x + i · cell, y + j · cell. [0, 0] where missing. */
+  start?: [number, number];
   /** Stock height per cell (0 is the uncut top), row by row from Y = 0. */
   heights: Float32Array;
   /** Tool path: x0 y0 z0 x1 y1 z1 rapid tool line, per straight piece, in the order they are cut. */
@@ -1617,6 +1619,11 @@ export interface StockTimeline {
      * uncut; a cell whose height is at or below it is open. Empty before the first turn and in a list with none; missing from an older core.
      */
     underside?: Float32Array;
+    /**
+     * Where the grid's first cell begins, [x, y] mm, as the material lies: [0, 0] but after a turn that reverses an axis of a
+     * material whose size is not a whole number of cells, where it is under half a cell either way. Missing from an older core.
+     */
+    start?: [number, number];
   }[];
 }
 

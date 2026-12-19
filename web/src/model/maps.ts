@@ -151,6 +151,8 @@ export interface TimelineSnapshots {
   /** After a turn, the difference of the face underneath from the parts, in the frame of the side up, thinned as the underside is; empty before the first turn. */
   againstBelow?: (at: number) => Float32Array;
   againstBelowKinds?: (at: number) => Uint8Array;
+  /** Where the grid's first cell begins at a point of the list, [x, y] mm. Missing from a core older than the one sheet. */
+  gridStart?: (at: number) => Float64Array | number[];
 }
 
 /** The snapshots of a core's timeline of `steps` steps: the fresh stock, then the stock after each. The difference from the parts where the core gives it. */
@@ -166,5 +168,13 @@ export function snapshotsOf(timeline: TimelineSnapshots, steps: number): StockTi
     ...(typeof timeline.againstBelow === "function" && typeof timeline.againstBelowKinds === "function"
       ? { againstBelow: timeline.againstBelow(i), againstBelowKinds: timeline.againstBelowKinds(i) }
       : {}),
+    ...startOf(timeline, i),
   }));
+}
+
+/** Where the grid begins at point `at`, as `{ start }`; nothing where the core does not say, or says [0, 0]. */
+function startOf(timeline: TimelineSnapshots, at: number): { start?: [number, number] } {
+  const given = typeof timeline.gridStart === "function" ? timeline.gridStart(at) : undefined;
+  if (!given || given.length !== 2 || (given[0] === 0 && given[1] === 0)) return {};
+  return { start: [given[0], given[1]] };
 }

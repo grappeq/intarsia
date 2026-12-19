@@ -26,7 +26,7 @@ fn turned_over_the_part_is_seen_upside_down_cell_for_cell() {
         let lie = Lie::FIRST.turned(crate::turn::Turn::over(about));
         let (mut cache, mut used) = (Seen::default(), Vec::new());
         let seen = cache.map(&mut used, &own, lie, lie.up(), size);
-        let flip = Flip::on(Lie::FIRST, lie, size, grid.cell, grid.nx, grid.ny);
+        let flip = Flip::on(Lie::FIRST, lie, grid.nx, grid.ny);
         let (mut cells, mut recessed) = (0, 0);
         for j in 0..grid.ny {
             for i in 0..grid.nx {

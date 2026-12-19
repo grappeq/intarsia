@@ -51,16 +51,16 @@ pub(super) enum HoleInStock {
 pub(super) fn hole_in_stock(map: &HeightMap, at: Point, radius: f64, start: f64, needed: f64) -> HoleInStock {
     let tolerance = crate::ops::rest::ON_THE_FLOOR;
     let cell = map.cell;
-    let range = |c: f64, n: usize| {
-        let low = ((c - radius) / cell - 0.5).ceil().max(0.0) as usize;
-        let high = (((c + radius) / cell - 0.5).floor().max(-1.0) + 1.0) as usize;
+    let range = |c: f64, s: f64, n: usize| {
+        let low = ((c - radius - s) / cell - 0.5).ceil().max(0.0) as usize;
+        let high = (((c + radius - s) / cell - 0.5).floor().max(-1.0) + 1.0) as usize;
         low..high.min(n)
     };
     // Each cell's depth below the surface, and how far its middle is from
     // the centre.
     let mut cells: Vec<(f64, f64)> = Vec::new();
-    for iy in range(at[1], map.ny) {
-        for ix in range(at[0], map.nx) {
+    for iy in range(at[1], map.start[1], map.ny) {
+        for ix in range(at[0], map.start[0], map.nx) {
             let [x, y] = map.centre(ix, iy);
             let off = (x - at[0]).hypot(y - at[1]);
             if off <= radius {

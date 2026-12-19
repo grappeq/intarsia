@@ -11,9 +11,12 @@ use crate::turn::tests::{step, turn};
 use crate::turn::Axis;
 
 mod brass;
+mod cells;
 mod coarse;
+mod edges;
 mod joins;
 mod mirror;
+mod reach;
 mod seen;
 mod sloped;
 mod tabs;

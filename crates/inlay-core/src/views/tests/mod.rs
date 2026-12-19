@@ -13,6 +13,7 @@ use crate::turn::{lies, Axis};
 
 mod freed;
 mod glued;
+mod sheet;
 mod sides;
 mod turns;
 
