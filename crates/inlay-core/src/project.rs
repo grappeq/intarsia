@@ -7729,9 +7729,8 @@ pub(crate) mod tests {
     /// Version 20 lets a step mill a screw thread (`task.type` `thread`).
     /// The fixtures load as the samples and are written back the same but
     /// for the version; a version 19 file becomes the same but for the
-    /// version. The one test
-    /// of this version's fixtures: to renumber it, rename the fixtures and
-    /// the numbers here.
+    /// version. The one test of this version's fixtures: to renumber it,
+    /// rename the fixtures and the numbers here.
     #[test]
     fn version_20_fixtures_load_and_are_what_version_19_becomes() {
         macro_rules! both {

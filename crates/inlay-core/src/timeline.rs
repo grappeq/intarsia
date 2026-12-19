@@ -1846,10 +1846,13 @@ impl Pass<'_> {
                     .collect();
                 let (stride, nx) = (self.stride, map.nx.div_ceil(self.stride));
                 let cell = map.cell * stride as f64;
+                // The stock after the turn that begins the side, if one does,
+                // is what its steps cut from: the turn took nothing.
                 let taken_by = |over: &[Region], depth: f64| {
                     let tolerance = crate::ops::rest::ON_THE_FLOOR;
                     let deep = (tolerance - depth) as f32;
-                    lowered(&shots, nx, cell, over, |before, after| before > deep && after <= deep)
+                    let found = lowered(&shots, nx, cell, over, |before, after| before > deep && after <= deep);
+                    found.into_iter().filter(|&i| !matches!(self.project.steps[i].task, Task::Turn(_))).collect()
                 };
                 let whole = !self.lacks_wood(index);
                 // The steps above that could not be made: a thread says them
@@ -2094,11 +2097,12 @@ impl Pass<'_> {
                         None => {
                             let (feeding, leasts);
                             let holder = crate::stick_out::holder_of(&project.machine);
+                            let glued = self.stock.before_cut(touched);
                             (went.problems, feeding, leasts) =
                                 sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
                             went.leasts = crate::stick_out::held(&leasts, &tools);
                             self.stock.after_cut(touched);
-                            went.problems.extend(self.stock.glued_reached(&segments, &tools, touched));
+                            went.problems.extend(self.stock.glued_reached(&segments, &tools, glued));
                             self.cache.cuts += 1;
                             feeding
                         }

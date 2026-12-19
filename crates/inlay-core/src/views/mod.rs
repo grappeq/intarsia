@@ -48,8 +48,8 @@
 //!   the view of that face as it is: its material stands below `-t`, as seen
 //!   from the side up, and is left there.
 //! - A cut from the side up that reaches a piece glued in from underneath is a
-//!   problem said on that step ([`ProblemKind::GluedIn`]), and what it leaves
-//!   of the piece is not worked out.
+//!   problem said on that step ([`ProblemKind::GluedIn`]), where it lowers the
+//!   stock, and what it leaves of the piece is not worked out.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -385,22 +385,41 @@ impl Workpiece {
         bottom.min(-f64::from(highest))
     }
 
-    /// After a cut by `segments` with `tools`, over the cells `touched`:
-    /// where it reached a piece glued in from underneath, the problem, on
-    /// the line of the first cutting move that went there that deep. The
-    /// deepest place is said.
-    pub(crate) fn glued_reached(&self, segments: &[Segment], tools: &HashMap<u32, Tool>, touched: Option<Window>) -> Option<SimProblem> {
-        let aside = self.aside.as_ref().filter(|aside| !aside.glued.is_empty())?;
+    /// Before a cut over the cells `touched`: the heights of the view up
+    /// there, for [`Workpiece::glued_reached`] to tell the cells the cut
+    /// lowers. None where nothing is glued in underneath.
+    pub(crate) fn before_cut(&self, touched: Option<Window>) -> Option<BeforeCut> {
+        self.aside.as_ref().filter(|aside| !aside.glued.is_empty())?;
         let window = touched?;
         let nx = self.map.nx;
+        let z = (window.y0..window.y0 + window.h)
+            .flat_map(|j| (window.x0..window.x0 + window.w).map(move |i| j * nx + i))
+            .map(|at| self.map.z[at])
+            .collect();
+        Some(BeforeCut { window, z })
+    }
+
+    /// After a cut by `segments` with `tools`, of which `before` holds the
+    /// stock before it: where it reached a piece glued in from underneath,
+    /// at a cell it lowered, the problem, on the line of the first cutting
+    /// move that went there that deep. The deepest place is said. A cell an
+    /// earlier step took down to the piece, and this one does not lower, is
+    /// not this step's to say.
+    pub(crate) fn glued_reached(&self, segments: &[Segment], tools: &HashMap<u32, Tool>, before: Option<BeforeCut>) -> Option<SimProblem> {
+        let aside = self.aside.as_ref().filter(|aside| !aside.glued.is_empty())?;
+        let BeforeCut { window, z: was } = before?;
+        let nx = self.map.nx;
         let mut most: Option<(f32, usize)> = None;
-        for j in window.y0..window.y0 + window.h {
-            for i in window.x0..window.x0 + window.w {
-                let at = j * nx + i;
-                let past = aside.glued[at] - self.map.z[at];
-                if past >= -SLIVER && most.is_none_or(|(m, _)| past > m) {
-                    most = Some((past, at));
-                }
+        for (k, at) in (window.y0..window.y0 + window.h)
+            .flat_map(|j| (window.x0..window.x0 + window.w).map(move |i| j * nx + i))
+            .enumerate()
+        {
+            if self.map.z[at] >= was[k] - SLIVER {
+                continue;
+            }
+            let past = aside.glued[at] - self.map.z[at];
+            if past >= -SLIVER && most.is_none_or(|(m, _)| past > m) {
+                most = Some((past, at));
             }
         }
         let (past, at) = most?;
@@ -439,6 +458,14 @@ impl Workpiece {
         let under = self.aside.as_ref().map(|aside| aside.under.as_slice());
         thickness_over(&self.map.z, under, self.map.nx, self.map.cell, thickness, x, y)
     }
+}
+
+/// The heights of the view up over the cells a cut can reach, before it:
+/// see [`Workpiece::before_cut`].
+pub(crate) struct BeforeCut {
+    window: Window,
+    /// Row by row over the window.
+    z: Vec<f32>,
 }
 
 /// How far a point lies from a move, seen from above.

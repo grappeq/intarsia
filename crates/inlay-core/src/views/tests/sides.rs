@@ -92,6 +92,46 @@ fn a_place_opened_from_one_side_is_open_from_the_other() {
     assert!(three.air_minutes.unwrap() > 0.5 * three.feed_minutes.unwrap(), "{:?} {:?}", three.air_minutes, three.feed_minutes);
 }
 
+/// The L, a shape that is no rectangle, pocketed from both sides to depths
+/// that fall 0.36 mm short: the web lies right under the whole L, its foot
+/// and its upright, and nowhere off it; to depths that meet, the whole L is
+/// open. About X and about Y, so that the L's corner, which the turn moves
+/// to another side of it, is where it should be.
+#[test]
+fn an_l_pocketed_from_both_sides_leaves_the_web_right_over_its_whole_area() {
+    // The L's foot and its upright, 1 mm in from the walls, and places off it.
+    let arms = [[41.0, 6.0, 54.0, 11.0], [41.0, 6.0, 46.0, 34.0]];
+    let off = [[50.0, 14.0], [48.0, 30.0], [38.0, 20.0], [56.0, 8.0]];
+    for about in [Axis::Y, Axis::X] {
+        for (depth, web) in [(2.82, Some(0.36)), (3.0, None)] {
+            let p = plate(vec![pocket("one", 1, depth), turn("t", about), pocket("two", 1, depth)]);
+            let (t, cache) = through(&p);
+            clean(&t);
+            let stock = after(&cache, &p, 2);
+            for arm in arms {
+                let left = stock.left(6.0, lying_rect(&p, 2, arm));
+                match web {
+                    Some(web) => {
+                        assert_eq!(left.open, 0, "{about:?} {arm:?}");
+                        close(left.thinnest.unwrap(), web, &format!("{about:?} {arm:?}"));
+                    }
+                    None => assert!(left.cells > 0 && left.open == left.cells, "{about:?} {arm:?}: {left:?}"),
+                }
+                // Inside each arm, at its corners, as thin.
+                let [x0, y0, x1, y1] = arm;
+                for place in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
+                    let [x, y] = lying(&p, 2, place);
+                    close(stock.thickness_at(6.0, x, y).unwrap(), web.unwrap_or(0.0), &format!("{about:?} {place:?}"));
+                }
+            }
+            for place in off {
+                let [x, y] = lying(&p, 2, place);
+                close(stock.thickness_at(6.0, x, y).unwrap(), 6.0, &format!("{about:?} off the L at {place:?}"));
+            }
+        }
+    }
+}
+
 /// A pocket on side 2 beside one of side 1 leaves the whole thickness less
 /// each depth; the underside handed out shows side 1's pocket where it lies
 /// under side 2, mirrored.

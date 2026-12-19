@@ -101,6 +101,11 @@ fn a_turn_not_built_yet_is_refused_in_words() {
         (r#"{ "type": "turn", "angle": 180 }"#, "a turn says the axis it goes about"),
         (r#"{ "type": "turn", "about": "y" }"#, "a turn says its angle"),
         (r#"{ "type": "turn", "about": "y", "turnedOver": true }"#, "a turn says its angle"),
+        (r#"{ "type": "turn", "about": "y", "angle": null }"#, "a turn says its angle"),
+        (r#"{ "type": "turn", "about": "y", "angle": "180" }"#, "a turn's angle is a number of degrees, as 180"),
+        (r#"{ "type": "turn", "about": "x", "angle": [180] }"#, "a turn's angle is a number of degrees, as 180"),
+        (r#"{ "type": "turn", "about": "x", "angle": true }"#, "a turn's angle is a number of degrees, as 180"),
+        (r#"{ "type": "turn", "about": 1, "angle": 180 }"#, "a turn is about \"x\" or \"y\", written as text"),
     ] {
         match project_from_file_json(&with_turn_task(task)) {
             Err(FileError::Invalid(said)) => assert!(said.contains(words), "{task}: {said}"),

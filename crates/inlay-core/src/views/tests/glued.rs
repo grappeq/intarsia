@@ -85,3 +85,87 @@ fn a_cut_from_side_two_that_reaches_a_piece_glued_in_from_side_one_says_so() {
         assert!(of_kind(under, ProblemKind::Bottom).is_empty());
     }
 }
+
+/// A shallow contour on a rectangle round the whole board, 1 to 59 across
+/// and 1 to 39 up: the box of its moves holds everything, and it cuts only
+/// along its line.
+fn round_it_all(id: &str) -> Step {
+    let mut s = crate::turn::tests::contour(id, 2, Vec::new());
+    if let Task::Contour { side, depth, .. } = &mut s.task {
+        (*side, *depth) = (crate::project::Side::On, Some(1.0));
+    }
+    s
+}
+
+/// The piece glued in from side 1 is said by the step that reaches it, and
+/// by a later one only where it lowers the stock there again: a cut far
+/// off, and one whose moves go all round the place without lowering it,
+/// say nothing of it. If this fails, every step after the one that reached
+/// the piece says it again.
+#[test]
+fn a_piece_glued_in_is_said_by_the_step_that_reaches_it_and_not_by_later_ones() {
+    let mut p = glued_in(vec![
+        saw(0.0),
+        turn("t", Axis::Y),
+        pocket("under", 0, 4.2),
+        pocket("far", 1, 1.0),
+        round_it_all("around"),
+        pocket("same", 0, 4.2),
+        pocket("deeper", 0, 4.5),
+    ]);
+    let design = p.design.as_mut().unwrap();
+    let mut all = design.regions[0].clone();
+    (all.id, all.outer) = (2, vec![[1.0, 1.0], [59.0, 1.0], [59.0, 39.0], [1.0, 39.0]]);
+    design.regions.push(all);
+    let (t, _) = through(&p);
+    assert_eq!(of_kind(went(&t, "under"), ProblemKind::GluedIn).len(), 1);
+    for id in ["far", "around", "same"] {
+        let said = of_kind(went(&t, id), ProblemKind::GluedIn);
+        assert!(said.is_empty(), "{id}: {said:?}");
+    }
+    // The round cut's moves do go over the place.
+    let around = went(&t, "around");
+    let [x, y] = lying(&p, 6, [20.0, 15.0]);
+    let xs = around.segments.iter().flat_map(|s| [s.from[0], s.to[0]]);
+    let ys = around.segments.iter().flat_map(|s| [s.from[1], s.to[1]]);
+    let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    let (bottom, top) = ys.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    assert!(lo < x && x < hi && bottom < y && y < top, "{x} {y}");
+    // Deeper there, the piece is reached again.
+    let deeper = of_kind(went(&t, "deeper"), ProblemKind::GluedIn);
+    assert!(deeper.len() == 1 && deeper[0].message.contains("0.5 mm past"), "{deeper:?}");
+}
+
+/// A piece glued in on side 1, the plate turned about X and then about Y:
+/// side 1 is up again, spun half round, and the piece is where the spin
+/// puts it, its own material, and a cut there from side 1 says nothing of a
+/// piece glued in from underneath.
+#[test]
+fn a_piece_glued_in_on_side_one_is_carried_through_two_turns() {
+    let p = glued_in(vec![saw(0.0), turn("t", Axis::X), turn("u", Axis::Y), pocket("again", 0, 1.0)]);
+    let (t, cache) = through(&p);
+    clean(&t);
+    let (glued, spun) = (after(&cache, &p, 2), after(&cache, &p, 4));
+    assert_eq!(spun.up(), Face::Top);
+    assert_eq!(spun.bodies.len(), 1);
+    assert_eq!(spun.bodies[0].face, Face::Top);
+    // Its box, spun half round on the grid.
+    let (was, now, nx, ny) = (&glued.bodies[0], &spun.bodies[0], glued.map.nx, glued.map.ny);
+    assert_eq!((now.w, now.h), (was.w, was.h));
+    assert_eq!((now.x0, now.y0), (nx - was.x0 - was.w, ny - was.y0 - was.h));
+    let bits = |v: &mut dyn Iterator<Item = &f32>| v.map(|f| f.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&mut now.floor.iter().rev()), bits(&mut was.floor.iter()));
+    // In the rectangle and the L's upright as drawn, and off them: whose
+    // material the surface is in, as it was glued.
+    let cell_of = |stock: &Workpiece, [x, y]: [f64; 2]| (y / stock.map.cell) as usize * stock.map.nx + (x / stock.map.cell) as usize;
+    for (place, piece) in [([20.0, 15.0], true), ([10.0, 8.0], true), ([43.5, 30.0], true), ([38.0, 30.0], false), ([58.0, 2.0], false)] {
+        let was = glued.owner[cell_of(&glued, place)];
+        let now = spun.owner[cell_of(&spun, lying(&p, 4, place))];
+        assert_eq!(was, now, "{place:?}");
+        assert_eq!(now != 0, piece, "{place:?}");
+    }
+    // Spun, the rectangle near the lower left lies near the upper right.
+    let [x, y] = lying(&p, 4, [20.0, 15.0]);
+    assert!(x > 30.0 && y > 20.0, "{x} {y}");
+    assert!(of_kind(went(&t, "again"), ProblemKind::GluedIn).is_empty());
+}

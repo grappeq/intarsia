@@ -28,10 +28,12 @@ pub struct Turn {
 /// refused in words.
 #[derive(Deserialize)]
 struct TurnInFile {
+    /// The axis and the angle are kept as they are written, so that one of
+    /// another kind than it should be is refused in words.
     #[serde(default)]
-    about: Option<String>,
+    about: Option<serde_json::Value>,
     #[serde(default)]
-    angle: Option<f64>,
+    angle: Option<serde_json::Value>,
     /// The 4th axis's form: to an angle counted from how the bar first lay.
     #[serde(default)]
     to: Option<serde_json::Value>,
@@ -44,20 +46,22 @@ impl TryFrom<TurnInFile> for Turn {
         if file.to.is_some() {
             return Err("a turn of the 4th axis to an angle is not built yet: only a turn over by hand, about X or Y, is".into());
         }
-        let about = match file.about.as_deref() {
-            Some("x") => Axis::X,
-            Some("y") => Axis::Y,
-            Some("z") => return Err("a turn about Z is not built yet: only a turn over, about X or Y, is".into()),
-            Some(other) => return Err(format!("a turn is about \"x\" or \"y\", not \"{other}\"")),
+        let about = match file.about.as_ref().map(serde_json::Value::as_str) {
+            Some(Some("x")) => Axis::X,
+            Some(Some("y")) => Axis::Y,
+            Some(Some("z")) => return Err("a turn about Z is not built yet: only a turn over, about X or Y, is".into()),
+            Some(Some(other)) => return Err(format!("a turn is about \"x\" or \"y\", not \"{other}\"")),
+            Some(None) => return Err("a turn is about \"x\" or \"y\", written as text".into()),
             None => return Err("a turn says the axis it goes about: \"x\" or \"y\"".into()),
         };
-        match file.angle {
-            Some(angle) if angle == 180.0 => Ok(Turn { about, angle: 180 }),
-            Some(angle) if angle.is_finite() => Err(format!(
+        match file.angle.as_ref().map(serde_json::Value::as_f64) {
+            Some(Some(angle)) if angle == 180.0 => Ok(Turn { about, angle: 180 }),
+            Some(Some(angle)) => Err(format!(
                 "a turn by {} degrees is not built yet: by hand the material is turned over, by 180 degrees",
                 said(angle)
             )),
-            _ => Err("a turn says its angle: 180 degrees".into()),
+            Some(None) => Err("a turn's angle is a number of degrees, as 180, not text or anything else".into()),
+            None => Err("a turn says its angle: 180 degrees".into()),
         }
     }
 }

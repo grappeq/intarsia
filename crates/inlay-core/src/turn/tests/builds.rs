@@ -9,7 +9,7 @@ use crate::project::{OriginX, OriginY, OriginZ};
 /// The board's drawing turned by hand into the frame of a material turned
 /// end for end along X and along Y, each outline wound as it was: what a
 /// step after such a turn is to be cut from.
-fn drawn_turned(p: &Project, (along_x, along_y): (bool, bool)) -> Project {
+pub(super) fn drawn_turned(p: &Project, (along_x, along_y): (bool, bool)) -> Project {
     let mut q = p.clone();
     let design = q.design.as_mut().unwrap();
     let (w, h) = (design.width, design.height);
@@ -27,7 +27,7 @@ fn drawn_turned(p: &Project, (along_x, along_y): (bool, bool)) -> Project {
 }
 
 /// The moves of a file, without the lines they stand on.
-fn moves(built: &Built) -> Vec<Segment> {
+pub(super) fn moves(built: &Built) -> Vec<Segment> {
     built.interpreted.segments.iter().map(|s| Segment { line: 0, ..s.clone() }).collect()
 }
 
@@ -46,7 +46,7 @@ fn deepest_box(built: &Built) -> [f64; 4] {
 
 /// The area the deepest pass of a contour goes round, with its sign: which
 /// way round it runs. A mirrored file would run the other way.
-fn way_round(built: &Built) -> f64 {
+pub(super) fn way_round(built: &Built) -> f64 {
     let cuts: Vec<&Segment> = built.interpreted.segments.iter().filter(|s| !s.rapid).collect();
     let deepest = cuts.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
     cuts.iter()
@@ -58,7 +58,7 @@ fn way_round(built: &Built) -> f64 {
 
 /// Lists to try: one turn about Y, one about X, and about X then about Y,
 /// each with what it turns end for end and where it brings X and Y.
-fn turnings() -> Vec<(Vec<crate::project::Step>, (bool, bool))> {
+pub(super) fn turnings() -> Vec<(Vec<crate::project::Step>, (bool, bool))> {
     vec![
         (vec![turn("t", Axis::Y)], (true, false)),
         (vec![turn("t", Axis::X)], (false, true)),
