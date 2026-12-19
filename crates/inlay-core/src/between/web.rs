@@ -71,8 +71,9 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
             }
         }
         cells.sort_unstable();
-        // A cell that stands between a place and a part: not open, not a tab's.
-        let standing = |at: usize| stands.stands(at) && !not.get(at).copied().unwrap_or(false);
+        // A cell that stands between a place and a part: not open, not a
+        // tab's, and no part's, for a part's cell is no ledge of the stock.
+        let standing = |at: usize| stands.stands(at) && !not.get(at).copied().unwrap_or(false) && !held(at);
         let of: Vec<usize> = (0..parts.len()).filter(|&k| of_part(&cells, parts[k], nx, ny, &standing)).collect();
         if !of.is_empty() {
             out.push(Place { cells, parts: of });
@@ -92,12 +93,17 @@ fn around(k: usize, nx: usize, ny: usize) -> impl Iterator<Item = usize> {
 
 /// Whether a place of `cells`, on a grid `nx` by `ny`, is a part's: one of
 /// them lies in a way through of it, or within a cell of a cell it holds;
-/// or within a cell of a cell that is `standing` and not the part's, and
-/// that within a cell of a cell the part holds, corner to corner counted:
-/// the place reaches the part through one cell that stands, a ledge a cell
-/// wide cut from one face only. The place's own cells are as they are: no
-/// cell is read as another. That the reach is one cell, not two, is a
-/// choice, the owner's to change.
+/// or within a cell of a cell that is `standing` (no part's) and not in a
+/// way through of it, and that within a cell of a cell the part holds,
+/// corner to corner counted: the place reaches the part through one cell
+/// that stands, a ledge a cell wide cut from one face only. The place's own
+/// cells are as they are: no cell is read as another. That the reach is one
+/// cell, not two, is a choice, the owner's to change.
+///
+/// A cell of a way through is left out as a bridge though it could not
+/// decide: a cell beside it, side to side, that the part does not hold is
+/// in the way through too, and one beside it only at a corner is side to
+/// side with a cell the part holds, so a place there is the part's anyway.
 fn of_part(cells: &[usize], part: &ModelMap, nx: usize, ny: usize, standing: &dyn Fn(usize) -> bool) -> bool {
     let Window { x0, y0, w, h } = part.window();
     let near = |k: usize| {
@@ -105,7 +111,7 @@ fn of_part(cells: &[usize], part: &ModelMap, nx: usize, ny: usize, standing: &dy
         i + 2 >= x0 && j + 2 >= y0 && i <= x0 + w + 1 && j <= y0 + h + 1
     };
     let holds = |n: usize| part.at(n % nx, n / nx).top.is_some();
-    let bridge = |n: usize| !holds(n) && standing(n) && around(n, nx, ny).any(holds);
+    let bridge = |n: usize| !holds(n) && !part.at(n % nx, n / nx).through && standing(n) && around(n, nx, ny).any(holds);
     cells
         .iter()
         .filter(|&&k| near(k))

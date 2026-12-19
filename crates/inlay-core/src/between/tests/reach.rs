@@ -3,9 +3,10 @@
 //!
 //! - A place is a part's where it lies in a way through of it, touches it,
 //!   or reaches it through one cell that stands: a ledge a cell wide, cut
-//!   from one face only, between the web and the part. A web two standing
-//!   cells away is not the part's. The reach of one cell is a choice, the
-//!   owner's to change.
+//!   from one face only, between the web and the part. A cell of another
+//!   part is no ledge: a web beside it is that part's alone. A web two
+//!   standing cells away is not the part's. The reach of one cell is a
+//!   choice, the owner's to change.
 //! - What is left between and what joins read the cells round a place
 //!   differently, by design: a place is a part's within a cell of it,
 //!   corner to corner counted, so that no warning is lost; material joins a
@@ -170,12 +171,25 @@ impl Given {
 
     /// The part's cells: i0, j0, i1, j1, the first past the last.
     fn part(&self) -> [usize; 4] {
-        let g = self.map.grid();
-        let holds: Vec<(usize, usize)> = (0..g.nx * g.ny).map(|c| (c % g.nx, c / g.nx)).filter(|&(i, j)| self.map.at(i, j).top.is_some()).collect();
-        let (i0, j0) = (holds.iter().map(|h| h.0).min().unwrap(), holds.iter().map(|h| h.1).min().unwrap());
-        let (i1, j1) = (holds.iter().map(|h| h.0).max().unwrap() + 1, holds.iter().map(|h| h.1).max().unwrap() + 1);
-        assert_eq!(holds.len(), (i1 - i0) * (j1 - j0));
-        [i0, j0, i1, j1]
+        cells_of(&self.map)
+    }
+
+    /// A second part, a plate `size` mm with its corner at `at`, on the
+    /// same grid: its cells only, not in the list.
+    fn other(&self, at: [f64; 2], size: [f64; 2]) -> ModelMap {
+        let placed = placed(2, at, [size[0], size[1], T]);
+        ModelMap::new(&plate(size[0], size[1], T), &placed, self.map.grid(), T).unwrap()
+    }
+
+    /// The places left between of the part and of `other`, as `web::places`
+    /// finds them: each by its size and the parts it is of, 0 the part, 1
+    /// the other.
+    fn read_beside(&self, other: &ModelMap) -> Vec<(usize, Vec<usize>)> {
+        let mut cache = Cache::default();
+        run_in(&self.p, &self.maps, &mut cache);
+        let stock = stock_after(&cache, &self.p, self.p.steps.len() - 1).unwrap();
+        let stands = Stands::given(&self.z, &self.under, &self.map);
+        web::places(&stock, &stands, &[&self.map, other], &[]).into_iter().map(|p| (p.cells.len(), p.parts)).collect()
     }
 
     /// An open moat `wide` cells round the part.
@@ -210,6 +224,68 @@ impl Given {
         let joined = crate::between::joins::still_joined(&self.map, false, &joins);
         (sizes, joined.places)
     }
+}
+
+/// A part's cells, a box: i0, j0, i1, j1, the first past the last.
+fn cells_of(map: &ModelMap) -> [usize; 4] {
+    let g = map.grid();
+    let holds: Vec<(usize, usize)> = (0..g.nx * g.ny).map(|c| (c % g.nx, c / g.nx)).filter(|&(i, j)| map.at(i, j).top.is_some()).collect();
+    let (i0, j0) = (holds.iter().map(|h| h.0).min().unwrap(), holds.iter().map(|h| h.1).min().unwrap());
+    let (i1, j1) = (holds.iter().map(|h| h.0).max().unwrap() + 1, holds.iter().map(|h| h.1).max().unwrap() + 1);
+    assert_eq!(holds.len(), (i1 - i0) * (j1 - j0));
+    [i0, j0, i1, j1]
+}
+
+/// A second part B beside the part A, touching it at a corner or along an
+/// edge, with an open moat 10 cells wide round A and B standing whole; a
+/// web 1 thick 80 cells wide beside B where B touches A, a cell from A's
+/// edge, the open moat between. The web is B's and not A's: B's cell
+/// beside it and beside A is a part's, no ledge of the stock.
+#[test]
+fn a_web_beside_another_part_is_not_a_part_s_through_the_other_s_cell() {
+    // At A's upper right corner: B in the quarter past it, the web below B
+    // and right of A, against B's lower edge.
+    let mut given = Given::new();
+    given.moat(10);
+    let [_, _, i1, j1] = given.part();
+    let b = given.other([PART[2], PART[3]], [4.0, 4.0]);
+    let [b0, c0, b1, c1] = cells_of(&b);
+    assert_eq!((b0, c0), (i1, j1), "B starts where A ends, at the corner");
+    given.set([b0, c0, b1, c1], 0.0, -T as f32);
+    given.set([i1 + 1, j1 - 60, i1 + 81, j1], -3.0, -4.0);
+    assert_eq!(given.read_beside(&b), vec![(80 * 60, vec![1])]);
+    // Along A's right edge: B a strip beside it, the web below B and right
+    // of A, against B's lower edge.
+    let mut given = Given::new();
+    given.moat(10);
+    let [_, j0, i1, _] = given.part();
+    let b = given.other([PART[2], PART[1] + 4.0], [4.0, 2.0]);
+    let [b0, c0, b1, c1] = cells_of(&b);
+    assert_eq!((b0, c0), (i1, j0 + 80), "B starts where A ends, along its edge");
+    given.set([b0, c0, b1, c1], 0.0, -T as f32);
+    given.set([i1 + 1, c0 - 50, i1 + 81, c0], -3.0, -4.0);
+    assert_eq!(given.read_beside(&b), vec![(80 * 50, vec![1])]);
+}
+
+/// As the web of a ledge below, the web up to B, which touches A at its
+/// upper right corner: the web reaches A through the column of the stock
+/// that stands, so it is A's as well as B's; with the column open, B's
+/// only.
+#[test]
+fn a_web_reaches_a_part_through_one_cell_that_stands_with_another_part_near() {
+    let mut given = Given::new();
+    given.moat(10);
+    let [_, j0, i1, j1] = given.part();
+    let b = given.other([PART[2], PART[3]], [4.0, 4.0]);
+    let [b0, c0, b1, c1] = cells_of(&b);
+    assert_eq!((b0, c0), (i1, j1), "B starts where A ends, at the corner");
+    given.set([b0, c0, b1, c1], 0.0, -T as f32);
+    let (ledge, web) = ([i1, j0 + 50, i1 + 1, j1], [i1 + 1, j0 + 50, i1 + 81, j1]);
+    given.set(web, -3.0, -4.0);
+    given.set(ledge, 0.0, -3.0);
+    assert_eq!(given.read_beside(&b), vec![(80 * 150, vec![0, 1])]);
+    given.set(ledge, -3.0, -3.0);
+    assert_eq!(given.read_beside(&b), vec![(80 * 150, vec![1])]);
 }
 
 /// Beside the part's right edge, over 100 rows, a column one cell wide and
