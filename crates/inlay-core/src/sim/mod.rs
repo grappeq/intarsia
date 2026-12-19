@@ -977,8 +977,9 @@ fn run_segments(
 }
 
 /// Material no thicker than this over the stock's bottom, mm, is cut right
-/// through.
-const THROUGH: f64 = 1e-4;
+/// through. After a turn, material no thicker than this between the side up
+/// and the underside is open (see [`crate::views`]).
+pub(crate) const THROUGH: f64 = 1e-4;
 
 /// A piece no wider than this many cells anywhere is a sliver: it is not
 /// said to be cut free.

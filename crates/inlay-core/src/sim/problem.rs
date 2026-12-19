@@ -32,6 +32,12 @@ pub enum ProblemKind {
     NoTool,
     /// No seating of a bit in the holder works for the file.
     StickOut,
+    /// Material stands above the face that a turn puts down: the stock
+    /// would not lie flat. Said on the turn, which has no file: line 0.
+    NotFlat,
+    /// A cut from one side reaches a piece glued in from another, which is
+    /// not worked out.
+    GluedIn,
 }
 
 impl ProblemKind {
@@ -44,6 +50,8 @@ impl ProblemKind {
             ProblemKind::Shank => "shank",
             ProblemKind::NoTool => "no-tool",
             ProblemKind::StickOut => "stick-out",
+            ProblemKind::NotFlat => "not-flat",
+            ProblemKind::GluedIn => "glued-in",
         }
     }
 }

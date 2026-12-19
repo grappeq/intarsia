@@ -38,16 +38,16 @@ fn a_turn_ends_a_file_and_the_file_after_it_says_the_side() {
     assert_eq!(timeline(&p).unwrap().files[1].built.as_ref().unwrap().gcode, after.gcode);
 }
 
-/// After a turn the stock is taken as a whole block seen from the side up,
-/// with at least the material there is: a cut there lowers it where the
-/// material's place lies as it lies, and not where it was drawn.
+/// After a turn the side up is the face underneath, uncut where nothing cut
+/// through to it: a cut there lowers it where the material's place lies as
+/// it lies, and not where it was drawn.
 #[test]
 fn after_a_turn_the_side_up_is_cut_where_the_material_lies() {
     let p = board(vec![pocket("a", 1, 2.0), turn("t", Axis::Y), pocket("b", 1, 1.0)]);
     let t = timeline(&p).unwrap();
     // The L's upright, 40 to 47 across as drawn, is 13 to 20 turned over.
     assert!(height(&t, 0, [43.5, 20.0]) < -1.9);
-    assert!(t.snapshots[2].heights.iter().all(|z| *z == 0.0), "a whole block after the turn");
+    assert!(t.snapshots[2].heights.iter().all(|z| *z == 0.0), "the face underneath, uncut");
     assert!((height(&t, 2, [16.5, 20.0]) + 1.0).abs() < 1e-3);
     assert_eq!(height(&t, 2, [43.5, 20.0]), 0.0);
 }

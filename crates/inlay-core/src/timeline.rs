@@ -43,17 +43,20 @@ const SLIVER: f32 = 1e-4;
 /// The material one glue-up put on the stock: a plug, or the inserts of one
 /// inlay. Kept over the cells of a window of the stock's grid.
 #[derive(Debug, Clone, PartialEq)]
-struct Body {
+pub(crate) struct Body {
     /// The window's first cell and its size, in cells.
-    x0: usize,
-    y0: usize,
-    w: usize,
-    h: usize,
+    pub(crate) x0: usize,
+    pub(crate) y0: usize,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
     /// The material's underside per cell of the window, in the stock's Z. NaN
     /// where it has no material.
-    under: Vec<f32>,
+    pub(crate) under: Vec<f32>,
     /// The stock's surface under it when it was glued in.
-    floor: Vec<f32>,
+    pub(crate) floor: Vec<f32>,
+    /// The face up when it was glued in: the view it is kept with, in whose
+    /// frame its window and heights are (see [`crate::views`]).
+    pub(crate) face: crate::turn::Face,
 }
 
 /// The stock as the steps so far have left it.
@@ -68,7 +71,12 @@ pub struct Workpiece {
     /// `against::CUT_BY_DRAWN`, `CUT_BY_TIED`, or 0 for none. Empty while no
     /// part is checked.
     pub cut_by: Vec<u8>,
-    bodies: Vec<Body>,
+    /// Every glue-up's material, numbered in the order they were done, each
+    /// kept with the view it was glued in on.
+    pub(crate) bodies: Vec<Body>,
+    /// After a turn: the views that are not up, and the underside as the side
+    /// up sees it. None before the first turn.
+    pub(crate) aside: Option<Rc<crate::views::Aside>>,
 }
 
 impl Workpiece {
@@ -83,6 +91,7 @@ impl Workpiece {
             owner,
             cut_by,
             bodies: Vec::new(),
+            aside: None,
         }
     }
 
@@ -110,15 +119,17 @@ impl Workpiece {
             h,
             under,
             floor,
+            face: self.up(),
         });
     }
 
     /// After a cut: finds whose material the surface is now in. Where a cut went
     /// right through glued-in material, the surface is what lies under it.
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         self.owner.fill(0);
+        let up = self.up();
         // From the last glue-up down: what was glued in later lies on top.
-        for (b, body) in self.bodies.iter().enumerate().rev() {
+        for (b, body) in self.bodies.iter().enumerate().rev().filter(|(_, body)| body.face == up) {
             for j in 0..body.h {
                 for i in 0..body.w {
                     let (k, cell) = (j * body.w + i, (body.y0 + j) * self.map.nx + body.x0 + i);
@@ -140,7 +151,7 @@ impl Workpiece {
     /// above, as a backer is, the surface is what lay under it. Returns how
     /// far above the saw's level its top stood.
     fn saw(&mut self, body: usize, leave: f32) -> f32 {
-        let Some(glued) = self.bodies.get(body) else {
+        let Some(glued) = self.bodies.get(body).filter(|glued| glued.face == self.up()) else {
             return 0.0;
         };
         let mut over = 0.0f32;
@@ -229,6 +240,7 @@ impl Workpiece {
             floors,
             against: Vec::new(),
             against_kinds: Vec::new(),
+            underside: self.aside.as_ref().map(|aside| aside.shown()),
         }
     }
 }
@@ -516,6 +528,9 @@ pub struct Snapshot {
     /// Per cell, the bits `against::THIN_ON_PART`, `THIN_SLOPED`,
     /// `THIN_DRAWN` and `THIN_TIED`. Empty where no part is checked.
     pub against_kinds: Vec<u8>,
+    /// After a turn, the underside as the side up sees it, thinned as the
+    /// heights are: see [`crate::views`]. None before the first turn.
+    pub underside: Option<Rc<Vec<f32>>>,
 }
 
 /// Two are the same when every cell is: "no material here" is the same as itself.
@@ -530,6 +545,10 @@ impl PartialEq for Snapshot {
             && same(&self.floors, &other.floors)
             && same(&self.against, &other.against)
             && self.against_kinds == other.against_kinds
+            && match (&self.underside, &other.underside) {
+                (Some(a), Some(b)) => same(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            }
     }
 }
 
@@ -1713,12 +1732,10 @@ impl Pass<'_> {
         let over_a_turn = crate::turn::over_a_turn(project, index);
         match &step.task {
             _ if over_a_turn.is_some() => went.errors.extend(over_a_turn),
-            // The side now up as a whole block: what the other side cut is
-            // not seen from it yet. It has at least the material there is.
+            // The view of the side now up comes up: see `crate::views`.
             Task::Turn(_) => {
-                if let Some(grid) = Grid::of(project) {
-                    self.stock = Workpiece::on(grid, !self.checked.is_empty());
-                }
+                let lie = crate::turn::lies(project)[index];
+                went.problems.extend(self.stock.turn(lie, crate::views::size_of(project), self.stride));
                 self.turned = true;
             }
             Task::Glue { inlay_id } => {
@@ -1931,13 +1948,11 @@ impl Pass<'_> {
             } else if let (true, true, Ok(built)) = (more, index >= self.resume, part.as_ref()) {
                 progress::report(Stage::Ahead, index, project.steps.len());
                 let copy = ahead.get_or_insert_with(|| self.stock.clone());
-                sim::cut_ahead(
-                    &mut copy.map,
-                    &built.interpreted.segments,
-                    &tools_of(built),
-                    built.stock.thickness + built.stock.through,
-                );
-                copy.settle();
+                let (segments, tools) = (&built.interpreted.segments, tools_of(built));
+                // What it can have met of the other side's cuts: after a turn only.
+                let touched = copy.aside.as_ref().and_then(|_| swept(&copy.map, segments, &tools));
+                sim::cut_ahead(&mut copy.map, segments, &tools, built.stock.thickness + built.stock.through);
+                copy.after_cut(touched);
                 shots.push((index, Rc::new(copy.snapshot(self.stride))));
             }
             parts.push(part);
@@ -2059,9 +2074,10 @@ impl Pass<'_> {
                             .extend(facing_start_warning(project, &self.stock, step));
                     }
                     // The material before the step, where it goes down to the
-                    // stock's bottom: what it cuts free is looked for only then.
+                    // stock's bottom, or after a turn to the underside: what it
+                    // cuts free is looked for only then.
                     let bottom = project.base.thickness;
-                    let material_before = sim::reaches_bottom(&segments, bottom)
+                    let material_before = sim::reaches_bottom(&segments, self.stock.opens_below(bottom, touched))
                         .then(|| self.stock.map.material(bottom));
                     let already = self.cut_already(index).and_then(|(stock, outcome)| {
                         let (problems, leasts) = outcome.from(start);
@@ -2081,7 +2097,8 @@ impl Pass<'_> {
                             (went.problems, feeding, leasts) =
                                 sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
                             went.leasts = crate::stick_out::held(&leasts, &tools);
-                            self.stock.settle();
+                            self.stock.after_cut(touched);
+                            went.problems.extend(self.stock.glued_reached(&segments, &tools, touched));
                             self.cache.cuts += 1;
                             feeding
                         }
@@ -4282,6 +4299,13 @@ pub(crate) mod tests {
             maps.keep(ModelMap::new(triangles, placed, grid, p.base.thickness).unwrap()).unwrap();
         }
         maps
+    }
+
+    /// The stock after step `index` of `p`, whole, where `cache` keeps it
+    /// from the list taken through last.
+    pub(crate) fn stock_after(cache: &Cache, p: &Project, index: usize) -> Option<Rc<Workpiece>> {
+        let key = keys_of(p, &Parts::none()).keys[index];
+        cache.outcomes.get(&key)?.after.clone()
     }
 
     /// The block's map, and the list taken through with it.

@@ -1,0 +1,79 @@
+//! The stock seen from both sides after a turn, for the page's 3D view and
+//! for what is left between the sides: worked out in `inlay_core::views`;
+//! this only hands it out.
+
+use wasm_bindgen::prelude::*;
+
+use crate::StockTimeline;
+
+#[wasm_bindgen]
+impl StockTimeline {
+    /// The underside as the side up sees it at a point of the list (0 the
+    /// fresh stock, `n` after step `n`), thinned as the heights are: per cell
+    /// the highest of its block, mm, `-thickness` where the face underneath
+    /// is uncut. Where a cell's height is at or below it, the cell is open.
+    /// Empty before the first turn, and in a list with none.
+    pub fn underside(&self, at: usize) -> Vec<f32> {
+        self.timeline
+            .snapshots
+            .get(at)
+            .and_then(|shot| shot.underside.as_deref().cloned())
+            .unwrap_or_default()
+    }
+
+    /// What is left between the sides over the rectangle from `x0`, `y0` to
+    /// `x1`, `y1` mm of the stock as it lies at a point of the list, as
+    /// `Left` JSON: `{ thinnest, at, cells, open }`, the thinnest material
+    /// left over the cells that hold any (null where every one is open) and
+    /// the middle of its cell, how many cells the rectangle reaches and how
+    /// many of them are open. On the grid handed out, so the least it can
+    /// be. `null` for a point the list does not have.
+    pub fn left(&self, at: usize, x0: f64, y0: f64, x1: f64, y1: f64) -> String {
+        serde_json::to_string(&self.timeline.left(at, [x0, y0, x1, y1])).expect("what is left always serializes")
+    }
+
+    /// How thick the material is at a place of the stock as it lies at a
+    /// point of the list, mm: 0 where it is open, NaN off the stock or for a
+    /// point the list does not have.
+    #[wasm_bindgen(js_name = thicknessAt)]
+    pub fn thickness_at(&self, at: usize, x: f64, y: f64) -> f64 {
+        self.timeline.thickness_at(at, x, y).unwrap_or(f64::NAN)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The square of the fixture pocketed 2 deep from side 1 and 1.64 from
+    /// side 2 of a stock 4 thick: a web of 0.36 under both, and nothing of
+    /// an underside before the turn.
+    #[test]
+    fn the_underside_and_what_is_left_reach_the_page() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v21-turns.json");
+        let mut project = serde_json::to_value(inlay_core::project::project_from_file_json(text).unwrap()).unwrap();
+        let pocket = |id: &str, depth: f64| {
+            serde_json::json!({"id": id, "name": id, "material": "hardwood", "regionIds": [0],
+                "task": {"type": "pocket", "depth": depth, "startDepth": 0.0, "pattern": "offset", "clearingToolIds": ["t-endmill"]}})
+        };
+        let turn = serde_json::json!({"id": "t", "name": "t", "material": "hardwood", "regionIds": [], "task": {"type": "turn", "about": "y", "angle": 180}});
+        project["steps"] = serde_json::json!([pocket("a", 2.0), turn, pocket("b", 1.64)]);
+        project["base"]["thickness"] = serde_json::json!(4.0);
+        let project: inlay_core::project::Project = serde_json::from_value(project).unwrap();
+        let timeline = StockTimeline { timeline: inlay_core::timeline::timeline(&project).unwrap(), sides: Vec::new() };
+        assert!(timeline.underside(0).is_empty() && timeline.underside(1).is_empty());
+        let underside = timeline.underside(3);
+        assert_eq!(underside.len(), timeline.heights(3).len());
+        assert!(underside.iter().any(|&u| (u + 2.0).abs() < 1e-3) && underside.iter().any(|&u| u == -4.0));
+        // The square, 10 to 40 as drawn with a hole 20 to 30, lies 60 to 90
+        // turned over about Y, the hole 70 to 80.
+        let left: serde_json::Value = serde_json::from_str(&timeline.left(3, 62.0, 12.0, 68.0, 38.0)).unwrap();
+        assert!((left["thinnest"].as_f64().unwrap() - 0.36).abs() < 1e-3, "{left}");
+        assert_eq!(left["open"], 0);
+        assert!((timeline.thickness_at(3, 64.0, 14.0) - 0.36).abs() < 1e-3);
+        assert!((timeline.thickness_at(3, 75.0, 25.0) - 4.0).abs() < 1e-3, "the hole, uncut");
+        assert!((timeline.thickness_at(3, 25.0, 25.0) - 4.0).abs() < 1e-3);
+        assert!(timeline.thickness_at(3, -1.0, 25.0).is_nan());
+        assert_eq!(timeline.left(9, 0.0, 0.0, 1.0, 1.0), "null");
+    }
+}

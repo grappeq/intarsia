@@ -6,6 +6,7 @@
 mod problems;
 mod sides;
 mod thread_numbers;
+mod views;
 
 use problems::problems_json;
 
