@@ -216,3 +216,77 @@ describe("a step that stops short, and a step with tabs", () => {
     expect(stepAfterWords({ project, result: null }, project, "two").short).toBeNull();
   });
 });
+
+describe("what the core gave for the web case, said", () => {
+  it("has the quiet line beside the web's row where no side has anything to say", () => {
+    // What the core gives: every side's `end` null all through, `places` none.
+    const rows = lines(card(web));
+    expect(rows[0].key).toBe("between");
+    expect(rows.find((l) => l.key === "sides-clean")).toMatchObject({ tone: "quiet", text: "Both sides are as the part has them" });
+    expect(rows.some((l) => l.key.startsWith("side1") || l.key.startsWith("side2"))).toBe(false);
+  });
+
+  it("does not say a side's material left again where it is only the web", () => {
+    const onlyWeb = part({
+      sides: [side(1, { end: { left: found(0.36), leftSloped: null, cutInto: null } }), side(2)] as never,
+      leftBetween: web.leftBetween,
+      stillJoined: web.stillJoined,
+    });
+    const rows = lines(card(onlyWeb));
+    expect(rows.some((l) => l.text.includes("Material left"))).toBe(false);
+    expect(rows.some((l) => l.key === "sides-clean")).toBe(true);
+    // Material left that is more than the web is said.
+    const more = part({ sides: [side(1, { end: { left: found(0.5), leftSloped: null, cutInto: null } }), side(2)] as never, leftBetween: web.leftBetween });
+    const said = lines(card(more));
+    expect(said.map((l) => l.text)).toContain("Side 1 · Material left: up to 0.5 mm");
+    expect(said.some((l) => l.key === "sides-clean")).toBe(false);
+  });
+});
+
+describe("a list with three sides", () => {
+  it("says every side is as the part has it, with a middle side that has no end", () => {
+    const three = part({ sides: [side(1), { ...side(2), end: undefined }, side(3)] as never, stillJoined: { places: 1, tabs: 1, others: 0, thinnest: 1, list: [tab([30, 10])], more: 0 } });
+    const rows = lines(card(three));
+    expect(rows.find((l) => l.key === "sides-clean")?.text).toBe("Every side is as the part has it");
+  });
+
+  it("names each side that has something to say, a middle side with no end saying nothing", () => {
+    const three = part({
+      sides: [side(1), { ...side(2), end: undefined }, side(3, { drawn: { ...found(0.4), stepId: "four" }, end: { left: found(0.2), leftSloped: null, cutInto: null } })] as never,
+    });
+    const texts = lines(card(three)).map((l) => l.text);
+    expect(texts).toContain('Side 3 · Cut as drawn by "Rebate back": up to 0.4 mm');
+    expect(texts).toContain("Side 3 · Material left: up to 0.2 mm");
+    expect(texts.some((t) => t.startsWith("Side 2"))).toBe(false);
+  });
+
+  it("says the sides a tab was cut into from", () => {
+    expect(tabsHeldWords({ tabs: 4, whole: 2, gone: 0, cutInto: [{ at: [1, 1], asCut: 1, left: 0.4, side: 2 }, { at: [2, 1], asCut: 1, left: 0.6, side: 3 }], more: 0 })?.text).toBe(
+      "After the last step: 2 of 4 tabs cut into from sides 2 and 3, the least left 0.4 mm.",
+    );
+  });
+});
+
+describe("a tab, cut into or not", () => {
+  it("reads as its thickness where the core does not say it was cut into, whatever lies round it", () => {
+    expect(joinedRow(tab([30, 10], { thinnest: 0.9, left: 1 })).thick).toBe("1.0 mm");
+    expect(joinedRow(tab([30, 10], { thinnest: 0.9, left: undefined })).thick).toBe("1.0 mm");
+    expect(joinedRow(tab([30, 10], { thinnest: 0.9, left: 0.9 })).thick).toBe("1.0 mm");
+  });
+
+  it("reads as x of y where it was cut into, and as nothing left where it is gone", () => {
+    expect(joinedRow(tab([30, 10], { left: 0.4, cutIntoFrom: 2 })).thick).toBe("0.4 of 1.0 mm");
+    expect(joinedRow(tab([30, 10], { left: 0, cutIntoFrom: 2 })).thick).toBe("nothing left of 1.0 mm");
+  });
+});
+
+describe("a list of tabs cut into that is cut short", () => {
+  it("says only the counts, which are of all of them, where more are behind", () => {
+    const said = tabsHeldWords({ tabs: 20, whole: 5, gone: 0, cutInto: [{ at: [1, 1], asCut: 1, left: 0.6, side: 2 }], more: 14 });
+    expect(said).toEqual({ text: "After the last step: 15 of 20 tabs cut into.", warn: false });
+  });
+
+  it("still says how many are gone, which is of all of them", () => {
+    expect(tabsHeldWords({ tabs: 20, whole: 5, gone: 3, cutInto: [{ at: [1, 1], asCut: 1, left: null, side: 2 }], more: 14 })?.warn).toBe(true);
+  });
+});

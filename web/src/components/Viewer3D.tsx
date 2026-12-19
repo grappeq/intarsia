@@ -13,7 +13,7 @@ import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
 import { rapidOf } from "../model/rapid";
 import { useApp, useDispatch } from "../state/store";
 import "./between3d.css";
-import { isRinged, straightDown, type JoinRing, type RingedPlace } from "../model/joinedRings";
+import { isRinged, ringVisible, straightDown, type JoinRing, type RingedPlace } from "../model/joinedRings";
 import { mapFor } from "../model/againstSeen";
 import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
@@ -370,7 +370,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       const down = (ringsOnNow.current || ringedNow.current !== null) && straightDown(camera.position.toArray(), controls.target.toArray());
       for (const { ring, tag, at } of ringTags) {
         seen.copy(at).project(camera);
-        const inFront = down && seen.z > -1 && seen.z < 1;
+        const inFront = down && ringVisible(ring, ringedNow.current, ringsOnNow.current) && seen.z > -1 && seen.z < 1;
         tag.style.display = inFront ? "block" : "none";
         tag.classList.toggle("ringed", isRinged(ring, ringedNow.current));
         if (inFront) tag.style.transform = `translate(${((seen.x + 1) / 2) * w}px, ${((1 - seen.y) / 2) * h}px)`;
@@ -414,7 +414,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       const said: string[] = [];
       if (dimensionsOn.current) said.push(`X ${hit.x.toFixed(1)}   Y ${hit.y.toFixed(1)}   Z ${hit.z === 0 ? "0, surface" : hit.z.toFixed(2)}`);
       // From above the side up's difference is read, from below the face underneath's.
-      const read = mapFor(sideOfCamera(camera.position.z, thickness), against, againstBelow);
+      const read = mapFor(sideOfCamera(camera.position.z, thickness), against, againstBelow, hasUnder);
       const off = read ? againstText(cellAt(read, preview.cell, hit.x, hit.y)) : null;
       if (off) said.push(off);
       if (said.length === 0) return;
@@ -501,13 +501,13 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     redraw.current();
   }, [ringed, againstOn, onAgainst]);
 
-  // A place asked to be ringed: the camera turns to look straight down, so that its ring shows at once. After the view is made, which
-  // sets the camera (a new view is made as the point of the list changes, and the same place is asked for again).
+  // A place asked to be ringed: the camera turns to look straight down, so that its ring shows at once. Only when the ringed place changes
+  // to a new place, not on every new picture of the stock: the view made anew keeps the camera where it was put (`keepCamera`).
   const ringedKey = ringed ? `${ringed.model}:${ringed.place}` : "";
   useEffect(() => {
     if (ringedKey) lookDown.current();
     redraw.current();
-  }, [ringedKey, preview]);
+  }, [ringedKey]);
 
   // A move put in hand: the slider goes to it and the camera turns to its place. After the view is made, which sets the camera.
   const handTick = hand ? rapidHand?.tick : undefined;

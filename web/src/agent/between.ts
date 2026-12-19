@@ -53,8 +53,8 @@ function jointIn(joint: Joint, project: Project) {
     ...(tab && joint.stepId !== undefined ? { stepId: joint.stepId, step: stepName(project, joint.stepId) } : {}),
     at: [r3(joint.at[0]), r3(joint.at[1])],
     length: r3(joint.length),
-    // What it holds by: of a tab, what is left of it.
-    thickness: r3(tab && usable(joint.left) ? joint.left : joint.thickest),
+    // What it holds by: of a tab cut into, what is left of it.
+    thickness: r3(tab && joint.cutIntoFrom !== undefined && usable(joint.left) ? joint.left : joint.thickest),
     ...(tab ? { ...(usable(joint.asCut) ? { asCut: r3(joint.asCut) } : {}), ...(joint.cutIntoFrom !== undefined ? { cutIntoFrom: joint.cutIntoFrom } : {}), ...(joint.cutIntoBy !== undefined ? { cutIntoBy: stepName(project, joint.cutIntoBy), cutIntoByStepId: joint.cutIntoBy } : {}) } : {}),
   };
 }

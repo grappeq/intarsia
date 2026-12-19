@@ -204,11 +204,11 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
   const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
   const between = turned ? leftBetweenRow(part.leftBetween, say) : null;
-  const eachSide = turned ? sideRows(part.sides ?? [], say) : { faults: [], facts: [] };
+  const eachSide = turned ? sideRows(part.sides ?? [], say, part.leftBetween) : { faults: [], facts: [] };
   if (between) faults.push(between);
   faults.push(...eachSide.faults);
-  // Nothing to say of any side, and nothing left between: one quiet line, after what joins.
-  const sidesClean = turned && !between && eachSide.faults.length === 0 && eachSide.facts.length === 0 ? [cleanSides(part.sides?.length ?? 0)] : [];
+  // Nothing to say of any side (what is left between them is said by its own row): one quiet line, after what joins.
+  const sidesClean = turned && eachSide.faults.length === 0 && eachSide.facts.length === 0 ? [cleanSides(part.sides?.length ?? 0)] : [];
   facts.unshift(...eachSide.facts);
 
   // What a drawn step did, plainly; material left; material on slopes.

@@ -82,9 +82,10 @@ export function leftBetweenRow(between: LeftBetween | undefined, say: Say): Card
 /**
  * The rows of what each side did to a part, a side only where it has something to say, its number at the start of the row: a cut into
  * by a step tied to the model (a fault), a cut no step named accounts for (a fault), a cut as drawn, material left, material left on
- * slopes. `faults` and `facts` are kept apart so that the card sets faults first.
+ * slopes. `faults` and `facts` are kept apart so that the card sets faults first. `between` is what stands between the sides: material
+ * left that is only that is not said again for a side.
  */
-export function sideRows(sides: SideChecked[], say: Say): { faults: CardLine[]; facts: CardLine[] } {
+export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween): { faults: CardLine[]; facts: CardLine[] } {
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
   const worst = (found: (Found & { stepId: string }) | null | undefined) => (found && usable(found.most) ? found : null);
@@ -123,7 +124,9 @@ export function sideRows(sides: SideChecked[], say: Say): { faults: CardLine[]; 
       });
     }
     const left = side.end?.left;
-    if (left && usable(left.most)) {
+    // Material left that is only the web between the sides is what the row "Left between the sides" says: not a second thing to say.
+    const onlyTheWeb = !!left && !!between && between.between.includes(side.side) && usable(between.thickest) && Math.abs(left.most - between.thickest) < 0.01;
+    if (left && usable(left.most) && !onlyTheWeb) {
       const places = side.places?.count;
       facts.push({
         key: `side${side.side}-left`,
@@ -166,13 +169,15 @@ function placeShort(at: [number, number]): string {
 export function joinedRow(joint: Joint): JoinedRow {
   const at = placeShort(joint.at);
   if (joint.kind === "tab") {
+    // The core gives `left` for every tab (what stands of it, 0 where nothing), but says it was cut into only with `cutIntoFrom`: a tab
+    // that stands as cut reads as its thickness, whatever `thinnest` says of the cells round it.
     const asCut = joint.asCut ?? joint.thickest;
-    const left = joint.left ?? joint.thinnest;
     const cut = joint.cutIntoFrom !== undefined;
+    const left = joint.left ?? 0;
     return {
       what: cut ? `Tab, cut into from side ${joint.cutIntoFrom}` : "Tab",
       at,
-      thick: cut || left < asCut - 1e-6 ? `${mmOne(left)} of ${mmOne(asCut)} mm` : `${mmOne(asCut)} mm`,
+      thick: !cut ? `${mmOne(asCut)} mm` : left > 0 ? `${mmOne(left)} of ${mmOne(asCut)} mm` : `nothing left of ${mmOne(asCut)} mm`,
     };
   }
   return {
@@ -216,9 +221,12 @@ export function tabsHeldWords(held: TabsHeld | undefined): { text: string; warn:
   if (!held || held.tabs < 1) return null;
   const cut = held.tabs - held.whole;
   if (cut < 1) return null;
-  const sides = held.cutInto.flatMap((t) => (t.side !== undefined ? [t.side] : []));
+  // `cutInto` lists the first few only: with more behind them, what the listed say of the sides and of the least left may not hold of
+  // the rest, so only the counts, which are of all of them, are said.
+  const listed = held.more === 0;
+  const sides = !listed ? [] : held.cutInto.flatMap((t) => (t.side !== undefined ? [t.side] : []));
   const from = sides.length > 0 ? ` from ${sidesWords(sides)}` : "";
-  const lefts = held.cutInto.flatMap((t) => (t.left !== null && usable(t.left) ? [t.left] : []));
+  const lefts = !listed ? [] : held.cutInto.flatMap((t) => (t.left !== null && usable(t.left) ? [t.left] : []));
   const least = lefts.length > 0 ? Math.min(...lefts) : null;
   const tail =
     held.gone > 0

@@ -9,7 +9,7 @@ import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
 import { againstAt, againstBelowAt, hasAgainst } from "../model/againstSeen";
-import { ringsOf, sideUpFlips, type JoinedModel } from "../model/joinedRings";
+import { ringsAtPoint, type JoinedModel } from "../model/joinedRings";
 import { placedBoard } from "../state/lieFrame";
 import { endNote, partLinesFor } from "../model/partCard";
 import { stepNoteHead } from "../model/choices";
@@ -206,7 +206,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   // After a turn: the face underneath's difference, and the places that still join a part, ringed in the frame of the side up.
   const seenBelow = againstBelowAt(result, at);
   const rings = useMemo(
-    () => (made.design ? ringsOf(result.models as JoinedModel[] | undefined, sideUpFlips(result.steps, at), placedBoard(made.design)) : []),
+    () => (made.design ? ringsAtPoint(result.models as JoinedModel[] | undefined, result.steps, at, placedBoard(made.design)) : []),
     [result, made, at],
   );
 

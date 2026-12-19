@@ -38,7 +38,10 @@ export function againstBelowAt(
   return { difference: snapshot.againstBelow, kinds: snapshot.againstBelowKinds };
 }
 
-/** The map the words under the pointer and the colours are read from: the side up's looked at from above, the face underneath's looked at from below. */
-export function mapFor<T>(look: "above" | "below", above: T | null, below: T | null): T | null {
-  return look === "below" ? below : above;
+/**
+ * The map the words under the pointer are read from: after a turn (`turned`: the underside as the side up sees it is given), the side
+ * up's looked at from above and the face underneath's looked at from below. A list with no turn has one map, read from either side.
+ */
+export function mapFor<T>(look: "above" | "below", above: T | null, below: T | null, turned = true): T | null {
+  return turned && look === "below" ? below : above;
 }

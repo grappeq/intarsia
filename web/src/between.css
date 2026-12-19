@@ -17,6 +17,7 @@
   flex: 1 1 100%;
   min-width: 0;
   width: 100%;
+  max-width: 100%;
   margin: 4px 0 2px;
   border-collapse: collapse;
   table-layout: fixed;
@@ -32,8 +33,11 @@
 }
 .joined-table th:last-child,
 .joined-table td:last-child {
-  width: 6.5em;
+  /* Wide enough for "0.4 of 1.0 mm" on one line at the card's 250 px; a longer text wraps at its spaces. */
+  width: 9em;
   padding-left: 8px;
+  overflow-wrap: break-word;
+  box-sizing: border-box;
 }
 .joined-table th {
   font-weight: 600;
@@ -46,6 +50,9 @@
 .joined-table .joined-pick {
   display: block;
   min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 .joined-table .joined-pick > .muted {

@@ -15,6 +15,8 @@ export interface JoinPlace {
   thickest?: number;
   /** Of a tab: what is left of it where a later step cut into it, mm; null or missing where it stands as cut. */
   left?: number | null;
+  /** Of a tab cut into: the side that cut into it; missing where it stands as cut. */
+  cutIntoFrom?: number;
 }
 
 /** A part as the core's timeline says it, as far as the rings go. */
@@ -48,7 +50,7 @@ export function thicknessLabel(mm: number): string {
 
 /** What a place holds by as the ring says it: what is left of a tab cut into (as the table says it), else the thickest. Null where neither is known. */
 export function placeThickness(place: JoinPlace): number | null {
-  if (place.kind === "tab" && typeof place.left === "number" && Number.isFinite(place.left)) return place.left;
+  if (place.kind === "tab" && place.cutIntoFrom !== undefined && typeof place.left === "number" && Number.isFinite(place.left)) return place.left;
   return typeof place.thickest === "number" && Number.isFinite(place.thickest) ? place.thickest : null;
 }
 
@@ -95,4 +97,23 @@ export function straightDown(position: ArrayLike<number>, target: ArrayLike<numb
 /** Whether a ring is the one a row asked for. */
 export function isRinged(ring: JoinRing, ringed: RingedPlace | null | undefined): boolean {
   return !!ringed && ring.model === ringed.model && ring.place === ringed.place;
+}
+
+/**
+ * The rings to make at point `at` of the list: what still joins a part is said of the end of the list, so a point before it has none.
+ * `steps` is the list's steps (0 is the fresh stock, k the stock after step k, the end is `steps.length`).
+ */
+export function ringsAtPoint(
+  models: JoinedModel[] | undefined | null,
+  steps: { side?: { rotation: number[][] } | null }[] | undefined,
+  at: number,
+  board: Board,
+): JoinRing[] {
+  if (at !== (steps?.length ?? 0)) return [];
+  return ringsOf(models, sideUpFlips(steps, at), board);
+}
+
+/** Whether a ring is drawn: every one while the difference is compared with the part, else only the one a row of the table asked for. */
+export function ringVisible(ring: JoinRing, ringed: RingedPlace | null | undefined, comparing: boolean): boolean {
+  return comparing || isRinged(ring, ringed);
 }

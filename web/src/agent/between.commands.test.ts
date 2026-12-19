@@ -13,6 +13,12 @@ vi.mock("../core/client", () => ({
   },
 }));
 
+// No canvas in a test: the picture is asked for, and nothing is drawn.
+vi.mock("./render", async (original) => ({
+  ...(await original<typeof import("./render")>()),
+  reliefPng: () => ({ data: "PNG", width: 10, height: 10, lowest: -1, highest: 0, through: false }),
+}));
+
 import type { Design, PartChecked, PlacedModel, Project, Ring, StockTimeline } from "../core/types";
 import { newStep } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
@@ -115,5 +121,44 @@ describe("timeline_build with no turn", () => {
     for (const name of ["sides", "leftBetweenSides", "stillJoined", "shortOf", "tabsHeld", "BETWEEN"]) expect(text).not.toContain(`"${name}"`);
     expect(said.againstMeaning).not.toContain("leftBetweenSides");
     expect(said.againstModels[0].says).toBe("the stock is as the part has it");
+  });
+});
+
+describe("stock_render at the end of a list that turns", () => {
+  const web = part({
+    sides: [side(1), side(2)],
+    leftBetween: { places: 2, thickest: 0.36, at: [5, 30], area: 20, between: [1, 2], lastCut: { stepId: "two", side: 2, shortBy: 0.36, meets: 3 }, largest: [] },
+    stillJoined: { places: 1, tabs: 0, others: 1, thinnest: 0.36, list: [{ kind: "other", at: [5, 30], length: 8, thickest: 0.36, thinnest: 0.36 }], more: 0 },
+  });
+
+  it("gives each part's sides, what stands between them and what still joins it, as timeline_build does", async () => {
+    mocks.result = stock([web], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
+    const said = (await runCommand("stock_render", {}, app())) as Record<string, any>;
+    const one = said.againstModels[0];
+    expect(one.sides).toHaveLength(2);
+    expect(one.leftBetweenSides).toMatchObject({ places: 2, thickest: 0.36, between: [1, 2] });
+    expect(one.stillJoined).toMatchObject({ places: 1, others: 1, thinnest: 0.36 });
+    expect(said.againstMeaning).toContain("leftBetweenSides");
+  });
+
+  it("gives none of it at an earlier point, and none for a list with no turn", async () => {
+    mocks.result = stock([web], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
+    const early = (await runCommand("stock_render", { at: 1 }, app())) as Record<string, any>;
+    expect(JSON.stringify(early)).not.toContain("leftBetweenSides");
+    mocks.result = stock([part({ shapes: [] })], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
+    const flat = (await runCommand("stock_render", {}, app())) as Record<string, any>;
+    expect(JSON.stringify(flat)).not.toContain('"stillJoined"');
+  });
+});
+
+describe("timeline_build after a turn about X", () => {
+  it("tells what stands between the sides as it does about Y, the frame of the drawing kept", async () => {
+    const about = part({
+      sides: [side(1), side(2)],
+      leftBetween: { places: 1, thickest: 0.5, at: [60, 5.5], area: 12, between: [1, 2], lastCut: { stepId: "two", side: 2, shortBy: 0.5, meets: 2.5 }, largest: [] },
+    });
+    const said = await build([about], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two", turn: { about: "x" }, shortOf: { fromSide: 1, places: 1, shortBy: 0.5, meets: 2.5, at: [60, 5.5] } }]);
+    expect(said.againstModels[0].leftBetweenSides).toMatchObject({ at: [60, 5.5], between: [1, 2], lastCutBy: { stepId: "two", side: 2, shortBy: 0.5, meetsAtDepth: 2.5 } });
+    expect(said.steps[2].shortOf).toEqual({ fromSide: 1, places: 1, shortBy: 0.5, meetsAtDepth: 2.5, at: [60, 5.5] });
   });
 });

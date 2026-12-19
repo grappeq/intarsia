@@ -11,7 +11,7 @@ const models: JoinedModel[] = [
   {
     stillJoined: {
       list: [
-        { kind: "tab", at: [20, 10], thickest: 1, left: 0.4 },
+        { kind: "tab", at: [20, 10], thickest: 1, left: 0.4, cutIntoFrom: 2 },
         { kind: "tab", at: [100, 10], thickest: 1, left: null },
         { kind: "other", at: [5, 30], thickest: 0.36 },
       ],
@@ -29,8 +29,9 @@ describe("the thickness on a ring", () => {
   });
 
   it("is what is left of a tab cut into, else the thickest it holds by", () => {
-    expect(placeThickness({ kind: "tab", at: [0, 0], thickest: 1, left: 0.4 })).toBe(0.4);
+    expect(placeThickness({ kind: "tab", at: [0, 0], thickest: 1, left: 0.4, cutIntoFrom: 2 })).toBe(0.4);
     expect(placeThickness({ kind: "tab", at: [0, 0], thickest: 1, left: null })).toBe(1);
+    expect(placeThickness({ kind: "tab", at: [0, 0], thickest: 1, left: 0.9 })).toBe(1);
     expect(placeThickness({ kind: "other", at: [0, 0], thickest: 0.36, left: 0.1 })).toBe(0.36);
     expect(placeThickness({ at: [0, 0] })).toBeNull();
   });
@@ -103,5 +104,31 @@ describe("looking straight down", () => {
     expect(straightDown([5, 5, -80], [5, 5, 0])).toBe(false);
     expect(straightDown([80, 5, 0], [5, 5, 0])).toBe(false);
     expect(straightDown([5, 5, 0], [5, 5, 0])).toBe(false);
+  });
+});
+
+import { ringVisible, ringsAtPoint } from "./joinedRings";
+
+describe("the rings at a point of the list", () => {
+  const steps = [{ side: { rotation: FIRST } }, { side: { rotation: Y } }, {}];
+
+  it("are made at the end of the list only", () => {
+    expect(ringsAtPoint(models, steps, 0, board)).toEqual([]);
+    expect(ringsAtPoint(models, steps, 2, board)).toEqual([]);
+    expect(ringsAtPoint(models, steps, 3, board)).toHaveLength(3);
+  });
+});
+
+describe("which rings are drawn", () => {
+  const rings = ringsOf(models, sideUpFlips([{ side: { rotation: FIRST } }], 1), board);
+
+  it("is every one while the difference is compared with the part", () => {
+    expect(rings.filter((r) => ringVisible(r, null, true))).toHaveLength(3);
+    expect(rings.filter((r) => ringVisible(r, { model: 0, place: 1 }, true))).toHaveLength(3);
+  });
+
+  it("is only the ringed one while it is not, and none where no place is ringed", () => {
+    expect(rings.filter((r) => ringVisible(r, { model: 0, place: 1 }, false)).map((r) => r.place)).toEqual([1]);
+    expect(rings.filter((r) => ringVisible(r, null, false))).toEqual([]);
   });
 });

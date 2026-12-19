@@ -36,8 +36,13 @@ describe("the map looked at", () => {
     expect(mapFor("below", "top", "under")).toBe("under");
   });
 
-  it("is none from below before a turn, where the face underneath says nothing", () => {
-    expect(mapFor("below", "top", null)).toBeNull();
+  it("is none from below after a turn where the face underneath says nothing", () => {
+    expect(mapFor("below", "top", null, true)).toBeNull();
+  });
+
+  it("is the one map from below too where the list has no turn, as it was before the turn existed", () => {
+    expect(mapFor("below", "top", null, false)).toBe("top");
+    expect(mapFor("above", "top", null, false)).toBe("top");
   });
 });
 

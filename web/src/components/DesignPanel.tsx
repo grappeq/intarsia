@@ -1439,6 +1439,7 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
         </p>
       )}
       <StartDepthNote start={inlay.startDepth} end={Math.min(bottom, thickness)} what="holes" />
+      <ShortOfNote stepId={step.id} />
       <NumberField
         label="Wait between pecks"
         unit="s"
