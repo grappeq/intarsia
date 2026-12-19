@@ -1,0 +1,593 @@
+//! The stock as a list of views: one height map for each direction the
+//! material was cut from, each in the frame of the lie it was cut in.
+//!
+//! The view of the face up is the stock's own map ([`Workpiece::map`]), with
+//! its owners, the byte of who cut into a part, and the pieces glued in on it.
+//! The others are kept aside ([`Aside`]), each once for all the stocks of a
+//! stretch: a view that is not up does not change until the next turn, so the
+//! stocks the list keeps share it.
+//!
+//! - **At a turn** the view of the face that comes up is set to the top of
+//!   the material as seen from there: its own map as it was last cut, brought
+//!   into the frame as the material now lies (two turns, about X then about Y,
+//!   bring the first face up again spun half round), or a fresh face where it
+//!   was never cut. Nothing of what is left changes.
+//! - **Two opposite sides**: the view of the face underneath, mirrored into
+//!   the frame of the side up, is the underside: a height for each cell, `-t`
+//!   where that side is uncut. What is left at a cell is its top less its
+//!   underside.
+//! - **A cell is open** where the top has come down to the underside, to
+//!   within [`sim::THROUGH`]. An open cell is lowered to right through, `-t`
+//!   as the material lies: at the turn, and after each cut over the cells the
+//!   cut can have reached. So whatever reads the map as cut right through
+//!   below `-t` (the pieces cut free, rapid moves, the holder, the stick-out,
+//!   a pocket of what is left, a typed start, the snapshot handed out) takes a
+//!   cell as open by every view. A cell is lowered only where no material is
+//!   left, and every cell where none is left is lowered by the end of the step
+//!   that opened it. Within the stretch of the step that opens it, the cell
+//!   still shows the depth the step cut it to: what the step's own later moves
+//!   meet there is more material than there is, never less. A cut that goes
+//!   below the underside of an open place cuts air; one below `-t` is still
+//!   said to cut below the bottom of the stock.
+//!
+//! **How a cell of one view is found in another**: the middle of the cell is
+//! taken through both lies, with the stock's true width and depth (a place
+//! `x` across lies at `w - x` turned end for end), and the cell of the other
+//! view that holds that point is read. The grid has as many cells as the size
+//! rounds to, so it may overhang the stock, or fall short of it, by up to half
+//! a cell; the point found then still lies in the cell `nx - 1 - i`, off its
+//! middle by `|w - nx · cell|`. So a cut from the other side is seen where it
+//! is to within half a cell, under one cell.
+//!
+//! Beside the views stand the rules for what cuts alone do not say:
+//!
+//! - A glue-up and a sawing off work on the view up; the piece glued in stays
+//!   with that view (`Body::face`).
+//! - A turn with material standing above the face it puts down is a problem
+//!   said on the turn ([`ProblemKind::NotFlat`]), naming the side the turn
+//!   ends. The stock is taken as said, the view of that face as it is: its
+//!   material stands below `-t`, as seen from the side up, and is left there.
+//! - A cut from the side up that reaches a piece glued in from underneath is a
+//!   problem said on that step ([`ProblemKind::GluedIn`]), where it lowers the
+//!   stock, naming the side the piece was glued in on as the list numbered it
+//!   then; what it leaves of the piece is not worked out.
+//!
+//! A side is named by its number in the list ([`crate::turn::side_numbers`]),
+//! which the stock counts at each turn ([`Workpiece::side`]); the views are
+//! kept by the face, so that after a second turn over side 3 finds side 1's
+//! cuts.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use serde::Serialize;
+
+use crate::against::Window;
+use crate::gcode::Segment;
+use crate::project::Project;
+use crate::sim::{self, HeightMap, ProblemKind, SimProblem, THROUGH};
+use crate::timeline::{Body, Timeline, Workpiece};
+use crate::tools::Tool;
+use crate::turn::{side_name, Face, Lie};
+
+/// Material standing less than this above the face a turn puts down, mm,
+/// lets the stock lie flat: what the heights of a glue-up round off.
+pub const STANDS: f32 = 0.01;
+
+/// Material thinner than this, mm, is not there: as the timeline has it.
+const SLIVER: f32 = 1e-4;
+
+/// The stock seen from a direction it is not up in now: the top of the
+/// material as it was last cut from there.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct View {
+    /// The face up when it was cut, and how the material lay: the frame its
+    /// map is in.
+    face: Face,
+    lie: Lie,
+    map: HeightMap,
+    owner: Vec<u8>,
+    cut_by: Vec<u8>,
+}
+
+/// What the stock holds beside the view up, after a turn.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Aside {
+    /// How the material lies for the view up: the frame of what follows.
+    lie: Lie,
+    /// The number of the side up: one more than the turns so far, as
+    /// [`crate::turn::side_numbers`] counts it, whichever face is up.
+    side: usize,
+    /// For each piece glued in before the side up began, the side it was
+    /// glued in on, in the order they were glued in. One glued in since is
+    /// of the side up.
+    glued_on: Vec<usize>,
+    /// How thick the material is as it lies.
+    thickness: f32,
+    /// The views that are not up, each once. In this slice only the face up
+    /// and its opposite are ever cut. Once a turn may stand the material on
+    /// an edge, a glue-up where a view other than those two has cut is to be
+    /// refused here, before it is done: what it means is not settled.
+    views: Vec<Rc<View>>,
+    /// Per cell of the view up: the underside, `-t` where the face
+    /// underneath is uncut.
+    under: Vec<f32>,
+    /// Per cell of the view up: where a piece glued in from underneath is
+    /// reached, the floor it rests on as seen from the side up; NaN where
+    /// there is none. Empty where nothing is glued in underneath.
+    glued: Vec<f32>,
+    /// Per cell, beside `glued`: the number of the piece reached, counted
+    /// from 1 as the owners are, 0 where there is none.
+    glued_by: Vec<u8>,
+    /// The underside thinned for drawing: of each block its highest, so that
+    /// a narrow cut from underneath stays visible.
+    shown: Rc<Vec<f32>>,
+}
+
+impl Aside {
+    /// The underside thinned for drawing.
+    pub(crate) fn shown(&self) -> Rc<Vec<f32>> {
+        self.shown.clone()
+    }
+}
+
+/// The size of a project's stock as it first lies: width, depth, thickness.
+pub fn size_of(project: &Project) -> [f64; 3] {
+    let (w, h) = project.design.as_ref().map_or((0.0, 0.0), |d| d.placed_size());
+    [w, h, project.base.thickness]
+}
+
+/// The face opposite another.
+fn opposite(face: Face) -> Face {
+    match face {
+        Face::Top => Face::Bottom,
+        Face::Bottom => Face::Top,
+        Face::Front => Face::Back,
+        Face::Back => Face::Front,
+        Face::Right => Face::Left,
+        Face::Left => Face::Right,
+    }
+}
+
+/// How each cell of a grid as the material lies at one lie is found in the
+/// same grid as it lay at another: for each column and row, the column and
+/// row read (see the module's notes for the sampling), and whether heights
+/// are turned upside down.
+struct Flip {
+    xs: Vec<usize>,
+    ys: Vec<usize>,
+    over: bool,
+}
+
+impl Flip {
+    /// From the lie `from` into the lie `to`, of a material `size` large as
+    /// it first lay, on the grid of `map`. Only a turn over is built, which
+    /// keeps the edges along X and Y: a quarter turn is refused as the file
+    /// is read.
+    fn between(from: Lie, to: Lie, size: [f64; 3], map: &HeightMap) -> Flip {
+        let (a, b) = (from.rotation(), to.rotation());
+        // A direction as the material lies at `to`, as it lay at `from`.
+        let rel = |i: usize, j: usize| -> i32 { (0..3).map(|k| i32::from(a[i][k]) * i32::from(b[j][k])).sum() };
+        debug_assert!((0..3).all(|i| (0..3).all(|j| i == j || rel(i, j) == 0)), "only a turn over is built");
+        let [w, h, _] = to.size(size);
+        let along = |n: usize, length: f64, turned: bool| -> Vec<usize> {
+            (0..n)
+                .map(|i| {
+                    let middle = (i as f64 + 0.5) * map.cell;
+                    let there = if turned { length - middle } else { middle };
+                    ((there / map.cell).floor().max(0.0) as usize).min(n - 1)
+                })
+                .collect()
+        };
+        Flip { xs: along(map.nx, w, rel(0, 0) < 0), ys: along(map.ny, h, rel(1, 1) < 0), over: rel(2, 2) < 0 }
+    }
+
+    /// The cell read for column `i`, row `j`.
+    fn of(&self, i: usize, j: usize) -> usize {
+        self.ys[j] * self.xs.len() + self.xs[i]
+    }
+
+    /// A value per cell brought across; nothing of nothing.
+    fn cells<T: Copy>(&self, from: &[T]) -> Vec<T> {
+        if from.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(self.xs.len() * self.ys.len());
+        for j in 0..self.ys.len() {
+            out.extend((0..self.xs.len()).map(|i| from[self.of(i, j)]));
+        }
+        out
+    }
+
+    /// A piece glued in, brought across with its face's view.
+    fn body(&self, body: &mut Body) {
+        let span = |read: &[usize], from: usize, len: usize| {
+            let inside = || (0..read.len()).filter(move |&i| read[i] >= from && read[i] < from + len);
+            Some((inside().next()?, inside().last()? + 1))
+        };
+        let (Some((x0, x1)), Some((y0, y1))) = (span(&self.xs, body.x0, body.w), span(&self.ys, body.y0, body.h)) else {
+            (body.w, body.h) = (0, 0);
+            body.under.clear();
+            body.floor.clear();
+            return;
+        };
+        let (mut under, mut floor) = (Vec::new(), Vec::new());
+        for j in y0..y1 {
+            for i in x0..x1 {
+                let k = (self.ys[j] - body.y0) * body.w + self.xs[i] - body.x0;
+                under.push(body.under[k]);
+                floor.push(body.floor[k]);
+            }
+        }
+        *body = Body { x0, y0, w: x1 - x0, h: y1 - y0, under, floor, face: body.face };
+    }
+}
+
+/// Where the surface of a view, at cell `at` of its grid `nx` cells to a
+/// row, is in a piece glued in on `face`: the floor the piece rests on there,
+/// in that view's frame, and the piece's number from 1. None elsewhere.
+fn floor_under(bodies: &[Body], owner: &[u8], at: usize, face: Face, nx: usize) -> Option<(f32, u8)> {
+    let body = bodies.get(usize::from(owner[at].checked_sub(1)?))?;
+    let (x, y) = (at % nx, at / nx);
+    let inside = x >= body.x0 && y >= body.y0 && x < body.x0 + body.w && y < body.y0 + body.h;
+    (body.face == face && inside).then(|| (body.floor[(y - body.y0) * body.w + x - body.x0], owner[at]))
+}
+
+impl Workpiece {
+    /// How the material lies for the view up.
+    pub(crate) fn lie(&self) -> Lie {
+        self.aside.as_ref().map_or(Lie::FIRST, |aside| aside.lie)
+    }
+
+    /// The number of the side up: 1 before the first turn.
+    pub(crate) fn side(&self) -> usize {
+        self.aside.as_ref().map_or(1, |aside| aside.side)
+    }
+
+    /// The face up.
+    pub(crate) fn up(&self) -> Face {
+        self.lie().up()
+    }
+
+    /// Turns the material so that it lies as `to`, of a material `size`
+    /// large as it first lay, keeping the underside thinned by `stride` for
+    /// drawing. The view up goes aside; the view of the face that comes up is
+    /// brought into the frame as it now lies, open where the face underneath
+    /// has cut through to it. What is said: material standing above the face
+    /// that goes down.
+    pub(crate) fn turn(&mut self, to: Lie, size: [f64; 3], stride: usize) -> Vec<SimProblem> {
+        let from = self.lie();
+        // The side the turn ends; the pieces glued in on it are of it.
+        let ending = self.side();
+        let mut glued_on = self.aside.as_ref().map(|aside| aside.glued_on.clone()).unwrap_or_default();
+        glued_on.resize(self.bodies.len(), ending);
+        let t = to.size(size)[2] as f32;
+        let (cell, nx, ny) = (self.map.cell, self.map.nx, self.map.ny);
+        let parts = !self.cut_by.is_empty();
+        let mut views: Vec<Rc<View>> = self.aside.take().map(|aside| aside.views.clone()).unwrap_or_default();
+        views.retain(|view| view.face != from.up());
+        views.push(Rc::new(View {
+            face: from.up(),
+            lie: from,
+            map: std::mem::replace(&mut self.map, HeightMap::on(cell, 0, 0)),
+            owner: std::mem::take(&mut self.owner),
+            cut_by: std::mem::take(&mut self.cut_by),
+        }));
+
+        // The face that comes up: as it was last cut, in the frame as the
+        // material now lies; else a fresh face. A quarter turn, once built,
+        // brings a grid of other sizes.
+        let up = to.up();
+        let n = nx * ny;
+        match views.iter().position(|view| view.face == up) {
+            Some(k) => {
+                let view = Rc::try_unwrap(views.remove(k)).unwrap_or_else(|kept| (*kept).clone());
+                if view.lie == to {
+                    (self.map, self.owner, self.cut_by) = (view.map, view.owner, view.cut_by);
+                } else {
+                    let flip = Flip::between(view.lie, to, size, &view.map);
+                    for body in self.bodies.iter_mut().filter(|body| body.face == up) {
+                        flip.body(body);
+                    }
+                    self.owner = flip.cells(&view.owner);
+                    self.cut_by = flip.cells(&view.cut_by);
+                    self.map = HeightMap { z: flip.cells(&view.map.z), ..view.map };
+                }
+            }
+            None => {
+                self.map = HeightMap::on(cell, nx, ny);
+                self.owner = vec![0; n];
+            }
+        }
+        if self.cut_by.is_empty() == parts {
+            self.cut_by = if parts { vec![0; n] } else { Vec::new() };
+        }
+
+        // The underside: the face underneath, mirrored into this frame, `-t`
+        // where it was never cut. One pass over the cells gives it, how high
+        // material stands on that face, where a piece glued in from it is
+        // reached, the cells open, and the underside thinned for drawing.
+        let down = opposite(up);
+        let below = views.iter().find(|view| view.face == down).map(|view| (view, Flip::between(view.lie, to, size, &view.map)));
+        debug_assert!(below.as_ref().is_none_or(|(_, flip)| flip.over));
+        let glued_down = below.is_some() && self.bodies.iter().any(|body| body.face == down);
+        let (dx, dy) = (nx.div_ceil(stride), ny.div_ceil(stride));
+        let mut under = vec![-t; n];
+        let mut shown = vec![f32::NEG_INFINITY; dx * dy];
+        let mut glued = if glued_down { vec![f32::NAN; n] } else { Vec::new() };
+        let mut glued_by = if glued_down { vec![0; n] } else { Vec::new() };
+        let (mut stands, mut in_glued) = (0.0f32, false);
+        for j in 0..ny {
+            for i in 0..nx {
+                let at = j * nx + i;
+                if let Some((view, flip)) = &below {
+                    let from = flip.of(i, j);
+                    let height = view.map.z[from];
+                    stands = stands.max(height);
+                    under[at] = -t - height;
+                    if glued_down {
+                        if let Some((floor, body)) = floor_under(&self.bodies, &view.owner, from, down, nx) {
+                            (glued[at], glued_by[at]) = (-t - floor, body);
+                        }
+                    }
+                }
+                let block = &mut shown[(j / stride) * dx + i / stride];
+                *block = block.max(under[at]);
+                let z = &mut self.map.z[at];
+                if *z > -t && *z <= under[at] + THROUGH as f32 {
+                    *z = -t;
+                    in_glued |= self.owner[at] != 0;
+                }
+            }
+        }
+        let mut said = Vec::new();
+        if stands >= STANDS {
+            said.push(SimProblem::new(
+                ProblemKind::NotFlat,
+                0,
+                format!(
+                    "material stands {} mm above {}, the face the turn puts down: the stock would not lie flat. Saw or face it off before the turn.",
+                    num(f64::from(stands)),
+                    side_name(ending)
+                ),
+            ));
+        }
+        let shown = Rc::new(shown);
+        let side = ending + 1;
+        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, views, under, glued, glued_by, shown }));
+        if in_glued {
+            self.settle();
+        }
+        said
+    }
+
+    /// Lowers to right through every cell of `window` where the top has come
+    /// down to the underside; where one was in a piece glued in, finds whose
+    /// material the surface is in again. Nothing before a turn.
+    fn open(&mut self, window: Window) {
+        let Some(aside) = &self.aside else {
+            return;
+        };
+        let (nx, bottom) = (self.map.nx, -aside.thickness);
+        let mut in_glued = false;
+        for j in window.y0..window.y0 + window.h {
+            for i in window.x0..window.x0 + window.w {
+                let at = j * nx + i;
+                let z = &mut self.map.z[at];
+                if *z > bottom && *z <= aside.under[at] + THROUGH as f32 {
+                    *z = bottom;
+                    in_glued |= self.owner[at] != 0;
+                }
+            }
+        }
+        if in_glued {
+            self.settle();
+        }
+    }
+
+    /// After a cut that can have reached the cells `touched`: whose material
+    /// the surface is in, and after a turn, the cells met from both sides
+    /// open.
+    pub(crate) fn after_cut(&mut self, touched: Option<Window>) {
+        self.settle();
+        if let Some(window) = touched {
+            self.open(window);
+        }
+    }
+
+    /// How deep below the face up, of a stock `bottom` thick, a cut that can
+    /// have reached the cells `touched` must go to open any cell: the
+    /// shallowest of the underside there after a turn, else `bottom`.
+    pub(crate) fn opens_below(&self, bottom: f64, touched: Option<Window>) -> f64 {
+        let (Some(aside), Some(window)) = (&self.aside, touched) else {
+            return bottom;
+        };
+        let nx = self.map.nx;
+        let mut highest = f32::NEG_INFINITY;
+        for j in window.y0..window.y0 + window.h {
+            for i in window.x0..window.x0 + window.w {
+                highest = highest.max(aside.under[j * nx + i]);
+            }
+        }
+        bottom.min(-f64::from(highest))
+    }
+
+    /// Before a cut over the cells `touched`: the heights of the view up
+    /// there, for [`Workpiece::glued_reached`] to tell the cells the cut
+    /// lowers. None where nothing is glued in underneath.
+    pub(crate) fn before_cut(&self, touched: Option<Window>) -> Option<BeforeCut> {
+        self.aside.as_ref().filter(|aside| !aside.glued.is_empty())?;
+        let window = touched?;
+        let nx = self.map.nx;
+        let z = (window.y0..window.y0 + window.h)
+            .flat_map(|j| (window.x0..window.x0 + window.w).map(move |i| j * nx + i))
+            .map(|at| self.map.z[at])
+            .collect();
+        Some(BeforeCut { window, z })
+    }
+
+    /// After a cut by `segments` with `tools`, of which `before` holds the
+    /// stock before it: where it reached a piece glued in from underneath,
+    /// at a cell it lowered, the problem, on the line of the first cutting
+    /// move that went there that deep. The deepest place is said, and the
+    /// side the piece there was glued in on. A cell an
+    /// earlier step took down to the piece, and this one does not lower, is
+    /// not this step's to say.
+    pub(crate) fn glued_reached(&self, segments: &[Segment], tools: &HashMap<u32, Tool>, before: Option<BeforeCut>) -> Option<SimProblem> {
+        let aside = self.aside.as_ref().filter(|aside| !aside.glued.is_empty())?;
+        let BeforeCut { window, z: was } = before?;
+        let nx = self.map.nx;
+        let mut most: Option<(f32, usize)> = None;
+        for (k, at) in (window.y0..window.y0 + window.h)
+            .flat_map(|j| (window.x0..window.x0 + window.w).map(move |i| j * nx + i))
+            .enumerate()
+        {
+            if self.map.z[at] >= was[k] - SLIVER {
+                continue;
+            }
+            let past = aside.glued[at] - self.map.z[at];
+            if past >= -SLIVER && most.is_none_or(|(m, _)| past > m) {
+                most = Some((past, at));
+            }
+        }
+        let (past, at) = most?;
+        // The side the piece was glued in on, as the list numbered it then.
+        let body = usize::from(aside.glued_by[at].saturating_sub(1));
+        let glued_on = aside.glued_on.get(body).copied().unwrap_or(aside.side);
+        let [x, y] = self.map.centre(at % nx, at / nx);
+        let level = f64::from(aside.glued[at] + SLIVER);
+        let reach = |s: &Segment| tools.get(&s.tool).map_or(0.0, |tool| sim::ToolProfile::of(tool).radius) + self.map.cell;
+        let cutting = || segments.iter().filter(|s| !s.rapid);
+        let line = cutting()
+            .find(|s| s.from[2].min(s.to[2]) <= level && off_the_move(s, [x, y]) <= reach(s))
+            .or_else(|| cutting().next())
+            .map_or(0, |s| s.line);
+        Some(SimProblem::new(
+            ProblemKind::GluedIn,
+            line,
+            format!(
+                "reaches a piece glued in from {}, {} mm past the floor it rests on, at X {} Y {} mm: what is left of it there is not worked out",
+                side_name(glued_on),
+                num(f64::from(past.max(0.0))),
+                num(x),
+                num(y)
+            ),
+        ))
+    }
+
+    /// What is left between the sides over the rectangle `[x0, y0, x1, y1]`
+    /// of the stock as it lies, a stock `thickness` thick: see [`Left`].
+    pub fn left(&self, thickness: f64, rect: [f64; 4]) -> Left {
+        let under = self.aside.as_ref().map(|aside| aside.under.as_slice());
+        left_over(&self.map.z, under, self.map.nx, self.map.cell, thickness, rect)
+    }
+
+    /// How thick the material is at a place of the stock as it lies, a stock
+    /// `thickness` thick: its top less its underside, 0 where it is open.
+    /// None off the stock.
+    pub fn thickness_at(&self, thickness: f64, x: f64, y: f64) -> Option<f64> {
+        let under = self.aside.as_ref().map(|aside| aside.under.as_slice());
+        thickness_over(&self.map.z, under, self.map.nx, self.map.cell, thickness, x, y)
+    }
+}
+
+/// The heights of the view up over the cells a cut can reach, before it:
+/// see [`Workpiece::before_cut`].
+pub(crate) struct BeforeCut {
+    window: Window,
+    /// Row by row over the window.
+    z: Vec<f32>,
+}
+
+/// How far a point lies from a move, seen from above.
+fn off_the_move(s: &Segment, [x, y]: [f64; 2]) -> f64 {
+    let (dx, dy) = (s.to[0] - s.from[0], s.to[1] - s.from[1]);
+    let length = dx * dx + dy * dy;
+    let t = if length > 0.0 { (((x - s.from[0]) * dx + (y - s.from[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+    (s.from[0] + t * dx - x).hypot(s.from[1] + t * dy - y)
+}
+
+/// What is left between the sides over a rectangle of the stock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Left {
+    /// The thinnest material left over the cells that hold any, mm, to the
+    /// ten-thousandth, and the middle of that cell. None where every cell is
+    /// open, or there is none.
+    pub thinnest: Option<f64>,
+    pub at: Option<[f64; 2]>,
+    /// How many cells the rectangle reaches, and how many of those are open.
+    pub cells: usize,
+    pub open: usize,
+}
+
+/// What is left over `rect`, `[x0, y0, x1, y1]` mm, of a stock whose top is
+/// `heights`, `nx` cells to a row of `cell` mm, and whose underside is
+/// `under`, or `-thickness` everywhere before a turn. A cell counts where the
+/// rectangle reaches it. Of a stock thinned for drawing, each block's top is
+/// its lowest and its underside its highest, so what is said there is the
+/// least it can be.
+pub fn left_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, thickness: f64, [x0, y0, x1, y1]: [f64; 4]) -> Left {
+    let ny = heights.len() / nx.max(1);
+    let first = |v: f64| (v / cell).floor().max(0.0) as usize;
+    let end = |v: f64, n: usize| ((v / cell).ceil().max(0.0) as usize).min(n);
+    let mut left = Left::default();
+    let mut thinnest = f32::INFINITY;
+    for j in first(y0)..end(y1, ny) {
+        for i in first(x0)..end(x1, nx) {
+            let at = j * nx + i;
+            let here = heights[at] - under.map_or(-thickness as f32, |under| under[at]);
+            left.cells += 1;
+            if here <= THROUGH as f32 {
+                left.open += 1;
+            } else if here < thinnest {
+                thinnest = here;
+                left.at = Some([(i as f64 + 0.5) * cell, (j as f64 + 0.5) * cell]);
+            }
+        }
+    }
+    left.thinnest = thinnest.is_finite().then(|| (f64::from(thinnest) * 1e4).round() / 1e4);
+    left
+}
+
+/// How thick the material is at `x`, `y` of a stock as [`left_over`] takes
+/// it: 0 where it is open, None off the stock.
+pub fn thickness_over(heights: &[f32], under: Option<&[f32]>, nx: usize, cell: f64, thickness: f64, x: f64, y: f64) -> Option<f64> {
+    let ny = heights.len() / nx.max(1);
+    if x < 0.0 || y < 0.0 {
+        return None;
+    }
+    let (i, j) = ((x / cell) as usize, (y / cell) as usize);
+    if i >= nx || j >= ny {
+        return None;
+    }
+    let at = j * nx + i;
+    let here = heights[at] - under.map_or(-thickness as f32, |under| under[at]);
+    Some(if here <= THROUGH as f32 { 0.0 } else { f64::from(here) })
+}
+
+impl Timeline {
+    /// What is left between the sides over a rectangle of the stock as it
+    /// lies at point `at` of the list (0 the fresh stock, `n` after step
+    /// `n`), at the grid handed out for drawing: the least it can be there.
+    /// None for a point the list does not have.
+    pub fn left(&self, at: usize, rect: [f64; 4]) -> Option<Left> {
+        let shot = self.snapshots.get(at)?;
+        Some(left_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, self.thickness, rect))
+    }
+
+    /// How thick the material is at a place, as [`Timeline::left`] takes it.
+    pub fn thickness_at(&self, at: usize, x: f64, y: f64) -> Option<f64> {
+        let shot = self.snapshots.get(at)?;
+        thickness_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, self.thickness, x, y)
+    }
+}
+
+/// A number as it is said: to a hundredth, without zeros that say nothing.
+fn num(v: f64) -> String {
+    let s = format!("{:.2}", v + 0.0);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+#[cfg(test)]
+mod tests;

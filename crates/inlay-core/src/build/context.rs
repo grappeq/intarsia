@@ -35,6 +35,14 @@ pub(super) struct Context<'a> {
     pub(super) counted: Vec<Counted>,
     /// How a contour's end mill goes, with the band each way is of.
     pub(super) laps: Vec<(usize, Laps)>,
+    /// The tabs a contour or a flat inlay's inserts are to lay by spacing,
+    /// worked out elsewhere, ring by ring, as they sit on the stock: those
+    /// of the step as the material first lay, after a turn
+    /// ([`crate::turn::tabs`]). None to work them out here.
+    pub(super) tabs_given: Option<&'a [LaidRing]>,
+    /// The tabs worked out by spacing, ring by ring, as they sit on the
+    /// stock.
+    pub(super) tabs_laid: Vec<LaidRing>,
 }
 
 /// Material gone before a step that its file is right only without.

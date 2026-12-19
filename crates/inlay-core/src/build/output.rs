@@ -15,6 +15,7 @@ pub fn build_combined_given(project: &Project, step_ids: &[String], given: &Part
     if step_ids.is_empty() {
         return Err(vec!["Tick what the file should cut.".to_string()]);
     }
+    crate::turn::one_stretch(project, step_ids)?;
     let name_of = |id: &str| {
         project
             .steps
@@ -89,7 +90,9 @@ pub fn join(
     first: usize,
     what: &str,
 ) -> Result<Joined, Vec<String>> {
-    let label = format!("{:02} {what}", first + 1);
+    // Every step of a file stands in one stretch between two turns.
+    let side = crate::turn::FileSide::of(project, first);
+    let label = format!("{:02} {}", first + 1, side.label(what, true));
     let design = project
         .design
         .as_ref()
@@ -197,6 +200,7 @@ pub fn join(
     let mut program = Program {
         name: format!("{} - {label} - {}", project.name, names.join(", ")),
         origin: Some(project.base.origin.describe(false)),
+        side: side.header(true),
         tools,
         safe_z: parts
             .iter()
@@ -283,7 +287,7 @@ pub fn join(
         cut_width: None,
         shapes: extent(&pocket),
         tabs: parts.iter().flat_map(|(_, b)| b.tabs.clone()).collect(),
-        file_name: project_file_name(project, first, what),
+        file_name: project_file_name(project, first, &side.label(what, true)),
         stats,
         gcode,
         before,

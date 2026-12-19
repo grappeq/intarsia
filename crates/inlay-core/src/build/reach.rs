@@ -759,6 +759,8 @@ fn contour_reach(project: &Project, step: &Step, cuts: &[crate::heights::ShapeCu
         stock: None,
         counted: Vec::new(),
         laps: Vec::new(),
+        tabs_given: None,
+        tabs_laid: Vec::new(),
     };
     contour(&mut ctx, &bands, &open_lines(design, &step.region_ids), *tabs, Some(&tool.id));
     let round = Along::of(stock, &bands, &ctx.laps, tool.diameter / 2.0).reach_from(tool);

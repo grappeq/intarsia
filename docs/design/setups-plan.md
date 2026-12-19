@@ -391,10 +391,13 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
 4. **About X and about Y both**, from slice 1. Recommended, since the owner turns either
    way; MeshCAM allows one only, to leave less to get wrong. The header and the heading say
    the turn in words.
-5. **The names of the files after a turn.** Open: the side in the name, or the number as
-   now.
-6. **What the heading calls a side**: "Side 2", or the face of the part that is up. With
-   the mockup.
+5. **The names of the files after a turn.** Decided 2026-12-19: once the list has a turn
+   that counts, every file says its side in its name, the first side's too
+   (`Plate-01-side-1-stock.cnc`), and in its header.
+6. **What the heading calls a side**: decided 2026-12-19, after the mockup: "Side 1",
+   "Side 2", and after a second turn over "Side 3", numbered by the turns that count, not
+   by the face up. The same word in the headings, the stock view, the export and the
+   file's name.
 7. **Whether a file after a turn with Z0 on the top is warned of, or only told** that its
    depths rest on the thickness. Recommended: told, in the header, the heading and at the
    export. A reviewer of this plan held a line in a header to be a weak guard where a

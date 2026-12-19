@@ -22,7 +22,7 @@ use crate::ops::clear::{
     centres, clear_centres, finish_wall_pieces, finish_walls, raster_centres, tracks_within, ClearParams,
 };
 use crate::ops::profile::{
-    follow, follow_depths, follow_line, follow_runs, follow_with, profile, profile_with, Laps, Placed,
+    follow, follow_depths, follow_line, follow_runs, follow_with, profile, profile_with, LaidRing, Laps, Placed,
     ProfileError, ProfileParams, ProfileReport, Tabs,
 };
 use crate::ops::vcarve::narrow_parts;
@@ -99,6 +99,7 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Thread { .. }) => "thread",
         (_, Task::Glue { .. }) => "glue-up",
         (_, Task::Saw { .. }) => "sawing",
+        (_, Task::Turn(_)) => "turn",
     }
 }
 
@@ -532,6 +533,11 @@ pub type TakenBy<'a> = dyn Fn(&[Region], f64) -> Vec<usize> + 'a;
 /// at its place: a pocket that clears only what is left, on drawn shapes, on
 /// a model's or down to the part, and a pocket or a contour that
 /// [`stands_on_the_stock`].
+///
+/// A step after a turn of the material is built from the project as the
+/// material then lies ([`crate::turn::as_it_lies`]), and in a list with a
+/// turn its file of the stock says the side in its header and its name.
+/// `stock` is then the stock as seen from the side up.
 pub fn build_listed(
     project: &Project,
     step_id: &str,
@@ -540,6 +546,47 @@ pub fn build_listed(
     stock: Option<OnStock>,
     parts: &Parts,
 ) -> Result<Built, Vec<String>> {
+    let index = project
+        .steps
+        .iter()
+        .position(|j| j.id == step_id)
+        .ok_or_else(|| vec!["This inlay no longer exists.".to_string()])?;
+    if !project.steps[index].task.is_by_hand() {
+        let refused = crate::turn::refusals(project, index);
+        if !refused.is_empty() {
+            return Err(refused);
+        }
+    }
+    let side = crate::turn::FileSide::of(project, index);
+    // After a turn, tabs laid by spacing stand where the step lays them as
+    // the material first lay, or it says they cannot.
+    let given = crate::turn::tabs::as_first_laid(project, index, part);
+    let lying = crate::turn::as_it_lies(project, index);
+    build_lying(&lying, step_id, part, standing, stock, parts, &side, given.tabs()).map(|(built, laid)| given.said(built, &laid))
+}
+
+/// The tabs a step's part lays by spacing, ring by ring, as they sit on the
+/// stock: the part built from `project` as it is, on its own.
+pub(crate) fn laid_tabs(project: &Project, step_id: &str, part: Part) -> Result<Vec<LaidRing>, Vec<String>> {
+    let side = crate::turn::FileSide::default();
+    build_lying(project, step_id, part, None, None, &Parts::none(), &side, None).map(|(_, laid)| laid)
+}
+
+/// As [`build_listed`], of a project as the material lies at the step, with
+/// what its file says of the side up, and the tabs it is to lay by spacing
+/// where they were worked out elsewhere (`given`). With the tabs it laid by
+/// spacing, ring by ring.
+#[allow(clippy::too_many_arguments)]
+fn build_lying(
+    project: &Project,
+    step_id: &str,
+    part: Part,
+    standing: Option<f64>,
+    stock: Option<OnStock>,
+    parts: &Parts,
+    side: &crate::turn::FileSide,
+    given: Option<&[LaidRing]>,
+) -> Result<(Built, Vec<LaidRing>), Vec<String>> {
     progress::report(Stage::Paths, 0, 0);
     let machine = &project.machine;
     let step = project
@@ -643,7 +690,7 @@ pub fn build_listed(
             project.base.thickness,
         ),
         // Worked out from the V-bit once it is known.
-        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. }) => {
+        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_)) => {
             (0.0, project.base.thickness)
         }
         (Part::Pocket, Task::Flat { pocket_depth, .. }) => (*pocket_depth, project.base.thickness),
@@ -881,6 +928,8 @@ pub fn build_listed(
         stock,
         counted: Vec::new(),
         laps: Vec::new(),
+        tabs_given: given,
+        tabs_laid: Vec::new(),
     };
     // What is to be gone first: of a pocket's or a contour's bands; of a
     // drilling's holes and a chamfer's edges, each from where it starts. A
@@ -913,7 +962,7 @@ pub fn build_listed(
     };
     let cut = match (part, &step.task) {
         // Turned away above.
-        (_, Task::Glue { .. } | Task::Saw { .. }) => None,
+        (_, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_)) => None,
         (
             _,
             Task::Pocket {
@@ -1235,6 +1284,7 @@ pub fn build_listed(
         mut warnings,
         mut notes,
         helices,
+        tabs_laid,
         ..
     } = ctx;
     notes.extend(helix_notes(helices));
@@ -1286,6 +1336,7 @@ pub fn build_listed(
     let mut program = Program {
         name: title.clone(),
         origin: Some(project.base.origin.describe(part == Part::Plug)),
+        side: side.header(part == Part::Pocket),
         tools: cut.tools,
         safe_z: Setup::of(project, step).safe_height,
         moves: cut.moves,
@@ -1302,7 +1353,7 @@ pub fn build_listed(
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
 
-    Ok(Built {
+    let built = Built {
         part,
         stock: Stock {
             width,
@@ -1319,7 +1370,11 @@ pub fn build_listed(
         cut_width,
         shapes,
         tabs: tabs_left,
-        file_name: project_file_name(project, place_of(project, &step.id), &cut_label(step, part)),
+        file_name: project_file_name(
+            project,
+            place_of(project, &step.id),
+            &side.label(&cut_label(step, part), part == Part::Pocket),
+        ),
         stats,
         gcode,
         before,
@@ -1354,7 +1409,8 @@ pub fn build_listed(
         gone,
         stick_out,
         machine: machine.clone(),
-    })
+    };
+    Ok((built, tabs_laid))
 }
 
 /// Gives a program's tools the numbers the project has for them, so that
@@ -1489,7 +1545,7 @@ fn finish(
     });
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
-    let header = 1 + program.tools.len() + usize::from(program.origin.is_some());
+    let header = 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
     let mut gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A

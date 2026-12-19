@@ -577,7 +577,10 @@ pub(super) fn flat_insert<'a>(
         // Against the shapes as drawn, on this board: the inserts' rings lie
         // off them by the allowance.
         let drawn: Vec<Region> = regions.iter().map(placed).collect();
-        places.on(&ctx.step.region_ids, place_point).cut_by(&drawn)
+        let given = ctx
+            .tabs_given
+            .map(|given| given.iter().map(|ring| ring.mapped(place_point)).collect());
+        places.on(&ctx.step.region_ids, place_point).cut_by(&drawn).with_given(given)
     } else {
         Placed::default()
     };
@@ -588,6 +591,7 @@ pub(super) fn flat_insert<'a>(
             return None;
         }
     };
+    ctx.tabs_laid.extend(report.laid.iter().map(|ring| ring.mapped(unplace_point)));
     if tabbed {
         let mut said = TabsSaid::of(&places);
         said.add(&report, true);

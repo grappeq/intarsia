@@ -34,6 +34,8 @@ pub mod thumbnail;
 pub mod timeline;
 pub mod toolpath;
 pub mod tools;
+pub mod turn;
+pub mod views;
 
 /// Version of the core, shown in the UI to confirm the WebAssembly module loaded.
 pub fn version() -> &'static str {

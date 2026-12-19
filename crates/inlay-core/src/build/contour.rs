@@ -805,11 +805,13 @@ pub(super) fn contour(
                 finish: allowance,
         };
         let placed = if tabbed(band) {
-            places.on(&band.shapes, |q| q).cut_by(regions)
+            let given = ctx.tabs_given.map(<[LaidRing]>::to_vec);
+            places.on(&band.shapes, |q| q).cut_by(regions).with_given(given)
         } else {
             Placed::default()
         };
         let report = follow_with(&mut path, its, further.as_deref(), &params, &placed);
+        ctx.tabs_laid.extend(report.laid.iter().cloned());
         said.add(&report, band.through);
         short |= report.short.contains(&true);
         kept_free += report.kept_free;
