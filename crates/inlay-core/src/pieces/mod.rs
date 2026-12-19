@@ -37,7 +37,7 @@ use crate::heights::AreaCut;
 use crate::project::FlatArea;
 use std::collections::BTreeMap;
 
-pub use floors::{MOST_PIECES, SLIVER, WALL};
+pub use floors::{NotSplit, MOST_PIECES, SLIVER, WALL};
 
 /// What the key of a piece of a split area puts after the key the area has
 /// whole: `{key}/p@{x},{y}`.
@@ -65,11 +65,34 @@ pub type Rank<'a> = &'a dyn Fn(Point) -> (i64, i64);
 /// The pieces `area` is cut into by height, `floors` its real floors (see
 /// the module): the largest first, then the others by where their centres
 /// of area lie, as `rank` puts them, or as they lie without it. The area
-/// itself, as it is, where it stays whole.
+/// itself, as it is, where it stays whole, also where it could not be cut
+/// ([`split`] tells the two apart).
 pub fn by_height(area: &Region, floors: &[Region], rank: Option<Rank>) -> Vec<Region> {
+    split(area, floors, rank).unwrap_or_else(|NotSplit| vec![area.clone()])
+}
+
+/// As [`by_height`], but [`NotSplit`] where the area's floors lie apart and
+/// it could not be cut into them: a line of a floor's outline met twice, an
+/// end of a cut off the walls, cuts that cross, pieces that do not give the
+/// area back point for point, or more than [`MOST_PIECES`] of them. Floors
+/// parted by no more than a slit the union of a face's triangles leaves are
+/// not apart: where they could not be cut, the area is whole, and no more.
+pub fn split(area: &Region, floors: &[Region], rank: Option<Rank>) -> Result<Vec<Region>, NotSplit> {
     match floors::cut(area, floors) {
-        Some(pieces) => ordered(pieces, rank),
-        None => vec![area.clone()],
+        Ok(Some(pieces)) => Ok(ordered(pieces, rank)),
+        Ok(None) => Ok(vec![area.clone()]),
+        Err(NotSplit) if !floors::apart(area, floors) => Ok(vec![area.clone()]),
+        Err(NotSplit) => Err(NotSplit),
+    }
+}
+
+/// What a part's notes say where `count` of its levels whose floors lie
+/// apart could not be split into them, or were kept whole for the most
+/// pieces, areas, points or key length the project's file takes.
+pub fn not_split_note(count: usize) -> String {
+    match count {
+        1 => "A level of the part could not be split into its separate floors: it is one level.".into(),
+        n => format!("{n} levels of the part could not be split into their separate floors: each is one level."),
     }
 }
 

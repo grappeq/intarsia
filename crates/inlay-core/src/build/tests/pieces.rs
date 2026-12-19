@@ -136,6 +136,33 @@ fn a_pocket_that_clears_every_piece_cuts_what_it_cut_with_the_area_whole() {
     }
 }
 
+/// As the test above, with the slotted part's file written with its top
+/// toward +y and stood on +y, square and turned. If this fails, splitting
+/// an area of a part not stood on z changed what a pocket that clears it
+/// all cuts.
+#[test]
+fn a_pocket_that_clears_every_piece_of_a_part_stood_on_y_cuts_what_it_cut_whole() {
+    for turn in [0.0, 33.0] {
+        let (mut split, outline, _) = super::mouths::slotted_on_y(turn);
+        let placed = split.design.as_ref().unwrap().models[0].clone();
+        let part: Vec<crate::model::Triangle> = slotted_part().iter().map(|t| t.map(|q| crate::project::Up::PlusY.unstand(q))).collect();
+        let unsplit = crate::features::features_unsplit(&part, &placed);
+        let mut whole = split.clone();
+        let region = whole.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == outline).unwrap();
+        region.feature.as_mut().unwrap().areas = unsplit.iter().find(|f| f.feature.kind == FeatureKind::Outline).unwrap().feature.areas.clone();
+        assert_eq!(areas_of(&split, outline).len(), areas_of(&whole, outline).len() + 6, "turned {turn}");
+        for margin in [crate::project::FromModel::MARGIN, 0.0] {
+            for p in [&mut split, &mut whole] {
+                p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+                tie_of(p, "p").margin = margin;
+            }
+            let (a, b) = (build(&split, "p", Part::Pocket).unwrap(), build(&whole, "p", Part::Pocket).unwrap());
+            assert!(a.gcode == b.gcode, "turned {turn}, margin {margin}: the G-code differs");
+            assert_eq!((&a.warnings, &a.notes, &a.before), (&b.warnings, &b.notes, &b.before), "turned {turn}, margin {margin}");
+        }
+    }
+}
+
 /// As the test above, with the part past the stock's edge and another part
 /// beside it. If this fails, the pieces cleared alike are not cut as the
 /// area whole.
@@ -350,4 +377,105 @@ fn a_pick_of_the_whole_area_holds_every_piece_once_the_shapes_are_found_anew() {
     carried.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
     carried.steps[0].from_model = Some(tie);
     assert!(build(&carried, "p", Part::Pocket).unwrap().gcode == build(&whole, "p", Part::Pocket).unwrap().gcode);
+}
+
+/// [`slotted_part`] with the notches along the slot's top side `rise`
+/// higher than those along its bottom side.
+fn slotted_with_rise(rise: f64) -> Vec<crate::model::Triangle> {
+    let mut steps = vec![([0.0, 0.0, 60.0, 40.0], 3.0), ([5.0, 32.0, 25.0, 37.0], 2.0)];
+    for x in NOTCH_XS {
+        steps.push(([x, 11.0, x + 4.0, 15.0], 0.9));
+        steps.push(([x, 25.0, x + 4.0, 29.0], 0.9 + rise));
+    }
+    part_with_ways([60.0, 40.0], &steps, &[[10.0, 15.0, 50.0, 25.0]])
+}
+
+/// The areas of the outline whose floors are within a micron of `floor`.
+fn near_floor(p: &Project, outline: u32, floor: f64) -> Vec<crate::project::FlatArea> {
+    areas_of(p, outline).into_iter().filter(|a| (a.floor - floor).abs() < 1e-6).collect()
+}
+
+/// Notches on the two sides of the slot whose floors are 0.001 mm apart,
+/// more than LEVEL: two levels. At the higher, the three higher notches are
+/// its floors, each a piece, and the slot with the lower notches, 0.001
+/// deeper, one piece; at the lower, its three notches and the slot. Within
+/// LEVEL of one another, one level of six notches and the slot. A pocket
+/// that clears all of it cuts what it cut with the areas whole. If this
+/// fails, floors at nearly one height are split as if they were one level,
+/// or not split at all.
+#[test]
+fn floors_at_nearly_one_height_are_split_by_their_own_levels() {
+    let (split, whole, _, outline) = split_and_whole_of(&slotted_with_rise(0.001), 0.0, [20.0, 20.0], 3.0);
+    let (high, low) = (near_floor(&split, outline, 0.901), near_floor(&split, outline, 0.9));
+    assert_eq!((high.len(), low.len()), (4, 4));
+    let sizes = |areas: &[crate::project::FlatArea]| -> Vec<i64> { areas.iter().map(|a| (a.region().area() * 1000.0).round() as i64).collect() };
+    assert_eq!(sizes(&high), [448_000, 16_000, 16_000, 16_000]);
+    assert_eq!(sizes(&low), [400_000, 16_000, 16_000, 16_000]);
+    let (mut split, mut whole) = (split, whole);
+    for p in [&mut split, &mut whole] {
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+    }
+    let (a, b) = (build(&split, "p", Part::Pocket).unwrap(), build(&whole, "p", Part::Pocket).unwrap());
+    assert!(a.gcode == b.gcode, "the G-code differs");
+    // Within LEVEL: one level.
+    let (split, _, _, outline) = split_and_whole_of(&slotted_with_rise(0.00005), 0.0, [20.0, 20.0], 3.0);
+    let level: Vec<crate::project::FlatArea> = areas_of(&split, outline).into_iter().filter(|a| (a.floor - 0.9).abs() < 1e-3).collect();
+    assert_eq!(level.len(), 7);
+    assert_eq!(sizes(&level)[0], 400_000);
+}
+
+/// The slotted part with a shelf over half of its first notch, from 1.5 to
+/// 2 high: the notch's floor under it cannot be seen from above, and is no
+/// floor; the level's area leaves out what the shelf covers. The level is
+/// split as before, the notch's piece the half that can be seen, and the
+/// pieces tile the area. If this fails, a floor under an overhang makes a
+/// piece the tool cannot reach, or pieces that do not tile the level.
+#[test]
+fn a_floor_under_an_overhang_is_split_as_it_is_seen_from_above() {
+    use crate::geom::fixtures::rect;
+    use crate::model::fixtures::{cap, cap_down};
+    let mut part = slotted_part();
+    let shelf = rect(14.0, 11.0, 16.0, 15.0);
+    part.extend(cap(&shelf, 2.0));
+    part.extend(cap_down(&shelf, 1.5));
+    for turn in [0.0, 33.0] {
+        let (split, whole, _, outline) = split_and_whole_of(&part, turn, [20.0, 20.0], 3.0);
+        let level = near_floor(&split, outline, 0.9);
+        assert_eq!(level.len(), 7, "turned {turn}");
+        let areas: Vec<f64> = level.iter().map(|a| a.region().area()).collect();
+        assert_eq!(areas.iter().filter(|a| (**a - 8.0).abs() < 1e-3).count(), 1, "turned {turn}: {areas:?}");
+        assert_eq!(areas.iter().filter(|a| (**a - 16.0).abs() < 1e-3).count(), 5, "turned {turn}: {areas:?}");
+        let was = near_floor(&whole, outline, 0.9);
+        assert_eq!(was.len(), 1);
+        let pieces: Vec<Region> = level.iter().map(|a| a.region()).collect();
+        let joined = crate::pieces::rejoined(&pieces).expect("the pieces join into the area");
+        assert!((joined.area() - was[0].region().area()).abs() < 1e-6, "turned {turn}");
+        assert!((areas.iter().sum::<f64>() - was[0].region().area()).abs() < 1e-6, "turned {turn}");
+    }
+}
+
+/// A pocket that clears the slot right through and the level the slot lies
+/// in, typed as deep as the stock: of the slot, nothing is left to cut, as
+/// with the area whole, said of the slot's piece where the area is split.
+/// A notch picked alone instead takes nothing of the slot, which lies
+/// beside it. If this fails, splitting an area makes a shape in it cut in
+/// air after the level round it, or taken by a level it does not lie in.
+#[test]
+fn a_shape_in_a_level_typed_through_is_taken_by_its_piece_as_by_the_area_whole() {
+    let deep = crate::project::LevelEnds { start: None, depth: Some(3.0) };
+    for turn in [0.0, 33.0] {
+        let (mut split, mut whole, found, outline) = split_and_whole_of(&slotted_part(), turn, [20.0, 20.0], 3.0);
+        let slot = found_id(&found, FeatureKind::Area, 0.0);
+        let taken = |p: &mut Project, key: String| -> Option<String> {
+            p.steps = vec![tied_pocket("p", vec![outline, slot], &["t-endmill"])];
+            tie_of(p, "p").level_cuts = [(outline, [(key, deep)].into())].into();
+            let step = p.steps[0].clone();
+            crate::heights::shape_cuts(p, &step).unwrap().into_iter().find(|c| c.shape == slot).unwrap().nothing_to_cut
+        };
+        let area = areas_of(&whole, outline).into_iter().find(|a| (a.floor - 0.9).abs() < 1e-9).unwrap().key;
+        let said_whole = taken(&mut whole, area.clone()).expect("taken by the area whole");
+        let said_split = taken(&mut split, format!("{area}{SLOT}")).expect("taken by the slot's piece");
+        assert!(said_whole.contains("level B ") && said_split.contains("level B "), "turned {turn}: {said_whole} / {said_split}");
+        assert_eq!(taken(&mut split, format!("{area}{}", NOTCHES[0])), None, "turned {turn}");
+    }
 }

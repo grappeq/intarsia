@@ -136,7 +136,11 @@ pub fn features_with(
     placed: &PlacedModel,
 ) -> Result<Features, String> {
     let Every { found, open, floors, mut notes, unreached, bottom, extent } = every_shape(triangles, faces, placed)?;
-    let shapes = refused(kept_on_outlines(found, &open, &floors, bottom, placed, extent, true), &mut notes);
+    let (kept, not_split) = kept_on_outlines(found, &open, &floors, bottom, placed, extent, true);
+    if not_split > 0 {
+        notes.push(crate::pieces::not_split_note(not_split));
+    }
+    let shapes = refused(kept, &mut notes);
     Ok(Features {
         shapes,
         notes,
@@ -149,7 +153,7 @@ pub fn features_with(
 #[cfg(test)]
 pub(crate) fn features_unsplit(triangles: &[Triangle], placed: &PlacedModel) -> Vec<Found> {
     let Every { found, open, floors, mut notes, bottom, extent, .. } = every_shape(triangles, None, placed).unwrap();
-    refused(kept_on_outlines(found, &open, &floors, bottom, placed, extent, false), &mut notes)
+    refused(kept_on_outlines(found, &open, &floors, bottom, placed, extent, false).0, &mut notes)
 }
 
 /// Every shape [`features_with`] finds of a part, its areas at flat heights
@@ -550,6 +554,10 @@ fn every_shape(
 /// than the project's file takes ([`Feature::MOST_AREAS`],
 /// [`Feature::MOST_AREA_POINTS`]) keeps them each whole: its floors apart
 /// are not levels of their own, and the outline is not refused for them.
+///
+/// Beside the shapes, how many areas whose floors lie apart are kept whole
+/// all the same: those that could not be cut into their floors, and those
+/// of an outline kept whole for the file's caps or for the length of a key.
 fn kept_on_outlines(
     found: Vec<Found>,
     open: &[bool],
@@ -558,7 +566,7 @@ fn kept_on_outlines(
     placed: &PlacedModel,
     extent: (P3, P3),
     split: bool,
-) -> Vec<Found> {
+) -> (Vec<Found>, usize) {
     kept_within(found, open, floors, bottom, placed, extent, split, (Feature::MOST_AREAS, Feature::MOST_AREA_POINTS))
 }
 
@@ -574,7 +582,7 @@ fn kept_within(
     extent: (P3, P3),
     split: bool,
     most: (usize, usize),
-) -> Vec<Found> {
+) -> (Vec<Found>, usize) {
     let flat = |f: &Found| f.feature.kind == FeatureKind::Area && f.feature.floor > bottom + LEVEL;
     let no_floors = Vec::new();
     let areas: Vec<(&Found, bool, &Vec<Region>)> = found
@@ -584,11 +592,13 @@ fn kept_within(
         .filter(|(_, (f, _))| flat(f))
         .map(|(k, (f, open))| (f, *open, floors.get(k).unwrap_or(&no_floors)))
         .collect();
-    // The areas an outline keeps, split by height or not.
-    let kept_by = |outline: &Found, split: bool| -> Vec<FlatArea> {
+    // The areas an outline keeps, split by height or not; how many of them
+    // were split, and how many whose floors lie apart could not be.
+    let kept_by = |outline: &Found, split: bool| -> (Vec<FlatArea>, usize, usize) {
         let within = std::slice::from_ref(&outline.region);
         let mut keys: Vec<String> = Vec::new();
         let mut kept = Vec::new();
+        let (mut cut, mut not_cut) = (0, 0);
         let untaken = |key: &str, keys: &[String]| {
             (1..)
                 .map(|n| if n == 1 { key.to_string() } else { format!("{key}#{n}") })
@@ -613,12 +623,23 @@ fn kept_within(
                 // The pieces in an order taken in the file's axes, so that
                 // their letters do not change as the part is turned.
                 let rank = |at: Point| file_rank(at, area.feature.floor, placed, extent);
-                let by_height = if split { crate::pieces::by_height(&piece, floors, Some(&rank)) } else { Vec::new() };
+                let by_height = if split {
+                    crate::pieces::split(&piece, floors, Some(&rank)).unwrap_or_else(|_| {
+                        not_cut += 1;
+                        Vec::new()
+                    })
+                } else {
+                    Vec::new()
+                };
                 let named: Vec<String> = by_height
                     .iter()
                     .map(|p| piece_key(&key, centre_or_middle(p), area.feature.floor, placed, extent))
                     .collect();
-                if by_height.len() < 2 || named.iter().any(|k| k.chars().count() + 4 > Feature::MOST_KEY) {
+                let too_long = named.iter().any(|k| k.chars().count() + 4 > Feature::MOST_KEY);
+                if by_height.len() >= 2 && too_long {
+                    not_cut += 1;
+                }
+                if by_height.len() < 2 || too_long {
                     kept.push(FlatArea {
                         key,
                         outer: piece.outer,
@@ -632,6 +653,7 @@ fn kept_within(
                 // Split by height: each piece keyed after the area whole,
                 // whose key stays taken, open where it runs out to the
                 // outline itself.
+                cut += 1;
                 for (part, named) in by_height.into_iter().zip(named) {
                     let named = untaken(&named, &keys);
                     keys.push(named.clone());
@@ -647,23 +669,28 @@ fn kept_within(
                 }
             }
         }
-        kept
+        (kept, cut, not_cut)
     };
     let points = |kept: &[FlatArea]| -> usize { kept.iter().map(|a| a.outer.len() + a.holes.iter().map(Vec::len).sum::<usize>()).sum() };
+    let mut not_split = 0;
     let kept: Vec<Vec<FlatArea>> = found
         .iter()
         .map(|outline| {
             if outline.feature.kind != FeatureKind::Outline {
                 return Vec::new();
             }
-            let kept = kept_by(outline, split);
+            let (kept, cut, not_cut) = kept_by(outline, split);
+            // Past the file's caps, every area whose floors lie apart is
+            // kept whole.
             if split && (kept.len() > most.0 || points(&kept) > most.1) {
-                return kept_by(outline, false);
+                not_split += cut + not_cut;
+                return kept_by(outline, false).0;
             }
+            not_split += not_cut;
             kept
         })
         .collect();
-    found
+    let found = found
         .into_iter()
         .zip(kept)
         .filter(|(f, _)| !flat(f) || f.feature.hole.is_some())
@@ -671,7 +698,8 @@ fn kept_within(
             f.feature.areas = areas;
             f
         })
-        .collect()
+        .collect();
+    (found, not_split)
 }
 
 /// The centre of area of a region's outer ring, or the middle of the box
@@ -1409,7 +1437,7 @@ mod tests {
                 feature: feature("area@20.00,25.00,6.00", FeatureKind::Area, 6.0, Some(10.0)),
             },
         ];
-        let kept = kept_on_outlines(shapes, &[false, true], &[], 0.0, &placed, extent, true);
+        let kept = kept_on_outlines(shapes, &[false, true], &[], 0.0, &placed, extent, true).0;
         assert_eq!(kept.len(), 1, "{kept:#?}");
         let keys: Vec<&str> = kept[0].feature.areas.iter().map(|a| a.key.as_str()).collect();
         let mut sorted = keys.clone();
@@ -1478,20 +1506,81 @@ mod tests {
         };
         let floors = [Vec::new(), vec![Region::new(rect(20.0, 30.0, 24.0, 36.0)), Region::new(rect(30.0, 7.0, 33.0, 10.0))]];
         let keys = |kept: &[Found]| -> Vec<String> { kept[0].feature.areas.iter().map(|a| a.key.clone()).collect() };
-        let split = kept_on_outlines(shapes(), &[false, false], &floors, 0.0, &placed, extent, true);
+        let (split, not_split) = kept_on_outlines(shapes(), &[false, false], &floors, 0.0, &placed, extent, true);
         assert_eq!(keys(&split).len(), 3, "what lies between and the two notches");
+        assert_eq!(not_split, 0);
         let points: usize = split[0].feature.areas.iter().map(|a| a.outer.len()).sum();
         // Past the most areas, or the most points: whole.
         for most in [(2, usize::MAX), (usize::MAX, points - 1)] {
-            let kept = kept_within(shapes(), &[false, false], &floors, 0.0, &placed, extent, true, most);
+            let (kept, not_split) = kept_within(shapes(), &[false, false], &floors, 0.0, &placed, extent, true, most);
             assert_eq!(keys(&kept), ["area@30.00,20.00,6.00"], "{most:?}");
+            assert_eq!(not_split, 1, "{most:?}: the level kept whole is told");
             assert!((kept[0].feature.areas[0].region().area() - floor.area()).abs() < 1e-6);
             let mut notes = Vec::new();
             assert_eq!(refused(kept, &mut notes).len(), 1);
             assert!(notes.is_empty(), "{notes:?}");
         }
         // At the caps, split.
-        assert_eq!(keys(&kept_within(shapes(), &[false, false], &floors, 0.0, &placed, extent, true, (3, points))), keys(&split));
+        assert_eq!(keys(&kept_within(shapes(), &[false, false], &floors, 0.0, &placed, extent, true, (3, points)).0), keys(&split));
+        // A key whose pieces' keys would be longer than the file takes: whole, and told.
+        let long = format!("area@{}", "9".repeat(Feature::MOST_KEY - 12));
+        let mut shapes = shapes();
+        shapes[1].feature.key = long.clone();
+        let (kept, not_split) = kept_on_outlines(shapes, &[false, false], &floors, 0.0, &placed, extent, true);
+        assert_eq!(keys(&kept), [long]);
+        assert_eq!(not_split, 1);
+    }
+
+    /// A part of flat steps: over each box `[x0, y0, x1, y1]` of `boxes` its
+    /// height is the last one given for it, the first box its whole.
+    fn of_steps(boxes: &[([f64; 4], f64)]) -> Vec<Triangle> {
+        let cuts = |axis: usize| {
+            let mut at: Vec<f64> = boxes.iter().flat_map(|(b, _)| [b[axis], b[axis + 2]]).collect();
+            at.sort_by(f64::total_cmp);
+            at.dedup();
+            at
+        };
+        let (xs, ys) = (cuts(0), cuts(1));
+        let b = boxes[0].0;
+        let mut part = cap_down(&rect(b[0], b[1], b[2], b[3]), 0.0);
+        for x in xs.windows(2) {
+            for y in ys.windows(2) {
+                let (mx, my) = ((x[0] + x[1]) / 2.0, (y[0] + y[1]) / 2.0);
+                let over = |b: &[f64; 4]| b[0] < mx && mx < b[2] && b[1] < my && my < b[3];
+                if let Some((_, z)) = boxes.iter().rev().find(|(b, _)| over(b)) {
+                    part.extend(cap(&rect(x[0], y[0], x[1], y[1]), *z));
+                }
+            }
+        }
+        part
+    }
+
+    /// A pocket with islands whose tops are its level's only floors: with
+    /// as many islands as an area is cut into pieces at most, the level is
+    /// kept whole, and the part's notes say so once; with three, it is
+    /// split, and they say nothing of it. If this fails, a level that could
+    /// not be split into its floors stays one without a word.
+    #[test]
+    fn a_level_that_could_not_be_split_is_said_once_among_the_parts_notes() {
+        let part = |islands: usize| {
+            let long = 3.0 * islands as f64;
+            let mut boxes = vec![([0.0, 0.0, long + 6.0, 10.0], 10.0), ([2.0, 2.0, long + 4.0, 8.0], 3.0)];
+            boxes.extend((0..islands).map(|k| ([3.0 * k as f64 + 3.5, 4.0, 3.0 * k as f64 + 5.0, 6.0], 6.0)));
+            of_steps(&boxes)
+        };
+        let said = |found: &Features| -> Vec<String> { found.notes.iter().filter(|n| n.contains("separate floors")).cloned().collect() };
+        let at_six = |found: &Features| -> Vec<String> {
+            let outline = found.shapes.iter().find(|f| f.feature.kind == FeatureKind::Outline).unwrap();
+            outline.feature.areas.iter().filter(|a| (a.floor - 6.0).abs() < 1e-6).map(|a| a.key.clone()).collect()
+        };
+        let many = features_with(&part(crate::pieces::MOST_PIECES), None, &as_it_is()).unwrap();
+        assert_eq!(said(&many), [crate::pieces::not_split_note(1)]);
+        let level = at_six(&many);
+        assert_eq!(level.len(), 1);
+        assert!(crate::pieces::whole_of(&level[0]).is_none(), "{level:?}");
+        let few = features_with(&part(3), None, &as_it_is()).unwrap();
+        assert_eq!(said(&few), Vec::<String>::new());
+        assert_eq!(at_six(&few).len(), 4);
     }
 
     /// An outline 60 by `high` and one area at floor 6 in it, open or not,
@@ -1513,7 +1602,7 @@ mod tests {
             Found { region: Region::new(rect(0.0, 0.0, 60.0, high)), feature: feature("outline", FeatureKind::Outline, 0.0, None) },
             Found { region: area, feature: feature("area", FeatureKind::Area, 6.0, Some(10.0)) },
         ];
-        let kept = kept_on_outlines(shapes, &[false, open], &[Vec::new(), floors], 0.0, &as_it_is(), ([0.0, 0.0, 0.0], [60.0, high, 10.0]), true);
+        let kept = kept_on_outlines(shapes, &[false, open], &[Vec::new(), floors], 0.0, &as_it_is(), ([0.0, 0.0, 0.0], [60.0, high, 10.0]), true).0;
         kept[0].feature.areas.clone()
     }
 

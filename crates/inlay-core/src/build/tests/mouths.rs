@@ -299,7 +299,7 @@ fn a_piece_takes_in_only_what_of_its_neighbour_lies_by_the_mouth() {
     let ring = |points: &[Point]| points.iter().map(|q| turn(*q)).collect::<Vec<_>>();
     let floor = Region::new(ring(&[[-20.0, -10.0], [20.0, -10.0], [20.0, 0.0], [2.0, 0.0], [-2.0, 0.0], [-20.0, 0.0]]));
     let notch = Region::new(ring(&[[-2.0, 0.0], [2.0, 0.0], [2.0, 6.0], [-2.0, 6.0]]));
-    let taken = beyond_the_mouth(&notch, &floor, 3.0, &stock);
+    let taken = beyond_the_mouth(&notch, &floor, 3.0, &stock, &[]);
     assert_eq!(taken.len(), 1);
     let both = [notch.clone(), floor.clone()];
     let in_floor = |taken: &[Region]| -> f64 { taken.iter().flat_map(|r| difference(r, std::slice::from_ref(&notch))).map(|r| r.area()).sum() };
@@ -313,13 +313,13 @@ fn a_piece_takes_in_only_what_of_its_neighbour_lies_by_the_mouth() {
     assert!(difference(&taken[0], &both).iter().map(Region::area).sum::<f64>() < 1e-6);
     // Within the stock alone.
     let half = Region::new(vec![[0.0, 0.0], [51.0, 0.0], [51.0, 100.0], [0.0, 100.0]]);
-    let cut_off = in_floor(&beyond_the_mouth(&notch, &floor, 3.0, &half));
+    let cut_off = in_floor(&beyond_the_mouth(&notch, &floor, 3.0, &half, &[]));
     assert!(cut_off < want - 1.0 && cut_off > 0.0, "{cut_off}");
     // A square that meets the floor at a corner alone, and one apart.
     let corner = Region::new(ring(&[[20.0, 0.0], [24.0, 0.0], [24.0, 4.0], [20.0, 4.0]]));
-    assert!(beyond_the_mouth(&corner, &floor, 3.0, &stock).is_empty());
+    assert!(beyond_the_mouth(&corner, &floor, 3.0, &stock, &[]).is_empty());
     let apart = Region::new(ring(&[[30.0, 0.0], [34.0, 0.0], [34.0, 4.0], [30.0, 4.0]]));
-    assert!(beyond_the_mouth(&apart, &floor, 3.0, &stock).is_empty());
+    assert!(beyond_the_mouth(&apart, &floor, 3.0, &stock, &[]).is_empty());
 }
 
 /// Step "b" cuts notch 0 alone, and step "a", before it, the floor with
@@ -599,5 +599,264 @@ fn a_notch_cut_with_the_slot_not_cleared_keeps_its_mouth_a_wall() {
             p.steps = steps;
             assert!(build(&p, "n", Part::Pocket).unwrap().gcode == alone, "turned {turn}: the slot cut {what} counts as clearing it");
         }
+    }
+}
+
+// What counts as cleared: what an earlier step whose files can be made
+// cut, and not what its tools could not reach.
+
+/// The end mills of pocket `step`, by their ids.
+fn set_tools(step: &mut Step, ids: &[&str]) {
+    if let Task::Pocket { clearing_tool_ids, .. } = &mut step.task {
+        *clearing_tool_ids = ids.iter().map(|id| id.to_string()).collect();
+    }
+}
+
+/// A step whose files cannot be made clears nothing: the slot's step with
+/// no end mill, or with one whose stepdown is 0, and the floor's step with
+/// no end mill. The notch keeps its mouth a wall. If this fails, a notch
+/// runs out into material that a step the app refuses would have cleared.
+#[test]
+fn a_step_whose_files_cannot_be_made_clears_nothing_to_run_out_into() {
+    let (mut p, outline, slot) = slotted(0.0);
+    let mut flat = six();
+    flat.id = "t-flat".into();
+    flat.cutting[0].stepdown = 0.0;
+    p.tools.push(flat);
+    let notch = notches_of(&p, "n", outline, &[super::pieces::NOTCHES[0]]);
+    p.steps = vec![notch.clone()];
+    let alone = build(&p, "n", Part::Pocket).unwrap().gcode;
+    p.steps = vec![slot_through("h", slot), notch.clone()];
+    assert!(build(&p, "n", Part::Pocket).unwrap().gcode != alone, "with the slot cleared");
+    let mut no_tool = slot_through("h", slot);
+    set_tools(&mut no_tool, &[]);
+    let mut flat_tool = slot_through("h", slot);
+    set_tools(&mut flat_tool, &["t-flat"]);
+    for (what, h) in [("no end mill", no_tool), ("a stepdown of 0", flat_tool)] {
+        p.steps = vec![h, notch.clone()];
+        assert!(build(&p, "h", Part::Pocket).is_err(), "{what}");
+        assert!(build(&p, "n", Part::Pocket).unwrap().gcode == alone, "the slot's step with {what} counts as clearing it");
+    }
+    let (mut p, _, _) = floor_then_notch();
+    set_tools(&mut p.steps[0], &[]);
+    assert!(build(&p, "a", Part::Pocket).is_err());
+    assert!(!notch_carried(&p), "the floor's step with no end mill counts as clearing it");
+}
+
+/// The floor cleared by a step after the notch's: the notch keeps its
+/// mouth a wall. If this fails, a notch runs out into a floor that is
+/// cleared only after it is cut.
+#[test]
+fn a_notch_is_not_carried_into_a_floor_a_later_step_clears() {
+    let (mut p, _, _) = floor_then_notch();
+    p.steps.swap(0, 1);
+    assert!(!notch_carried(&p));
+}
+
+/// The slot's step with a finishing allowance of 0.5 mm: it takes the
+/// allowance off its own walls, so the notches run out into a slot cut to
+/// its walls, and leave its walls and the part's as they are. Square and
+/// turned, simulated, and taken through by the list against the part. If
+/// this fails, a run-out cuts past the walls of what it runs into.
+#[test]
+fn notches_run_out_into_a_slot_cut_with_a_finishing_allowance_and_no_further() {
+    let allowance = crate::project::Setup { finish_allowance: 0.5, ..crate::project::Setup::default() };
+    for turn in [0.0, 30.0] {
+        let (mut p, outline, slot) = slotted(turn);
+        let mut h = slot_through("h", slot);
+        h.setup = Some(allowance);
+        p.steps = vec![h, notches_of(&p, "n", outline, &super::pieces::NOTCHES)];
+        let (map, problems) = simulated_through(&p, &["h", "n"]);
+        assert_eq!(problems, Vec::<String>::new(), "turned {turn}");
+        slot_mouths_clear(&map, &p, outline, &super::pieces::NOTCHES, &format!("turned {turn}"));
+        for suffix in super::pieces::NOTCHES {
+            let m = Mouth::onto(&p, outline, suffix, super::pieces::SLOT);
+            // In the slot along its wall beside the mouth, nothing of the
+            // allowance is left.
+            cut_down(&map, &m, (-1.5, -0.5), (-1.0, -0.2), 3.0, &format!("turned {turn}, the slot beside notch {suffix}"));
+        }
+    }
+    let mut nested = Nested::of(&super::pieces::slotted_part(), 3.0);
+    let outline = nested.outline;
+    let slot = found_id(&nested.found, FeatureKind::Area, 0.0);
+    let p = nested.p.clone();
+    let mut h = slot_through("h", slot);
+    h.setup = Some(allowance);
+    let went = nested.safe(vec![h, notches_of(&p, "n", outline, &super::pieces::NOTCHES)]);
+    for step in &went.list.steps {
+        assert!(!step.against.is_empty() && step.against.iter().all(|a| a.cut_into.is_none()), "{}: {:?}", step.step_id, step.against);
+    }
+}
+
+/// Every cell at `points` on the stock stands at its surface.
+fn uncut(map: &crate::sim::HeightMap, points: &[Point], what: &str) {
+    for q in points {
+        let z = map.sample(q[0], q[1]).unwrap();
+        assert!(z.abs() < 1e-6, "{what}: {z} at {q:?}");
+    }
+}
+
+/// The slot cut right through by the 6 mm end mill, then the notch nearest
+/// its end by the 6 mm and the 3.175 mm ones: they reach past the mouth
+/// into the slot's corner, where the slot's tool left material it could
+/// not reach. The notch runs out into the slot, and leaves that material
+/// standing. So too with the floor of the notched part cleared as a level
+/// by the 6 mm end mill before its notch. If this fails, a run-out cuts
+/// what an earlier step's tool could not reach, which stands from where
+/// that step started, above where the piece may start.
+#[test]
+fn a_notch_runs_out_past_what_the_earlier_tool_left_in_a_corner() {
+    let (mut p, outline, slot) = slotted(0.0);
+    let first = super::pieces::NOTCHES[0];
+    let mut n = notches_of(&p, "n", outline, &[first]);
+    set_tools(&mut n, &["t-six", "t-endmill"]);
+    p.steps = vec![slot_through("h", slot), n];
+    let (map, problems) = simulated_through(&p, &["h", "n"]);
+    assert_eq!(problems, Vec::<String>::new());
+    slot_mouths_clear(&map, &p, outline, &[first], "the notch");
+    // The slot's corner lies at (30, 35) on the stock: the 6 mm tool leaves
+    // it from 3 mm round, the 3.175 mm one from 1.59.
+    uncut(&map, &[[30.6, 35.6], [30.7, 35.7], [30.55, 35.8]], "the slot's corner");
+    // The floor's corner at (30, 42), by notch 0 of the notched part.
+    let (mut p, outline, _) = floor_then_notch();
+    set_tools(&mut p.steps[1], &["t-six", "t-endmill"]);
+    let (map, problems) = simulated(&p, &["a", "b"]);
+    assert_eq!(problems, Vec::<String>::new());
+    uncut(&map, &[[30.6, 41.4], [30.7, 41.3], [30.55, 41.2]], "the floor's corner");
+    let mouth = Mouth::of(&p, outline, NOTCHES[0]);
+    stands(&map, &mouth, (0.1, mouth.width - 0.1), (0.1, 0.8), 4.0, "notch 0 by its mouth");
+}
+
+/// A plate 60 by 40, 3 high, with a slot right through it 4 wide from
+/// (10, 18) to (50, 22), two notches 4 wide below it, their floors at 0.9
+/// and open to it, and a pocket 30 by 10 apart from them, 1 down.
+fn narrow_slotted_part() -> Vec<crate::model::Triangle> {
+    let steps = [
+        ([0.0, 0.0, 60.0, 40.0], 3.0),
+        ([10.0, 27.0, 40.0, 37.0], 2.0),
+        ([14.0, 14.0, 18.0, 18.0], 0.9),
+        ([26.0, 14.0, 30.0, 18.0], 0.9),
+    ];
+    super::pieces::part_with_ways([60.0, 40.0], &steps, &[[10.0, 18.0, 50.0, 22.0]])
+}
+
+/// The key of the level of `outline` whose area holds `at` on the stock
+/// and whose floor is `floor` high.
+fn key_holding(p: &Project, outline: u32, floor: f64, at: Point) -> String {
+    let areas = &p.design.as_ref().unwrap().regions.iter().find(|r| r.id == outline).unwrap().feature.as_ref().unwrap().areas;
+    areas.iter().find(|a| (a.floor - floor).abs() < 1e-6 && a.region().contains(at)).unwrap().key.clone()
+}
+
+/// A step that clears a pocket of the part with the 6 mm end mill and the
+/// slot 4 wide right through with it too, which does not fit in the slot:
+/// the step is made, the slot is not cut, and it says so. A notch open to
+/// the slot cut after it keeps its mouth a wall; with the slot cut by the
+/// 3.175 mm end mill, it runs out into it. If this fails, a notch runs out
+/// into a slot no tool cut.
+#[test]
+fn a_notch_does_not_run_out_into_a_slot_the_earlier_tool_did_not_fit() {
+    let (mut p, found) = with_features(&narrow_slotted_part(), placing(0.0, [20.0, 20.0]), 3.0);
+    let (outline, slot) = (found_id(&found, FeatureKind::Outline, 0.0), found_id(&found, FeatureKind::Area, 0.0));
+    let pocket = key_holding(&p, outline, 2.0, [45.0, 52.0]);
+    let notch = key_holding(&p, outline, 0.9, [36.0, 36.0]);
+    assert!(notch.contains(crate::pieces::PIECE), "{notch}");
+    let mut n = tied_pocket("n", vec![outline], &["t-endmill"]);
+    n.from_model.as_mut().unwrap().levels = [(outline, vec![notch])].into();
+    p.steps = vec![n.clone()];
+    let alone = build(&p, "n", Part::Pocket).unwrap().gcode;
+    let mut h = tied_pocket("h", vec![outline, slot], &["t-six"]);
+    let tie = h.from_model.as_mut().unwrap();
+    tie.levels = [(outline, vec![pocket])].into();
+    tie.starts = [(slot, 0.0)].into();
+    p.steps = vec![h.clone(), n.clone()];
+    let made = build(&p, "h", Part::Pocket).unwrap();
+    assert!(made.warnings.iter().any(|w| w.starts_with("No end mill of the step fits in shape")), "{:?}", made.warnings);
+    assert!(build(&p, "n", Part::Pocket).unwrap().gcode == alone, "the slot no tool fits in counts as cleared");
+    set_tools(&mut h, &["t-six", "t-endmill"]);
+    p.steps = vec![h, n];
+    assert!(build(&p, "n", Part::Pocket).unwrap().gcode != alone, "the slot cut by the 3.175 mm end mill");
+    let (_, problems) = simulated_through(&p, &["h", "n"]);
+    assert_eq!(problems, Vec::<String>::new());
+}
+
+/// What a piece takes in of a neighbour over a shape lies within the two,
+/// and past the shape's edge by no more than WALL, where the shape's
+/// outline lies a hair inside the neighbour's; nothing where it lies
+/// farther inside; and nothing of what an earlier step left. If this fails,
+/// a run-out passes the edge of what it runs into by more than the
+/// rounding of a wall.
+#[test]
+fn a_piece_takes_in_of_a_shape_no_more_than_a_hair_past_its_edge() {
+    use crate::build::mouths::beyond_into_shapes;
+    use crate::pieces::WALL;
+    let stock = Region::new(vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]]);
+    let turn = |q: Point| {
+        let (s, c) = 0.3f64.sin_cos();
+        [50.0 + q[0] * c - q[1] * s, 50.0 + q[0] * s + q[1] * c]
+    };
+    let ring = |points: &[Point]| points.iter().map(|q| turn(*q)).collect::<Vec<_>>();
+    let floor = Region::new(ring(&[[-20.0, -10.0], [20.0, -10.0], [20.0, 0.0], [2.0, 0.0], [-2.0, 0.0], [-20.0, 0.0]]));
+    let notch = Region::new(ring(&[[-2.0, 0.0], [2.0, 0.0], [2.0, 6.0], [-2.0, 6.0]]));
+    let inside = |gap: f64| Region::new(ring(&[[-20.0 + gap, -10.0 + gap], [20.0 - gap, -10.0 + gap], [20.0 - gap, -gap], [-20.0 + gap, -gap]]));
+    let area = |regions: &[Region]| -> f64 { regions.iter().map(Region::area).sum() };
+    for gap in [0.0, 0.004, 0.008] {
+        let shape = inside(gap);
+        let taken = beyond_into_shapes(&notch, &floor, std::slice::from_ref(&shape), &[], 3.0, &stock);
+        assert_eq!(taken.len(), 1, "a gap of {gap}");
+        let both = [notch.clone(), floor.clone()];
+        assert!(area(&difference(&taken[0], &both)) < 1e-6, "a gap of {gap}: outside the two");
+        let grown: Vec<Region> = std::iter::once(notch.clone()).chain(offset(std::slice::from_ref(&shape), WALL + 1e-6)).collect();
+        assert!(area(&difference(&taken[0], &union(&grown))) < 1e-6, "a gap of {gap}: past the shape grown by WALL");
+        let in_floor = area(&difference(&taken[0], std::slice::from_ref(&notch)));
+        let want = 4.0 * 3.0 + std::f64::consts::PI * 9.0 / 2.0;
+        assert!((in_floor - want).abs() < 0.2, "a gap of {gap}: {in_floor} against {want}");
+    }
+    assert!(beyond_into_shapes(&notch, &floor, &[inside(0.05)], &[], 3.0, &stock).is_empty());
+    // What an earlier step left beside the mouth stays out of it.
+    let left = Region::new(ring(&[[1.0, -2.0], [3.0, -2.0], [3.0, -1.0], [1.0, -1.0]]));
+    let taken = beyond_into_shapes(&notch, &floor, &[inside(0.0)], std::slice::from_ref(&left), 3.0, &stock);
+    assert_eq!(taken.len(), 1);
+    assert!(area(&intersection(&taken[0], std::slice::from_ref(&left))) < 1e-9);
+}
+
+/// The slotted part's file written with its top toward +y, stood on +y,
+/// turned `turn` and placed at (20, 20) in a stock 3 thick: the project,
+/// its outline's id and the slot's.
+pub(super) fn slotted_on_y(turn: f64) -> (Project, u32, u32) {
+    use crate::project::Up;
+    let part: Vec<crate::model::Triangle> = super::pieces::slotted_part().iter().map(|t| t.map(|q| Up::PlusY.unstand(q))).collect();
+    let placed = crate::project::PlacedModel { up: Up::PlusY, size: [60.0, 40.0, 3.0], ..placing(turn, [20.0, 20.0]) };
+    let found = crate::features::features(&part, &placed).unwrap();
+    let mut p = on_a_part(Vec::new());
+    p.base.thickness = 3.0;
+    let p = with_found(p, placed, &found);
+    (p, found_id(&found, FeatureKind::Outline, 0.0), found_id(&found, FeatureKind::Area, 0.0))
+}
+
+/// The slotted part stood on +y, square and turned: the slot cut through,
+/// then every notch, each by its key in the file's axes. Each runs out
+/// into the slot, with nothing left at its mouth and nothing cut that was
+/// not asked. If this fails, a part not stood on z runs out otherwise.
+#[test]
+fn notches_of_a_part_stood_on_y_run_out_into_the_slot() {
+    for turn in [0.0, 30.0] {
+        let (mut p, outline, slot) = slotted_on_y(turn);
+        let levels: Vec<crate::project::FlatArea> = p.design.as_ref().unwrap().regions.iter().find(|r| r.id == outline).unwrap().feature.as_ref().unwrap().areas.iter().filter(|a| (a.floor - 0.9).abs() < 1e-6).cloned().collect();
+        assert_eq!(levels.len(), 7, "turned {turn}");
+        let slot_key = levels[0].key.clone();
+        let notches: Vec<&str> = levels[1..].iter().map(|a| a.key.as_str()).collect();
+        p.steps = vec![slot_through("h", slot), notches_of(&p, "n", outline, &notches)];
+        let (map, problems) = simulated_through(&p, &["h", "n"]);
+        assert_eq!(problems, Vec::<String>::new(), "turned {turn}");
+        for notch in &notches {
+            let m = Mouth::onto(&p, outline, notch, &slot_key);
+            let w = m.width;
+            let what = format!("turned {turn}, notch {notch}");
+            stands(&map, &m, (0.1, w - 0.1), (0.1, 0.8), 2.1, &format!("{what} by its mouth"));
+            cut_down(&map, &m, (-0.5, w + 0.5), (-0.8, -0.1), 3.0, &format!("{what}: the slot"));
+            stands(&map, &m, (-0.8, -0.2), (0.2, 2.0), 0.0, &format!("{what}: the wall beside it"));
+            stands(&map, &m, (w + 0.2, w + 0.8), (0.2, 2.0), 0.0, &format!("{what}: the wall beside it"));
+        }
+        assert!(build(&p, "n", Part::Pocket).unwrap().gcode == build(&p, "n", Part::Pocket).unwrap().gcode);
     }
 }

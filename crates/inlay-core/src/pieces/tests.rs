@@ -374,3 +374,117 @@ fn tiles_quickly(area: &Region, pieces: &[Region]) {
     assert!(close(total(pieces), area.area()));
     assert!(same_rings(&rejoined(pieces).unwrap(), area));
 }
+
+/// An area whose floors lie apart but that cannot be cut into them is
+/// told apart from one whose floors lie in one place: more pieces than
+/// MOST_PIECES, and a hole of no area among its rings, give NotSplit, and
+/// by_height keeps the area whole. If this fails, a level stays one though
+/// its floors lie apart, and nobody is told.
+#[test]
+fn an_area_that_cannot_be_cut_into_its_floors_is_told_apart() {
+    // A strip with islands at its height, as many as MOST_PIECES: with what
+    // lies round them, a piece more.
+    let count = MOST_PIECES;
+    let area = Region::new(rect(0.0, 0.0, 3.0 * count as f64 + 3.0, 6.0));
+    let islands: Vec<Region> = (0..count).map(|k| Region::new(rect(3.0 * k as f64 + 2.0, 2.0, 3.0 * k as f64 + 4.0, 4.0))).collect();
+    assert_eq!(split(&area, &islands, None), Err(NotSplit));
+    assert_eq!(by_height(&area, &islands, None), vec![area.clone()]);
+    // One fewer: cut.
+    let fewer = split(&area, &islands[1..], None).unwrap();
+    assert_eq!(fewer.len(), count);
+    // A hole ring of no area.
+    let (slot, floors) = slot_and_notches(&[14.0, 30.0]);
+    let flat = Region::with_holes(slot.outer.clone(), vec![vec![[20.0, 20.0], [22.0, 20.0], [21.0, 20.0]]]);
+    assert_eq!(split(&flat, &floors, None), Err(NotSplit));
+    // Floors in one place, or none: whole, and no fault.
+    assert_eq!(split(&slot, &floors[..1], None), Ok(vec![slot.clone()]));
+    assert_eq!(split(&slot, &[], None), Ok(vec![slot.clone()]));
+    assert_eq!(not_split_note(1), "A level of the part could not be split into its separate floors: it is one level.");
+    assert_eq!(not_split_note(3), "3 levels of the part could not be split into their separate floors: each is one level.");
+}
+
+/// Two floors that touch at one corner alone, in what lies over something
+/// deeper: they are two floors, each a piece, and what lies round them a
+/// piece, the area given back point for point; or the area stays whole, if
+/// the cut cannot be made. Never pieces that do not tile it. If this fails,
+/// floors meeting at a point make pieces that overlap or leave a gap.
+#[test]
+fn floors_that_touch_at_a_point_are_two_pieces_or_the_area_stays_whole() {
+    for degrees in [0.0, 33.0] {
+        let area = turned(&Region::new(rect(0.0, 0.0, 30.0, 20.0)), degrees);
+        let floors = [turned(&Region::new(rect(5.0, 5.0, 15.0, 10.0)), degrees), turned(&Region::new(rect(15.0, 10.0, 25.0, 15.0)), degrees)];
+        let pieces = split(&area, &floors, None).expect("whole, and not said to be apart");
+        if pieces.len() == 1 {
+            assert_eq!(pieces, vec![area.clone()], "turned {degrees}");
+        } else {
+            assert_eq!(pieces.len(), 3, "turned {degrees}");
+            tiles(&area, &pieces);
+        }
+    }
+}
+
+/// Floors parted by a slit a micron wide, as the union of a face's
+/// triangles leaves where the part is turned, are one floor and not apart;
+/// so are two that share an edge, and one floor alone; floors parted by a
+/// tenth of a mm are apart. If this fails, a
+/// part turned is told that a level of it could not be split when its
+/// floor is one.
+#[test]
+fn floors_parted_by_a_slit_are_not_apart() {
+    for degrees in [0.0, 30.0] {
+        let area = turned(&Region::new(rect(0.0, 0.0, 30.0, 20.0)), degrees);
+        let two = |gap: f64| [turned(&Region::new(rect(5.0, 5.0, 15.0, 15.0)), degrees), turned(&Region::new(rect(15.0 + gap, 5.0, 25.0, 15.0)), degrees)];
+        assert!(!super::floors::apart(&area, &two(0.000_001)), "turned {degrees}");
+        assert!(!super::floors::apart(&area, &two(0.0)), "turned {degrees}");
+        assert!(super::floors::apart(&area, &two(0.1)), "turned {degrees}");
+        assert!(!super::floors::apart(&area, &two(0.0)[..1]), "turned {degrees}");
+    }
+}
+
+/// An area whose ring has some thousands of points, as a round slot read
+/// from a part does, with a dozen notches round it, the only floors of its
+/// height: cut into them, each notch a piece and the slot one, the area
+/// given back point for point, and quickly. The notches' inner edges are
+/// the slot's own points, as a floor and its area read from the same
+/// triangles have them. If this fails, a round part with notches hangs the
+/// page or keeps its level whole.
+#[test]
+fn a_ring_of_thousands_of_points_with_a_dozen_floors_is_cut_quickly() {
+    let sides = 10_000;
+    let round = circle(0.0, 0.0, 50.0, sides);
+    let out = |q: Point| [q[0] * 1.12, q[1] * 1.12];
+    // Each notch spans 80 of the round's points, one every 30 degrees.
+    let spans: Vec<(usize, usize)> = (0..12).map(|k| (k * sides / 12 + 100, k * sides / 12 + 180)).collect();
+    let mut ring: Vec<Point> = Vec::new();
+    let mut at = 0;
+    while at < sides {
+        match spans.iter().find(|(a, _)| *a == at) {
+            Some(&(a, b)) => {
+                ring.extend([round[a], out(round[a]), out(round[b])]);
+                at = b;
+            }
+            None => {
+                ring.push(round[at]);
+                at += 1;
+            }
+        }
+    }
+    let area = Region::new(ring);
+    let notches: Vec<Region> = spans
+        .iter()
+        .map(|&(a, b)| {
+            let mut notch: Vec<Point> = round[a..=b].to_vec();
+            notch.extend([out(round[b]), out(round[a])]);
+            Region::new(notch)
+        })
+        .collect();
+    let points: usize = area.rings().map(Vec::len).sum();
+    assert!(points > 9000, "{points}");
+    let started = std::time::Instant::now();
+    let pieces = split(&area, &notches, None).expect("cut into its floors");
+    let took = started.elapsed();
+    eprintln!("{points} points, 12 floors: {took:?}");
+    assert_eq!(pieces.len(), 13);
+    tiles_quickly(&area, &pieces);
+    assert!(took.as_secs_f64() < if cfg!(debug_assertions) { 10.0 } else { 1.0 }, "{took:?}");
+}

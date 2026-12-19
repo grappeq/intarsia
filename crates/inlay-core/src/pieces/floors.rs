@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::boolean::intersection;
+use crate::geom::offset::offset;
 use crate::geom::{distance, point_segment_distance, ring_area, Point, Region};
 use crate::model::FLOOR_AREA;
 
@@ -46,25 +47,26 @@ const ON: f64 = 1e-6;
 const MOST_ROUNDS: usize = 64;
 
 /// The pieces `area` is cut into along the edges of `floors`, its real
-/// floors: none where it stays whole, as it does with fewer than two floors
-/// apart, or where the cut cannot be made so that the pieces tile the area
-/// point for point. In no order.
-pub(super) fn cut(area: &Region, floors: &[Region]) -> Option<Vec<Region>> {
+/// floors, in no order: none where it stays whole, as it does with fewer
+/// than two floors apart. [`NotSplit`] where the floors lie apart but the
+/// cut cannot be made so that the pieces tile the area point for point, or
+/// would give more than [`MOST_PIECES`].
+pub(super) fn cut(area: &Region, floors: &[Region]) -> Result<Option<Vec<Region>>, NotSplit> {
     let found: Vec<Region> = intersection(area, floors)
         .into_iter()
         .filter(|f| f.area() >= FLOOR_AREA && !is_sliver(f))
         .collect();
     if found.len() < 2 {
-        return None;
+        return Ok(None);
     }
-    let mut net = Net::of(area)?;
+    let mut net = Net::of(area).ok_or(NotSplit)?;
     let mut lines: Vec<Line> = Vec::new();
     let mut ends: BTreeMap<(u64, u64), usize> = BTreeMap::new();
     let mut inner: BTreeMap<(u64, u64), usize> = BTreeMap::new();
     for (k, floor) in found.iter().enumerate() {
         for (r, ring) in floor.rings().enumerate() {
-            for path in paths_of(&net, &wound(ring, r == 0))? {
-                let ids = net.place(&path, &mut ends, &mut inner)?;
+            for path in paths_of(&net, &wound(ring, r == 0)).ok_or(NotSplit)? {
+                let ids = net.place(&path, &mut ends, &mut inner).ok_or(NotSplit)?;
                 for w in ids.windows(2) {
                     if w[0] != w[1] {
                         lines.push(Line { a: w[0], b: w[1], floor: k, kept: true });
@@ -77,18 +79,33 @@ pub(super) fn cut(area: &Region, floors: &[Region]) -> Option<Vec<Region>> {
     let mut seen: Vec<(usize, usize)> = lines.iter().map(|l| (l.a.min(l.b), l.a.max(l.b))).collect();
     seen.sort_unstable();
     if seen.windows(2).any(|w| w[0] == w[1]) {
-        return None;
+        return Err(NotSplit);
     }
-    let (halves, faces) = settled(&net, &mut lines)?;
+    let (halves, faces) = settled(&net, &mut lines).ok_or(NotSplit)?;
     let floors_left: BTreeSet<usize> = faces.iter().filter_map(|f| f.floor).collect();
     if floors_left.len() < 2 || faces.len() > MOST_PIECES || crossed(&net, &halves) {
-        return None;
+        return Err(NotSplit);
     }
-    let pieces: Vec<Region> = faces.iter().map(|f| f.region(&net, &halves)).collect::<Option<_>>()?;
+    let pieces: Vec<Region> = faces.iter().map(|f| f.region(&net, &halves)).collect::<Option<_>>().ok_or(NotSplit)?;
     match super::rejoined(&pieces) {
-        Some(whole) if same_rings(&whole, area) => Some(pieces),
-        _ => None,
+        Some(whole) if same_rings(&whole, area) => Ok(Some(pieces)),
+        _ => Err(NotSplit),
     }
+}
+
+/// An area whose floors lie apart, which could not be cut into them: it
+/// stays one level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotSplit;
+
+/// Whether the floors of `area` lie in two places or more once what parts
+/// them by no more than [`SLIVER`] is closed: a face read from many
+/// triangles, whose union leaves a slit between them where the part is
+/// turned, is one floor and not two apart.
+pub(super) fn apart(area: &Region, floors: &[Region]) -> bool {
+    let found: Vec<Region> = intersection(area, floors).into_iter().filter(|f| f.area() >= FLOOR_AREA).collect();
+    let closed = offset(&offset(&found, SLIVER / 2.0), -SLIVER / 2.0);
+    closed.iter().filter(|f| f.area() >= FLOOR_AREA).count() >= 2
 }
 
 /// Whether `region` is a sliver: narrower than [`SLIVER`] on average.
