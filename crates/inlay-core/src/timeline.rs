@@ -1738,7 +1738,7 @@ impl Pass<'_> {
             Task::Turn(_) => {
                 let lie = crate::turn::lies(project)[index];
                 went.problems.extend(self.stock.turn(lie, crate::views::size_of(project), self.stride));
-                went.problems.extend(crate::locate::at_turn(project, index, &self.stock.map));
+                went.problems.extend(crate::locate::at_turn(project, index, &self.stock));
                 self.turned = true;
             }
             Task::Glue { inlay_id } => {

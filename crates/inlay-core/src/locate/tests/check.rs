@@ -69,8 +69,8 @@ fn a_locator_hole_too_shallow_to_probe_is_said() {
     assert_eq!(said.len(), 1, "{said:?}");
     // 1.5 mm at full width, and a little more where the drill's point
     // reaches inside the hole's edge.
-    assert!(said[0].starts_with("The locator hole, of shape 2, stands only 1.5"), "{said:?}");
-    assert!(said[0].ends_with(" mm deep in the material round it on side 3, now up, less than 2 mm: it is cut away round it, or too shallow to find with the probe."), "{said:?}");
+    assert!(said[0].starts_with("The locator hole, of shape 2, has only 1.5"), "{said:?}");
+    assert!(said[0].ends_with(" mm of material standing round it on side 3, now up, within 2 mm of its edge, less than the 2 mm it needs: it is cut away round it, from this side or the other, or too shallow to find with the probe."), "{said:?}");
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_locator_hole_cut_away_round_it_is_said() {
     assert!(said[0].contains("is not open on side 3"), "{said:?}");
     // Shallower than it: a wall of 1 mm stands.
     let said = said_of(&on_side_3(3.0, vec![pocket("a", 6, 2.0)]), "u");
-    assert!(said.len() == 1 && said[0].contains("stands only 1.0"), "{said:?}");
+    assert!(said.len() == 1 && said[0].contains("has only 1.0"), "{said:?}");
     // Cut after the turn that names it, the pocket is not seen at the turn.
     let mut p = on_side_3(3.0, Vec::new());
     p.steps.push(pocket("late", 6, 4.0));
@@ -97,4 +97,60 @@ fn a_turn_whose_hole_cannot_be_found_says_nothing_of_it_on_the_stock() {
     let t = through(&p);
     let file = t.files.iter().find(|f| f.step_ids.contains(&"b".to_string())).unwrap();
     assert!(!file.complete && !went(&t, "b").errors.is_empty());
+}
+
+/// A locator hole of 6 mm drawn at `at`, shape 7, cut right through first,
+/// then `steps`, then a turn about Y measured from it alone.
+fn one_hole(at: [f64; 2], steps: Vec<Step>) -> Project {
+    let mut list = vec![locate("l", vec![7], With::Probe, "t-d6")];
+    list.extend(steps);
+    list.push(turned("t", Axis::Y, 7, None));
+    list.push(pocket("b", 0, 1.0));
+    let mut p = plate(list);
+    p.design.as_mut().unwrap().regions.push(circle(7, at, 3.0));
+    p
+}
+
+#[test]
+fn a_locator_hole_too_near_the_edge_of_the_stock_is_said() {
+    // Its centre 3.5 mm from the left edge: 0.5 mm stands between it and
+    // the edge, on the right once turned about Y.
+    assert_eq!(
+        said_of(&one_hole([3.5, 20.0], Vec::new()), "t"),
+        vec!["The locator hole, of shape 7, comes within 0.5 mm of the edge of the stock on side 2, now up: it needs 2 mm of material all round it, and past the edge there is none.".to_string()]
+    );
+    // 5 mm from it, 2 mm stands: enough.
+    assert_eq!(said_of(&one_hole([5.0, 20.0], Vec::new()), "t"), Vec::<String>::new());
+    // Near the back edge, which a turn about Y leaves where it is.
+    let said = said_of(&one_hole([30.0, 36.0], Vec::new()), "t");
+    assert!(said.len() == 1 && said[0].contains("comes within 1 mm of the edge of the stock"), "{said:?}");
+    // Over the edge.
+    let said = said_of(&one_hole([2.0, 20.0], Vec::new()), "t");
+    assert!(said.len() == 1 && said[0].contains("of shape 7, runs off the edge of the stock on side 2"), "{said:?}");
+}
+
+#[test]
+fn a_locator_hole_right_through_material_thinned_round_it_from_the_other_side_is_said() {
+    // Shape 6, a rectangle round hole 2, pocketed from side 1 5.5 mm deep in
+    // the 6 mm stock: once turned, the top round the hole stands whole, but
+    // 0.5 mm of material is all there is under it.
+    assert_eq!(
+        said_of(&holes(None, vec![pocket("a", 6, 5.5)]), "t"),
+        vec!["The locator hole, of shape 2, has only 0.5 mm of material standing round it on side 2, now up, within 2 mm of its edge, less than the 2 mm it needs: it is cut away round it, from this side or the other, or too shallow to find with the probe.".to_string()]
+    );
+    // 3 mm deep, 3 mm is left: enough.
+    assert_eq!(said_of(&holes(None, vec![pocket("a", 6, 3.0)]), "t"), Vec::<String>::new());
+}
+
+#[test]
+fn a_locator_hole_right_through_stock_thinner_than_the_wall_needs_its_thickness_alone() {
+    let mut p = holes(None, Vec::new());
+    p.base.thickness = 1.5;
+    assert_eq!(said_of(&p, "t"), Vec::<String>::new());
+    // Thinned round it from the side first up, it is said, against the
+    // stock's thickness.
+    let mut p = holes(None, vec![pocket("a", 6, 1.0)]);
+    p.base.thickness = 1.5;
+    let said = said_of(&p, "t");
+    assert!(said.len() == 1 && said[0].contains("has only 0.5 mm of material standing round it on side 2, now up, within 2 mm of its edge, less than the 1.5 mm it needs"), "{said:?}");
 }
