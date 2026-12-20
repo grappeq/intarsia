@@ -46,9 +46,9 @@ fn spaced(id: &str, regions: Vec<u32>, side: Side) -> crate::project::Step {
 #[derive(Debug, Clone)]
 pub(crate) struct Lift {
     line: Vec<Point>,
-    middle: Point,
-    long: f64,
-    top: f64,
+    pub(crate) middle: Point,
+    pub(crate) long: f64,
+    pub(crate) top: f64,
 }
 
 fn length(line: &[Point]) -> f64 {

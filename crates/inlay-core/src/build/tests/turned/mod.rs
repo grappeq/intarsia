@@ -30,6 +30,7 @@ mod check;
 mod cut_into;
 mod files;
 mod kinds;
+mod laid;
 mod meet;
 mod scenes;
 mod shifted;
