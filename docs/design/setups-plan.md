@@ -373,6 +373,33 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    locator hole, the line that says what the stock's size does. *Done when* the files
    after a turn are measured from a locator hole's centre and say so, and the pins' file
    for the board puts its holes where the turned material's holes come to lie.
+
+   **Set aside by the owner on 2026-12-20, with slice 5 taken up first.** Until it is
+   built the origin after a turn is found as before it, from the stock's own corner at
+   the L-bracket: an error in the stock's measured size then lies whole across the line
+   of the turn, and the page does not yet say so. Where it stands:
+   - An early core is on main (`locate/`, version 22), built on what is proposed above.
+     The page cannot reach it. It differs from the reworked mockup, and is reworked or
+     taken out when the slice is taken up.
+   - Its mockup was reworked on the owner's word, away from what is proposed above: pins
+     in the bed's own holes, kept with the machine; a step of pin holes with nothing
+     drawn, four holes placed by the app from two of the bed's pins; side 1 cut at the
+     L-bracket; after a turn the material lies on two of the holes and the origin is half
+     way between the other two, probed. The board and its file, holes for the probe as a
+     kind of their own, and an origin on one hole's centre are gone from it.
+   - Ten questions of that mockup are not answered: the bed (whether the app carries it
+     or the owner types it, with which of its holes take a pin); who places the holes; a bore
+     with a narrower hole through, now or later; where side 1 is cut; four holes or two;
+     the origin on side 2; what an origin in the middle counts at the bracket; the
+     material kept round a hole; whether the board stays as a second choice; a single
+     hole to probe for small material.
+   - That version is a core slice first, then the page: the bed in the machine's profile,
+     the pins step, where the stock lies on the bed for each side (the turn then mirrors
+     about the pins, not about the stock's middle), the two new origins, the bore with
+     two tools.
+   - Whether the bed's hole places may be in a committed file depends on where they are
+     from: the maker's published drawing may, the owner's own measuring is kept with the
+     machine in the settings.
 5. **Any quarter turn by hand.** The material stood on an edge or spun on the bed. The
    stock seen from a side, timed. A page for each side, for a part's shapes. *Done when*
    a hole cut into a plate's edge, with the plate stood on it, shows in the stock seen
