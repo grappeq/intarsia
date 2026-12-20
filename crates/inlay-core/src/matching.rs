@@ -3,7 +3,10 @@
 //! again numbers its faces anew, so a shape is known again by where it is
 //! and what it is.
 //!
-//! In this order, one to one, each new shape given to one old shape at most:
+//! In this order, one to one, each new shape given to one old shape at most,
+//! and only ever to one seen from the same face of the material, as its key
+//! says ([`crate::turn::shapes::face_of`]), and a level to one of the same
+//! face:
 //!
 //! - **By its key**: the same kind at the same place of the file, of the
 //!   same width, where one old shape has the key and one new one. Keys are
@@ -62,6 +65,7 @@ use crate::features::Found;
 use crate::geom::boolean::intersection;
 use crate::geom::{distance, ring_area, Point, Region};
 use crate::project::{Feature, FeatureKind, FlatArea};
+use crate::turn::shapes::face_of;
 
 /// The least share of the area two outlines cover between them that they
 /// must share to be one shape's.
@@ -174,7 +178,7 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
     // and one of another only where nothing plain of its side is left at
     // its own height over where it lay.
     let at_its_height = |o: &Measured| {
-        news.iter().any(|n| n.sort == o.sort && (n.top - o.top).abs() <= SLACK && shared(o, n) > 0.0)
+        news.iter().any(|n| n.sort == o.sort && n.face == o.face && (n.top - o.top).abs() <= SLACK && shared(o, n) > 0.0)
     };
     let mut pairs: Vec<(bool, f64, f64, usize, usize)> = Vec::new();
     for (i, o) in olds.iter().enumerate() {
@@ -184,7 +188,7 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
         let plain = matches!(o.sort, Sort::Edge(_, Profile::Plain, _));
         let held = plain && at_its_height(o);
         for (j, n) in news.iter().enumerate() {
-            if taken[j] || o.sort != n.sort {
+            if taken[j] || o.sort != n.sort || o.face != n.face {
                 continue;
             }
             let level = !plain || (o.top - n.top).abs() <= SLACK;
@@ -231,7 +235,7 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
             continue;
         }
         for (j, n) in news.iter().enumerate() {
-            if !taken[j] && plain_and_shaped(o.sort, n.sort) {
+            if !taken[j] && o.face == n.face && plain_and_shaped(o.sort, n.sort) {
                 if let Some(apart) = same_rim(o, n) {
                     pairs.push((apart, i, j));
                 }
@@ -320,7 +324,7 @@ pub fn match_levels(old: &[FlatArea], new: &[FlatArea]) -> Vec<Option<usize>> {
             continue;
         }
         for (j, n) in news.iter().enumerate() {
-            if taken[j] || (o.floor - n.floor).abs() > SLACK {
+            if taken[j] || (o.floor - n.floor).abs() > SLACK || face_of(&old[i].key) != face_of(&new[j].key) {
                 continue;
             }
             if let Some(share) = overlap(o, n) {
@@ -494,6 +498,9 @@ fn level(floor: f64) -> Feature {
 struct Measured<'a> {
     region: &'a Region,
     sort: Sort,
+    /// The face of the material it is seen from, by its key: shapes of two
+    /// faces are never one.
+    face: crate::turn::Face,
     floor: f64,
     /// Where its material begins: its top, or its floor where it has none.
     top: f64,
@@ -516,6 +523,7 @@ impl<'a> Measured<'a> {
         Measured {
             region,
             sort: sort_of(feature),
+            face: face_of(&feature.key),
             floor: feature.floor,
             top: feature.top.unwrap_or(feature.floor),
             width: feature.edge.map(|e| e.width),

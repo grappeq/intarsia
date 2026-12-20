@@ -1076,7 +1076,8 @@ fn taken_through(
                     .iter()
                     .filter(|r| !r.open)
                     .filter_map(|r| {
-                        let f = r.feature.as_ref().filter(|f| f.model == *id && !f.lost)?;
+                        // Of the face first up: the stock is read as it sees it.
+                        let f = r.feature.as_ref().filter(|f| f.model == *id && !f.lost && crate::turn::shapes::face_of(&f.key) == crate::turn::Face::Top)?;
                         let f = crate::project::Feature {
                             areas: f.areas.iter().map(|a| design.placed_area(a)).collect(),
                             ..f.clone()
@@ -1436,8 +1437,8 @@ struct Pass<'a> {
     /// What the steps so far asked of the parts (see `asked`): of each part,
     /// how low the stock may stand at each cell.
     asked: Rc<Asked>,
-    /// The material has been turned over: nothing is asked of the parts from
-    /// here on, and their difference is made anew whole.
+    /// The material has been turned over: the parts' difference is made anew
+    /// whole.
     turned: bool,
     /// The parts checked as each stretch sees them, and the stretch at hand.
     sides: &'a crate::between::Sides<'a>,
@@ -1483,34 +1484,17 @@ impl Pass<'_> {
     /// could not be made, or is suppressed, asks nothing. A step known from
     /// last time brings back what was asked up to it (`known`). `before` is
     /// the stock over each part checked before the step, as `check` takes it.
+    ///
+    /// After a turn, as the side up sees the parts ([`crate::between::asked`]).
     fn ask(&mut self, index: usize, before: &[Option<Vec<f32>>]) {
-        if self.checked.is_empty() || self.turned {
-            return;
-        }
-        let step = &self.project.steps[index];
-        let bevels = crate::asked::bevels_of(self.project, step);
-        let rings = crate::asked::rings_of(self.project, step);
-        let checked = self.checked;
-        let part = |model: u32| checked.iter().find(|(id, _, _)| *id == model).map(|(_, _, map)| *map);
-        if !bevels.is_empty() {
-            Rc::make_mut(&mut self.asked).add(&bevels, &self.stock.map, part);
-        }
-        if !rings.is_empty() {
-            // The stock as it stood before the step, over each part.
-            let earlier = |model: u32, ix: usize, iy: usize| {
-                let k = checked.iter().position(|(id, _, _)| *id == model)?;
-                let window = checked[k].2.window();
-                let heights = before.get(k)?.as_ref()?;
-                let (i, j) = (ix.checked_sub(window.x0)?, iy.checked_sub(window.y0)?);
-                (i < window.w && j < window.h).then(|| heights[j * window.w + i])
-            };
-            Rc::make_mut(&mut self.asked).add_rings(&rings, &self.stock.map, part, earlier);
+        if !self.checked.is_empty() {
+            crate::between::asked::take_in(self.project, index, &self.stock.map, self.checked, before, &mut self.asked);
         }
     }
 
     /// The floors asked of each part checked, in their order.
     fn asked_of_parts(&self) -> Vec<std::borrow::Cow<'_, [f32]>> {
-        self.checked.iter().map(|(model, _, _)| self.sides.asked(self.now, self.asked.of(*model))).collect()
+        self.checked.iter().map(|(model, _, _)| self.sides.asked(self.now, &self.asked, *model)).collect()
     }
 
     /// Keeps what a step came to, with the stock after it if the step is
@@ -1698,7 +1682,7 @@ impl Pass<'_> {
                 .map(|(_, w)| *w)
                 .collect();
             let nx = stock.nx;
-            let floors = sides.asked(now, asked.of(*model));
+            let floors = sides.asked(now, &asked, *model);
             let (held, took) = against::check_part(stock, map, smallest, &floors, cutting.then_some(before.as_slice()), None, |at, cut, taken| {
                 let Some(mark) = cut_by.get_mut(at) else {
                     return;
@@ -2356,7 +2340,8 @@ const MOST_ALONG: usize = 600;
 /// The wood as it stands before step `step_id`, a pocket, a contour or a
 /// drilling tied to the model: over and beside its shapes and levels
 /// ([`build::Wood`]), and along `line` where one is given. None for any other
-/// step, and where the stock cannot be worked out.
+/// step, for one after a turn over, and where the stock cannot be worked
+/// out.
 ///
 /// Where `cache` holds the stock before the step, as it does of the last steps
 /// of a list that was taken through and of the step asked of last, nothing is
@@ -2373,7 +2358,9 @@ pub fn wood_before(
     let index = project.steps.iter().position(|s| s.id == step_id)?;
     let step = &project.steps[index];
     step.from_model.as_ref()?;
-    // One after a turn is refused: the part's shapes are of the first lie.
+    // Not after a turn yet: the step is built from the project as the
+    // material lies at it, and the wood over its shapes would have to be
+    // read from the stock in that lie, which is not done here.
     if !matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. }) || crate::turn::stretches(project)[index] > 0 {
         return None;
     }

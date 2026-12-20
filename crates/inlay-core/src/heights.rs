@@ -900,7 +900,7 @@ fn refused_whole(project: &Project, feature: &Feature) -> bool {
     feature.lost
         || !design.models.iter().any(|m| m.id == feature.model)
         || design.scale != 1.0
-        || design.mirror
+        || design.mirror != design.laid_mirror
         || project
             .model_checks()
             .iter()
@@ -983,7 +983,7 @@ pub fn refusals(project: &Project, step: &Step) -> Vec<String> {
     let scaled = project
         .design
         .as_ref()
-        .is_some_and(|d| d.scale != 1.0 || d.mirror);
+        .is_some_and(|d| d.scale != 1.0 || d.mirror != d.laid_mirror);
     if scaled && !model.is_empty() {
         out.push(format!(
             "{} the part's, in a drawing that is scaled or mirrored, and would be scaled with it: open the project in the app, which works the scale into the drawn shapes alone.",

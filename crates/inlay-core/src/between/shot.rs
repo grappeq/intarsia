@@ -18,7 +18,7 @@ use crate::views::opposite;
 /// the sides that are a part's, as material left, their thickness, with
 /// [`THIN_BETWEEN`]; and the difference of the face underneath ([`Below`]),
 /// with them too. `stock` is the stock after the step, of stretch `now`,
-/// `asked` the floors the steps asked of the parts as they first lay.
+/// `asked` the floors the steps asked of the parts.
 /// Nothing before a turn.
 pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize) {
     let Some((under, t)) = stock.underside() else {
@@ -38,7 +38,7 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     }
     let lie = sides.lie(now);
     let face = opposite(lie.up());
-    let floors: Vec<Cow<[f32]>> = list.iter().map(|(id, _, _)| asked_as(lie, face, asked.of(*id), sides.kept.grid)).collect();
+    let floors: Vec<Cow<[f32]>> = list.iter().map(|(id, _, _)| asked_as(lie, face, asked.of_face(*id, face), sides.kept.grid)).collect();
     let floors: Vec<&[f32]> = floors.iter().map(|f| f.as_ref()).collect();
     let parts: Vec<&ModelMap> = sides.kept.below[now].iter().map(|part| &**part).collect();
     debug_assert!(parts.iter().all(|part| part.grid().fits(&from_below)), "a part not on the grid of the side up");

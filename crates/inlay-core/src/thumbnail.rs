@@ -218,7 +218,7 @@ mod tests {
     }
 
     fn design(regions: Vec<DesignRegion>) -> Design {
-        Design { source_name: "t.svg".into(), width: 200.0, height: 100.0, scale: 1.0, mirror: false, regions, layers: vec![], models: vec![] }
+        Design { source_name: "t.svg".into(), width: 200.0, height: 100.0, scale: 1.0, mirror: false, regions, layers: vec![], models: vec![], laid_mirror: false }
     }
 
     #[test]

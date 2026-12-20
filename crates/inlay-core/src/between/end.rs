@@ -157,7 +157,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
             let (end, places) = match seen.filter(|_| last_of_face) {
                 Some((lie, from, _)) => {
                     let map = sides.lists[stretch][k].2;
-                    let floors = asked_as(*lie, face, floors, sides.kept.grid);
+                    let floors = asked_as(*lie, face, at.asked.of_face(model, face), sides.kept.grid);
                     let held = against::check_part(from, map, at.smallest, &floors, None, None, |_, _, _| {}).0;
                     let mut places = against::places(from, map, at.smallest);
                     places.largest = places.largest.iter().map(|p| LeftPlace { at: first_frame(*lie, size, p.at), ..*p }).collect();

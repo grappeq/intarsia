@@ -9,6 +9,11 @@
 //! and not put by hand: same count, width and thickness, each whole on its
 //! ring, and where the tool comes in kept off them as it is of any.
 //!
+//! A step on a part's shapes seen from a face other than the face first up
+//! has no first lie to keep places from: it lays its tabs as the material
+//! lies, where the same step lays them on the part as that side sees it with
+//! no turn, and says nothing of it.
+//!
 //! Where the step cannot be built as the material first lay, it lays its
 //! own tabs by spacing as the material lies, at other places of the
 //! material, and says so ([`FirstLaid::said`]). So does a ring of the step
@@ -87,6 +92,13 @@ pub(crate) fn as_first_laid(project: &Project, index: usize, part: Part) -> Firs
         (Part::Pocket, Task::Contour { .. }) | (Part::Plug, Task::Flat { .. }) => {}
         _ => return FirstLaid::Not,
     }
+    // A part's shapes seen from a face other than the face first up have no
+    // first lie to keep places from: they are what the side sees of the part,
+    // and the step lays its tabs on them as it lies, where the same step
+    // lays them on the part as that side sees it with no turn.
+    if of_another_face(project, step) {
+        return FirstLaid::Not;
+    }
     let lie = lies(project)[index];
     let Some((w, h)) = project.design.as_ref().map(|design| design.placed_size()) else {
         return FirstLaid::Failed;
@@ -106,4 +118,12 @@ pub(crate) fn as_first_laid(project: &Project, index: usize, part: Part) -> Firs
         Ok(laid) => FirstLaid::Laid(laid.iter().map(|ring| ring.mapped(|q| lie.plan_point(q, w, h))).collect()),
         Err(_) => FirstLaid::Failed,
     }
+}
+
+/// Whether `step` holds a part's shape seen from a face of the material
+/// other than the face first up ([`super::shapes::face_of`]).
+fn of_another_face(project: &Project, step: &crate::project::Step) -> bool {
+    project.design.iter().flat_map(|d| &d.regions).any(|r| {
+        step.region_ids.contains(&r.id) && r.feature.as_ref().is_some_and(|f| super::shapes::face_of(&f.key) != super::Face::Top)
+    })
 }

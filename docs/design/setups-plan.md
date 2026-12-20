@@ -318,7 +318,9 @@ top.
 - A project of version 20 has no turn and reads as it is. Its steps and files do not
   change, which the files' hashes hold.
 - Where a part's shapes of another side are kept, and how a shape says its side, is
-  settled in slice 3 and written in `formats.md` there.
+  settled in slice 3 and written in `formats.md` there. Slice 3 took version 23: a shape
+  seen from the face first underneath has `bottom:` before its key. A version 22 file
+  reads as it is.
 - Slice 4 (version 22) adds locating holes, `{ "type": "locate", "with": "probe"|"pins",
   "diameter", "depth", "boardDepth", "toolId" }`, and to a turn the origin of the files
   after it, `"origin": { "hole": 2, "second": 3 }`, shapes named by their ids. A version 21

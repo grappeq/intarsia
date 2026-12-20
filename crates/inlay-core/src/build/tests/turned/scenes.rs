@@ -81,7 +81,7 @@ fn shape(id: u32, [x0, y0, x1, y1]: [f64; 4]) -> DesignRegion {
 
 /// A circle of 64 sides on layer 0, worked out without sines and cosines,
 /// whose last bits may differ from one machine's library to another's.
-fn circle(id: u32, at: [f64; 2], diameter: f64) -> DesignRegion {
+pub(super) fn circle(id: u32, at: [f64; 2], diameter: f64) -> DesignRegion {
     let r = diameter / 2.0;
     let quarter: Vec<[f64; 2]> = (0..16)
         .map(|k| {
@@ -312,8 +312,9 @@ fn on_the_board(kind: &str, size: Size, over: Over) -> Scene {
 /// pockets down to the part have it), 10 thick, 75 by 65 or 75.02 by 65.03,
 /// cut on side 1 with a hole right through near the lower left corner; after
 /// the turns, a pocket of only what is left round the hole, and the same
-/// pocket down to the part again, refused: a step that takes its depths
-/// from the part is cut before the first turn only.
+/// pocket down to the part again: refused after one turn over, for its
+/// shapes are of the face first up, then underneath; built about X then Y,
+/// with that face up again.
 fn down_to_part(size: Size, over: Over) -> Scene {
     use super::super::down_to_part::down_to_the_part::{down, to, two_hollows};
     let (mut p, _) = down(&two_hollows(), 10.0, &["t-endmill"], to(0.0));
@@ -339,8 +340,9 @@ fn down_to_part(size: Size, over: Over) -> Scene {
 /// by 100.05 (the tests of levels have it): on side 1 the outer pocket, the
 /// inner one with its start typed at its floor, 3 mm, and a hole right
 /// through near the lower left corner; after the turns, a pocket of only
-/// what is left round the hole, and the inner pocket again, refused: a step
-/// that takes its depths from the part is cut before the first turn only.
+/// what is left round the hole, and the inner pocket again: refused after
+/// one turn over, for its shapes are of the face first up, then underneath;
+/// built about X then Y, with that face up again.
 fn typed_start(size: Size, over: Over) -> Scene {
     let (n, _) = super::super::levels::three_deep();
     let mut p = n.p.clone();

@@ -21,6 +21,9 @@
 //! given to the step as they stand there ([`tabs`]).
 
 mod lie;
+pub mod place;
+pub mod shapes;
+pub mod unreached;
 pub use lie::{Axis, Face, Lie, Turn};
 pub(crate) mod tabs;
 
@@ -129,8 +132,11 @@ pub fn part_key(project: &Project, index: usize) -> String {
 /// from: the drawing turned into the frame as it lies, every step of another
 /// stretch left out (suppressed, with no shapes and nothing from the part),
 /// the turns taken as done (suppressed, so that this is the first lie), and
-/// after a turn the parts' models left out, which stand as the material first
-/// lay. The project itself where the list has no turn that counts.
+/// the parts placed as the material lies ([`place::placed_as_lying`]), so that
+/// a part's shapes of the face up are cut from where the part lies, and the
+/// part's shapes of every other face left out ([`shapes::of_face`]). The
+/// project itself where the list has no turn that counts and holds no shape
+/// of a face but the face first up.
 ///
 /// A drawn shape keeps its place in the material: turned over about Y, a
 /// point `x, y` of a drawing `w` wide comes to `w - x, y`; about X, to
@@ -151,10 +157,10 @@ pub(crate) fn as_first_lay(project: &Project, index: usize) -> Cow<'_, Project> 
 /// the drawing turned into the frame as the material lies where `lay`.
 fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
     let stretches = stretches(project);
-    if stretches.last().is_none_or(|last| *last == 0) {
-        return Cow::Borrowed(project);
-    }
     let lie = lies(project).get(index).copied().unwrap_or(Lie::FIRST);
+    if stretches.last().is_none_or(|last| *last == 0) {
+        return shapes::of_face(project, Face::Top);
+    }
     let mine = stretches.get(index).copied().unwrap_or(0);
     let mut out = project.clone();
     for (step, stretch) in out.steps.iter_mut().zip(&stretches) {
@@ -166,13 +172,23 @@ fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
             step.from_model = None;
         }
     }
+    let size = crate::views::size_of(project);
     if let Some(design) = &mut out.design {
         if let Some(flips) = lie.plan_flips().filter(|_| lay) {
             self::lay(design, flips);
+            // The parts placed as the material lies, so that a part's
+            // shapes of the face up are cut from its heights there. One
+            // that cannot be laid over stands as it was, and a step on its
+            // shapes is refused ([`place::unlaid`]).
+            for placed in &mut design.models {
+                if let Some(lying) = place::placed_as_lying(placed, lie, size) {
+                    *placed = lying;
+                }
+            }
         }
-        if mine > 0 {
-            design.models.clear();
-        }
+    }
+    if let Cow::Owned(kept) = shapes::of_face(&out, lie.up()) {
+        out = kept;
     }
     Cow::Owned(out)
 }
@@ -182,57 +198,87 @@ fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
 /// mirror does the first, as it always has, outlines' winding restored where
 /// they are placed; the second is the first with the drawing spun half round,
 /// which turns every point it keeps and keeps their order and winding.
+///
+/// A part's shapes are mirrored where they are kept, each point, their
+/// rings' order kept ([`Design::laid_mirror`]): what reads them as they are
+/// kept, as the builders of steps tied to a part do, finds them where they
+/// lie, and placing them gives what placing them mirrored gave, to the bit.
 fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
-    if along_x != along_y {
-        design.mirror = !design.mirror;
-    }
-    if !along_y {
-        return;
-    }
     let (w, h) = (design.width, design.height);
-    let spin = |ring: &mut Vec<crate::geom::Point>| {
-        for p in ring.iter_mut() {
-            *p = [w - p[0], h - p[1]];
-        }
-    };
-    for region in &mut design.regions {
-        spin(&mut region.outer);
-        region.holes.iter_mut().for_each(spin);
+    let each = |region: &mut crate::project::DesignRegion, to: &dyn Fn(crate::geom::Point) -> crate::geom::Point| {
+        let all = |ring: &mut Vec<crate::geom::Point>| ring.iter_mut().for_each(|p| *p = to(*p));
+        all(&mut region.outer);
+        region.holes.iter_mut().for_each(all);
         if let Some(feature) = &mut region.feature {
             for area in &mut feature.areas {
-                spin(&mut area.outer);
-                area.holes.iter_mut().for_each(spin);
+                all(&mut area.outer);
+                area.holes.iter_mut().for_each(all);
             }
+        }
+    };
+    if along_y {
+        for region in &mut design.regions {
+            each(region, &|p| [w - p[0], h - p[1]]);
+        }
+    }
+    if along_x != along_y {
+        design.mirror = !design.mirror;
+        design.laid_mirror = true;
+        for region in design.regions.iter_mut().filter(|r| r.feature.is_some()) {
+            each(region, &|p| [w - p[0], p[1]]);
         }
     }
 }
 
-/// What keeps step `index` from being cut where it stands after a turn, in
-/// words: a step that takes its depths from the part, or that holds a part's
-/// shapes, which are the part as the material first lay. Empty before the
-/// first turn and for every other step.
+/// What keeps step `index` from being cut where it stands, of the turns, in
+/// words: after a turn, a lie the drawing is not turned into, and a step on
+/// the part's shapes of a kind not built there yet (all but pockets,
+/// contours, drillings, threads and chamfers), and a step on the shapes of
+/// a part that cannot be placed as the material lies; anywhere, a
+/// part's shapes of a face of the material that is not up where the step
+/// stands ([`shapes::face_of`]), as a step dragged across a turn holds; and
+/// a locator hole its file cannot be measured from. Empty for every other
+/// step, and for every step of a list with no turn whose shapes are of the
+/// face first up, as every shape written before slice 3 is.
 pub fn refusals(project: &Project, index: usize) -> Vec<String> {
-    let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
-    let Some(step) = project.steps.get(index).filter(|_| after) else {
+    let Some(step) = project.steps.get(index) else {
         return Vec::new();
     };
+    let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
+    let lie = lies(project).get(index).copied().unwrap_or(Lie::FIRST);
     let mut out = Vec::new();
-    if lies(project)[index].plan_flips().is_none() {
+    if after && lie.plan_flips().is_none() {
         out.push("The material lies in a way its drawing is not turned into yet: only a turn over is built.".to_string());
     }
-    let part_shapes = project.design.as_ref().is_some_and(|design| {
-        design
-            .regions
-            .iter()
-            .any(|r| r.feature.is_some() && step.region_ids.contains(&r.id))
-    });
-    if step.from_model.is_some() {
-        out.push("A step that takes its depths from the part is cut before the first turn only: the part's shapes as the material lies after a turn are not built yet. Move it above the turn.".to_string());
-    } else if part_shapes {
-        out.push("Its shapes are the part's, as the material first lay: the part's shapes as the material lies after a turn are not built yet. Draw the shapes, or move the step above the turn.".to_string());
+    let up = lie.up();
+    let mut others: Vec<Face> = Vec::new();
+    for region in project.design.iter().flat_map(|d| &d.regions).filter(|r| step.region_ids.contains(&r.id)) {
+        let Some(feature) = &region.feature else { continue };
+        let face = shapes::face_of(&feature.key);
+        if face != up && !others.contains(&face) {
+            others.push(face);
+        }
+    }
+    let of_part = project.design.iter().flat_map(|d| &d.regions).any(|r| r.feature.is_some() && step.region_ids.contains(&r.id));
+    let built = matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. } | Task::Chamfer { .. });
+    if after && of_part && !built && !step.task.is_inlay() {
+        out.push("A step of this kind on the part's shapes after a turn is not built yet: draw the shapes, or move the step above the turn.".to_string());
+    }
+    // A part that cannot be placed as the material lies.
+    if after {
+        out.extend(place::unlaid(project, step, lie));
+    }
+    if let Some(face) = others.first() {
+        out.push(format!(
+            "Its shapes are the part's seen from {}, which is not up on this side: choose the part's shapes seen from {}, or move the step.",
+            face.words(),
+            up.words()
+        ));
     }
     // A locator hole its file is to be measured from that cannot be.
-    out.extend(crate::locate::origin_refusals(project, index));
+    if after {
+        out.extend(crate::locate::origin_refusals(project, index));
+    }
     out
 }
 

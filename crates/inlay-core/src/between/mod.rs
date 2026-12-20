@@ -36,6 +36,7 @@ use crate::timeline::Worst;
 use crate::turn::{Face, Lie};
 use crate::views::Flip;
 
+pub(crate) mod asked;
 pub(crate) mod end;
 pub(crate) mod joins;
 pub(crate) mod shot;
@@ -307,22 +308,24 @@ impl<'a> Sides<'a> {
         (Compared { left: found(held.left), left_sloped: found(held.left_sloped), cut_into: found(held.cut_into) }, found(took))
     }
 
-    /// The floors steps asked of a part, `floors` as the material first lay,
-    /// as stretch `now` sees the part with the face up.
-    pub(crate) fn asked<'x>(&self, now: usize, floors: &'x [f32]) -> Cow<'x, [f32]> {
-        asked_as(self.lie(now), self.lie(now).up(), floors, self.kept.grid)
+    /// The floors steps asked of part `model`, as stretch `now` sees the
+    /// part with the face up: those asked from that face.
+    pub(crate) fn asked<'x>(&self, now: usize, asked: &'x crate::asked::Asked, model: u32) -> Cow<'x, [f32]> {
+        let face = self.lie(now).up();
+        asked_as(self.lie(now), face, asked.of_face(model, face), self.kept.grid)
     }
 }
 
-/// The floors asked of a part, `floors` as the material first lay, with
-/// the material lying as `lie` and `face` of the part seen: only the face
-/// first up has any.
-fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], grid: Option<Grid>) -> Cow<'x, [f32]> {
-    match grid {
-        _ if face != Face::Top || floors.is_empty() => Cow::Borrowed(&[]),
-        _ if lie == Lie::FIRST => Cow::Borrowed(floors),
-        Some(grid) => Cow::Owned(Flip::on(Lie::FIRST, lie, grid.nx, grid.ny).cells(floors)),
-        None => Cow::Borrowed(&[]),
+/// The floors asked of a part from `face`, `floors` as [`crate::asked::Asked`]
+/// keeps them for that face (as the material first lay, for the face first
+/// up), with the material lying as `lie`: each cell brought to where it lies.
+/// None for a face no floors are kept of.
+pub(crate) fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], grid: Option<Grid>) -> Cow<'x, [f32]> {
+    match (crate::turn::shapes::lie_of(face), grid) {
+        _ if floors.is_empty() => Cow::Borrowed(&[]),
+        (Some(kept), _) if kept == lie => Cow::Borrowed(floors),
+        (Some(kept), Some(grid)) => Cow::Owned(Flip::on(kept, lie, grid.nx, grid.ny).cells(floors)),
+        _ => Cow::Borrowed(&[]),
     }
 }
 

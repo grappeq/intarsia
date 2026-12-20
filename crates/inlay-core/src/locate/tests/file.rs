@@ -32,8 +32,8 @@ pub(crate) fn sample_with_locating_holes() -> Project {
 
 /// Version 22 lets a step cut locating holes (`task.type` `locate`) and a
 /// turn measure the files after it from one (`origin`). The fixtures load
-/// as the samples and are written back as they were; a version 21 file
-/// becomes the same but for the version. The one test of this version's
+/// as the samples and are written back the same but for the version; a
+/// version 21 file becomes the same but for the version. The one test of this version's
 /// fixtures: to renumber it, rename the fixtures and the numbers here.
 #[test]
 fn version_22_fixtures_load_and_are_what_version_21_becomes() {
@@ -65,7 +65,9 @@ fn version_22_fixtures_load_and_are_what_version_21_becomes() {
         assert!(v22.contains("\"formatVersion\": 22"));
         let project = project_from_file_json(v22).unwrap();
         assert_eq!(project, sample);
-        assert_eq!(project_to_file_json(&project).trim(), v22.trim());
+        // Written back the same but for the version.
+        let now = v22.replace("\"formatVersion\": 22", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+        assert_eq!(project_to_file_json(&project).trim(), now.trim());
         if let Some(v21) = v21 {
             // A version 21 file has no locating holes, and reads as it is.
             assert_eq!(project_from_file_json(v21).unwrap(), sample);
@@ -87,7 +89,6 @@ fn version_22_fixtures_load_and_are_what_version_21_becomes() {
     );
     assert_eq!(task("t"), serde_json::json!({ "type": "turn", "about": "y", "angle": 180, "origin": { "hole": 2, "second": 3 } }));
     assert_eq!(task("u"), serde_json::json!({ "type": "turn", "about": "x", "angle": 180 }));
-    assert_eq!(PROJECT_FORMAT_VERSION, 22);
 }
 
 /// The text of the sample with locating holes, with the task of step
