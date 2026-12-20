@@ -3,6 +3,7 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod faces;
 mod held;
 mod problems;
 mod sides;
@@ -1155,9 +1156,18 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
     let project: Project = serde_json::from_str(project_json)
         .map_err(|e| format!("Internal error: bad project data ({e})"))?;
     project.validate()?;
-    let Some(step) = project.steps.iter().find(|s| s.id == step_id) else {
+    let Some(index) = project.steps.iter().position(|s| s.id == step_id) else {
         return Ok(None);
     };
+    // As the material lies at the step: the part's shapes of the face up,
+    // and nothing of a face not up.
+    let refused = inlay_core::turn::refusals(&project, index);
+    if !refused.is_empty() {
+        return Ok(Some(to_json(&serde_json::json!({ "refused": refused }))));
+    }
+    let lying = inlay_core::turn::as_it_lies(&project, index);
+    let project: &Project = &lying;
+    let step = &project.steps[index];
     let thickness = project.base.thickness;
     let built = step.from_model.as_ref().map(|f| f.built.clone()).unwrap_or_default();
     let built_levels = step.from_model.as_ref().map(|f| f.built_levels.clone()).unwrap_or_default();
@@ -1167,10 +1177,10 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
         .map_or(thickness, |f| inlay_core::heights::built_in(f, thickness));
     // Where a cut ends, mm below the surface: right through as the part has
     // it, the step's through cut past the bottom.
-    let through_cut = project::Setup::of(&project, step).through_cut;
+    let through_cut = project::Setup::of(project, step).through_cut;
     let end = |depth: Option<f64>, through: bool| depth.or(through.then_some(thickness + through_cut));
     Ok(Some(
-        match inlay_core::heights::shape_cuts(&project, step) {
+        match inlay_core::heights::shape_cuts(project, step) {
             Ok(cuts) => {
                 let cuts: Vec<CutSince> = cuts
                     .into_iter()
@@ -1202,7 +1212,7 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
                             was,
                             end: end(cut.depth, cut.through),
                             part_end: cut.part.as_ref().and_then(|part| end(part.depth, part.through)),
-                            widest: inlay_core::heights::widest_typed(&project, step, &cut),
+                            widest: inlay_core::heights::widest_typed(project, step, &cut),
                             cut,
                         }
                     })
