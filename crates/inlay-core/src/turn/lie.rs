@@ -6,17 +6,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::geom::Point;
 
-/// The machine's axis a turn goes about: X to the right, Y to the back.
+/// The machine's axis a turn goes about: X to the right, Y to the back, Z
+/// up, about which the material only spins on the bed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Axis {
     X,
     Y,
+    Z,
 }
 
 /// A turn of the material by hand, about one of the machine's axes as the
-/// material lies when it is turned, by an angle in degrees. Only a turn over,
-/// by 180 degrees, is built; anything else is refused when it is read.
+/// material lies when it is turned, by 90, 180 or 270 degrees, right-handed:
+/// about X by 90 the edge at the back comes up, about Y by 90 the edge on the
+/// left, and about Z by 90 the material spins counter-clockwise seen from
+/// above. Anything else is refused when it is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "TurnInFile")]
 pub struct Turn {
@@ -51,26 +55,35 @@ impl TryFrom<TurnInFile> for Turn {
 
     fn try_from(file: TurnInFile) -> Result<Self, String> {
         if file.to.is_some() {
-            return Err("a turn of the 4th axis to an angle is not built yet: only a turn over by hand, about X or Y, is".into());
+            return Err("a turn of the 4th axis to an angle is not built yet: only a turn by hand, about X, Y or Z, is".into());
         }
         let about = match file.about.as_ref().map(serde_json::Value::as_str) {
             Some(Some("x")) => Axis::X,
             Some(Some("y")) => Axis::Y,
-            Some(Some("z")) => return Err("a turn about Z is not built yet: only a turn over, about X or Y, is".into()),
-            Some(Some(other)) => return Err(format!("a turn is about \"x\" or \"y\", not \"{other}\"")),
-            Some(None) => return Err("a turn is about \"x\" or \"y\", written as text".into()),
-            None => return Err("a turn says the axis it goes about: \"x\" or \"y\"".into()),
+            Some(Some("z")) => Axis::Z,
+            Some(Some(other)) => return Err(format!("a turn is about \"x\", \"y\" or \"z\", not \"{other}\"")),
+            Some(None) => return Err("a turn is about \"x\", \"y\" or \"z\", written as text".into()),
+            None => return Err("a turn says the axis it goes about: \"x\", \"y\" or \"z\"".into()),
         };
         let origin = crate::locate::TurnOrigin::read(file.origin.as_ref())?;
-        match file.angle.as_ref().map(serde_json::Value::as_f64) {
-            Some(Some(angle)) if angle == 180.0 => Ok(Turn { about, angle: 180, origin }),
-            Some(Some(angle)) => Err(format!(
-                "a turn by {} degrees is not built yet: by hand the material is turned over, by 180 degrees",
-                said(angle)
-            )),
-            Some(None) => Err("a turn's angle is a number of degrees, as 180, not text or anything else".into()),
-            None => Err("a turn says its angle: 180 degrees".into()),
+        let angle = match file.angle.as_ref().map(serde_json::Value::as_f64) {
+            Some(Some(angle)) if angle == 90.0 => 90,
+            Some(Some(angle)) if angle == 180.0 => 180,
+            Some(Some(angle)) if angle == 270.0 => 270,
+            Some(Some(angle)) => {
+                return Err(format!(
+                    "a turn by {} degrees is not built: by hand the material is turned by 90, 180 or 270 degrees",
+                    said(angle)
+                ))
+            }
+            Some(None) => return Err("a turn's angle is a number of degrees, as 90, 180 or 270, not text or anything else".into()),
+            None => return Err("a turn says its angle: 90, 180 or 270 degrees".into()),
+        };
+        let turn = Turn { about, angle, origin };
+        if turn.origin.is_some() && !turn.is_over() {
+            return Err("only a turn over, about X or Y by 180 degrees, takes its origin on a locator hole".into());
         }
+        Ok(turn)
     }
 }
 
@@ -86,9 +99,21 @@ impl Turn {
         Turn { about, angle: 180, origin: None }
     }
 
+    /// A turn by hand about `about` by `angle` degrees, 90, 180 or 270.
+    pub fn by(about: Axis, angle: u16) -> Turn {
+        Turn { about, angle, origin: None }
+    }
+
+    /// Whether it turns the material over: about X or Y by 180 degrees, so
+    /// that the face underneath comes up with the edges where they lay or
+    /// end for end.
+    pub fn is_over(self) -> bool {
+        self.angle == 180 && self.about != Axis::Z
+    }
+
     /// The rotation the turn makes, of directions in the frame of the
-    /// material as it lies before it: a quarter turn's cosine and sine are
-    /// whole numbers, so it is exact.
+    /// material as it lies before it: right-handed about the machine's axis.
+    /// A quarter turn's cosine and sine are whole numbers, so it is exact.
     fn rotation(self) -> [[i8; 3]; 3] {
         let (c, s) = match (self.angle / 90) % 4 {
             0 => (1, 0),
@@ -99,18 +124,25 @@ impl Turn {
         match self.about {
             Axis::X => [[1, 0, 0], [0, c, -s], [0, s, c]],
             Axis::Y => [[c, 0, s], [0, 1, 0], [-s, 0, c]],
+            Axis::Z => [[c, -s, 0], [s, c, 0], [0, 0, 1]],
         }
     }
 
-    /// The turn in words, as its step says it: "turned over about Y".
+    /// The turn in words, as its step says it, of the material as it lies
+    /// before the turn: "turned over about Y", "turned a quarter about X: the
+    /// edge at the back comes up", "spun a quarter on the bed: the edge on the
+    /// right goes to the back". Never the angle alone.
     pub fn words(self) -> String {
-        let axis = match self.about {
-            Axis::X => "X",
-            Axis::Y => "Y",
-        };
-        match self.angle {
-            180 => format!("turned over about {axis}"),
-            angle => format!("turned by {angle} degrees about {axis}"),
+        match (self.about, self.angle) {
+            (Axis::X, 180) => "turned over about X".to_string(),
+            (Axis::Y, 180) => "turned over about Y".to_string(),
+            (Axis::X, 90) => "turned a quarter about X: the edge at the back comes up".to_string(),
+            (Axis::X, _) => "turned a quarter about X: the edge at the front comes up".to_string(),
+            (Axis::Y, 90) => "turned a quarter about Y: the edge on the left comes up".to_string(),
+            (Axis::Y, _) => "turned a quarter about Y: the edge on the right comes up".to_string(),
+            (Axis::Z, 90) => "spun a quarter on the bed: the edge on the right goes to the back".to_string(),
+            (Axis::Z, 180) => "spun half round on the bed: the edge on the right goes to the left".to_string(),
+            (Axis::Z, _) => "spun a quarter on the bed: the edge on the right goes to the front".to_string(),
         }
     }
 }
@@ -139,6 +171,19 @@ impl Face {
             Face::Right => "the right edge",
             Face::Back => "the back edge",
             Face::Left => "the left edge",
+        }
+    }
+
+    /// The face whose outward direction, as the material first lay, is
+    /// `d`: one of the six directions along an axis.
+    fn facing(d: [i8; 3]) -> Face {
+        match d {
+            [0, 0, 1] => Face::Top,
+            [0, 0, -1] => Face::Bottom,
+            [0, -1, 0] => Face::Front,
+            [1, 0, 0] => Face::Right,
+            [0, 1, 0] => Face::Back,
+            _ => Face::Left,
         }
     }
 }
@@ -183,14 +228,14 @@ impl Lie {
     pub fn up(self) -> Face {
         // The direction that is turned to +Z is the third row of the
         // rotation, as its inverse is its transpose.
-        match self.m[2] {
-            [0, 0, 1] => Face::Top,
-            [0, 0, -1] => Face::Bottom,
-            [0, -1, 0] => Face::Front,
-            [1, 0, 0] => Face::Right,
-            [0, 1, 0] => Face::Back,
-            _ => Face::Left,
-        }
+        Face::facing(self.m[2])
+    }
+
+    /// The face of the material as it first lay that is at the front now:
+    /// the one that faces -Y.
+    pub fn front(self) -> Face {
+        let [x, y, z] = self.m[1];
+        Face::facing([-x, -y, -z])
     }
 
     /// How large the material is as it lies, from its size as it first lay:
@@ -244,12 +289,18 @@ impl Lie {
 
     /// How the material lies, in words, against how it first lay: "turned
     /// over about Y: the left edge is now on the right". None for the first
-    /// lie.
+    /// lie. The lies a turn over brings, one after another, say how the edges
+    /// lie; every other says the face up and the face at the front:
+    /// "spun on the bed: the face first up still up, the left edge now at the
+    /// front", "turned over and spun: the face first underneath up, ...",
+    /// "stood on an edge: the back edge up, the face first up now at the
+    /// front".
     pub fn words(self) -> Option<String> {
         if self == Lie::FIRST {
             return None;
         }
         let diagonal = |x: i8, y: i8, z: i8| self.m == [[x, 0, 0], [0, y, 0], [0, 0, z]];
+        let front = self.front().words();
         Some(if diagonal(-1, 1, -1) {
             "turned over about Y: the left edge is now on the right".to_string()
         } else if diagonal(1, -1, -1) {
@@ -257,7 +308,11 @@ impl Lie {
         } else if diagonal(-1, -1, 1) {
             "spun half round: the left edge is now on the right, the front edge at the back".to_string()
         } else {
-            format!("turned: {} up", self.up().words())
+            match self.up() {
+                Face::Top => format!("spun on the bed: the face first up still up, {front} now at the front"),
+                Face::Bottom => format!("turned over and spun: the face first underneath up, {front} now at the front"),
+                edge => format!("stood on an edge: {} up, {front} now at the front", edge.words()),
+            }
         })
     }
 }

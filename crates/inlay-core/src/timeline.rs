@@ -878,7 +878,7 @@ fn taken_through(
     let (nx, ny) = (grid.nx, grid.ny);
     let stride = nx.max(ny).div_ceil(DISPLAY_CELLS).max(1);
     // The parts as each side of the list sees them.
-    let kept_sides = crate::between::seen(&mut cache.seen, project, &checked);
+    let kept_sides = crate::between::seen(&mut cache.seen, &crate::turn::unbuilt::held_back(project), &checked);
     let sides = kept_sides.sides(&checked);
 
     // What a step's outcome hangs on.
@@ -1747,9 +1747,9 @@ impl Pass<'_> {
             return (went, snapshot);
         }
         let project = self.project;
-        let over_a_turn = crate::turn::over_a_turn(project, index);
+        let refused = crate::turn::unbuilt::by_hand(project, index);
         match &step.task {
-            _ if over_a_turn.is_some() => went.errors.extend(over_a_turn),
+            _ if refused.is_some() => went.errors.extend(refused),
             // The view of the side now up comes up: see `crate::views`.
             Task::Turn(_) => {
                 let lie = crate::turn::lies(project)[index];

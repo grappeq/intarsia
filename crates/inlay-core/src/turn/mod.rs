@@ -23,6 +23,7 @@
 mod lie;
 pub mod place;
 pub mod shapes;
+pub mod unbuilt;
 pub mod unreached;
 pub use lie::{Axis, Face, Lie, Turn};
 pub(crate) mod tabs;
@@ -110,7 +111,11 @@ pub fn key(project: &Project, index: usize) -> String {
         Some(&stretch) if stretch > 0 => format!("|turned {stretch} {:?}", lies(project)[index].rotation()),
         _ => String::new(),
     };
-    // And where its file is measured from, and what pin holes mirror about.
+    // And where its file is measured from, and what pin holes mirror about:
+    // nothing at or after a turn not built yet, where no file is made.
+    if unbuilt::refusal(project, index).is_some() {
+        return turned;
+    }
     turned + &crate::locate::key(project, index)
 }
 
@@ -231,7 +236,9 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 }
 
 /// What keeps step `index` from being cut where it stands, of the turns, in
-/// words: after a turn, a lie the drawing is not turned into, and a step on
+/// words: at or after a turn that is not built yet, that alone
+/// ([`unbuilt::refusal`]); pin holes before a turn that is not a turn over
+/// ([`unbuilt::pins`]); after a turn, a step on
 /// the part's shapes of a kind not built there yet (all but pockets,
 /// contours, drillings, threads and chamfers), and a step on the shapes of
 /// a part that cannot be placed as the material lies; anywhere, a
@@ -244,12 +251,12 @@ pub fn refusals(project: &Project, index: usize) -> Vec<String> {
     let Some(step) = project.steps.get(index) else {
         return Vec::new();
     };
+    if let Some(refused) = unbuilt::refusal(project, index) {
+        return vec![refused];
+    }
     let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
     let lie = lies(project).get(index).copied().unwrap_or(Lie::FIRST);
-    let mut out = Vec::new();
-    if after && lie.plan_flips().is_none() {
-        out.push("The material lies in a way its drawing is not turned into yet: only a turn over is built.".to_string());
-    }
+    let mut out: Vec<String> = unbuilt::pins(project, index).into_iter().collect();
     let up = lie.up();
     let mut others: Vec<Face> = Vec::new();
     for region in project.design.iter().flat_map(|d| &d.regions).filter(|r| step.region_ids.contains(&r.id)) {
@@ -351,11 +358,15 @@ impl FileSide {
             None => lines.push("X0 Y0 and Z0 are taken on the stock as it lies now".to_string()),
         }
         // With Z0 on the bed every file says to check the thickness already.
+        // The thickness as the material lies: its width or its depth where
+        // it stands on an edge.
         if project.base.origin.z == OriginZ::Top {
-            lines.push(format!(
-                "Its depths count on the stock being {} mm thick, as the project says",
-                said(project.base.thickness)
-            ));
+            let thick = said(lie.size(crate::views::size_of(project))[2]);
+            lines.push(match lie.up() {
+                Face::Top | Face::Bottom => format!("Its depths count on the stock being {thick} mm thick, as the project says"),
+                Face::Left | Face::Right => format!("Its depths count on the stock being {thick} mm thick as it stands, its width as the project says"),
+                Face::Front | Face::Back => format!("Its depths count on the stock being {thick} mm thick as it stands, its depth as the project says"),
+            });
         }
         lines.extend(crate::locate::on_pins(project, index));
         FileSide { lines, name: Some(side), origin }
@@ -449,6 +460,9 @@ pub struct StepSide {
     /// The rotation of the first lie into this one, row by row: a direction
     /// `v` of the material as it first lay is `rotation · v` now.
     pub rotation: [[i8; 3]; 3],
+    /// How large the material is as it lies at the step: width (X), depth
+    /// (Y) and thickness (Z), mm.
+    pub size: [f64; 3],
     /// Of a turn: the turn in words. A turn's side and lie are how the
     /// material lies once it is done.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -459,6 +473,7 @@ pub struct StepSide {
 /// lies, in the order of the list.
 pub fn step_sides(project: &Project) -> Vec<StepSide> {
     let stretches = stretches(project);
+    let size = crate::views::size_of(project);
     project
         .steps
         .iter()
@@ -472,6 +487,7 @@ pub fn step_sides(project: &Project) -> Vec<StepSide> {
             stretch,
             lie: lie.words(),
             rotation: lie.rotation(),
+            size: lie.size(size),
             turn: match step.task {
                 Task::Turn(turn) => Some(turn.words()),
                 _ => None,

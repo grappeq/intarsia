@@ -160,9 +160,10 @@ pub(crate) struct Flip {
 }
 
 impl Flip {
-    /// From the lie `from` into the lie `to`, on the grid of `map`. Only a
-    /// turn over is built, which keeps the edges along X and Y: a quarter
-    /// turn is refused as the file is read.
+    /// From the lie `from` into the lie `to`, on the grid of `map`. Only lies
+    /// that keep the edges along X and Y come here, as turns over and a spin
+    /// half round bring: a turn into any other is not done
+    /// ([`crate::turn::unbuilt`]).
     fn between(from: Lie, to: Lie, map: &HeightMap) -> Flip {
         Flip::on(from, to, map.nx, map.ny)
     }
@@ -175,7 +176,7 @@ impl Flip {
         let (a, b) = (from.rotation(), to.rotation());
         // A direction as the material lies at `to`, as it lay at `from`.
         let rel = |i: usize, j: usize| -> i32 { (0..3).map(|k| i32::from(a[i][k]) * i32::from(b[j][k])).sum() };
-        debug_assert!((0..3).all(|i| (0..3).all(|j| i == j || rel(i, j) == 0)), "only a turn over is built");
+        debug_assert!((0..3).all(|i| (0..3).all(|j| i == j || rel(i, j) == 0)), "only a lie that keeps the edges along X and Y is built");
         let along = |n: usize, turned: bool| -> Vec<usize> { (0..n).map(|i| if turned { n - 1 - i } else { i }).collect() };
         Flip { xs: along(nx, rel(0, 0) < 0), ys: along(ny, rel(1, 1) < 0), over: rel(2, 2) < 0 }
     }

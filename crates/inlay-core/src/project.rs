@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 23;
+pub const PROJECT_FORMAT_VERSION: u32 = 24;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -40,7 +40,18 @@ const MIGRATIONS: &[Migration] = &[
     turns,
     locating_holes,
     bottom_shapes,
+    quarter_turns,
 ];
+
+/// Version 23 to 24. A turn by hand may be about `z`, and by 90 or 270
+/// degrees: the material stood on an edge or spun on the bed. Nothing in an
+/// older file changes: it has no such turn. The version is raised so that
+/// an older app says the file is from a newer version, in place of refusing
+/// its turns one by one.
+fn quarter_turns(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 24.into();
+    Ok(file)
+}
 
 /// Version 22 to 23. A part's shape, and a level it keeps, may be one seen
 /// from the face of the material first underneath, as the side after a turn
@@ -8623,6 +8634,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-bottom-shapes.json"),
             project_to_file_json(&crate::turn::tests::version::sample_with_bottom_shapes()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-quarter-turns.json"),
+            project_to_file_json(&crate::turn::tests::quarter_file::sample_with_quarter_turns()),
         )
         .unwrap();
         std::fs::write(

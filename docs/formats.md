@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 23 and the tool library format at version 4. They may still change until the
+is at version 24 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,12 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 23** is the current one. A part's shape may be one seen from the face of the
+**Version 24** is the current one. A turn by hand may be about `z`, and by 90 or 270
+degrees as well as 180: the material stood on an edge or spun on the bed (see the turn's
+`task` below). Nothing in an older file changes. The version is raised so that an older app
+says the file is from a newer version in place of refusing its turns one by one.
+
+Version 23: a part's shape may be one seen from the face of the
 material first underneath, as the side after a turn over sees the part: `bottom:` before its
 key and before the keys of the levels it keeps, its heights above the bottom the material
 lies on with that face up (see the shape's `key` below). Nothing in an older file changes.
@@ -857,7 +862,7 @@ thickness changes none of them. Each is from 0 to 100000.
 | Field | Required | Meaning |
 |---|---|---|
 | `model` | yes | The `id` of the model it is a shape of. A shape whose model is not in the design's `models` is read, and no step cuts it. |
-| `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. A shape seen from the face of the material first underneath, as the side after a turn over sees the part, has `bottom:` before its key, and so has each level it keeps: `bottom:area@…`. Its outline is kept as the material first lay, as every shape's is; its heights are above the bottom the material lies on with that face up. A key with no face before it is of the face first up, as every key written before. A step holds shapes of one face, and is refused where that face is not up; shapes of two faces are never matched to one another. Since version 23. |
+| `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. A shape seen from the face of the material first underneath, as the side after a turn over sees the part, has `bottom:` before its key, and so has each level it keeps: `bottom:area@…`. Its outline is kept as the material first lay, as every shape's is; its heights are above the bottom the material lies on with that face up. A key with no face before it is of the face first up, as every key written before. A step holds shapes of one face, and is refused where that face is not up; shapes of two faces are never matched to one another. Since version 23. A shape seen from an edge of the material, as the side that stands the material on that edge sees the part, has the edge before its key in the same way: `front:`, `back:`, `left:` or `right:`, the edge as the material first lay. Since version 24. |
 | `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or along part of one (since version 17, with `edge.along`), or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. A plain edge is a chamfer's alone (since version 16): a contour, a pocket and a drilling refuse it. `surface`: a group of the part's faces sloped or curved in height that hang together (corners within 2 µm) and can be seen from above: its outline is what of them is seen from above (a ring keeps its hole), its `top` is its highest point and its `floor` its lowest, mm above the stock's bottom, its key `surface@x,y,z`. A face under an overhang is none, a bevel or rounding that is an `edge` shape is not found again, and a group wholly smaller than the least floor area is none. Written only for a part read with its faces (STEP). A flat cut to its `floor` would cut into the part: only a pocket down to the part (`fromModel.toModel`) takes one, and any other step refuses it in words. Nothing new is written for it: the kind was in the format, and the file stays at version 19. |
 | `top` | no | Where its material begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
@@ -1254,19 +1259,21 @@ Like a glue-up it has no file, tools or regions, and says what it says by its pl
 steps after it find the plug `leave` high and nothing of its blank around it. It does
 nothing before the inlay's glue-up.
 
-`task` for a turn: the material turned over by hand, half round about an axis of the stock,
-so that the face under it comes up. Since version 21.
+`task` for a turn: the material turned by hand about an axis of the machine, as the material
+lies when it is turned: turned over, so that the face under it comes up, stood on an edge, or
+spun on the bed. Since version 21; about `z` and by 90 or 270 degrees since version 24.
 
 | Field | Meaning |
 |---|---|
 | `type` | `turn` |
-| `about` | `x` or `y`: the stock's axis it turns about. About `y` the left edge goes to the right, about `x` the front edge to the back. |
-| `angle` | `180`. No other angle is read yet. |
-| `origin` | Optional, since version 22. `{ "hole": 2, "second": 3 }`: the files after the turn, up to the next turn, are measured in X and Y from the centre of the locator hole cut for shape `hole` (see locating holes below), as the material lies once turned; `second`, optional, a second locator hole to set the angle by. Shapes are named by their ids, whole numbers. Missing (or `null`): X0 Y0 taken on the stock, as before. Not written when missing. |
+| `about` | `x`, `y` or `z`: the machine's axis it turns about, X to the right, Y to the back, Z up. |
+| `angle` | `90`, `180` or `270` degrees, right-handed about the axis. About `x`: by 90 the edge at the back comes up, by 180 the material is turned over and the front edge goes to the back, by 270 the edge at the front comes up. About `y`: by 90 the edge on the left comes up, by 180 it is turned over and the left edge goes to the right, by 270 the edge on the right comes up. About `z` the material only spins on the bed, the same face up: by 90 counter-clockwise seen from above, the edge on the right going to the back, by 180 half round, by 270 clockwise, the edge on the right going to the front. |
+| `origin` | Optional, since version 22, on a turn over (about `x` or `y` by 180) only. `{ "hole": 2, "second": 3 }`: the files after the turn, up to the next turn, are measured in X and Y from the centre of the locator hole cut for shape `hole` (see locating holes below), as the material lies once turned; `second`, optional, a second locator hole to set the angle by. Shapes are named by their ids, whole numbers. Missing (or `null`): X0 Y0 taken on the stock, as before. Not written when missing. |
 
-Both `about` and `angle` are written. A turn about `z`, by any other angle, or a turn of a 4th axis to
-an angle (`{ "type": "turn", "to": 90 }`) is refused as the file is read, saying it is not
-built yet. Like a glue-up it has no file, tools or regions, and says what it says by its
+Both `about` and `angle` are written. Any other axis, any other angle, a turn of a 4th axis to
+an angle (`{ "type": "turn", "to": 90 }`), and an `origin` on a turn that is not a turn over
+about `x` or `y` are refused as the file is read, in words that say what is taken. Like a
+glue-up it has no file, tools or regions, and says what it says by its
 place. It ends a file, as every step by hand does. A suppressed turn does nothing.
 An `origin` of another form (`"corner"`, a hole named by text, a field other than `hole` and
 `second`) is refused as the file is read, in words.
@@ -1282,12 +1289,19 @@ material: a step after a turn is built from them as they lie, each outline cut t
 round as before the turn, and its file is measured from the work origin taken on the stock
 as it lies then.
 
+A spin about `z` begins a new side too, though the same face is up. A spin half round lies
+as the turns over about `x` and then about `y` do, and is built as they are. A quarter turn
+about `x` or `y`, which stands the material on an edge, and a spin a quarter round are read
+and said, but not built yet: such a turn is an error on the list, the stock is left as it
+was, and every step after it is refused in words, whatever way the material lies there.
+Pin holes before a turn that is not a turn over are refused on the step.
+
 In a list with a turn that counts, every file cut from the stock says its side in its name
 (`Plate-01-side-1-stock.cnc`) and in its header. A file of side 1 says only `(Side 1 up)`,
 and is otherwise the file of the same list without the turn. A file after a turn says the
 side with how the material lies, that X0 Y0 and Z0 are taken on the stock as it lies now,
 and, with Z0 on the top, that its depths count on the stock being as thick as the project
-says. A plug's or an insert's file, cut on a board of its own, says no side. A list with no
+says, the thickness as the material lies: its width or its depth where it stands on an edge. A plug's or an insert's file, cut on a board of its own, says no side. A list with no
 turn that counts names and writes its files as it did before turns.
 
 What a step after a turn takes from steps of the other side is nothing: a rest pocket, a

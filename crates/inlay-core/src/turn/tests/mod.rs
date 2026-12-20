@@ -17,6 +17,9 @@ mod sides;
 pub(crate) mod tabs;
 mod unreached;
 pub(crate) mod version;
+mod quarter;
+mod quarter_built;
+pub(crate) mod quarter_file;
 
 /// A file of side 1 in a list with a turn, as the same file is in the list
 /// without the turn: its one header line that says the side taken out, and
@@ -82,14 +85,14 @@ fn turned_about_x_then_y_is_the_first_face_spun_half_round() {
 }
 
 /// A lie is a rotation composed from an axis and an angle, so that a quarter
-/// turn, which is not built yet, is one more of them: stood on its back edge,
-/// the material is as deep as it was thick.
+/// turn is one more of them: stood on its back edge, the material is as deep
+/// as it was thick.
 #[test]
 fn a_quarter_turn_composes_as_a_rotation() {
     let stood = Lie::FIRST.turned(Turn { about: Axis::X, angle: 90, origin: None });
     assert_eq!(stood.up(), Face::Back);
     // Its words name the face up, not a side, which the list numbers.
-    assert_eq!(stood.words().unwrap(), "turned: the back edge up");
+    assert_eq!(stood.words().unwrap(), "stood on an edge: the back edge up, the face first up now at the front");
     assert_eq!(stood.size(SIZE), [120.0, 18.0, 80.0]);
     // 20 from the front is 60 under the back edge, now up; 3 under the top
     // face is 3 from the front, which the top now faces.

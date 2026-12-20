@@ -88,26 +88,27 @@ fn with_turn_task(task: &str) -> String {
     serde_json::to_string_pretty(&file).unwrap()
 }
 
-/// Of a turn, only a turn over about X or Y is built: any other is refused
-/// when it is read, in plain words that say what is not built yet.
+/// Of a turn, one by hand about X, Y or Z by 90, 180 or 270 degrees is
+/// read: any other is refused when it is read, in plain words that say what
+/// is taken.
 #[test]
 fn a_turn_not_built_yet_is_refused_in_words() {
     for (task, words) in [
-        (r#"{ "type": "turn", "about": "y", "angle": 90 }"#, "a turn by 90 degrees is not built yet"),
-        (r#"{ "type": "turn", "about": "x", "angle": 270 }"#, "a turn by 270 degrees is not built yet"),
-        (r#"{ "type": "turn", "about": "y", "angle": 45.5 }"#, "a turn by 45.5 degrees is not built yet"),
+        (r#"{ "type": "turn", "about": "y", "angle": 45.5 }"#, "a turn by 45.5 degrees is not built: by hand the material is turned by 90, 180 or 270 degrees"),
+        (r#"{ "type": "turn", "about": "z", "angle": 360 }"#, "a turn by 360 degrees is not built"),
+        (r#"{ "type": "turn", "about": "x", "angle": -90 }"#, "a turn by -90 degrees is not built"),
+        (r#"{ "type": "turn", "about": "y", "angle": 0 }"#, "a turn by 0 degrees is not built"),
         (r#"{ "type": "turn", "to": 90 }"#, "a turn of the 4th axis to an angle is not built yet"),
         (r#"{ "type": "turn", "about": "x", "to": 90 }"#, "a turn of the 4th axis to an angle is not built yet"),
-        (r#"{ "type": "turn", "about": "z", "angle": 180 }"#, "a turn about Z is not built yet"),
-        (r#"{ "type": "turn", "about": "w", "angle": 180 }"#, "a turn is about \"x\" or \"y\", not \"w\""),
+        (r#"{ "type": "turn", "about": "w", "angle": 180 }"#, "a turn is about \"x\", \"y\" or \"z\", not \"w\""),
         (r#"{ "type": "turn", "angle": 180 }"#, "a turn says the axis it goes about"),
-        (r#"{ "type": "turn", "about": "y" }"#, "a turn says its angle"),
+        (r#"{ "type": "turn", "about": "y" }"#, "a turn says its angle: 90, 180 or 270 degrees"),
         (r#"{ "type": "turn", "about": "y", "turnedOver": true }"#, "a turn says its angle"),
         (r#"{ "type": "turn", "about": "y", "angle": null }"#, "a turn says its angle"),
-        (r#"{ "type": "turn", "about": "y", "angle": "180" }"#, "a turn's angle is a number of degrees, as 180"),
-        (r#"{ "type": "turn", "about": "x", "angle": [180] }"#, "a turn's angle is a number of degrees, as 180"),
-        (r#"{ "type": "turn", "about": "x", "angle": true }"#, "a turn's angle is a number of degrees, as 180"),
-        (r#"{ "type": "turn", "about": 1, "angle": 180 }"#, "a turn is about \"x\" or \"y\", written as text"),
+        (r#"{ "type": "turn", "about": "y", "angle": "180" }"#, "a turn's angle is a number of degrees, as 90, 180 or 270"),
+        (r#"{ "type": "turn", "about": "x", "angle": [180] }"#, "a turn's angle is a number of degrees"),
+        (r#"{ "type": "turn", "about": "x", "angle": true }"#, "a turn's angle is a number of degrees"),
+        (r#"{ "type": "turn", "about": 1, "angle": 180 }"#, "a turn is about \"x\", \"y\" or \"z\", written as text"),
     ] {
         match project_from_file_json(&with_turn_task(task)) {
             Err(FileError::Invalid(said)) => assert!(said.contains(words), "{task}: {said}"),

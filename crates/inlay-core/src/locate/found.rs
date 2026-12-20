@@ -19,7 +19,8 @@ pub enum FoundBy {
     /// line of the turn.
     Pins,
     /// Nothing: the turn above names a locator hole the files of the side
-    /// cannot be measured from, and they are refused.
+    /// cannot be measured from, or a turn not built yet stands at or above
+    /// the step, and they are refused.
     Nothing,
 }
 
@@ -128,6 +129,18 @@ pub fn found_again(project: &Project) -> Vec<FoundAgain> {
             };
             if stretches[index] == 0 {
                 return found(FoundBy::Corner, none, "As the material first lay: nothing to find again", None);
+            }
+            // At or after a turn not built yet, nothing of the material as it
+            // lies is read here.
+            if let Some(refused) = crate::turn::unbuilt::refusal(project, index) {
+                return FoundAgain {
+                    step_id: step.id.clone(),
+                    by: FoundBy::Nothing,
+                    size_error: None,
+                    words: "The origin cannot be found: a turn not built yet stands above".to_string(),
+                    locator: None,
+                    refused: vec![refused],
+                };
             }
             let located = located(project, stretch_start(project, index));
             if let Some(Err(refused)) = located {

@@ -22,6 +22,7 @@ fn mirrored(about: Axis) -> Vec<[f64; 2]> {
     out.extend(centres.iter().map(|c| match about {
         Axis::Y => [60.0 - c[0], c[1]],
         Axis::X => [c[0], 40.0 - c[1]],
+        Axis::Z => unreachable!("pin holes are mirrored about a turn over only"),
     }));
     out
 }
@@ -37,6 +38,7 @@ fn pin_holes_are_cut_beside_their_mirror_about_the_line_of_the_turn_right_throug
         let line = match about {
             Axis::Y => "the line of the turn over about Y is cut: X 30 mm, the middle of the stock as it lies",
             Axis::X => "the line of the turn over about X is cut: Y 20 mm, the middle of the stock as it lies",
+            Axis::Z => unreachable!("pin holes are mirrored about a turn over only"),
         };
         assert!(built.notes.iter().any(|n| n.contains(line)), "{:?}", built.notes);
     }
