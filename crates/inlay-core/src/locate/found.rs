@@ -19,10 +19,21 @@ pub enum FoundBy {
     /// line of the turn.
     Pins,
     /// Nothing: the turn above names a locator hole the files of the side
-    /// cannot be measured from, or a turn not built yet stands at or above
-    /// the step, and they are refused.
+    /// cannot be measured from, and they are refused; or the step is a
+    /// glue-up, a sawing off or an inlay's step, refused as the material
+    /// lies (an edge up, or after a cut standing on an edge), so that it has
+    /// no file to find an origin for.
     Nothing,
 }
+
+/// What is said of a glue-up, a sawing off or an inlay's step refused as the
+/// material lies: it has no file, so no origin.
+pub const NOT_SAID_REFUSED: &str = "The origin is not said: this step is refused as the material lies";
+
+/// What is said of the corner after a quarter turn, onto an edge or spun a
+/// quarter on the bed, where what an error in the stock's size does is not
+/// worked out.
+pub const NOT_WORKED_OUT: &str = "Found on the stock's corner: what an error in its size does is not worked out for this lie";
 
 /// How much of an error in the stock's size moves a side, along one axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,8 +87,9 @@ pub struct LocatorPlace {
 pub struct FoundAgain {
     pub step_id: String,
     pub by: FoundBy,
-    /// None where the origin cannot be found: nothing is said of what an
-    /// error in the stock's size does.
+    /// None where the origin cannot be found, and on the corner after a
+    /// quarter turn, onto an edge or spun a quarter, where it is not worked
+    /// out: nothing is said of what an error in the stock's size does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_error: Option<SizeError>,
     /// One short line for the side's heading.
@@ -108,7 +120,10 @@ fn share(flipped: bool, middle: bool) -> Share {
 /// else on pins where a step with pins stands in the stretch before the
 /// turn, else on the stock's own point, against the L-bracket. Where the
 /// turn names a locator hole the files cannot be measured from, nothing:
-/// the origin cannot be found, and the refusal's words are given.
+/// the origin cannot be found, and the refusal's words are given; the same
+/// for a step refused as the material lies. What an error in the stock's
+/// size does on the corner is worked out for the face first up or
+/// underneath, spun half round or not, alone.
 pub fn found_again(project: &Project) -> Vec<FoundAgain> {
     let stretches = stretches(project);
     let lies = lies(project);
@@ -130,14 +145,14 @@ pub fn found_again(project: &Project) -> Vec<FoundAgain> {
             if stretches[index] == 0 {
                 return found(FoundBy::Corner, none, "As the material first lay: nothing to find again", None);
             }
-            // At or after a turn not built yet, nothing of the material as it
-            // lies is read here.
+            // A glue-up, a sawing off or an inlay's step refused as the
+            // material lies has no file: its origin is not said.
             if let Some(refused) = crate::turn::unbuilt::refusal(project, index) {
                 return FoundAgain {
                     step_id: step.id.clone(),
                     by: FoundBy::Nothing,
                     size_error: None,
-                    words: "The origin cannot be found: a turn not built yet stands above".to_string(),
+                    words: NOT_SAID_REFUSED.to_string(),
                     locator: None,
                     refused: vec![refused],
                 };
@@ -170,10 +185,17 @@ pub fn found_again(project: &Project) -> Vec<FoundAgain> {
                 );
                 return found(FoundBy::Locator, none, &words, Some(place));
             }
-            if pins_under(project, index).is_some() {
+            // Pin holes refused before a turn that is not a turn over hold
+            // nothing.
+            if pins_under(project, index).is_some_and(|at| crate::turn::unbuilt::pins(project, at).is_none()) {
                 return found(FoundBy::Pins, none, "Found on the pins: an error in the stock's size does not move this side", None);
             }
-            let (along_x, along_y) = lies[index].plan_flips().unwrap_or((true, true));
+            // After a quarter turn, onto an edge or spun a quarter, which of
+            // the stock's sizes lies along X and Y, and which way, is not
+            // worked out here: nothing is said of what an error does.
+            let Some((along_x, along_y)) = lies[index].plan_flips() else {
+                return FoundAgain { size_error: None, ..found(FoundBy::Corner, none, NOT_WORKED_OUT, None) };
+            };
             let error = SizeError {
                 x: share(along_x, origin.x == OriginX::Middle),
                 y: share(along_y, origin.y == OriginY::Middle),

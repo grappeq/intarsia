@@ -580,7 +580,8 @@ impl PartialEq for Snapshot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Timeline {
-    /// The grid the snapshots are on.
+    /// The grid the snapshots are on; `nx`, `ny` and `thickness` are the
+    /// material's as it first lay: each snapshot says its own, as it lies.
     pub cell: f64,
     pub nx: usize,
     pub ny: usize,
@@ -1697,6 +1698,8 @@ impl Pass<'_> {
                 .collect();
             let nx = stock.nx;
             let floors = sides.asked(now, &asked, *model);
+            // After a cut standing on an edge the stock read is up to a cell fuller where that cut
+            // shows, and blind to it inside: the part says so (`between::end`, `notCheckedOn`).
             let (held, took) = against::check_part(stock, map, smallest, &floors, cutting.then_some(before.as_slice()), None, |at, cut, taken| {
                 let Some(mark) = cut_by.get_mut(at) else {
                     return;

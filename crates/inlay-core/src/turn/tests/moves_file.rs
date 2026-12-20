@@ -89,6 +89,13 @@ fn a_turn_of_moves_of_another_form_is_refused_in_words() {
         (serde_json::json!({ "type": "turn", "moves": { "about": "x", "angle": 90 } }), "a turn's \"moves\" is a list of moves"),
         (serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 90.into())], "about": "x" }), "a turn has \"moves\", or \"about\" and \"angle\" for one move, not both"),
         (serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 90.into())], "angle": 90 }), "not both"),
+        // Written as null beside the moves is written all the same.
+        (serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 90.into())], "about": null }), "not both"),
+        (serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 90.into())], "angle": null }), "not both"),
+        (serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 90.into())], "about": null, "angle": null }), "not both"),
+        // And with no moves, a null is no axis nor angle said.
+        (serde_json::json!({ "type": "turn", "about": null, "angle": 180 }), "a turn says the axis it goes about"),
+        (serde_json::json!({ "type": "turn", "about": "y", "angle": null }), "a turn says its angle"),
         (serde_json::json!({ "type": "turn", "moves": [move_("w".into(), 90.into())] }), "a turn is about \"x\", \"y\" or \"z\", not \"w\""),
         (serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 45.into())] }), "a turn by 45 degrees is not built"),
         (serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 90.into()), move_("z".into(), 0.into())] }), "a turn by 0 degrees is not built"),

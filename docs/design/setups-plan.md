@@ -512,7 +512,7 @@ plate thinner than it is wide and deep, it is the cell it was.
 | Drawn shapes | cut at their place in the material | refused: an edge has no page to draw on until slice 7 |
 | A part's shapes | built, from the part as that side sees it | built, for a part turned by quarter turns in its place; another angle is refused in words |
 | Cut below the bottom, stick-out, heights | read the thickness as it lies | the same |
-| Check against the part | made | not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) |
+| Check against the part | made | not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) to the end of the list, for each side on an edge a step cut on |
 | Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words and as a fact (`betweenUnsaid`: `cutOnEdge`) | not said, in words and as a fact (`endsOnEdge`) |
 | Glue-up, sawing off, inlay steps | built, unless an edge has been cut before: then refused | refused |
 | Locating holes, a file measured from a locator hole | after turns over only, as before | refused |

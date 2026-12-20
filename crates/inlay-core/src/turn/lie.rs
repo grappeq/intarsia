@@ -72,10 +72,11 @@ impl Serialize for Turn {
 #[derive(Deserialize)]
 struct TurnInFile {
     /// The axis and the angle are kept as they are written, so that one of
-    /// another kind than it should be is refused in words.
-    #[serde(default)]
+    /// another kind than it should be is refused in words: one written as
+    /// `null` is there, as `null`, and is refused beside `moves` as any.
+    #[serde(default, deserialize_with = "written")]
     about: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "written")]
     angle: Option<serde_json::Value>,
     /// The moves of a turn of more than one, in order, each `about` and
     /// `angle` alone.
@@ -91,6 +92,12 @@ struct TurnInFile {
     /// wrong lie.
     #[serde(flatten)]
     others: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+/// A field as it is written, `null` among the values: a field left out is
+/// None by `default`, one written is Some, `null` too.
+fn written<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(from).map(Some)
 }
 
 /// A move's axis as the file writes it, refused in words where it is not
@@ -168,9 +175,11 @@ impl TryFrom<TurnInFile> for Turn {
                 Turn { origin, ..Turn::of_moves(&moves) }
             }
             None => {
-                let about = read_about(file.about.as_ref())?;
+                // Alone, a null axis or angle is none said.
+                let given = |v: &Option<serde_json::Value>| v.as_ref().filter(|v| !v.is_null()).cloned();
+                let about = read_about(given(&file.about).as_ref())?;
                 let origin = crate::locate::TurnOrigin::read(file.origin.as_ref())?;
-                let angle = read_angle(file.angle.as_ref())?;
+                let angle = read_angle(given(&file.angle).as_ref())?;
                 Turn { origin, ..Turn::by(about, angle) }
             }
         };

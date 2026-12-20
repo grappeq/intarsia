@@ -266,38 +266,71 @@ fn only_a_step_on_drawn_shapes_on_an_edge_is_refused() {
 }
 
 /// The origin of a step on an edge or on the material spun a quarter round,
-/// as of the turn that brings it, is found on the corner with all of an
-/// error in the stock's size along both axes, as nothing finer is worked
-/// out for them.
+/// as of the turn that brings it, is found on the corner, and what an error
+/// in the stock's size does there is said in words to be not worked out:
+/// no share is given, as none worked out for a turn over holds there. With
+/// the material stood on any edge, spun either way, or tipped and spun, the
+/// same. After a spin half round, all of it along both axes, as worked out.
 #[test]
 fn the_origin_of_a_step_on_an_edge_is_found_on_the_corner() {
-    let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 0, 1.0), by("q", Axis::X, 90), pocket("c", 0, 1.0)]);
-    let found = crate::locate::found_again(&p);
-    assert_eq!(found[2].by, crate::locate::FoundBy::Corner);
-    assert_eq!(found[3].by, crate::locate::FoundBy::Corner);
-    let error = found[3].size_error.unwrap();
-    assert_eq!((error.x, error.y), (crate::locate::Share::All, crate::locate::Share::All));
-    for at in [3, 4] {
-        assert_eq!(found[at].by, crate::locate::FoundBy::Corner, "{at}");
-        let error = found[at].size_error.unwrap();
-        assert_eq!((error.x, error.y), (crate::locate::Share::All, crate::locate::Share::All), "{at}");
-        assert!(found[at].refused.is_empty() && found[at].locator.is_none(), "{at}");
+    use crate::locate::{found_again, FoundBy, Share, NOT_WORKED_OUT};
+    let not_worked_out = |found: &crate::locate::FoundAgain, why: &str| {
+        assert_eq!((found.by, found.size_error, found.words.as_str()), (FoundBy::Corner, None, NOT_WORKED_OUT), "{why}");
+        assert!(found.refused.is_empty() && found.locator.is_none(), "{why}");
+        let json = serde_json::to_value(found).unwrap();
+        assert!(json.get("sizeError").is_none(), "{why}: {json}");
+    };
+    let quarters = [vec![(Axis::X, 90)], vec![(Axis::X, 270)], vec![(Axis::Y, 90)], vec![(Axis::Y, 270)], vec![(Axis::Z, 90)], vec![(Axis::Z, 270)], vec![(Axis::X, 90), (Axis::Z, 90)]];
+    for moves in quarters {
+        let why = format!("{moves:?}");
+        let mut p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 0, 1.0)]);
+        p.steps.extend(moves.iter().enumerate().map(|(k, &(about, angle))| by(&format!("q{k}"), about, angle)));
+        p.steps.push(pocket("c", 0, 1.0));
+        let found = found_again(&p);
+        // Turned over, worked out as before.
+        assert_eq!((found[2].by, found[2].size_error.map(|e| (e.x, e.y))), (FoundBy::Corner, Some((Share::All, Share::None))), "{why}");
+        for at in 3..p.steps.len() {
+            not_worked_out(&found[at], &format!("{why} {at}"));
+        }
     }
-    let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 0, 1.0), by("q", Axis::Z, 90), pocket("c", 0, 1.0)]);
-    let found = crate::locate::found_again(&p);
-    assert_eq!(found[3].by, crate::locate::FoundBy::Corner);
-    let error = found[3].size_error.unwrap();
-    assert_eq!((error.x, error.y), (crate::locate::Share::All, crate::locate::Share::All));
-    assert_eq!(found[4].by, crate::locate::FoundBy::Corner);
-    let error = found[4].size_error.unwrap();
-    assert_eq!((error.x, error.y), (crate::locate::Share::All, crate::locate::Share::All));
     // After a spin half round, the corner, with all of an error in the
     // stock's size along both axes.
     let spun = board(vec![pocket("a", 0, 1.0), by("z", Axis::Z, 180), pocket("b", 0, 1.0)]);
-    let found = crate::locate::found_again(&spun);
-    assert_eq!(found[2].by, crate::locate::FoundBy::Corner);
+    let found = found_again(&spun);
+    assert_eq!(found[2].by, FoundBy::Corner);
     let error = found[2].size_error.unwrap();
-    assert_eq!((error.x, error.y), (crate::locate::Share::All, crate::locate::Share::All));
+    assert_eq!((error.x, error.y), (Share::All, Share::All));
+    // Pin holes before a quarter turn are refused: the side after it is not
+    // found on them, and its corner is not worked out.
+    let pinned = crate::locate::tests::plate(vec![crate::locate::tests::locate("pins", vec![4], With::Pins, "t-d41"), by("t", Axis::Z, 90), pocket("b", 0, 1.0)]);
+    let found = found_again(&pinned);
+    not_worked_out(&found[2], "on pins refused");
+}
+
+/// A glue-up, a sawing off and an inlay's step refused with an edge up, or
+/// after a cut standing on an edge, has no origin said, and why is given:
+/// the refusal's words, not a turn not built.
+#[test]
+fn a_step_refused_as_the_material_lies_has_no_origin_said() {
+    use crate::locate::{found_again, FoundBy, NOT_SAID_REFUSED};
+    use crate::turn::unbuilt::{AFTER_EDGE, ON_EDGE};
+    let inlay = |turns: Vec<crate::project::Step>| {
+        let mut p = crate::build::tests::backer_project();
+        let j = p.steps[0].clone();
+        p.steps = turns;
+        p.steps.extend([j, step("glue", Vec::new(), Task::Glue { inlay_id: "j".into() }), step("saw", Vec::new(), Task::Saw { inlay_id: "j".into(), leave: 0.0 })]);
+        p
+    };
+    for (turns, refused) in [(vec![by("q", Axis::X, 90)], ON_EDGE), (vec![by("q", Axis::Y, 270), pocket("c", 0, 1.0), by("back", Axis::Y, 90)], AFTER_EDGE)] {
+        let p = inlay(turns);
+        let found = found_again(&p);
+        let first = p.steps.len() - 3;
+        for at in first..p.steps.len() {
+            let f = &found[at];
+            assert_eq!((f.by, f.size_error, f.words.as_str()), (FoundBy::Nothing, None, NOT_SAID_REFUSED), "{at}");
+            assert_eq!(f.refused, [refused], "{at}");
+        }
+    }
 }
 
 /// Pin holes are mirrored about the line of a turn over: before a quarter

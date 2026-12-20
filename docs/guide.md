@@ -1703,8 +1703,9 @@ exported as one file. A 4th axis is not built.
 about Z, though the page offers only the turn over yet. Spun on the bed, the drawing turns
 with the material and every step is built. Stood on an edge, the material is as thick as
 it was wide or deep: only the part's shapes of that edge can be cut, a step on drawn shapes
-waits, the part is not checked, and what is left between the sides goes unsaid. Glue-ups,
-sawing off and inlays are made with a face up, and locating holes before any quarter turn.
+waits, what is cut there is not checked against the part, even once it is laid down again,
+and what is left between the sides goes unsaid. Glue-ups, sawing off and inlays are made
+with a face up. Locating holes are cut only above every quarter turn: none after one.
 
 ### The stock, step by step
 

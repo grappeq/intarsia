@@ -53,9 +53,11 @@ impl StockTimeline {
     }
 
     /// The cells along X and Y of the heights at a point of the list, as the
-    /// material lies there, `[nx, ny]`: the timeline's `nx` and `ny` but
-    /// after a spin a quarter round on the bed, which makes them `[ny, nx]`.
-    /// Empty for a point the list does not have.
+    /// material lies there, `[nx, ny]`: the timeline's `nx` and `ny`, which
+    /// are the first lie's, with the face first up or underneath up and not
+    /// spun a quarter; spun a quarter round on the bed `[ny, nx]`; with an
+    /// edge up the cells of the edge's page. Empty for a point the list does
+    /// not have.
     #[wasm_bindgen(js_name = gridSize)]
     pub fn grid_size(&self, at: usize) -> Vec<u32> {
         self.timeline.snapshots.get(at).map(|shot| vec![shot.nx as u32, shot.ny as u32]).unwrap_or_default()

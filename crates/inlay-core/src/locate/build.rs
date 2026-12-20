@@ -193,10 +193,11 @@ pub(crate) fn build(
         ]);
     }
     // Before a turn that is not a turn over, pin holes are refused before
-    // they come here ([`crate::turn::unbuilt::pins`]).
+    // they come here ([`crate::turn::unbuilt::pins`]), in the same words,
+    // which are given here too: never a refusal with no words.
     let mirror = match (pins, next_turn(project, index)) {
         (false, _) => None,
-        (true, Some((_, None))) => return Err(crate::turn::unbuilt::pins(project, index).into_iter().collect()),
+        (true, Some((_, None))) => return Err(vec![crate::turn::unbuilt::PINS_BEFORE_NOT_OVER.to_string()]),
         (true, Some((_, Some(about)))) => Some(about),
         (true, None) => {
             return Err(vec![

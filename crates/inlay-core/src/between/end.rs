@@ -156,6 +156,10 @@ fn made(sides: &Sides, at: &End) -> Ends {
                     })
             };
             let last_of_face = !lies[stretch + 1..=now].iter().any(|later| later.up() == face);
+            // After a cut standing on an edge, the face read here is up to a
+            // cell fuller than the material where that cut shows through it,
+            // and does not show it at all where it stays inside: such a cut
+            // is never held against the part here (`not_checked`).
             let seen = faces.iter().find(|(f, _)| *f == face).and_then(|(_, seen)| seen.as_ref());
             let (end, places) = match seen.filter(|_| last_of_face) {
                 Some((lie, from, _)) => {
@@ -194,9 +198,10 @@ fn made(sides: &Sides, at: &End) -> Ends {
     Ends { parts, end, short, tabs: held }
 }
 
-/// The part is not checked against the stock on a side the material stands
-/// on an edge on.
-pub const NOT_CHECKED_ON_EDGE: &str = "Not checked against the part standing on an edge";
+/// What a step cut on a side the material stands on an edge on is not held
+/// against the part, there nor once laid down again: the faces see such a
+/// cut only where it breaks out of them, and then to a cell.
+pub const NOT_CHECKED_ON_EDGE: &str = "What was cut standing on an edge is not checked against the part";
 
 /// What is left between the sides, what still joins a part and the tabs held
 /// are not said with an edge up at the end of the list.
@@ -214,11 +219,20 @@ pub const NOT_SAID_AFTER_EDGE: &str =
 /// ([`crate::turn::unbuilt::edge_cut`]). The check against the part, made
 /// on the face first up or underneath after a cut from an edge, reads a
 /// stock up to a cell fuller than it is where that cut shows
-/// ([`crate::views`]).
+/// ([`crate::views`]), and nothing of it where it does not: so every side a
+/// step cut standing on an edge is named as not checked to the end of the
+/// list, whatever lie it ends on. A side on an edge where no step cuts (none
+/// but turns, or every step suppressed) took nothing, and is not named.
 fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
     use crate::turn::unbuilt::{edge_cut, on_edge};
+    let project = at.project;
+    let stretches = crate::turn::stretches(project);
+    // A step that cuts on side `s`, counted as `edge_cut` counts it.
+    let cut_on = |s: usize| {
+        project.steps.iter().zip(&stretches).any(|(step, &of)| of == s && !step.task.is_by_hand() && !project.is_suppressed(step))
+    };
     let mut lines = Vec::new();
-    let stood: Vec<usize> = (0..=now).filter(|&s| on_edge(sides.lie(s))).map(|s| s + 1).collect();
+    let stood: Vec<usize> = (0..=now).filter(|&s| on_edge(sides.lie(s)) && cut_on(s)).map(|s| s + 1).collect();
     if !stood.is_empty() {
         let names: Vec<String> = stood.iter().map(|&s| side_name(s)).collect();
         lines.push(format!("{NOT_CHECKED_ON_EDGE}: {}.", names.join(", ")));

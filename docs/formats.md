@@ -1319,7 +1319,9 @@ only the part's shapes of that edge lie on it, and a step on drawn shapes there 
 in words, as an edge has no page to draw on yet. A step tied to a part is built on an edge
 for a part turned in its place by a whole number of quarter turns and standing inside the
 material; any other is refused in words. With an edge up the cuts are not held against the
-part, and what is left between the sides and what still joins are not said, in words; once
+part, nor later: each side a step cut standing on an edge is named to the end of the list,
+in words and in `notCheckedOn`, since laid down again the faces see such a cut only where it
+breaks out of them. What is left between the sides and what still joins are not said, in words; once
 a step has cut the material standing on an edge, the last two go unsaid to the end of the
 list. A glue-up, a sawing off and an inlay's steps are refused with an edge up, and after a
 step that cut the material standing on an edge. Locating holes, and the files of a side

@@ -131,6 +131,62 @@ fn after_a_spin_a_drawn_shape_is_cut_at_its_place_in_the_material() {
     }
 }
 
+/// A pentagon with a triangle cut out of it, neither a rectangle nor turned
+/// square to the drawing, pocketed 2 deep after a spin a quarter round with
+/// the face first underneath up, a lie that mirrors the drawing: its file is
+/// the same step's on the drawing turned and mirrored by hand, move for
+/// move; and every cut, taken back through the lie to its place in the
+/// material as it first lay (`Lie::point`), lies inside the pentagon and
+/// outside the triangle by the tool's radius, 2 deep from the face first
+/// underneath. Built twice, the same file.
+#[test]
+fn a_shape_with_a_hole_spun_with_the_face_underneath_up_is_cut_at_its_place() {
+    let outer = vec![[8.0, 27.0], [30.0, 28.0], [33.0, 36.0], [20.0, 39.0], [9.0, 35.0]];
+    let hole = vec![[16.0, 31.0], [20.0, 35.0], [24.0, 31.0]];
+    let shape = crate::project::DesignRegion { id: 2, color: None, layer: 0, outer: outer.clone(), holes: vec![hole.clone()], open: false, feature: None };
+    let region = crate::geom::Region::with_holes(outer, vec![hole]);
+    let cut = pocket("pocket", 2, 2.0);
+    for (name, turns, to, mirrors) in spins().into_iter().filter(|(_, _, _, mirrors)| *mirrors) {
+        let mut before = board(vec![cut.clone()]);
+        before.design.as_mut().unwrap().regions.push(shape.clone());
+        let mut after = before.clone();
+        after.steps = turns.clone();
+        after.steps.push(cut.clone());
+        let lie = lies(&after)[after.steps.len() - 1];
+        assert!(lie.mirrors_plan() && lie.up() == Face::Bottom && lie.plan_flips().is_none(), "{name}");
+        let b = built(&after, "pocket", Part::Pocket, &Parts::none()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let by_hand = build(&turned_by_hand(&before, &to, (40.0, 60.0), mirrors), "pocket", Part::Pocket).unwrap();
+        same_moves(&moves(&b), &moves(&by_hand), name);
+        assert_eq!(built(&after, "pocket", Part::Pocket, &Parts::none()).unwrap().gcode, b.gcode, "{name}");
+        // Each cut at its place in the material as it first lay.
+        let radius = before.tools.iter().find(|t| t.id == "t-endmill").unwrap().diameter / 2.0;
+        let size = lie.size([60.0, 40.0, 6.0]);
+        let back = lie.inverse();
+        let points = |built: &Built| -> Vec<[f64; 3]> {
+            let cutting = built.interpreted.segments.iter().filter(|s| !s.rapid && s.from[2] < -1e-6 && s.to[2] < -1e-6);
+            cutting.flat_map(|s| [s.from, [0, 1, 2].map(|k| (s.from[k] + s.to[k]) / 2.0), s.to]).collect()
+        };
+        let (mut floor, mut nearest) = (f64::NEG_INFINITY, f64::INFINITY);
+        let turned = points(&b);
+        for &q in &turned {
+            let [x, y, z] = back.point(q, size);
+            let off = region.distance_to_boundary([x, y]);
+            // The pocket's own path keeps the radius to a hundredth.
+            assert!(region.contains([x, y]) && off > radius - 1e-2, "{name}: a cut at {q:?} lies at {x}, {y} in the material, {off} from the shape");
+            // Under the face first up by 6 less 2 at the least.
+            assert!(z <= -4.0 + 1e-6 && z >= -6.0, "{name}: {q:?} at {z}");
+            (floor, nearest) = (floor.max(z), nearest.min(off));
+        }
+        assert!(turned.len() > 30 && (floor + 4.0).abs() < 1e-6, "{name}: {} {floor}", turned.len());
+        // As near the shape's edges as the same step comes with no turn, to
+        // the thousandth the files are written to: the offsets of a mirrored
+        // outline round apart by less.
+        let unturned = build(&before, "pocket", Part::Pocket).unwrap();
+        let own = points(&unturned).iter().map(|q| region.distance_to_boundary([q[0], q[1]])).fold(f64::INFINITY, f64::min);
+        assert!((nearest - own).abs() < 1e-3, "{name}: {nearest} against {own} with no turn");
+    }
+}
+
 /// A drawing mirrored by its own setting, or scaled onto the stock, spun a
 /// quarter: the drawing as it is placed, turned. Its tabs put by hand stay
 /// where they were put in the material.

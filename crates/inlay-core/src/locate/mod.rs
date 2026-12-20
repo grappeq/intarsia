@@ -28,7 +28,7 @@ mod check;
 mod found;
 pub(crate) use build::build;
 pub use check::{at_turn, WALL};
-pub use found::{found_again, FoundAgain, FoundBy, LocatorPlace, Share, SizeError};
+pub use found::{found_again, FoundAgain, FoundBy, LocatorPlace, Share, SizeError, NOT_SAID_REFUSED, NOT_WORKED_OUT};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

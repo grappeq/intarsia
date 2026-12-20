@@ -46,9 +46,11 @@ pub(crate) fn sides(project_json: &str) -> Result<String, String> {
 /// is `corner` (the stock's own point, against the L-bracket, and side 1),
 /// `locator` (the centre of a locator hole, with the probe), `pins`, or
 /// `nothing` (the turn above names a locator hole the side's files cannot
-/// be measured from: they are refused); `sizeError.x` and `.y` how much of
-/// an error in the stock's width and depth moves the side, `all`, `half` or
-/// `none`, left out with `nothing`; `words` one short line; `locator`, on a
+/// be measured from: they are refused; or the step is refused as the
+/// material lies); `sizeError.x` and `.y` how much of an error in the
+/// stock's width and depth moves the side, `all`, `half` or `none`, left
+/// out with `nothing` and on the corner after a quarter turn, where it is
+/// not worked out and `words` says so; `words` one short line; `locator`, on a
 /// locator hole, `{ hole, at, diameter, second?, secondAt? }`: the hole's
 /// shape, its centre from the left and front edges of the stock as it lies,
 /// mm, its diameter, and the second hole's shape and where it lies from the

@@ -207,9 +207,8 @@ impl Model {
     /// are those that stand upright: seen from above they are nothing. These
     /// are kept aside ([`Model::standing`]).
     pub fn new(triangles: &[Triangle]) -> Self {
-        let finite: Vec<&Triangle> = triangles.iter().filter(|t| t.iter().flatten().all(|v| v.is_finite())).collect();
-        let standing: Vec<Triangle> = finite.iter().filter(|t| upright(t)).map(|t| **t).collect();
-        let triangles: Vec<Triangle> = finite.into_iter().filter(|t| !upright(t)).copied().collect();
+        let finite = triangles.iter().filter(|t| t.iter().flatten().all(|v| v.is_finite())).copied();
+        let (standing, triangles): (Vec<Triangle>, Vec<Triangle>) = finite.partition(upright);
         let outline = shadow(&triangles, f64::NEG_INFINITY);
         let filled: Vec<Region> = outline
             .iter()

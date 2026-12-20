@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use super::*;
 use crate::gcode::Segment;
 use crate::sheet::Block;
-use crate::sim::simulate_segments;
+use crate::sim::{simulate_segments, simulate_segments_held, Holder};
 use crate::turn::{Axis, Turn};
 
 /// The cubes of these tests, mm: coarse, so that the debug build is quick.
@@ -516,5 +516,126 @@ fn a_cut_through_with_an_edge_up_reads_the_underside_found() {
         case.cut(&plunge(here, reach + 0.01));
         assert!(!case.stock.map.material(t)[at], "{size:?}: open through to the underside found");
         case.holds_stock(false);
+    }
+}
+
+/// From the front edge 25 in and from the back edge far enough to meet it,
+/// a slot across the whole thickness a third of the way along, and a hole in
+/// the middle of the thickness two thirds along: the two views of opposite
+/// edges meet through the plate. Every stock is the material the cuts leave,
+/// to within a cell; laid down, every cell over the slot is open from the
+/// front edge to the back, and over the holes, inside the thickness, none
+/// changes; stood on the front edge again, the column through the holes is
+/// open right through, as the two views together have it.
+#[test]
+fn the_front_and_back_views_meeting_through_the_plate_open_the_cubes_between() {
+    for size in SIZES {
+        let [w, h, t] = size;
+        let why = format!("{size:?}");
+        let (front, back) = (super::super::cubes::page_lie(Face::Front), super::super::cubes::page_lie(Face::Back));
+        let (into_front, into_back) = (25.0, h - 25.0 + 2.0);
+        let mut case = Case::new(size, why.clone());
+        case.turn(front);
+        case.cut(&slot(up_there(front, size, Face::Front, 1.0 / 3.0, -2.5), up_there(front, size, Face::Front, 1.0 / 3.0, t + 2.5), into_front));
+        case.cut(&plunge(up_there(front, size, Face::Front, 2.0 / 3.0, t / 2.0), into_front));
+        case.turn(Lie::FIRST);
+        case.holds_stock(true);
+        case.turn(back);
+        case.holds_stock(true);
+        case.cut(&slot(up_there(back, size, Face::Back, 1.0 / 3.0, -2.5), up_there(back, size, Face::Back, 1.0 / 3.0, t + 2.5), into_back));
+        case.cut(&plunge(up_there(back, size, Face::Back, 2.0 / 3.0, t / 2.0), into_back));
+        case.holds_stock(false);
+        case.turn(Lie::FIRST);
+        case.holds_stock(true);
+        let map = &case.stock.map;
+        let (mut open, mut kept) = (0, 0);
+        for j in 0..map.ny {
+            for i in 0..map.nx {
+                let [x, _] = map.centre(i, j);
+                let z = map.z[j * map.nx + i];
+                if (x - w / 3.0).abs() < R - CELL {
+                    assert!(z <= -t as f32, "{why}: cell {i} {j} over the slot is {z}, not open");
+                    open += 1;
+                } else if (x - w / 3.0).abs() > R + CELL {
+                    assert_eq!(z, 0.0, "{why}: cell {i} {j}");
+                    kept += 1;
+                }
+            }
+        }
+        assert!(open >= 2 * map.ny && kept > 8500, "{why}: {open} open, {kept} kept");
+        case.turn(front);
+        case.holds_stock(true);
+        let map = &case.stock.map;
+        let here = up_there(front, size, Face::Front, 2.0 / 3.0, t / 2.0);
+        let at = (map.row_of(here[1]).floor() as usize) * map.nx + map.column_of(here[0]).floor() as usize;
+        assert!(f64::from(map.z[at]) <= -h + THROUGH, "{why}: the column through the holes is {}", map.z[at]);
+    }
+}
+
+/// A cut that ends exactly on a face of the cubes, a whole number of cells
+/// deep: from above 3 deep along the front edge, then stood on it; from the
+/// front edge 10 deep, 1 below the face first up so that it breaks out of
+/// it, then laid down. Never less material than stands, nor more than a
+/// cell more, at a size of whole cells and at one off them.
+#[test]
+fn a_cut_ending_on_a_face_of_the_cubes_leaves_no_less_than_stands() {
+    assert!((3.0 / CELL).fract() == 0.0 && (DEEP / CELL).fract() == 0.0);
+    for size in SIZES {
+        let front = super::super::cubes::page_lie(Face::Front);
+        let mut case = Case::new(size, format!("{size:?}"));
+        case.cut(&slot([10.0, 1.0], [20.0, 1.0], 3.0));
+        case.turn(front);
+        case.holds_stock(true);
+        case.cut(&plunge(up_there(front, size, Face::Front, 0.6, 1.0), DEEP));
+        case.holds_stock(false);
+        case.turn(Lie::FIRST);
+        case.holds_stock(true);
+        case.turn(front);
+        case.holds_stock(true);
+    }
+}
+
+/// Stood on the front edge, a channel 10 wide cut right across the
+/// thickness, 10 into the edge, from x 20 to 30; laid down again. A rapid
+/// move down into the channel, or along it, is not said; one from the
+/// channel across into what stands past its end or beside it is, as the
+/// views hold material there. The holder over the middle of the channel
+/// comes over nothing; beside its side, over what stands, it needs as much
+/// stick-out as stands above the tip.
+#[test]
+fn rapids_and_the_holder_after_an_edge_read_the_material_the_views_hold() {
+    let holder = Holder { radius: 2.0, spindle: None };
+    for size in SIZES {
+        let t = size[2];
+        let why = format!("{size:?}");
+        let front = super::super::cubes::page_lie(Face::Front);
+        let mut case = Case::new(size, why.clone());
+        case.turn(front);
+        for k in 0..5 {
+            let along = (20.0 + R + k as f64 * (10.0 - 2.0 * R) / 4.0) / size[0];
+            case.cut(&slot(up_there(front, size, Face::Front, along, -2.5), up_there(front, size, Face::Front, along, t + 2.5), DEEP));
+        }
+        case.turn(Lie::FIRST);
+        case.holds_stock(true);
+        let map = &case.stock.map;
+        let rapid = |from: [f64; 3], to: [f64; 3]| {
+            crate::sim::with_no_rapid_slack(|| {
+                let mut copy = map.clone();
+                let moved = Segment { rapid: true, feed: 0.0, ..feed(from, to) };
+                let (problems, _, _) = simulate_segments_held(&mut copy, &[moved], &tools(), t, None);
+                problems.iter().any(|p| p.kind == ProblemKind::Rapid)
+            })
+        };
+        assert!(!rapid([25.0, 4.0, 2.0], [25.0, 4.0, -1.0]), "{why}: down into the channel");
+        assert!(!rapid([25.0, 3.0, -1.0], [25.0, 7.0, -1.0]), "{why}: along the channel");
+        assert!(rapid([25.0, 5.0, -1.0], [25.0, 15.0, -1.0]), "{why}: past the channel's end");
+        assert!(rapid([25.0, 5.0, -1.0], [35.0, 5.0, -1.0]), "{why}: beside the channel");
+        let least = |at: [f64; 2], to: f64| {
+            let mut copy = map.clone();
+            let (_, _, leasts) = simulate_segments_held(&mut copy, &[feed([at[0], at[1], 2.0], [at[0], at[1], to])], &tools(), t, Some(holder));
+            leasts.first().map_or(0.0, |l| l.least)
+        };
+        let (middle, side) = (least([25.0, 5.0], -8.0), least([20.0 + R, 5.0], -8.0));
+        assert!(middle < 1e-9 && side > 7.9, "{why}: {middle} in the middle, {side} beside its side");
     }
 }

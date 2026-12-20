@@ -192,6 +192,22 @@ fn pin_holes_with_no_turn_below_are_refused_in_words() {
     assert!(build(&p, "p", Part::Pocket).is_err());
 }
 
+/// Before a turn that is not one turn over, the pin holes' own build
+/// refuses them in the words the list refuses them with: never with none.
+#[test]
+fn pin_holes_before_a_turn_that_is_not_a_turn_over_are_refused_by_their_own_build_in_words() {
+    use crate::turn::unbuilt::{pins, PINS_BEFORE_NOT_OVER};
+    for (about, angle) in [(Axis::Z, 90), (Axis::X, 90), (Axis::Y, 270), (Axis::Z, 180)] {
+        let p = plate(vec![locate("p", vec![4], With::Pins, "t-d41"), step("t", Vec::new(), Task::Turn(Turn::by(about, angle))), pocket("b", 0, 1.0)]);
+        let Task::Locate(holes) = &p.steps[0].task else { panic!("the pin holes") };
+        for part in [Part::Pocket, Part::Plug] {
+            let said = crate::locate::build(&p, 0, holes, part, None, &crate::parts::Parts::none()).unwrap_err();
+            assert_eq!(said, [PINS_BEFORE_NOT_OVER], "{about:?} {angle} {part:?}");
+        }
+        assert_eq!(pins(&p, 0).as_deref(), Some(PINS_BEFORE_NOT_OVER), "{about:?} {angle}");
+    }
+}
+
 #[test]
 fn pin_holes_are_never_glued_in_nor_sawn() {
     for task in [Task::Glue { inlay_id: "p".into() }, Task::Saw { inlay_id: "p".into(), leave: 0.5 }] {

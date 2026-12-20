@@ -103,7 +103,9 @@ impl Block {
 
     /// The cube of the block that cell `i`, `j` of the grid of `lie` holds,
     /// `k` cubes down from the face up: its place along the width, the
-    /// depth and the thickness, counted as the block counts them.
+    /// depth and the thickness, counted as the block counts them. For the
+    /// tests, which hold views cube by cube.
+    #[cfg(test)]
     pub fn cube(&self, lie: Lie, [i, j, k]: [usize; 3]) -> [usize; 3] {
         let mut out = [0; 3];
         for ((axis, from), c) in Block::axes(lie).into_iter().zip([i, j, k]) {
@@ -133,7 +135,9 @@ pub fn offset(length: f64, cell: f64, n: usize) -> f64 {
 /// X and Y in the frame it lies in as `lie`, on cells of `cell` mm, `n` of
 /// them along its width and its depth as it first lay: 0 along an axis that
 /// runs from the block's own end, the grid's offset along one that runs
-/// towards it ([`Block::lying`]).
+/// towards it ([`Block::lying`]). For the tests, which hold each stock's
+/// start to it.
+#[cfg(test)]
 pub fn start(lie: Lie, size: [f64; 3], cell: f64, n: [usize; 2]) -> [f64; 2] {
     Block::seen(size, cell, Lie::FIRST, n).lying(lie).start
 }

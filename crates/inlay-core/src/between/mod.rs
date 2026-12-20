@@ -17,7 +17,8 @@
 //!   left between the sides and what still joins are not said: each part
 //!   says so ([`end`]). Laid down again after a cut from an edge, the check
 //!   is made, on a stock up to a cell fuller than it is where a cut from an
-//!   edge shows (`crate::views`); what is left between and what still joins
+//!   edge shows (`crate::views`) and blind to it where it does not: each
+//!   part still names that side as not checked; what is left between and what still joins
 //!   are not said, since a hole from an edge between the sides is not seen
 //!   by either face.
 //! - **Left between two sides** (`web`): a cell counts where both faces have
@@ -78,9 +79,12 @@ pub struct TurnedCheck {
     /// one short line ([`end`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_said: Vec<String>,
-    /// The sides, by number, it was not checked against the stock on: those
-    /// the material stood on an edge on. Their `sides` find nothing because
-    /// nothing was looked for. Empty where it was checked on every side.
+    /// The sides, by number, whose cuts it was not checked against: those
+    /// the material stood on an edge on and a step cut on, named to the end
+    /// of the list, whatever lie it ends on, since laid down again the faces
+    /// see such a cut only where it breaks out of them. Their `sides` find
+    /// nothing because nothing was looked for. Empty where every cut was
+    /// checked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_checked_on: Vec<usize>,
     /// Why what is left between the sides, what still joins and the tabs
@@ -122,9 +126,10 @@ pub struct SideCheck {
     pub end: Option<Compared>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub places: Option<Places>,
-    /// The material stands on an edge on this side: the part is not checked
-    /// against the stock here, so `tied`, `drawn`, `end` and `places` are
-    /// empty because nothing was looked for.
+    /// The material stands on an edge on this side and a step cuts on it:
+    /// what it cut is not checked against the part, here nor on a later
+    /// side, so `tied`, `drawn`, `end` and `places` are empty because
+    /// nothing was looked for. False on an edge where no step cuts.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub not_checked: bool,
 }

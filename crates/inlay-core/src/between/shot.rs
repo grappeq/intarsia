@@ -51,7 +51,9 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let Some(stands) = Stands::of(stock) else {
         return;
     };
-    for place in web::places(stock, &stands, &ups, &[]).into_iter().filter(|_| !quiet) {
+    // Quiet, the places are not looked for at all.
+    let places = if quiet { Vec::new() } else { web::places(stock, &stands, &ups, &[]) };
+    for place in places {
         for &at in &place.cells {
             let block = (at / map.nx / stride) * dx + (at % map.nx) / stride;
             let left = stands.thick(at);

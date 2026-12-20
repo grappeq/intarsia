@@ -82,10 +82,13 @@ pub fn pins(project: &Project, index: usize) -> Option<String> {
         return None;
     }
     let next = project.steps[index + 1..].iter().find_map(|s| turn_of(project, s))?;
-    (!next.is_over()).then(|| {
-        "Pin holes are cut beside their mirror about the line of a turn over, about X or Y by 180 degrees: the turn below this step is not one. Cut locator holes for the probe, or put a turn over below it.".to_string()
-    })
+    (!next.is_over()).then(|| PINS_BEFORE_NOT_OVER.to_string())
 }
+
+/// What refuses pin holes before a turn that is not one turn over: the
+/// words of [`pins`], and of the pin holes' own build where it finds such a
+/// turn, so that neither refuses with no words.
+pub const PINS_BEFORE_NOT_OVER: &str = "Pin holes are cut beside their mirror about the line of a turn over, about X or Y by 180 degrees: the turn below this step is not one. Cut locator holes for the probe, or put a turn over below it.";
 
 /// Whether a step can be built on the lie it stands on, the stock aside,
 /// and if not, why, in words: on any of the 24 lies it can, but for a step

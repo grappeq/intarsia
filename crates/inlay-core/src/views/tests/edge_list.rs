@@ -122,11 +122,12 @@ fn after_a_cut_on_an_edge_what_is_left_between_is_not_said() {
     assert!(part.sides[2].tied.is_none() && part.sides[2].drawn.is_none() && part.sides[2].end.is_none());
     // The side after the edge is checked as any.
     assert!(!t.steps[6].against.is_empty());
-    // The same list with the step on the edge suppressed: said, as without the turns.
+    // The same list with the step on the edge suppressed: said, as without
+    // the turns; the side on the edge took nothing, and is not named.
     steps[4].suppressed = true;
     let quiet = run(steps);
     let part = &quiet.models[0].turned;
-    assert_eq!(part.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 3.")]);
+    assert!(part.not_said.is_empty() && part.not_checked_on.is_empty(), "{:?}", part.not_said);
     assert!(part.still_joined.is_some());
     let mut plain = head.clone();
     plain.push(pocket("d", 0, 1.0));

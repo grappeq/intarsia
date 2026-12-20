@@ -338,13 +338,15 @@ fn what_an_edge_leaves_unsaid(size: [f64; 3]) {
     assert_eq!(t.models[0].turned.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 2."), NOT_SAID_ON_EDGE.to_string()], "{why}");
     assert_eq!((t.models[0].turned.not_checked_on.clone(), t.models[0].turned.between_unsaid), (vec![2], Some(Unsaid::EndsOnEdge)), "{why}");
     // Laid down with nothing cut on the edge: every fact is said, and none
-    // of the new ones is given.
+    // of the new ones is given: the side on the edge took nothing, and is
+    // not named.
     p.steps = vec![turn("up", Axis::X, 270), turn("down", Axis::X, 90)];
     let (t, _) = taken(&p, &placed, true);
     let turned = &t.models[0].turned;
-    assert_eq!((turned.not_checked_on.clone(), turned.between_unsaid), (vec![2], None), "{why}");
+    assert_eq!((turned.not_checked_on.clone(), turned.between_unsaid), (vec![], None), "{why}");
+    assert!(turned.not_said.is_empty() && turned.sides.iter().all(|s| !s.not_checked), "{why}: {:?}", turned.not_said);
     let json = serde_json::to_value(&t.models[0]).unwrap();
-    assert!(json.get("betweenUnsaid").is_none(), "{why}");
+    assert!(json.get("betweenUnsaid").is_none() && json.get("notCheckedOn").is_none(), "{why}");
 }
 
 #[test]
@@ -355,6 +357,68 @@ fn what_an_edge_leaves_unsaid_whole_cells() {
 #[test]
 fn what_an_edge_leaves_unsaid_off_whole_cells() {
     what_an_edge_leaves_unsaid(OFF);
+}
+
+/// How the list ends after the drilling on the front edge: laid down again,
+/// or laid down and turned over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ends {
+    Laid,
+    Over,
+}
+
+/// Stood on the front edge, the hole drilled `past` mm deeper than its floor,
+/// into the part, inside the thickness where neither face sees it; then laid
+/// down, and turned over where `ends` says: the part's check still names
+/// side 2 as not checked, as a fact and in a line saying what was cut there
+/// is not checked against the part, and side 2's check is marked as never
+/// made: nothing says the part was checked whole.
+fn a_cut_into_the_part_from_an_edge_stays_unchecked(past: f64, ends: Ends) {
+    let why = format!("{past} {ends:?}");
+    let placed = placing(AT, LIFT);
+    let mut p = plate(WHOLE, &placed, &[Face::Front], OVER, Vec::new());
+    p.steps = vec![turn("up", Axis::X, 270), drilling(&p, Some(HOLE[3] + past)), turn("down", Axis::X, 90)];
+    if ends == Ends::Over {
+        p.steps.push(turn("over", Axis::Y, 180));
+    }
+    let (t, _) = taken(&p, &placed, true);
+    for went in &t.steps {
+        assert!(went.errors.is_empty(), "{why}: {}: {:?}", went.step_id, went.errors);
+    }
+    // The drilling goes into the part: past the hole's floor by `past`.
+    let deepest = cuts(&t, "drill").iter().map(|(_, to)| to[2]).fold(f64::INFINITY, f64::min);
+    assert!((deepest + HOLE[3] + past).abs() < 1e-3, "{why}: {deepest}");
+    let check = &t.models[0];
+    let turned = &check.turned;
+    assert_eq!(turned.not_checked_on, [2], "{why}");
+    assert_eq!(turned.not_said.first().map(String::as_str), Some(format!("{NOT_CHECKED_ON_EDGE}: side 2.").as_str()), "{why}: {:?}", turned.not_said);
+    assert!(NOT_CHECKED_ON_EDGE.contains("cut") && NOT_CHECKED_ON_EDGE.contains("not checked against the part"), "{NOT_CHECKED_ON_EDGE}");
+    assert_eq!(turned.between_unsaid, Some(Unsaid::CutOnEdge), "{why}");
+    let side_2 = turned.sides.iter().find(|s| s.side == 2).unwrap_or_else(|| panic!("{why}: no side 2"));
+    assert!(side_2.not_checked && side_2.tied.is_none() && side_2.end.is_none(), "{why}: {side_2:?}");
+    let json = serde_json::to_value(check).unwrap();
+    assert_eq!(json["notCheckedOn"], serde_json::json!([2]), "{why}");
+    assert!(t.steps[1].against.is_empty(), "{why}: the drilling on the edge is not checked");
+}
+
+#[test]
+fn a_cut_less_than_a_cell_into_the_part_from_an_edge_stays_unchecked_laid_down() {
+    a_cut_into_the_part_from_an_edge_stays_unchecked(0.03, Ends::Laid);
+}
+
+#[test]
+fn a_cut_less_than_a_cell_into_the_part_from_an_edge_stays_unchecked_turned_over() {
+    a_cut_into_the_part_from_an_edge_stays_unchecked(0.03, Ends::Over);
+}
+
+#[test]
+fn a_cut_mm_into_the_part_from_an_edge_stays_unchecked_laid_down() {
+    a_cut_into_the_part_from_an_edge_stays_unchecked(3.0, Ends::Laid);
+}
+
+#[test]
+fn a_cut_mm_into_the_part_from_an_edge_stays_unchecked_turned_over() {
+    a_cut_into_the_part_from_an_edge_stays_unchecked(3.0, Ends::Over);
 }
 
 /// A plate 60 by 40 by 12 stood on its front edge is 40 thick: a drilling
