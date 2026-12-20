@@ -130,6 +130,7 @@ pub(super) mod down_to_the_part {
     use crate::project::ToModel;
     use std::rc::Rc;
 
+    mod bevels;
     mod cases;
 
     /// The stock's size round each part, mm: the part stands at 15, 15.
