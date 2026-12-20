@@ -2340,7 +2340,8 @@ const MOST_ALONG: usize = 600;
 /// The wood as it stands before step `step_id`, a pocket, a contour or a
 /// drilling tied to the model: over and beside its shapes and levels
 /// ([`build::Wood`]), and along `line` where one is given. None for any other
-/// step, and where the stock cannot be worked out.
+/// step, for one after a turn over, and where the stock cannot be worked
+/// out.
 ///
 /// Where `cache` holds the stock before the step, as it does of the last steps
 /// of a list that was taken through and of the step asked of last, nothing is
@@ -2357,7 +2358,9 @@ pub fn wood_before(
     let index = project.steps.iter().position(|s| s.id == step_id)?;
     let step = &project.steps[index];
     step.from_model.as_ref()?;
-    // One after a turn is refused: the part's shapes are of the first lie.
+    // Not after a turn yet: the step is built from the project as the
+    // material lies at it, and the wood over its shapes would have to be
+    // read from the stock in that lie, which is not done here.
     if !matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. }) || crate::turn::stretches(project)[index] > 0 {
         return None;
     }
