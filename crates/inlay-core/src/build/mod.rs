@@ -64,6 +64,7 @@ pub use self::pocket::*;
 mod tied;
 use self::tied::*;
 mod mouths;
+mod other_sides;
 mod clearing;
 pub use self::clearing::*;
 mod context;
@@ -570,6 +571,8 @@ pub fn build_listed(
     let given = crate::turn::tabs::as_first_laid(project, index, part);
     let lying = crate::turn::as_it_lies(project, index);
     let parts = crate::turn::place::parts_at(project, index, parts);
+    // What the earlier sides cleared, for a piece to run out into.
+    let _list = other_sides::in_the_list(project, index);
     build_lying(&lying, step_id, part, standing, stock, &parts, &side, given.tabs()).map(|(built, laid)| given.said(built, &laid))
 }
 
@@ -967,6 +970,7 @@ pub(crate) fn build_lying(
         parts: Vec::new(),
         levels: Vec::new(),
         open: Vec::new(),
+        run_out: Vec::new(),
     };
     let cut = match (part, &step.task) {
         // Turned away above.

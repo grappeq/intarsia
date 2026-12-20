@@ -102,8 +102,11 @@ pub(super) fn tied_bands(
             // A piece cut alone runs out through its mouths into the pieces
             // beyond them cleared as deep (mouths.rs).
             let joined = crate::pieces::joined_alike(areas.clone(), &feature.areas);
+            let asked: Vec<Region> = joined.iter().map(|(area, _)| area.region.clone()).collect();
             let (areas, also): (Vec<crate::heights::AreaCut>, Vec<Vec<String>>) =
                 super::mouths::through_mouths(project, step, cut.shape, feature, &areas, joined).into_iter().unzip();
+            // What each piece took in past its mouths, only to run out into.
+            let run_out: Vec<Vec<Region>> = areas.iter().zip(&asked).map(|(area, asked)| difference(&area.region, std::slice::from_ref(asked))).collect();
             let own: Vec<Region> = design
                 .placed_regions(&[cut.shape])
                 .into_iter()
@@ -137,7 +140,7 @@ pub(super) fn tied_bands(
             for level in cut.levels.iter().filter(|level| level.by_typing) {
                 nothing.extend(level.nothing_to_cut.iter().map(|why| format!("{why} It is left out.")));
             }
-            for (area, also) in areas.into_iter().zip(also) {
+            for ((area, also), run_out) in areas.into_iter().zip(also).zip(run_out) {
                 let key = Some(area.key.clone()).filter(|key| !key.is_empty());
                 let floor = feature.areas.iter().find(|a| a.key == area.key).map_or(thickness, |a| a.floor);
                 // Of a level that nothing is left of, as it lies.
@@ -195,6 +198,12 @@ pub(super) fn tied_bands(
                 let at = add_to_bands(&mut bands, shape, regions, area.start, depth, false, Side::Inside, open_run, Some((depth, area.key)));
                 // The other levels of an area joined again are cut in its band too.
                 bands[at].levels.extend(also.iter().skip(1).map(|key| (shape, key.clone())));
+                bands[at].run_out.extend(run_out);
+                // The ring of waste is cleared, not asked: what the tool
+                // leaves of it is not the part's, and not said to be left.
+                if open {
+                    bands[at].run_out.extend(ring.iter().cloned());
+                }
             }
             continue;
         }
@@ -382,6 +391,7 @@ fn add_to_bands(
                 parts: vec![(shape, regions, within)],
                 levels: level.into_iter().collect(),
                 open: open_run.into_iter().collect(),
+                run_out: Vec::new(),
             });
             bands.len() - 1
         }

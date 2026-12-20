@@ -1124,6 +1124,7 @@ fn hairlines_along_a_shared_curved_wall_are_no_material_above_a_band() {
         parts: Vec::new(),
         levels: Vec::new(),
         open: Vec::new(),
+        run_out: Vec::new(),
     };
     // The inner a hair wider than the outer along the whole of its wall.
     let bands = [
