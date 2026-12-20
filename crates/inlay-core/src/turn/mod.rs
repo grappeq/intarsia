@@ -178,8 +178,8 @@ fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
             self::lay(design, flips);
             // The parts placed as the material lies, so that a part's
             // shapes of the face up are cut from its heights there. One
-            // that cannot be laid over stands as it was: it stands higher
-            // than the material is thick, which refuses its shapes.
+            // that cannot be laid over stands as it was, and a step on its
+            // shapes is refused ([`place::unlaid`]).
             for placed in &mut design.models {
                 if let Some(lying) = place::placed_as_lying(placed, lie, size) {
                     *placed = lying;
@@ -233,7 +233,8 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 /// What keeps step `index` from being cut where it stands, of the turns, in
 /// words: after a turn, a lie the drawing is not turned into, and a step on
 /// the part's shapes of a kind not built there yet (all but pockets,
-/// contours, drillings, threads and chamfers); anywhere, a
+/// contours, drillings, threads and chamfers), and a step on the shapes of
+/// a part that cannot be placed as the material lies; anywhere, a
 /// part's shapes of a face of the material that is not up where the step
 /// stands ([`shapes::face_of`]), as a step dragged across a turn holds; and
 /// a locator hole its file cannot be measured from. Empty for every other
@@ -262,6 +263,10 @@ pub fn refusals(project: &Project, index: usize) -> Vec<String> {
     let built = matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. } | Task::Chamfer { .. });
     if after && of_part && !built && !step.task.is_inlay() {
         out.push("A step of this kind on the part's shapes after a turn is not built yet: draw the shapes, or move the step above the turn.".to_string());
+    }
+    // A part that cannot be placed as the material lies.
+    if after {
+        out.extend(place::unlaid(project, step, lie));
     }
     if let Some(face) = others.first() {
         out.push(format!(

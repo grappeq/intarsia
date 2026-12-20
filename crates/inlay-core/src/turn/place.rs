@@ -134,7 +134,11 @@ pub fn placed_as_lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Option
     let (x, _) = ends(0, x0, x1);
     let (y, _) = ends(1, y0, y1);
     let (z, _) = ends(2, placed.lift, placed.lift + placed.size[2]);
-    if z < -SLACK {
+    // Laid on its other face, a part the project lets stand in the material
+    // (`Project::model_checks`, a lift too small to be said being none)
+    // stands on the bottom, and no other.
+    let lift = if placed.lift > SLACK { placed.lift } else { 0.0 };
+    if s[2] < 0 && lift + placed.size[2] > size[2] + SLACK {
         return None;
     }
     Some(PlacedModel {
@@ -145,6 +149,42 @@ pub fn placed_as_lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Option
         size: [along(0), along(1), along(2)],
         ..placed.clone()
     })
+}
+
+/// Of `step`, cut with the material lying as `lie`, in words: each part it
+/// holds shapes of that cannot be placed as the material lies
+/// ([`placed_as_lying`]), and why: it stands higher than the material is
+/// thick, so it cannot be laid on its other face, or the material lies in a
+/// way no part is turned into yet. Such a part would stand as the material
+/// first lay among shapes that lie turned: the step is refused, never built
+/// from it. Empty as the material first lies.
+pub(crate) fn unlaid(project: &Project, step: &crate::project::Step, lie: Lie) -> Vec<String> {
+    let Some(design) = project.design.as_ref().filter(|_| lie != Lie::FIRST) else {
+        return Vec::new();
+    };
+    let size = crate::views::size_of(project);
+    let mut out = Vec::new();
+    let mut seen: Vec<u32> = Vec::new();
+    for region in design.regions.iter().filter(|r| step.region_ids.contains(&r.id)) {
+        let Some(feature) = &region.feature else { continue };
+        if seen.contains(&feature.model) {
+            continue;
+        }
+        seen.push(feature.model);
+        let Some(placed) = design.models.iter().find(|m| m.id == feature.model) else { continue };
+        if placed_as_lying(placed, lie, size).is_some() {
+            continue;
+        }
+        out.push(if signs(lie).is_none() {
+            format!("\"{}\" cannot be placed as the material lies: only a turn over is built. Move the step above the turn.", placed.name)
+        } else {
+            format!(
+                "\"{}\" stands higher than the material is thick, so it cannot be laid on its other face: a step on its shapes is not cut after the turn. Lower the part into the material, or move the step above the turn.",
+                placed.name
+            )
+        });
+    }
+    out
 }
 
 /// The triangles of a part set in the stock, mm above its bottom, as the
