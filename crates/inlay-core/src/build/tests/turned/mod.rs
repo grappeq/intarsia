@@ -33,6 +33,7 @@ mod kinds;
 mod meet;
 mod scenes;
 mod shifted;
+mod spaced;
 mod wood;
 
 pub(super) use super::golden::sha256_hex;

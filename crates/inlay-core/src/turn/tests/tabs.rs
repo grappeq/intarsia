@@ -44,7 +44,7 @@ fn spaced(id: &str, regions: Vec<u32>, side: Side) -> crate::project::Step {
 /// file's moves: the tool's centre line over it, its middle, how long it is
 /// and how high the tool goes over it.
 #[derive(Debug, Clone)]
-struct Lift {
+pub(crate) struct Lift {
     line: Vec<Point>,
     middle: Point,
     long: f64,
@@ -80,7 +80,7 @@ fn cutting(built: &Built) -> Vec<&Segment> {
 /// Every stretch the tool lifts over from its deepest: straight up from
 /// there, along at one height, straight down to there again. Each lap over
 /// the same tab is one.
-fn lifts(built: &Built) -> Vec<Lift> {
+pub(crate) fn lifts(built: &Built) -> Vec<Lift> {
     let cuts = cutting(built);
     let deepest = cuts.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
     let upright = |s: &Segment| distance(xy(s.from), xy(s.to)) < 1e-9;
@@ -114,7 +114,7 @@ fn lifts(built: &Built) -> Vec<Lift> {
 
 /// The area the deepest laps go round, with its sign: which way round they
 /// run. Their moves at the deepest and over the tabs are each lap whole.
-fn climb(built: &Built) -> f64 {
+pub(crate) fn climb(built: &Built) -> f64 {
     let cuts = cutting(built);
     let deepest = cuts.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
     let cross = |a: Point, b: Point| a[0] * b[1] - b[0] * a[1];
@@ -130,7 +130,7 @@ fn climb(built: &Built) -> f64 {
 /// The tabs of `after` stand where those of `before` stand, each place of
 /// a lift taken by `lifted` and of a tab as it sits on the stock by
 /// `stock`: as many, as long, as high, none put by hand.
-fn same_tabs(before: &Built, after: &Built, lifted: impl Fn(Point) -> Point, stock: impl Fn(Point) -> Point) -> Result<(), String> {
+pub(crate) fn same_tabs(before: &Built, after: &Built, lifted: impl Fn(Point) -> Point, stock: impl Fn(Point) -> Point) -> Result<(), String> {
     let (was, now) = (lifts(before), lifts(after));
     if was.is_empty() || was.len() != now.len() {
         return Err(format!("{} tabs lifted over against {}", now.len(), was.len()));
@@ -162,7 +162,7 @@ fn same_tabs(before: &Built, after: &Built, lifted: impl Fn(Point) -> Point, sto
 /// Nothing is cut below the tops of the tabs within a tab, the ends where
 /// the tool comes down beside it aside: the tool comes in off the tabs, and
 /// each stands whole.
-fn kept_off(built: &Built) -> Result<(), String> {
+pub(crate) fn kept_off(built: &Built) -> Result<(), String> {
     let lifts = lifts(built);
     for s in cutting(built) {
         let n = (distance(xy(s.from), xy(s.to)) / 0.1).ceil().max(1.0) as usize;

@@ -13,7 +13,7 @@ pub(crate) mod place;
 mod places;
 mod shapes;
 mod sides;
-mod tabs;
+pub(crate) mod tabs;
 mod unreached;
 pub(crate) mod version;
 
