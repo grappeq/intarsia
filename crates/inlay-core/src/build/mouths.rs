@@ -26,7 +26,9 @@
 //!   together cover what of the neighbour lies beside the mouth, each cut
 //!   from no lower a start than the piece's and to no shallower an end, as a
 //!   hole right through cut through is. What is taken in then lies within
-//!   those shapes too.
+//!   those shapes too. One before it on an earlier side counts as well
+//!   ([`super::other_sides`]): from the same face as it was cut, or from the
+//!   face opposite where it was cut right through.
 //!
 //! So every height the piece cuts in what it takes in is one the neighbour
 //! is asked cleared through.
@@ -106,7 +108,11 @@ pub(super) fn through_mouths(
             crate::heights::outline_areas(project, s, shape, feature, leave).ok().map(|cuts| (s, cuts))
         })
         .collect();
-    let shapes = cleared_shapes(project, step, feature.model, &stock);
+    let list = super::other_sides::the_list(step);
+    let mut shapes = cleared_shapes(project, step, feature.model, &stock);
+    if let Some((list, index)) = &list {
+        shapes.extend(super::other_sides::cleared_on_other_sides(list, *index, feature.model, (width, height)));
+    }
     for entry in joined.iter_mut() {
         if !alone(entry) {
             continue;
@@ -154,7 +160,7 @@ pub(super) fn through_mouths(
                 .iter()
                 .filter(|s| s.start <= area.start + SAME && s.end >= area.depth - SAME)
                 .filter(|s| !near.is_empty() && !intersection(&s.region, &near).is_empty())
-                .filter(|s| s.by.id == step.id || made(project, s.by))
+                .filter(|s| (std::ptr::eq(s.of, project) && s.by.id == step.id) || made(s.of, s.by))
                 .collect();
             let regions: Vec<Region> = through.iter().map(|s| s.region.clone()).collect();
             let left: Vec<Region> = through.iter().flat_map(|s| s.left.iter().cloned()).collect();
@@ -237,13 +243,14 @@ pub(super) fn left_by(regions: &[Region], radius: f64) -> Vec<Region> {
 /// A shape of a part that a pocket clears: where it lies on the stock, from
 /// how deep to how deep it is cut, mm below the stock's surface, the end of
 /// a cut right through the stock past any; what of it the step's tools
-/// leave ([`left_by`]), and the step.
-struct ClearedShape<'a> {
-    region: Region,
-    start: f64,
-    end: f64,
-    left: Vec<Region>,
-    by: &'a Step,
+/// leave ([`left_by`]), and the step, of the project `of` it is built from.
+pub(super) struct ClearedShape<'a> {
+    pub(super) region: Region,
+    pub(super) start: f64,
+    pub(super) end: f64,
+    pub(super) left: Vec<Region>,
+    pub(super) of: &'a Project,
+    pub(super) by: &'a Step,
 }
 
 /// The shapes of the part `model`, but its outlines, that pockets clear:
@@ -252,50 +259,62 @@ struct ClearedShape<'a> {
 /// [`crate::heights::shape_cuts`] has it cut them. A step those refuse, or
 /// with no end mill known, clears nothing.
 fn cleared_shapes<'a>(project: &'a Project, step: &Step, model: u32, stock: &Region) -> Vec<ClearedShape<'a>> {
+    let upto = project.steps.iter().position(|s| s.id == step.id).map_or(0, |at| at + 1);
+    project.steps[..upto]
+        .iter()
+        .filter(|s| !s.suppressed && clears_shapes(s))
+        .flat_map(|s| shapes_cleared_by(project, s, model, stock))
+        .collect()
+}
+
+/// Whether `step` is a pocket tied to the model that does not clear down to
+/// the part: one whose shapes [`shapes_cleared_by`] reads.
+pub(super) fn clears_shapes(step: &Step) -> bool {
+    matches!(step.task, Task::Pocket { .. }) && step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_none())
+}
+
+/// The shapes of the part `model`, but its outlines, that the pocket `s`
+/// clears, as [`cleared_shapes`] has them: nothing where
+/// [`crate::heights::shape_cuts`] refuses it or it has no end mill known.
+pub(super) fn shapes_cleared_by<'a>(project: &'a Project, s: &'a Step, model: u32, stock: &Region) -> Vec<ClearedShape<'a>> {
     let Some(design) = &project.design else {
         return Vec::new();
     };
-    let upto = project.steps.iter().position(|s| s.id == step.id).map_or(0, |at| at + 1);
     let own = super::tied::outlines_of(design, model, true);
     let others = super::tied::outlines_of(design, model, false);
     let mut out = Vec::new();
-    let pockets = project.steps[..upto].iter().filter(|s| {
-        !s.suppressed && matches!(s.task, Task::Pocket { .. }) && s.from_model.as_ref().is_some_and(|tie| tie.to_model.is_none())
-    });
-    for s in pockets {
-        let Ok(cuts) = crate::heights::shape_cuts(project, s) else {
+    let Ok(cuts) = crate::heights::shape_cuts(project, s) else {
+        return out;
+    };
+    let Some(diameter) = smallest_end_mill(project, s) else {
+        return out;
+    };
+    let inside = s.from_model.as_ref().is_some_and(|tie| tie.margin == 0.0);
+    for cut in cuts.iter().filter(|c| c.nothing_to_cut.is_none()) {
+        let Some(feature) = design.regions.iter().find(|r| r.id == cut.shape).and_then(|r| r.feature.as_ref()) else {
             continue;
         };
-        let Some(diameter) = smallest_end_mill(project, s) else {
+        if feature.model != model || feature.kind == FeatureKind::Outline {
             continue;
+        }
+        let end = match (cut.depth, cut.through) {
+            (Some(depth), _) => depth,
+            (None, true) => f64::INFINITY,
+            (None, false) => continue,
         };
-        let inside = s.from_model.as_ref().is_some_and(|tie| tie.margin == 0.0);
-        for cut in cuts.iter().filter(|c| c.nothing_to_cut.is_none()) {
-            let Some(feature) = design.regions.iter().find(|r| r.id == cut.shape).and_then(|r| r.feature.as_ref()) else {
-                continue;
-            };
-            if feature.model != model || feature.kind == FeatureKind::Outline {
-                continue;
+        for region in design.placed_regions(&[cut.shape]) {
+            // As the step cuts it: within the stock, within the part
+            // where it runs past its edge and the step keeps inside,
+            // and off the other parts.
+            let mut lies = intersection(&region, std::slice::from_ref(stock));
+            if feature.open.is_some() && inside {
+                lies = lies.iter().flat_map(|r| intersection(r, &own)).collect();
             }
-            let end = match (cut.depth, cut.through) {
-                (Some(depth), _) => depth,
-                (None, true) => f64::INFINITY,
-                (None, false) => continue,
-            };
-            for region in design.placed_regions(&[cut.shape]) {
-                // As the step cuts it: within the stock, within the part
-                // where it runs past its edge and the step keeps inside,
-                // and off the other parts.
-                let mut lies = intersection(&region, std::slice::from_ref(stock));
-                if feature.open.is_some() && inside {
-                    lies = lies.iter().flat_map(|r| intersection(r, &own)).collect();
-                }
-                if !others.is_empty() {
-                    lies = lies.iter().flat_map(|r| difference(r, &others)).collect();
-                }
-                let left = left_by(&lies, diameter / 2.0);
-                out.push(ClearedShape { region, start: cut.start, end, left, by: s });
+            if !others.is_empty() {
+                lies = lies.iter().flat_map(|r| difference(r, &others)).collect();
             }
+            let left = left_by(&lies, diameter / 2.0);
+            out.push(ClearedShape { region, start: cut.start, end, left, of: project, by: s });
         }
     }
     out

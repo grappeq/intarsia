@@ -309,6 +309,7 @@ pub(super) fn down_to_the_part_plan<'m>(
             parts: Vec::new(),
             levels: Vec::new(),
             open: Vec::new(),
+            run_out: Vec::new(),
         });
         down.push(part);
     }
@@ -456,6 +457,7 @@ fn surfaces_down_to<'m>(
         parts: Vec::new(),
         levels: Vec::new(),
         open: Vec::new(),
+        run_out: Vec::new(),
     };
     Some((down, band))
 }
