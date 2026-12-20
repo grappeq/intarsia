@@ -144,3 +144,26 @@ fn shapes_of_the_face_underneath_are_saved_and_read_back() {
     let said = refusals(&before, at);
     assert!(said.iter().any(|s| s.contains("seen from the face first underneath, which is not up")), "{said:?}");
 }
+
+/// A file from a newer version of the app is refused in words, never read
+/// as far as this one understands it: a file at version 24 is said to be
+/// from a newer version, with the version this one reads up to. So an app
+/// at version 22 says the same of a file at 23 (format 23; up to 22), in
+/// place of taking its shapes of the face underneath for shapes of the face
+/// first up.
+#[test]
+fn a_file_from_a_newer_version_is_refused_in_words() {
+    let v23 = include_str!("../../../tests/fixtures/project-v23-bottom-shapes.json");
+    let v24 = v23.replace("\"formatVersion\": 23", "\"formatVersion\": 24");
+    assert_ne!(v24, v23);
+    match project_from_file_json(&v24) {
+        Err(e @ crate::file::FileError::NewerVersion { found: 24, supported: 23 }) => assert_eq!(
+            e.to_string(),
+            "This file was written by a newer version of the app (format 24; this version reads up to 23)."
+        ),
+        other => panic!("{other:?}"),
+    }
+    // And so with a file that holds nothing new at all.
+    let plain = include_str!("../../../tests/fixtures/project-v23.json").replace("\"formatVersion\": 23", "\"formatVersion\": 24");
+    assert!(matches!(project_from_file_json(&plain), Err(crate::file::FileError::NewerVersion { found: 24, supported: 23 })));
+}
