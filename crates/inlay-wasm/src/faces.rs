@@ -15,6 +15,8 @@ use wasm_bindgen::prelude::*;
 /// its key, and its levels' keys, say the face (`bottom:…`), but for the
 /// face first up, whose shapes are `modelFeaturesNoted`'s to the bit; its
 /// heights are above the bottom the material lies on with that face up.
+/// A face other than the first up, of a project with no drawing, whose
+/// material has no size, is refused in words.
 #[wasm_bindgen(js_name = modelFeaturesOfFace)]
 pub fn model_features_of_face(
     triangles: &[f32],
@@ -39,6 +41,14 @@ pub(crate) fn features_of_face(triangles: &[f32], placed_json: &str, faces_json:
             None
         }
     };
+    // The material's size lays the part over: a project with no drawing has
+    // none to say.
+    if face != Face::Top && project.design.is_none() {
+        return Err(format!(
+            "The project has no drawing, so the material's size is not known: the part's shapes seen from {} cannot be found. Bring in a drawing or a part first.",
+            face.words()
+        ));
+    }
     let size = inlay_core::views::size_of(&project);
     let found = inlay_core::turn::shapes::features_of_face(&crate::triangles_of(triangles), faces.as_deref(), &placed, size, face)?;
     notes.extend(found.notes);
@@ -118,7 +128,7 @@ mod tests {
     /// 12, the plate placed, and its list as it is (with a turn over about Y
     /// that counts) or with no steps.
     fn project(turned: bool) -> String {
-        let text = include_str!("../../inlay-core/tests/fixtures/project-v22-turns.json");
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v23-turns.json");
         let project = inlay_core::project::project_from_file_json(text).unwrap();
         let mut p = serde_json::to_value(&project).unwrap();
         p["base"]["thickness"] = 12.0.into();
@@ -165,6 +175,64 @@ mod tests {
         assert_eq!(said["faces"], serde_json::json!([]));
         assert_eq!(said["area"], 0.0);
         assert_eq!(unreached(&recessed(), "", &turned, 9).unwrap(), "null");
+    }
+
+    /// The project with no drawing.
+    fn undrawn() -> String {
+        let mut p: serde_json::Value = serde_json::from_str(&project(true)).unwrap();
+        p.as_object_mut().unwrap().remove("design");
+        p.to_string()
+    }
+
+    /// With no drawing the material's size is not known: the shapes seen
+    /// from the face first underneath are refused in words, never found on a
+    /// material of no size; those of the face first up need none and are
+    /// given. What no side reaches of a part the drawing does not place is
+    /// null. If this fails, the page is given shapes of the underside laid
+    /// over on a material 0 wide.
+    #[test]
+    fn with_no_drawing_the_underside_is_refused_in_words() {
+        let p = undrawn();
+        let said = features_of_face(&recessed(), &placed(), "", &p, "bottom").unwrap_err();
+        assert_eq!(
+            said,
+            "The project has no drawing, so the material's size is not known: the part's shapes seen from the face first underneath cannot be found. Bring in a drawing or a part first."
+        );
+        let top = features_of_face(&recessed(), &placed(), "", &p, "top").unwrap();
+        assert_eq!(top, crate::model_features_noted(&recessed(), &placed(), None).ok().unwrap());
+        assert_eq!(unreached(&recessed(), "", &p, 1).unwrap(), "null");
+    }
+
+    /// No triangles at all: the shapes of either face are none or said in
+    /// words, as `modelFeaturesNoted` says them, and what no side reaches is
+    /// null. Faces that do not fit the triangles are left aside, in a note
+    /// for the shapes, unsaid for what no side reaches: the part is taken by
+    /// its triangles. Nothing panics.
+    #[test]
+    fn no_triangles_and_faces_that_do_not_fit_are_said() {
+        let turned = project(true);
+        for face in ["top", "bottom"] {
+            match features_of_face(&[], &placed(), "", &turned, face) {
+                Ok(json) => {
+                    let said: serde_json::Value = serde_json::from_str(&json).unwrap();
+                    assert_eq!(said["shapes"], serde_json::json!([]), "{face}: {said}");
+                }
+                Err(e) => assert!(!e.is_empty() && !e.starts_with("Internal error"), "{face}: {e}"),
+            }
+        }
+        assert_eq!(unreached(&[], "", &turned, 1).unwrap(), "null");
+        // One face that claims more triangles than there are.
+        let n = recessed().len() / 9;
+        let wrong = format!(r#"[{{"kind":"plane","normal":[0,0,1],"first":0,"count":{}}}]"#, n + 5);
+        let plain: serde_json::Value = serde_json::from_str(&features_of_face(&recessed(), &placed(), "", &turned, "bottom").unwrap()).unwrap();
+        let read: serde_json::Value = serde_json::from_str(&features_of_face(&recessed(), &placed(), &wrong, &turned, "bottom").unwrap()).unwrap();
+        assert_eq!(read["shapes"], plain["shapes"]);
+        assert!(read["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("faces do not fit its triangles")), "{read}");
+        assert_eq!(unreached(&recessed(), &wrong, &turned, 1).unwrap(), unreached(&recessed(), "", &turned, 1).unwrap());
+        // Faces JSON that is no JSON at all.
+        let broken: serde_json::Value = serde_json::from_str(&features_of_face(&recessed(), &placed(), "[{", &turned, "bottom").unwrap()).unwrap();
+        assert_eq!(broken["shapes"], plain["shapes"]);
+        assert_eq!(unreached(&recessed(), "[{", &turned, 1).unwrap(), unreached(&recessed(), "", &turned, 1).unwrap());
     }
 
     /// The cuts of a step are those of the project as the material lies at
