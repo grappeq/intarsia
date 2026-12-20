@@ -253,15 +253,71 @@ pub fn ring_said(project: &Project, step: &Step) -> Option<String> {
 /// What the steps so far asked of the parts: for each part asked of, by its
 /// model id, how low the stock may stand at each cell of the stock's grid,
 /// row by row from its lowest, NaN where nothing is asked.
+///
+/// Of the face of the material first up, as the material first lay
+/// (`parts`). Of another face, asked by a step after a turn, as the side
+/// with that face up sees the part (`faces`): its cells as the material
+/// lies when [`crate::turn::shapes::lie_of`] lays it with that face up, its
+/// heights below that face, as the stock of that side has them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Asked {
     parts: Vec<(u32, Vec<f32>)>,
+    faces: Vec<(u32, crate::turn::Face, Vec<f32>)>,
 }
 
 impl Asked {
-    /// The floors asked of part `model`, one a cell; empty where none is.
+    /// The floors asked of part `model` from the face first up, one a cell;
+    /// empty where none is.
     pub fn of(&self, model: u32) -> &[f32] {
         self.parts.iter().find(|(m, _)| *m == model).map_or(&[], |(_, f)| &f[..])
+    }
+
+    /// The floors asked of part `model` from `face`, as [`Asked`] keeps them
+    /// for that face; empty where none is.
+    pub fn of_face(&self, model: u32, face: crate::turn::Face) -> &[f32] {
+        if face == crate::turn::Face::Top {
+            return self.of(model);
+        }
+        self.faces.iter().find(|(m, f, _)| *m == model && *f == face).map_or(&[], |(_, _, floors)| &floors[..])
+    }
+
+    /// Takes in `seen`, the floors asked of the parts by a step cut with the
+    /// material lying as `lie`, on its grid of `nx` by `ny` cells and as the
+    /// side up sees the parts, kept as of the face of the first lie: each
+    /// cell brought to where [`Asked`] keeps the face up, the lowest kept
+    /// where both ask. A lie with no face kept so (an edge up) takes in
+    /// nothing.
+    pub(crate) fn add_seen(&mut self, seen: &Asked, lie: crate::turn::Lie, nx: usize, ny: usize) {
+        let face = lie.up();
+        let Some(kept) = crate::turn::shapes::lie_of(face) else {
+            return;
+        };
+        let flip = crate::views::Flip::on(lie, kept, nx, ny);
+        for (model, floors) in &seen.parts {
+            let moved = flip.cells(floors);
+            let at = if face == crate::turn::Face::Top {
+                match self.parts.iter().position(|(m, _)| m == model) {
+                    Some(k) => &mut self.parts[k].1,
+                    None => {
+                        self.parts.push((*model, vec![f32::NAN; moved.len()]));
+                        &mut self.parts.last_mut().expect("pushed").1
+                    }
+                }
+            } else {
+                match self.faces.iter().position(|(m, f, _)| m == model && *f == face) {
+                    Some(k) => &mut self.faces[k].2,
+                    None => {
+                        self.faces.push((*model, face, vec![f32::NAN; moved.len()]));
+                        &mut self.faces.last_mut().expect("pushed").2
+                    }
+                }
+            };
+            for (here, new) in at.iter_mut().zip(moved) {
+                if !new.is_nan() && (here.is_nan() || new < *here) {
+                    *here = new;
+                }
+            }
+        }
     }
 
     /// Takes in `bevels`, cut by a step whose file was made, the stock as it
