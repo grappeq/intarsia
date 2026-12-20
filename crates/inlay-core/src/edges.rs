@@ -1848,7 +1848,7 @@ pub(crate) fn plane_faces(triangles: &[Triangle]) -> Vec<crate::holes::PartFace>
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::features::{features_with, Found};
     use crate::geom::fixtures::{circle, rect};
@@ -1890,7 +1890,7 @@ mod tests {
         }
     }
 
-    fn plane(normal: [f64; 3]) -> PartFace {
+    pub(crate) fn plane(normal: [f64; 3]) -> PartFace {
         PartFace {
             normal: Some(normal),
             ..face(FaceKind::Plane)
@@ -1909,13 +1909,13 @@ mod tests {
     /// A part made face by face: its triangles, and its faces with their
     /// runs of them.
     #[derive(Default, Clone)]
-    struct Made {
-        triangles: Vec<Triangle>,
-        faces: Vec<PartFace>,
+    pub(crate) struct Made {
+        pub(crate) triangles: Vec<Triangle>,
+        pub(crate) faces: Vec<PartFace>,
     }
 
     impl Made {
-        fn add(&mut self, f: PartFace, ts: Vec<Triangle>) {
+        pub(crate) fn add(&mut self, f: PartFace, ts: Vec<Triangle>) {
             if ts.is_empty() {
                 return;
             }
@@ -1929,7 +1929,7 @@ mod tests {
 
         /// A band between two rectangles of four corners, side by side, each
         /// side a plane of its own, `normal` of each side given.
-        fn sides(&mut self, a: &[Point], za: f64, b: &[Point], zb: f64, normal: impl Fn(usize) -> [f64; 3]) {
+        pub(crate) fn sides(&mut self, a: &[Point], za: f64, b: &[Point], zb: f64, normal: impl Fn(usize) -> [f64; 3]) {
             let all = band(a, za, b, zb);
             for k in 0..4 {
                 self.add(plane(normal(k)), all[2 * k..2 * k + 2].to_vec());
@@ -1962,7 +1962,7 @@ mod tests {
 
     /// The outward normal of side `k` of a rectangle as `rect` makes it,
     /// tilted up by `up` (its z), or inward with `inward`.
-    fn side_normal(k: usize, up: f64, inward: bool) -> [f64; 3] {
+    pub(crate) fn side_normal(k: usize, up: f64, inward: bool) -> [f64; 3] {
         let out = [[0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]][k];
         let s = if inward { -1.0 } else { 1.0 };
         let h = (1.0 - up * up).sqrt();
@@ -2126,7 +2126,7 @@ mod tests {
     /// rounded to `r`: the top edges are quarter cylinders, the upright
     /// ones quarter cylinders too, and the top corners eighths of a sphere;
     /// each arc in `steps` facets.
-    fn rounded_block(r: f64, steps: usize) -> Made {
+    pub(crate) fn rounded_block(r: f64, steps: usize) -> Made {
         rounded_box([0.0, 0.0, 40.0, 30.0], 0.0, 10.0, r, steps, true).0
     }
 

@@ -588,6 +588,29 @@ pub(crate) mod fixtures {
         t
     }
 
+    /// A plate 50 by 46, `low` thick, with a pad 40 by 30 standing on it at
+    /// 5, 8 up to height 3, the pad's edge along y = 8 bevelled `drop` down
+    /// at `angle` degrees off upright from x = 15 to 35: a bevel along part
+    /// of the rim of a pad, outside, with the plate lower beyond its foot.
+    /// The pad is [`block_bevelled_along`] squashed to its height, so its
+    /// faces are flat each as that one's are.
+    pub fn pad_bevelled_along(low: f64, drop: f64, angle: f64) -> Vec<Triangle> {
+        assert!(low + drop < 3.0);
+        // Squashed by `k`, a bevel `drop / k` down at the angle whose
+        // tangent is `w * k` is `drop` down and `w` wide.
+        let k = (3.0 - low) / 10.0;
+        let w = drop * angle.to_radians().tan();
+        let mut pad = block_bevelled_along(10.0, 30.0, drop / k, (w * k).atan().to_degrees());
+        // Its underside, the last two triangles, sits on the plate.
+        pad.truncate(pad.len() - 2);
+        let mut part: Vec<Triangle> = pad.iter().map(|t| t.map(|p| [p[0] + 5.0, p[1] + 8.0, low + p[2] * k])).collect();
+        let plate = rect(0.0, 0.0, 50.0, 46.0);
+        part.extend(band(&plate, low, &rect(5.0, 8.0, 45.0, 38.0), low));
+        part.extend(band(&plate, low, &plate, 0.0));
+        part.extend(cap_down(&plate, 0.0));
+        part
+    }
+
     /// A part turned upside down within its own height `thick`: what was at
     /// height z is at `thick - z`, its triangles wound to face out still.
     pub fn upside_down(part: &[Triangle], thick: f64) -> Vec<Triangle> {
