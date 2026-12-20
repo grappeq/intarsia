@@ -5,6 +5,7 @@
 
 mod faces;
 mod held;
+mod nearest;
 mod pages;
 mod problems;
 mod seen;

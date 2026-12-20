@@ -124,8 +124,8 @@ fn after_a_spin_a_drawn_shape_is_cut_at_its_place_in_the_material() {
                 let (was, now) = (way_round(&a), way_round(&b));
                 assert!(was.abs() > 100.0 && was.signum() == now.signum(), "{name}: {was} {now}");
             }
-            let words = lie.words().unwrap();
-            assert!(b.gcode.contains(&format!(", {words})")), "{name}: {}", b.gcode.lines().take(12).collect::<Vec<_>>().join("\n"));
+            let words = crate::turn::moves::ends(lie);
+            assert!(b.gcode.contains(&format!("({words})")), "{name}: {}", b.gcode.lines().take(12).collect::<Vec<_>>().join("\n"));
             assert_eq!(built(&after, id, Part::Pocket, &Parts::none()).unwrap().gcode, b.gcode, "{name} {id}");
         }
     }

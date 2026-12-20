@@ -3,8 +3,8 @@
 //! a turn that is not a turn over, and a step on drawn shapes with an edge
 //! up.
 //!
-//! A turn about X, Y or Z by 90, 180 or 270 degrees is read and its lie
-//! worked out ([`super::lies`]). The stock is turned into any of the 24 lies
+//! A turn of any moves about X, Y or Z by 90, 180 or 270 degrees is read and
+//! its lie worked out ([`super::lies`]). The stock is turned into any of the 24 lies
 //! ([`crate::views`]), and a step is built from the project as it lies on
 //! any of them ([`super::as_it_lies`]): nothing is refused for the lie
 //! alone.
@@ -106,7 +106,7 @@ pub fn step_refusal(project: &Project, index: usize) -> Option<String> {
 /// alone. None for every other step.
 pub(crate) fn locating(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
-    let quarter = project.steps[..=index].iter().filter_map(|s| turn_of(project, s)).any(|turn| turn.angle != 180);
+    let quarter = project.steps[..=index].iter().filter_map(|s| turn_of(project, s)).any(|turn| !turn.keeps_the_axes());
     if !quarter || step.task.is_by_hand() {
         return None;
     }

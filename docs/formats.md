@@ -258,8 +258,10 @@ Exported from the header as `<project name>.inlay.json`.
 
 **Version 24** is the current one. A turn by hand may be about `z`, and by 90 or 270
 degrees as well as 180: the material stood on an edge or spun on the bed (see the turn's
-`task` below). Nothing in an older file changes. The version is raised so that an older app
-says the file is from a newer version in place of refusing its turns one by one.
+`task` below). One turn may hold more than one move (`moves`), to any of the 24 ways the
+material can lie; a turn of one move is written as before. Nothing in an older file changes.
+The version is raised so that an older app says the file is from a newer version in place
+of refusing its turns one by one.
 
 Version 23: a part's shape may be one seen from the face of the
 material first underneath, as the side after a turn over sees the part: `bottom:` before its
@@ -1259,21 +1261,33 @@ Like a glue-up it has no file, tools or regions, and says what it says by its pl
 steps after it find the plug `leave` high and nothing of its blank around it. It does
 nothing before the inlay's glue-up.
 
-`task` for a turn: the material turned by hand about an axis of the machine, as the material
-lies when it is turned: turned over, so that the face under it comes up, stood on an edge, or
-spun on the bed. Since version 21; about `z` and by 90 or 270 degrees since version 24.
+`task` for a turn: the material turned by hand about the axes of the machine, as the
+material lies when it is turned: turned over, so that the face under it comes up, stood on an
+edge, spun on the bed, or more than one of these in one step. Since version 21; about `z`
+and by 90 or 270 degrees, and `moves`, since version 24.
 
 | Field | Meaning |
 |---|---|
 | `type` | `turn` |
-| `about` | `x`, `y` or `z`: the machine's axis it turns about, X to the right, Y to the back, Z up. |
-| `angle` | `90`, `180` or `270` degrees, right-handed about the axis. About `x`: by 90 the edge at the back comes up, by 180 the material is turned over and the front edge goes to the back, by 270 the edge at the front comes up. About `y`: by 90 the edge on the left comes up, by 180 it is turned over and the left edge goes to the right, by 270 the edge on the right comes up. About `z` the material only spins on the bed, the same face up: by 90 counter-clockwise seen from above, the edge on the right going to the back, by 180 half round, by 270 clockwise, the edge on the right going to the front. |
-| `origin` | Optional, since version 22, on a turn over (about `x` or `y` by 180) only. `{ "hole": 2, "second": 3 }`: the files after the turn, up to the next turn, are measured in X and Y from the centre of the locator hole cut for shape `hole` (see locating holes below), as the material lies once turned; `second`, optional, a second locator hole to set the angle by. Shapes are named by their ids, whole numbers. Missing (or `null`): X0 Y0 taken on the stock, as before. Not written when missing. |
+| `about` | Of a turn of one move: `x`, `y` or `z`, the machine's axis it turns about, X to the right, Y to the back, Z up. |
+| `angle` | Of a turn of one move: `90`, `180` or `270` degrees, right-handed about the axis. About `x`: by 90 the edge at the back comes up, by 180 the material is turned over and the front edge goes to the back, by 270 the edge at the front comes up. About `y`: by 90 the edge on the left comes up, by 180 it is turned over and the left edge goes to the right, by 270 the edge on the right comes up. About `z` the material only spins on the bed, the same face up: by 90 counter-clockwise seen from above, the edge on the right going to the back, by 180 half round, by 270 clockwise, the edge on the right going to the front. |
+| `moves` | Of a turn of more than one move, in place of `about` and `angle`: `[{ "about": "x", "angle": 270 }, { "about": "z", "angle": 90 }]`, done in order, each `about` and `angle` as above, about the machine's axis as the material lies when that move is made. One move or more. |
+| `origin` | Optional, since version 22, on one turn over (about `x` or `y` by 180, or moves that come to it) only. `{ "hole": 2, "second": 3 }`: the files after the turn, up to the next turn, are measured in X and Y from the centre of the locator hole cut for shape `hole` (see locating holes below), as the material lies once turned; `second`, optional, a second locator hole to set the angle by. Shapes are named by their ids, whole numbers. Missing (or `null`): X0 Y0 taken on the stock, as before. Not written when missing. |
 
-Both `about` and `angle` are written. Any other axis, any other angle, a turn of a 4th axis to
-an angle (`{ "type": "turn", "to": 90 }`), and an `origin` on a turn that is not a turn over
-about `x` or `y` are refused as the file is read, in words that say what is taken. So is a
-field a turn does not have (any but `type`, `about`, `angle` and `origin`), in words that
+A turn is kept as where it takes the material, and written as the fewest moves that take it
+there: one move as `about` and `angle`, as every turn written before version 24 is, so that
+such a file is written back as it was; two as `moves`. No more than two are ever needed.
+Where two ways are as short, the one written is always the same: first the move that brings
+up the face that ends up (tipped or rolled up, or for the face underneath turned over about
+`y`), then a spin about `z`. Moves that come to no change are a turn all the same: it begins
+a side and ends a file, and says the material lies as it lay; it is written as
+`[{ "about": "z", "angle": 90 }, { "about": "z", "angle": 270 }]`.
+
+Any other axis, any other angle, `moves` beside `about` or `angle`, an empty `moves`, a move
+with a field other than `about` and `angle`, a turn of a 4th axis to an angle
+(`{ "type": "turn", "to": 90 }`), and an `origin` on a turn that is not one turn over about
+`x` or `y` are refused as the file is read, in words that say what is taken. So is a field a
+turn does not have (any but `type`, `about`, `angle`, `moves` and `origin`), in words that
 name it: a later form of the turn is never read as part of it. Like a
 glue-up it has no file, tools or regions, and says what it says by its
 place. It ends a file, as every step by hand does. A suppressed turn does nothing.
@@ -1310,7 +1324,8 @@ a step has cut the material standing on an edge, the last two go unsaid to the e
 list. A glue-up, a sawing off and an inlay's steps are refused with an edge up, and after a
 step that cut the material standing on an edge. Locating holes, and the files of a side
 measured from a locator hole, are refused where a quarter turn (by 90 or 270) counts above
-them; pin holes before a turn that is not a turn over are refused on the step.
+them, a turn that only turns the material over or spins it half round not counting as one;
+pin holes before a turn that is not one turn over are refused on the step.
 
 The stock is carried through every lie: each side's cuts are kept in the frame they were
 cut in, and the side that comes up is lowered by what the sides at right angles to it took,
@@ -1323,8 +1338,22 @@ In a list with a turn that counts, every file cut from the stock says its side i
 and is otherwise the file of the same list without the turn. A file after a turn says the
 side with how the material lies, that X0 Y0 and Z0 are taken on the stock as it lies now,
 and, with Z0 on the top, that its depths count on the stock being as thick as the project
-says, the thickness as the material lies: its width or its depth where it stands on an edge. A plug's or an insert's file, cut on a board of its own, says no side. A list with no
-turn that counts names and writes its files as it did before turns.
+says, the thickness as the material lies: its width or its depth where it stands on an edge. How the material lies is one line, as it always was, where only turns over and a
+spin half round could bring it so (`(Side 2 up, turned over about Y: the left edge is now on
+the right)`). Anywhere else it is the side, where the material ends up, and the moves of the
+turn that began the side, numbered, the faces named as the material first lay:
+
+```
+(Side 2 up)
+(Up: the front edge. At the front: the left edge.)
+(From side 1, turn it by hand:)
+(1. Tip it away: the front edge comes up.)
+(2. Spin it a quarter left: the left edge comes to the front.)
+```
+
+The file's name says the side alone, never an edge. A plug's or an insert's file, cut on a
+board of its own, says no side. A list with no turn that counts names and writes its files
+as it did before turns.
 
 What a step after a turn takes from steps of the other side is nothing: a rest pocket, a
 run-out through a level's mouth or a facing above the surface counts only the steps since

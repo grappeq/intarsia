@@ -21,12 +21,15 @@
 //! given to the step as they stand there ([`tabs`]).
 
 mod lie;
+pub mod moves;
+pub mod nearest;
 pub(crate) mod page;
 pub mod place;
 pub mod shapes;
 pub mod unbuilt;
 pub mod unreached;
 pub use lie::{Axis, Face, Lie, Turn};
+pub use moves::{Move, MoveSaid, TurnSaid};
 pub(crate) mod tabs;
 
 use std::borrow::Cow;
@@ -347,7 +350,10 @@ pub fn one_stretch(project: &Project, step_ids: &[String]) -> Result<(), Vec<Str
 /// What a file of the stock says of the side up, in its header and its
 /// name, in a list with a turn that counts: before the first turn the side
 /// alone ("Side 1 up"); after it the side, how the material lies, where the
-/// origin is taken and what the depths count on. Nothing in a list with no
+/// origin is taken and what the depths count on. How the material lies is
+/// one line for a lie the turns over and the half spin reach, as it always
+/// was; for any other, where the material ends up and the moves of the turn
+/// that began the side, numbered ([`moves::header`]). Nothing in a list with no
 /// turn that counts, and nothing for a plug's or an insert's board, which is
 /// not the stock.
 ///
@@ -374,9 +380,22 @@ impl FileSide {
         if stretch == 0 {
             return FileSide { lines: vec![up], name: Some(side), origin: None };
         }
-        let lie = lies(project)[index];
-        let how = lie.words().unwrap_or_else(|| "as it first lay".to_string());
-        let mut lines = vec![format!("{up}, {how}")];
+        let lies = lies(project);
+        let lie = lies[index];
+        // The lies the turns over and the half spin reach keep the line they
+        // always had; every other says where the material ends up and the
+        // moves of the turn that began the side.
+        let start = stretch_start(project, index);
+        let mut lines = match turn_of(project, &project.steps[start]).filter(|_| lie.plan_flips().is_none()) {
+            Some(turn) => {
+                let before = start.checked_sub(1).map_or(Lie::FIRST, |at| lies[at]);
+                moves::header(&side, &side_name(stretch), before, turn)
+            }
+            None => {
+                let how = lie.words().unwrap_or_else(|| "as it first lay".to_string());
+                vec![format!("{up}, {how}")]
+            }
+        };
         let origin = crate::locate::side_origin(project, index);
         match &origin {
             Some(origin) => lines.extend(origin.lines.iter().cloned()),
@@ -475,8 +494,12 @@ pub struct StepSide {
     pub side_name: String,
     /// The face of the material, as it first lay, that is up as the step is
     /// cut: "top" for the face first up, "bottom" for its opposite. After a
-    /// second turn over, side 3 is the top again.
+    /// second turn over, side 3 is the top again. The same as `up`.
     pub face: Face,
+    /// The faces of the material, as it first lay, that are up and at the
+    /// front as the step is cut.
+    pub up: Face,
+    pub front: Face,
     /// How many turns that count stand at or above it: 0 before the first.
     pub stretch: usize,
     /// How the material lies, in words, against how it first lay. None for
@@ -492,6 +515,16 @@ pub struct StepSide {
     /// material lies once it is done.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
+    /// Of a turn: its fewest moves in order ([`Turn::moves`]), each as the
+    /// file writes it (`about`, `angle`) and in the operator's words, from
+    /// how the material lies before it; none for a turn of no change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moves: Option<Vec<MoveSaid>>,
+    /// Of a turn: where the material ends up, "Up: the front edge. At the
+    /// front: the face first underneath."; of a turn of no change, that the
+    /// material lies as it lay, before that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<String>,
 }
 
 /// Each step of the list with the side it is cut from and how the material
@@ -499,24 +532,40 @@ pub struct StepSide {
 pub fn step_sides(project: &Project) -> Vec<StepSide> {
     let stretches = stretches(project);
     let size = crate::views::size_of(project);
+    let lies = lies(project);
     project
         .steps
         .iter()
-        .zip(lies(project))
+        .enumerate()
         .zip(stretches)
-        .map(|((step, lie), stretch)| StepSide {
-            step_id: step.id.clone(),
-            side: stretch + 1,
-            side_name: side_name(stretch + 1),
-            face: lie.up(),
-            stretch,
-            lie: lie.words(),
-            rotation: lie.rotation(),
-            size: lie.size(size),
-            turn: match step.task {
-                Task::Turn(turn) => Some(turn.words()),
+        .map(|((at, step), stretch)| {
+            let lie = lies[at];
+            // A turn that counts, made from how the material lay above it;
+            // a suppressed turn is said as made from there too, and does
+            // nothing.
+            let before = at.checked_sub(1).map_or(Lie::FIRST, |above| lies[above]);
+            let said = match step.task {
+                Task::Turn(turn) => Some(TurnSaid::of(before, turn)),
                 _ => None,
-            },
+            };
+            StepSide {
+                step_id: step.id.clone(),
+                side: stretch + 1,
+                side_name: side_name(stretch + 1),
+                face: lie.up(),
+                up: lie.up(),
+                front: lie.front(),
+                stretch,
+                lie: lie.words(),
+                rotation: lie.rotation(),
+                size: lie.size(size),
+                turn: match step.task {
+                    Task::Turn(turn) => Some(turn.words()),
+                    _ => None,
+                },
+                moves: said.as_ref().map(|s| s.moves.clone()),
+                ends: said.map(|s| s.ends),
+            }
         })
         .collect()
 }

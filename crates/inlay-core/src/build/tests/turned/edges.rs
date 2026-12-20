@@ -74,7 +74,9 @@ fn a_drilling_into_the_front_edge_drills_where_the_hole_is() {
     }
     let deepest = cutting.iter().map(|(_, to)| to[2]).fold(f64::INFINITY, f64::min);
     assert!((deepest - there[2]).abs() < 1e-3, "{deepest}");
-    assert!(b.gcode.contains("(Side 2 up, stood on an edge: the front edge up, the face first underneath now at the front)"), "{}", b.gcode);
+    let header = "(Side 2 up)\n(Up: the front edge. At the front: the face first underneath.)\n(From side 1, turn it by hand:)\n(1. Tip it away: the front edge comes up.)\n";
+    assert!(b.gcode.contains(header), "{}", b.gcode);
+    assert!(b.file_name.contains("side-2") && !b.file_name.contains("edge") && !b.file_name.contains("front"), "{}", b.file_name);
     assert!(b.gcode.contains("Its depths count on the stock being 44.03 mm thick as it stands, its depth as the project says"));
     assert_eq!(built(&p, "drill", Part::Pocket, &parts).unwrap().gcode, b.gcode);
 }

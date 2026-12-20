@@ -20,6 +20,7 @@ use super::super::tied_drill_chamfer::{tied_drilling, with_holes_and_edges};
 use super::super::tied_pocket_contour::tied_pocket;
 use crate::against::{Grid, Maps, ModelMap};
 use crate::between::end::{NOT_CHECKED_ON_EDGE, NOT_SAID_AFTER_EDGE, NOT_SAID_ON_EDGE};
+use crate::between::Unsaid;
 use crate::parts::Parts;
 use crate::project::{DesignRegion, FeatureKind, Layer, PlacedModel, Project, Step, Task, Up};
 use crate::sim::ProblemKind;
@@ -216,7 +217,9 @@ fn a_hole_into_the_front_edge(size: [f64; 3], above: Above) {
     assert!((deepest + HOLE[3]).abs() < 1e-3, "{why}: {deepest}");
     let file = t.files.iter().find(|f| f.step_ids.iter().any(|id| id == "drill")).unwrap();
     let gcode = &file.built.as_ref().unwrap().gcode;
-    assert!(gcode.contains("stood on an edge: the front edge up, the face first underneath now at the front"), "{why}: {gcode}");
+    assert!(gcode.contains("(Up: the front edge. At the front: the face first underneath.)\n(From side 1, turn it by hand:)\n(1. Tip it away: the front edge comes up.)\n"), "{why}: {gcode}");
+    let name = &file.built.as_ref().unwrap().file_name;
+    assert!(name.contains("side-2") && !name.contains("edge") && !name.contains("front"), "{why}: {name}");
     let (again, _) = taken(&p, &placed, false);
     let file_again = again.files.iter().find(|f| f.step_ids.iter().any(|id| id == "drill")).unwrap();
     assert_eq!(&file_again.built.as_ref().unwrap().gcode, gcode, "{why}: the same file twice");
@@ -315,10 +318,33 @@ fn what_an_edge_leaves_unsaid(size: [f64; 3]) {
     assert_eq!(check.turned.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 2."), NOT_SAID_AFTER_EDGE.to_string()], "{why}");
     assert!(check.turned.left_between.is_none() && check.turned.still_joined.is_none(), "{why}");
     assert!(t.steps[1].against.is_empty(), "{why}: the drilling on the edge is not checked");
+    // The same as facts beside the lines: not checked on side 2, whose
+    // check finds nothing because nothing was looked for; what is left
+    // between not said, as the material was cut on an edge. None of it a
+    // problem of a file.
+    assert_eq!(check.turned.not_checked_on, [2], "{why}");
+    assert_eq!(check.turned.between_unsaid, Some(Unsaid::CutOnEdge), "{why}");
+    let checked: Vec<(usize, bool)> = check.turned.sides.iter().map(|s| (s.side, s.not_checked)).collect();
+    assert_eq!(checked, [(1, false), (2, true), (3, false)], "{why}");
+    assert!(check.turned.sides[1].tied.is_none() && check.turned.sides[1].end.is_none(), "{why}");
+    let json = serde_json::to_value(check).unwrap();
+    assert_eq!(json["notCheckedOn"], serde_json::json!([2]), "{why}");
+    assert_eq!(json["betweenUnsaid"], "cutOnEdge", "{why}");
+    assert_eq!((json["sides"][1]["notChecked"].as_bool(), json["sides"][0].get("notChecked")), (Some(true), None), "{why}");
+    assert!(t.files.iter().all(|f| f.problems.is_empty()), "{why}");
     // Ending stood on the edge.
     p.steps.pop();
     let (t, _) = taken(&p, &placed, true);
     assert_eq!(t.models[0].turned.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 2."), NOT_SAID_ON_EDGE.to_string()], "{why}");
+    assert_eq!((t.models[0].turned.not_checked_on.clone(), t.models[0].turned.between_unsaid), (vec![2], Some(Unsaid::EndsOnEdge)), "{why}");
+    // Laid down with nothing cut on the edge: every fact is said, and none
+    // of the new ones is given.
+    p.steps = vec![turn("up", Axis::X, 270), turn("down", Axis::X, 90)];
+    let (t, _) = taken(&p, &placed, true);
+    let turned = &t.models[0].turned;
+    assert_eq!((turned.not_checked_on.clone(), turned.between_unsaid), (vec![2], None), "{why}");
+    let json = serde_json::to_value(&t.models[0]).unwrap();
+    assert!(json.get("betweenUnsaid").is_none(), "{why}");
 }
 
 #[test]
@@ -468,4 +494,59 @@ fn the_stocks_file_is_joined_on_the_material_as_it_lies() {
     let own = crate::build::build(&q, "drawn", crate::build::Part::Pocket).unwrap();
     let moves = |b: &crate::build::Built| b.interpreted.segments.iter().filter(|s| !s.rapid).map(|s| (s.from, s.to)).collect::<Vec<_>>();
     assert_eq!(moves(file), moves(&own));
+}
+
+
+/// A facing deeper than the plate is thick, with no cut right through to
+/// ask for, is refused for cutting below the bottom: on the plate 60 by 40
+/// by 12 lying flat at 13 deep, and stood on its front edge, 40 thick, at 41
+/// deep, against the thickness as it lies; 20 deep on the edge, deeper than
+/// the plate is thick lying flat, it is built and cuts to 20.
+#[test]
+fn a_facing_deeper_than_the_material_stands_is_said_to_cut_below_the_bottom() {
+    use crate::project::{FacingStop, PassDirection, Pattern};
+    let placed = placing(AT, 0.0);
+    let mut p = plate([60.0, 40.0, 12.0], &placed, &[Face::Front], OVER, Vec::new());
+    for tool in p.tools.iter_mut().filter(|t| t.flute_length.is_some()) {
+        (tool.flute_length, tool.length) = (Some(60.0), Some(80.0));
+    }
+    let facing = |depth: f64| {
+        let mut step = drawn_pocket("face", 1.0);
+        step.region_ids.clear();
+        step.task = Task::Facing {
+            above: 0.0,
+            above_auto: false,
+            depth,
+            start_depth: 0.0,
+            margin: 0.0,
+            margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            tool_id: Some("t-endmill".into()),
+        };
+        step
+    };
+    for (stood, depth, refused) in [
+        (false, 13.0, Some("The cut is 13 mm deep but the stock is only 12 mm thick.")),
+        (true, 41.0, Some("The cut is 41 mm deep but the stock is only 40 mm thick.")),
+        (true, 20.0, None),
+    ] {
+        p.steps = if stood { vec![turn("up", Axis::X, 270), facing(depth)] } else { vec![facing(depth)] };
+        let (t, _) = taken(&p, &placed, false);
+        let went = t.steps.last().unwrap();
+        match refused {
+            Some(words) => {
+                assert_eq!(went.errors, [words], "{stood} {depth}");
+                assert!(cuts(&t, "face").is_empty(), "{stood} {depth}");
+            }
+            None => {
+                assert!(went.errors.is_empty(), "{stood} {depth}: {:?}", went.errors);
+                let deepest = cuts(&t, "face").iter().map(|(_, to)| to[2]).fold(f64::INFINITY, f64::min);
+                assert!((deepest + depth).abs() < 1e-3, "{stood} {depth}: {deepest}");
+                assert!(problems(&t).iter().all(|(kind, _)| *kind != ProblemKind::Bottom), "{:?}", problems(&t));
+            }
+        }
+    }
 }

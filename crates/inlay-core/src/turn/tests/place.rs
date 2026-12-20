@@ -106,7 +106,7 @@ fn a_point_lies_where_the_turn_takes_it() {
     assert_eq!(point_as_lying(by(&[Axis::X]), size, p), Some([10.0, 43.0, 9.0]));
     assert_eq!(point_as_lying(by(&[Axis::X, Axis::Y]), size, p), Some([60.0, 43.0, 3.0]));
     assert_eq!(point_as_lying(Lie::FIRST, size, p), Some(p));
-    let quarter = Lie::FIRST.turned(Turn { about: Axis::X, angle: 90, origin: None });
+    let quarter = Lie::FIRST.turned(Turn::by(Axis::X, 90));
     assert_eq!(point_as_lying(quarter, size, p), Some([10.0, 9.0, 7.0]));
     let spun = Lie::FIRST.turned(Turn::by(Axis::Z, 90));
     assert_eq!(point_as_lying(spun, size, p), Some([43.0, 10.0, 3.0]));

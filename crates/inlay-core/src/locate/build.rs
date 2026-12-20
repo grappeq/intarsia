@@ -196,8 +196,8 @@ pub(crate) fn build(
     // they come here ([`crate::turn::unbuilt::pins`]).
     let mirror = match (pins, next_turn(project, index)) {
         (false, _) => None,
-        (true, Some((_, Axis::Z))) => return Err(crate::turn::unbuilt::pins(project, index).into_iter().collect()),
-        (true, Some((_, about))) => Some(about),
+        (true, Some((_, None))) => return Err(crate::turn::unbuilt::pins(project, index).into_iter().collect()),
+        (true, Some((_, Some(about)))) => Some(about),
         (true, None) => {
             return Err(vec![
                 "Pin holes are cut beside their mirror about the line of the turn over that follows them, and no turn follows this step. Put a turn over below it, or cut locator holes for the probe.".into(),

@@ -142,16 +142,20 @@ fn a_turn_is_done_by_hand_and_ends_a_file() {
 fn a_turn_with_a_field_it_does_not_have_is_refused_naming_it() {
     for (task, words) in [
         (r#"{ "type": "turn", "about": "x", "angle": 90, "then": [{ "about": "z", "angle": 90 }] }"#, "not \"then\""),
-        (r#"{ "type": "turn", "about": "y", "angle": 180, "moves": [] }"#, "not \"moves\""),
         (r#"{ "type": "turn", "about": "z", "angle": 270, "speed": null }"#, "not \"speed\""),
         (r#"{ "type": "turn", "about": "z", "angle": 90, "b": 1, "a": 2 }"#, "not \"a\" or \"b\""),
     ] {
         match project_from_file_json(&with_turn_task(task)) {
             Err(FileError::Invalid(said)) => {
-                assert!(said.contains(words) && said.contains("a turn has \"about\", \"angle\" and \"origin\" alone"), "{task}: {said}")
+                assert!(said.contains(words) && said.contains("a turn has \"about\" and \"angle\", or \"moves\", and \"origin\" alone"), "{task}: {said}")
             }
             other => panic!("{task}: {other:?}"),
         }
+    }
+    // Moves beside an axis and an angle: refused, never read as either.
+    match project_from_file_json(&with_turn_task(r#"{ "type": "turn", "about": "y", "angle": 180, "moves": [] }"#)) {
+        Err(FileError::Invalid(said)) => assert!(said.contains("a turn has \"moves\", or \"about\" and \"angle\" for one move, not both"), "{said}"),
+        other => panic!("{other:?}"),
     }
     // Its own fields read as they always did.
     let fine = with_turn_task(r#"{ "type": "turn", "about": "z", "angle": 90 }"#);

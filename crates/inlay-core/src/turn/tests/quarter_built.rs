@@ -359,8 +359,9 @@ fn a_file_says_the_thickness_as_the_material_lies() {
         let mut q = board(vec![pocket("a", 0, 1.0), by("t", about, angle), pocket("b", 0, 1.0)]);
         q.base.origin.z = OriginZ::Top;
         assert_eq!(line(&q, 2).as_deref(), Some(words), "{about:?} {angle}");
-        let lie = lies(&q)[2].words().unwrap();
-        assert!(FileSide::of(&q, 2).header(true)[0].ends_with(&lie), "{about:?} {angle}");
+        // Onto a lie no turn over reaches: the side, then where it ends up.
+        let header = FileSide::of(&q, 2).header(true);
+        assert_eq!(header[..2], ["Side 2 up".to_string(), crate::turn::moves::ends(lies(&q)[2])], "{about:?} {angle}");
     }
     // With Z0 on the bed, no such line.
     p.base.origin.z = OriginZ::Bed;

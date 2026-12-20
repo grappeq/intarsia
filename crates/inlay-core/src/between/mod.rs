@@ -78,6 +78,28 @@ pub struct TurnedCheck {
     /// one short line ([`end`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_said: Vec<String>,
+    /// The sides, by number, it was not checked against the stock on: those
+    /// the material stood on an edge on. Their `sides` find nothing because
+    /// nothing was looked for. Empty where it was checked on every side.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_checked_on: Vec<usize>,
+    /// Why what is left between the sides, what still joins and the tabs
+    /// held are not said, where they are not: `left_between` and
+    /// `still_joined` are then empty because nothing was looked for. A fact,
+    /// not a problem.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub between_unsaid: Option<Unsaid>,
+}
+
+/// Why what is left between the sides is not said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Unsaid {
+    /// The material ends standing on an edge.
+    EndsOnEdge,
+    /// The material was cut standing on an edge, and neither face sees a
+    /// hole from an edge.
+    CutOnEdge,
 }
 
 /// A part as one side of the list cuts it.
@@ -100,6 +122,11 @@ pub struct SideCheck {
     pub end: Option<Compared>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub places: Option<Places>,
+    /// The material stands on an edge on this side: the part is not checked
+    /// against the stock here, so `tied`, `drawn`, `end` and `places` are
+    /// empty because nothing was looked for.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_checked: bool,
 }
 
 /// What is left between two sides at a part, at the end of the list.

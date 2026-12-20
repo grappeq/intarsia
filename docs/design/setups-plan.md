@@ -166,7 +166,9 @@ machine does: that one is not by hand (`is_by_hand`) and does not end a file
 (`file_numbers`).
 
 - **By hand**: about X or about Y, by 180°. From slice 5 also by 90° and 270°, and about Z,
-  which only spins the material on the bed.
+  which only spins the material on the bed; and one turn step may hold several such moves,
+  kept as the change of lie they come to and said as its fewest moves ("Slice 5, as
+  designed").
 - **On the 4th axis**: to an angle, any. It is counted from how the bar first lay.
 - **Chosen by a face** (decision 4): the user picks the face to be up, and the app offers
   the turn that brings it there. By hand that is the one turn about X or Y that does it; on
@@ -430,15 +432,35 @@ one holds for slice 5.
 
 ### The turn
 
-- **In the file** (version 24): `about` is `"x"`, `"y"` or `"z"`, `angle` is 90, 180 or
-  270. A turn is right-handed about the machine's axis, as the material lies when it is
-  turned: about X by 90 the edge at the back comes up, by 270 the edge at the front;
-  about Y by 90 the edge on the left comes up, by 270 the one on the right; about Z by 90
-  the material is spun counter-clockwise seen from above, so the edge on the right goes
-  to the back. The step's words say which edge comes up or where an edge goes, never the
-  angle alone.
-- **Refused on reading, in words**: any other angle, any other axis, the 4th axis's `to`,
-  and an `origin` (a locator hole) on a turn that is not a turn over about X or Y.
+- **One turn step holds a whole change of lie** (the owner, 2026-12-20, on the slice's
+  mockup): any of the 24 lies, by moves. A move is about `"x"`, `"y"` or `"z"` by 90, 180
+  or 270, right-handed about the machine's axis as the material lies when it is made:
+  about X by 90 the edge at the back comes up, by 270 the edge at the front; about Y by 90
+  the edge on the left comes up, by 270 the one on the right; about Z by 90 the material
+  is spun counter-clockwise seen from above, so the edge on the right goes to the back.
+- **In the file** (still version 24): a turn of one move as before,
+  `{ "type": "turn", "about": "y", "angle": 180 }`; of more,
+  `{ "type": "turn", "moves": [{ "about": "x", "angle": 270 }, { "about": "z", "angle": 90 }] }`,
+  done in order. The core keeps the change they come to and writes its **fewest moves**:
+  never more than two. Where two ways are as short, always the same one: first the tip or
+  roll that brings up the face that ends up (for the face underneath, the turn over about
+  Y), then the spin. Moves that come to no change are still a turn: a new side, a new file,
+  "the material lies as it lay".
+- **In words**, a line a move, the faces named as the material first lay: tip it away /
+  toward you (about X), roll it left / right (about Y), turn it over front to back / left
+  to right, spin it a quarter left / right, spin it half round. "Tip it away: the front
+  edge comes up." Then where it ends up: "Up: the front edge. At the front: the face first
+  underneath." The page, the file's header and an agent read the same words.
+- **The header** after a turn keeps its line for the four lies the turns over and the half
+  spin reach. Any other: the side, where it ends up, and the moves of the turn that began
+  the side, numbered. The file's name says the side alone.
+- **Refused on reading, in words**: any other angle, any other axis, `moves` beside
+  `about` or `angle`, an empty `moves`, a field a turn or a move does not have, the 4th
+  axis's `to`, and an `origin` (a locator hole) on a turn that is not one turn over about
+  X or Y.
+- **Bring this face up**: from a direction in the material (a part's face's normal), the
+  nearest face, how far off, and the one move that brings it up. Ties go to the first of
+  top, bottom, front, right, back, left. A sloped face is the page's to refuse.
 - **A side** is counted by the turns, as before: a spin about Z begins a new side and a
   new file, though the same face is up.
 - **How it lies** is one of 24 lies. In words: the four lies of before keep their words to
@@ -490,8 +512,8 @@ plate thinner than it is wide and deep, it is the cell it was.
 | Drawn shapes | cut at their place in the material | refused: an edge has no page to draw on until slice 7 |
 | A part's shapes | built, from the part as that side sees it | built, for a part turned by quarter turns in its place; another angle is refused in words |
 | Cut below the bottom, stick-out, heights | read the thickness as it lies | the same |
-| Check against the part | made | not made, said in words |
-| Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words | not said, in words |
+| Check against the part | made | not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) |
+| Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words and as a fact (`betweenUnsaid`: `cutOnEdge`) | not said, in words and as a fact (`endsOnEdge`) |
 | Glue-up, sawing off, inlay steps | built, unless an edge has been cut before: then refused | refused |
 | Locating holes, a file measured from a locator hole | after turns over only, as before | refused |
 
