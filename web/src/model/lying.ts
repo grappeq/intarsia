@@ -3,7 +3,7 @@
 // by hand, a flip of each of the material's axes or none: a point `p` of the first lie lies at `size - p` along a flipped axis, as the
 // core's `point_as_lying` has it. Free of the window and of the core, so that it can be tested.
 
-import type { DesignRegion, FlatArea, Feature, Ring } from "../core/types";
+import type { DesignRegion, EdgeAlong, FlatArea, Feature, Ring } from "../core/types";
 import { faceOfShape, type KeyFace } from "./shapeFaces";
 import type { Shown } from "./shown";
 import type { ShapeTag } from "./tiedLook";
@@ -58,7 +58,24 @@ export function shownLying(parts: readonly Shown[], flips: Flips | null, size: S
 /** A ring seen as the material lies: its points turned, and the ring turned round where an odd number of the plan's axes are turned, so that it winds as it did. */
 function ringLying(ring: Ring, flips: Flips, size: Size): Ring {
   const turned = ring.map(([x, y]): [number, number] => [flips[0] > 0 ? x : size[0] - x, flips[1] > 0 ? y : size[1] - y]);
-  return flips[0] * flips[1] < 0 ? turned.reverse() : turned;
+  return reversing(flips) ? turned.reverse() : turned;
+}
+
+/** Whether a ring is turned round (an odd number of the plan's axes are turned): its places then count from the other end. */
+const reversing = (flips: Flips): boolean => flips[0] * flips[1] < 0;
+
+/**
+ * A place on an `n`-point ring as the ring lies turned round: point `k` is point `n - 1 - k` of the reversed ring, so the place
+ * `k + f` between points `k` and `k + 1` is `n - 1 - (k + f)`, wrapped into 0 to below `n` (the closing edge included).
+ */
+function placeReversed(place: number, n: number): number {
+  const at = (((n - 1 - place) % n) + n) % n;
+  return at >= n ? 0 : at;
+}
+
+/** The stretch a bevel runs along, on the ring as it lies: the places reversed with the ring, and the ends swapped, for the stretch still runs forward along the stored points. */
+function alongLying(along: EdgeAlong, n: number): EdgeAlong {
+  return { from: placeReversed(along.to, n), to: placeReversed(along.from, n) };
 }
 
 function areaLying(area: FlatArea, flips: Flips, size: Size): FlatArea {
@@ -71,6 +88,9 @@ function areaLying(area: FlatArea, flips: Flips, size: Size): FlatArea {
 export function regionLying<R extends Pick<DesignRegion, "outer" | "holes"> & { feature?: Feature }>(region: R, flips: Flips, size: Size): R {
   const out = { ...region, outer: ringLying(region.outer, flips, size), holes: region.holes.map((hole) => ringLying(hole, flips, size)) };
   if (region.feature?.areas) out.feature = { ...region.feature, areas: region.feature.areas.map((area) => areaLying(area, flips, size)) };
+  // A bevel along part of the rim counts its places along the outer ring: they turn with it.
+  const along = region.feature?.edge?.along;
+  if (along && reversing(flips) && region.feature?.edge) out.feature = { ...(out.feature ?? region.feature), edge: { ...region.feature.edge, along: alongLying(along, region.outer.length) } };
   return out;
 }
 
