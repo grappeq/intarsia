@@ -15,14 +15,29 @@ use std::rc::Rc;
 
 use crate::against::ModelMap;
 use crate::asked::{bevels_of, rings_of, Asked};
-use crate::project::Project;
+use crate::project::{Project, Task};
 use crate::sim::HeightMap;
+
+/// Whether step `index` is of a kind that can ask anything of a part: a
+/// chamfer or a thread tied to one.
+pub(crate) fn asks(project: &Project, index: usize) -> bool {
+    project
+        .steps
+        .get(index)
+        .is_some_and(|step| step.from_model.is_some() && matches!(step.task, Task::Chamfer { .. } | Task::Thread { .. }))
+}
 
 /// Takes in what step `index` of `project` asks of the parts `checked`, as
 /// the step's side sees them, once it has cut the stock to `stock`, the
 /// stock of that side: see `Pass::ask` in the timeline. `before` is the stock
 /// over each part checked before the step, in the order of `checked`.
 pub(crate) fn take_in(project: &Project, index: usize, stock: &HeightMap, checked: &[(u32, &str, &ModelMap)], before: &[Option<Vec<f32>>], asked: &mut Rc<Asked>) {
+    // Only a chamfer or a thread tied to a part asks anything
+    // ([`bevels_of`], [`rings_of`]): no other step has the project as it
+    // lies made for it.
+    if !asks(project, index) {
+        return;
+    }
     let after = crate::turn::stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
     let lying = if after { crate::turn::as_it_lies(project, index) } else { Cow::Borrowed(project) };
     let Some(step) = lying.steps.get(index) else {
