@@ -1076,7 +1076,8 @@ fn taken_through(
                     .iter()
                     .filter(|r| !r.open)
                     .filter_map(|r| {
-                        let f = r.feature.as_ref().filter(|f| f.model == *id && !f.lost)?;
+                        // Of the face first up: the stock is read as it sees it.
+                        let f = r.feature.as_ref().filter(|f| f.model == *id && !f.lost && crate::turn::shapes::face_of(&f.key) == crate::turn::Face::Top)?;
                         let f = crate::project::Feature {
                             areas: f.areas.iter().map(|a| design.placed_area(a)).collect(),
                             ..f.clone()

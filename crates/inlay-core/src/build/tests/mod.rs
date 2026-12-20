@@ -53,6 +53,7 @@ pub(crate) fn project() -> Project {
             mirror: false,
             layers: Vec::new(),
             models: Vec::new(),
+            laid_mirror: false,
             regions: vec![
                 DesignRegion {
                     open: false,

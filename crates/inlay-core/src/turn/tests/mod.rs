@@ -9,9 +9,12 @@ pub(crate) mod file;
 mod across;
 mod builds;
 mod list;
+pub(crate) mod place;
 mod places;
+mod shapes;
 mod sides;
 mod tabs;
+mod unreached;
 
 /// A file of side 1 in a list with a turn, as the same file is in the list
 /// without the turn: its one header line that says the side taken out, and
@@ -273,26 +276,29 @@ fn a_mirrored_or_scaled_drawing_is_turned_as_it_is_placed() {
     }
 }
 
+/// A step after a turn over that holds the part's shapes seen from the face
+/// first up, tied to the part or not, is refused in words, before anything
+/// else is said: that face is underneath. The same step before the turn is
+/// not.
 #[test]
-fn a_step_tied_to_the_part_after_a_turn_is_refused_in_words() {
+fn a_step_after_a_turn_on_the_first_face_shapes_is_refused_in_words() {
     let mut tied = pocket("tied", 0, 1.0);
     tied.from_model = Some(FromModel::default());
     let mut later = tied.clone();
     later.id = "later".into();
-    let p = board(vec![tied.clone(), turn("t", Axis::Y), later]);
+    let mut p = board(vec![tied.clone(), turn("t", Axis::Y), later]);
+    let feature = crate::project::tests::sample_with_model_shapes().design.unwrap().regions.into_iter().find_map(|r| r.feature).unwrap();
+    p.design.as_mut().unwrap().regions[0].feature = Some(feature.clone());
+    let words = "Its shapes are the part's seen from the face first up, which is not up on this side: choose the part's shapes seen from the face first underneath, or move the step.";
     assert!(refusals(&p, 0).is_empty());
-    let said = refusals(&p, 2);
-    assert_eq!(said.len(), 1);
-    assert!(said[0].contains("cut before the first turn only") && said[0].contains("not built yet"), "{said:?}");
+    assert_eq!(refusals(&p, 2), [words]);
     // A part's shape in a step that is not tied, too.
     let mut q = board(vec![turn("t", Axis::X), pocket("b", 0, 1.0)]);
-    let feature = crate::project::tests::sample_with_model_shapes().design.unwrap().regions.into_iter().find_map(|r| r.feature).unwrap();
     q.design.as_mut().unwrap().regions[0].feature = Some(feature);
-    let said = refusals(&q, 1);
-    assert!(said.len() == 1 && said[0].starts_with("Its shapes are the part's"), "{said:?}");
+    assert_eq!(refusals(&q, 1), [words]);
     // Through a build, before anything else is said.
     let built = crate::build::build(&p, "later", crate::build::Part::Pocket);
-    assert!(matches!(&built, Err(e) if e[0].contains("cut before the first turn only")), "{built:?}");
+    assert!(matches!(&built, Err(e) if e[0] == words), "{built:?}");
 }
 
 #[test]

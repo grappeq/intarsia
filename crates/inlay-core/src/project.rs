@@ -1274,6 +1274,14 @@ pub struct Design {
     /// The 3D models placed in the stock, each a part to be cut from it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<PlacedModel>,
+    /// Of the project as the material lies after a turn
+    /// (`turn::as_it_lies`): `mirror` was turned by the turn, not drawn so,
+    /// and a part's shapes are kept mirrored already, each point where it
+    /// lies, its rings in the order they are kept, so that what reads them
+    /// as they are kept finds them where they lie; placing them turns their
+    /// order round as it does a drawn shape's. Never in a file.
+    #[serde(skip)]
+    pub laid_mirror: bool,
 }
 
 /// Which side of a model is up in the stock, by the axes of its file. A
@@ -2014,10 +2022,21 @@ impl Design {
     /// A point of the drawing as it sits on the stock: mirrored if
     /// asked, then scaled.
     fn placed(&self, p: &Point) -> Point {
-        [
-            if self.mirror { self.width - p[0] } else { p[0] } * self.scale,
-            p[1] * self.scale,
-        ]
+        self.placed_of(p, false)
+    }
+
+    /// As [`Design::placed`], of a point of a part's shape where `of_part`:
+    /// in the project as the material lies after a turn that mirrors the
+    /// drawing ([`Design::laid_mirror`]) its points are kept laid already,
+    /// and are not mirrored again.
+    fn placed_of(&self, p: &Point, of_part: bool) -> Point {
+        let mirror = self.mirror && !(of_part && self.laid_mirror);
+        [if mirror { self.width - p[0] } else { p[0] } * self.scale, p[1] * self.scale]
+    }
+
+    /// Whether shape `id` is a part's.
+    fn of_part(&self, id: u32) -> bool {
+        self.regions.iter().any(|r| r.id == id && r.feature.is_some())
     }
 
     /// The filled regions with these ids as they sit on the stock:
@@ -2027,7 +2046,10 @@ impl Design {
         self.regions
             .iter()
             .filter(|r| ids.contains(&r.id) && !r.open)
-            .map(|r| Region::with_holes(self.placed_ring(&r.outer), r.holes.iter().map(|h| self.placed_ring(h)).collect()))
+            .map(|r| {
+                let part = r.feature.is_some();
+                Region::with_holes(self.placed_ring(&r.outer, part), r.holes.iter().map(|h| self.placed_ring(h, part)).collect())
+            })
             .collect()
     }
 
@@ -2035,14 +2057,14 @@ impl Design {
     /// [`Design::placed_regions`] places a shape.
     pub fn placed_area(&self, area: &FlatArea) -> FlatArea {
         FlatArea {
-            outer: self.placed_ring(&area.outer),
-            holes: area.holes.iter().map(|h| self.placed_ring(h)).collect(),
+            outer: self.placed_ring(&area.outer, true),
+            holes: area.holes.iter().map(|h| self.placed_ring(h, true)).collect(),
             ..area.clone()
         }
     }
 
-    fn placed_ring(&self, ring: &Ring) -> Ring {
-        let mut out: Ring = ring.iter().map(|p| self.placed(p)).collect();
+    fn placed_ring(&self, ring: &Ring, of_part: bool) -> Ring {
+        let mut out: Ring = ring.iter().map(|p| self.placed_of(p, of_part)).collect();
         if self.mirror {
             // Mirroring flips the winding; restore it.
             out.reverse();
@@ -2069,7 +2091,7 @@ impl Design {
     /// not have, or a place past the ring's last edge.
     pub fn placed_point(&self, id: u32, ring: u32, at: f64) -> Option<Point> {
         let ring = self.stored_ring(id, ring)?;
-        stored_point(ring, at).map(|q| self.placed(&q))
+        stored_point(ring, at).map(|q| self.placed_of(&q, self.of_part(id)))
     }
 
     /// The stretch of the ring `ring` of the shape `id` from the place
@@ -2092,7 +2114,8 @@ impl Design {
             k += 1.0;
         }
         places.push(end);
-        let at = |v: f64| self.placed(&stored_point(ring, v.rem_euclid(n)).expect("on the outline"));
+        let part = self.of_part(id);
+        let at = |v: f64| self.placed_of(&stored_point(ring, v.rem_euclid(n)).expect("on the outline"), part);
         let mut out = vec![at(from)];
         for w in places.windows(2) {
             let (a, b) = (at(w[0]), at(w[1]));
@@ -2114,7 +2137,7 @@ impl Design {
         let region = self.regions.iter().find(|r| r.id == id && !r.open)?;
         let along = region.feature.as_ref()?.edge?.along?;
         let points = stretch_points(&region.outer, along.from, along.to)?;
-        Some(points.iter().map(|p| self.placed(p)).collect())
+        Some(points.iter().map(|p| self.placed_of(p, true)).collect())
     }
 
     /// The open lines with these ids as they sit on the stock, each
@@ -4296,6 +4319,7 @@ pub(crate) mod tests {
                 mirror: false,
                 layers: Vec::new(),
                 models: Vec::new(),
+                laid_mirror: false,
                 regions: vec![
                     DesignRegion {
                         open: false,

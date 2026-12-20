@@ -899,6 +899,7 @@ fn from_groups(groups: &Groups, source_name: &str, gap: f64) -> Result<SvgImport
             regions,
             layers,
             models: Vec::new(),
+            laid_mirror: false,
         },
         report,
     })

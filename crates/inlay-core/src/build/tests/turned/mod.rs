@@ -24,9 +24,11 @@ use std::collections::BTreeMap;
 
 use crate::turn::Axis;
 
+mod both_faces;
 mod check;
 mod cut_into;
 mod files;
+mod kinds;
 mod meet;
 mod scenes;
 mod shifted;
