@@ -12,10 +12,13 @@
 //! turn about the upright axis, where its box lies and how high it is
 //! lifted, worked out from the material's turn.
 //!
-//! Only a lie that keeps the material's Z an axis, as every turn over does,
-//! is written so. A part turned by an angle about the upright axis and then
-//! stood on an edge of the material is turned about a level axis, which no
-//! placing holds: that waits for slice 6, as the plan says.
+//! Every one of the 24 lies is written so where the material's Z stays
+//! upright (the face first up or the one underneath up, spun or not), and
+//! where the part's own turn about the upright axis is a whole number of
+//! quarter turns. A part turned by another angle and then stood on an edge
+//! of the material is turned about a level axis, which no placing holds:
+//! that waits for slice 6, as the plan says, and is refused in words
+//! ([`unlaid`]).
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -66,13 +69,15 @@ fn times(a: [[i8; 3]; 3], b: [[i8; 3]; 3]) -> [[i8; 3]; 3] {
     m
 }
 
-/// The signs of a lie that keeps each of the material's axes where it was
-/// or turns it end for end, as a turn over does: of X, of Y and of Z. None
-/// for any other lie.
-fn signs(lie: Lie) -> Option<[i8; 3]> {
+/// Of each axis of the material as it lies (X, Y, Z), the axis of the
+/// material as it first lay that it runs along, and whether the same way
+/// (1) or end for end (-1): a lie is a turn by quarters, so each is one.
+fn axes(lie: Lie) -> [(usize, i8); 3] {
     let m = lie.rotation();
-    let plain = (0..3).all(|i| (0..3).all(|j| i == j || m[i][j] == 0));
-    plain.then_some([m[0][0], m[1][1], m[2][2]])
+    [0, 1, 2].map(|i| {
+        let j = (0..3).find(|&j| m[i][j] != 0).unwrap_or(i);
+        (j, m[i][j])
+    })
 }
 
 /// Where a point of the material lies once it lies as `lie`: `p` is in the
@@ -80,12 +85,62 @@ fn signs(lie: Lie) -> Option<[i8; 3]> {
 /// Z above its bottom, of a material `size` large as it first lay; the answer
 /// is X and Y from the lower left corner of the material as it lies and Z
 /// above the bottom it lies on. Turned over about Y, `x, y, z` of a material
-/// `w` wide and `t` thick lies at `w - x, y, t - z`. None for a lie that does
-/// not keep the material's axes ([`placed_as_lying`]).
+/// `w` wide and `t` thick lies at `w - x, y, t - z`; stood on its back edge
+/// (about X by 90), at `x, t - z, y`; spun a quarter on the bed (about Z by 90),
+/// at `h - y, x, z`. Some for every lie.
 pub fn point_as_lying(lie: Lie, size: [f64; 3], p: [f64; 3]) -> Option<[f64; 3]> {
-    let s = signs(lie)?;
-    let along = |k: usize| if s[k] > 0 { p[k] } else { size[k] - p[k] };
-    Some([along(0), along(1), along(2)])
+    Some(axes(lie).map(|(j, s)| if s > 0 { p[j] } else { size[j] - p[j] }))
+}
+
+/// Why a part cannot be placed as the material lies ([`lying`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Unlaid {
+    /// Laid on its other face, it stands higher than the material is thick.
+    TooHigh,
+    /// Stood on an edge, a part turned by this many degrees in its place,
+    /// not a whole number of quarter turns, is turned about a level axis.
+    Turned(f64),
+    /// Stood on an edge, it does not stand inside the material: it reaches
+    /// past the edge up or the one underneath, or above the face first up.
+    Outside,
+}
+
+impl Unlaid {
+    /// Of a step on the shapes of the part placed as `placed` says, cut with
+    /// the material lying as `lie`: why the step is not cut, in words.
+    fn step_words(self, placed: &PlacedModel, lie: Lie) -> String {
+        match self {
+            Unlaid::TooHigh => format!(
+                "\"{}\" stands higher than the material is thick, so it cannot be laid on its other face: a step on its shapes is not cut after the turn. Lower the part into the material, or move the step above the turn.",
+                placed.name
+            ),
+            Unlaid::Turned(turn) => format!(
+                "\"{}\" is turned by {} degrees in its place: seen from an edge it is not built yet. Turn it by a whole number of quarter turns in its place, or move the step above the turn.",
+                placed.name,
+                super::said(turn)
+            ),
+            Unlaid::Outside => format!(
+                "\"{}\" does not stand inside the material with {} up: a step on its shapes is not cut after the turn. Place the part inside the material, or move the step above the turn.",
+                placed.name,
+                lie.up().words()
+            ),
+        }
+    }
+
+    /// Of the part placed as `placed` says, seen from `face` of the
+    /// material: why it has no shapes seen from there, in words.
+    pub(crate) fn shape_words(self, placed: &PlacedModel, face: crate::turn::Face) -> String {
+        match self {
+            Unlaid::TooHigh => format!("\"{}\" stands higher than the material is thick: it has no shapes seen from {}.", placed.name, face.words()),
+            Unlaid::Turned(turn) => format!(
+                "\"{}\" is turned by {} degrees in its place: seen from an edge it is not built yet, so it has no shapes seen from {}. Turn it by a whole number of quarter turns in its place.",
+                placed.name,
+                super::said(turn),
+                face.words()
+            ),
+            Unlaid::Outside => format!("\"{}\" does not stand inside the material with {} up: it has no shapes seen from it.", placed.name, face.words()),
+        }
+    }
 }
 
 /// The part placed as `placed` says, as the material lying as `lie` sees it:
@@ -100,48 +155,80 @@ pub fn point_as_lying(lie: Lie, size: [f64; 3], p: [f64; 3]) -> Option<[f64; 3]>
 /// stale lies as stale. A turn about the upright axis is kept from -360 to
 /// 360 degrees, as a placing has it.
 ///
-/// None for a lie that does not keep the material's axes, and for a part
-/// that stands higher than the material is thick, which cannot be laid on
-/// its other face: the project refuses such a part already.
+/// None for a part that cannot be placed so ([`Unlaid`]): laid on its other
+/// face, one that stands higher than the material is thick, which the
+/// project refuses already; stood on an edge, one turned in its place by an
+/// angle that is not a whole number of quarter turns, and one that does not
+/// stand inside the material as it then lies.
 pub fn placed_as_lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Option<PlacedModel> {
+    lying(placed, lie, size).ok()
+}
+
+/// [`placed_as_lying`], with why a part cannot be placed so.
+pub(crate) fn lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Result<PlacedModel, Unlaid> {
     if lie == Lie::FIRST {
-        return Some(placed.clone());
+        return Ok(placed.clone());
     }
-    let s = signs(lie)?;
     let m = lie.rotation();
+    let ax = axes(lie);
+    // Whether the material's Z stays upright: the face first up or the one
+    // underneath up, spun or not.
+    let upright = ax[2].0 == 2;
+    // Stood on an edge, the part's own turn is a whole number of quarter
+    // turns, taken into the turn of the material: k of them.
+    let k = if upright {
+        0
+    } else {
+        let quarters = (placed.turn / 90.0).round();
+        if (placed.turn - 90.0 * quarters).abs() > 1e-9 {
+            return Err(Unlaid::Turned(placed.turn));
+        }
+        (quarters as i64).rem_euclid(4) as usize
+    };
     // The material's turn, after the part's own standing and its turn:
-    // L · Rz(turn) · S(up) = Rz(±turn) · L · S(up), the sign Z's, and
-    // L · S(up) = Rz(quarters) · S(up') for the one side up' that has the
-    // file's direction L turns to +Z.
-    let whole = times(m, stood(placed.up));
+    // L · Rz(turn) · S(up) = Rz(±turn) · L · S(up) where L keeps Z upright,
+    // the sign Z's; and L · Rz(k) · S(up) = Rz(quarters) · S(up') for the
+    // one side up' that has the file's direction L turns to +Z.
+    let whole = times(times(m, spun(k)), stood(placed.up));
     let (up, quarters) = Up::ALL
         .iter()
         .flat_map(|&up| (0..4).map(move |q| (up, q)))
-        .find(|&(up, q)| times(spun(q), stood(up)) == whole)?;
+        .find(|&(up, q)| times(spun(q), stood(up)) == whole)
+        .ok_or(Unlaid::Turned(placed.turn))?;
     // The part's own box with the new side up: the old one, its axes
-    // taken over by Rz(-quarters) · L.
-    let own = times(spun(4 - quarters % 4), m);
+    // taken over by Rz(-quarters) · L · Rz(k).
+    let own = times(times(spun(4 - quarters % 4), m), spun(k));
     let along = |i: usize| (0..3).map(|j| f64::from(own[i][j].unsigned_abs()) * placed.size[j]).sum::<f64>();
-    let mut turn = f64::from(s[2]) * placed.turn + 90.0 * quarters as f64;
+    let mut turn = if upright { f64::from(ax[2].1) * placed.turn + 90.0 * quarters as f64 } else { 90.0 * quarters as f64 };
     if turn > PlacedModel::MOST_TURN {
         turn -= 360.0;
     } else if turn < -PlacedModel::MOST_TURN {
         turn += 360.0;
     }
-    // The box round the part, as the project places it, taken over whole.
+    // The box round the part, as the project places it, taken over whole:
+    // each axis as it lies from the axis it runs along as it first lay.
     let [x0, y0, x1, y1] = placed.bounds();
-    let ends = |k: usize, low: f64, high: f64| if s[k] > 0 { (low, high) } else { (size[k] - high, size[k] - low) };
-    let (x, _) = ends(0, x0, x1);
-    let (y, _) = ends(1, y0, y1);
-    let (z, _) = ends(2, placed.lift, placed.lift + placed.size[2]);
+    let (low, high) = ([x0, y0, placed.lift], [x1, y1, placed.lift + placed.size[2]]);
+    let ends = |i: usize| {
+        let (j, s) = ax[i];
+        if s > 0 { (low[j], high[j]) } else { (size[j] - high[j], size[j] - low[j]) }
+    };
+    let (x, _) = ends(0);
+    let (y, _) = ends(1);
+    let (z, top) = ends(2);
     // Laid on its other face, a part the project lets stand in the material
     // (`Project::model_checks`, a lift too small to be said being none)
     // stands on the bottom, and no other.
     let lift = if placed.lift > SLACK { placed.lift } else { 0.0 };
-    if s[2] < 0 && lift + placed.size[2] > size[2] + SLACK {
-        return None;
+    if upright && ax[2].1 < 0 && lift + placed.size[2] > size[2] + SLACK {
+        return Err(Unlaid::TooHigh);
     }
-    Some(PlacedModel {
+    // Stood on an edge, it stands inside the material: within its thickness
+    // as it first lay, and between the edge up and the one underneath.
+    if !upright && (lift + placed.size[2] > size[2] + SLACK || z < -SLACK || top > size[ax[2].0] + SLACK) {
+        return Err(Unlaid::Outside);
+    }
+    Ok(PlacedModel {
         up,
         turn: turn + 0.0,
         at: [x + 0.0, y + 0.0],
@@ -153,11 +240,9 @@ pub fn placed_as_lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Option
 
 /// Of `step`, cut with the material lying as `lie`, in words: each part it
 /// holds shapes of that cannot be placed as the material lies
-/// ([`placed_as_lying`]), and why: it stands higher than the material is
-/// thick, so it cannot be laid on its other face, or the material lies in a
-/// way no part is turned into yet. Such a part would stand as the material
-/// first lay among shapes that lie turned: the step is refused, never built
-/// from it. Empty as the material first lies.
+/// ([`placed_as_lying`]), and why ([`Unlaid`]). Such a part would stand as
+/// the material first lay among shapes that lie turned: the step is
+/// refused, never built from it. Empty as the material first lies.
 pub(crate) fn unlaid(project: &Project, step: &crate::project::Step, lie: Lie) -> Vec<String> {
     let Some(design) = project.design.as_ref().filter(|_| lie != Lie::FIRST) else {
         return Vec::new();
@@ -172,17 +257,9 @@ pub(crate) fn unlaid(project: &Project, step: &crate::project::Step, lie: Lie) -
         }
         seen.push(feature.model);
         let Some(placed) = design.models.iter().find(|m| m.id == feature.model) else { continue };
-        if placed_as_lying(placed, lie, size).is_some() {
-            continue;
+        if let Err(why) = lying(placed, lie, size) {
+            out.push(why.step_words(placed, lie));
         }
-        out.push(if signs(lie).is_none() {
-            format!("\"{}\" cannot be placed as the material lies: only a turn over is built. Move the step above the turn.", placed.name)
-        } else {
-            format!(
-                "\"{}\" stands higher than the material is thick, so it cannot be laid on its other face: a step on its shapes is not cut after the turn. Lower the part into the material, or move the step above the turn.",
-                placed.name
-            )
-        });
     }
     out
 }
@@ -190,11 +267,10 @@ pub(crate) fn unlaid(project: &Project, step: &crate::project::Step, lie: Lie) -
 /// The triangles of a part set in the stock, mm above its bottom, as the
 /// material lying as `lie` has them: each point where [`point_as_lying`]
 /// takes it, each triangle wound as it was, so that a face that looked out
-/// of the part still does. None for a lie that does not keep the material's
-/// axes.
+/// of the part still does: a turn, never a mirror. Some for every lie.
 pub fn triangles_as_lying(triangles: &[Triangle], lie: Lie, size: [f64; 3]) -> Option<Vec<Triangle>> {
-    signs(lie)?;
-    let at = |p: [f64; 3]| point_as_lying(lie, size, p).expect("a lie that keeps the axes");
+    let ax = axes(lie);
+    let at = |p: [f64; 3]| ax.map(|(j, s)| if s > 0 { p[j] } else { size[j] - p[j] });
     Some(triangles.iter().map(|t| t.map(at)).collect())
 }
 
@@ -207,7 +283,9 @@ pub fn triangles_as_lying(triangles: &[Triangle], lie: Lie, size: [f64; 3]) -> O
 ///
 /// Every point of a part turned over is taken where the turn takes it
 /// ([`triangles_as_lying`]): no triangle is read again from the part's
-/// file, and none is added or left out.
+/// file, and none is added or left out. Stood on an edge, the triangles
+/// that stood upright and were set aside ([`Model::standing`]) are taken
+/// too, as they then lie.
 pub fn parts_as_lying(parts: &Parts, models: &[PlacedModel], lie: Lie, size: [f64; 3]) -> Parts {
     if lie == Lie::FIRST {
         return parts.clone();
@@ -250,11 +328,18 @@ thread_local! {
 /// `model`, the part placed as `placed` says, as the material lying as `lie`
 /// has it: kept, or made. None for a lie that does not keep the axes.
 fn turned(model: &Model, placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Option<Rc<Model>> {
-    let key = format!("{}|{:?}|{:?}|{}", crate::parts::part_key(placed), lie.rotation(), size.map(f64::to_bits), model.triangles().len());
+    let key = format!("{}|{:?}|{:?}|{}|{}", crate::parts::part_key(placed), lie.rotation(), size.map(f64::to_bits), model.triangles().len(), model.standing().len());
     if let Some(kept) = TURNED.with(|kept| kept.borrow().iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone())) {
         return Some(kept);
     }
-    let made = Rc::new(Model::new(&triangles_as_lying(model.triangles(), lie, size)?));
+    // Stood on an edge, what stood upright lies, and what lay stands: the
+    // triangles set aside are taken too. Upright still, they would be set
+    // aside again.
+    let mut all = model.triangles().to_vec();
+    if axes(lie)[2].0 != 2 {
+        all.extend_from_slice(model.standing());
+    }
+    let made = Rc::new(Model::new(&triangles_as_lying(&all, lie, size)?));
     TURNED.with(|kept| {
         let mut kept = kept.borrow_mut();
         kept.retain(|(k, _)| *k != key);

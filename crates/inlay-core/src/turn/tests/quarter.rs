@@ -6,7 +6,7 @@ use super::*;
 
 /// Every lie quarter turns about X, Y and Z reach from the first, in the
 /// order they are found.
-fn all_lies() -> Vec<Lie> {
+pub(crate) fn all_lies() -> Vec<Lie> {
     let mut found = vec![Lie::FIRST];
     let mut k = 0;
     while k < found.len() {

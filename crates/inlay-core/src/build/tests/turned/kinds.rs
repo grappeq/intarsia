@@ -39,7 +39,7 @@ use crate::turn::shapes::features_of_face;
 use crate::turn::{Axis, Face, Lie, Turn};
 
 /// The material's thickness.
-const T: f64 = 12.0;
+pub(super) const T: f64 = 12.0;
 
 fn sized(size: Size) -> [f64; 2] {
     if size == Size::Whole { [70.0, 50.0] } else { [70.02, 50.03] }
@@ -48,7 +48,7 @@ fn sized(size: Size) -> [f64; 2] {
 /// The round plate with a bevelled rim and a hole through it, and its
 /// faces as a reader gives them: the rim's wall, the bevel, the top, the
 /// hole's wall, the bottom.
-fn bevelled_plate() -> (Vec<Triangle>, Vec<PartFace>) {
+pub(super) fn bevelled_plate() -> (Vec<Triangle>, Vec<PartFace>) {
     use crate::geom::fixtures::circle;
     use crate::model::fixtures::{band, inside_out};
     let n = 64;
@@ -89,7 +89,7 @@ fn upright() -> PlacedModel {
 
 /// The steps of every kind, on the shapes `found` with ids from 100: the
 /// outline's, the hole's and the bevel's.
-fn steps_on(found: &[Found]) -> Vec<Step> {
+pub(super) fn steps_on(found: &[Found]) -> Vec<Step> {
     let id_of = |what: &dyn Fn(&Found) -> bool| 100 + found.iter().position(|f| what(f)).unwrap_or_else(|| panic!("not found among {:?}", found.iter().map(|f| (f.feature.kind, f.feature.hole.is_some(), f.feature.edge.is_some(), f.feature.key.clone())).collect::<Vec<_>>())) as u32;
     let outline = id_of(&|f| f.feature.kind == FeatureKind::Outline);
     let hole = id_of(&|f| f.feature.hole.is_some());
@@ -163,12 +163,12 @@ fn listed(size: Size, placing: &PlacedModel, face: Face, over: &[Axis]) -> (Proj
 }
 
 /// The moves of a file: each line that moves the tool, its words.
-fn moves(built: &Built) -> Vec<Vec<String>> {
+pub(super) fn moves(built: &Built) -> Vec<Vec<String>> {
     built.gcode.lines().filter(|l| l.starts_with('G')).map(|l| l.split_whitespace().map(str::to_string).collect()).collect()
 }
 
 /// Whether two words of a move are one, a number to the thousandth.
-fn same_word(a: &str, b: &str) -> bool {
+pub(super) fn same_word(a: &str, b: &str) -> bool {
     match (a.get(1..).map(str::parse::<f64>), b.get(1..).map(str::parse::<f64>)) {
         (Some(Ok(u)), Some(Ok(v))) if a.chars().next() == b.chars().next() => (u - v).abs() <= 0.001 + 1e-9,
         _ => a == b,
