@@ -102,6 +102,10 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
+/* In Export the list stands in a section with no padding of its own: it keeps the panel's margin, as the lines beside it do. */
+.export > .part-lines {
+  margin: 4px 16px;
+}
 .part-lines li > .help-mark {
   flex: none;
 }
