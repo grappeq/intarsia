@@ -130,7 +130,12 @@ pub(super) mod down_to_the_part {
     use crate::project::ToModel;
     use std::rc::Rc;
 
+    mod bevels;
     mod cases;
+    mod slopes_held;
+    mod slopes_left;
+    mod slopes_rapids;
+    mod slopes_told;
 
     /// The stock's size round each part, mm: the part stands at 15, 15.
     const STOCK: (f64, f64) = (75.0, 65.0);
@@ -1876,7 +1881,7 @@ pub(super) mod down_to_the_part {
     /// A pocket held to the fillet round a pocket's floor, with one tool
     /// and two, with an allowance and without: simulated, no problem;
     /// nothing cut into the part, the allowance left; every move that
-    /// cuts stands within the fillet grown by the widest tool; the stock
+    /// cuts stands within the fillet grown by the bound; the stock
     /// far from the fillet is as it was, and it takes less time than the
     /// pocket on the part's outline, which clears the whole part. If
     /// this fails, a pocket held to a face clears where it was not asked
@@ -1902,7 +1907,7 @@ pub(super) mod down_to_the_part {
                 // Where it cuts: within the fillet grown by 6, and never
                 // below its lowest point less the allowance.
                 let design = p.design.as_ref().unwrap();
-                let bound = offset(&union(&design.placed_regions(&faces)), 6.0 + 0.01);
+                let bound = offset(&union(&design.placed_regions(&faces)), crate::build::down_to_part::bound_past(6.0) + 0.01);
                 let moves = cutting(&alone.built);
                 assert!(!moves.is_empty(), "{what}");
                 for m in &moves {
@@ -2144,7 +2149,7 @@ pub(super) mod down_to_the_part {
             assert_eq!(alone.problems, [], "{what}");
             let found = held(&alone.map, &map_of(&p, &part), 3.175 / 2.0, 0.2);
             assert!(found.cut < 0.05 && found.least > 0.2 - 0.06, "{what}: cut {}, least {}", found.cut, found.least);
-            let bound = offset(&union(&p.design.as_ref().unwrap().placed_regions(&ids)), 6.0 + 0.01);
+            let bound = offset(&union(&p.design.as_ref().unwrap().placed_regions(&ids)), crate::build::down_to_part::bound_past(6.0) + 0.01);
             let moves = cutting(&alone.built);
             assert!(!moves.is_empty() && moves.iter().all(|m| bound.iter().any(|r| r.contains([m[0], m[1]]))), "{what}");
             assert!(moves.iter().all(|m| m[2] > -(12.0 - 6.0 - lift - 0.2) - 1e-6), "{what}");

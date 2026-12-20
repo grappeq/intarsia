@@ -135,6 +135,11 @@ pub(super) struct Band {
     /// Of the model's areas that run past the part's open edges into the
     /// waste, with the tool let past them: how far each runs.
     pub(super) open: Vec<OpenRun>,
+    /// What of `regions` a piece of a split area takes in past its mouths
+    /// only to run the tool out into (see `mouths.rs`), and the ring of waste
+    /// round a part a pocket on its outline clears beside its open levels:
+    /// not asked, so what the tool leaves of it is not said to be left uncut.
+    pub(super) run_out: Vec<Region>,
 }
 
 impl Band {

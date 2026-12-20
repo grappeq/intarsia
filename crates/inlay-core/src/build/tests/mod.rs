@@ -28,6 +28,7 @@ mod output;
 mod general;
 mod pieces;
 mod mouths;
+mod open_ring;
 mod turned;
 mod sheet;
 use self::clearing::*;

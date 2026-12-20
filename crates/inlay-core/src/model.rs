@@ -555,6 +555,77 @@ pub(crate) mod fixtures {
         t
     }
 
+    /// A block 40 by 30 by 10, sharp but for its top edge along y = 0 from
+    /// x = `x0` to `x1`, bevelled `drop` down at `angle` degrees off upright,
+    /// as wide as they give. Its triangles a face after another, each face's
+    /// in one plane, as [`crate::edges::plane_faces`] reads them.
+    pub fn block_bevelled_along(x0: f64, x1: f64, drop: f64, angle: f64) -> Vec<Triangle> {
+        let w = drop * angle.to_radians().tan();
+        let (z, low) = (10.0, 10.0 - drop);
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let quad = |a, b, c, d| vec![[a, b, c], [a, c, d]];
+        let mut t: Vec<Triangle> = cap(&[[0.0, w], [40.0, w], [40.0, 30.0], [0.0, 30.0]], z);
+        for (a, b) in [(0.0, x0), (x1, 40.0)].into_iter().filter(|(a, b)| b > a) {
+            t.extend(cap(&[[a, 0.0], [b, 0.0], [b, w], [a, w]], z));
+        }
+        t.extend(quad(q(x0, 0.0, low), q(x1, 0.0, low), q(x1, w, z), q(x0, w, z)));
+        if x0 > 0.0 {
+            t.push([q(x0, 0.0, low), q(x0, w, z), q(x0, 0.0, z)]);
+        }
+        if x1 < 40.0 {
+            t.push([q(x1, 0.0, low), q(x1, 0.0, z), q(x1, w, z)]);
+        }
+        t.extend(quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, low), q(0.0, 0.0, low)));
+        for (a, b) in [(0.0, x0), (x1, 40.0)].into_iter().filter(|(a, b)| b > a) {
+            t.extend(quad(q(a, 0.0, low), q(b, 0.0, low), q(b, 0.0, z), q(a, 0.0, z)));
+        }
+        for (x, flip) in [(0.0, true), (40.0, false)] {
+            let cut = x0 <= x && x <= x1;
+            let mut pts = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, z)];
+            if cut {
+                pts.extend([q(x, w, z), q(x, 0.0, low)]);
+            } else {
+                pts.push(q(x, 0.0, z));
+            }
+            if flip {
+                pts[1..].reverse();
+            }
+            t.extend((1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]));
+        }
+        t.extend(quad(q(0.0, 30.0, 0.0), q(0.0, 30.0, z), q(40.0, 30.0, z), q(40.0, 30.0, 0.0)));
+        t.extend(cap_down(&[[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]], 0.0));
+        t
+    }
+
+    /// A plate 50 by 46, `low` thick, with a pad 40 by 30 standing on it at
+    /// 5, 8 up to height 3, the pad's edge along y = 8 bevelled `drop` down
+    /// at `angle` degrees off upright from x = 15 to 35: a bevel along part
+    /// of the rim of a pad, outside, with the plate lower beyond its foot.
+    /// The pad is [`block_bevelled_along`] squashed to its height, so its
+    /// faces are flat each as that one's are.
+    pub fn pad_bevelled_along(low: f64, drop: f64, angle: f64) -> Vec<Triangle> {
+        assert!(low + drop < 3.0);
+        // Squashed by `k`, a bevel `drop / k` down at the angle whose
+        // tangent is `w * k` is `drop` down and `w` wide.
+        let k = (3.0 - low) / 10.0;
+        let w = drop * angle.to_radians().tan();
+        let mut pad = block_bevelled_along(10.0, 30.0, drop / k, (w * k).atan().to_degrees());
+        // Its underside, the last two triangles, sits on the plate.
+        pad.truncate(pad.len() - 2);
+        let mut part: Vec<Triangle> = pad.iter().map(|t| t.map(|p| [p[0] + 5.0, p[1] + 8.0, low + p[2] * k])).collect();
+        let plate = rect(0.0, 0.0, 50.0, 46.0);
+        part.extend(band(&plate, low, &rect(5.0, 8.0, 45.0, 38.0), low));
+        part.extend(band(&plate, low, &plate, 0.0));
+        part.extend(cap_down(&plate, 0.0));
+        part
+    }
+
+    /// A part turned upside down within its own height `thick`: what was at
+    /// height z is at `thick - z`, its triangles wound to face out still.
+    pub fn upside_down(part: &[Triangle], thick: f64) -> Vec<Triangle> {
+        part.iter().map(|t| [t[0], t[2], t[1]].map(|p| [p[0], p[1], thick - p[2]])).collect()
+    }
+
     /// As [`plate_with_pocket`], with a boss 6 by 6 standing on the
     /// pocket's floor up to height `top`.
     pub fn pocket_with_island(top: f64) -> Vec<Triangle> {

@@ -64,6 +64,8 @@ export interface FaceTable {
    * the level, as it would be without the edge. What it is picked as while the open step cannot cut the edge. Missing for none.
    */
   under?: Int32Array;
+  /** By triangle, for a face picked as an edge that a slope lies over: the level or wall under it with no slope, for a step that holds neither the edge nor the slope. -1 for none. */
+  flat?: Int32Array;
   /**
    * By triangle, which of `aims` is the plain edge it stands for, -1 for none: an upright wall whose top is a plain edge's line and
    * lies on its ring (a hole's, a pocket's or the outer wall, an island's), or a level face looking up at the height of some plain
@@ -398,6 +400,7 @@ export function faceTable(part: PartPick): FaceTable {
   };
   const of = new Uint32Array(count);
   const under = new Int32Array(count).fill(-1);
+  const flat = new Int32Array(count).fill(-1);
   const rim = new Int32Array(count).fill(-1);
   const outline = part.regions.find((region) => region.feature?.kind === "outline" && !region.feature.lost);
   const others = part.regions.filter((region) => region !== outline && !region.feature?.lost && region.feature?.kind !== "outline");
@@ -524,6 +527,7 @@ export function faceTable(part: PartPick): FaceTable {
     // Each sample votes twice: for what it is, an edge first, and for what lies under the edge, as it would be without it.
     const votes = new Map<number, number>();
     const below = new Map<number, number>();
+    const overEdge = new Map<number, number>();
     // An upright wall whose top is a plain edge's line, on its ring: by the samples, the edge most of it lies under.
     const rims = new Map<number, number>();
     let sampled = 0;
@@ -540,7 +544,7 @@ export function faceTable(part: PartPick): FaceTable {
       const edge = wall ? undefined : edgeAt(edges, px, py, pz, part.thickness);
       const own = shapeAt(shapes, px, py, pz);
       // A hole's or an area's own faces are none of a slope's: the core leaves a hole's faces out of its slopes.
-      const slope = wall || edge || own ? undefined : slopeAt(slopes, px, py, pz);
+      const slope = wall || own ? undefined : slopeAt(slopes, px, py, pz);
       let aim: Aim | null = own ? { target: { shape: own.id } } : null;
       // On the outline's outer edge: the part's outer wall.
       if (!aim && outline && fromRing(outline.outer, px, py) <= BESIDE) aim = { target: { shape: outline.id } };
@@ -551,6 +555,9 @@ export function faceTable(part: PartPick): FaceTable {
       votes.set(n, (votes.get(n) ?? 0) + weight);
       const m = aimOf(aim);
       below.set(m, (below.get(m) ?? 0) + weight);
+      // Under an edge the slope that covers it, where there is one, for a step that cannot cut the edge but holds the slope.
+      const s = slope ? aimOf({ target: { shape: slope.id } }) : m;
+      overEdge.set(s, (overEdge.get(s) ?? 0) + weight);
     }
     const most = (of: Map<number, number>) => {
       let [chosen, heaviest] = [0, -1];
@@ -562,7 +569,11 @@ export function faceTable(part: PartPick): FaceTable {
     const picked = aims[chosen];
     // An edge or a slope: what lies under it, for a step open that cannot cut it. Under a slope it is made what the face is without
     // the part's slopes, once all faces are known (below).
-    if ("target" in picked && [...edges, ...slopes].some((one) => one.id === picked.target.shape)) under.fill(most(below), run.first, run.first + run.count);
+    if ("target" in picked && [...edges, ...slopes].some((one) => one.id === picked.target.shape)) {
+      const isEdge = edges.some((one) => one.id === picked.target.shape);
+      under.fill(most(isEdge ? overEdge : below), run.first, run.first + run.count);
+      if (isEdge) flat.fill(most(below), run.first, run.first + run.count);
+    }
     // More than half of the wall under one plain edge's line is that edge's wall.
     let [rimmed, rimWeight] = [-1, 0];
     for (const [id, weight] of rims) if (weight > rimWeight) [rimmed, rimWeight] = [id, weight];
@@ -601,12 +612,12 @@ export function faceTable(part: PartPick): FaceTable {
       if ("target" in aim && ids.has(aim.target.shape)) under[i] = aimOf(plain.aims[plain.of[i]]);
     }
   }
-  if (!grid) return { of, aims, under };
+  if (!grid) return { of, aims, under, flat };
   const rimNear = (x: number, y: number, z: number, reach: number): number => {
     const region = grid.near(x, y, z, reach);
     return region ? aimOf({ target: { shape: region.id } }) : -1;
   };
-  return { of, aims, under, rim, rimFlat, rimNear };
+  return { of, aims, under, flat, rim, rimFlat, rimNear };
 }
 
 /**
@@ -660,13 +671,16 @@ export function offered(aim: Aim, levels: boolean): Aim {
  * be taken out. Before all of it, the plain edge the face stands for (`rim`, -1 for none; `FaceTable.rim`), where it does not give
  * way: a plain edge gives way unless a chamfer is open (`givesWay`, `shapeHidden`), and then it is what a click on its wall takes.
  */
-export function aimPassed(table: FaceTable, aim: number, under: number, levels: boolean, yields: (shape: number) => boolean, rim = -1): Aim {
+export function aimPassed(table: FaceTable, aim: number, under: number, levels: boolean, yields: (shape: number) => boolean, rim = -1, flat = -1): Aim {
   const edge = rim >= 0 ? table.aims[rim] : undefined;
   if (edge && "target" in edge && !yields(edge.target.shape)) return edge;
   const first = offered(table.aims[aim], levels);
   if (!("target" in first) || !yields(first.target.shape)) return first;
   const next = under >= 0 ? offered(table.aims[under], levels) : null;
   if (next && "target" in next && !yields(next.target.shape)) return next;
+  // Under an edge a slope covers: the slope the step cannot take gives way to the level under the edge, as the edge did before slopes.
+  const level = flat >= 0 && flat !== under ? offered(table.aims[flat], levels) : null;
+  if (level && "target" in level && !yields(level.target.shape)) return level;
   return { reason: REASONS.notCut };
 }
 
@@ -677,7 +691,7 @@ export function aimPassed(table: FaceTable, aim: number, under: number, levels: 
  */
 export function aimOffered(table: FaceTable, triangle: number, levels: boolean, yields: (shape: number) => boolean = () => false, at?: readonly [number, number, number], reach?: number): Aim | null {
   if (triangle < 0 || triangle >= table.of.length) return null;
-  return aimPassed(table, table.of[triangle], table.under?.[triangle] ?? -1, levels, yields, rimPicked(table, triangle, at, reach));
+  return aimPassed(table, table.of[triangle], table.under?.[triangle] ?? -1, levels, yields, rimPicked(table, triangle, at, reach), table.flat?.[triangle] ?? -1);
 }
 
 /** Whether a target is picked: a level picked, or with its part whole; the part whole by its outline; another shape picked. */

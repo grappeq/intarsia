@@ -175,6 +175,13 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   axis. Its first three slices are built (the turn over, what is left between the sides, a part's other side as shapes, on the page and for an agent); the rest is not. The plan holds what the owner decided that day and seven
   points still to decide, the approach itself among them (a turn of the material as a
   step in the list); its first slice changes the screen and waits for a mockup.
+  - **Finding the origin again (slice 4) was set aside by the owner on 2026-12-20**, and
+    slice 5 (any quarter turn by hand) taken up first. Until it is built the origin after
+    a turn is the stock's corner at the L-bracket, and an error in the stock's size lies
+    whole across the line of the turn, which the page does not say. An early core of it
+    is on main and cannot be reached from the page; its reworked mockup (pins in the
+    bed's own holes) asks ten questions that wait for the owner. The plan holds where it
+    stands, under its slice 4.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.

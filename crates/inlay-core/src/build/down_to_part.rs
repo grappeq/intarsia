@@ -15,11 +15,19 @@ pub(super) struct DownTo<'m> {
     /// The stock's size, mm: no area goes past its edge.
     stock: (f64, f64),
     /// Of sloped or curved faces, what the areas are bounded to: the faces
-    /// seen from above, grown by the widest of the step's tools. None for an
-    /// outline.
+    /// seen from above, grown by [`bound_past`] the widest of the step's
+    /// tools. None for an outline.
     bound: Option<Vec<Region>>,
-    /// How far the faces are grown to make the bound, mm: the widest tool.
+    /// The widest tool, mm: the stair is never more than a quarter of it.
     reach: f64,
+    /// Of sloped or curved faces, the faces grown by the widest tool alone:
+    /// drawn in by a quarter of it, where the start is held as for an
+    /// outline ([`start_held`]); past that, out to the bound, it is held
+    /// strictly. None for an outline.
+    slack: Option<Vec<Region>>,
+    /// The sloped or curved faces, each as what is left over it is
+    /// measured. Empty for an outline.
+    slopes: Vec<super::slopes_left::Slope>,
     /// The areas kept, by the depth's bits and how far within the bound.
     kept: HashMap<(u64, u64), Vec<Region>>,
     /// Some area asked for runs out into the waste beside the part.
@@ -36,6 +44,14 @@ pub(super) struct DownTo<'m> {
 /// above never reaches wood standing at the stock's top that the level above
 /// passed by a hair.
 const BOUND_STAIR: f64 = 2.0 * crate::geom::offset::ARC_TOLERANCE + 0.002;
+
+/// How far past the faces a pocket held to them may cut, mm, for the widest
+/// of its tools `widest`: a quarter more than its width, and a hair. Each
+/// level is drawn in from it by the stair, at most a quarter of the tool
+/// ([`stair`]), so that beside a face's foot the tool still stands whole.
+pub(super) fn bound_past(widest: f64) -> f64 {
+    1.25 * widest + 0.05
+}
 
 /// For tests: the stair as it is, none, or never capped, to show what
 /// guards what.
@@ -277,6 +293,8 @@ pub(super) fn down_to_the_part_plan<'m>(
             stock: design.placed_size(),
             bound: None,
             reach: 0.0,
+            slack: None,
+            slopes: Vec::new(),
             kept: HashMap::new(),
             open: false,
         };
@@ -309,6 +327,7 @@ pub(super) fn down_to_the_part_plan<'m>(
             parts: Vec::new(),
             levels: Vec::new(),
             open: Vec::new(),
+            run_out: Vec::new(),
         });
         down.push(part);
     }
@@ -353,10 +372,10 @@ pub(super) fn owning_outline(design: &crate::project::Design, shape: u32, model:
 /// The sloped or curved faces `them` of part `model`, of outline `owner`,
 /// that a pocket down to the part is held to, as one [`DownTo`] and its
 /// band: the part's levels, none below the lowest of the faces less the
-/// allowance, each bounded to the faces grown by the widest of the step's
-/// end mills. A face with nothing to cut, or that lies off the stock, is
-/// left out, with what is said of it in `nothing`; None where none is left
-/// or nothing is to be cut of them.
+/// allowance, each bounded to the faces grown by [`bound_past`] the widest
+/// of the step's end mills. A face with nothing to cut, or that lies off
+/// the stock, is left out, with what is said of it in `nothing`; None where
+/// none is left or nothing is to be cut of them.
 #[allow(clippy::too_many_arguments)]
 fn surfaces_down_to<'m>(
     project: &Project,
@@ -372,6 +391,7 @@ fn surfaces_down_to<'m>(
 ) -> Option<(DownTo<'m>, Band)> {
     let stock = design.placed_size();
     let mut ids: Vec<u32> = Vec::new();
+    let mut slopes = Vec::new();
     let mut lowest = f64::INFINITY;
     for cut in them {
         if let Some(why) = &cut.nothing_to_cut {
@@ -388,6 +408,13 @@ fn surfaces_down_to<'m>(
         };
         lowest = lowest.min(feature.floor);
         ids.push(cut.shape);
+        let thickness = project.base.thickness;
+        slopes.push(super::slopes_left::Slope {
+            id: cut.shape,
+            region: placed,
+            top: thickness - feature.top.unwrap_or(thickness),
+            foot: thickness - feature.floor,
+        });
     }
     if ids.is_empty() {
         return None;
@@ -396,7 +423,7 @@ fn surfaces_down_to<'m>(
     let floor = project.base.thickness - lowest - to_model.allowance;
     let deepest = Some(to_model.deepest.map_or(floor, |d| d.min(floor)));
     // The widest of the step's end mills: the faces are reached from as far
-    // off as that.
+    // off as that, and a quarter more, for the stair.
     let widest = match &step.task {
         Task::Pocket { clearing_tool_ids, .. } => clearing_tool_ids
             .iter()
@@ -407,7 +434,8 @@ fn surfaces_down_to<'m>(
         _ => 0.0,
     };
     let faces = union(&design.placed_regions(&ids));
-    let bound = if widest > 0.0 { offset(&faces, widest) } else { faces };
+    let bound = if widest > 0.0 { offset(&faces, bound_past(widest)) } else { faces.clone() };
+    let slack = if widest > 0.0 { offset(&faces, widest) } else { faces };
     let others = match owner {
         Some(owner) => other_outlines(design, owner),
         None => design
@@ -426,6 +454,8 @@ fn surfaces_down_to<'m>(
         stock,
         bound: Some(bound),
         reach: widest,
+        slack: Some(slack),
+        slopes,
         kept: HashMap::new(),
         open: false,
     };
@@ -456,6 +486,7 @@ fn surfaces_down_to<'m>(
         parts: Vec::new(),
         levels: Vec::new(),
         open: Vec::new(),
+        run_out: Vec::new(),
     };
     Some((down, band))
 }
@@ -820,11 +851,14 @@ pub(super) fn down_to_the_part(
     // the part's walls, other parts and the stock's edge, every level's
     // areas meet in the same rings, as for an outline.
     // Where the strict start holds: outside what lies further within the
-    // bound than the stair ever draws a level in, and the swept short.
+    // faces grown by the widest tool than the stair ever draws a level in,
+    // and the swept short. Out to the bound past that, a quarter of the
+    // tool wider, the levels' rings beside the part and its waste are not
+    // all the same rings either, and it is held strictly there too.
     let inner: Vec<Option<Vec<Region>>> = down
         .iter()
-        .map(|part| match &part.bound {
-            Some(bound) if held_strictly() => Some(offset(bound, -(part.reach / 4.0 + SWEPT_SHORT + 0.01))),
+        .map(|part| match &part.slack {
+            Some(slack) if held_strictly() => Some(offset(slack, -(part.reach / 4.0 + SWEPT_SHORT + 0.01))),
             _ => None,
         })
         .collect();
@@ -1058,6 +1092,31 @@ pub(super) fn down_to_the_part(
                 num(margin),
                 part.said()
             );
+            if !ctx.warnings.contains(&warning) {
+                ctx.warnings.push(warning);
+            }
+        }
+    }
+    // Held to faces, what is left over a face past the stairs of the levels.
+    for (s, part) in down.iter_mut().enumerate().filter(|(_, part)| !part.slopes.is_empty()) {
+        let went: Vec<super::slopes_left::Went> = end_mills
+            .iter()
+            .enumerate()
+            .map(|(t, (tool, cutting))| super::slopes_left::Went {
+                tool,
+                stepdown: cutting.stepdown,
+                own: ctx.step.cut_overrides.get(&tool.id).is_some_and(|c| c.stepdown.is_some()),
+                depths: &depths[t][s],
+                swept: &swept[t][s],
+            })
+            .collect();
+        let mut already: Vec<(f64, &[Region])> = cut_already
+            .iter()
+            .filter(|((of, _), _)| *of == s)
+            .map(|((_, bits), gone)| (f64::from_bits(*bits), &gone[..]))
+            .collect();
+        already.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for warning in super::slopes_left::left_over(&part.slopes, &mut part.levels, &went, &already, stock) {
             if !ctx.warnings.contains(&warning) {
                 ctx.warnings.push(warning);
             }

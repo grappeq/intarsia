@@ -1072,6 +1072,8 @@ the part: it lights, and a line beside it says what a click takes.
   whose top edge is bevelled is the countersink's own edge, not the bevel round the top.
 - The top at the stock's surface, the underside, a face that looks down, or a slope under
   an overhang: nothing. The line says why. A slope seen from above is a Slope, a shape of its own.
+- A face on a bevel or rounding is its edge and also a Slope. A click takes the edge; while a
+  pocket down to the part is open, it takes the Slope.
 
 Shift adds to what is picked, Ctrl takes away, and a click on nothing clears it; a drag
 only moves the view. A double click on the part, or on its line in **Layers**, takes it
@@ -1283,7 +1285,8 @@ It never cuts through the stock, and it has no finishing pass along the walls: a
 from above is a shape of its own, a **Slope**, drawn hatched; the part's row says how many ("Slopes: 2").
 A fillet round a pocket's floor is one, a dome is one. Pick it in the drawing or in 3D like any shape,
 and make a pocket on it with *Down to the part*: no other step, and no pocket on *Its flat levels*, takes
-a Slope, and the panel says so. The pocket's depth table has a row for it.
+a Slope, and the panel says so. The faces of a bevel or rounding are a Slope too, beside its edge: a
+chamfer takes the edge, a pocket down to the part the Slope. The pocket's depth table has a row for it.
 
 - It clears only over the Slope and as far beside it as the width of the widest end mill of the step: a
   6 mm bit clears up to 6 mm beyond the Slope's edge. There is no margin to type.

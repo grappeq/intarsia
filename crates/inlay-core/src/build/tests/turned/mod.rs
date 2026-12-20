@@ -25,6 +25,8 @@ use std::collections::BTreeMap;
 use crate::turn::Axis;
 
 mod asked;
+mod bevel_under;
+mod bevel_under_left;
 mod both_faces;
 mod check;
 mod cut_into;
@@ -33,6 +35,7 @@ mod edges;
 mod kinds;
 mod laid;
 mod meet;
+mod run_out;
 mod scenes;
 mod setups;
 mod shifted;
