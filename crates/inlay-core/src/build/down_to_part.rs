@@ -372,9 +372,9 @@ pub(super) fn owning_outline(design: &crate::project::Design, shape: u32, model:
 /// that a pocket down to the part is held to, as one [`DownTo`] and its
 /// band: the part's levels, none below the lowest of the faces less the
 /// allowance, each bounded to the faces grown by [`bound_past`] the widest
-/// of the step's end mills. A face with nothing to cut, or that lies off the stock, is
-/// left out, with what is said of it in `nothing`; None where none is left
-/// or nothing is to be cut of them.
+/// of the step's end mills. A face with nothing to cut, or that lies off
+/// the stock, is left out, with what is said of it in `nothing`; None where
+/// none is left or nothing is to be cut of them.
 #[allow(clippy::too_many_arguments)]
 fn surfaces_down_to<'m>(
     project: &Project,

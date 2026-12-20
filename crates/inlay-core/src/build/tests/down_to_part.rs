@@ -134,6 +134,8 @@ pub(super) mod down_to_the_part {
     mod cases;
     mod slopes_held;
     mod slopes_left;
+    mod slopes_rapids;
+    mod slopes_told;
 
     /// The stock's size round each part, mm: the part stands at 15, 15.
     const STOCK: (f64, f64) = (75.0, 65.0);

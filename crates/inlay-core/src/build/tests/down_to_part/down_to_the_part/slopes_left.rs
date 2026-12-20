@@ -11,7 +11,7 @@ use crate::geom::fixtures::rect;
 use crate::model::fixtures::{cap, cap_down, pad_bevelled_along};
 
 /// The warnings of `preview` that tell of a slope left.
-fn told(preview: &Preview) -> Vec<&String> {
+pub(super) fn told(preview: &Preview) -> Vec<&String> {
     preview.built.warnings.iter().filter(|w| w.contains("sloped or curved face")).collect()
 }
 
@@ -43,7 +43,7 @@ fn built(what: &str, part: &[Triangle], faces: &[crate::holes::PartFace], thickn
 
 /// The depth of the stock's surface at `x`, `y` after `preview`, mm below
 /// its top.
-fn depth_at(preview: &Preview, x: f64, y: f64) -> f64 {
+pub(super) fn depth_at(preview: &Preview, x: f64, y: f64) -> f64 {
     let cell = preview.map.cell;
     -(preview.map.at((x / cell) as usize, (y / cell) as usize) as f64)
 }
@@ -149,7 +149,7 @@ fn an_inside_bevel_and_a_rounding_at_a_stepdown_that_fits_are_cut_with_nothing_t
 /// its mouth 1 down at 45° and upright below, down to a floor at 6: one with
 /// its foot 20 by 8, wide enough for a 6 mm end mill; one with its foot 20
 /// by 4, narrower than it.
-fn wide_and_narrow_mouths() -> Made {
+pub(super) fn wide_and_narrow_mouths() -> Made {
     let plate = rect(0.0, 0.0, 40.0, 30.0);
     let mut m = Made::default();
     m.add(plane([0.0, 0.0, -1.0]), cap_down(&plate, 0.0));
