@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary } from "./types";
+import type { Attention, Built, Design, EdgePlan, Face, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -53,6 +53,19 @@ export interface CoreApi {
    * face (`facesInRange`).
    */
   modelFeaturesNoted(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  /**
+   * As `modelFeaturesNoted`, for the part seen from `face` of the material: `top`, the face first up, is `modelFeaturesNoted` to the
+   * bit; `bottom`, the face first underneath, gives shapes whose outlines are as the material first lay (the drawing's frame), whose
+   * keys and level keys say the face (`bottom:` before them) and whose heights are mm above the bottom the material lies on with
+   * that face up. `project` gives the material's size and the list's turns: send `projectForFaces` of it, not the whole. `bottom`
+   * with no drawing fails in words. Asked as `modelOutline` is.
+   */
+  modelFeaturesOfFace(fingerprint: string, placed: PlacedModel, range: [number, number] | null, project: Project, face: Face, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  /**
+   * What no side of the project's list reaches of its part `modelId`: null for a list with no turn that counts, a part the drawing
+   * does not place, and one with no triangles. `project` as for `modelFeaturesOfFace`. Asked as `modelOutline` is.
+   */
+  modelUnreached(fingerprint: string, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): Unreached | null;
   /**
    * A part placed for a new version of its file: `placed` as it is, for the old file's triangles `before` (those of the body
    * placed), made to be of the new file's `after`, with `size` said anew and `at` put so that the file's origin stays where it was

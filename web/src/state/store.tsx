@@ -42,7 +42,9 @@ import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
-import { shapeHidden } from "../model/tiedLook";
+import { onOtherFace, shapeHidden } from "../model/tiedLook";
+import { pickViewNow } from "./pickViewNow";
+import { withUndersidesKept } from "./undersideKept";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape, tieOf } from "../model/tie";
 import { pickedFloorClick } from "../model/floorPieces";
@@ -470,7 +472,7 @@ function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
 const leftFor = new WeakMap<Project, Project>();
 
 export function reducer(state: AppState, action: Action): AppState {
-  const next = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, step(state, action), action), action)));
+  const next = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, withUndersidesKept(state, step(state, action), action), action), action)));
   // What a project put on the undo or redo list was changed into, for the undo or redo that comes back to it.
   if (next.project !== state.project && (next.undo.at(-1) === state.project || next.redo.at(-1) === state.project) && (next.undo !== state.undo || next.redo !== state.redo))
     leftFor.set(state.project, next.project);
@@ -1019,18 +1021,27 @@ function boxShapes(state: AppState, ids: number[]): AppState {
   const say = (next: AppState, left: string | null): AppState => (left === null ? next : { ...next, notice: { kind: "info", text: left } });
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
   if (active) {
-    const { step, left } = boxIntoStep(active, design, ids, regionOwners(state.project.steps));
+    const { step, left } = boxIntoStep(active, design, ids, regionOwners(state.project.steps), faceNow(state));
     return say(intoStep(state, active, { step }), left);
   }
-  const { picked, left } = boxIntoSelection({ ids: state.selection, levels: state.selectedLevels }, design, ids);
+  const { picked, left } = boxIntoSelection({ ids: state.selection, levels: state.selectedLevels }, design, ids, faceNow(state));
   return say({ ...state, selection: [...picked.ids], selectedLevels: picked.levels }, left);
 }
 
-/** Whether shape `id` is hidden as the page stands (`shapeHidden`): a part's plain edge, with no chamfer open. */
+/**
+ * Whether shape `id` is not there to be clicked as the page stands: hidden (`shapeHidden`), a part's plain edge with no chamfer
+ * open; or a part's shape of another face than the one shapes are picked for (`pickViewNow`): a step holds shapes of one face.
+ */
 function hiddenNow(state: AppState, id: number): boolean {
   const feature = state.project.design?.regions.find((r) => r.id === id)?.feature;
   const open = state.project.steps.find((j) => j.id === state.activeStepId);
-  return shapeHidden(feature, open && { type: open.task.type }, state.arranging);
+  const { face } = pickViewNow(state.project, state.arranging ? null : state.activeStepId);
+  return shapeHidden(feature, open && { type: open.task.type }, state.arranging, face) || (!state.arranging && onOtherFace(feature, face));
+}
+
+/** The face shapes are picked for as the page stands: the open step's, or the switch's. */
+function faceNow(state: AppState) {
+  return pickViewNow(state.project, state.arranging ? null : state.activeStepId).face;
 }
 
 /** What a click on a level or on a part whole does to the step open: put into it or taken out, or why not, said. */

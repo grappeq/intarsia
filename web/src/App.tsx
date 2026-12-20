@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type DragEvent,
@@ -23,7 +24,9 @@ import { SettingsView } from "./components/SettingsView";
 import { FolderGate } from "./components/StorageView";
 import { Viewer3D } from "./components/Viewer3D";
 import { useShownParts } from "./model/useOutlines";
+import { lieAt, partsAtStep, sizeOfStock } from "./model/lyingAt";
 import { useLevelKeys } from "./model/useLevelKeys";
+import { useUndersides } from "./model/useUndersides";
 import { useFileActions } from "./state/files";
 import { readFile } from "./util/files";
 import {
@@ -132,11 +135,20 @@ function DesignView() {
   const making = remaking !== null && remaking.again && remaking.shown;
   // The parts of the 3D models, for the stock in 3D, and asked for only when that is what is looked at. The hook stands here,
   // before anything else is decided, as a hook has to.
-  const { parts: stockParts } = useShownParts(project.design?.models, stage === "pocket");
+  const { parts: firstParts } = useShownParts(project.design?.models, stage === "pocket");
   // The levels of a part kept before they had keys get them once its file is at hand, so that they can be picked.
   useLevelKeys();
+  // The shapes of a part's underside are found once a turn over counts in the list, and again as the stock's thickness changes.
+  useUndersides();
   // Which side each step is cut from: what a build says in places is of the material as it lies, and is taken back to the drawing.
   const sides = useStepSides();
+  // The parts beside the stock of a step after a turn lie as the material lies there, as the stock does.
+  const lieOfStep = lieAt(sides, activeStepId);
+  const stockParts = useMemo(
+    () => (project.design ? partsAtStep(firstParts, sides, activeStepId, sizeOfStock(project.design, project.base.thickness)) : firstParts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [firstParts, lieOfStep, activeStepId, project.design?.width, project.design?.height, project.design?.scale, project.base.thickness],
+  );
   if (!project.design) return <StartGuide />;
 
   const step = project.steps.find((j) => j.id === activeStepId);

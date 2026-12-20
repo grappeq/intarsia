@@ -9,6 +9,7 @@ import coreValues from "../core/core-values.json";
 import { heldByPart, modelBox } from "../state/arrange";
 import { freeName, layersOf } from "../state/layers";
 import { fmt } from "../state/model";
+import { isUnderside } from "./shapeFaces";
 
 /** The widest margin round a part's outline the core takes, mm: `MOST_MARGIN` in `model.rs`. */
 export const MOST_MARGIN: number = coreValues.fromModel.margin.max;
@@ -21,9 +22,23 @@ export function partLayer(design: Design, modelId: number): Layer | undefined {
   return design.layers?.find((layer) => layer.model === modelId);
 }
 
-/** The shapes of a part in the drawing. */
+/**
+ * The shapes of a part in the drawing as the screen has them: those of the face first up. The shapes of the face first underneath,
+ * which the drawing keeps beside them once a turn over brings that face up (`allShapesOf`, `undersideOf`), are not among them, so that
+ * what is said and drawn of a part is what it was before them.
+ */
 export function shapesOf(design: Design, modelId: number): DesignRegion[] {
+  return design.regions.filter((region) => region.feature?.model === modelId && !isUnderside(region.feature));
+}
+
+/** The shapes of a part in the drawing of both faces: what writing the part's shapes anew, replacing its file and taking it away work on. */
+export function allShapesOf(design: Design, modelId: number): DesignRegion[] {
   return design.regions.filter((region) => region.feature?.model === modelId);
+}
+
+/** The shapes of a part in the drawing that are of the face first underneath. */
+export function undersideOf(design: Design, modelId: number): DesignRegion[] {
+  return design.regions.filter((region) => region.feature?.model === modelId && isUnderside(region.feature));
 }
 
 /**
@@ -31,7 +46,7 @@ export function shapesOf(design: Design, modelId: number): DesignRegion[] {
  * count of a part's shapes is what it was before plain edges were found.
  */
 export function countedShapes(regions: readonly DesignRegion[]): DesignRegion[] {
-  return regions.filter((region) => !isPlainEdge(region.feature));
+  return regions.filter((region) => !isPlainEdge(region.feature) && !isUnderside(region.feature));
 }
 
 /** How many shapes a drawing has, as the page and an agent count them (`countedShapes`): not the parts' plain edges. 0 for none. */
@@ -39,7 +54,7 @@ export const shapeCountOf = (design: Pick<Design, "regions"> | null | undefined)
 
 /** Of the shapes `ids`, those counted (`countedShapes`): not a part's plain edges. */
 export function countedIds(design: Pick<Design, "regions">, ids: readonly number[]): number[] {
-  const plain = new Set(design.regions.filter((region) => isPlainEdge(region.feature)).map((region) => region.id));
+  const plain = new Set(design.regions.filter((region) => isPlainEdge(region.feature) || isUnderside(region.feature)).map((region) => region.id));
   return ids.filter((id) => !plain.has(id));
 }
 
@@ -75,25 +90,27 @@ type Shape = { outer: Ring; holes: Ring[]; feature?: Feature };
 export function carrying(before: PlacedModel, after: PlacedModel): (<S extends Shape>(shape: S) => S) | null {
   const [a, b] = [middle(before), middle(after)];
   const [cos, sin] = turning((after.turn ?? 0) - (before.turn ?? 0));
-  const rise = (after.lift ?? 0) - (before.lift ?? 0);
-  if (cos === 1 && a[0] === b[0] && a[1] === b[1] && rise === 0) return null;
+  const lifted = (after.lift ?? 0) - (before.lift ?? 0);
+  if (cos === 1 && a[0] === b[0] && a[1] === b[1] && lifted === 0) return null;
   const point = ([x, y]: readonly number[]): [number, number] => {
     const [dx, dy] = [x - a[0], y - a[1]];
     return [b[0] + dx * cos - dy * sin + 0, b[1] + dx * sin + dy * cos + 0];
   };
   const ring = (points: Ring): Ring => points.map(point);
   // The areas an outline keeps go with it: moved and turned, and raised.
-  const area = (kept: FlatArea): FlatArea => {
+  const area = (kept: FlatArea, rise: number): FlatArea => {
     const out: FlatArea = { ...kept, outer: ring(kept.outer), floor: kept.floor + rise };
     if (kept.holes) out.holes = kept.holes.map(ring);
     if (kept.top !== undefined) out.top = kept.top + rise;
     return out;
   };
   const raised = (feature: Feature): Feature => {
+    // A shape of the face underneath has its heights above the bottom with that face up: lifting the part lowers them by as much.
+    const rise = isUnderside(feature) ? -lifted : lifted;
     const out: Feature = { ...feature, floor: feature.floor + rise };
     if (feature.top !== undefined) out.top = feature.top + rise;
     if (feature.hole?.tip !== undefined) out.hole = { ...feature.hole, tip: feature.hole.tip + rise };
-    if (feature.areas) out.areas = feature.areas.map(area);
+    if (feature.areas) out.areas = feature.areas.map((kept) => area(kept, rise));
     return out;
   };
   return (shape) => ({ ...shape, outer: ring(shape.outer), holes: shape.holes.map(ring), ...(shape.feature ? { feature: raised(shape.feature) } : {}) });
@@ -145,7 +162,7 @@ export function withFeatures(design: Design, modelId: number, found: readonly Fo
   const model = design.models?.find((one) => one.id === modelId);
   if (!model) return design;
   const { design: laid, layer } = withLayer(design, model);
-  const mine = shapesOf(laid, modelId);
+  const mine = allShapesOf(laid, modelId);
   const byKey = new Map<string, number>();
   for (const region of mine) if (!byKey.has(region.feature!.key)) byKey.set(region.feature!.key, region.id);
   let next = laid.regions.reduce((most, region) => Math.max(most, region.id), -1) + 1;
@@ -159,7 +176,9 @@ export function withFeatures(design: Design, modelId: number, found: readonly Fo
     return { id, layer, outer: shape.outer, holes: shape.holes, feature: { ...feature, model: modelId } };
   });
   const used = new Set(steps.flatMap((step) => step.regionIds));
-  const lost = mine.filter((region) => !taken.has(region.id) && used.has(region.id)).map((region): DesignRegion => ({ ...region, layer, feature: { ...region.feature!, lost: true } }));
+  const lost = mine
+    .filter((region) => !taken.has(region.id) && used.has(region.id))
+    .map((region): DesignRegion => ({ ...region, layer, feature: { ...region.feature!, lost: true } }));
   return { ...laid, regions: [...laid.regions.filter((region) => region.feature?.model !== modelId), ...written, ...lost] };
 }
 
@@ -218,7 +237,7 @@ export function withMatched(design: Design, modelId: number, matches: readonly (
   const what: Rematched = { changed: [], inSteps: [], same: [], added: [], lost: [], gone: [] };
   if (!model) return { design, what };
   const { design: laid, layer } = withLayer(design, model);
-  const old = shapesOf(laid, modelId);
+  const old = allShapesOf(laid, modelId);
   const used = new Set(steps.flatMap((step) => step.regionIds));
   const idOf = new Map<number, number>();
   old.forEach((region, i) => {
@@ -277,7 +296,7 @@ export function replaceWords(project: Pick<Project, "design" | "steps">): string
 
 /** What taking a part away does to the steps: each step that loses shapes of it, with those shapes, and whether it is left with none, when it goes too. */
 export function shapesLost(project: Pick<Project, "design" | "steps">, modelId: number): { id: string; name: string; shapes: number[]; emptied: boolean }[] {
-  const mine = new Set(project.design ? shapesOf(project.design, modelId).map((region) => region.id) : []);
+  const mine = new Set(project.design ? allShapesOf(project.design, modelId).map((region) => region.id) : []);
   return project.steps
     .filter((step) => step.regionIds.some((id) => mine.has(id)))
     .map((step) => ({ id: step.id, name: step.name, shapes: step.regionIds.filter((id) => mine.has(id)), emptied: step.regionIds.every((id) => mine.has(id)) }));

@@ -1,7 +1,18 @@
-import { detailsActions, goActions, type PartLine } from "../model/partCard";
+import { detailsActions, type PartLine } from "../model/partCard";
+import { runGo } from "./runGo";
+import { unreachedMark } from "../model/unreachedRows";
+import { useUnreached } from "../model/useUnreached";
 import { partAsk } from "../model/partRow";
 import { useApp, useDispatch } from "../state/store";
 import { Tip } from "./HelpTip";
+
+/** What no side reaches of a part, after its line: "▲ No side reaches: 145 mm²". Nothing for a list with no turn, and while it is not known. */
+function Unreached({ model }: { model: number }) {
+  const { project } = useApp();
+  const placed = project.design?.models?.find((one) => one.id === model);
+  const mark = unreachedMark(useUnreached(project, placed));
+  return mark ? <span className="mark warn unreached-short">{mark} </span> : null;
+}
 
 /**
  * One short line for each part: its name, a fault where there is one (▲), else what is still to cut, else that nothing differs, or
@@ -9,7 +20,7 @@ import { Tip } from "./HelpTip";
  * does, and "Details", which shows the drawing with the part's row in the layers open. `prefix` begins a verdict, where it is of another point than the one shown.
  */
 export function PartLines({ lines, workOut, busy = false, prefix = "" }: { lines: PartLine[]; workOut?: () => void; busy?: boolean; prefix?: string }) {
-  const { arranging, activeStepId } = useApp();
+  const { arranging, activeStepId, project } = useApp();
   const dispatch = useDispatch();
   if (lines.length === 0) return null;
   // The layers take the ask once they are drawn, over the drawing: they unfold, and open the part's row and bring it into view.
@@ -35,13 +46,14 @@ export function PartLines({ lines, workOut, busy = false, prefix = "" }: { lines
           <li key={line.model}>
             <strong>{line.name}</strong>{" "}
             {to ? (
-              <button type="button" className={`link ${className}`.trim()} onClick={() => goActions(to, { arranging, activeStepId }).forEach(dispatch)}>
+              <button type="button" className={`link ${className}`.trim()} onClick={() => runGo(to, { arranging, activeStepId }, dispatch, project.id)}>
                 {text}
               </button>
             ) : (
               <span className={className}>{text}</span>
             )}
             {line.title && <Tip entry={{ title: line.text, text: line.title }} label={`About: ${line.text}`} />}{" "}
+            <Unreached model={line.model} />
             {line.action !== undefined && workOut && (
               <button type="button" className="link" disabled={busy} onClick={workOut}>
                 {busy ? "Working…" : line.action}

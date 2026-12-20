@@ -72,6 +72,18 @@ describe("the notes of the parts, kept for the visit", () => {
     expect(standingKey(part())).not.toBe(standingKey({ ...part(), fingerprint: "b".repeat(64) }));
   });
 
+  it("carry a sentence said of a part beside what the core found, once, until its file is looked for again", () => {
+    const notes = createFeatureNotes(async () => found([]));
+    const heard = vi.fn();
+    notes.hear(heard);
+    notes.put(part(), found([CLOSED]));
+    notes.say(part(), "Said.");
+    notes.say(part(), "Said.");
+    expect(notes.get(movedBy(part(), 5, -2))?.notes).toEqual(["A round hole 6 mm wide at (25, 18) lies closed inside the part: it is not reached.", "Said."]);
+    notes.lookAgain(part().fingerprint);
+    expect(notes.get(part())?.notes).toHaveLength(1);
+  });
+
   it("keep the area not reached from above beside the sentences, where the core gave it", () => {
     const notes = createFeatureNotes(async () => found([]));
     notes.put(part(), { ...found([]), unreached: 790 });

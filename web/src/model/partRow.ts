@@ -4,25 +4,32 @@
 // draws it.
 
 import type { Design, ModelCheck, PlacedModel, Project, StockTimeline } from "../core/types";
-import { isSlope, partLayer, shapesOf } from "./features";
+import { allShapesOf, isSlope, partLayer, shapesOf } from "./features";
 import { holesBehind, noteMarks, PLAIN_BEHIND, plainBehind, type NoteMark, type Noted } from "./notes";
 import { cardOf, type Card } from "./partCard";
+import { sidesOf } from "./undersideWaits";
+import { undersideComesUp } from "./shapeFaces";
+import { cannotLayOver, unlaidWords } from "./unlaid";
+import { turnCounts } from "./undersides";
 
 /**
  * The marks of a part's shapes: how many are lost first, then what the core found that is no shape. A part of a project kept before
- * parts had shapes has none until they are asked for, and is not said to be behind.
+ * parts had shapes has none until they are asked for, and is not said to be behind. `undersideUp`: a turn over in the list brings the
+ * underside up, so that what is not reached from above is a fact (`noteMarks`). `unlaid`: the core's words for a part that cannot be laid on
+ * its other face while a turn over counts, said as a mark of its own.
  */
-export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted: Noted | undefined): NoteMark[] {
-  // A lost one a step holds is lost, a plain edge among them.
-  const lost = shapesOf(design, model.id).filter((region) => region.feature?.lost).length;
+export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted: Noted | undefined, undersideUp = false, unlaid: string | null = null): NoteMark[] {
+  // A lost one a step holds is lost, a plain edge among them, and one of the underside among them as well.
+  const lost = allShapesOf(design, model.id).filter((region) => region.feature?.lost).length;
   const never = !partLayer(design, model.id);
   const out: NoteMark[] = [];
+  if (unlaid) out.push({ text: "Cannot be laid over", title: unlaid });
   if (lost > 0) out.push({ text: `${lost} lost`, title: "Not in the part as it stands now, and used by a step: cut by nothing" });
   if (!never && noted && holesBehind(noted, design, model.id)) {
     out.push({ text: "Holes not told apart", title: "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that." });
   }
   if (!never && noted && plainBehind(noted, design, model.id)) out.push({ ...PLAIN_BEHIND });
-  return [...out, ...(noted ? noteMarks(noted.notes).map((mark) => slopesMark(mark, design, model.id, never)) : [])];
+  return [...out, ...(noted ? noteMarks(noted.notes, undersideUp).map((mark) => slopesMark(mark, design, model.id, never)) : [])];
 }
 
 /** What the mark of a part's slopes says where the core made slopes of it and the drawing has none: its shapes were written before. */
@@ -151,7 +158,8 @@ export function partsSaid(
   for (const model of design.models ?? []) {
     const card = cardOf(timeline, project, model, calledOff);
     first ??= card;
-    const marks = shapeMarks(design, model, look.noted(model));
+    const unlaid = turnCounts(project.steps) && cannotLayOver(model, project.base.thickness) ? unlaidWords(model.name) : null;
+    const marks = shapeMarks(design, model, look.noted(model), undersideComesUp(sidesOf(project)), unlaid);
     const sits = look.sits(model);
     // A part that could not be checked says why on its own: its file not read is that.
     const unread = card.state === "unchecked" ? "" : look.unread(model);

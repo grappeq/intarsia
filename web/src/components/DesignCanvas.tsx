@@ -30,6 +30,12 @@ import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snap
 import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
 import { drawnFromNote, sideOf } from "../state/turn";
+import { isUnderside } from "../model/shapeFaces";
+import { onOtherFace } from "../model/tiedLook";
+import { usePickView } from "../state/pickingNow";
+import { useSelectionOfFace } from "../state/useSelectionOfFace";
+import { useUnreachedMark } from "../state/unreachedMark";
+import { PickingFor } from "./PickingFor";
 import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
@@ -179,6 +185,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const sides = useStepSides();
   const sideStep = arranging ? undefined : project.steps.find((j) => j.id === activeStepId);
   const sideNote = sideStep && !isByHand(sideStep.task) ? drawnFromNote(sideOf(sides, sideStep.id)) : null;
+  // The face shapes are picked for: the open step's, or the switch's. The shapes of the face first underneath are drawn dashed, where
+  // they lie underneath, only while it is up; those of the face first up are then drawn but not picked.
+  const { face } = usePickView();
+  useSelectionOfFace();
+  // A face that no side reaches, asked to be shown from a row of the part's detail, is shown in 3D.
+  const unreachedShown = useUnreachedMark(project.id);
   const svg = useRef<SVGSVGElement>(null);
   const clip = useId();
   const press = useRef<Press | null>(null);
@@ -219,11 +231,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       design.regions
         // A line has no area: it is drawn last of its layer, over the shapes it crosses.
         .map((region) => ({ id: region.id, open: region.open === true, stretch: alongOf(region.feature) !== undefined, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : drawnArea(ringArea(region.outer), region.feature, outlines), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
-        .filter((shape) => !shape.layer.hidden && !shapeHidden(shape.feature, openType === undefined ? undefined : { type: openType }, arranging))
+        .filter((shape) => !shape.layer.hidden && !shapeHidden(shape.feature, openType === undefined ? undefined : { type: openType }, arranging, face))
         // The bottom layer first. Within a layer the largest first, so a shape drawn inside another stays on top and can be clicked.
         .sort((a, b) => b.depth - a.depth || b.area - a.area)
     );
-  }, [design, openType, arranging]);
+  }, [design, openType, arranging, face]);
   const owners = useMemo(() => regionOwners(project.steps), [project.steps]);
   const active = project.steps.find((j) => j.id === activeStepId);
   // The open step as a shape's giving way to the pointer reads it (`givesWay`).
@@ -255,7 +267,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   /** Of a part's edge in a tied step, or pointed at with one open, its line drawn thick and its shape unfilled; and, while a step is open, a part's shape it cannot cut gives way to the pointer. */
   const tiedStyle = (id: number, feature: Feature | undefined, pointed: boolean): React.CSSProperties => ({
     ...(tied && (tiedIds.has(id) || pointed) ? edgeLineStyle(feature, shapeLook({ picked: tiedIds.has(id), pointed, nothing: nothing.has(id) })) : {}),
-    ...(givesWay({ id, feature }, openForWay, arranging) ? { pointerEvents: "none" } : {}),
+    ...(givesWay({ id, feature }, openForWay, arranging, face) ? { pointerEvents: "none" } : {}),
   });
   // The colours of what is pointed at and picked, with a stand-in where the stock is drawn too near them, read from the page's own.
   const [marks, setMarks] = useState<{ pointed: string; picked: string } | null>(null);
@@ -274,7 +286,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // The shapes pointed at whole beside them, as at the button that adds the shapes alike, are tagged too while they are pointed at.
   const tagged = tied ? taggedShapes(tied.regionIds, hovered).filter((id) => !lettered.has(id)) : [];
   const tiedKey = tagged.join(",");
-  const tags = useMemo(() => tagsOf(tagged, design, project.base.thickness, tied && { type: tied.task.type }), [tiedKey, design.regions, project.base.thickness, tied?.task.type]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tags = useMemo(() => tagsOf(tagged, design, project.base.thickness, tied && { type: tied.task.type }, face), [tiedKey, design.regions, project.base.thickness, tied?.task.type, face]); // eslint-disable-line react-hooks/exhaustive-deps
   // The letters of the levels, each where no other level lies and no other mark stands.
   const levelLetters = useMemo(
     () => (side && pixel > 0 ? levelMarks(design, side.groups.flatMap((g) => g.members), litMembers, 8.5 * pixel, tags.map((t) => ({ x: t.x, y: t.y }))) : []),
@@ -314,6 +326,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // picking shapes unless the drawing was chosen in this browser.
   const [editSolid, setEditSolid] = useState(false);
   const [pickSolid, setPickSolid] = useState(readPickView);
+  useEffect(() => {
+    if (unreachedShown) setPickSolid(true);
+  }, [unreachedShown]);
   const camera = useRef<KeptCamera>({});
   const hasModels = (design.models ?? []).length > 0;
   // A step of drawn shapes open shows the drawing, as long as it is open, unless 3D is asked for then: the choice kept stays.
@@ -903,7 +918,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             alongLength: stretch ? stretchLength(design.regions.find((r) => r.id === id)!) : undefined,
           });
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
-          const region = levelsShown && feature?.kind === "outline" ? design.regions.find((r) => r.id === id) : undefined;
+          const region = levelsShown && feature?.kind === "outline" && !onOtherFace(feature, face) ? design.regions.find((r) => r.id === id) : undefined;
           const levels = levelsOf(region);
           const partName = feature && design.models?.find((m) => m.id === feature.model)?.name;
           return (
@@ -912,7 +927,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}${slopeClass(feature)}`}
+              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${isUnderside(feature) ? " underside" : face === "bottom" && onOtherFace(feature, face) ? " other-side" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}${slopeClass(feature)}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}), ...tiedStyle(id, feature, marked) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
@@ -1225,7 +1240,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       {solid && hasModels && (
         <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} nothing={nothing} tags={tags} />
       )}
-      <LayersPanel design={design} />
+      {/* Layers and the switch of the side picked for share the bar: side by side, the switch wrapping under Layers where it is narrow. */}
+      <div className="canvas-bar">
+        <LayersPanel design={design} />
+        <PickingFor />
+      </div>
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
         {hasModels && (
@@ -1249,7 +1268,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </p>
       )}
       {/* Over the foot of the drawing, so that the drawing does not move when a step on another side is opened. */}
-      {sideNote && (
+      {sideNote && !(solid && hasModels) && (
         <p className="canvas-side-note" role="status">
           {sideNote}
         </p>

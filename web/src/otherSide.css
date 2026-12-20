@@ -1,0 +1,123 @@
+/*
+ * The part's other side: the switch over the drawing's view, the underside's shapes drawn dashed on the flat drawing, the mark of a
+ * step that waits, and what no side reaches of a part. In a sheet of its own: app.css is on the size guard's list.
+ */
+
+/*
+ * The bar lies over the whole stage and takes no pointer itself: the Layers button and the Picking for switch sit in it side by side at
+ * the top left, the switch wrapping under Layers where it is narrow, and stop short of the zoom buttons at the right. Being as large as
+ * the stage, it is what the opened layers panel, which is positioned from the stage's corner as before, measures itself against.
+ */
+.canvas-wrap > .canvas-bar {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  gap: 4px 6px;
+  padding-right: 240px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.canvas-bar > * {
+  pointer-events: auto;
+}
+/* The Layers button is in the flow of the bar, beside the switch; its panel, once opened, is placed from the corner of the stage. */
+.canvas-bar > .layers-fold {
+  position: static;
+}
+/* Where the stage is too narrow for the layers and the zoom buttons side by side, they go under the zoom buttons, as the layers do. */
+@container (max-width: 520px) {
+  .canvas-wrap > .canvas-bar {
+    padding-top: 34px;
+    padding-right: 0;
+  }
+}
+.picking-for {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.picking-for-label {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.picking-for .seg {
+  flex-wrap: nowrap;
+}
+.picking-for button {
+  white-space: nowrap;
+}
+
+/* The shapes of the face first underneath, drawn through the material on the flat drawing seen from side 1: dashed, not filled. */
+.canvas .region.underside {
+  stroke-dasharray: 6 4;
+  fill-opacity: 0.35;
+  vector-effect: non-scaling-stroke;
+}
+/* While the underside is picked, the face first up's shapes stay drawn, quiet, and take no pointer. */
+.canvas .region.other-side {
+  opacity: 0.45;
+}
+
+/* A step's small text and, where it waits, the "!" at the right end of the line, before the chevron. */
+.job .job-line {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.job .job-line .muted {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.job .mark.waiting {
+  flex: none;
+}
+
+/* What no side reaches: the warning line over its table, which is the "Still joined" table's. */
+.unreached {
+  margin: 4px 0;
+}
+.unreached-total {
+  margin: 0;
+}
+.unreached-table {
+  margin-top: 2px;
+}
+.unreached-height {
+  display: block;
+}
+
+/* The part's line in Export and the stock view, which now says more: it wraps inside the panel and runs out of it at neither side. */
+.part-lines,
+.part-lines li {
+  min-width: 0;
+  max-width: 100%;
+}
+.part-lines li > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.part-lines li > button.link,
+.part-lines li > span {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+/* In Export the list stands in a section with no padding of its own: it keeps the panel's margin, as the lines beside it do. */
+.export > .part-lines {
+  margin: 4px 16px;
+}
+.part-lines li > .help-mark {
+  flex: none;
+}

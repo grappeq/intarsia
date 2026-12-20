@@ -4,7 +4,7 @@
 
 import { host, type Host } from "../agent/host";
 import { core } from "../core/client";
-import type { FoundShape, PlacedModel } from "../core/types";
+import type { FoundShape, PlacedModel, Project } from "../core/types";
 import type { GivenPart } from "../core/protocol";
 import * as models from "../storage/db";
 import * as home from "../storage/home";
@@ -15,6 +15,8 @@ import { withGiven } from "./given";
 import { forgetUnreadable } from "./maps";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
+import { createUnreachedNotes } from "./unreached";
+import { createUndersideKeeper, projectForFaces, undersideAsked, withUndersideFound } from "./undersides";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
@@ -78,15 +80,44 @@ async function featuresNoted(part: ReadPart, model: PlacedModel): Promise<Found>
   return withSetAside(found, part);
 }
 
+/** The core's shapes of a part seen from the face first underneath, placed as `model` says, for the material of `project`. */
+async function undersideNoted(part: ReadPart, model: PlacedModel, project: Project): Promise<Found> {
+  const found = await withGiven((withPart) => core.call("modelFeaturesOfFace", model.fingerprint, model, bodyRange(part, model.body), projectForFaces(project), "bottom", sent(part, withPart)));
+  return withSetAside(found, part);
+}
+
+/**
+ * The core's shapes of a part and what it found that is no shape, with, while a turn over counts in the open project, its shapes
+ * seen from the face first underneath after those of the face first up. What a part's shapes are written from.
+ */
+async function featuresBoth(part: ReadPart, model: PlacedModel): Promise<Found> {
+  const top = await featuresNoted(part, model);
+  const project = host()?.state().project;
+  const under = project?.design && undersideAsked(project) ? () => undersideNoted(part, model, project) : null;
+  return withUndersideFound(top, under);
+}
+
 /** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
 export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model.fingerprint), model));
 
 /** The core's shapes of a part, placed as `model` says. What it found that is no shape is kept beside, for the part's row in the layers. */
 export async function featuresOf(part: ReadPart, model: PlacedModel): Promise<FoundShape[]> {
-  const found = await featuresNoted(part, model);
+  const found = await featuresBoth(part, model);
   featureNotes.put(model, found);
   return found.shapes;
 }
+
+/** What no side of the open project's list reaches of its parts: kept for the visit, asked for when wanted, and asked again when what it hangs on changes. */
+export const unreachedNotes = createUnreachedNotes(async (project, model) => {
+  const part = await partOf(model.fingerprint);
+  return withGiven((withPart) => core.call("modelUnreached", model.fingerprint, bodyRange(part, model.body), projectForFaces(project), model.id, sent(part, withPart)));
+});
+
+/** The shapes of a part's underside through the core, for the keeper of them (`createUndersideKeeper`). */
+export const undersideKeeper = createUndersideKeeper(
+  async (model, project) => (await undersideNoted(await partOf(model.fingerprint), model, project)).shapes,
+  (model, note) => featureNotes.say(model, note),
+);
 
 /** What `rewriteShapes` works with in the app: the reader, the core, and the open project as `app` has it, changed as one step to undo. */
 export function writingTo(app: Host): Writing {
@@ -106,6 +137,8 @@ export function lookAgain(fingerprint: string): void {
   outlines.lookAgain(fingerprint);
   meshes.lookAgain(fingerprint);
   featureNotes.lookAgain(fingerprint);
+  unreachedNotes.lookAgain();
+  undersideKeeper.again();
 }
 
 /** What `replaceModel` works with in the app: as `bringingTo`, with the core's placing and matching for a new version of a part's file. */
@@ -123,7 +156,7 @@ export function replacingTo(app: Host): Replacing {
     }),
     // The triangles of the body placed, of the old file and of the new.
     refit: (placed, before, after, body) => core.call("modelRefitted", placed, rangeOf(before.triangles, bodyRange(before, placed.body)), rangeOf(after.triangles, bodyRange(after, body))),
-    features: (part, placed) => featuresNoted(part, placed).then((found) => (featureNotes.put(placed, found), found)),
+    features: (part, placed) => featuresBoth(part, placed).then((found) => (featureNotes.put(placed, found), found)),
     match: (old, found) => core.call("matchFeatures", old, found),
     carryLevels: (picked, old, found) => core.call("carriedLevels", picked, old, found),
     project: () => app.state().project,

@@ -608,11 +608,13 @@ export function cutOutDepth(step: Step, project: Project): number {
  * What has to be chosen before a step's files can be made, or null when nothing is missing. With the drawing, also what of its
  * shapes the core refuses whatever the numbers: shapes lost from their part or of a part that is gone, and with `toolOf`, which
  * gives a tool by its id, a V-bit on a contour tied to the model that holds a cut right through: with the stock's `thickness`, also
- * one through to a depth typed.
+ * one through to a depth typed. `waiting`: the step holds a part's shapes of a face not up where it stands (`waitingOf`), which is said first.
  */
-export function missingFor(step: Step, design: Design | null = null, toolOf?: (id: string | null) => Tool | undefined, thickness?: number): string | null {
+export function missingFor(step: Step, design: Design | null = null, toolOf?: (id: string | null) => Tool | undefined, thickness?: number, waiting?: { detail: string } | null): string | null {
   const inlay = step.task;
   if (step.regionIds.length === 0 && inlay.type !== "facing" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
+  // Shapes of a face that is not up where the step stands (`stepWaiting`): no file is asked of the core.
+  if (waiting) return waiting.detail;
   const shapes = shapesProblem(step, design);
   if (shapes) return shapes;
   const downToPart = downToPartProblem(step, design);

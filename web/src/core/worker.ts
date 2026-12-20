@@ -83,6 +83,16 @@ const api: CoreApi = {
     // Faces left out as not fitting the body's triangles: said, as the core says it of faces it sets aside.
     return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
   },
+  modelFeaturesOfFace: (fingerprint, placed, range, project, face, part) => {
+    const handed = asked(fingerprint, range, part);
+    const { triangles, faces } = handed.part;
+    const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesOfFace(triangles, JSON.stringify(placed), faces ? JSON.stringify(faces) : null, JSON.stringify(project), face));
+    return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
+  },
+  modelUnreached: (fingerprint, range, project, modelId, part) => {
+    const { triangles, faces } = asked(fingerprint, range, part).part;
+    return JSON.parse(wasm.modelUnreached(triangles, faces ? JSON.stringify(faces) : null, JSON.stringify(project), modelId));
+  },
   modelRefitted: (placed, before, after) => JSON.parse(later("modelRefitted")(JSON.stringify(placed), before, after)),
   matchFeatures: (old, found) => JSON.parse(later("matchFeatures")(JSON.stringify(old), JSON.stringify(found))),
   offsetShapes: (shapes, delta) => JSON.parse(wasm.offsetShapes(JSON.stringify(shapes), delta)),

@@ -1,0 +1,47 @@
+// Where a new step on a part's shapes goes once a turn over counts in the list: to the side the switch is on, at the end of that side's
+// stretch, and what that side can take. Free of the window, so that it can be tested.
+
+import type { Design, Step, StepSide } from "../core/types";
+import { insertionIndex, newStepSide } from "./pickingFace";
+import { partShapesTaken, type Takes } from "./partShapeKinds";
+import type { StepType } from "../core/types";
+import { isUnderside } from "./shapeFaces";
+
+/** Where a new step goes and what it is cut from. */
+export interface NewStepPlace {
+  /** The side it goes to, or null where it goes to the end of the list as ever: no part's shape is picked, or no turn brings another side up. */
+  side: number | null;
+  /** It stands after a turn: its shapes are those of a side that is not the first. */
+  afterTurn: boolean;
+  /** Where in the list it goes. */
+  index: (steps: readonly Step[]) => number;
+  /** Whether a step of a kind can take the part's shapes picked, where it goes: the kinds the core refuses after a turn are not. */
+  takes: (type: StepType) => Takes;
+}
+
+/** The list with `step` put in at `index`; at the end for an index past it. */
+export function insertAt(steps: readonly Step[], index: number, step: Step): Step[] {
+  const at = Math.max(0, Math.min(index, steps.length));
+  return [...steps.slice(0, at), step, ...steps.slice(at)];
+}
+
+/** True where a part's shape is among the shapes picked. */
+export const partShapesPicked = (design: Pick<Design, "regions">, selection: readonly number[]): boolean => design.regions.some((region) => region.feature !== undefined && selection.includes(region.id));
+
+/**
+ * Where a new step goes. With a part's shapes picked and a turn that brings another side up, it goes to the side the switch is on
+ * (`choice`): after that side's last step, which for the first side is before the turn. Otherwise at the end of the list, as it has
+ * always gone, and the kinds that take a part's shapes are those of a list with no turn.
+ */
+export function newStepPlace(sides: readonly StepSide[], choice: number | null, design: Pick<Design, "regions">, selection: readonly number[]): NewStepPlace {
+  const side = partShapesPicked(design, selection) ? newStepSide(sides, choice) : null;
+  // Shapes of the underside picked stand for a side after a turn however the picking came about, as a selection kept from another view.
+  const below = design.regions.some((region) => selection.includes(region.id) && isUnderside(region.feature));
+  const afterTurn = side !== null && (side > 1 || below);
+  return {
+    side,
+    afterTurn,
+    index: (steps) => (side === null ? steps.length : insertionIndex(steps, sides, side)),
+    takes: (type) => (partShapesPicked(design, selection) ? partShapesTaken(type, afterTurn || below) : { ok: true }),
+  };
+}

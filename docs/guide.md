@@ -1671,10 +1671,28 @@ left."), marked only where nothing is left of a tab. An agent has the same in `t
 and `stock_render`: per part `sides`, `leftBetweenSides` and `stillJoined`, per step
 `shortOf` and `tabsHeld`. A list with no turn says none of it.
 
-**What is not there yet.** A step on a 3D part's shapes, or one that takes its numbers
-from the part, after a turn is refused in words; the part's check stops at the first turn.
-The places left between the sides are not marked on the drawing. The drawing is shown as
-seen from Side 1 whichever step is open. An inlay whose glue-up or sawing stands after a
+**A part's other side.** After a turn the part shows the face now up, and its shapes: a
+recess underneath, holes from below. They are of the face the step stands on, and a step on
+them is cut from that side. With a step open, the 3D view shows the part as the material
+lies for that step; with none open, **Picking for** over the view, Side 1 and Side 2, says
+which side's shapes are picked and where a new step goes (at the end of that side). On the
+flat drawing, which stays as first laid and seen from Side 1, the underside's shapes are
+drawn dashed where they lie and can be clicked there. A step dragged across the turn keeps
+its shapes but waits: it is marked "!" with "Shapes are on side 2", gives no file, and is
+mended by dragging it back or picking shapes of the side it stands on. The part's detail
+says "From side 2: a recess and 2 holes" for what only the other side brings up, and, where
+no side of the list reaches a face of the part, "No side reaches: 5 faces, 185 mm²" over a
+table of them (face, where, how high, area); that is read from the part's own geometry, not
+from what the steps cut, and the files are still given. Facing, sawing off and inlays
+cannot take a part's shapes after a turn, and say so. An agent reads the same in
+`project_get` (each shape's `face` and `sides`, a part's `undersideShapes`, `fromOtherSide`
+and `noSideReaches`, a step's `waiting`) and in `timeline_build`; `step_add` puts a step on
+the underside's shapes after the turn, as the page does, and says when a step it was told to
+place waits.
+
+**What is not there yet.** A step that takes its numbers from the part after a turn is
+refused in words where the core does not build it; the part's check stops at the first turn.
+The places left between the sides are not marked on the drawing. An inlay whose glue-up or sawing stands after a
 turn its pocket stands before is refused, and so are steps on either side of a turn
 exported as one file. A turn is half a turn only: other angles, and a 4th axis, are not
 built.

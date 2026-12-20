@@ -15,9 +15,12 @@ import { hasAgainst } from "./againstSeen";
 import { partWords, type Named } from "./partName";
 import { smallestSaid } from "./smallest";
 import { cleanSides, leftBetweenRow, sideRows, stillJoinedRow, type JoinedTable, type Say } from "./between";
+import { fromSideLine, undersideToCut } from "./sideLines";
+import { undersideComesUp } from "./shapeFaces";
+import { sidesOf } from "./undersideWaits";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
-export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[] };
+export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
 
 /** One thing the card says. A check is marked with the ▲ and is something to mend; plain is a fact; quiet is no news. */
 export interface CardLine {
@@ -199,7 +202,12 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   }
 
   // What is still to cut, as one line.
-  const todo = toCutLine(part.shapes, project);
+  // Once a turn brings the underside up each side says its own: the first side's line says so, and the others follow it.
+  const stepSides = project.design ? sidesOf(project) : [];
+  const twoFaced = undersideComesUp(stepSides);
+  const first = toCutLine(part.shapes, project);
+  const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
+  const otherSides = twoFaced && project.design ? [undersideToCut(project.design, model.id, stepSides, project.steps), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
   // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
   const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
@@ -242,7 +250,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  const lines = [...faults, ...(todo ? [todo] : []), ...(held ? [held] : []), ...sidesClean, ...facts];
+  const lines = [...faults, ...(todo ? [todo] : []), ...otherSides, ...(held ? [held] : []), ...sidesClean, ...facts];
   if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the part has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
   return { state: "checked", lines };
 }

@@ -8,6 +8,8 @@ import { StepIcon } from "./icons";
 import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
+import { lieAt, partsAtStep, sizeOfStock } from "../model/lyingAt";
+import { useSidesOf } from "../state/useStepSides";
 import { againstAt, againstBelowAt, hasAgainst } from "../model/againstSeen";
 import { ringsAtPoint, type JoinedModel } from "../model/joinedRings";
 import { placedBoard } from "../state/lieFrame";
@@ -170,7 +172,16 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const stepOf = (id: string): Step | undefined => made.steps.find((j) => j.id === id);
   const camera = useRef<KeptCamera>({});
   // The parts of the 3D models, as the project had them when this was worked out.
-  const { parts } = useShownParts(made.design?.models);
+  const { parts: firstParts } = useShownParts(made.design?.models);
+  // At a step after a turn the stock lies as that side has it, and the part with it.
+  const sides = useSidesOf(made);
+  const shownId = step?.stepId;
+  const lieHere = lieAt(sides, shownId);
+  const parts = useMemo(
+    () => (made.design ? partsAtStep(firstParts, sides, shownId, sizeOfStock(made.design, result.thickness)) : firstParts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [firstParts, lieHere, shownId, made.design?.width, made.design?.height, made.design?.scale, result.thickness],
+  );
 
   // The stock's colour, then that of each glued-in inlay, by its number in the snapshots.
   const colors = useMemo(

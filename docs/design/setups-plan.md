@@ -10,7 +10,7 @@ More than one setup was left out by the owner's decision of 2026-11-29
 ([3d-plan.md](3d-plan.md#later-more-than-one-setup), and the roadmap). The owner asked for
 this plan on 2026-12-18, which takes that back.
 
-Nothing here is built. The research behind it was shown to the owner on 2026-12-18 as a page
+Slices 1 to 3 are built, the page and the commands of an agent with them; the rest is not. The research behind it was shown to the owner on 2026-12-18 as a page
 of its own; what it found is kept below, with its sources.
 
 ## What is agreed, and what is only proposed

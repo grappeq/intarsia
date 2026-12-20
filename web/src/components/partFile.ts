@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { host } from "../agent/host";
 import type { Design, PlacedModel } from "../core/types";
-import { shapesOf } from "../model/features";
+import { allShapesOf } from "../model/features";
 import { replacingTo, rewriteFeatures } from "../model/live";
 import { replaceModel } from "../model/replace";
 import { lostNotice, writtenNotice, type Asked } from "../model/rewrite";
@@ -32,7 +32,7 @@ export function usePartFile(design: Design) {
     const app = host();
     if (!app) return;
     const design = app.state().project.design;
-    const before = design ? shapesOf(design, model.id).filter((region) => region.feature?.lost).map((region) => region.id) : [];
+    const before = design ? allShapesOf(design, model.id).filter((region) => region.feature?.lost).map((region) => region.id) : [];
     void writing.during(writingKey(app.state().project.id, model.id), async () => {
       const written = await rewriteFeatures(app, model.id, how);
       // Come to nothing, the part stays as it was, and that is said; written, the shapes its steps lost by it are said.

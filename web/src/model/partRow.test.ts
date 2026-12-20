@@ -52,6 +52,17 @@ describe("the marks of a part's shapes, in its opened row", () => {
     expect(shapeMarks(lost, { id: 1 }, undefined)).toEqual([{ text: "2 lost", title: "Not in the part as it stands now, and used by a step: cut by nothing" }]);
   });
 
+  it("count a lost shape of the underside among those lost", () => {
+    const lost = design([{ feature: feature("b", { lost: true }) }, { feature: feature("bottom:b", { lost: true }) }]);
+    expect(shapeMarks(lost, { id: 1 }, undefined)[0].text).toBe("2 lost");
+  });
+
+  it("say that a part cannot be laid over, in the core's words, where it is told so", () => {
+    const words = "\"Block\" stands higher than the material is thick, so it cannot be laid on its other face.";
+    expect(shapeMarks(design(), { id: 1 }, undefined, true, words)).toEqual([{ text: "Cannot be laid over", title: words }]);
+    expect(shapeMarks(design(), { id: 1 }, undefined, true)).toEqual([]);
+  });
+
   it("say the shapes are behind where the core finds holes or plain edges the drawing does not have", () => {
     const noted = { notes: [], holes: ["hole:through"], plain: ["plain"] };
     expect(shapeMarks(design(), { id: 1 }, noted).map((m) => m.text)).toEqual(["Holes not told apart", PLAIN_BEHIND.text]);
@@ -269,6 +280,17 @@ describe("the parts as the list says them", () => {
       expect(said.stock).toEqual(stockSaid(a));
       expect([...said.said.values()].every((s) => s.warnings === 0)).toBe(true);
     }
+  });
+
+  it("say of a part that cannot be laid on its other face, while a turn counts, that it cannot, in the core's words", () => {
+    const tall = { ...model(1), size: [10, 10, 15] } as PlacedModel;
+    const d = placed([tall, model(2)]);
+    const turned = { ...project(d), base: { thickness: 12 }, steps: [{ id: "t", name: "Turn", task: { type: "turn", about: "y", angle: 180 } }] } as unknown as Project;
+    const said = partsSaid(null, turned, d, false, looks());
+    expect(said.said.get(1)!.marks).toEqual([{ text: "Cannot be laid over", title: "\"part1\" stands higher than the material is thick, so it cannot be laid on its other face." }]);
+    expect(said.said.get(2)!.marks).toEqual([]);
+    // No turn that counts: it is not said.
+    expect(partsSaid(null, { ...turned, steps: [] }, d, false, looks()).said.get(1)!.marks).toEqual([]);
   });
 
   it("give each part what is read of it, its file not read dropped where it could not be checked", () => {

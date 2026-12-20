@@ -1,0 +1,60 @@
+// Which face of the material a part's shape is of, and which face is up where a step stands. A shape of the face first up has the key
+// the core always gave it; a shape of another face has the face before its key, `bottom:area@1.00,2.00,3.00`, and so have the keys of
+// the levels an outline keeps (`turn/shapes.rs`, `face_of`). A step holds shapes of one face, and the side it stands on says whether
+// that face is up. Free of the window and of the core, so that it can be tested.
+
+import type { Face, Feature, Step, StepSide } from "../core/types";
+
+/** A face of the material as a shape's key says it: the two faces a turn over brings up, and the four edges, which no turn by hand brings up yet. */
+export type KeyFace = Face | "front" | "right" | "back" | "left";
+
+/** What parts a face's mark from the key: the core's `BETWEEN`. */
+const BETWEEN = ":";
+
+/** The marks a key can start with, besides none: the core's `mark`. */
+const MARKS: readonly KeyFace[] = ["bottom", "front", "right", "back", "left"];
+
+/**
+ * The face of the material a key of a shape, or of a level an outline keeps, is of: the face first up where the key says none, as
+ * every key written before slice 3. The core's `face_of`.
+ */
+export function faceOfKey(key: string): KeyFace {
+  const at = key.indexOf(BETWEEN);
+  if (at < 0) return "top";
+  const before = key.slice(0, at);
+  return MARKS.find((mark) => mark === before) ?? "top";
+}
+
+/** The face of a part's shape, by its key. */
+export const faceOfShape = (feature: Pick<Feature, "key"> | undefined | null): KeyFace => (feature ? faceOfKey(feature.key) : "top");
+
+/** True for a shape of the face first underneath: the part as the material turned over sees it. */
+export const isUnderside = (feature: Pick<Feature, "key"> | undefined | null): boolean => faceOfShape(feature) === "bottom";
+
+/** The key with the face taken off it: what the shape is, whichever face it is seen from. A part's through hole has this key for both. */
+export const keyWithoutFace = (key: string): string => (faceOfKey(key) === "top" ? key : key.slice(key.indexOf(BETWEEN) + 1));
+
+/**
+ * The face up where a step stands, from what the core says of the sides of the list (`stepSides`): the face of the step's own side.
+ * A list with no sides (no turn that counts) has the face first up. A step the sides do not know yet, as one just added, lies as the
+ * nearest step above it that they know, as the headings of the list take it; with `steps` not given, as the first. A side whose face
+ * is neither of the two a turn over brings up gives none (null): nothing is built there yet.
+ */
+export function faceUpAt(sides: readonly StepSide[], stepId: string, steps?: readonly Pick<Step, "id">[]): Face | null {
+  if (sides.length === 0) return "top";
+  const by = new Map(sides.map((side) => [side.stepId, side]));
+  let side = by.get(stepId);
+  if (!side && steps) {
+    for (let at = steps.findIndex((step) => step.id === stepId) - 1; at >= 0 && !side; at--) side = by.get(steps[at].id);
+  }
+  side ??= sides[0];
+  return side.face === "top" || side.face === "bottom" ? side.face : null;
+}
+
+/** The numbers of the sides of the list that have `face` up, in order, each once: side 3 after two turns over has the face side 1 has. */
+export function sidesWithFace(sides: readonly StepSide[], face: KeyFace): number[] {
+  return [...new Set(sides.filter((side) => side.face === face).map((side) => side.side))].sort((a, b) => a - b);
+}
+
+/** True where some side of the list brings the face first underneath up: only then are the part's shapes of that face of use. */
+export const undersideComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => side.face === "bottom");

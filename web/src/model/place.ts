@@ -4,7 +4,7 @@
 import type { Design, PlacedModel, Project, Up } from "../core/types";
 import { stepsWithout } from "../state/arrange";
 import { bodyOffset, bodyRange, bodySize } from "./bodies";
-import { carried, shapesOf, withoutFeatures } from "./features";
+import { allShapesOf, carried, withoutFeatures } from "./features";
 import type { ReadPart } from "./reader";
 import { thinnest } from "./turn";
 
@@ -185,7 +185,7 @@ export function withoutModel(design: Design, id: number): Design {
  */
 export function removeModel<P extends Pick<Project, "design" | "steps">>(project: P, id: number): P {
   if (!project.design) return project;
-  const gone = new Set(shapesOf(project.design, id).map((region) => region.id));
+  const gone = new Set(allShapesOf(project.design, id).map((region) => region.id));
   const design = withoutModel(project.design, id);
   if (design === project.design) return project;
   return { ...project, design, steps: gone.size > 0 ? stepsWithout(project.steps, gone) : project.steps };

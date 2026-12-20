@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
@@ -15,6 +15,9 @@ import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pres
 import { useParts, useShownParts } from "../model/useOutlines";
 import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
+import { flipsKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
+import { usePickView } from "../state/pickingNow";
+import { useUnreachedMark } from "../state/unreachedMark";
 import { usePartTurns } from "./partTurns";
 import type { KeptCamera } from "./Viewer3D";
 
@@ -70,6 +73,8 @@ interface Live {
   after: (id: number, axis: Axis, sign: 1 | -1) => PlacedModel | undefined;
   /** Whether the part's shapes are being written. */
   writing: (model: PlacedModel) => boolean;
+  /** A face of a part that no side reaches, asked to be shown: its triangles are lit as pointed at. */
+  marked: { model: number; face?: number } | null;
 }
 
 /** What the component can ask of the scene it has made. */
@@ -102,10 +107,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const models = design.models ?? [];
   const host = useRef<HTMLDivElement>(null);
   const [broken, setBroken] = useState(false);
-  const { parts, key, shown: showable, reading } = useShownParts(models);
-  // The parts as the scene is made of them, read when it is made.
-  const shown = useRef(parts);
-  shown.current = parts;
+  const { parts: laid, key: laidKey, shown: showable, reading } = useShownParts(models);
   const [width, depth, thickness] = stock;
 
   const { arranging, project, selection, selectedLevels, activeStepId, hovered } = useApp();
@@ -115,6 +117,25 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const active = project.steps.find((j) => j.id === activeStepId);
   const picked: Picked = active ? stepPicked(active) : { ids: selection, levels: selectedLevels };
   const turns = usePartTurns(design);
+  // The side the view shows: the part, its shapes and their tags as the material lies when that side is up. Not while the drawing is edited.
+  const pick = usePickView();
+  const flips = arranging ? null : pick.flips;
+  const face = arranging ? "top" : pick.face;
+  const lie = flipsKey(flips);
+  const marked = useUnreachedMark(project.id);
+  const parts = useMemo(() => shownLying(laid, flips, stock), [laid, lie, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  const key = `${laidKey}|${lie}`;
+  // The parts as the scene is made of them, read when it is made.
+  const shown = useRef(parts);
+  shown.current = parts;
+  // The shapes of the face that is up, as the material lies; and the open step's tags and the mark placed as it lies.
+  const lied = useMemo(() => regionsLying(design.regions, face, flips, stock), [design.regions, face, lie, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tagsShown = useMemo(() => {
+    const own = tags.map((tag) => tagLying(tag, flips, stock));
+    if (!marked || arranging) return own;
+    const [x, y, z] = flips ? pointLying(flips, stock, [marked.at[0], marked.at[1], marked.height]) : [marked.at[0], marked.at[1], marked.height];
+    return [...own, { id: -1, label: "▲", x, y, z, room: 0 }];
+  }, [tags, lie, marked, arranging, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
   const tip = useRef<HTMLDivElement>(null);
   const view = useRef<Scene | null>(null);
   const ringsFor = arranging && turns.alone ? turns.alone.id : null;
@@ -125,12 +146,12 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     picked,
     stepOpen: active !== undefined,
     open: active && { type: active.task.type },
-    yields: givingWay(design.regions, openStep(active, design), arranging),
+    yields: givingWay(lied, openStep(active, design), arranging, face),
     cleared: clearedWhole(active, design),
     hovered,
     nothing,
-    tags,
-    regionsOf: (id) => design.regions.filter((region) => region.feature?.model === id),
+    tags: tagsShown,
+    regionsOf: (id) => lied.filter((region) => region.feature?.model === id),
     facesOf: (id) => {
       const model = models.find((one) => one.id === id);
       const part = model && read.get(model.fingerprint);
@@ -141,7 +162,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         return undefined;
       }
     },
-    allRegions: design.regions,
+    allRegions: lied,
     fileOf: (id) => {
       const model = models.find((one) => one.id === id);
       const part = model && read.get(model.fingerprint);
@@ -158,11 +179,12 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     model: (id) => models.find((one) => one.id === id),
     after: (id, axis, sign) => partAfterTurn(design, id, axis, sign, turns.at, turns.zRef),
     writing: turns.isWriting,
+    marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
   // without making the scene anew.
-  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tags.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}`;
-  useEffect(() => view.current?.sync(), [looks, design.regions, read]);
+  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tagsShown.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}|${marked?.model}:${marked?.face}`;
+  useEffect(() => view.current?.sync(), [looks, lied, read]);
   // A turn that has come to nothing, or is done being written, leaves the swung part to be put back, or to the scene made anew.
   const writingNow = ringsFor !== null && turns.alone ? turns.isWriting(turns.alone) : false;
   useEffect(() => view.current?.settle(), [design.models, writingNow]);
@@ -274,6 +296,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
           }
         }
       }
+      // A face that no side reaches, asked to be shown, is lit as pointed at.
+      const face = !now.editing && now.marked?.model === id && now.marked.face !== undefined ? now.facesOf(id)?.faces?.[now.marked.face] : undefined;
+      if (face) want.fill(2, face.first, face.first + face.count);
       const attribute = mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
       const out = attribute.array as Float32Array;
       const again = state.colours !== colours;
