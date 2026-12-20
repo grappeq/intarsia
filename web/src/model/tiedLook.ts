@@ -2,11 +2,11 @@
 // which have nothing to cut, the plain colour of the part, where a number tag goes, and which shapes get a cap at their top in 3D to
 // be seen from above. Free of the window, the view and the core, so that it can be tested.
 
-import type { Design, DesignRegion, Feature, Ring, ShapeCut, Step } from "../core/types";
+import type { Design, DesignRegion, Face, Feature, Ring, ShapeCut, Step } from "../core/types";
 import coreValues from "../core/core-values.json";
 import { deltaE, isHexColour } from "../util/colour";
 import { isPlainEdge, isSlope } from "./features";
-import { isUnderside } from "./shapeFaces";
+import { faceOfKey, isUnderside } from "./shapeFaces";
 import { alongOf, lineMiddle, stretchPoints } from "./stretch";
 import { pointedWhole, targetShapes, type Target } from "./levels";
 
@@ -229,12 +229,12 @@ export function edgeSpotOf(region: Pick<DesignRegion, "outer" | "feature">): { x
  * The tags of a step's shapes, in its order: only the shapes of a part, found in the drawing, not lost and not hidden with the step
  * `open` (`shapeHidden`).
  */
-export function tagsOf(regionIds: readonly number[], design: Design | null, thickness: number, open?: { type: string }): ShapeTag[] {
+export function tagsOf(regionIds: readonly number[], design: Design | null, thickness: number, open?: { type: string }, face: Face = "top"): ShapeTag[] {
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
   const out: ShapeTag[] = [];
   for (const id of regionIds) {
     const region = regions.get(id);
-    if (!region?.feature || region.feature.lost || region.open || shapeHidden(region.feature, open, false)) continue;
+    if (!region?.feature || region.feature.lost || region.open || shapeHidden(region.feature, open, false, face)) continue;
     // The ring that is most of the shape: an outline's is its outer ring, less the holes. An edge's tag is on its line.
     let spot = spots.get(region);
     if (!spot) spots.set(region, (spot = region.feature.kind === "edge" ? edgeSpotOf(region) : insidePoint(region)));
@@ -324,15 +324,24 @@ export function partialEdgeRefused(step: Pick<Step, "task" | "regionIds">, desig
 }
 
 /**
- * Whether a part's shape is hidden: one of the face first underneath (`isUnderside`), always; a plain edge, unless a step that cuts plain edges (a chamfer) is open, and always while the
- * drawing is edited. A hidden shape is not drawn or numbered, in the drawing or in 3D, takes no pointer or click, is in no selection
+ * Whether a part's shape is hidden: one of the face first underneath (`isUnderside`), unless `face`, the face picked for, is that one (a
+ * step of a side that has it up is open, or the switch is on it) and the drawing is not edited; a plain edge, unless a step that cuts
+ * plain edges (a chamfer) is open, and always while the drawing is edited. A hidden shape is not drawn or numbered, in the drawing or in 3D, takes no pointer or click, is in no selection
  * and is not counted among the part's shapes. The one rule, which each of them asks.
  */
-export function shapeHidden(feature: (Pick<Feature, "kind" | "edge"> & { key?: string }) | undefined, open: { type: string } | null | undefined, arranging: boolean): boolean {
-  // A shape of the part's underside, kept in the drawing for the side a turn over brings up, is not drawn or picked on the flat drawing yet.
-  if (feature?.key !== undefined && isUnderside({ key: feature.key })) return true;
+export function shapeHidden(feature: (Pick<Feature, "kind" | "edge"> & { key?: string }) | undefined, open: { type: string } | null | undefined, arranging: boolean, face: Face = "top"): boolean {
+  // A shape of the part's underside, kept in the drawing for the side a turn over brings up, is drawn and picked for that side only.
+  if (feature?.key !== undefined && isUnderside({ key: feature.key }) && (arranging || face !== "bottom")) return true;
   if (!isPlainEdge(feature)) return false;
   return arranging || !open || !takesPlainEdges(open.type);
+}
+
+/**
+ * Whether a part's shape is of a face other than `face`, the one up where shapes are picked: it may be drawn (the flat drawing shows
+ * the underside's through the material) but is not picked, for a step holds shapes of one face. Never a drawn shape.
+ */
+export function onOtherFace(feature: Pick<Feature, "key"> | undefined, face: Face = "top"): boolean {
+  return feature !== undefined && faceOfKey(feature.key) !== face;
 }
 
 /**
@@ -343,9 +352,11 @@ export function shapeHidden(feature: (Pick<Feature, "kind" | "edge"> & { key?: s
  * flat levels that holds shapes (`onLevels`, `slopesYield`): it is cut down to the part only, and a click there does what it did
  * before slopes were found.
  */
-export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: OpenStep | undefined, arranging: boolean): boolean {
+export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: OpenStep | undefined, arranging: boolean, face: Face = "top"): boolean {
   const f = region.feature;
-  if (shapeHidden(f, step, arranging)) return true;
+  if (shapeHidden(f, step, arranging, face)) return true;
+  // A shape of a face that is not up is not there to be pointed at, whatever the step.
+  if (!arranging && onOtherFace(f, face)) return true;
   if (!step || arranging || !f || f.lost || step.regionIds.includes(region.id)) return false;
   if (step.onLevels && isSlope(f)) return true;
   return !stepCutsShape(step.type, f);
@@ -362,13 +373,13 @@ export interface OpenStep {
  * By shape id, whether it gives way to the pointer (`givesWay`), among `regions`, for the 3D view to pass over it as the drawing
  * does: false for a shape the drawing has not.
  */
-export function givingWay(regions: readonly Pick<DesignRegion, "id" | "feature">[], step: OpenStep | undefined, arranging: boolean): (shape: number) => boolean {
+export function givingWay(regions: readonly Pick<DesignRegion, "id" | "feature">[], step: OpenStep | undefined, arranging: boolean, face: Face = "top"): (shape: number) => boolean {
   // With no step open, or the drawing edited, only a hidden shape gives way.
-  if ((!step || arranging) && !regions.some((region) => isPlainEdge(region.feature))) return () => false;
+  if ((!step || arranging) && face === "top" && !regions.some((region) => isPlainEdge(region.feature))) return () => false;
   const byId = new Map(regions.map((region) => [region.id, region]));
   return (shape) => {
     const region = byId.get(shape);
-    return region !== undefined && givesWay(region, step, arranging);
+    return region !== undefined && givesWay(region, step, arranging, face);
   };
 }
 

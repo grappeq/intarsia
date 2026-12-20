@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Unreached } from "../core/types";
-import { areaWords, unreachedRows, unreachedShort, unreachedTotal } from "./unreachedRows";
+import { areaWords, unreachedMark, unreachedRows, unreachedShort, unreachedTotal } from "./unreachedRows";
 
 const two: Unreached = {
   model: 1,
@@ -42,5 +42,13 @@ describe("what no side reaches, as the screen says it", () => {
   it("says a very small area as under 1", () => {
     expect(areaWords(0.4)).toBe("under 1 mm²");
     expect(areaWords(1)).toBe("1 mm²");
+  });
+});
+
+describe("what follows a part's name on its line", () => {
+  it("is the mark with the area, and none where nothing is not reached", () => {
+    expect(unreachedMark(two)).toBe("▲ No side reaches: 145 mm²");
+    expect(unreachedMark(null)).toBeNull();
+    expect(unreachedMark({ ...two, faces: [], area: 0 })).toBeNull();
   });
 });

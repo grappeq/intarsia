@@ -217,8 +217,8 @@ export const NOT_REACHED_KINDS: readonly string[] = ["unreached", "not reached"]
 
 /**
  * The notes as marks for the card, one to each kind they are of, in the order of the kinds, with the sentences behind each. With
- * `undersideUp`, a turn over in the list brings the underside up: what is not reached from above is a plain fact, said as what the
- * other side brings up (`fromOtherSides`), and no mark of it is a warning.
+ * `undersideUp`, a turn over in the list brings the underside up: what is not reached from above is no mark of the part; it is said
+ * as what the other side brings up (`fromOtherSides`), and what no side reaches is a table of its own (`unreachedRows`).
  */
 export function noteMarks(notes: readonly string[], undersideUp = false): NoteMark[] {
   const out: NoteMark[] = [];
@@ -227,8 +227,9 @@ export function noteMarks(notes: readonly string[], undersideUp = false): NoteMa
     const mine = left.filter((note) => kind.says.test(note));
     if (mine.length === 0) continue;
     for (const note of mine) left.splice(left.indexOf(note), 1);
+    if (undersideUp && NOT_REACHED_KINDS.includes(kind.kind)) continue;
     const slopes = kind.kind === "sloped" ? slopesSaid(mine) : undefined;
-    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE), ...(slopes !== undefined ? { slopes } : {}), ...(undersideUp && NOT_REACHED_KINDS.includes(kind.kind) ? { quiet: true } : {}) });
+    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE), ...(slopes !== undefined ? { slopes } : {}) });
   }
   if (left.length > 0) out.push({ text: left.length === 1 ? "1 note" : `${left.length} notes`, title: left.join(NEWLINE) });
   return out;

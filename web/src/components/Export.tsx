@@ -18,6 +18,8 @@ import { partName } from "./OutputPanel";
 import { aboutTime, fileChecks, formatMinutes } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { useWorkOut } from "./Timeline";
+import { waitingOf, type Waiting } from "../model/undersideWaits";
+import { waitingMark, waitingWhy } from "../model/waitingMarks";
 import { rowMarks, type RowMark } from "../model/restMarks";
 import { DoNotRun } from "./StopMark";
 
@@ -47,7 +49,7 @@ interface Cut {
 type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; how: string; seat: string; notes: string[]; warnings: string[]; at: number };
 
 /** Everything there is to cut and to do, in the order to do it: a part is cut before the glue-up that needs it. */
-export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
+export function rowsOf(result: StockTimeline, steps: Step[], waiting?: (step: Step) => Waiting | null): Row[] {
   const out: Row[] = [];
   const shown = new Set<string>();
   const part = (inlayId: string) => {
@@ -93,6 +95,8 @@ export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
       });
       return;
     }
+    // A step whose shapes are of a side that is not the one it stands on gives no file: it says why, with the mark.
+    const waits = waiting?.(listed) ?? null;
     out.push({
       kind: "cut",
       key: `stock ${step.stepId}`,
@@ -100,11 +104,11 @@ export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
       run: step.file,
       name: isInlay(listed.task) ? `${listed.name}, pocket` : listed.name,
       type: listed.task.type,
-      stats: step.stats,
-      errors: step.errors,
+      stats: waits ? null : step.stats,
+      errors: waits ? [waitingWhy(waits)] : step.errors,
       warnings: step.warnings,
       problems: step.problems,
-      marks: rowMarks(step, steps),
+      marks: [...(waits ? [waitingMark(waits)] : []), ...rowMarks(step, steps)],
       at: index + 1,
     });
   });
@@ -168,7 +172,7 @@ export function ExportList() {
     const own = result?.steps.flatMap((s) => (s.side ? [s.side] : [])) ?? [];
     return own.length > 0 ? own : madeSides;
   }, [result, madeSides]);
-  const rows = useMemo(() => (result ? rowsOf(result, made.steps) : []), [result, made]);
+  const rows = useMemo(() => (result ? rowsOf(result, made.steps, (step) => waitingOf(made, step)) : []), [result, made, sides]);
   // Everything is ticked until it is unticked.
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const cuts = rows.filter((row): row is Cut => row.kind === "cut");

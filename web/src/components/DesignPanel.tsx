@@ -74,6 +74,9 @@ import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
 import { isTurn, sideHeadings, tailHeading, turnStep } from "../state/turn";
 import { useStepSides } from "../state/useStepSides";
+import { usePickSide } from "../state/pickSide";
+import { insertAt, newStepPlace } from "../model/newStepPlace";
+import { StepLineText, WaitingNote } from "./StepWaiting";
 import { originOf, originShort } from "../state/origin";
 import { InlayDiagram, type InlayHot } from "./InlayDiagram";
 import { Grip, useSortable } from "./sortable";
@@ -365,6 +368,11 @@ function StepsSection({ design }: { design: Design }) {
   const free = design.regions.filter((r) => !owners.has(r.id) && shown(r.id) && kindOf(r) === "drawn").map((r) => r.id);
   const owned = selection.filter((id) => owners.has(id)).length;
 
+  // Where a new step on a part's shapes goes, and what it can take there.
+  const pickChoice = usePickSide(project.id);
+  const stepSides = useStepSides();
+  const place = newStepPlace(stepSides, pickChoice, design, selection);
+  const facingTaken = place.takes("facing");
   const create = (type: StepType) => {
     // Open lines go into a contour only.
     // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
@@ -385,7 +393,8 @@ function StepsSection({ design }: { design: Design }) {
     if (inlay.type === "chamfer") inlay.toolId = only("v_bit") ?? only("corner_round");
     if (inlay.type === "drill") inlay.toolId = drillingTool(design, selection, tools);
     if (inlay.type === "thread") inlay.toolId = threadMillFor(tools, inlay.diameter, inlay.pitch)?.id ?? null;
-    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
+    // With a part's shapes picked and a turn that brings another side up, at the end of the side the switch is on.
+    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertAt(p.steps, place.index(p.steps), step) }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
   const move = (from: number, to: number) =>
@@ -518,7 +527,7 @@ function StepsSection({ design }: { design: Design }) {
                   <StepSymbol step={step} />
                 </span>
                 <span className="job-name">{step.name}</span>
-                <span className="muted">{isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design)}` : stepSummary(step, project.design)}</span>
+                <StepLineText step={step} summary={isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design)}` : stepSummary(step, project.design)} />
                 {(() => {
                   const mark = changedMark(changed.get(step.id) ?? 0);
                   return mark && (
@@ -563,7 +572,7 @@ function StepsSection({ design }: { design: Design }) {
         <h4 className="choice-group">Other operations on the stock</h4>
         <div className="choices">
           {(["pocket", "contour", "chamfer", "drill", "thread"] as const).map((type) => choice(type, STEP_LABELS[type], design.regions.length === 0))}
-          {choice("facing", "Facing", false)}
+          {choice("facing", "Facing", !facingTaken.ok, facingTaken.ok ? undefined : facingTaken.why)}
         </div>
         <h4 className="choice-group">By hand</h4>
         <div className="choices">
@@ -757,6 +766,7 @@ function OpEditor({ step }: { step: Step }) {
             <input type="text" value={step.name} onChange={(e) => update({ name: e.target.value })} />
           </label>
           <SuppressedNote step={step} />
+          <WaitingNote step={step} />
           <p className={`status-line${step.regionIds.length === 0 && inlay.type !== "facing" ? " warn" : ""}`}>
             {inlay.type === "facing" && step.regionIds.length === 0
               ? "No shapes: the whole stock is faced. Click shapes in the drawing to face over them only."
@@ -1108,6 +1118,7 @@ function HandEditor({ step }: { step: Step }) {
             <input type="text" value={step.name} onChange={(e) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, name: e.target.value }) })} />
           </label>
           <SuppressedNote step={step} />
+          <WaitingNote step={step} />
           {inlay && (
             <p className="derived">
               <span className="swatch" style={{ background: stepColor(inlay, project.steps) }} /> {sawing ? `Saws the backer off the plug of` : `Glues in the ${what} of`} "
@@ -1742,6 +1753,7 @@ function StepEditor({ step }: { step: InlayStep }) {
             <input type="text" value={step.name} onChange={(e) => update({ name: e.target.value })} />
           </label>
           <SuppressedNote step={step} />
+          <WaitingNote step={step} />
           <p className={`status-line${step.regionIds.length === 0 ? " warn" : ""}`}>
             {step.regionIds.length === 0 ? "No shapes yet." : `${shapes}.`} Click shapes in the drawing to add or remove them; Shift-drag adds all in a box.
             <OnHiddenLayers ids={step.regionIds} />

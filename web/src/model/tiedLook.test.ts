@@ -399,3 +399,36 @@ describe("a part's plain edges", () => {
     expect(plainEdgeRefused(step("pocket", [5]), null)).toBeNull();
   });
 });
+
+describe("the face shapes are picked for", () => {
+  const top = { id: 1, feature: { model: 1, key: "area@1.00,2.00,3.00", kind: "area" as const, floor: 2 } };
+  const under = { id: 2, feature: { model: 1, key: "bottom:area@1.00,2.00,3.00", kind: "area" as const, floor: 2 } };
+
+  it("hides the underside's shapes unless the face picked for is the underside, and never while the drawing is edited", () => {
+    expect(shapeHidden(under.feature, undefined, false)).toBe(true);
+    expect(shapeHidden(under.feature, undefined, false, "top")).toBe(true);
+    expect(shapeHidden(under.feature, undefined, false, "bottom")).toBe(false);
+    expect(shapeHidden(under.feature, undefined, true, "bottom")).toBe(true);
+    expect(shapeHidden(top.feature, undefined, false, "bottom")).toBe(false);
+  });
+
+  it("tells a shape of another face", async () => {
+    const { onOtherFace } = await import("./tiedLook");
+    expect(onOtherFace(top.feature)).toBe(false);
+    expect(onOtherFace(under.feature)).toBe(true);
+    expect(onOtherFace(under.feature, "bottom")).toBe(false);
+    expect(onOtherFace(top.feature, "bottom")).toBe(true);
+    // A drawn shape has no face.
+    expect(onOtherFace(undefined, "bottom")).toBe(false);
+  });
+
+  it("gives way to the pointer for the face that is not up, step or none", () => {
+    expect(givesWay(top, undefined, false, "bottom")).toBe(true);
+    expect(givesWay(under, undefined, false, "bottom")).toBe(false);
+    expect(givesWay(under, undefined, false, "top")).toBe(true);
+    expect(givesWay(top, undefined, true, "bottom")).toBe(false);
+    expect(givingWay([top, under], undefined, false, "bottom")(1)).toBe(true);
+    expect(givingWay([top, under], undefined, false, "bottom")(2)).toBe(false);
+    expect(givingWay([top, under], undefined, false)(1)).toBe(false);
+  });
+});

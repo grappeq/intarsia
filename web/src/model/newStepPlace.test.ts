@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import type { StepSide } from "../core/types";
+import { insertAt, newStepPlace, partShapesPicked } from "./newStepPlace";
+import { NOT_BUILT_AFTER_A_TURN } from "./partShapeKinds";
+import { bottomShapes, pocket, project, topShapes, turn } from "./testParts";
+
+const side = (stepId: string, n: number, face: "top" | "bottom"): StepSide => ({ stepId, side: n, sideName: `side ${n}`, face, stretch: n - 1, lie: null, rotation: face === "top" ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : [[-1, 0, 0], [0, 1, 0], [0, 0, -1]] });
+const sides = [side("a", 1, "top"), side("t1", 2, "bottom"), side("b", 2, "bottom")];
+const steps = [pocket("a", []), turn("t1"), pocket("b", [])];
+const design = project(steps, [...topShapes(), ...bottomShapes()]).design!;
+
+describe("where a new step on a part's shapes goes", () => {
+  it("is the end of the list, as ever, with no part's shape picked", () => {
+    const place = newStepPlace(sides, 1, design, []);
+    expect(place.side).toBeNull();
+    expect(place.index(steps)).toBe(3);
+    expect(place.takes("facing")).toEqual({ ok: true });
+  });
+
+  it("is the end of side 1, before the turn, with side 1's shapes picked and the switch on side 1", () => {
+    const place = newStepPlace(sides, 1, design, [1]);
+    expect(place.side).toBe(1);
+    expect(place.index(steps)).toBe(1);
+    expect(place.afterTurn).toBe(false);
+    expect(place.takes("facing")).toEqual({ ok: true });
+  });
+
+  it("is the end of the list with side 2's shapes picked, and facing is refused there with the core's words", () => {
+    const place = newStepPlace(sides, 2, design, [4]);
+    expect(place.side).toBe(2);
+    expect(place.index(steps)).toBe(3);
+    expect(place.afterTurn).toBe(true);
+    expect(place.takes("facing")).toEqual({ ok: false, why: NOT_BUILT_AFTER_A_TURN });
+    expect(place.takes("pocket")).toEqual({ ok: true });
+    expect(place.takes("drill")).toEqual({ ok: true });
+  });
+
+  it("is the end of the list, whatever the switch, for a list with no turn that counts", () => {
+    const place = newStepPlace([], 2, design, [1]);
+    expect(place.side).toBeNull();
+    expect(place.index(steps)).toBe(3);
+  });
+
+  it("knows a part's shape from a drawn one", () => {
+    expect(partShapesPicked(design, [1])).toBe(true);
+    expect(partShapesPicked(design, [99])).toBe(false);
+    expect(partShapesPicked(design, [])).toBe(false);
+  });
+
+  it("puts a step in at an index, at the end for one past it", () => {
+    const [a, t, b] = steps;
+    const c = pocket("c", []);
+    expect(insertAt(steps, 1, c).map((s) => s.id)).toEqual(["a", "c", "t1", "b"]);
+    expect(insertAt(steps, 9, c).map((s) => s.id)).toEqual([a.id, t.id, b.id, "c"]);
+  });
+});

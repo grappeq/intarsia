@@ -6,7 +6,9 @@ import type { Design, PlacedModel } from "../core/types";
 import { featureNotes } from "../model/live";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
 import type { JoinedTable } from "../model/between";
-import { goActions, partWhere, ringClickActions, type CardLine, type Go } from "../model/partCard";
+import { partWhere, ringClickActions, type CardLine, type Go } from "../model/partCard";
+import { runGo } from "./runGo";
+import { UnreachedRows } from "./UnreachedRows";
 import { partsSaid, type PartSaid, type StockSaid } from "../model/partRow";
 import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { useModelChecks } from "../model/useModelChecks";
@@ -67,7 +69,7 @@ export function usePartsSaid(design: Design) {
 
 /** A part's row, opened: its size and where it lies, its marks, and the rows of its card. Facts and marks only: the sentences are on hover. */
 export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid }) {
-  const { arranging, activeStepId } = useApp();
+  const { arranging, activeStepId, project } = useApp();
   const dispatch = useDispatch();
   const addPart = useAddPart();
   const where = partWhere(model);
@@ -93,7 +95,7 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
             m.go ? (
               // A mark that leads to shapes: a click lights them in the drawing, the sentence behind it in a tip beside.
               <span key={m.text} className="part-mark-go">
-                <button type="button" className={`link${m.quiet ? "" : " mark warn"}`} onClick={() => goActions(m.go!, { arranging, activeStepId }).forEach(dispatch)}>
+                <button type="button" className={`link${m.quiet ? "" : " mark warn"}`} onClick={() => runGo(m.go!, { arranging, activeStepId }, dispatch, project.id)}>
                   {m.text}
                 </button>
                 <Tip entry={{ title: m.text, text: m.title }} label={`About: ${m.text}`} />
@@ -117,10 +119,11 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
       {card.state === "checked" && (
         <ul className="part-rows">
           {card.lines.map((line) => (
-            <CardRow key={line.key} line={line} go={(go) => goActions(go, { arranging, activeStepId }).forEach(dispatch)} />
+            <CardRow key={line.key} line={line} go={(go) => runGo(go, { arranging, activeStepId }, dispatch, project.id)} />
           ))}
         </ul>
       )}
+      <UnreachedRows model={model} />
     </div>
   );
 }

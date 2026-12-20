@@ -46,18 +46,20 @@ function counterpart(a: DesignRegion, b: DesignRegion): boolean {
 }
 
 /**
- * The counts by kind of a part's shapes of `face` that its other face has no counterpart of: what only a side with that face up
- * sees. Shapes written beside it of the other face are those of the drawing (`design`); empty where the part has none of that face.
+ * The part's shapes of `face` that its other face has no counterpart of: what only a side with that face up sees. Shapes written
+ * beside it of the other face are those of the drawing (`design`); none where the part has none of that face.
  */
-export function seenOnlyFrom(design: Pick<Design, "regions">, modelId: number, face: "top" | "bottom"): KindCounts {
+export function seenOnly(design: Pick<Design, "regions">, modelId: number, face: "top" | "bottom"): DesignRegion[] {
   const mine = design.regions.filter((region) => region.feature?.model === modelId);
   const other = face === "top" ? "bottom" : "top";
   const [here, there] = [mine.filter((r) => faceOfShape(r.feature) === face), mine.filter((r) => faceOfShape(r.feature) === other)];
+  return here.filter((region) => countedKind(region) !== null && !there.some((other) => counterpart(region, other)));
+}
+
+/** The counts by kind of the shapes only a side with `face` up sees (`seenOnly`). */
+export function seenOnlyFrom(design: Pick<Design, "regions">, modelId: number, face: "top" | "bottom"): KindCounts {
   const counts: KindCounts = { recess: 0, hole: 0, edge: 0, slope: 0 };
-  for (const region of here) {
-    const kind = countedKind(region);
-    if (kind && !there.some((other) => counterpart(region, other))) counts[kind]++;
-  }
+  for (const region of seenOnly(design, modelId, face)) counts[countedKind(region)!]++;
   return counts;
 }
 

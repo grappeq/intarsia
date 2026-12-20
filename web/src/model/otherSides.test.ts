@@ -48,13 +48,12 @@ describe("what the other side brings up", () => {
 
 describe("the marks of what is not reached", () => {
   const notes = ["1257 mm² of the part's faces are not reached from above.", "The round hole at (5, 6) is not cut from above: it opens downward."];
-  it("are warnings with no turn, and plain facts where a turn brings the underside up", () => {
+  it("are warnings with no turn, and none where a turn brings the underside up: the plain line says it", () => {
     const plain = noteMarks(notes);
     expect(plain.map((m) => m.text)).toEqual(["1257 mm² not reached", "1 hole not reached"]);
     expect(plain.every((m) => !m.quiet)).toBe(true);
     const turned = noteMarks(notes, true);
-    expect(turned.map((m) => m.text)).toEqual(plain.map((m) => m.text));
-    expect(turned.every((m) => m.quiet)).toBe(true);
+    expect(turned).toEqual([]);
   });
   it("leave any other mark as it is", () => {
     const other = ["Its faces do not fit its triangles, so they were set aside."];

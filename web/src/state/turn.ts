@@ -11,7 +11,8 @@ export const TURN_NAME = "Turn over";
 
 /** True for the turn over of the material, a step done by hand that has no file, no tools and no inlay. */
 export function isTurn(task: Task): task is TurnStep {
-  return task.type === "turn";
+  // A step the page builds in a test may have no task yet: it is no turn.
+  return task?.type === "turn";
 }
 
 /**

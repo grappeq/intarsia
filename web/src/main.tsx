@@ -11,6 +11,7 @@ import "./app.css";
 import "./rapid.css";
 import "./turn.css";
 import "./between.css";
+import "./otherSide.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

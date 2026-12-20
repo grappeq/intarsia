@@ -49,8 +49,14 @@ export function unreachedTotal(unreached: Unreached | null | undefined): string 
   return `No side reaches: ${n} ${n === 1 ? "face" : "faces"}, ${areaWords(unreached.area)}`;
 }
 
+/** What follows a part's name on its line: "▲ No side reaches: 145 mm²", or null where there is nothing to say. */
+export function unreachedMark(unreached: Unreached | null | undefined): string | null {
+  if (!unreached || unreached.faces.length === 0) return null;
+  return `▲ No side reaches: ${areaWords(unreached.area)}`;
+}
+
 /** For the part's line in Export and the stock view: `"name" ▲ No side reaches: 145 mm²`, or null where there is nothing to say. */
 export function unreachedShort(name: string, unreached: Unreached | null | undefined): string | null {
-  if (!unreached || unreached.faces.length === 0) return null;
-  return `"${name}" ▲ No side reaches: ${areaWords(unreached.area)}`;
+  const mark = unreachedMark(unreached);
+  return mark === null ? null : `"${name}" ${mark}`;
 }

@@ -1,0 +1,64 @@
+/*
+ * The part's other side: the switch over the drawing's view, the underside's shapes drawn dashed on the flat drawing, the mark of a
+ * step that waits, and what no side reaches of a part. In a sheet of its own: app.css is on the size guard's list.
+ */
+
+/* The switch over the view: which side shapes are picked for. Over the top left of the stage, the zoom buttons being at the right. */
+.canvas-wrap > .picking-for {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 8px);
+  padding: 2px 6px;
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.picking-for-label {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.picking-for .seg {
+  flex-wrap: wrap;
+}
+/* On a narrow stage the zoom buttons take the top line: the switch goes under them. */
+@container (max-width: 480px) {
+  .canvas-wrap > .picking-for {
+    top: 34px;
+  }
+}
+
+/* The shapes of the face first underneath, drawn through the material on the flat drawing seen from side 1: dashed, not filled. */
+.canvas .region.underside {
+  stroke-dasharray: 6 4;
+  fill-opacity: 0.35;
+  vector-effect: non-scaling-stroke;
+}
+/* While the underside is picked, the face first up's shapes stay drawn, quiet, and take no pointer. */
+.canvas .region.other-side {
+  opacity: 0.45;
+}
+
+/* The "!" of a step that waits on its line. */
+.job .mark.waiting {
+  flex: none;
+}
+
+/* What no side reaches: the warning line over its table, which is the "Still joined" table's. */
+.unreached {
+  margin: 4px 0;
+}
+.unreached-total {
+  margin: 0;
+}
+.unreached-table {
+  margin-top: 2px;
+}
+.unreached-height {
+  display: block;
+}

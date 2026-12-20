@@ -22,7 +22,9 @@ import { clearsOf, DOWN_TO_PART_ONLY, firstBit, heldToLine, holdsSlope, leastDee
 import { LEVEL_LOST, levelRows, pointedLevel, pointedWhole, pointingAt, targetOf, targetOfMembers, withShapeTakenOut, type Target } from "../model/levels";
 import { pieceOffers, pieceTarget, pieceWords, withPiecesAdded, type PieceOffer } from "../model/pieceOffers";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, withShapesAdded, type FocusAfter, type TableRow } from "../model/alike";
+import { faceUpAt } from "../model/shapeFaces";
 import { fmt, resolveTool } from "../state/model";
+import { useStepSides } from "../state/useStepSides";
 import { message, useApp, useDispatch } from "../state/store";
 import { FIELD } from "./fieldLabels";
 import { HelpTip } from "./HelpTip";
@@ -240,7 +242,10 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   }, [hovered]); // eslint-disable-line react-hooks/exhaustive-deps
   const clearsName = useId();
   // What a step can add of shapes alike: asked again only when what it depends on changes.
-  const offers = useMemo(() => alikeOffers(step, design), [step.regionIds, step.task.type, tie !== undefined, design]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Of the face up where the step stands: shapes of another face are none to add.
+  const stepSides = useStepSides();
+  const faceUp = faceUpAt(stepSides, step.id, project.steps) ?? "top";
+  const offers = useMemo(() => alikeOffers(step, design, faceUp), [step.regionIds, step.task.type, tie !== undefined, design, faceUp]); // eslint-disable-line react-hooks/exhaustive-deps
   // What a pocket can add of the pieces of a level it holds some of: by row, asked again as the rows change.
   const pieces = useMemo(() => (groups && !down ? pieceOffers(step, design, groups) : undefined), [groups, down, step, design]);
   // Where the focus goes once the button it was on is gone: a row's X, of a shape or a level, or the heading.

@@ -7,6 +7,8 @@ import type { Design, ModelCheck, PlacedModel, Project, StockTimeline } from "..
 import { isSlope, partLayer, shapesOf } from "./features";
 import { holesBehind, noteMarks, PLAIN_BEHIND, plainBehind, type NoteMark, type Noted } from "./notes";
 import { cardOf, type Card } from "./partCard";
+import { sidesOf } from "./undersideWaits";
+import { undersideComesUp } from "./shapeFaces";
 
 /**
  * The marks of a part's shapes: how many are lost first, then what the core found that is no shape. A part of a project kept before
@@ -152,7 +154,7 @@ export function partsSaid(
   for (const model of design.models ?? []) {
     const card = cardOf(timeline, project, model, calledOff);
     first ??= card;
-    const marks = shapeMarks(design, model, look.noted(model));
+    const marks = shapeMarks(design, model, look.noted(model), undersideComesUp(sidesOf(project)));
     const sits = look.sits(model);
     // A part that could not be checked says why on its own: its file not read is that.
     const unread = card.state === "unchecked" ? "" : look.unread(model);

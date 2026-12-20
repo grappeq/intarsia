@@ -2,13 +2,13 @@
 // step open, and the line that says which were left out. It puts in what a click on each would, and takes nothing out; but a pocket's
 // box leaves out the slopes it could not clear down to the part.
 
-import type { Design, Step } from "../core/types";
+import type { Design, Face, Step } from "../core/types";
 import { pickable } from "../state/layers";
 import { isByHand, isInlay } from "../state/model";
 import { stepPicked, withLevels, type Picked } from "./levels";
 import { MIXED, canTie, downToPartShapes, shapeKinds, withShapesChosen } from "./tie";
 import { clearsOf } from "./downToPart";
-import { givesWay, shapeHidden } from "./tiedLook";
+import { givesWay, onOtherFace, shapeHidden } from "./tiedLook";
 
 /** Why a shape in the box is left out, in the order it is said. */
 const REASONS = {
@@ -37,14 +37,14 @@ const whole = (levels: Picked["levels"], ids: ReadonlySet<number>): Picked["leve
  * What is picked, with no step open, once the shapes `ids` were in the box: they join it, a part's outline with all its levels. Not
  * those on a hidden layer or not shown, nor, which is said, those lost from their part.
  */
-export function boxIntoSelection(picked: Picked, design: Design, ids: readonly number[]): { picked: Picked; left: string | null } {
+export function boxIntoSelection(picked: Picked, design: Design, ids: readonly number[], face: Face = "top"): { picked: Picked; left: string | null } {
   const boxed = new Set(ids);
   const can = pickable(design, false);
   const kind = shapeKinds(design);
   const found: number[] = [];
   let lost = 0;
   for (const region of design.regions) {
-    if (!boxed.has(region.id) || !can(region.id) || shapeHidden(region.feature, null, false)) continue;
+    if (!boxed.has(region.id) || !can(region.id) || shapeHidden(region.feature, null, false, face) || onOtherFace(region.feature, face)) continue;
     if (region.feature?.lost || kind(region) === "orphan") lost += 1;
     else found.push(region.id);
   }
@@ -61,7 +61,7 @@ export function boxIntoSelection(picked: Picked, design: Design, ids: readonly n
  * both a part's shapes and drawn ones puts in those of the kind the step has, and nothing where it has none of either. The step itself
  * where nothing changes.
  */
-export function boxIntoStep(step: Step, design: Design, ids: readonly number[], owners: ReadonlyMap<number, Pick<Step, "id">>): { step: Step; left: string | null } {
+export function boxIntoStep(step: Step, design: Design, ids: readonly number[], owners: ReadonlyMap<number, Pick<Step, "id">>, face: Face = "top"): { step: Step; left: string | null } {
   if (isByHand(step.task)) return { step, left: null };
   const boxed = new Set(ids);
   const has = new Set(step.regionIds);
@@ -73,14 +73,14 @@ export function boxIntoStep(step: Step, design: Design, ids: readonly number[], 
   const found = { model: [] as number[], drawn: [] as number[] };
   let uncut = 0;
   for (const region of design.regions) {
-    if (!boxed.has(region.id) || has.has(region.id) || !can(region.id) || shapeHidden(region.feature, open, false)) continue;
+    if (!boxed.has(region.id) || has.has(region.id) || !can(region.id) || shapeHidden(region.feature, open, false, face) || onOtherFace(region.feature, face)) continue;
     const is = kind(region);
     const owner = owners.get(region.id);
     if (is === "orphan" || region.feature?.lost) leave("lost");
     else if (region.open && step.task.type !== "contour") leave("line");
     else if (isInlay(step.task) && is === "model") leave("part");
     else if (isInlay(step.task) && owner && owner.id !== step.id) leave("owned");
-    else if (givesWay(region, open, false)) uncut += 1;
+    else if (givesWay(region, open, false, face)) uncut += 1;
     else found[is].push(region.id);
   }
   if (canTie(step.task) && found.model.length > 0 && found.drawn.length > 0) {
