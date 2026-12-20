@@ -5,7 +5,9 @@
 
 mod faces;
 mod held;
+mod pages;
 mod problems;
+mod seen;
 mod sides;
 mod thread_numbers;
 mod views;

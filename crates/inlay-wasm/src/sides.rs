@@ -6,15 +6,20 @@ use inlay_core::project::Project;
 use wasm_bindgen::prelude::*;
 
 /// Each step of the project's list, in its order, as `StepSide` JSON:
-/// `{ stepId, side, sideName, face, stretch, lie, rotation, turn? }`. `side`
-/// is the side's number, the turns that count at or above the step plus one
-/// (1, 2, 3 after two turns, whichever face is up), `sideName` what the app
-/// calls it ("side 2"), `face` the face of the material up as it first lay
-/// (`top`, `bottom`), `stretch` how many turns stand at or above the step (0
+/// `{ stepId, side, sideName, face, stretch, lie, rotation, size, turn? }`.
+/// `side` is the side's number, the turns that count at or above the step
+/// plus one (1, 2, 3 after two turns, whichever face is up; a spin on the
+/// bed counts), `sideName` what the app calls it ("side 2"), `face` the face
+/// of the material up, as it first lay (`top`, `bottom`, `front`, `back`,
+/// `left`, `right`), `stretch` how many turns stand at or above the step (0
 /// before the first), `lie` how the material lies in words against how it
 /// first lay (null for the first lie), `rotation` the rotation of the first
-/// lie into this one, row by row, and `turn`, of a turn alone, the turn in
-/// words. A turn's side and lie are those once it is done.
+/// lie into this one, row by row (a direction `v` of the material as it
+/// first lay is `rotation · v` now), `size` how large the material is as it
+/// lies, `[width, depth, thickness]` mm (stood on an edge, as thick as it
+/// was wide or deep), and `turn`, of a turn alone, the turn in words, which
+/// say which edge comes up or where an edge goes. A turn's side, face, lie
+/// and size are those once it is done.
 #[wasm_bindgen(js_name = stepSides)]
 pub fn step_sides(project_json: &str) -> Result<String, JsError> {
     sides(project_json).map_err(|e| JsError::new(&e))
@@ -96,6 +101,31 @@ mod tests {
             assert_eq!(at(id)["sideName"], format!("side {side}"), "{id}");
             assert_eq!(at(id)["face"], face, "{id}");
         }
+    }
+
+    /// Stood on its front edge and then spun a quarter round on the bed:
+    /// each step says the face up, the size of the material as it lies, the
+    /// rotation and the turn in words.
+    #[test]
+    fn each_step_says_the_lie_of_a_quarter_turn() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v21-turns.json");
+        let mut project = serde_json::to_value(inlay_core::project::project_from_file_json(text).unwrap()).unwrap();
+        let turn = |id: &str, about: &str, angle: u16| serde_json::json!({"id": id, "name": id, "material": "hardwood", "regionIds": [], "task": {"type": "turn", "about": about, "angle": angle}});
+        project["steps"] = serde_json::json!([turn("up", "x", 270), turn("spin", "z", 90)]);
+        let (w, h, t) = (project["design"]["width"].as_f64().unwrap(), project["design"]["height"].as_f64().unwrap(), project["base"]["thickness"].as_f64().unwrap());
+        let said: serde_json::Value = serde_json::from_str(&sides(&project.to_string()).unwrap()).unwrap();
+        let up = &said[0];
+        assert_eq!(up["face"], "front");
+        assert_eq!(up["side"], 2);
+        assert_eq!(up["size"], serde_json::json!([w, t, h]));
+        assert_eq!(up["rotation"], serde_json::json!([[1, 0, 0], [0, 0, 1], [0, -1, 0]]));
+        assert_eq!(up["turn"], "turned a quarter about X: the edge at the front comes up");
+        assert_eq!(up["lie"], "stood on an edge: the front edge up, the face first underneath now at the front");
+        let spin = &said[1];
+        assert_eq!(spin["face"], "front");
+        assert_eq!(spin["side"], 3);
+        assert_eq!(spin["size"], serde_json::json!([t, w, h]));
+        assert_eq!(spin["turn"], "spun a quarter on the bed: the edge on the right goes to the back");
     }
 
     #[test]

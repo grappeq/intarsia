@@ -10,7 +10,8 @@ More than one setup was left out by the owner's decision of 2026-11-29
 ([3d-plan.md](3d-plan.md#later-more-than-one-setup), and the roadmap). The owner asked for
 this plan on 2026-12-18, which takes that back.
 
-Slices 1 to 3 are built, the page and the commands of an agent with them; the rest is not. The research behind it was shown to the owner on 2026-12-18 as a page
+Slices 1 to 3 are built, the page and the commands of an agent with them. Slice 5's core is
+built, version 24 taken, its page not yet. The research behind it was shown to the owner on 2026-12-18 as a page
 of its own; what it found is kept below, with its sources.
 
 ## What is agreed, and what is only proposed
@@ -326,6 +327,10 @@ top.
   after it, `"origin": { "hole": 2, "second": 3 }`, shapes named by their ids. A version 21
   file reads as it is. An unknown `with`, a depth with pins, a size not above 0 and an
   origin of another form are refused on reading, in words.
+- Slice 5 (version 24, built in the core) lets a turn by hand be about `z`, and by 90 or 270
+  degrees as well as 180, and gives a part's shapes of an edge `front:`, `back:`, `left:` or
+  `right:` before their key, on the edge's page. A version 23 file reads as it is. A turn
+  with a field it does not have is refused on reading, in words that name it.
 - Slice 6 adds how the material is held (on the module), the bar's shape, and to the
   machine the height of the axis and where the chuck and the tailstock stand.
 

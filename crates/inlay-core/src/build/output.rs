@@ -93,7 +93,7 @@ pub fn join(
     // Every step of a file stands in one stretch between two turns.
     let side = crate::turn::FileSide::of(project, first);
     let label = format!("{:02} {}", first + 1, side.label(what, true));
-    let design = project
+    project
         .design
         .as_ref()
         .ok_or_else(|| vec!["The project has no design.".to_string()])?;
@@ -209,8 +209,12 @@ pub fn join(
         moves,
     };
     project_numbers(project, &mut program);
-    let (width, height) = design.placed_size();
-    let thickness = project.base.thickness;
+    // The material as it lies where the file is cut, as each part was built
+    // from it: stood on an edge as thick as it was wide or deep, spun a
+    // quarter round as wide as it was deep. Where the work origin is, the
+    // thickness the depths count on, and what is said of both, read it.
+    let lie = crate::turn::lies(project).get(first).copied().unwrap_or(crate::turn::Lie::FIRST);
+    let [width, height, thickness] = lie.size(crate::views::size_of(project));
     let origin_at = side.offset(&project.base.origin, [width, height, thickness], false);
     let (gcode, interpreted, stats, stick_out) =
         finish(&program, &project.machine, "file", origin_at, thickness, false)?;

@@ -1,8 +1,9 @@
 //! A list that stands the material on an edge, through the timeline: what
 //! is refused and what is not said once it has been cut there, and the
-//! views neither up nor underneath handed out with each stock. A step on an
-//! edge is refused until the drawing and the parts are turned onto it, so a
-//! step there stands in for a cut from the edge here.
+//! views neither up nor underneath handed out with each stock. A step on
+//! drawn shapes on an edge is refused, as an edge has no page to draw on,
+//! but counts as a step on the edge: it stands in for a cut from the edge
+//! here (`build::tests::turned::through_a_list` cuts one).
 
 use super::*;
 use crate::against::{Grid, Maps, ModelMap};

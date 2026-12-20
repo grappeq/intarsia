@@ -3,9 +3,7 @@
 //! as the same step on the drawing turned by hand is, and tabs laid by
 //! spacing where the step lays them as the material first lay.
 //!
-//! The timeline holds the steps after a quarter turn back until the stock
-//! is turned into it: these build a step as the list does, the stock aside
-//! ([`built`]).
+//! These build a step as the list does, the stock aside ([`built`]).
 
 use super::builds::{moves, way_round};
 use super::tabs::lifts;
@@ -212,8 +210,7 @@ fn spun_a_quarter_the_page_is_turned_and_as_thick() {
     assert_eq!(crate::views::size_of(&lying), lies(&p)[2].size(crate::views::size_of(&p)));
     // The step before the turn sees the drawing as drawn.
     assert_eq!(as_it_lies(&p, 0).design, p.design);
-    // Refused through the list until the stock is turned, but not for the
-    // step itself.
+    // Refused neither for the step nor through the list.
     assert!(step_refusals(&p, 2).is_empty());
-    assert_eq!(refusals(&p, 2).len(), 1);
+    assert!(refusals(&p, 2).is_empty());
 }

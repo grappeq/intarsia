@@ -48,6 +48,11 @@ struct TurnInFile {
     to: Option<serde_json::Value>,
     #[serde(default)]
     origin: Option<serde_json::Value>,
+    /// Every other field, refused in words: a later form of the turn (more
+    /// than one move in a step, say) is never read as the part of it this
+    /// version knows, which would be a wrong lie.
+    #[serde(flatten)]
+    others: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 impl TryFrom<TurnInFile> for Turn {
@@ -82,6 +87,14 @@ impl TryFrom<TurnInFile> for Turn {
         let turn = Turn { about, angle, origin };
         if turn.origin.is_some() && !turn.is_over() {
             return Err("only a turn over, about X or Y by 180 degrees, takes its origin on a locator hole".into());
+        }
+        // The step's kind, where it is handed on with the turn's own fields.
+        let others: Vec<String> = file.others.keys().filter(|k| *k != "type").map(|k| format!("\"{k}\"")).collect();
+        if !others.is_empty() {
+            return Err(format!(
+                "a turn has \"about\", \"angle\" and \"origin\" alone, not {}: a turn of a form this app does not know is not read",
+                others.join(" or ")
+            ));
         }
         Ok(turn)
     }

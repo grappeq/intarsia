@@ -1,14 +1,13 @@
-//! What is not built yet of the turns by hand, and is held back in words:
-//! a step on the material stood on an edge or spun a quarter round on the
-//! bed, and what a cut standing on an edge leaves unsaid.
+//! What the lies hold back, in words: a glue-up, a sawing off and an
+//! inlay's steps with an edge up or after a cut on an edge, pin holes before
+//! a turn that is not a turn over, and a step on drawn shapes with an edge
+//! up.
 //!
 //! A turn about X, Y or Z by 90, 180 or 270 degrees is read and its lie
-//! worked out ([`super::lies`]). The stock can be turned into any of the 24
-//! lies ([`crate::views`]). What is asked of a lie is whether a step can be
-//! built on it ([`is_built`]): the drawing and the parts are turned only
-//! into a lie that keeps the edges along X and Y, as a turn over and a spin
-//! half round do. A step on any other lie is refused, alone ([`refusal`]);
-//! a turn there is done.
+//! worked out ([`super::lies`]). The stock is turned into any of the 24 lies
+//! ([`crate::views`]), and a step is built from the project as it lies on
+//! any of them ([`super::as_it_lies`]): nothing is refused for the lie
+//! alone.
 //!
 //! A glue-up, a sawing off and an inlay's steps work on the view up and keep
 //! the piece glued in with it: they are refused with an edge up, and once a
@@ -17,19 +16,13 @@
 //! Pin holes are mirrored about the line of a turn over: before any other
 //! turn they are refused ([`pins`]).
 //!
-//! A step itself, the stock aside, can be built on any lie: the drawing and
-//! the parts are turned into every one ([`step_refusal`]).
+//! A step on drawn shapes with an edge up has no page to draw on yet, and
+//! locating holes and a file measured from one are worked out for turns
+//! over alone ([`step_refusal`]).
 
 use super::{lies, turn_of, Face, Lie};
 use crate::locate::With;
 use crate::project::{Project, Task};
-
-/// Whether a step can be built with the material lying as `lie`: the
-/// drawing and the parts are turned into it, a lie that keeps the edges
-/// along X and Y where they were or turns them end for end.
-pub fn is_built(lie: Lie) -> bool {
-    lie.plan_flips().is_some()
-}
 
 /// Whether the material lies with an edge up as `lie`: neither the face
 /// first up nor the one underneath.
@@ -50,29 +43,20 @@ pub fn edge_cut(project: &Project, index: usize) -> bool {
         .any(|(step, lie)| on_edge(*lie) && !step.task.is_by_hand() && !project.is_suppressed(step))
 }
 
-/// What keeps step `index` from being built, of the lies, in words: a step
-/// other than a turn on a lie no step is built on ([`is_built`]); a glue-up,
-/// a sawing off or an inlay's step with an edge up, or after a step that cut
-/// the material standing on an edge ([`edge_cut`]). None for every other
-/// step.
+/// What keeps step `index` from being built, of the stock as it lies, in
+/// words: a glue-up, a sawing off or an inlay's step with an edge up, or
+/// after a step that cut the material standing on an edge ([`edge_cut`]).
+/// None for every other step: every other step is built on any lie.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
-    let lie = lies(project)[index];
     let inlay = matches!(step.task, Task::Glue { .. } | Task::Saw { .. }) || step.task.is_inlay();
-    if inlay && on_edge(lie) {
-        return Some(ON_EDGE.to_string());
-    }
-    if inlay && edge_cut(project, index) {
-        return Some(AFTER_EDGE.to_string());
-    }
-    if matches!(step.task, Task::Turn(_)) || is_built(lie) {
+    if !inlay {
         return None;
     }
-    Some(if on_edge(lie) {
-        "The material stands on an edge here: a step on an edge is not built yet.".to_string()
-    } else {
-        "The material lies spun a quarter round here: a step on it is not built yet.".to_string()
-    })
+    if on_edge(lies(project)[index]) {
+        return Some(ON_EDGE.to_string());
+    }
+    edge_cut(project, index).then(|| AFTER_EDGE.to_string())
 }
 
 /// What refuses a glue-up, a sawing off or an inlay's step with an edge up.
@@ -108,8 +92,34 @@ pub fn pins(project: &Project, index: usize) -> Option<String> {
 /// on drawn shapes with an edge up, which has no page to draw on yet
 /// ([`super::page::drawn_on_edge`]). A part that cannot be placed as the
 /// material lies refuses the steps on its shapes ([`super::place::unlaid`]).
-/// Whether the stock can be turned to the lie is [`is_built`]'s, and holds
-/// back the steps after a turn it cannot make ([`refusal`]).
+/// Locating holes, and a file measured from a locator hole, are worked out
+/// after turns over alone ([`locating`]).
 pub fn step_refusal(project: &Project, index: usize) -> Option<String> {
-    super::page::drawn_on_edge(project, index)
+    locating(project, index).or_else(|| super::page::drawn_on_edge(project, index))
 }
+
+/// For locating holes at `index`, or a step whose file is measured from a
+/// locator hole, where a quarter turn (by 90 or 270 degrees, onto an edge
+/// or spun on the bed) counts at or above it: the words that refuse it.
+/// Where the holes lie and how the files are measured from them is worked
+/// out for turns over, and a spin half round that lies as two of them,
+/// alone. None for every other step.
+pub(crate) fn locating(project: &Project, index: usize) -> Option<String> {
+    let step = project.steps.get(index)?;
+    let quarter = project.steps[..=index].iter().filter_map(|s| turn_of(project, s)).any(|turn| turn.angle != 180);
+    if !quarter || step.task.is_by_hand() {
+        return None;
+    }
+    if matches!(step.task, Task::Locate(_)) {
+        return Some(LOCATING_AFTER.to_string());
+    }
+    let start = &project.steps[super::stretch_start(project, index)];
+    let measured = turn_of(project, start).is_some_and(|turn| turn.origin.is_some());
+    measured.then(|| MEASURED_AFTER.to_string())
+}
+
+/// What refuses locating holes after a quarter turn.
+pub const LOCATING_AFTER: &str = "Locating holes are not cut after a quarter turn, which stands the material on an edge or spins it a quarter round: one stands above this step. Move the holes above it.";
+
+/// What refuses a file measured from a locator hole after a quarter turn.
+pub const MEASURED_AFTER: &str = "This side's files are measured from a locator hole, which is worked out after turns over and half turns alone: a quarter turn stands above. Take the origin off the turn, or the quarter turn out of the list.";

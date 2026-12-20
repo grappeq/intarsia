@@ -134,3 +134,30 @@ fn a_turn_is_done_by_hand_and_ends_a_file() {
     q.steps[2].suppressed = true;
     assert_eq!(crate::timeline::file_numbers(&q), vec![Some(1), Some(1), None, Some(1)]);
 }
+
+/// A turn with a field it does not have is refused on reading, in words
+/// that name the field: a later form of the turn, as several moves in one
+/// step, is never read as its first move alone, which would be a wrong lie.
+#[test]
+fn a_turn_with_a_field_it_does_not_have_is_refused_naming_it() {
+    for (task, words) in [
+        (r#"{ "type": "turn", "about": "x", "angle": 90, "then": [{ "about": "z", "angle": 90 }] }"#, "not \"then\""),
+        (r#"{ "type": "turn", "about": "y", "angle": 180, "moves": [] }"#, "not \"moves\""),
+        (r#"{ "type": "turn", "about": "z", "angle": 270, "speed": null }"#, "not \"speed\""),
+        (r#"{ "type": "turn", "about": "z", "angle": 90, "b": 1, "a": 2 }"#, "not \"a\" or \"b\""),
+    ] {
+        match project_from_file_json(&with_turn_task(task)) {
+            Err(FileError::Invalid(said)) => {
+                assert!(said.contains(words) && said.contains("a turn has \"about\", \"angle\" and \"origin\" alone"), "{task}: {said}")
+            }
+            other => panic!("{task}: {other:?}"),
+        }
+    }
+    // Its own fields read as they always did.
+    let fine = with_turn_task(r#"{ "type": "turn", "about": "z", "angle": 90 }"#);
+    assert_eq!(project_from_file_json(&fine).unwrap().steps[1].task, Task::Turn(Turn::by(Axis::Z, 90)));
+    // As the page or an agent hands a step over, the same.
+    let step = r#"{ "id": "t", "name": "t", "material": "hardwood", "regionIds": [], "task": { "type": "turn", "about": "x", "angle": 90, "then": 1 } }"#;
+    let said = serde_json::from_str::<crate::project::Step>(step).unwrap_err().to_string();
+    assert!(said.contains("not \"then\""), "{said}");
+}

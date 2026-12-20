@@ -1272,7 +1272,9 @@ spun on the bed. Since version 21; about `z` and by 90 or 270 degrees since vers
 
 Both `about` and `angle` are written. Any other axis, any other angle, a turn of a 4th axis to
 an angle (`{ "type": "turn", "to": 90 }`), and an `origin` on a turn that is not a turn over
-about `x` or `y` are refused as the file is read, in words that say what is taken. Like a
+about `x` or `y` are refused as the file is read, in words that say what is taken. So is a
+field a turn does not have (any but `type`, `about`, `angle` and `origin`), in words that
+name it: a later form of the turn is never read as part of it. Like a
 glue-up it has no file, tools or regions, and says what it says by its
 place. It ends a file, as every step by hand does. A suppressed turn does nothing.
 An `origin` of another form (`"corner"`, a hole named by text, a field other than `hole` and
@@ -1290,11 +1292,31 @@ round as before the turn, and its file is measured from the work origin taken on
 as it lies then.
 
 A spin about `z` begins a new side too, though the same face is up. A spin half round lies
-as the turns over about `x` and then about `y` do, and is built as they are. A quarter turn
-about `x` or `y`, which stands the material on an edge, and a spin a quarter round are read
-and said, but not built yet: such a turn is an error on the list, the stock is left as it
-was, and every step after it is refused in words, whatever way the material lies there.
-Pin holes before a turn that is not a turn over are refused on the step.
+as the turns over about `x` and then about `y` do, and is built as they are. Spun a quarter
+round, the page turns with the material: by 90, a point `x, y` of a page `w` wide and `h`
+deep lies at `h - y, x` on a page `h` wide and `w` deep. Drawn shapes and the part's shapes
+are cut at their place in the material, each outline the same way round, its tabs where
+they were put.
+
+A quarter turn about `x` or `y` stands the material on an edge: it is then as thick as it
+was wide (about `y`) or deep (about `x`), and every depth, the stick-out and a cut below the
+bottom are read against that thickness. The page up is the edge's (see the shape's `key`):
+only the part's shapes of that edge lie on it, and a step on drawn shapes there is refused
+in words, as an edge has no page to draw on yet. A step tied to a part is built on an edge
+for a part turned in its place by a whole number of quarter turns and standing inside the
+material; any other is refused in words. With an edge up the cuts are not held against the
+part, and what is left between the sides and what still joins are not said, in words; once
+a step has cut the material standing on an edge, the last two go unsaid to the end of the
+list. A glue-up, a sawing off and an inlay's steps are refused with an edge up, and after a
+step that cut the material standing on an edge. Locating holes, and the files of a side
+measured from a locator hole, are refused where a quarter turn (by 90 or 270) counts above
+them; pin holes before a turn that is not a turn over are refused on the step.
+
+The stock is carried through every lie: each side's cuts are kept in the frame they were
+cut in, and the side that comes up is lowered by what the sides at right angles to it took,
+cube by cube on one grid fixed in the material, never to less material than stands and up
+to a cell more. A hole into an edge that breaks out of no face up is not seen from above;
+it shows again when that edge comes up.
 
 In a list with a turn that counts, every file cut from the stock says its side in its name
 (`Plate-01-side-1-stock.cnc`) and in its header. A file of side 1 says only `(Side 1 up)`,
@@ -1306,10 +1328,11 @@ turn that counts names and writes its files as it did before turns.
 
 What a step after a turn takes from steps of the other side is nothing: a rest pocket, a
 run-out through a level's mouth or a facing above the surface counts only the steps since
-the last turn. Not built yet, and refused in words on the step: a step that takes its
-numbers from the part, or is on a part's shapes, after a turn; an inlay whose glue-up or
-sawing stands after a turn its pocket stands before; steps on either side of a turn
-exported as one file. The cuts after a turn are not held against the parts.
+the last turn. Not built yet, and refused in words on the step: a step on a part's shapes
+after a turn of a kind other than a pocket, a contour, a drilling, a thread or a chamfer; an
+inlay whose glue-up or sawing stands after a turn its pocket stands before; steps on either
+side of a turn exported as one file. The cuts after a turn are held against the parts as
+the side up sees them, but with an edge up (see above).
 
 With an `origin`, the files after the turn up to the next take X0 Y0 on the centre of the
 hole as the material then lies, and Z0 as the stock's origin says; the X and Y of the

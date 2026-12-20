@@ -113,7 +113,7 @@ pub fn key(project: &Project, index: usize) -> String {
         _ => String::new(),
     };
     // And where its file is measured from, and what pin holes mirror about:
-    // nothing at or after a turn not built yet, where no file is made.
+    // nothing for a step the lie refuses, where no file is made.
     if unbuilt::refusal(project, index).is_some() {
         return turned;
     }
@@ -252,8 +252,8 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 }
 
 /// What keeps step `index` from being cut where it stands, of the turns, in
-/// words: at or after a turn that is not built yet, that alone
-/// ([`unbuilt::refusal`]); pin holes before a turn that is not a turn over
+/// words: a glue-up, a sawing off or an inlay's step with an edge up or
+/// after a cut on an edge, that alone ([`unbuilt::refusal`]); pin holes before a turn that is not a turn over
 /// ([`unbuilt::pins`]); drawn shapes with an edge up
 /// ([`unbuilt::step_refusal`]); after a turn, a step on
 /// the part's shapes of a kind not built there yet (all but pockets,
@@ -272,7 +272,7 @@ pub fn refusals(project: &Project, index: usize) -> Vec<String> {
 }
 
 /// [`refusals`], the stock aside: what keeps step `index` from being cut on
-/// the lie it stands on, whether or not the stock can be turned to it.
+/// the lie it stands on, of its shapes and its kind.
 pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let Some(step) = project.steps.get(index) else {
         return Vec::new();

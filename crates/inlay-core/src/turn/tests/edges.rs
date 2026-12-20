@@ -406,8 +406,8 @@ fn with_an_edge_up_the_project_is_the_material_standing_on_it() {
 /// With an edge up, a step on drawn shapes is refused in words, the part's
 /// shapes of that edge offered; a step on the part's shapes of another
 /// face is refused as it is anywhere, naming the faces; on the edge's own
-/// shapes it is not refused. The list holds them all back until the stock
-/// can be stood on an edge.
+/// shapes it is not refused. The list refuses each for its own reason
+/// alone.
 #[test]
 fn with_an_edge_up_drawn_shapes_and_another_faces_shapes_are_refused() {
     let placed = placed(0.0);
@@ -424,7 +424,7 @@ fn with_an_edge_up_drawn_shapes_and_another_faces_shapes_are_refused() {
         ["Its shapes are the part's seen from the right edge, which is not up on this side: choose the part's shapes seen from the front edge, or move the step."]
     );
     for at in 1..4 {
-        assert_eq!(refusals(&p, at).len(), 1, "{at}");
+        assert_eq!(refusals(&p, at), step_refusals(&p, at), "{at}");
     }
     // The face first up, spun or not, has a page to draw on.
     let spun = board(vec![by("t", Axis::Z, 90), pocket("drawn", 0, 1.0)]);

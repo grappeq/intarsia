@@ -283,14 +283,15 @@ fn the_cell_is_that_of_the_largest_face_a_lie_brings_up() {
 const NOT_BUILT: [(Axis, u16); 4] = [(Axis::X, 90), (Axis::X, 270), (Axis::Y, 90), (Axis::Y, 270)];
 
 /// Spun a quarter round, the turn is done and says nothing; a step on the
-/// material as it lies then is refused in words and leaves the stock as the
-/// spin left it.
+/// material as it lies then is built and cuts the stock, on the grid as it
+/// lies.
 #[test]
-fn a_step_on_the_spun_material_is_refused_and_the_stock_stays() {
+fn a_step_on_the_spun_material_is_built_and_cuts() {
     let p = sized(60.03, 40.02, vec![pocket("one", 0, 2.0), spin("s", 90), pocket("two", 1, 1.0)]);
     let (t, _) = through(&p);
-    assert!(t.steps[1].errors.is_empty() && t.steps[1].problems.is_empty(), "{:?}", t.steps[1]);
-    assert_eq!(t.steps[2].errors, ["The material lies spun a quarter round here: a step on it is not built yet."]);
-    assert_eq!(t.snapshots[3], t.snapshots[2]);
-    assert_eq!((t.snapshots[2].nx, t.snapshots[2].ny), (t.ny, t.nx));
+    for at in 0..3 {
+        assert!(t.steps[at].errors.is_empty() && t.steps[at].problems.is_empty(), "{at}: {:?}", t.steps[at]);
+    }
+    assert_ne!(t.snapshots[3], t.snapshots[2]);
+    assert_eq!((t.snapshots[3].nx, t.snapshots[3].ny), (t.ny, t.nx));
 }
