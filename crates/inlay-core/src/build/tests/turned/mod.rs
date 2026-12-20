@@ -33,6 +33,7 @@ mod kinds;
 mod laid;
 mod meet;
 mod scenes;
+mod setups;
 mod shifted;
 mod spaced;
 mod unlaid;

@@ -167,3 +167,54 @@ fn a_file_from_a_newer_version_is_refused_in_words() {
     let plain = include_str!("../../../tests/fixtures/project-v23.json").replace("\"formatVersion\": 23", "\"formatVersion\": 24");
     assert!(matches!(project_from_file_json(&plain), Err(crate::file::FileError::NewerVersion { found: 24, supported: 23 })));
 }
+
+/// A key of a shape seen from the face first underneath counts `bottom:` in
+/// its length: at 255 characters with it, shape key and level key alike,
+/// and the levels a step keeps by it, the project is valid; one more and it
+/// is refused in words, as any key longer than 255 is. The face is still
+/// read from a key at the limit.
+#[test]
+fn a_bottom_key_at_the_limit_is_valid_and_one_more_is_refused() {
+    let most = crate::project::Feature::MOST_KEY;
+    let long = |n: usize| bottom(&"k".repeat(n - "bottom:".len()));
+    assert_eq!(long(most).chars().count(), 255);
+    assert_eq!(crate::turn::shapes::face_of(&long(most)), Face::Bottom);
+    let shape = |p: &mut Project| p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 112).unwrap().feature.as_mut().unwrap().key = long(most);
+    let mut p = sample_with_bottom_shapes();
+    shape(&mut p);
+    p.validate().unwrap();
+    p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 112).unwrap().feature.as_mut().unwrap().key = long(most + 1);
+    let said = p.validate().unwrap_err();
+    assert!(said.contains("its key is longer than 255 characters"), "{said}");
+    // A level's key, and the level a step keeps by it.
+    let level = |p: &mut Project, key: String| {
+        let design = p.design.as_mut().unwrap();
+        let region = design.regions.iter_mut().find(|r| r.feature.as_ref().is_some_and(|f| f.key.starts_with("bottom:") && f.areas.iter().any(|a| !a.key.is_empty()))).unwrap();
+        let id = region.id;
+        let area = region.feature.as_mut().unwrap().areas.iter_mut().find(|a| !a.key.is_empty()).unwrap();
+        let old = std::mem::replace(&mut area.key, key.clone());
+        for step in &mut p.steps {
+            if let Some(tie) = step.from_model.as_mut() {
+                for k in tie.levels.get_mut(&id).into_iter().flatten() {
+                    if *k == old {
+                        *k = key.clone();
+                    }
+                }
+                if let Some(cuts) = tie.level_cuts.get_mut(&id) {
+                    if let Some(v) = cuts.remove(&old) {
+                        cuts.insert(key.clone(), v);
+                    }
+                }
+            }
+        }
+    };
+    let mut p = sample_with_bottom_shapes();
+    level(&mut p, long(most));
+    p.validate().unwrap();
+    let back = project_from_file_json(&project_to_file_json(&p)).unwrap();
+    assert_eq!(back, p);
+    let mut p = sample_with_bottom_shapes();
+    level(&mut p, long(most + 1));
+    let said = p.validate().unwrap_err();
+    assert!(said.contains("longer than 255"), "{said}");
+}

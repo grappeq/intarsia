@@ -81,7 +81,7 @@ fn shape(id: u32, [x0, y0, x1, y1]: [f64; 4]) -> DesignRegion {
 
 /// A circle of 64 sides on layer 0, worked out without sines and cosines,
 /// whose last bits may differ from one machine's library to another's.
-fn circle(id: u32, at: [f64; 2], diameter: f64) -> DesignRegion {
+pub(super) fn circle(id: u32, at: [f64; 2], diameter: f64) -> DesignRegion {
     let r = diameter / 2.0;
     let quarter: Vec<[f64; 2]> = (0..16)
         .map(|k| {
