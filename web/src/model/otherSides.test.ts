@@ -19,6 +19,16 @@ describe("what the other side brings up", () => {
     expect(seenOnlyFrom(design, 1, "top")).toEqual({ recess: 1, hole: 0, edge: 0, slope: 0 });
   });
 
+  it("counts a recess of the underside that lies right under the top's pocket, and a blind hole under a through hole's place", () => {
+    const under: FoundShape[] = [
+      { outer: square(20, 18, 40, 32), holes: [], feature: feature("bottom:area@20.00,15.00,4.00", { top: 12, floor: 8 }) },
+      { outer: square(14, 14, 18, 18), holes: [], feature: feature("bottom:hole@16.00,16.00,10.00", { kind: "hole", floor: 5, top: 12, hole: { diameter: 4, end: "flat" } }) },
+      topShapes()[2],
+    ];
+    const d = withFeatures(bare(), 1, [...topShapes(), ...under.map((s, i) => (i === 2 ? bottomShapes()[2] : s))], []);
+    expect(seenOnlyFrom(d, 1, "bottom")).toEqual({ recess: 1, hole: 1, edge: 0, slope: 0 });
+  });
+
   it("is said as a short line", () => {
     expect(fromOtherSides(design, 1, sides)).toEqual({ sides: [2], face: "bottom", counts: { recess: 1, hole: 2, edge: 0, slope: 0 }, text: "From side 2: a recess and 2 holes" });
   });

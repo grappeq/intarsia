@@ -3,16 +3,33 @@
  * step that waits, and what no side reaches of a part. In a sheet of its own: app.css is on the size guard's list.
  */
 
-/* The switch over the view: which side shapes are picked for. Over the top left of the stage, the zoom buttons being at the right. */
-.canvas-wrap > .picking-for {
+/*
+ * The bar over the top left of the stage holds Layers and, once a turn brings an underside up, the switch of the side picked for, side
+ * by side. Where the stage is narrow the switch wraps under Layers; the bar stops short of the zoom buttons at the right.
+ */
+.canvas-wrap > .canvas-bar {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 2;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 6px;
+  max-width: calc(100% - 240px);
+  pointer-events: none;
+}
+.canvas-bar > * {
+  pointer-events: auto;
+}
+/* Layers in the bar is in the flow, not at the corner; opened, its panel still opens from the corner over the switch. */
+.canvas-bar > .layers-fold {
+  position: static;
+}
+.picking-for {
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: calc(100% - 8px);
   padding: 2px 6px;
   font-size: 12px;
   background: var(--surface);
@@ -26,12 +43,6 @@
 .picking-for .seg {
   flex-wrap: wrap;
 }
-/* On a narrow stage the zoom buttons take the top line: the switch goes under them. */
-@container (max-width: 480px) {
-  .canvas-wrap > .picking-for {
-    top: 34px;
-  }
-}
 
 /* The shapes of the face first underneath, drawn through the material on the flat drawing seen from side 1: dashed, not filled. */
 .canvas .region.underside {
@@ -44,7 +55,19 @@
   opacity: 0.45;
 }
 
-/* The "!" of a step that waits on its line. */
+/* A step's small text and, where it waits, the "!" at the right end of the line, before the chevron. */
+.job .job-line {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.job .job-line .muted {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .job .mark.waiting {
   flex: none;
 }
@@ -61,4 +84,24 @@
 }
 .unreached-height {
   display: block;
+}
+
+/* The part's line in Export and the stock view, which now says more: it wraps inside the panel and runs out of it at neither side. */
+.part-lines,
+.part-lines li {
+  min-width: 0;
+  max-width: 100%;
+}
+.part-lines li > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.part-lines li > button.link,
+.part-lines li > span {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.part-lines li > .help-mark {
+  flex: none;
 }

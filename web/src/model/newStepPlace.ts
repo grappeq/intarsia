@@ -5,6 +5,7 @@ import type { Design, Step, StepSide } from "../core/types";
 import { insertionIndex, newStepSide } from "./pickingFace";
 import { partShapesTaken, type Takes } from "./partShapeKinds";
 import type { StepType } from "../core/types";
+import { isUnderside } from "./shapeFaces";
 
 /** Where a new step goes and what it is cut from. */
 export interface NewStepPlace {
@@ -34,11 +35,13 @@ export const partShapesPicked = (design: Pick<Design, "regions">, selection: rea
  */
 export function newStepPlace(sides: readonly StepSide[], choice: number | null, design: Pick<Design, "regions">, selection: readonly number[]): NewStepPlace {
   const side = partShapesPicked(design, selection) ? newStepSide(sides, choice) : null;
-  const afterTurn = side !== null && side > 1;
+  // Shapes of the underside picked stand for a side after a turn however the picking came about, as a selection kept from another view.
+  const below = design.regions.some((region) => selection.includes(region.id) && isUnderside(region.feature));
+  const afterTurn = side !== null && (side > 1 || below);
   return {
     side,
     afterTurn,
     index: (steps) => (side === null ? steps.length : insertionIndex(steps, sides, side)),
-    takes: (type) => (partShapesPicked(design, selection) ? partShapesTaken(type, afterTurn) : { ok: true }),
+    takes: (type) => (partShapesPicked(design, selection) ? partShapesTaken(type, afterTurn || below) : { ok: true }),
   };
 }

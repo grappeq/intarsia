@@ -35,6 +35,15 @@ describe("where a new step on a part's shapes goes", () => {
     expect(place.takes("drill")).toEqual({ ok: true });
   });
 
+  it("refuses facing for side 2's shapes still selected while the switch is on side 1, or on none", () => {
+    for (const choice of [1, null]) {
+      const place = newStepPlace(sides, choice, design, [4]);
+      expect(place.afterTurn).toBe(true);
+      expect(place.takes("facing")).toEqual({ ok: false, why: NOT_BUILT_AFTER_A_TURN });
+    }
+    expect(newStepPlace([], null, design, [4]).takes("facing")).toEqual({ ok: false, why: NOT_BUILT_AFTER_A_TURN });
+  });
+
   it("is the end of the list, whatever the switch, for a list with no turn that counts", () => {
     const place = newStepPlace([], 2, design, [1]);
     expect(place.side).toBeNull();

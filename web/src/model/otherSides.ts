@@ -37,9 +37,13 @@ const boxOf = (region: DesignRegion): [number, number, number, number] => {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 };
 
-/** Whether two shapes are the same thing seen from either face: the same kind and end, in the same place. A through hole is. */
+/**
+ * Whether two shapes are the same thing seen from either face: a hole right through, in the same place. A recess, a blind hole or a
+ * slope of one face is never the other's, even where both lie over the same ground: they are cut from different sides.
+ */
 function counterpart(a: DesignRegion, b: DesignRegion): boolean {
-  if (countedKind(a) !== countedKind(b)) return false;
+  if (countedKind(a) !== "hole" || countedKind(b) !== "hole") return false;
+  if (a.feature?.hole?.end !== "through" || b.feature?.hole?.end !== "through") return false;
   if ((a.feature?.hole?.end ?? null) !== (b.feature?.hole?.end ?? null)) return false;
   const [p, q] = [boxOf(a), boxOf(b)];
   return p.every((value, i) => Math.abs(value - q[i]) <= SAME);

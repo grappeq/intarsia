@@ -32,13 +32,13 @@ export function WaitingNote({ step }: { step: Step }) {
   ) : null;
 }
 
-/** The small text of a step's line: its summary, or while it waits, why, with the "!" after it. */
+/** The small text of a step's line: its summary, or while it waits, why, with the "!" at the right end of the line. */
 export function StepLineText({ step, summary }: { step: Step; summary: string }) {
   const waiting = useStepWaiting(step);
   return (
-    <>
+    <span className="job-line">
       <span className="muted">{waiting ? waiting.line : summary}</span>
       {waiting && <WaitingMark detail={waiting.detail} />}
-    </>
+    </span>
   );
 }

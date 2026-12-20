@@ -33,6 +33,7 @@ import { drawnFromNote, sideOf } from "../state/turn";
 import { isUnderside } from "../model/shapeFaces";
 import { onOtherFace } from "../model/tiedLook";
 import { usePickView } from "../state/pickingNow";
+import { useSelectionOfFace } from "../state/useSelectionOfFace";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { PickingFor } from "./PickingFor";
 import { useStepSides } from "../state/useStepSides";
@@ -187,6 +188,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // The face shapes are picked for: the open step's, or the switch's. The shapes of the face first underneath are drawn dashed, where
   // they lie underneath, only while it is up; those of the face first up are then drawn but not picked.
   const { face } = usePickView();
+  useSelectionOfFace();
   // A face that no side reaches, asked to be shown from a row of the part's detail, is shown in 3D.
   const unreachedShown = useUnreachedMark(project.id);
   const svg = useRef<SVGSVGElement>(null);
@@ -1235,11 +1237,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           />
         )}
       </svg>
-      <PickingFor />
       {solid && hasModels && (
         <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} nothing={nothing} tags={tags} />
       )}
-      <LayersPanel design={design} />
+      {/* Layers and the switch of the side picked for share the bar: side by side, the switch wrapping under Layers where it is narrow. */}
+      <div className="canvas-bar">
+        <LayersPanel design={design} />
+        <PickingFor />
+      </div>
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
         {hasModels && (
@@ -1263,7 +1268,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </p>
       )}
       {/* Over the foot of the drawing, so that the drawing does not move when a step on another side is opened. */}
-      {sideNote && (
+      {sideNote && !(solid && hasModels) && (
         <p className="canvas-side-note" role="status">
           {sideNote}
         </p>

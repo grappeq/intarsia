@@ -25,6 +25,22 @@ describe("what is still to cut of the underside", () => {
     expect(undersideToCut(p.design!, 1, sides, outlineHeld)!.text).toBe("Side 2 · To cut: 2 shapes");
   });
 
+  it("does not count a shape a step of the first side holds: that step waits and cuts nothing of it", () => {
+    const waiting = [pocket("a", [4]), turn(), pocket("b", [])];
+    expect(undersideToCut(p.design!, 1, sides, waiting)!.text).toBe("Side 2 · To cut: the outline and 2 shapes");
+  });
+
+  it("counts a recess as held where a pocket of side 2 holds the outline that keeps it", () => {
+    const rec = { ...p.design!.regions[4] };
+    const withAreas = { regions: p.design!.regions.map((r) => (r.id === 3 ? { ...r, feature: { ...r.feature!, areas: [{ key: "area@9.00,15.00,4.00", outer: r.outer, top: 12, floor: 8 }] } } : r)) };
+    expect(rec.feature!.key).toBe("bottom:area@9.00,15.00,4.00");
+    const all = [pocket("a", []), turn(), pocket("b", [3])];
+    expect(undersideToCut(withAreas, 1, sides, all)!.text).toBe("Side 2 · To cut: 1 shape");
+    const picked = pocket("b", [3]) as unknown as { task: { fromModel: { levels?: Record<string, string[]> } } };
+    picked.task.fromModel.levels = { "3": ["area@other"] };
+    expect(undersideToCut(withAreas, 1, sides, [pocket("a", []), turn(), picked as never])!.text).toBe("Side 2 · To cut: 2 shapes");
+  });
+
   it("is none for a list that brings no underside up, and for a part with none", () => {
     expect(undersideToCut(p.design!, 1, [side("a", 1, "top")], p.steps)).toBeNull();
     expect(undersideToCut(project([], topShapes()).design!, 1, sides, [])).toBeNull();
