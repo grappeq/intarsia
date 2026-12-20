@@ -49,8 +49,8 @@ export function stepWaiting(step: Pick<Step, "id" | "regionIds">, design: Pick<D
     return {
       faces,
       sides: where,
-      line: "Shapes are on no side now",
-      detail: `Its shapes are of the part's other face, which no side shows now. No file until a turn is back or you pick shapes of side ${here}.`,
+      line: "Shapes are underneath",
+      detail: `Its shapes are underneath, and no turn brings them up. No file until a turn over stands before it or you pick shapes of side ${here}.`,
     };
   }
   return {
@@ -72,4 +72,20 @@ export function waitingOf(project: Pick<Project, "id" | "steps" | "design">, ste
   const sides = sidesOf(project);
   if (sides.length === 0 && turnCounts(project.steps)) return null;
   return stepWaiting(step, project.design, sides, project.steps);
+}
+
+/** What a step says while the list's sides are not known yet and it holds shapes that are not of the face first up: which side it is cut from is not known. */
+export const SIDES_NOT_KNOWN = "Which side it is cut from is not known yet: the list's turns are being worked out. No file until they are.";
+
+/**
+ * Whether a step's files are held back because the list's sides are not known yet: a turn counts, the core has not said the sides,
+ * and the step holds a shape of the face underneath, which waits or not by the side it stands on. A step that waits (`waitingOf`) says
+ * so first; one that holds only shapes of the face first up, or none, is not held. For where files are asked of the core: the marks
+ * of the page say nothing in that moment.
+ */
+export function heldFor(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
+  const waiting = waitingOf(project, step);
+  if (waiting || sidesOf(project).length > 0 || !turnCounts(project.steps) || !project.design) return waiting;
+  const under = project.design.regions.some((region) => region.feature && step.regionIds.includes(region.id) && faceOfShape(region.feature) !== "top");
+  return under ? { faces: ["bottom"], sides: [], line: "Sides not known yet", detail: SIDES_NOT_KNOWN } : null;
 }

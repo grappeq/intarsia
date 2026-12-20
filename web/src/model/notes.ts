@@ -66,6 +66,8 @@ export function carryNotes(notes: readonly string[], from: PlacedModel, to: Plac
 export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) {
   const known = new Map<string, { placed: PlacedModel; notes: string[]; holes: string[]; plain: string[]; unreached?: number } | { failed: string }>();
   const asked = new Map<string, Promise<void>>();
+  /** By file, body and side up: what was said of a part besides what the core found of it, such as that its underside could not be found. */
+  const said = new Map<string, string[]>();
   let looks = 0;
   const hearers = new Set<() => void>();
   const told = () => {
@@ -82,11 +84,19 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
 
   return {
     put,
+    /** Says a sentence on the part's card, once: kept for the visit, and forgotten when its file is looked for again. */
+    say(model: PlacedModel, note: string): void {
+      const key = standingKey(model);
+      const now = said.get(key) ?? [];
+      if (now.includes(note)) return;
+      said.set(key, [...now, note]);
+      told();
+    },
     /** What is known of a part's notes, carried to where it lies; undefined while nothing is, or when they could not be had. */
     get(model: PlacedModel): Noted | undefined {
       const one = known.get(standingKey(model));
       if (!one || "failed" in one) return undefined;
-      return { notes: carryNotes(one.notes, one.placed, model), holes: one.holes, plain: one.plain, ...(one.unreached !== undefined ? { unreached: one.unreached } : {}) };
+      return { notes: [...carryNotes(one.notes, one.placed, model), ...(said.get(standingKey(model)) ?? [])], holes: one.holes, plain: one.plain, ...(one.unreached !== undefined ? { unreached: one.unreached } : {}) };
     },
     /** Works out a part's notes when nothing is known of them: once for a file, body and side up. Null when there is nothing to wait for. */
     ask(model: PlacedModel): Promise<void> | null {
@@ -106,6 +116,7 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
     /** Forgets what could not be had of a model, so that it is asked again: for when its file has been brought. */
     lookAgain(fingerprint: string): void {
       for (const [key, one] of known) if (key.startsWith(`${fingerprint}|`) && "failed" in one) known.delete(key);
+      for (const key of [...said.keys()]) if (key.startsWith(`${fingerprint}|`)) said.delete(key);
       told();
     },
     hear(hearer: () => void): () => void {

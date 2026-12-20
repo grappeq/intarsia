@@ -163,9 +163,6 @@ export function withFeatures(design: Design, modelId: number, found: readonly Fo
   if (!model) return design;
   const { design: laid, layer } = withLayer(design, model);
   const mine = allShapesOf(laid, modelId);
-  // Found with no shape of the underside (no turn over counts in the list, or the core could not lay the part over): the underside the
-  // drawing has stays as it is where a step holds it, not marked lost, and goes where none does.
-  const bothFaces = found.some((shape) => isUnderside(shape.feature));
   const byKey = new Map<string, number>();
   for (const region of mine) if (!byKey.has(region.feature!.key)) byKey.set(region.feature!.key, region.id);
   let next = laid.regions.reduce((most, region) => Math.max(most, region.id), -1) + 1;
@@ -181,7 +178,7 @@ export function withFeatures(design: Design, modelId: number, found: readonly Fo
   const used = new Set(steps.flatMap((step) => step.regionIds));
   const lost = mine
     .filter((region) => !taken.has(region.id) && used.has(region.id))
-    .map((region): DesignRegion => (!bothFaces && isUnderside(region.feature) ? region : { ...region, layer, feature: { ...region.feature!, lost: true } }));
+    .map((region): DesignRegion => ({ ...region, layer, feature: { ...region.feature!, lost: true } }));
   return { ...laid, regions: [...laid.regions.filter((region) => region.feature?.model !== modelId), ...written, ...lost] };
 }
 
@@ -242,8 +239,6 @@ export function withMatched(design: Design, modelId: number, matches: readonly (
   const { design: laid, layer } = withLayer(design, model);
   const old = allShapesOf(laid, modelId);
   const used = new Set(steps.flatMap((step) => step.regionIds));
-  // Found with no shape of the underside: the one a step holds stays as it was, not lost (as `withFeatures`).
-  const bothFaces = found.some((shape) => isUnderside(shape.feature));
   const idOf = new Map<number, number>();
   old.forEach((region, i) => {
     const j = matches[i];
@@ -268,11 +263,8 @@ export function withMatched(design: Design, modelId: number, matches: readonly (
   for (const region of old) {
     if (kept.has(region.id)) continue;
     if (used.has(region.id)) {
-      if (!bothFaces && isUnderside(region.feature)) lost.push(region);
-      else {
-        lost.push({ ...region, layer, feature: { ...region.feature!, lost: true } });
-        what.lost.push(region.id);
-      }
+      lost.push({ ...region, layer, feature: { ...region.feature!, lost: true } });
+      what.lost.push(region.id);
     } else what.gone.push(region.id);
   }
   return { design: { ...laid, regions: [...laid.regions.filter((region) => region.feature?.model !== modelId), ...written, ...lost] }, what };

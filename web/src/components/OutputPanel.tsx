@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Built, FitCheck, Step, Part, PocketPreview } from "../core/types";
 import { fmt, isInlay, missingFor, missingSettings, partName, partsOf, resolveTool } from "../state/model";
-import { waitingOf } from "../model/undersideWaits";
+import { heldFor } from "../model/undersideWaits";
 import { stageMade } from "../state/route";
 import { useApp, useDispatch, type Stage } from "../state/store";
 import { tasks } from "../state/tasks";
@@ -41,7 +41,7 @@ export function useOutput(step: Step) {
   // Any edit since generating may have changed the result.
   const stale = mine !== null && mine.project !== project;
   // What has to be chosen before anything can be made.
-  const missing = missingFor(step, project.design, (id) => resolveTool(id, tools, project), project.base.thickness, waitingOf(project, step)) ?? missingSettings(step, [...project.tools, ...tools.filter((t) => !project.tools.some((p) => p.id === t.id))], lists, project);
+  const missing = missingFor(step, project.design, (id) => resolveTool(id, tools, project), project.base.thickness, heldFor(project, step)) ?? missingSettings(step, [...project.tools, ...tools.filter((t) => !project.tools.some((p) => p.id === t.id))], lists, project);
 
   /** `want`: the stage to show when it is made, in place of the one that says most. */
   const generate = async (want?: Stage) => {

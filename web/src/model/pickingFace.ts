@@ -27,12 +27,13 @@ const viewOfSide = (side: StepSide): PickView => {
 };
 
 /**
- * The sides the switch offers: the numbers of the sides of the list, once a turn brings the face first underneath up, and none
+ * The sides the switch offers: side 1 always and then each side of the list that has a face to show, once a turn brings the face first underneath up, and none
  * otherwise, as for a list with no turn that counts.
  */
 export function switchSides(sides: readonly StepSide[]): number[] {
   if (!undersideComesUp(sides)) return [];
-  return [...new Set(sides.filter((side) => viewOfSide(side) !== FIRST_VIEW || side.side === 1).map((side) => side.side))].sort((a, b) => a - b);
+  // Side 1 is always one, whether or not a step stands on it (a list may open with the turn); then each side the view can show.
+  return [...new Set([1, ...sides.filter((side) => viewOfSide(side) !== FIRST_VIEW).map((side) => side.side)])].sort((a, b) => a - b);
 }
 
 /**

@@ -3,7 +3,7 @@ import type { StepSide } from "../core/types";
 import { sidesCache } from "../state/sidesCache";
 import { sidesKey } from "../state/turn";
 import { bottomShapes, pocket, project, topShapes, turn } from "./testParts";
-import { sidesWords, stepWaiting, waitingOf } from "./undersideWaits";
+import { heldFor, sidesWords, SIDES_NOT_KNOWN, stepWaiting, waitingOf } from "./undersideWaits";
 import { missingFor } from "../state/model";
 
 const side = (stepId: string, n: number, face: StepSide["face"]): StepSide => ({ stepId, side: n, sideName: `side ${n}`, face, stretch: n - 1, lie: null, rotation: [] });
@@ -35,11 +35,11 @@ describe("a step that holds shapes of a face not up where it stands", () => {
     expect(stepWaiting({ id: "a", regionIds: [0, 1, 2] }, design, sides)).toBeNull();
   });
 
-  it("says that no side shows them where the turn is gone, and none where the step has no shapes of a part", () => {
+  it("says that its shapes are underneath where no turn brings them up, and none where the step has no shapes of a part", () => {
     const waiting = stepWaiting({ id: "a", regionIds: [3] }, design, [])!;
     expect(waiting.sides).toEqual([]);
-    expect(waiting.line).toBe("Shapes are on no side now");
-    expect(waiting.detail).toBe("Its shapes are of the part's other face, which no side shows now. No file until a turn is back or you pick shapes of side 1.");
+    expect(waiting.line).toBe("Shapes are underneath");
+    expect(waiting.detail).toBe("Its shapes are underneath, and no turn brings them up. No file until a turn over stands before it or you pick shapes of side 1.");
     expect(stepWaiting({ id: "a", regionIds: [] }, design, sides)).toBeNull();
     expect(stepWaiting({ id: "a", regionIds: [3] }, null, sides)).toBeNull();
     // A drawn shape has no face.
@@ -68,6 +68,18 @@ describe("waiting where the page says what a step lacks", () => {
       expect(waitingOf(p, steps[0])?.line).toBe("Shapes are on side 2");
       expect(waitingOf(p, steps[2])).toBeNull();
     });
+  });
+
+  it("holds a build back while the sides are not known, for a step that holds a shape of the underside, and only then", () => {
+    const fresh = project([pocket("a", [3]), turn(), pocket("b", [0]), pocket("c", [])], all);
+    expect(waitingOf(fresh, fresh.steps[0])).toBeNull();
+    expect(heldFor(fresh, fresh.steps[0])?.detail).toBe(SIDES_NOT_KNOWN);
+    expect(missingFor(fresh.steps[0], fresh.design, undefined, 12, heldFor(fresh, fresh.steps[0]))).toBe(SIDES_NOT_KNOWN);
+    // Shapes of the face first up only, or none, are not held; nor is a list with no turn.
+    expect(heldFor(fresh, fresh.steps[2])).toBeNull();
+    expect(heldFor(fresh, fresh.steps[3])).toBeNull();
+    const plain = project([pocket("a", [3])], all);
+    expect(heldFor(plain, plain.steps[0])?.line).toBe("Shapes are underneath");
   });
 
   it("is what missingFor says first, so that no file is asked of the core", () => {

@@ -10,7 +10,7 @@ import { newStepPlace } from "../model/newStepPlace";
 import { fromOtherSides } from "../model/otherSides";
 import { partShapesTaken } from "../model/partShapeKinds";
 import { faceOfShape, sidesWithFace } from "../model/shapeFaces";
-import { stepWaiting, waitingOf, type Waiting } from "../model/undersideWaits";
+import { heldFor, stepWaiting, type Waiting } from "../model/undersideWaits";
 import { unreachedRows } from "../model/unreachedRows";
 import { hasTurnCounted, sidesFor } from "./turn";
 
@@ -28,7 +28,7 @@ export function faceSaid(feature: Pick<Feature, "key"> | undefined | null, sides
  * answer: the same words the page shows (`waitingOf`).
  */
 export function waitingFor(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">, sides: readonly StepSide[]): Waiting | null {
-  return sides.length > 0 ? stepWaiting(step, project.design, sides, project.steps) : waitingOf(project, step);
+  return sides.length > 0 ? stepWaiting(step, project.design, sides, project.steps) : heldFor(project, step);
 }
 
 /** A waiting step's answer: why, as the page says it, and the sides its shapes are on. */

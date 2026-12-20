@@ -40,10 +40,11 @@ describe("a part's shapes of both faces in the drawing", () => {
     expect(shapesLost(project(steps, both()), 1).map((s) => s.shapes)).toEqual([[3]]);
   });
 
-  it("stay as they are where a shape is written with none of the underside, if a step holds them: not lost; the others go", () => {
+  it("are marked lost where a shape is written with none of the underside, if a step holds them, and go where none does", () => {
     const held = withFeatures(design, 1, topShapes(), [{ regionIds: [4] }]);
     expect(idsOf(undersideOf(held, 1))).toEqual([4]);
-    expect(undersideOf(held, 1)[0].feature?.lost).toBeUndefined();
+    expect(undersideOf(held, 1)[0].feature?.lost).toBe(true);
+    expect(undersideOf(withFeatures(design, 1, topShapes(), []), 1)).toEqual([]);
     // A project with no turn that was never turned: no underside, nothing to keep.
     expect(undersideOf(withFeatures(bare(), 1, topShapes(), []), 1)).toEqual([]);
   });
@@ -54,11 +55,12 @@ describe("a part's shapes of both faces in the drawing", () => {
     expect(undersideOf(held, 1).find((r) => r.id === 5)?.feature?.lost).toBe(true);
   });
 
-  it("are matched on a new file as the others are, none across faces, and a held one stays when the list has no turn", () => {
+  it("are matched on a new file as the others are, none across faces, and a held one is lost where the new file's underside could not be had", () => {
     const matches = [0, 1, 2, null, null, null];
     const made = withMatched(design, 1, matches, topShapes(), [{ regionIds: [4] }]);
-    expect(made.what.lost).toEqual([]);
-    expect(idsOf(undersideOf(made.design, 1))).toEqual([4]);
+    expect(made.what.lost).toEqual([4]);
+    expect(undersideOf(made.design, 1)[0].feature?.lost).toBe(true);
+    expect(withMatched(design, 1, matches, topShapes(), []).what.gone).toEqual([3, 4, 5]);
     const lost = withMatched(design, 1, matches, [...topShapes(), ...bottomShapes().slice(0, 1)], [{ regionIds: [4] }]);
     expect(lost.what.lost).toEqual([4]);
   });

@@ -4,27 +4,36 @@
  */
 
 /*
- * The bar over the top left of the stage holds Layers and, once a turn brings an underside up, the switch of the side picked for, side
- * by side. Where the stage is narrow the switch wraps under Layers; the bar stops short of the zoom buttons at the right.
+ * The bar lies over the whole stage and takes no pointer itself: the Layers button and the Picking for switch sit in it side by side at
+ * the top left, the switch wrapping under Layers where it is narrow, and stop short of the zoom buttons at the right. Being as large as
+ * the stage, it is what the opened layers panel, which is positioned from the stage's corner as before, measures itself against.
  */
 .canvas-wrap > .canvas-bar {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   align-items: flex-start;
   gap: 4px 6px;
-  max-width: calc(100% - 240px);
+  padding-right: 240px;
+  box-sizing: border-box;
   pointer-events: none;
 }
 .canvas-bar > * {
   pointer-events: auto;
 }
-/* Layers in the bar is in the flow, not at the corner; opened, its panel still opens from the corner over the switch. */
+/* The Layers button is in the flow of the bar, beside the switch; its panel, once opened, is placed from the corner of the stage. */
 .canvas-bar > .layers-fold {
   position: static;
+}
+/* Where the stage is too narrow for the layers and the zoom buttons side by side, they go under the zoom buttons, as the layers do. */
+@container (max-width: 520px) {
+  .canvas-wrap > .canvas-bar {
+    padding-top: 34px;
+    padding-right: 0;
+  }
 }
 .picking-for {
   display: flex;
@@ -41,7 +50,10 @@
   white-space: nowrap;
 }
 .picking-for .seg {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+.picking-for button {
+  white-space: nowrap;
 }
 
 /* The shapes of the face first underneath, drawn through the material on the flat drawing seen from side 1: dashed, not filled. */

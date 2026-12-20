@@ -146,10 +146,36 @@ describe("step_add on a part's two faces", () => {
     expect(host.now().project.steps).toHaveLength(3);
   });
 
+  it("takes drawn shapes beside the underside's as the page does: refused for a kind that is tied to the part, one step on the side that has the underside up for the rest", async () => {
+    const host = onTop();
+    const design = host.now().project.design!;
+    const drawn = Math.max(...design.regions.map((r) => r.id)) + 1;
+    host.apply({ type: "updateProject", update: (p) => ({ ...p, design: { ...p.design!, regions: [...p.design!.regions, { id: drawn, layer: 0, outer: [[1, 1], [5, 1], [5, 5], [1, 5]], holes: [] }] } }) });
+    const mixed = await run(host, "step_add", { type: "pocket", shapeIds: [drawn, RECESS] });
+    expect(mixed.refused).toContain("not in one operation");
+    expect((await run(host, "step_update", { id: "a", shapeIds: [drawn, RECESS] })).refused).toContain("not in one operation");
+    // Facing is not tied to the part: drawn shapes with the underside's are refused as the underside's alone are, after a turn.
+    expect((await run(host, "step_add", { type: "facing", shapeIds: [drawn, RECESS] })).refused).toContain("not built yet");
+    // Drawn shapes alone are cut from whichever side is up: the end of the list; with the face first up's, on side 1 as the page puts it.
+    expect((await run(host, "step_add", { type: "facing", shapeIds: [drawn, TOP_POCKET] })).step.side).toBe(1);
+    expect(host.now().project.steps).toHaveLength(4);
+  });
+
   it("is what it was for a list with no turn", async () => {
     const host = app([pocket("a", [TOP_POCKET])], topShapes());
     await run(host, "step_add", { type: "facing", shapeIds: [TOP_POCKET] });
     expect(ids(host)).toHaveLength(2);
+  });
+});
+
+describe("stock_set on a part with underside shapes", () => {
+  it("carries their heights with the new thickness in the same change, so that the next build reads them true", async () => {
+    const host = onTop();
+    const floors = () => host.now().project.design!.regions.filter((r) => r.feature?.key.startsWith("bottom:")).map((r) => r.feature!.floor);
+    const before = floors();
+    await run(host, "stock_set", { thickness: 15 });
+    expect(host.now().project.base.thickness).toBe(15);
+    expect(floors()).toEqual(before.map((f) => f + 3));
   });
 });
 

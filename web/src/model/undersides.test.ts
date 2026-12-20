@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Project } from "../core/types";
 import { allShapesOf, shapesOf, undersideOf } from "./features";
 import { bottomShapes, plate, pocket, project, topShapes, turn } from "./testParts";
-import { createUndersideKeeper, projectForFaces, topFound, turnCounts, UNDERSIDE_FAILED, withUndersideFor, withUndersideFound, withUndersideTrimmed, withUndersideWritten } from "./undersides";
+import { createUndersideKeeper, projectForFaces, topFound, turnCounts, undersideAsked, undersideHeld, UNDERSIDE_FAILED, withUndersideFor, withUndersideFound, withUndersideTrimmed, withUndersideWritten } from "./undersides";
 import { withUndersidesKept } from "../state/undersideKept";
 import type { AppState } from "../state/store";
 
@@ -16,6 +16,19 @@ describe("a turn that counts", () => {
     expect(turnCounts([pocket("a", []), turn("t", { suppressed: true })])).toBe(false);
     expect(turnCounts([pocket("a", [])])).toBe(false);
     expect(turnCounts([])).toBe(false);
+  });
+});
+
+describe("a part's underside is asked for when its shapes are written anew", () => {
+  it("while a turn counts, or a step holds a shape of it with no turn counting; not otherwise", () => {
+    const shapes = [...top, ...bottom];
+    expect(undersideAsked(project([pocket("a", []), turn()], shapes))).toBe(true);
+    const off = (ids: number[]) => project([pocket("a", ids), turn("t", { suppressed: true })], shapes);
+    expect(undersideHeld(off([4]))).toBe(true);
+    expect(undersideAsked(off([4]))).toBe(true);
+    expect(undersideAsked(off([1]))).toBe(false);
+    expect(undersideAsked(off([]))).toBe(false);
+    expect(undersideAsked({ ...off([4]), design: null })).toBe(false);
   });
 });
 
@@ -155,17 +168,40 @@ describe("the keeper of undersides", () => {
     expect(asked).toHaveLength(0);
   });
 
-  it("asks again when the stock's thickness changes, and not for a project opened with its undersides", async () => {
+  it("asks nothing of a part that has its underside, whatever the stock's thickness: the store carries the heights", async () => {
     const opened = turned([...top, ...bottom]);
-    const higher = bottom.map((s) => ({ ...s, feature: { ...s.feature, floor: s.feature.floor + 3 } }));
-    const { asked, look } = setup(higher);
+    const { asked, look } = setup();
     await look(opened);
-    expect(asked).toHaveLength(0);
     const written = await look({ ...opened, base: { ...opened.base, thickness: 15 } });
-    expect(asked).toHaveLength(1);
-    expect(undersideOf(written.design!, 1).map((r) => r.feature!.floor)).toEqual(higher.map((s) => s.feature.floor));
-    await look(written);
-    expect(asked).toHaveLength(1);
+    expect(asked).toHaveLength(0);
+    expect(undersideOf(written.design!, 1).map((r) => r.feature!.floor)).toEqual(bottom.map((s) => s.feature.floor));
+  });
+
+  it("does not write what was found for another thickness than the stock's now, and asks again for the new one", async () => {
+    const p = turned();
+    const answers: ((shapes: typeof bottom) => void)[] = [];
+    const keeper = createUndersideKeeper(() => new Promise((resolve) => answers.push(resolve)));
+    let current: Project = p;
+    const apply = (update: (p: Project) => Project) => void (current = update(current));
+    const first = keeper(p, apply);
+    current = { ...p, base: { ...p.base, thickness: 15 } };
+    const second = keeper(current, apply);
+    expect(answers).toHaveLength(2);
+    answers[0](bottom);
+    await Promise.all(first);
+    expect(undersideOf(current.design!, 1)).toEqual([]);
+    answers[1](bottom.map((s) => ({ ...s, feature: { ...s.feature, floor: s.feature.floor + 3 } })));
+    await Promise.all(second);
+    expect(undersideOf(current.design!, 1).map((r) => r.feature!.floor)).toEqual(bottom.map((s) => s.feature.floor + 3));
+  });
+
+  it("says once, to the part's card, that the underside could not be found", async () => {
+    const said: string[] = [];
+    const keeper = createUndersideKeeper(async () => Promise.reject(new Error("The core is gone.")), (_model, note) => said.push(note));
+    const p = turned();
+    await Promise.all(keeper(p, () => undefined));
+    await Promise.all(keeper(p, () => undefined));
+    expect(said).toEqual([`${UNDERSIDE_FAILED}: The core is gone.`]);
   });
 
   it("writes what came for a part that was lifted meanwhile as carried to where it lies now", async () => {

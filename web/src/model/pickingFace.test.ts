@@ -44,6 +44,18 @@ describe("the switch", () => {
     expect(switchSides([])).toEqual([]);
   });
 
+  it("offers side 1 whether or not a step stands on it: a list that opens with the turn offers both, with the first side shown", () => {
+    const opening = [side("t1", 2, "bottom"), side("b", 2, "bottom")];
+    const list = [turn("t1"), pocket("b", [])];
+    expect(switchSides(opening)).toEqual([1, 2]);
+    expect(newStepSide(opening, null)).toBe(1);
+    expect(newStepSide(opening, 1)).toBe(1);
+    expect(pickView(opening, list, null, 1)).toBe(FIRST_VIEW);
+    expect(pickView(opening, list, null, 2)).toMatchObject({ side: 2, face: "bottom" });
+    // A new step on side 1 goes before the turn, which ends it.
+    expect(insertionIndex(list, opening, 1)).toBe(0);
+  });
+
   it("offers the third side of two turns over too", () => {
     expect(switchSides([...sides, side("t2", 3, "top"), side("d", 3, "top")])).toEqual([1, 2, 3]);
   });

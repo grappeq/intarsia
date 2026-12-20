@@ -43,3 +43,38 @@ describe("the underside with the turn", () => {
     expect(back.project.steps.map((s) => s.id)).toEqual(["a", "t1", "b"]);
   });
 });
+
+describe("the underside with the stock's thickness", () => {
+  const floors = (state: AppState) => undersideOf(state.project.design!, 1).map((r) => [r.feature!.floor, r.feature!.top]);
+  const thicker = (state: AppState, thickness: number) => reducer(state, { type: "updateProject", update: (p) => ({ ...p, base: { ...p.base, thickness } }) });
+
+  it("is raised by as much as the stock is made thicker, in the same change, and the face first up is not", () => {
+    const state = opened();
+    const top = shapesOf(state.project.design!, 1).map((r) => [r.feature!.floor, r.feature!.top]);
+    const next = thicker(state, 15);
+    expect(floors(next)).toEqual([[5, undefined], [11, 15], [3, 15]]);
+    expect(shapesOf(next.project.design!, 1).map((r) => [r.feature!.floor, r.feature!.top])).toEqual(top);
+  });
+
+  it("is lowered when the stock is made thinner, and an undo puts the old heights back with the old thickness", () => {
+    const state = opened();
+    const next = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, base: { ...p.base, thickness: 11 } }) });
+    expect(floors(next).slice(0, 2)).toEqual([[1, undefined], [7, 11]]);
+    expect(floors(reducer(next, { type: "undoDrawing" }))).toEqual(floors(state));
+  });
+
+  it("is raised with no turn that counts too, for a step may hold it", () => {
+    const project = probe([pocket("a", [4]), turn("t1", { suppressed: true })], [...topShapes(), ...bottomShapes()]);
+    const state = reducer(start, {
+      type: "loaded", tools: [], lists: {}, home: "browser", machine: start.machine, defaults: start.defaults,
+      project, projects: [{ id: project.id, name: project.name, modified: 1, folder: "", steps: project.steps.length }], folders: [], route: null,
+    } as Action);
+    expect(floors(thicker(state, 14))).toEqual([[4, undefined], [10, 14], [2, 14]]);
+  });
+
+  it("is not touched by a change that leaves the thickness", () => {
+    const state = opened();
+    const next = reducer(state, { type: "updateProject", update: (p) => ({ ...p, name: "other" }) });
+    expect(next.project.design).toBe(state.project.design);
+  });
+});

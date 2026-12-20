@@ -8,6 +8,7 @@ import { plateMesh, PLATE_SIZE } from "./plateMesh";
 import { isUnderside } from "./shapeFaces";
 import { allShapesOf, undersideOf } from "./features";
 import { createUndersideKeeper, projectForFaces } from "./undersides";
+import { featureRaised, withThicknessCarried } from "./undersideThickness";
 
 type Files = { readFileSync(path: URL): Uint8Array; readFileSync(path: URL, encoding: "utf8"): string; existsSync(path: URL): boolean };
 const { existsSync, readFileSync }: Files = await import("node:" + "fs");
@@ -96,6 +97,22 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("underside shapes
     near(heights(found(placed(), "top", 12)), heights(found(placed(), "top", 15)));
   });
 
+  it("hang on the stock's thickness by arithmetic for a part lifted and for a stock thicker than the part: the page's raising is the core's", () => {
+    // The plate is 10 thick: stocks of 11.5 mm and more hold it lifted by 1.5. The page raises what it kept at the old thickness by
+    // the change, and the core, asked at the new thickness, gives the same heights.
+    for (const lift of [0, 1, 1.5]) {
+      for (const [from, to] of [[12, 15], [12, 25], [15, 12], [25, 12], [12, 12.5], [20, 11.5]] as const) {
+        const model = placed({ lift });
+        const kept = found(model, "bottom", from).map((s) => ({ ...s, feature: featureRaised(s.feature, to - from) }));
+        const now = found(model, "bottom", to);
+        expect(now.length, `lift ${lift} ${from} to ${to}`).toBeGreaterThan(0);
+        near(heights(kept), heights(now));
+        // The face first up hangs on the bottom, not on the thickness: nothing of it is raised.
+        near(heights(found(model, "top", from)), heights(found(model, "top", to)));
+      }
+    }
+  });
+
   it("say what no side reaches only for a list with a turn that counts", () => {
     const said = (turned: boolean): Unreached | null => JSON.parse(wasm.modelUnreached(mesh, null, JSON.stringify(project(placed(), 12, turned)), 1));
     expect(said(false)).toBeNull();
@@ -105,7 +122,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("underside shapes
     expect(turned.area).toBe(0);
   });
 
-  it("are written by the keeper from the core's own answer, for a project whose list has a turn, and found again for another thickness", async () => {
+  it("are written by the keeper from the core's own answer, for a project whose list has a turn, and carried to another thickness by the store", async () => {
     const model = placed();
     const read = project(model);
     const p: Project = { ...read, design: { ...read.design!, layers: [{ id: 0, name: "Layer 1" }, { id: 1, name: "plate", locked: true, model: 1 }], regions: [] } };
@@ -115,10 +132,10 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("underside shapes
     const written = undersideOf(current.design!, 1);
     expect(written.map((r) => r.feature!.key)).toEqual(found(model, "bottom").map((s) => s.feature.key));
     near(written.map((r) => r.feature!.floor), found(model, "bottom").map((s) => s.feature.floor));
-    // The stock grows 3 mm thicker: its underside is found anew, 3 mm higher, and nothing else of the part moves.
-    const thicker: Project = { ...current, base: { ...current.base, thickness: 15 } };
+    // The stock grows 3 mm thicker: the change carries the heights 3 mm higher, as the core gives them, and the keeper asks nothing.
+    const thicker: Project = withThicknessCarried(current, { ...current, base: { ...current.base, thickness: 15 } });
     current = thicker;
-    await Promise.all(keeper(thicker, (update) => void (current = update(current))));
+    expect(keeper(thicker, () => undefined)).toEqual([]);
     near(undersideOf(current.design!, 1).map((r) => r.feature!.floor), found(model, "bottom", 15).map((s) => s.feature.floor));
     expect(allShapesOf(current.design!, 1)).toHaveLength(written.length);
   });

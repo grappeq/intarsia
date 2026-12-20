@@ -16,7 +16,7 @@ import { forgetUnreadable } from "./maps";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
 import { createUnreachedNotes } from "./unreached";
-import { createUndersideKeeper, projectForFaces, turnCounts, withUndersideFound } from "./undersides";
+import { createUndersideKeeper, projectForFaces, undersideAsked, withUndersideFound } from "./undersides";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
@@ -93,7 +93,7 @@ async function undersideNoted(part: ReadPart, model: PlacedModel, project: Proje
 async function featuresBoth(part: ReadPart, model: PlacedModel): Promise<Found> {
   const top = await featuresNoted(part, model);
   const project = host()?.state().project;
-  const under = project?.design && turnCounts(project.steps) ? () => undersideNoted(part, model, project) : null;
+  const under = project?.design && undersideAsked(project) ? () => undersideNoted(part, model, project) : null;
   return withUndersideFound(top, under);
 }
 
@@ -114,7 +114,10 @@ export const unreachedNotes = createUnreachedNotes(async (project, model) => {
 });
 
 /** The shapes of a part's underside through the core, for the keeper of them (`createUndersideKeeper`). */
-export const undersideKeeper = createUndersideKeeper(async (model, project) => (await undersideNoted(await partOf(model.fingerprint), model, project)).shapes);
+export const undersideKeeper = createUndersideKeeper(
+  async (model, project) => (await undersideNoted(await partOf(model.fingerprint), model, project)).shapes,
+  (model, note) => featureNotes.say(model, note),
+);
 
 /** What `rewriteShapes` works with in the app: the reader, the core, and the open project as `app` has it, changed as one step to undo. */
 export function writingTo(app: Host): Writing {
