@@ -250,13 +250,18 @@ pub(super) fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String
         "the pocket",
         false,
     );
-    // What a piece takes in past its mouths only to run out into is not
-    // asked: what the tool leaves of it is not said to be left.
+    // What a piece takes in past its mouths only to run out into, and the
+    // ring of waste round a part's open levels, are not asked: what the tool
+    // leaves of them is not said to be left. Joined first, as the ring of
+    // each open area of a band is the same ring.
     let run_out: Vec<(f64, f64)> = bands
         .iter()
         .zip(&cleared)
         .map(|(b, c)| {
-            let within: Vec<Region> = b.run_out.iter().flat_map(|r| intersection(r, &b.regions)).collect();
+            if b.run_out.is_empty() {
+                return (0.0, 0.0);
+            }
+            let within: Vec<Region> = union(&b.run_out).iter().flat_map(|r| intersection(r, &b.regions)).collect();
             let missed: Vec<Region> = within.iter().flat_map(|r| difference(r, c)).collect();
             (total_area(&within), total_area(&missed))
         })

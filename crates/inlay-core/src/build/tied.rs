@@ -199,6 +199,11 @@ pub(super) fn tied_bands(
                 // The other levels of an area joined again are cut in its band too.
                 bands[at].levels.extend(also.iter().skip(1).map(|key| (shape, key.clone())));
                 bands[at].run_out.extend(run_out);
+                // The ring of waste is cleared, not asked: what the tool
+                // leaves of it is not the part's, and not said to be left.
+                if open {
+                    bands[at].run_out.extend(ring.iter().cloned());
+                }
             }
             continue;
         }
