@@ -224,6 +224,14 @@ impl Lie {
         self.m
     }
 
+    /// The lie that undoes this one: the turn back to the first lie, as a
+    /// lie of the material as it lies now. Its own, for a lie that turns
+    /// each axis end for end or keeps it, as a turn over does.
+    pub fn inverse(self) -> Lie {
+        let m = self.m;
+        Lie { m: [0, 1, 2].map(|i| [m[0][i], m[1][i], m[2][i]]) }
+    }
+
     /// The face of the material as it first lay that is up now.
     pub fn up(self) -> Face {
         // The direction that is turned to +Z is the third row of the

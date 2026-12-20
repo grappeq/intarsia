@@ -193,7 +193,8 @@ impl Workpiece {
 
     /// The stock thinned for drawing: of each block of cells the deepest,
     /// so that narrow cuts stay visible, with whose material that cell is in.
-    fn snapshot(&self, stride: usize) -> Snapshot {
+    /// Of a stock `thickness` thick as it first lay.
+    fn snapshot(&self, stride: usize, thickness: f64) -> Snapshot {
         let (nx, ny) = (self.map.nx, self.map.ny);
         let (dx, dy) = (nx.div_ceil(stride), ny.div_ceil(stride));
         let mut heights = Vec::with_capacity(dx * dy);
@@ -242,6 +243,9 @@ impl Workpiece {
             underside: self.aside.as_ref().map(|aside| aside.shown()),
             below: None,
             start: self.map.start,
+            nx: dx,
+            ny: dy,
+            thickness: self.thickness(thickness),
         }
     }
 }
@@ -541,6 +545,11 @@ pub struct Snapshot {
     pub below: Option<Rc<crate::between::Below>>,
     /// Where the grid's first cell begins, mm, as the material lies: see [`crate::sheet`].
     pub start: [f64; 2],
+    /// The cells along X and Y as handed out, and how thick the material is,
+    /// as it lies: spun a quarter round, `ny` by `nx` of the first lie.
+    pub nx: usize,
+    pub ny: usize,
+    pub thickness: f64,
 }
 
 /// Two are the same when every cell is: "no material here" is the same as itself.
@@ -557,6 +566,7 @@ impl PartialEq for Snapshot {
             && self.against_kinds == other.against_kinds
             && self.below == other.below
             && self.start == other.start
+            && (self.nx, self.ny, self.thickness.to_bits()) == (other.nx, other.ny, other.thickness.to_bits())
             && match (&self.underside, &other.underside) {
                 (Some(a), Some(b)) => same(a, b),
                 (a, b) => a.is_none() && b.is_none(),
@@ -769,12 +779,12 @@ fn keys_of(project: &Project, parts: &Parts) -> Keys {
         serde_json::to_string(&cut).unwrap_or_default() + &crate::heights::hangs_on(project, step)
     };
     // Nothing of the check: what the stock and the files are hangs on
-    // nothing of it.
+    // nothing of it. And the grid, which the lies of the list choose.
     let base = {
         let mut bare = project.clone();
         bare.steps.clear();
         bare.check = Check::default();
-        hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default()])
+        hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default(), &format!("{:?}", Grid::of(project).map(|g| g.cell))])
     };
     // A step after a turn is cut as the material then lies.
     let texts: Vec<String> =
@@ -835,8 +845,7 @@ fn taken_through(
         .design
         .as_ref()
         .ok_or_else(|| vec!["The project has no design.".to_string()])?;
-    let (width, height) = design.placed_size();
-    let grid = Grid::of_stock(width, height);
+    let grid = Grid::of(project).expect("a project with a design has a grid");
     let simulated_cell = grid.cell;
     let thickness = project.base.thickness;
     // The parts, each with its map, or why it has none. A part that does
@@ -976,7 +985,7 @@ fn taken_through(
     let first_key = hash_of(base, &[&format!("{check_key:?}")]);
     if cache.first.as_ref().is_none_or(|(key, ..)| *key != first_key) {
         let fresh = Workpiece::on(grid, false);
-        let mut first = fresh.snapshot(stride);
+        let mut first = fresh.snapshot(stride, thickness);
         if !parts_checked.is_empty() {
             (first.against, first.against_kinds) = against::thinned(&fresh.map, &parts_checked, &[], &[], smallest, stride);
         }
@@ -1500,7 +1509,7 @@ impl Pass<'_> {
     /// Keeps what a step came to, with the stock after it if the step is
     /// near enough to the end of the list.
     fn keep(&mut self, index: usize, went: &StepRun, start: u32) -> Rc<Snapshot> {
-        let mut snapshot = self.stock.snapshot(self.stride);
+        let mut snapshot = self.stock.snapshot(self.stride, self.project.base.thickness);
         if !self.checked.is_empty() {
             // Made again only where the entry changed the stock over a part;
             // after a turn whole, with what is left between the sides.
@@ -1867,14 +1876,14 @@ impl Pass<'_> {
                         Some((i, shot.clone()))
                     })
                     .collect();
-                let (stride, nx) = (self.stride, map.nx.div_ceil(self.stride));
+                let stride = self.stride;
                 let cell = map.cell * stride as f64;
                 // The stock after the turn that begins the side, if one does,
                 // is what its steps cut from: the turn took nothing.
                 let taken_by = |over: &[Region], depth: f64| {
                     let tolerance = crate::ops::rest::ON_THE_FLOOR;
                     let deep = (tolerance - depth) as f32;
-                    let found = lowered(&shots, nx, cell, over, |before, after| before > deep && after <= deep);
+                    let found = lowered(&shots, cell, over, |before, after| before > deep && after <= deep);
                     found.into_iter().filter(|&i| !matches!(self.project.steps[i].task, Task::Turn(_))).collect()
                 };
                 let whole = !self.lacks_wood(index);
@@ -1979,7 +1988,7 @@ impl Pass<'_> {
                 let touched = copy.aside.as_ref().and_then(|_| swept(&copy.map, segments, &tools));
                 sim::cut_ahead(&mut copy.map, segments, &tools, built.stock.thickness + built.stock.through);
                 copy.after_cut(touched);
-                shots.push((index, Rc::new(copy.snapshot(self.stride))));
+                shots.push((index, Rc::new(copy.snapshot(self.stride, project.base.thickness))));
             }
             parts.push(part);
             starts_above.push(standing);
@@ -2102,7 +2111,7 @@ impl Pass<'_> {
                     // The material before the step, where it goes down to the
                     // stock's bottom, or after a turn to the underside: what it
                     // cuts free is looked for only then.
-                    let bottom = project.base.thickness;
+                    let bottom = self.stock.thickness(project.base.thickness);
                     let material_before = sim::reaches_bottom(&segments, self.stock.opens_below(bottom, touched))
                         .then(|| self.stock.map.material(bottom));
                     let already = self.cut_already(index).and_then(|(stock, outcome)| {
@@ -2268,20 +2277,19 @@ pub fn listed_part_given(
 }
 
 /// The steps of `shots`, each with the stock after it, thinned to blocks of
-/// `cell` mm, `nx` to a row, that lowered the stock somewhere in `over`, from
+/// `cell` mm, on its own grid, that lowered the stock somewhere in `over`, from
 /// a height to another that `counts`. The stock begins at its surface. The
 /// shots are of one lie, on one grid: cell by cell they are the same places.
 fn lowered(
     shots: &[(usize, Rc<Snapshot>)],
-    nx: usize,
     cell: f64,
     over: &[Region],
     counts: impl Fn(f32, f32) -> bool,
 ) -> Vec<usize> {
-    let Some((ny, start)) = shots.first().map(|(_, shot)| (shot.heights.len() / nx.max(1), shot.start)) else {
+    let Some((nx, ny, start)) = shots.first().map(|(_, shot)| (shot.nx, shot.ny, shot.start)) else {
         return Vec::new();
     };
-    debug_assert!(shots.iter().all(|(_, shot)| shot.start == start), "the shots of more than one lie");
+    debug_assert!(shots.iter().all(|(_, shot)| (shot.nx, shot.start) == (nx, start)), "the shots of more than one lie");
     // The blocks whose middles lie in it. Its regions may overlap.
     let blocks = over
         .iter()
@@ -2392,13 +2400,13 @@ pub fn wood_before(
         .filter_map(|(i, key)| Some((i, cache.outcomes.get(key)?.snapshot.clone())))
         .collect();
     let least = crate::ops::rest::ON_THE_FLOOR as f32;
-    let after = lowered(&shots, grid.nx.div_ceil(stride), grid.cell * stride as f64, &found.regions, |before, after| {
+    let after = lowered(&shots, grid.cell * stride as f64, &found.regions, |before, after| {
         before > after + least
     });
     Some(WoodBefore {
         shapes: found.shapes,
         levels: found.levels,
-        line: line.map(|ends| wood_along(&stock.map, ends, project.base.thickness)),
+        line: line.map(|ends| wood_along(&stock.map, ends, stock.thickness(project.base.thickness))),
         after: after.into_iter().map(|i| project.steps[i].name.clone()).collect(),
     })
 }

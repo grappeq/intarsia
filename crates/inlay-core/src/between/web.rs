@@ -144,8 +144,8 @@ pub(crate) fn last_lowered(list: &List, cells: &[usize], end: Lie, face: Face, g
         }
         let tools = tools_of(went, list.files);
         // Each cell as the step's own frame has it, on its grid.
-        let flip = Flip::on(lie, end, nx, ny);
-        let start = crate::sheet::start(lie, list.size, cell, [nx, ny]);
+        let crate::sheet::Lying { n: [sx, sy], start, .. } = crate::sheet::Block::seen(list.size, cell, end, [nx, ny]).lying(lie);
+        let flip = Flip::on(lie, end, sx, sy);
         let mine: Vec<(usize, usize)> = cells.iter().map(|&k| flip.read(k % nx, k / nx)).collect();
         let (Some(x0), Some(y0)) = (mine.iter().map(|m| m.0).min(), mine.iter().map(|m| m.1).min()) else {
             continue;

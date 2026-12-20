@@ -15,6 +15,7 @@ mod freed;
 mod glued;
 mod sheet;
 mod sides;
+mod spun;
 mod turns;
 
 /// The plate: 60.03 wide and 40 deep, so neither square nor a whole number

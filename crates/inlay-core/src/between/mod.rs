@@ -331,12 +331,14 @@ pub(crate) fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], grid: Option
 
 /// A place of the material lying as `lie`, of a material `size` large as it
 /// first lay, in the drawing's frame, to a hundredth. Unchanged as it first
-/// lay. A turn over undoes itself, so the place is found by the same turn.
+/// lay. Found by the turn back ([`Lie::inverse`]): a turn over undoes
+/// itself, a spin a quarter round is undone by the spin the other way.
 fn first_frame(lie: Lie, size: [f64; 3], at: [f64; 2]) -> [f64; 2] {
     if lie == Lie::FIRST {
         return at;
     }
-    let [x, y] = lie.plan_point(at, size[0], size[1]);
+    let [w, h, _] = lie.size(size);
+    let [x, y] = lie.inverse().plan_point(at, w, h);
     [rounded(x, 2), rounded(y, 2)]
 }
 
@@ -359,8 +361,9 @@ pub(crate) fn first_face(stock: &crate::timeline::Workpiece) -> Cow<'_, crate::s
     if lie == Lie::FIRST {
         return Cow::Owned(map);
     }
-    let z = Flip::on(lie, Lie::FIRST, map.nx, map.ny).cells(&map.z);
-    Cow::Owned(crate::sim::HeightMap { z, start: [0.0; 2], ..map })
+    let flip = Flip::on(lie, Lie::FIRST, map.nx, map.ny);
+    let ((nx, ny), z) = (flip.size(), flip.cells(&map.z));
+    Cow::Owned(crate::sim::HeightMap { z, nx, ny, start: [0.0; 2], ..map })
 }
 
 #[cfg(test)]

@@ -66,17 +66,35 @@ impl Grid {
         HeightMap { start: self.start, ..HeightMap::on(self.cell, self.nx, self.ny) }
     }
 
-    /// The same grid as the material lies as `lie`, of a material `size`
-    /// large as it first lay: its start where the one sheet puts it.
+    /// This grid of the material as it first lay, as the material lies as
+    /// `lie`, of a material `size` large as it first lay: its cells along X
+    /// and Y, and its start, where the one sheet puts them
+    /// ([`crate::sheet::Block`]). Spun a quarter round, `ny` by `nx`.
     pub fn as_lying(&self, lie: crate::turn::Lie, size: [f64; 3]) -> Grid {
-        Grid { start: crate::sheet::start(lie, size, self.cell, [self.nx, self.ny]), ..*self }
+        let lying = crate::sheet::Block::seen(size, self.cell, crate::turn::Lie::FIRST, [self.nx, self.ny]).lying(lie);
+        Grid { cell: self.cell, nx: lying.n[0], ny: lying.n[1], start: lying.start }
     }
 
-    /// The grid of a project's stock: that of its drawing's page as placed.
+    /// The grid of a stock `size` large as it first lay, for a list whose
+    /// lies are `lies`: the cell [`Grid::of_stock`] gives for the largest
+    /// face the first lie or any of `lies` brings up, so that no view holds
+    /// more cells than about [`MOST_CELLS`], and as many cells along the
+    /// width and the depth as they round to. With the face first up or
+    /// underneath up alone, the cell of [`Grid::of_stock`], to the bit.
+    pub fn of_lies(size: [f64; 3], lies: impl IntoIterator<Item = crate::turn::Lie>) -> Grid {
+        let cell_of = |[a, b, _]: [f64; 3]| HeightMap::cell_for(a, b, MOST_CELLS, FINEST_CELL);
+        let cell = lies.into_iter().map(|lie| cell_of(lie.size(size))).fold(cell_of(size), f64::max);
+        Grid { cell, nx: cells_along(size[0], cell), ny: cells_along(size[1], cell), start: [0.0; 2] }
+    }
+
+    /// The grid of a project's stock: that of its drawing's page as placed,
+    /// on the cell of the largest face the list brings up as the stock is
+    /// taken through it ([`Grid::of_lies`], [`crate::turn::unbuilt::held_back`]).
     /// None for a project without a drawing.
     pub fn of(project: &Project) -> Option<Grid> {
-        let (width, height) = project.design.as_ref()?.placed_size();
-        Some(Grid::of_stock(width, height))
+        project.design.as_ref()?;
+        let lies = crate::turn::lies(&crate::turn::unbuilt::held_back(project));
+        Some(Grid::of_lies(crate::views::size_of(project), lies))
     }
 
     pub fn centre(&self, ix: usize, iy: usize) -> [f64; 2] {

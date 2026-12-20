@@ -35,7 +35,9 @@
 //! starts where the first lie's grid ends, as seen from that side. So cell
 //! `i` along such an axis is cell `nx - 1 - i` of the other view, exactly,
 //! whatever the material's size, and a cut from the other side is seen in
-//! the very cells it cut.
+//! the very cells it cut. Spun a quarter round on the bed, the columns of
+//! the view up are the rows of the view before, cell for cell: its grid is
+//! `ny` by `nx` ([`Flip`]).
 //!
 //! Beside the views stand the rules for what cuts alone do not say:
 //!
@@ -101,8 +103,9 @@ pub(crate) struct Aside {
     /// glued in on, in the order they were glued in. One glued in since is
     /// of the side up.
     glued_on: Vec<usize>,
-    /// How thick the material is as it lies.
+    /// How thick the material is as it lies; and to the bit, mm.
     thickness: f32,
+    thick: f64,
     /// The views that are not up, each once. In this slice only the face up
     /// and its opposite are ever cut. Once a turn may stand the material on
     /// an edge, a glue-up where a view other than those two has cut is to be
@@ -151,44 +154,66 @@ pub(crate) fn opposite(face: Face) -> Face {
 /// How each cell of a grid as the material lies at one lie is found in the
 /// same grid as it lay at another: for each column and row, the column and
 /// row read (the very cell: see the module's notes), and whether heights
-/// are turned upside down. A part is seen from each side by the same rule
-/// (`crate::between`), so that part and stock agree cell for cell.
+/// are turned upside down. Between two lies a spin a quarter round apart,
+/// a column is a row of the grid read, and the grid brought to is `ny` by
+/// `nx`. A part is seen from each side by the same rule (`crate::between`),
+/// so that part and stock agree cell for cell.
 pub(crate) struct Flip {
+    /// For each column of the grid brought to, the column read, or the row
+    /// read where `swap`; for each of its rows, the row read, or the column.
     xs: Vec<usize>,
     ys: Vec<usize>,
+    swap: bool,
+    /// The cells to a row of the grid read.
+    width: usize,
     over: bool,
 }
 
 impl Flip {
-    /// From the lie `from` into the lie `to`, on the grid of `map`. Only lies
-    /// that keep the edges along X and Y come here, as turns over and a spin
-    /// half round bring: a turn into any other is not done
-    /// ([`crate::turn::unbuilt`]).
+    /// From the lie `from` into the lie `to`, from the grid of `map`, the
+    /// grid as the material lies at `from`. Only lies with the face first up
+    /// or the face first underneath up come here, spun or not: a turn onto an
+    /// edge is not done ([`crate::turn::unbuilt`]).
     fn between(from: Lie, to: Lie, map: &HeightMap) -> Flip {
         Flip::on(from, to, map.nx, map.ny)
     }
 
-    /// As [`Flip::between`], on a grid of `nx` by `ny` cells. Every lie's
-    /// grid lies on the one sheet ([`crate::sheet`]), so a cell along an
-    /// axis the two lies run opposite ways is the cell as far from the other
-    /// end: the very cell, whatever the material's size.
+    /// As [`Flip::between`], from a grid of `nx` by `ny` cells as the
+    /// material lies at `from`. Every lie's grid lies on the one sheet
+    /// ([`crate::sheet`]), so a cell along an axis the two lies run opposite
+    /// ways is the cell as far from the other end: the very cell, whatever
+    /// the material's size.
     pub(crate) fn on(from: Lie, to: Lie, nx: usize, ny: usize) -> Flip {
         let (a, b) = (from.rotation(), to.rotation());
         // A direction as the material lies at `to`, as it lay at `from`.
         let rel = |i: usize, j: usize| -> i32 { (0..3).map(|k| i32::from(a[i][k]) * i32::from(b[j][k])).sum() };
-        debug_assert!((0..3).all(|i| (0..3).all(|j| i == j || rel(i, j) == 0)), "only a lie that keeps the edges along X and Y is built");
+        debug_assert!(rel(2, 0) == 0 && rel(2, 1) == 0 && rel(2, 2) != 0, "only a lie that keeps the material's upright is built");
         let along = |n: usize, turned: bool| -> Vec<usize> { (0..n).map(|i| if turned { n - 1 - i } else { i }).collect() };
-        Flip { xs: along(nx, rel(0, 0) < 0), ys: along(ny, rel(1, 1) < 0), over: rel(2, 2) < 0 }
+        // The axes of the grid read that the columns and the rows run along.
+        let swap = rel(0, 0) == 0;
+        let (p, q) = if swap { (1, 0) } else { (0, 1) };
+        let n = [nx, ny];
+        Flip { xs: along(n[p], rel(p, 0) < 0), ys: along(n[q], rel(q, 1) < 0), swap, width: nx, over: rel(2, 2) < 0 }
+    }
+
+    /// The cells along X and Y of the grid brought to.
+    pub(crate) fn size(&self) -> (usize, usize) {
+        (self.xs.len(), self.ys.len())
     }
 
     /// The cell read for column `i`, row `j`.
     pub(crate) fn of(&self, i: usize, j: usize) -> usize {
-        self.ys[j] * self.xs.len() + self.xs[i]
+        let (x, y) = self.read(i, j);
+        y * self.width + x
     }
 
     /// The column and row read for column `i`, row `j`.
     pub(crate) fn read(&self, i: usize, j: usize) -> (usize, usize) {
-        (self.xs[i], self.ys[j])
+        if self.swap {
+            (self.ys[j], self.xs[i])
+        } else {
+            (self.xs[i], self.ys[j])
+        }
     }
 
     /// The cells whose cells read lie in `window`: no cells where none do.
@@ -197,7 +222,8 @@ impl Flip {
             let inside = || (0..read.len()).filter(move |&i| read[i] >= from && read[i] < from + len);
             Some((inside().next()?, inside().last()? + 1))
         };
-        match (span(&self.xs, window.x0, window.w), span(&self.ys, window.y0, window.h)) {
+        let (columns, rows) = if self.swap { ((window.y0, window.h), (window.x0, window.w)) } else { ((window.x0, window.w), (window.y0, window.h)) };
+        match (span(&self.xs, columns.0, columns.1), span(&self.ys, rows.0, rows.1)) {
             (Some((x0, x1)), Some((y0, y1))) => Window { x0, y0, w: x1 - x0, h: y1 - y0 },
             _ => Window { x0: 0, y0: 0, w: 0, h: 0 },
         }
@@ -217,25 +243,23 @@ impl Flip {
 
     /// A piece glued in, brought across with its face's view.
     fn body(&self, body: &mut Body) {
-        let span = |read: &[usize], from: usize, len: usize| {
-            let inside = || (0..read.len()).filter(move |&i| read[i] >= from && read[i] < from + len);
-            Some((inside().next()?, inside().last()? + 1))
-        };
-        let (Some((x0, x1)), Some((y0, y1))) = (span(&self.xs, body.x0, body.w), span(&self.ys, body.y0, body.h)) else {
+        let Window { x0, y0, w, h } = self.window(Window { x0: body.x0, y0: body.y0, w: body.w, h: body.h });
+        if w == 0 || h == 0 {
             (body.w, body.h) = (0, 0);
             body.under.clear();
             body.floor.clear();
             return;
-        };
+        }
         let (mut under, mut floor) = (Vec::new(), Vec::new());
-        for j in y0..y1 {
-            for i in x0..x1 {
-                let k = (self.ys[j] - body.y0) * body.w + self.xs[i] - body.x0;
+        for j in y0..y0 + h {
+            for i in x0..x0 + w {
+                let (x, y) = self.read(i, j);
+                let k = (y - body.y0) * body.w + x - body.x0;
                 under.push(body.under[k]);
                 floor.push(body.floor[k]);
             }
         }
-        *body = Body { x0, y0, w: x1 - x0, h: y1 - y0, under, floor, face: body.face };
+        *body = Body { x0, y0, w, h, under, floor, face: body.face };
     }
 }
 
@@ -277,8 +301,13 @@ impl Workpiece {
         let ending = self.side();
         let mut glued_on = self.aside.as_ref().map(|aside| aside.glued_on.clone()).unwrap_or_default();
         glued_on.resize(self.bodies.len(), ending);
-        let t = to.size(size)[2] as f32;
-        let (cell, nx, ny) = (self.map.cell, self.map.nx, self.map.ny);
+        let thick = to.size(size)[2];
+        let t = thick as f32;
+        // The grid as the material now lies, on the one sheet: spun a
+        // quarter round, as many cells along X as there were along Y.
+        let cell = self.map.cell;
+        let block = crate::sheet::Block::seen(size, cell, from, [self.map.nx, self.map.ny]);
+        let crate::sheet::Lying { n: [nx, ny], start, .. } = block.lying(to);
         let parts = !self.cut_by.is_empty();
         let mut views: Vec<Rc<View>> = self.aside.take().map(|aside| aside.views.clone()).unwrap_or_default();
         views.retain(|view| view.face != from.up());
@@ -291,12 +320,9 @@ impl Workpiece {
         }));
 
         // The face that comes up: as it was last cut, in the frame as the
-        // material now lies; else a fresh face. A quarter turn, once built,
-        // brings a grid of other sizes.
+        // material now lies; else a fresh face.
         let up = to.up();
         let n = nx * ny;
-        // Where the grid starts as the material now lies: on the one sheet.
-        let start = crate::sheet::start(to, size, cell, [nx, ny]);
         match views.iter().position(|view| view.face == up) {
             Some(k) => {
                 let view = Rc::try_unwrap(views.remove(k)).unwrap_or_else(|kept| (*kept).clone());
@@ -309,7 +335,7 @@ impl Workpiece {
                     }
                     self.owner = flip.cells(&view.owner);
                     self.cut_by = flip.cells(&view.cut_by);
-                    self.map = HeightMap { z: flip.cells(&view.map.z), start, ..view.map };
+                    self.map = HeightMap { z: flip.cells(&view.map.z), nx, ny, start, ..view.map };
                 }
             }
             None => {
@@ -344,7 +370,7 @@ impl Workpiece {
                     stands = stands.max(height);
                     under[at] = -t - height;
                     if glued_down {
-                        if let Some((floor, body)) = floor_under(&self.bodies, &view.owner, from, down, nx) {
+                        if let Some((floor, body)) = floor_under(&self.bodies, &view.owner, from, down, view.map.nx) {
                             (glued[at], glued_by[at]) = (-t - floor, body);
                         }
                     }
@@ -376,7 +402,7 @@ impl Workpiece {
         }
         let shown = Rc::new(shown);
         let side = ending + 1;
-        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, views, under, glued, glued_by, shown }));
+        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, views, under, glued, glued_by, shown }));
         if in_glued {
             self.settle();
         }
@@ -529,7 +555,7 @@ impl Workpiece {
         }
         let aside = self.aside.as_ref()?;
         let view = aside.views.iter().find(|view| view.face == face)?;
-        let (map, nx) = (&self.map, self.map.nx);
+        let (map, nx) = (&self.map, view.map.nx);
         // Each cell of the view, in the frame of the side up.
         let flip = Flip::between(aside.lie, view.lie, map);
         let mut seen = view.map.clone();
@@ -555,7 +581,14 @@ impl Workpiece {
         let Some(view) = aside.views.iter().find(|view| view.face == down) else {
             return Vec::new();
         };
-        Flip::between(view.lie, aside.lie, &self.map).cells(&view.cut_by)
+        Flip::between(view.lie, aside.lie, &view.map).cells(&view.cut_by)
+    }
+
+    /// How thick the material is as it lies, of a stock `first` thick as it
+    /// first lay: `first` before the first turn. A spin or a turn over keeps
+    /// it, to the bit.
+    pub(crate) fn thickness(&self, first: f64) -> f64 {
+        self.aside.as_ref().map_or(first, |aside| aside.thick)
     }
 }
 
@@ -641,16 +674,17 @@ impl Timeline {
     /// What is left between the sides over a rectangle of the stock as it
     /// lies at point `at` of the list (0 the fresh stock, `n` after step
     /// `n`), at the grid handed out for drawing: the least it can be there.
-    /// None for a point the list does not have.
+    /// None for a point the list does not have. On the snapshot's own grid
+    /// and thickness, which change with the lie.
     pub fn left(&self, at: usize, rect: [f64; 4]) -> Option<Left> {
         let shot = self.snapshots.get(at)?;
-        Some(left_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, shot.start, self.thickness, rect))
+        Some(left_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), shot.nx, self.cell, shot.start, shot.thickness, rect))
     }
 
     /// How thick the material is at a place, as [`Timeline::left`] takes it.
     pub fn thickness_at(&self, at: usize, x: f64, y: f64) -> Option<f64> {
         let shot = self.snapshots.get(at)?;
-        thickness_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), self.nx, self.cell, shot.start, self.thickness, x, y)
+        thickness_over(&shot.heights, shot.underside.as_deref().map(Vec::as_slice), shot.nx, self.cell, shot.start, shot.thickness, x, y)
     }
 }
 
