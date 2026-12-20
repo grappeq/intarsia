@@ -919,6 +919,35 @@ export interface TurnStep {
 /** The face of the material, as it first lay, that is up as a step is cut. */
 export type Face = "top" | "bottom";
 
+/**
+ * What no side of a list with a turn reaches of a part (`modelUnreached`): faces of the part that a tool straight down cannot touch
+ * from any face that comes up, largest first.
+ */
+export interface Unreached {
+  /** The part's id among the drawing's models. */
+  model: number;
+  /** The faces of the material the part was asked from, the face first up first. */
+  from: Face[];
+  /** Whether each entry is a face of the part's file (`face` is its index among them) or, without faces, a patch of triangles joined along their edges. */
+  byFaces: boolean;
+  faces: UnreachedFace[];
+  /** The area of all of them, mm². */
+  area: number;
+}
+
+/** A face of a part, or a patch of its triangles, that no side reaches all of. */
+export interface UnreachedFace {
+  /** The face's index among the part's faces as its file gives them. Missing for a patch of triangles. */
+  face?: number;
+  /** The area not reached, mm². */
+  area: number;
+  /** The centre of what is not reached, in the stock as the material first lay, mm. */
+  at: [number, number];
+  /** How high what is not reached lies above the bottom as the material first lay: its lowest and its highest, mm. */
+  low: number;
+  high: number;
+}
+
 /** Which side of the material a step is cut from, as the core counts them (`stepSides`). */
 export interface StepSide {
   stepId: string;

@@ -10,9 +10,10 @@ import { cardOf, type Card } from "./partCard";
 
 /**
  * The marks of a part's shapes: how many are lost first, then what the core found that is no shape. A part of a project kept before
- * parts had shapes has none until they are asked for, and is not said to be behind.
+ * parts had shapes has none until they are asked for, and is not said to be behind. `undersideUp`: a turn over in the list brings the
+ * underside up, so that what is not reached from above is a fact (`noteMarks`).
  */
-export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted: Noted | undefined): NoteMark[] {
+export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted: Noted | undefined, undersideUp = false): NoteMark[] {
   // A lost one a step holds is lost, a plain edge among them.
   const lost = shapesOf(design, model.id).filter((region) => region.feature?.lost).length;
   const never = !partLayer(design, model.id);
@@ -22,7 +23,7 @@ export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted
     out.push({ text: "Holes not told apart", title: "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that." });
   }
   if (!never && noted && plainBehind(noted, design, model.id)) out.push({ ...PLAIN_BEHIND });
-  return [...out, ...(noted ? noteMarks(noted.notes).map((mark) => slopesMark(mark, design, model.id, never)) : [])];
+  return [...out, ...(noted ? noteMarks(noted.notes, undersideUp).map((mark) => slopesMark(mark, design, model.id, never)) : [])];
 }
 
 /** What the mark of a part's slopes says where the core made slopes of it and the drawing has none: its shapes were written before. */

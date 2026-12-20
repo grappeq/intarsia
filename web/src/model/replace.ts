@@ -9,7 +9,7 @@ import { modelBox } from "../state/arrange";
 import { fmt, normaliseDesign } from "../state/model";
 import { bodyCount, bodySize } from "./bodies";
 import { bytesFault, sizeFault } from "./bring";
-import { carrying, isMatching, NEAR, sameStanding, shapesOf, withMatched, type Rematched } from "./features";
+import { allShapesOf, carrying, isMatching, NEAR, sameStanding, withMatched, type Rematched } from "./features";
 import type { Found } from "./notes";
 import { carriable, stoodSize, turnedTo } from "./place";
 import type { ReadPart } from "./reader";
@@ -193,7 +193,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
   }
   const found = await to.features(part, wanted);
   const facts = partWords(before, wanted);
-  const old = shapesOf(project.design, modelId);
+  const old = allShapesOf(project.design, modelId);
   const matches = await to.match(
     old.map(({ outer, holes, feature }) => ({ outer, holes, feature: feature! })),
     found.shapes,
@@ -208,7 +208,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
     made = null;
     const there = now.design?.models?.find((model) => model.id === modelId);
     if (now.id !== project.id || !now.design || !there || !sameStanding(there, before) || !carriable(before, there)) return now;
-    if (shapesOf(now.design, modelId).map((region) => region.id).join(",") !== ids) return now;
+    if (allShapesOf(now.design, modelId).map((region) => region.id).join(",") !== ids) return now;
     const next = carriedPlacement(wanted, before, there);
     const drawing = normaliseDesign(now.design);
     const placed = { ...drawing, models: drawing.models!.map((model) => (model.id === modelId ? next : model)) };

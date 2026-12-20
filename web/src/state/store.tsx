@@ -43,6 +43,7 @@ import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
 import { shapeHidden } from "../model/tiedLook";
+import { withUndersidesKept } from "./undersideKept";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape, tieOf } from "../model/tie";
 import { pickedFloorClick } from "../model/floorPieces";
@@ -470,7 +471,7 @@ function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
 const leftFor = new WeakMap<Project, Project>();
 
 export function reducer(state: AppState, action: Action): AppState {
-  const next = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, step(state, action), action), action)));
+  const next = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, withUndersidesKept(state, step(state, action), action), action), action)));
   // What a project put on the undo or redo list was changed into, for the undo or redo that comes back to it.
   if (next.project !== state.project && (next.undo.at(-1) === state.project || next.redo.at(-1) === state.project) && (next.undo !== state.undo || next.redo !== state.redo))
     leftFor.set(state.project, next.project);

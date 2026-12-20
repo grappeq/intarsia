@@ -15,7 +15,7 @@
 // same.
 
 import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
-import { carrying, partLayer, shapesLost, shapesOf, withFeatures } from "../model/features";
+import { allShapesOf, carrying, partLayer, shapesLost, withFeatures } from "../model/features";
 import { liftedTo, MOST_AWAY, movedBy, movedTo, removeModel, tidyTurn, withModel } from "../model/place";
 import { partTurnedAbout } from "../model/turnAbout";
 import { centreOnBoard, duplicateShapes, emptiedSteps, heldByPart, modelBox, moveOnBoard, placedBox, removeShapes, rotateOnBoard, type Box, type Placed } from "./arrange";
@@ -309,7 +309,7 @@ export function copySelection(design: Design, shapes: readonly number[], parts: 
     // A part whose shapes were never written has none to copy, and no layer: its copy is the same.
     if (partLayer(design, model.id)) {
       const carry = carrying(model, copy);
-      const found: FoundShape[] = shapesOf(design, model.id)
+      const found: FoundShape[] = allShapesOf(design, model.id)
         .filter((region) => !region.feature!.lost)
         .map((region) => {
           const shape = { outer: region.outer, holes: region.holes, feature: region.feature! };
@@ -354,7 +354,7 @@ export function deleteQuestion(project: Project, shapes: readonly number[], part
     return `${used} of its shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Remove "${models[0].name}"?`;
   }
   const drawn = new Set(shapes.filter((id) => design.regions.some((region) => region.id === id && !heldByPart(design)(region))));
-  const gone = new Set([...drawn, ...models.flatMap((model) => shapesOf(design, model.id).map((region) => region.id))]);
+  const gone = new Set([...drawn, ...models.flatMap((model) => allShapesOf(design, model.id).map((region) => region.id))]);
   const used = [...gone].filter((id) => inUse.has(id)).length;
   if (used === 0) return null;
   const emptied = project.steps.filter((step) => step.regionIds.length > 0 && step.regionIds.every((id) => gone.has(id))).map((step) => `"${step.name}"`);

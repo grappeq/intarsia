@@ -133,6 +133,7 @@ import { bodyCount } from "../model/bodies";
 import { alongOf, stretchLength } from "../model/stretch";
 import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes } from "../model/features";
 import { bringingTo, featureNotes, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
+import { waitingOf } from "../model/undersideWaits";
 import { replaceModel } from "../model/replace";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
 import { rewriteShapes } from "../model/rewrite";
@@ -581,7 +582,7 @@ function describeStep(step: Step, state: AppState, said: SidesSaid = UNASKED) {
     })),
     /** What has to be chosen before its files can be made, or null. */
     missing:
-      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), project.base.thickness) ??
+      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), project.base.thickness, waitingOf(project, step)) ??
       lostLevelsSaid(step, project.design) ??
       missingSettings(step, everyTool(state), state.lists, project),
   };

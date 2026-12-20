@@ -24,6 +24,7 @@ import { FolderGate } from "./components/StorageView";
 import { Viewer3D } from "./components/Viewer3D";
 import { useShownParts } from "./model/useOutlines";
 import { useLevelKeys } from "./model/useLevelKeys";
+import { useUndersides } from "./model/useUndersides";
 import { useFileActions } from "./state/files";
 import { readFile } from "./util/files";
 import {
@@ -135,6 +136,8 @@ function DesignView() {
   const { parts: stockParts } = useShownParts(project.design?.models, stage === "pocket");
   // The levels of a part kept before they had keys get them once its file is at hand, so that they can be picked.
   useLevelKeys();
+  // The shapes of a part's underside are found once a turn over counts in the list, and again as the stock's thickness changes.
+  useUndersides();
   // Which side each step is cut from: what a build says in places is of the material as it lies, and is taken back to the drawing.
   const sides = useStepSides();
   if (!project.design) return <StartGuide />;

@@ -11,6 +11,7 @@ import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
 import { carrying, isPlainEdge, sameStanding, shapesOf } from "./features";
 import type { Go } from "./partCard";
+import { isUnderside } from "./shapeFaces";
 import type { ReadPart } from "./reader";
 
 /** What the core answers when it works out a part's shapes: the shapes, and what it found that is none. */
@@ -73,7 +74,9 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
   };
 
   function put(model: PlacedModel, found: Found): void {
-    known.set(standingKey(model), { placed: model, notes: found.notes, holes: holesOf(found.shapes), plain: plainOf(found.shapes), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) });
+    // The notes say what is of the part's top: the shapes of its underside, found with them, are not what the drawing is held against.
+    const top = found.shapes.filter((shape) => !isUnderside(shape.feature));
+    known.set(standingKey(model), { placed: model, notes: found.notes, holes: holesOf(top), plain: plainOf(top), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) });
     told();
   }
 
@@ -209,8 +212,15 @@ export function slopesSaid(sentences: readonly string[]): number | undefined {
 /** Between the sentences of a mark's title: one to a line. */
 const NEWLINE = "\n";
 
-/** The notes as marks for the card, one to each kind they are of, in the order of the kinds, with the sentences behind each. */
-export function noteMarks(notes: readonly string[]): NoteMark[] {
+/** The kinds of note that say what a tool from above cannot reach: where a turn over brings the underside up, they are facts of where the part is cut from, not warnings. */
+export const NOT_REACHED_KINDS: readonly string[] = ["unreached", "not reached"];
+
+/**
+ * The notes as marks for the card, one to each kind they are of, in the order of the kinds, with the sentences behind each. With
+ * `undersideUp`, a turn over in the list brings the underside up: what is not reached from above is a plain fact, said as what the
+ * other side brings up (`fromOtherSides`), and no mark of it is a warning.
+ */
+export function noteMarks(notes: readonly string[], undersideUp = false): NoteMark[] {
   const out: NoteMark[] = [];
   const left = [...notes];
   for (const kind of NOTE_KINDS) {
@@ -218,7 +228,7 @@ export function noteMarks(notes: readonly string[]): NoteMark[] {
     if (mine.length === 0) continue;
     for (const note of mine) left.splice(left.indexOf(note), 1);
     const slopes = kind.kind === "sloped" ? slopesSaid(mine) : undefined;
-    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE), ...(slopes !== undefined ? { slopes } : {}) });
+    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE), ...(slopes !== undefined ? { slopes } : {}), ...(undersideUp && NOT_REACHED_KINDS.includes(kind.kind) ? { quiet: true } : {}) });
   }
   if (left.length > 0) out.push({ text: left.length === 1 ? "1 note" : `${left.length} notes`, title: left.join(NEWLINE) });
   return out;
