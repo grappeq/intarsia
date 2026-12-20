@@ -274,8 +274,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         if (table) {
           const outline = pickOf(id)?.outline;
           // By what a face is picked as and what lies under it, worked out once for each pair.
-          const lookOf = (n: number, under: number) => {
-            const aim = aimPassed(table, n, under, now.levels, now.yields);
+          const lookOf = (n: number, under: number, flat: number) => {
+            const aim = aimPassed(table, n, under, now.levels, now.yields, -1, flat);
             if (!("target" in aim)) return 0;
             const look = shapeLook({
               pointed: aimPointed(aim.target, now.hovered),
@@ -289,9 +289,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
           const across = table.aims.length + 1;
           for (let i = 0; i < count; i++) {
             const under = table.under?.[i] ?? -1;
-            const pair = table.of[i] * across + under + 1;
+            const flat = table.flat?.[i] ?? -1;
+            const pair = (table.of[i] * across + under + 1) * across + flat + 1;
             let look = pairs.get(pair);
-            if (look === undefined) pairs.set(pair, (look = lookOf(table.of[i], under)));
+            if (look === undefined) pairs.set(pair, (look = lookOf(table.of[i], under, flat)));
             want[i] = look;
           }
         }
