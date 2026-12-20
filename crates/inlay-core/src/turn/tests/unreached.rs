@@ -122,8 +122,8 @@ fn a_recess_underneath_is_reached_from_the_face_underneath() {
     // As the face first up alone sees it, with the list's faces asked.
     let placed = p.design.as_ref().unwrap().models[0].place(&part);
     let size = crate::views::size_of(&p);
-    let from_top = crate::turn::unreached::seen_from(&placed, &[Face::Top], size).unwrap();
-    let hidden: f64 = placed.iter().zip(&from_top).filter(|(_, s)| !**s).map(|(t, _)| area(t)).sum();
+    let from_top = crate::turn::unreached::hidden_from(&placed, &[Face::Top], size).unwrap();
+    let hidden: f64 = from_top.iter().map(|h| h.area).sum();
     // The underside, less the recess's mouth, the recess's ceiling and its
     // four walls, 4 high.
     let outer = [[0.0, 0.0], [50.0, 0.0], [44.0, 32.0], [4.0, 38.0]];
@@ -131,10 +131,4 @@ fn a_recess_underneath_is_reached_from_the_face_underneath() {
     let walls: f64 = (0..4).map(|i| crate::geom::distance(recess[i], recess[(i + 1) % 4]) * 4.0).sum();
     let expected = crate::geom::ring_area(&outer) + walls;
     assert!((hidden - expected).abs() < 1e-6, "{hidden} {expected}");
-}
-
-fn area(t: &Triangle) -> f64 {
-    let (u, v) = ([t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]]);
-    let c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt() / 2.0
 }

@@ -7,9 +7,17 @@
 //! triangle of the part that faces up and has nothing of the part over it,
 //! or that stands upright (within [`UPRIGHT`] of it) and has nothing of the
 //! part over the place just outside it, a wall open above and not under an
-//! overhang. A triangle that faces down is seen from no face up. Each
-//! triangle is taken by its centre, whole: a face partly seen counts by the
-//! area of its triangles not seen. The material round the part, and the
+//! overhang. A triangle that faces down is seen from no face up. A face
+//! partly seen counts by the area of it not seen ([`hidden_from`]): each
+//! triangle is cut in four, again and again, into pieces no longer than
+//! [`COARSE`] along any edge; a piece whose four quarters are seen alike by
+//! their centres is taken whole, and one whose quarters differ is cut on
+//! down to pieces of [`PIECE`], whose quarters count each by its centre. So
+//! the area not seen is right to within a strip about [`PIECE`] wide along
+//! the line where the part's shadow crosses a face; a shadow that lies wholly
+//! inside a piece of [`COARSE`], touching none of its quarters' centres, is
+//! missed. A triangle no longer than [`PIECE`] is taken by its centre,
+//! whole, as before. The material round the part, and the
 //! other parts, are not counted: a face is said to be seen where the part
 //! alone lets a tool reach it, as the shapes of the part are found.
 //!
@@ -44,6 +52,19 @@ const OFF: f64 = 1e-3;
 /// A face not reached, or less, is not said: mm².
 const LEAST: f64 = 0.01;
 
+/// The longest edge a piece of a triangle is taken whole at, by its four
+/// quarters seen alike, mm.
+pub(crate) const COARSE: f64 = 2.0;
+
+/// The longest edge a piece of a triangle is cut down to where its
+/// quarters are seen differently, mm: each quarter of it then counts by its
+/// centre.
+pub(crate) const PIECE: f64 = 0.25;
+
+/// The most times a triangle is cut in four: a triangle 1,000 mm long is
+/// still cut down to a quarter of a millimetre.
+const DEPTH: u32 = 12;
+
 /// What of one part no side reaches.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,8 +94,8 @@ pub struct UnreachedFace {
     pub face: Option<usize>,
     /// The area of it no side reaches, mm² to a hundredth.
     pub area: f64,
-    /// Where it is: the centre of its largest triangle not reached, in the
-    /// stock as the material first lay, mm to a hundredth.
+    /// Where it is: the centre of the area of it not reached, in the stock
+    /// as the material first lay, mm to a hundredth.
     pub at: [f64; 2],
     /// How high what is not reached of it lies above the bottom, as the
     /// material first lay: its lowest and its highest, mm to a hundredth.
@@ -103,30 +124,26 @@ pub fn unreached(project: &Project, model: u32, triangles: &[Triangle], faces: O
         }
     }
     let size = crate::views::size_of(project);
-    let seen = seen_from(&part, &from, size)?;
-    let area_of = |t: &Triangle| norm(winding(t)) / 2.0;
+    let hidden = hidden_from(&part, &from, size)?;
     // The entries: by face, or by patch.
     let groups: Vec<(Option<usize>, Vec<usize>)> = match faces {
         Some(faces) => faces
             .iter()
             .enumerate()
-            .map(|(i, f)| (Some(i), (f.first..(f.first + f.count).min(part.len())).filter(|&t| !seen[t]).collect()))
+            .map(|(i, f)| (Some(i), (f.first..(f.first + f.count).min(part.len())).filter(|&t| hidden[t].area > 0.0).collect()))
             .collect(),
-        None => patches(&part, &seen).into_iter().map(|p| (None, p)).collect(),
+        None => patches(&part, &hidden.iter().map(|h| h.area <= 0.0).collect::<Vec<_>>()).into_iter().map(|p| (None, p)).collect(),
     };
     let hundredth = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
     let mut out: Vec<UnreachedFace> = groups
         .into_iter()
-        .filter_map(|(face, hidden)| {
-            let area: f64 = hidden.iter().map(|&t| area_of(&part[t])).sum();
-            if area < LEAST {
+        .filter_map(|(face, of)| {
+            let all = of.iter().fold(Hidden::NONE, |all, &t| all.with(&hidden[t]));
+            if all.area < LEAST {
                 return None;
             }
-            let largest = hidden.iter().copied().max_by(|&a, &b| area_of(&part[a]).total_cmp(&area_of(&part[b])))?;
-            let c = centroid(&part[largest]);
-            let zs = hidden.iter().flat_map(|&t| part[t].iter().map(|p| p[2]));
-            let (low, high) = zs.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
-            Some(UnreachedFace { face, area: hundredth(area), at: [hundredth(c[0]), hundredth(c[1])], low: hundredth(low), high: hundredth(high) })
+            let at = [all.moment[0] / all.area, all.moment[1] / all.area];
+            Some(UnreachedFace { face, area: hundredth(all.area), at: [hundredth(at[0]), hundredth(at[1])], low: hundredth(all.low), high: hundredth(all.high) })
         })
         .collect();
     out.sort_by(|a, b| b.area.total_cmp(&a.area).then(a.face.cmp(&b.face)));
@@ -134,10 +151,48 @@ pub fn unreached(project: &Project, model: u32, triangles: &[Triangle], faces: O
     Some(Unreached { model, from, by_faces: faces.is_some(), faces: out, area })
 }
 
-/// Of each triangle of `part`, placed as the material first lay, whether a
-/// face of `from` up sees it from above. None where a face cannot be laid
-/// up.
-pub(crate) fn seen_from(part: &[Triangle], from: &[Face], size: [f64; 3]) -> Option<Vec<bool>> {
+/// What of a triangle of a part no face up sees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Hidden {
+    /// Its area, mm².
+    pub(crate) area: f64,
+    /// Its area times its centre, seen from above: the centre is this over
+    /// the area.
+    pub(crate) moment: [f64; 2],
+    /// The lowest and the highest of it.
+    pub(crate) low: f64,
+    pub(crate) high: f64,
+}
+
+impl Hidden {
+    const NONE: Hidden = Hidden { area: 0.0, moment: [0.0; 2], low: f64::INFINITY, high: f64::NEG_INFINITY };
+
+    /// This and `other` together.
+    fn with(self, other: &Hidden) -> Hidden {
+        Hidden {
+            area: self.area + other.area,
+            moment: [self.moment[0] + other.moment[0], self.moment[1] + other.moment[1]],
+            low: self.low.min(other.low),
+            high: self.high.max(other.high),
+        }
+    }
+
+    /// This with the piece `t` of a triangle.
+    fn add(&mut self, t: &Triangle) {
+        let (a, c) = (norm(winding(t)) / 2.0, centroid(t));
+        *self = self.with(&Hidden {
+            area: a,
+            moment: [a * c[0], a * c[1]],
+            low: t.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min),
+            high: t.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max),
+        });
+    }
+}
+
+/// Of each triangle of `part`, placed as the material first lay, what no
+/// face of `from` up sees of it from above, as the module says. None where
+/// a face cannot be laid up.
+pub(crate) fn hidden_from(part: &[Triangle], from: &[Face], size: [f64; 3]) -> Option<Vec<Hidden>> {
     let first = Solid::new(part);
     // Each triangle's way out of the part, by the solid just off it, as the
     // material first lay; as it is wound where the solid does not say.
@@ -156,34 +211,98 @@ pub(crate) fn seen_from(part: &[Triangle], from: &[Face], size: [f64; 3]) -> Opt
             })
         })
         .collect();
-    let mut seen = vec![false; part.len()];
-    let sin = UPRIGHT.sin();
+    let mut lies = Vec::new();
     for face in from {
         let lie = lie_of(*face)?;
-        let lying = triangles_as_lying(part, lie, size)?;
-        let solid = if lie == Lie::FIRST { None } else { Some(Solid::new(&lying)) };
-        let solid = solid.as_ref().unwrap_or(&first);
-        // A way out as the part lies: the lie turns it as it turns a point
-        // about the origin.
-        let turned = |d: P3| {
-            let (o, e) = (point_as_lying(lie, size, [0.0; 3]).unwrap(), point_as_lying(lie, size, d).unwrap());
-            [e[0] - o[0], e[1] - o[1], e[2] - o[2]]
-        };
-        for (i, t) in lying.iter().enumerate() {
-            let Some(d) = out[i].filter(|_| !seen[i]).map(turned) else { continue };
-            let c = centroid(t);
-            seen[i] = if d[2] > sin {
-                solid.clear_above([c[0], c[1], c[2] + OFF])
-            } else if d[2] >= -sin {
-                let flat = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-12);
-                let beside = [c[0] + d[0] / flat * OFF, c[1] + d[1] / flat * OFF, c[2]];
-                solid.clear_above(beside)
-            } else {
-                false
-            };
-        }
+        let lying = if lie == Lie::FIRST { None } else { Some(triangles_as_lying(part, lie, size)?) };
+        lies.push((lie, lying));
     }
-    Some(seen)
+    let solids: Vec<Solid> = lies.iter().map(|(_, lying)| lying.as_deref().map_or_else(|| Solid::new(part), Solid::new)).collect();
+    let sin = UPRIGHT.sin();
+    let hidden = part
+        .iter()
+        .zip(&out)
+        .map(|(t, out)| {
+            let mut hidden = Hidden::NONE;
+            let Some(out) = *out else { return hidden };
+            // The way out as each face up lays the part: a lie turns it as
+            // it turns a point about the origin.
+            let ways: Vec<P3> = lies
+                .iter()
+                .map(|(lie, _)| {
+                    let (o, e) = (point_as_lying(*lie, size, [0.0; 3]).unwrap(), point_as_lying(*lie, size, out).unwrap());
+                    [e[0] - o[0], e[1] - o[1], e[2] - o[2]]
+                })
+                .collect();
+            // Whether a face up sees the point `p` of the triangle.
+            let seen = |p: P3| {
+                lies.iter().zip(&solids).zip(&ways).any(|(((lie, _), solid), d)| {
+                    let c = point_as_lying(*lie, size, p).unwrap();
+                    if d[2] > sin {
+                        solid.clear_above([c[0], c[1], c[2] + OFF])
+                    } else if d[2] >= -sin {
+                        let flat = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-12);
+                        solid.clear_above([c[0] + d[0] / flat * OFF, c[1] + d[1] / flat * OFF, c[2]])
+                    } else {
+                        false
+                    }
+                })
+            };
+            if longest(t) <= PIECE {
+                if !seen(centroid(t)) {
+                    hidden.add(t);
+                }
+            } else {
+                judge(*t, 0, &seen, &mut hidden);
+            }
+            hidden
+        })
+        .collect();
+    Some(hidden)
+}
+
+/// Adds to `hidden` what of the piece `t` of a triangle, cut `depth` times
+/// already, `seen` does not see, as the module says.
+fn judge(t: Triangle, depth: u32, seen: &dyn Fn(P3) -> bool, hidden: &mut Hidden) {
+    let quarters = quartered(&t);
+    let long = longest(&t);
+    if long > COARSE && depth < DEPTH {
+        for q in quarters {
+            judge(q, depth + 1, seen, hidden);
+        }
+        return;
+    }
+    let looks = quarters.map(|q| seen(centroid(&q)));
+    if looks.iter().all(|s| *s == looks[0]) {
+        if !looks[0] {
+            hidden.add(&t);
+        }
+        return;
+    }
+    if long / 2.0 <= PIECE || depth + 1 >= DEPTH {
+        for (q, s) in quarters.iter().zip(looks) {
+            if !s {
+                hidden.add(q);
+            }
+        }
+        return;
+    }
+    for q in quarters {
+        judge(q, depth + 1, seen, hidden);
+    }
+}
+
+/// A triangle cut in four at the middles of its edges: the three corners'
+/// quarters and the middle one.
+fn quartered(t: &Triangle) -> [Triangle; 4] {
+    let mid = |a: P3, b: P3| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
+    let (ab, bc, ca) = (mid(t[0], t[1]), mid(t[1], t[2]), mid(t[2], t[0]));
+    [[t[0], ab, ca], [ab, t[1], bc], [ca, bc, t[2]], [ab, bc, ca]]
+}
+
+/// A triangle's longest edge.
+fn longest(t: &Triangle) -> f64 {
+    (0..3).map(|k| norm([t[(k + 1) % 3][0] - t[k][0], t[(k + 1) % 3][1] - t[k][1], t[(k + 1) % 3][2] - t[k][2]])).fold(0.0, f64::max)
 }
 
 /// The triangles of `part` not `seen`, in patches joined along their edges,
