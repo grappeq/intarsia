@@ -391,6 +391,94 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    material for the tailstock is a stretch at the bar's end no path enters. The firmware's
    `F` as the speed at the surface suits it.
 
+## Slice 5, as designed
+
+Settled on 2026-12-20 before building. Where this part and the parts above differ, this
+one holds for slice 5.
+
+### The turn
+
+- **In the file** (version 24): `about` is `"x"`, `"y"` or `"z"`, `angle` is 90, 180 or
+  270. A turn is right-handed about the machine's axis, as the material lies when it is
+  turned: about X by 90 the edge at the back comes up, by 270 the edge at the front;
+  about Y by 90 the edge on the left comes up, by 270 the one on the right; about Z by 90
+  the material is spun counter-clockwise seen from above, so the edge on the right goes
+  to the back. The step's words say which edge comes up or where an edge goes, never the
+  angle alone.
+- **Refused on reading, in words**: any other angle, any other axis, the 4th axis's `to`,
+  and an `origin` (a locator hole) on a turn that is not a turn over about X or Y.
+- **A side** is counted by the turns, as before: a spin about Z begins a new side and a
+  new file, though the same face is up.
+- **How it lies** is one of 24 lies. In words: the four lies of before keep their words to
+  the letter; any other says the face up and the face at the front.
+
+### One sheet in three directions
+
+The cells of every view are faces of one block of cubes, `cell` mm each way, fixed in the
+material: `cells_along` of the width, the depth and the thickness, counted from the left
+edge, the front edge and the face first up as the material first lay. A view's grid
+starts at 0 along an axis of its lie that runs from that end, and at the block's offset
+(`length - n * cell`, within half a cell) along one that runs towards it: the rule
+`sheet.rs` has for X and Y, with the thickness as a third axis. So at any size:
+
+- a cell of a view is a column of whole cubes, and a cube is the same piece of material
+  in every view, exactly;
+- two views of one face or of opposite faces meet cell for cell, as before, a spin about
+  Z among them (rows become columns);
+- a view at right angles to another reads it cube by cube. Heights within a view stay
+  exact; what one view takes from a view at right angles is rounded to a cube, always
+  towards more material: up to one cell more than stands, never less.
+
+The cell's size is that of the largest face a lie of the list brings up, so that no view
+holds more cells than a stock does today. With no quarter turn onto an edge, or with a
+plate thinner than it is wide and deep, it is the cell it was.
+
+### The stock at a turn
+
+- Each view keeps its own map, in the frame of the lie it was cut in. What is left is
+  what lies under every view: nothing is lost at a turn.
+- **The view that comes up** is its own map as last cut (a fresh face if never up),
+  then lowered, column by column, to the first cube that holds material by every other
+  view: the cube's upper face, or the view's own height where that is lower. A column
+  with no cube left is open, right through. Where no view at right angles has cut, no
+  cell changes: a list of turns over gives the stock it gave.
+- **The underside** is found the same way from below: the opposite view where there is
+  one, raised to the lowest cube that holds material.
+- **A hole into an edge that does not break out of the face up** is not seen from above:
+  a view is a height for each cell. The stock holds it in the edge's view, which is given
+  out to be drawn. A cut from above that goes down into such a hole is simulated as
+  cutting material: more than there is, never less.
+- **Each stock handed out** says its own grid and thickness, since they change with the
+  lie.
+
+### What is built on which lie
+
+| | Face first up or underneath, spun or not | An edge up |
+|---|---|---|
+| Drawn shapes | cut at their place in the material | refused: an edge has no page to draw on until slice 7 |
+| A part's shapes | built, from the part as that side sees it | built, for a part turned by quarter turns in its place; another angle is refused in words |
+| Cut below the bottom, stick-out, heights | read the thickness as it lies | the same |
+| Check against the part | made | not made, said in words |
+| Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words | not said, in words |
+| Glue-up, sawing off, inlay steps | built, unless an edge has been cut before: then refused | refused |
+| Locating holes, a file measured from a locator hole | after turns over only, as before | refused |
+
+- A step is built from the project as it lies: the page as wide and deep, and the
+  material as thick, as the lie has them, so that every builder and every check reads
+  the thickness as it lies with no change of its own.
+- **A part's shapes of an edge** lie on that edge's page: the material seen from above
+  once the one quarter turn about X or Y that brings the edge up is done from the first
+  lie. Their keys carry the edge before the key, as `bottom:` does: `front:`, `back:`,
+  `left:`, `right:`. A step holds shapes of one face and is refused where that face is
+  not up.
+- **What no side reaches** counts the faces the list really brings up, edges among them.
+- **A piece glued in before the material is stood on an edge** is taken from the edge as
+  the stock's own material, and said as a problem on the turn.
+
+### The time of a turn
+
+Measured, not guessed: written here once it is.
+
 ## To decide
 
 1. **The approach**, a turn as a step. Recommended.
