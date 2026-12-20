@@ -15,6 +15,7 @@ mod shapes;
 mod sides;
 mod tabs;
 mod unreached;
+pub(crate) mod version;
 
 /// A file of side 1 in a list with a turn, as the same file is in the list
 /// without the turn: its one header line that says the side taken out, and

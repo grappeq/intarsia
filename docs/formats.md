@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 22 and the tool library format at version 4. They may still change until the
+is at version 23 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,14 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 22** is the current one. A step may cut locating holes (`task.type` `locate`),
+**Version 23** is the current one. A part's shape may be one seen from the face of the
+material first underneath, as the side after a turn over sees the part: `bottom:` before its
+key and before the keys of the levels it keeps, its heights above the bottom the material
+lies on with that face up (see the shape's `key` below). Nothing in an older file changes.
+The version is raised so that an older app refuses such a shape in place of taking it for
+one of the face first up.
+
+Version 22: a step may cut locating holes (`task.type` `locate`),
 and a turn may measure the files after it from one of them (its `origin`), see their `task`
 below. Nothing in an older file changes. The version is raised so that an older app refuses
 a file with a step it does not know.
@@ -850,7 +857,7 @@ thickness changes none of them. Each is from 0 to 100000.
 | Field | Required | Meaning |
 |---|---|---|
 | `model` | yes | The `id` of the model it is a shape of. A shape whose model is not in the design's `models` is read, and no step cuts it. |
-| `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. A shape seen from the face of the material first underneath, as the side after a turn over sees the part, has `bottom:` before its key, and so has each level it keeps: `bottom:area@…`. Its outline is kept as the material first lay, as every shape's is; its heights are above the bottom the material lies on with that face up. A key with no face before it is of the face first up, as every key written before. A step holds shapes of one face, and is refused where that face is not up; shapes of two faces are never matched to one another. Nothing new is written for the rest: the file stays at version 22. |
+| `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. A shape seen from the face of the material first underneath, as the side after a turn over sees the part, has `bottom:` before its key, and so has each level it keeps: `bottom:area@…`. Its outline is kept as the material first lay, as every shape's is; its heights are above the bottom the material lies on with that face up. A key with no face before it is of the face first up, as every key written before. A step holds shapes of one face, and is refused where that face is not up; shapes of two faces are never matched to one another. Since version 23. |
 | `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or along part of one (since version 17, with `edge.along`), or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. A plain edge is a chamfer's alone (since version 16): a contour, a pocket and a drilling refuse it. `surface`: a group of the part's faces sloped or curved in height that hang together (corners within 2 µm) and can be seen from above: its outline is what of them is seen from above (a ring keeps its hole), its `top` is its highest point and its `floor` its lowest, mm above the stock's bottom, its key `surface@x,y,z`. A face under an overhang is none, a bevel or rounding that is an `edge` shape is not found again, and a group wholly smaller than the least floor area is none. Written only for a part read with its faces (STEP). A flat cut to its `floor` would cut into the part: only a pocket down to the part (`fromModel.toModel`) takes one, and any other step refuses it in words. Nothing new is written for it: the kind was in the format, and the file stays at version 19. |
 | `top` | no | Where its material begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |

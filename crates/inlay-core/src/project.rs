@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 22;
+pub const PROJECT_FORMAT_VERSION: u32 = 23;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -39,7 +39,20 @@ const MIGRATIONS: &[Migration] = &[
     threads,
     turns,
     locating_holes,
+    bottom_shapes,
 ];
+
+/// Version 22 to 23. A part's shape, and a level it keeps, may be one seen
+/// from the face of the material first underneath, as the side after a turn
+/// over sees the part: its key has `bottom:` before it, and its heights are
+/// above the bottom the material lies on with that face up. Nothing in an
+/// older file changes: it has no such shape. The version is raised so that
+/// an older app says the file is from a newer version, in place of taking
+/// such a shape for one of the face first up.
+fn bottom_shapes(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 23.into();
+    Ok(file)
+}
 
 /// Version 21 to 22. A step may cut locating holes (`task.type` `locate`),
 /// and a turn may measure the files after it from one (`origin`). Nothing
@@ -8605,6 +8618,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-locate.json"),
             project_to_file_json(&crate::locate::tests::file::sample_with_locating_holes()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-bottom-shapes.json"),
+            project_to_file_json(&crate::turn::tests::version::sample_with_bottom_shapes()),
         )
         .unwrap();
         std::fs::write(
