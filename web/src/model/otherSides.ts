@@ -3,9 +3,10 @@
 // shapes only that side sees are those of its face that the other face has no counterpart of: the same kind, in the same place.
 // Free of the window and of the core.
 
-import type { Design, DesignRegion, StepSide } from "../core/types";
+import type { Design, DesignRegion, FlatArea, StepSide } from "../core/types";
 import { isPlainEdge } from "./features";
-import { faceOfShape, sidesWithFace, type KeyFace } from "./shapeFaces";
+import { levelsOf } from "./levels";
+import { faceOfShape, keyWithoutFace, sidesWithFace, type KeyFace } from "./shapeFaces";
 import { sidesWords } from "./undersideWaits";
 
 /** How many of each kind of shape, in the words the page uses for kinds of shape. */
@@ -60,10 +61,32 @@ export function seenOnly(design: Pick<Design, "regions">, modelId: number, face:
   return here.filter((region) => countedKind(region) !== null && !there.some((other) => counterpart(region, other)));
 }
 
-/** The counts by kind of the shapes only a side with `face` up sees (`seenOnly`). */
+/**
+ * The recesses of a face that the core gives as levels of its outline, not as shapes of their own: each outline of the face with the
+ * areas (keyed) lower than its highest floor, which is the face itself, and that no shape of the part has the key of (a hole or a
+ * recess shape that the outline's areas also list). The same rule as the page's levels: `levelsOf` of the outline, the face apart.
+ */
+export function recessLevels(design: Pick<Design, "regions">, modelId: number, face: "top" | "bottom"): { outline: DesignRegion; areas: FlatArea[] }[] {
+  const mine = design.regions.filter((region) => region.feature?.model === modelId);
+  const keys = new Set(mine.filter((region) => region.feature!.kind !== "outline").map((region) => keyWithoutFace(region.feature!.key)));
+  const out: { outline: DesignRegion; areas: FlatArea[] }[] = [];
+  for (const outline of mine) {
+    const feature = outline.feature!;
+    if (feature.kind !== "outline" || feature.lost || faceOfShape(feature) !== face) continue;
+    const levels = levelsOf(outline);
+    if (levels.length === 0) continue;
+    const surface = levels[0].floor;
+    const areas = levels.filter((area) => area.floor < surface - 1e-6 && !keys.has(keyWithoutFace(area.key!)));
+    if (areas.length > 0) out.push({ outline, areas });
+  }
+  return out;
+}
+
+/** The counts by kind of the shapes only a side with `face` up sees (`seenOnly`, and the recesses that are levels of the outline). */
 export function seenOnlyFrom(design: Pick<Design, "regions">, modelId: number, face: "top" | "bottom"): KindCounts {
   const counts: KindCounts = { recess: 0, hole: 0, edge: 0, slope: 0 };
   for (const region of seenOnly(design, modelId, face)) counts[countedKind(region)!]++;
+  for (const { areas } of recessLevels(design, modelId, face)) counts.recess += areas.length;
   return counts;
 }
 

@@ -4,7 +4,7 @@
 
 import type { Design, Step, StepSide } from "../core/types";
 import { isPlainEdge, undersideOf } from "./features";
-import { fromOtherSides, seenOnly } from "./otherSides";
+import { fromOtherSides, recessLevels, seenOnly } from "./otherSides";
 import type { CardLine } from "./partCard";
 import { faceUpAt, keyWithoutFace, sidesWithFace } from "./shapeFaces";
 import { tieOf } from "./tie";
@@ -77,6 +77,7 @@ export function fromSideLine(design: Pick<Design, "regions">, modelId: number, s
     tone: "plain",
     text: from.text,
     title: `Only a tool from ${sidesWords(from.sides)} reaches these: the first side does not see them.`,
-    go: { to: "shapes", ids: seenOnly(design, modelId, "bottom").map((region) => region.id), side: from.sides[0] },
+    // A level of an outline cannot be lit on its own: the outline that keeps the recesses is marked with the shapes.
+    go: { to: "shapes", ids: [...seenOnly(design, modelId, "bottom"), ...recessLevels(design, modelId, "bottom").map((r) => r.outline)].map((region) => region.id), side: from.sides[0] },
   };
 }
