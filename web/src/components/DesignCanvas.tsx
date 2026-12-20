@@ -24,6 +24,7 @@ import { inkOn } from "../util/colour";
 import { tieOf } from "../model/tie";
 import { openStep } from "../model/downToPart";
 import { alongOf, stretchLength, stretchPoints, stretchTicks } from "../model/stretch";
+import { drawOrder } from "../model/drawOrder";
 import { drawnArea, edgeLineStyle, givesWay, HATCH_PIXELS, hatchSpacing, pickedColour, shapeHidden, pointedColour, shapeLook, slopeClass, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
@@ -227,13 +228,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     const outlines = new Map<number, number>();
     for (const region of design.regions)
       if (region.feature?.kind === "outline" && !region.feature.lost) outlines.set(region.feature.model, Math.max(outlines.get(region.feature.model) ?? 0, ringArea(region.outer)));
-    return (
+    return drawOrder(
       design.regions
         // A line has no area: it is drawn last of its layer, over the shapes it crosses.
         .map((region) => ({ id: region.id, open: region.open === true, stretch: alongOf(region.feature) !== undefined, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : drawnArea(ringArea(region.outer), region.feature, outlines), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
         .filter((shape) => !shape.layer.hidden && !shapeHidden(shape.feature, openType === undefined ? undefined : { type: openType }, arranging, face))
-        // The bottom layer first. Within a layer the largest first, so a shape drawn inside another stays on top and can be clicked.
-        .sort((a, b) => b.depth - a.depth || b.area - a.area)
+        // The bottom layer first, within it the largest first, a part's edges over its slopes (`drawOrder`).
     );
   }, [design, openType, arranging, face]);
   const owners = useMemo(() => regionOwners(project.steps), [project.steps]);

@@ -123,6 +123,32 @@ describe("a bevel along part of a rim as the material lies", () => {
     }
   });
 
+  it("keeps the points of a stretch across the closing edge of a ring of seven, in order, for a turn about X", () => {
+    const ring: [number, number][] = [[0, 0], [20, 0], [40, 0], [60, 0], [60, 20], [60, 40], [0, 40]];
+    const before: DesignRegion = { ...edge(0, 1), outer: ring, holes: [] };
+    for (const [from, to] of [[5.5, 1.5], [6, 0.5], [4.25, 2], [6.5, 6.75]]) {
+      const region: DesignRegion = { ...before, feature: { ...before.feature!, edge: { ...before.feature!.edge!, along: { from, to } } } };
+      const after = regionLying(region, [1, -1, -1], sizeOf);
+      // The ring is turned and reversed, the stretch runs forward along it: the same points, the other way round.
+      const expected = stretchPoints(ring, { from, to }).map(([x, y]) => [x, 40 - y]).reverse();
+      const got = stretch(after);
+      expect(got.length, JSON.stringify({ from, to })).toBe(expected.length);
+      got.forEach((p, i) => {
+        expect(p[0], JSON.stringify({ from, to, i })).toBeCloseTo(expected[i][0], 6);
+        expect(p[1], JSON.stringify({ from, to, i })).toBeCloseTo(expected[i][1], 6);
+      });
+    }
+  });
+
+  it("turns the holes of such a shape with it and leaves the stretch to the outer ring", () => {
+    const hole: [number, number][] = [[10, 10], [20, 10], [20, 20], [10, 20]];
+    const region: DesignRegion = { ...edge(0.25, 2), holes: [hole] };
+    const after = regionLying(region, [1, -1, -1], sizeOf);
+    expect(after.holes).toHaveLength(1);
+    expect(after.holes[0].map((p) => [...p]).sort()).toEqual(hole.map(([x, y]) => [x, 40 - y]).sort());
+    expect(after.feature!.edge!.along).toEqual({ from: 1, to: 2.75 });
+  });
+
   it("leaves the places as they are where the ring is not turned round, and the first lie alone", () => {
     expect(regionLying(edge(0, 1.5), [-1, -1, 1], sizeOf).feature!.edge!.along).toEqual({ from: 0, to: 1.5 });
     expect(regionsLying([edge(0, 1)], "top", null, sizeOf)[0].feature!.edge!.along).toEqual({ from: 0, to: 1 });
