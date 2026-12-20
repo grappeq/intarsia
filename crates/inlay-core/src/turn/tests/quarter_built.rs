@@ -1,8 +1,7 @@
 //! What is built on a lie a quarter turn brings: a spin half round, as the
-//! two turns over; a spin a quarter round turns the stock, and a step on the
-//! material spun so is held back in words; an edge up is held back in words,
-//! the stock left as it was, until the stock, the drawing and the parts are
-//! turned into it.
+//! two turns over; a spin a quarter round and a turn onto an edge turn the
+//! stock, and a step on the material spun so or stood on an edge is held
+//! back in words, until the drawing and the parts are turned into it.
 
 use super::builds::moves;
 use super::*;
@@ -12,8 +11,7 @@ use crate::locate::With;
 use crate::project::{Layer, OriginZ, PlacedModel, Up};
 use crate::timeline::{timeline, timeline_with, Cache, Timeline};
 
-/// The quarter turns that stand the material on an edge: the stock is not
-/// turned by them.
+/// The quarter turns that stand the material on an edge.
 const NOT_BUILT: [(Axis, u16); 4] = [(Axis::X, 90), (Axis::X, 270), (Axis::Y, 90), (Axis::Y, 270)];
 
 fn by(id: &str, about: Axis, angle: u16) -> crate::project::Step {
@@ -53,40 +51,35 @@ fn a_spin_half_round_is_the_two_turns_over() {
     assert_eq!(build(&spun, "b", Part::Pocket).unwrap().gcode, one.gcode);
 }
 
-/// A quarter turn that stands the material on an edge is not built yet: the
-/// turn says so as an error, the stock is left as it was, and every step
-/// after it is refused in words, whatever lie it stands on. The stock at the
-/// end is the stock before the turn, and the list's files there are the
-/// files of the list without it.
+/// A quarter turn that stands the material on an edge is done and says
+/// nothing; a step on the edge is refused in words and cuts nothing; turned
+/// back, a step is built again. Nothing was cut at right angles to the face
+/// first up, so the stock at the end is that of the list without the turns
+/// and the step between, to the bit, and the first file cuts the same moves.
 #[test]
-fn a_turn_not_built_leaves_the_stock_as_it_was_and_refuses_what_follows() {
-    let before = board(vec![pocket("a", 1, 2.0)]);
-    let was = timeline(&before).unwrap();
+fn a_turn_onto_an_edge_is_done_and_refuses_only_the_steps_on_it() {
+    let without = timeline(&board(vec![pocket("a", 1, 2.0), pocket("c", 0, 1.0)])).unwrap();
+    let alone = timeline(&board(vec![pocket("a", 1, 2.0)])).unwrap();
+    let on = "The material stands on an edge here: a step on an edge is not built yet.";
     for (about, angle) in NOT_BUILT {
         let p = board(vec![pocket("a", 1, 2.0), by("t", about, angle), pocket("b", 0, 1.0), by("back", about, 360 - angle), pocket("c", 0, 1.0)]);
         // Back as it first lay after the second turn.
         assert_eq!(lies(&p)[3], Lie::FIRST);
         let t = timeline(&p).unwrap();
-        let turn_words = "Standing the material on an edge is not built yet: the stock is left as it was, and no step after this turn is built.";
-        assert_eq!(t.steps[1].errors, [turn_words], "{about:?} {angle}");
-        let on = "The material stands on an edge here: a step on an edge is not built yet.";
-        assert_eq!(t.steps[2].errors, [on], "{about:?} {angle}");
-        assert_eq!(t.steps[3].errors, ["A turn above this one is not built yet: the stock is left as it was."], "{about:?} {angle}");
-        assert_eq!(t.steps[4].errors, ["A turn above this step is not built yet: no step after it is built."], "{about:?} {angle}");
-        assert!(t.steps.iter().all(|w| w.problems.is_empty()), "{about:?} {angle}");
-        // The stock as it was, at the turn and at the end.
-        assert_eq!(end_of(&t), end_of(&was), "{about:?} {angle}");
-        for at in 2..=5 {
-            assert_eq!(t.snapshots[at].heights, was.snapshots[1].heights, "{about:?} {angle} {at}");
+        for (at, errors) in [(0, &[][..]), (1, &[][..]), (2, &[on][..]), (3, &[][..]), (4, &[][..])] {
+            assert_eq!(t.steps[at].errors, errors, "{about:?} {angle} {at}");
+            assert!(t.steps[at].problems.is_empty(), "{about:?} {angle} {at}");
+            assert_eq!(refusals(&p, at), errors, "{about:?} {angle} {at}");
         }
-        // The same words from a build, before anything else is said.
-        for (id, words) in [("b", on), ("c", "A turn above this step is not built yet: no step after it is built.")] {
-            assert_eq!(build(&p, id, Part::Pocket).unwrap_err(), [words], "{about:?} {angle} {id}");
-        }
-        // The first file is the file of the list without the turn, but for
-        // what its header says of side 1.
+        assert_eq!(build(&p, "b", Part::Pocket).unwrap_err(), [on], "{about:?} {angle}");
+        // Stood on the edge, the stock is handed out as it lies; the step on it cut nothing.
+        let size = lies(&p)[1].size(crate::views::size_of(&p));
+        assert_eq!(t.snapshots[2].thickness, size[2], "{about:?} {angle}");
+        assert_eq!(t.snapshots[3], t.snapshots[2], "{about:?} {angle}");
+        assert_eq!(t.snapshots.last().unwrap().heights, without.snapshots.last().unwrap().heights, "{about:?} {angle}");
+        assert!(t.snapshots.last().unwrap().underside.as_ref().unwrap().iter().all(|&u| u == -6.0), "{about:?} {angle}");
         let file = |t: &Timeline| t.files[0].built.as_ref().map(|b| moves(b));
-        assert_eq!(file(&t), file(&was), "{about:?} {angle}");
+        assert_eq!(file(&t), file(&alone), "{about:?} {angle}");
     }
 }
 
@@ -99,8 +92,6 @@ fn a_spin_a_quarter_round_turns_the_stock_and_refuses_only_the_steps_on_it() {
     let without = timeline(&board(vec![pocket("a", 1, 2.0), pocket("c", 0, 1.0)])).unwrap();
     for angle in [90, 270] {
         let p = board(vec![pocket("a", 1, 2.0), by("t", Axis::Z, angle), pocket("b", 0, 1.0), by("back", Axis::Z, 360 - angle), pocket("c", 0, 1.0)]);
-        assert_eq!(unbuilt::first(&p), None);
-        assert!(matches!(unbuilt::held_back(&p), Cow::Borrowed(_)));
         let t = timeline(&p).unwrap();
         let spun = ["The material lies spun a quarter round here: a step on it is not built yet."];
         for (at, errors) in [(0, &[][..]), (1, &[][..]), (2, &spun[..]), (3, &[][..]), (4, &[][..])] {
@@ -118,42 +109,41 @@ fn a_spin_a_quarter_round_turns_the_stock_and_refuses_only_the_steps_on_it() {
     }
 }
 
-/// Whether the stock can be turned into a lie, and whether a step is built
-/// on it, asked apart: with the face first up or underneath up the stock
-/// is turned, spun or not; a step only where it is not spun a quarter.
+/// The stock is turned into every lie; a step is built on fewer: with the
+/// face first up or underneath up, not spun a quarter round.
 #[test]
-fn the_stock_is_turned_into_every_lie_with_a_face_up_and_a_step_built_on_fewer() {
+fn a_step_is_built_on_fewer_lies_than_the_stock_is_turned_into() {
     let over = Lie::FIRST.turned(Turn::over(Axis::Y));
     for first in [Lie::FIRST, over] {
         for angle in [90, 180, 270] {
             let lie = first.turned(Turn::by(Axis::Z, angle));
-            assert!(unbuilt::can_turn(lie), "{angle}");
+            assert!(!unbuilt::on_edge(lie), "{angle}");
             assert_eq!(unbuilt::is_built(lie), angle == 180, "{angle}");
         }
-        assert!(unbuilt::can_turn(first) && unbuilt::is_built(first));
+        assert!(!unbuilt::on_edge(first) && unbuilt::is_built(first));
     }
     for (about, angle) in NOT_BUILT {
         for first in [Lie::FIRST, over] {
             let lie = first.turned(Turn::by(about, angle));
-            assert!(!unbuilt::can_turn(lie) && !unbuilt::is_built(lie), "{about:?} {angle}");
+            assert!(unbuilt::on_edge(lie) && !unbuilt::is_built(lie), "{about:?} {angle}");
         }
     }
 }
 
-/// After a turn over, a quarter turn is held back the same: the stock stays
-/// as the turn over left it, and the sides before keep what they cut.
+/// After a turn over, a quarter turn onto an edge is done: the sides before
+/// keep what they cut, and the step on the edge is refused and cuts nothing.
 #[test]
-fn a_turn_not_built_after_a_turn_over_leaves_the_second_side_as_it_was() {
+fn a_turn_onto_an_edge_after_a_turn_over_keeps_the_sides_before() {
     let before = board(vec![pocket("a", 1, 2.0), turn("t", Axis::Y), pocket("b", 0, 1.0)]);
     let was = timeline(&before).unwrap();
     for (about, angle) in NOT_BUILT {
         let mut p = before.clone();
         p.steps.extend([by("q", about, angle), pocket("c", 1, 1.0)]);
         let t = timeline(&p).unwrap();
-        assert!(t.steps[..3].iter().all(|w| w.errors.is_empty()), "{about:?} {angle}");
-        assert_eq!(t.steps[3].errors.len(), 1, "{about:?} {angle}");
-        assert_eq!(t.steps[4].errors.len(), 1, "{about:?} {angle}");
-        assert_eq!(end_of(&t), end_of(&was), "{about:?} {angle}");
+        assert!(t.steps[..4].iter().all(|w| w.errors.is_empty() && w.problems.is_empty()), "{about:?} {angle}");
+        assert_eq!(t.steps[4].errors, ["The material stands on an edge here: a step on an edge is not built yet."], "{about:?} {angle}");
+        assert_eq!(t.snapshots[..4], was.snapshots[..4], "{about:?} {angle}");
+        assert_eq!(t.snapshots[5], t.snapshots[4], "{about:?} {angle}");
         assert!(refusals(&p, 2).is_empty());
     }
     // A spin after it is done; the step on the spun material is refused.
@@ -173,11 +163,14 @@ fn a_turn_not_built_after_a_turn_over_leaves_the_second_side_as_it_was() {
     assert!(timeline(&p).unwrap().steps.iter().all(|w| w.errors.is_empty()));
 }
 
-/// A plate set in the material, checked: a list with a quarter turn takes
-/// the stock and the check through as the list without the turn and what
-/// follows it does, the parts said the same.
+/// A plate set in the material, checked: on a side that stands on an edge
+/// the part is not checked, and the part says so in a line; what the sides
+/// before said of it is as the list without the turn says it; with an edge
+/// up at the end, what is left between and what still joins go unsaid, in
+/// a line; what the stock holds over the part from the face first up is
+/// said as before.
 #[test]
-fn a_turn_not_built_leaves_the_check_of_a_part_as_it_was() {
+fn a_part_is_not_checked_on_an_edge_and_says_so() {
     let mut p = board(Vec::new());
     p.machine.travel = [p.machine.travel[0].max(70.0), p.machine.travel[1].max(50.0)];
     let placed = PlacedModel {
@@ -208,58 +201,72 @@ fn a_turn_not_built_leaves_the_check_of_a_part_as_it_was() {
     let run = |steps: Vec<crate::project::Step>| timeline_with(&Project { steps, ..p.clone() }, &mut Cache::default(), Some(&maps)).unwrap();
     for (about, angle) in NOT_BUILT {
         for at in [0, 3] {
+            let why = format!("{about:?} {angle} {at}");
             let mut steps = head.clone();
             steps.insert(at, by("q", about, angle));
             steps.push(pocket("c", 1, 1.0));
             let t = run(steps);
             let kept = run(head[..at].to_vec());
-            assert_eq!(end_of(&t), end_of(&kept), "{about:?} {angle} {at}");
-            assert_eq!(serde_json::to_value(&t.models).unwrap(), serde_json::to_value(&kept.models).unwrap(), "{about:?} {angle} {at}");
+            let (got, was) = (&t.models[0], &kept.models[0]);
+            assert_eq!((got.end, &got.places), (was.end, &was.places), "{why}");
+            // The sides on an edge: side 2 and on where the list begins with the quarter turn.
+            let stood = if at == 0 { "side 2, side 3" } else { "side 3" };
+            let lines = [format!("{}: {stood}.", crate::between::end::NOT_CHECKED_ON_EDGE), crate::between::end::NOT_SAID_ON_EDGE.to_string()];
+            assert_eq!(got.turned.not_said, lines, "{why}");
+            assert!(got.turned.left_between.is_none() && got.turned.still_joined.is_none(), "{why}");
+            let sides = &got.turned.sides;
+            let edges = sides.iter().filter(|s| !matches!(s.face, Face::Top | Face::Bottom));
+            assert!(edges.clone().count() > 0 && edges.into_iter().all(|s| s.tied.is_none() && s.drawn.is_none() && s.end.is_none()), "{why}");
+            if at == 3 {
+                assert_eq!(sides[..2], was.turned.sides[..], "{why}");
+                assert!(!matches!(sides[2].face, Face::Top | Face::Bottom), "{why}");
+            }
+            // No step on the edge is checked.
+            assert!(t.steps.iter().skip(at).all(|w| w.against.is_empty()), "{why}");
         }
     }
 }
 
-/// What each step says of the turns where a quarter turn stands: the turn
-/// and every step after it refused, alone; the steps above it as before.
+/// The steps of the list with an edge up: only a step on an edge is refused
+/// for it; the turns and every step on the face first up or underneath are
+/// built.
 #[test]
-fn every_step_at_or_after_a_turn_not_built_is_refused_alone() {
+fn only_a_step_on_an_edge_is_refused() {
     let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 0, 1.0), by("q", Axis::X, 90), pocket("c", 0, 1.0), turn("u", Axis::Y), pocket("d", 0, 1.0)]);
-    assert_eq!(unbuilt::first(&p), Some(3));
-    for at in 0..3 {
+    for at in [0, 1, 2, 3, 5] {
         assert!(refusals(&p, at).is_empty() && unbuilt::refusal(&p, at).is_none(), "{at}");
     }
     assert_eq!(refusals(&p, 4), ["The material stands on an edge here: a step on an edge is not built yet."]);
     // About Y after the quarter turn about X: still on an edge.
     assert_eq!(lies(&p)[6].up(), Face::Front);
     assert_eq!(refusals(&p, 6), ["The material stands on an edge here: a step on an edge is not built yet."]);
-    assert_eq!(unbuilt::refusal(&p, 5).as_deref(), Some("A turn above this one is not built yet: the stock is left as it was."));
-    assert!(unbuilt::by_hand(&p, 3).unwrap().starts_with("Standing the material on an edge is not built yet"));
+    assert!(unbuilt::by_hand(&p, 3).is_none());
+    assert_eq!(stretches(&p), vec![0, 1, 1, 2, 2, 3, 3]);
+    let t = timeline(&p).unwrap();
+    for at in [0, 1, 2, 3, 5] {
+        assert!(t.steps[at].errors.is_empty(), "{at}: {:?}", t.steps[at].errors);
+    }
     // A list whose turns are all built holds nothing back.
     let built = board(vec![by("z", Axis::Z, 180), pocket("a", 0, 1.0), turn("t", Axis::X), pocket("b", 0, 1.0)]);
-    assert_eq!(unbuilt::first(&built), None);
-    assert!(matches!(unbuilt::held_back(&built), Cow::Borrowed(_)));
     assert!((0..4).all(|at| refusals(&built, at).is_empty()));
-    // Held back, the turns from the quarter turn on are not done.
-    let held = unbuilt::held_back(&p);
-    assert_eq!(stretches(&held), vec![0, 1, 1, 1, 1, 1, 1]);
-    assert_eq!(held.steps[2], p.steps[2]);
 }
 
-/// The origin of a side after a turn not built is not found: nothing of the
-/// material as it lies there is read. A step on the material spun a quarter
-/// round is refused, and its origin not found either; the spin itself, which
-/// is done, is found on the corner with all of an error in the stock's size
-/// along both axes, as nothing finer is worked out for it.
+/// The origin of a step on an edge is not found: it is refused, and nothing
+/// of the material as it lies there is read. The turn onto the edge, and a
+/// spin, which are done, are found on the corner with all of an error in
+/// the stock's size along both axes, as nothing finer is worked out for
+/// them.
 #[test]
-fn the_origin_after_a_turn_not_built_is_not_found() {
+fn the_origin_of_a_step_on_an_edge_is_not_found() {
     let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 0, 1.0), by("q", Axis::X, 90), pocket("c", 0, 1.0)]);
     let found = crate::locate::found_again(&p);
     assert_eq!(found[2].by, crate::locate::FoundBy::Corner);
-    for at in [3, 4] {
-        assert_eq!(found[at].by, crate::locate::FoundBy::Nothing, "{at}");
-        assert!(found[at].size_error.is_none() && found[at].locator.is_none());
-        assert_eq!(found[at].refused.len(), 1);
-    }
+    assert_eq!(found[3].by, crate::locate::FoundBy::Corner);
+    let error = found[3].size_error.unwrap();
+    assert_eq!((error.x, error.y), (crate::locate::Share::All, crate::locate::Share::All));
+    assert_eq!(found[4].by, crate::locate::FoundBy::Nothing);
+    assert!(found[4].size_error.is_none() && found[4].locator.is_none());
+    assert_eq!(found[4].refused, ["The material stands on an edge here: a step on an edge is not built yet."]);
     let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 0, 1.0), by("q", Axis::Z, 90), pocket("c", 0, 1.0)]);
     let found = crate::locate::found_again(&p);
     assert_eq!(found[3].by, crate::locate::FoundBy::Corner);

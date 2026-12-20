@@ -113,10 +113,12 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let Some(stands) = Stands::of(stock) else {
         return Ends::default();
     };
+    // Where the material stood on an edge: what is not said, in words.
+    let (not_said, quiet) = not_said(sides, at, now);
     // The tabs of the steps, held against the stock: not left between the sides.
     let step_lies = crate::turn::lies(project);
     let list = List { lies: &step_lies, steps: at.steps, files: at.files, size };
-    let tabs = tabs::tabs(&list, &stands, sides.lie(now));
+    let tabs = if quiet { Vec::new() } else { tabs::tabs(&list, &stands, sides.lie(now)) };
     let held = tabs::of_steps(&tabs, project, at.steps);
     if sides.lists[0].is_empty() {
         return Ends { tabs: held, ..Ends::default() };
@@ -124,7 +126,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
     // The stock seen from each face, as it was last cut from there.
     let faces: Vec<(Face, Option<(Lie, HeightMap, Vec<u8>)>)> =
         [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face))).collect();
-    let found = left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len()));
+    let found = if quiet { Vec::new() } else { left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len())) };
     let tab_of: std::collections::HashMap<usize, usize> =
         tabs.iter().enumerate().flat_map(|(k, tab)| tab.cells.iter().map(move |&c| (c, k))).collect();
     let ids: Vec<String> = at.steps.iter().map(|went| went.step_id.clone()).collect();
@@ -176,11 +178,51 @@ fn made(sides: &Sides, at: &End) -> Ends {
             });
         }
         let loose = at.steps.iter().any(|went| went.cut_loose.iter().any(|l| l.model == model));
-        let joined = still_joined(sides.lists[now][k].2, loose, &joins);
-        parts.push(TurnedCheck { sides: side_checks, left_between: of_part(&found, k), still_joined: Some(joined) });
+        let joined = (!quiet).then(|| still_joined(sides.lists[now][k].2, loose, &joins));
+        parts.push(TurnedCheck { sides: side_checks, left_between: of_part(&found, k), still_joined: joined, not_said: not_said.clone() });
     }
     let short = told(&found, at.steps);
     Ends { parts, end, short, tabs: held }
+}
+
+/// The part is not checked against the stock on a side the material stands
+/// on an edge on.
+pub const NOT_CHECKED_ON_EDGE: &str = "Not checked against the part standing on an edge";
+
+/// What is left between the sides, what still joins a part and the tabs held
+/// are not said with an edge up at the end of the list.
+pub const NOT_SAID_ON_EDGE: &str = "What is left between the sides, what still joins and the tabs held are not said: the material ends standing on an edge.";
+
+/// Nor once the material has been cut standing on an edge: a hole from an
+/// edge between the sides is seen by neither face.
+pub const NOT_SAID_AFTER_EDGE: &str =
+    "What is left between the sides, what still joins and the tabs held are not said: the material was cut standing on an edge, and neither face sees a hole from an edge.";
+
+/// Of a list as the end sees it: what each part says is not said where the
+/// material stood on an edge, a line each, and whether what is left between
+/// the sides, what still joins and the tabs held go unsaid: with an edge up
+/// at the end, and once a step has cut the material standing on an edge
+/// ([`crate::turn::unbuilt::edge_cut`]). The check against the part, made
+/// on the face first up or underneath after a cut from an edge, reads a
+/// stock up to a cell fuller than it is where that cut shows
+/// ([`crate::views`]).
+fn not_said(sides: &Sides, at: &End, now: usize) -> (Vec<String>, bool) {
+    use crate::turn::unbuilt::{edge_cut, on_edge};
+    let mut out = Vec::new();
+    let stood: Vec<String> = (0..=now).filter(|&s| on_edge(sides.lie(s))).map(|s| side_name(s + 1)).collect();
+    if !stood.is_empty() {
+        out.push(format!("{NOT_CHECKED_ON_EDGE}: {}.", stood.join(", ")));
+    }
+    let quiet = if on_edge(sides.lie(now)) {
+        out.push(NOT_SAID_ON_EDGE.to_string());
+        true
+    } else if edge_cut(at.project, at.steps.len()) {
+        out.push(NOT_SAID_AFTER_EDGE.to_string());
+        true
+    } else {
+        false
+    };
+    (out, quiet)
 }
 
 /// The places left between the sides at the end of the list, of the parts

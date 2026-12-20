@@ -18,9 +18,12 @@ use crate::views::opposite;
 /// the sides that are a part's, as material left, their thickness, with
 /// [`THIN_BETWEEN`]; and the difference of the face underneath ([`Below`]),
 /// with them too. `stock` is the stock after the step, of stretch `now`,
-/// `asked` the floors the steps asked of the parts.
+/// `asked` the floors the steps asked of the parts. `quiet` once the material
+/// has been cut standing on an edge: no place left between is said
+/// ([`super::end`]).
 /// Nothing before a turn.
-pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize) {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize, quiet: bool) {
     let Some((under, t)) = stock.underside() else {
         return;
     };
@@ -48,7 +51,7 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let Some(stands) = Stands::of(stock) else {
         return;
     };
-    for place in web::places(stock, &stands, &ups, &[]) {
+    for place in web::places(stock, &stands, &ups, &[]).into_iter().filter(|_| !quiet) {
         for &at in &place.cells {
             let block = (at / map.nx / stride) * dx + (at % map.nx) / stride;
             let left = stands.thick(at);

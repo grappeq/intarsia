@@ -477,7 +477,17 @@ plate thinner than it is wide and deep, it is the cell it was.
 
 ### The time of a turn
 
-Measured, not guessed: written here once it is.
+Measured on 2026-12-20, native, release, at the finest grid (about 1,850,000 cells on the
+largest face), a turn onto the front edge and the turn back
+(`views/tests/edge_time.rs`):
+
+| | Cold, onto / back | After cuts, onto / back | The views hold |
+|---|---|---|---|
+| Plate 300 x 200 x 20, pockets from above, holes from the edge | 32 / 32 ms | 42 / 59 ms | 26 MB |
+| Bar 92 x 92 x 200, the same | 44 / 39 ms | 144 / 61 ms | 28 MB |
+
+Far below the seconds guessed: a column is walked only past cubes a view at right angles
+has taken.
 
 ## To decide
 

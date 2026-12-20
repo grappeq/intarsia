@@ -245,8 +245,8 @@ fn two_quarter_spins_and_a_turn_over_are_a_turn_over() {
 /// turned over, the face up is the face first up or underneath, and the cell
 /// is the one of the stock's face to the bit. An edge of a thick block is a
 /// larger face than its top only when the block is thicker than it is
-/// deep: then the cell is that edge's; but a list that stands the material
-/// on an edge holds that turn back, and keeps the cell of the face.
+/// deep: then the cell is that edge's, for a list that stands the material
+/// on it.
 #[test]
 fn the_cell_is_that_of_the_largest_face_a_lie_brings_up() {
     let over = Lie::FIRST.turned(Turn::over(Axis::Y));
@@ -264,13 +264,23 @@ fn the_cell_is_that_of_the_largest_face_a_lie_brings_up() {
     assert_eq!(grid.cell, Grid::of_stock(600.0, 800.0).cell);
     assert!(grid.cell > Grid::of_stock(600.0, 400.0).cell, "{grid:?}");
     assert_eq!((grid.nx, grid.ny), (crate::sim::cells_along(600.0, grid.cell), crate::sim::cells_along(400.0, grid.cell)));
-    // Of a project: the turn onto the edge is held back, and the cell is the face's.
+    // Of a project: a turn onto that edge gives the edge's cell, one that
+    // counts not, nor a spin and a turn over, the face's.
     let mut p = sized(600.0, 400.0, vec![step("q", Vec::new(), Task::Turn(Turn::by(Axis::X, 90)))]);
     p.base.thickness = 800.0;
+    assert_eq!(Grid::of(&p), Some(grid));
+    p.steps[0].suppressed = true;
     assert_eq!(Grid::of(&p), Some(Grid::of_stock(600.0, 400.0)));
     p.steps = vec![spin("s", 90), turn("t", Axis::X)];
     assert_eq!(Grid::of(&p), Some(Grid::of_stock(600.0, 400.0)));
+    // A plate thinner than it is wide and deep keeps its face's cell, stood on any edge.
+    let mut p = sized(300.0, 200.0, NOT_BUILT.iter().map(|&(about, angle)| step("q", Vec::new(), Task::Turn(Turn::by(about, angle)))).collect());
+    p.base.thickness = 20.0;
+    assert_eq!(Grid::of(&p), Some(Grid::of_stock(300.0, 200.0)));
 }
+
+/// The quarter turns that stand the material on an edge.
+const NOT_BUILT: [(Axis, u16); 4] = [(Axis::X, 90), (Axis::X, 270), (Axis::Y, 90), (Axis::Y, 270)];
 
 /// Spun a quarter round, the turn is done and says nothing; a step on the
 /// material as it lies then is refused in words and leaves the stock as the

@@ -88,12 +88,11 @@ impl Grid {
     }
 
     /// The grid of a project's stock: that of its drawing's page as placed,
-    /// on the cell of the largest face the list brings up as the stock is
-    /// taken through it ([`Grid::of_lies`], [`crate::turn::unbuilt::held_back`]).
-    /// None for a project without a drawing.
+    /// on the cell of the largest face any lie of the list brings up, edges
+    /// among them ([`Grid::of_lies`]). None for a project without a drawing.
     pub fn of(project: &Project) -> Option<Grid> {
         project.design.as_ref()?;
-        let lies = crate::turn::lies(&crate::turn::unbuilt::held_back(project));
+        let lies = crate::turn::lies(project);
         Some(Grid::of_lies(crate::views::size_of(project), lies))
     }
 

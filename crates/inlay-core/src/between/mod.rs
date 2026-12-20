@@ -13,6 +13,13 @@
 //!   it, as it went before: what the stock holds over it, what each step cut
 //!   into it, who cut. Every place said (`at`) is in the drawing's frame, the
 //!   first lie, whichever side is up.
+//! - **With an edge up** the check against the part is not made, and what is
+//!   left between the sides and what still joins are not said: each part
+//!   says so ([`end`]). Laid down again after a cut from an edge, the check
+//!   is made, on a stock up to a cell fuller than it is where a cut from an
+//!   edge shows (`crate::views`); what is left between and what still joins
+//!   are not said, since a hole from an edge between the sides is not seen
+//!   by either face.
 //! - **Left between two sides** (`web`): a cell counts where both faces have
 //!   cut over one another, material still stands, and no part checked holds
 //!   material. Cells that count make places, a place a part's where it lies
@@ -67,6 +74,10 @@ pub struct TurnedCheck {
     /// What still joins it to the rest of the stock after the last step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub still_joined: Option<StillJoined>,
+    /// What is not said of it where the material stood on an edge, each in
+    /// one short line ([`end`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_said: Vec<String>,
 }
 
 /// A part as one side of the list cuts it.
@@ -215,6 +226,7 @@ pub(crate) struct Kept {
     stretches: Vec<usize>,
     /// Of each stretch, each part with the face up seen, None where that
     /// is the part's own map; and with the face underneath, after a turn.
+    /// No part of a stretch with an edge up: it is not checked there.
     up: Vec<Vec<Option<Rc<ModelMap>>>>,
     below: Vec<Vec<Rc<ModelMap>>>,
 }
@@ -235,6 +247,12 @@ pub(crate) fn seen(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &
     let (mut up, mut below) = (Vec::with_capacity(count), Vec::with_capacity(count));
     for (stretch, lie) in lies.iter().enumerate() {
         let face = lie.up();
+        // With an edge up the part is not checked: no list of parts.
+        if crate::turn::unbuilt::on_edge(*lie) {
+            up.push(Vec::new());
+            below.push(Vec::new());
+            continue;
+        }
         up.push(checked.iter().map(|(_, _, map)| (*lie != Lie::FIRST).then(|| cache.map(&mut used, map, *lie, face, size))).collect());
         let under = crate::views::opposite(face);
         below.push(if stretch == 0 { Vec::new() } else { checked.iter().map(|(_, _, map)| cache.map(&mut used, map, *lie, under, size)).collect() });

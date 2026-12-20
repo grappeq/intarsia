@@ -241,6 +241,7 @@ impl Workpiece {
             against: Vec::new(),
             against_kinds: Vec::new(),
             underside: self.aside.as_ref().map(|aside| aside.shown()),
+            sides: self.aside.as_ref().and_then(|aside| aside.sides()),
             below: None,
             start: self.map.start,
             nx: dx,
@@ -541,6 +542,8 @@ pub struct Snapshot {
     /// After a turn, the underside as the side up sees it, thinned as the
     /// heights are: see [`crate::views`]. None before the first turn.
     pub underside: Option<Rc<Vec<f32>>>,
+    /// The views neither up nor underneath, thinned, as they stood at the last turn: see [`crate::views::Side`].
+    pub sides: Option<Rc<Vec<crate::views::Side>>>,
     /// After a turn, the difference of the face underneath: see [`crate::between::Below`].
     pub below: Option<Rc<crate::between::Below>>,
     /// Where the grid's first cell begins, mm, as the material lies: see [`crate::sheet`].
@@ -565,6 +568,7 @@ impl PartialEq for Snapshot {
             && same(&self.against, &other.against)
             && self.against_kinds == other.against_kinds
             && self.below == other.below
+            && self.sides == other.sides
             && self.start == other.start
             && (self.nx, self.ny, self.thickness.to_bits()) == (other.nx, other.ny, other.thickness.to_bits())
             && match (&self.underside, &other.underside) {
@@ -887,7 +891,7 @@ fn taken_through(
     let (nx, ny) = (grid.nx, grid.ny);
     let stride = nx.max(ny).div_ceil(DISPLAY_CELLS).max(1);
     // The parts as each side of the list sees them.
-    let kept_sides = crate::between::seen(&mut cache.seen, &crate::turn::unbuilt::held_back(project), &checked);
+    let kept_sides = crate::between::seen(&mut cache.seen, project, &checked);
     let sides = kept_sides.sides(&checked);
 
     // What a step's outcome hangs on.
@@ -1523,7 +1527,8 @@ impl Pass<'_> {
                     Some(region) => against::rethinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride, last, region),
                     None => against::thinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride),
                 };
-                crate::between::shot::shot(&mut snapshot, &self.stock, self.sides, self.now, &self.asked, self.smallest, self.stride);
+                let quiet = crate::turn::unbuilt::edge_cut(self.project, index + 1);
+                crate::between::shot::shot(&mut snapshot, &self.stock, self.sides, self.now, &self.asked, self.smallest, self.stride, quiet);
             } else {
                 snapshot.against = self.last_snapshot.against.clone();
                 snapshot.against_kinds = self.last_snapshot.against_kinds.clone();

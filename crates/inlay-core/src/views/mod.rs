@@ -12,6 +12,13 @@
 //!   into the frame as the material now lies (two turns, about X then about Y,
 //!   bring the first face up again spun half round), or a fresh face where it
 //!   was never cut. Nothing of what is left changes.
+//! - **A face at right angles to one cut before** (the material stood on an
+//!   edge, or laid down again after an edge was cut): the view that comes up
+//!   is lowered, and the underside raised, cube by cube by what every other
+//!   view took (`cubes`): up to a cell more material than stands, never
+//!   less. A hole into an edge that breaks out of no face up is not seen
+//!   from above: the edge's view keeps it, and shows it again when that edge
+//!   comes up. Where no view at right angles has cut, no cell changes.
 //! - **Two opposite sides**: the view of the face underneath, mirrored into
 //!   the frame of the side up, is the underside: a height for each cell, `-t`
 //!   where that side is uncut. What is left at a cell is its top less its
@@ -51,6 +58,9 @@
 //!   problem said on that step ([`ProblemKind::GluedIn`]), where it lowers the
 //!   stock, naming the side the piece was glued in on as the list numbered it
 //!   then; what it leaves of the piece is not worked out.
+//! - A turn onto an edge with a piece glued in before is a problem said on
+//!   the turn ([`GLUED_ON_EDGE`]): from the edge the piece is the stock's own
+//!   material.
 //!
 //! A side is named by its number in the list ([`crate::turn::side_numbers`]),
 //! which the stock counts at each turn ([`Workpiece::side`]); the views are
@@ -70,6 +80,10 @@ use crate::sim::{self, HeightMap, ProblemKind, SimProblem, THROUGH};
 use crate::timeline::{Body, Timeline, Workpiece};
 use crate::tools::Tool;
 use crate::turn::{side_name, Face, Lie};
+
+mod cubes;
+
+pub use cubes::Side;
 
 /// Material standing less than this above the face a turn puts down, mm,
 /// lets the stock lie flat: what the heights of a glue-up round off.
@@ -106,10 +120,12 @@ pub(crate) struct Aside {
     /// How thick the material is as it lies; and to the bit, mm.
     thickness: f32,
     thick: f64,
-    /// The views that are not up, each once. In this slice only the face up
-    /// and its opposite are ever cut. Once a turn may stand the material on
-    /// an edge, a glue-up where a view other than those two has cut is to be
-    /// refused here, before it is done: what it means is not settled.
+    /// The material's size as it first lay.
+    size: [f64; 3],
+    /// The views that are not up, each once. A glue-up, a sawing off and an
+    /// inlay's steps are refused once a view of an edge has cut
+    /// ([`crate::turn::unbuilt`]), so the pieces glued in stay with the face
+    /// first up and the one underneath.
     views: Vec<Rc<View>>,
     /// Per cell of the view up: the underside, `-t` where the face
     /// underneath is uncut.
@@ -124,6 +140,9 @@ pub(crate) struct Aside {
     /// The underside thinned for drawing: of each block its highest, so that
     /// a narrow cut from underneath stays visible.
     shown: Rc<Vec<f32>>,
+    /// Each view that is neither up nor underneath, thinned for drawing as
+    /// it stood at the turn ([`Side`]). None where there is none.
+    sides: Option<Rc<Vec<Side>>>,
 }
 
 impl Aside {
@@ -131,7 +150,16 @@ impl Aside {
     pub(crate) fn shown(&self) -> Rc<Vec<f32>> {
         self.shown.clone()
     }
+
+    /// The views neither up nor underneath, thinned for drawing.
+    pub(crate) fn sides(&self) -> Option<Rc<Vec<Side>>> {
+        self.sides.clone()
+    }
 }
+
+/// What a turn onto an edge says of a piece glued in before it.
+pub const GLUED_ON_EDGE: &str =
+    "a piece glued in before stands in the material stood on an edge: from this side it is taken as the stock's own material, and what it leaves of the piece is not worked out";
 
 /// The size of a project's stock as it first lies: width, depth, thickness.
 pub fn size_of(project: &Project) -> [f64; 3] {
@@ -171,9 +199,9 @@ pub(crate) struct Flip {
 
 impl Flip {
     /// From the lie `from` into the lie `to`, from the grid of `map`, the
-    /// grid as the material lies at `from`. Only lies with the face first up
-    /// or the face first underneath up come here, spun or not: a turn onto an
-    /// edge is not done ([`crate::turn::unbuilt`]).
+    /// grid as the material lies at `from`. Only two lies with one face up,
+    /// or opposite faces, come here, spun or not: a view at right angles is
+    /// read cube by cube (`cubes`).
     fn between(from: Lie, to: Lie, map: &HeightMap) -> Flip {
         Flip::on(from, to, map.nx, map.ny)
     }
@@ -293,8 +321,11 @@ impl Workpiece {
     /// large as it first lay, keeping the underside thinned by `stride` for
     /// drawing. The view up goes aside; the view of the face that comes up is
     /// brought into the frame as it now lies, open where the face underneath
-    /// has cut through to it. What is said: material standing above the face
-    /// that goes down.
+    /// has cut through to it; where a view at right angles has cut, lowered,
+    /// and the underside raised, by the cubes (`cubes`), and each view
+    /// neither up nor underneath thinned for drawing. What is said: material
+    /// standing above the face that goes down, and on a turn onto an edge a
+    /// piece glued in before.
     pub(crate) fn turn(&mut self, to: Lie, size: [f64; 3], stride: usize) -> Vec<SimProblem> {
         let from = self.lie();
         // The side the turn ends; the pieces glued in on it are of it.
@@ -349,8 +380,11 @@ impl Workpiece {
 
         // The underside: the face underneath, mirrored into this frame, `-t`
         // where it was never cut. One pass over the cells gives it, how high
-        // material stands on that face, where a piece glued in from it is
-        // reached, the cells open, and the underside thinned for drawing.
+        // material stands on that face, and where a piece glued in from it
+        // is reached; then, where a view at right angles has cut, the face
+        // up is lowered and the underside raised by the cubes (`cubes`); a
+        // second pass gives the cells open, and the underside thinned for
+        // drawing.
         let down = opposite(up);
         let below = views.iter().find(|view| view.face == down).map(|view| (view, Flip::between(view.lie, to, &view.map)));
         debug_assert!(below.as_ref().is_none_or(|(_, flip)| flip.over));
@@ -361,10 +395,10 @@ impl Workpiece {
         let mut glued = if glued_down { vec![f32::NAN; n] } else { Vec::new() };
         let mut glued_by = if glued_down { vec![0; n] } else { Vec::new() };
         let (mut stands, mut in_glued) = (0.0f32, false);
-        for j in 0..ny {
-            for i in 0..nx {
-                let at = j * nx + i;
-                if let Some((view, flip)) = &below {
+        if let Some((view, flip)) = &below {
+            for j in 0..ny {
+                for i in 0..nx {
+                    let at = j * nx + i;
                     let from = flip.of(i, j);
                     let height = view.map.z[from];
                     stands = stands.max(height);
@@ -375,6 +409,21 @@ impl Workpiece {
                         }
                     }
                 }
+            }
+        }
+        let axis = cubes::axis_of(up);
+        let sides = if views.iter().any(|view| cubes::axis_of(view.face) != axis) {
+            let all = views.iter().map(|view| (view.lie, view.map.z.as_slice())).chain([(to, self.map.z.as_slice())]);
+            let cubes = cubes::Cubes::of(block, size, all);
+            cubes.lower(to, &mut self.map.z, Some(&mut under));
+            let aside = views.iter().filter(|view| view.face != down);
+            aside.map(|view| cubes.side(view.face, Some((view.lie, &view.map.z)), stride)).collect()
+        } else {
+            Vec::new()
+        };
+        for j in 0..ny {
+            for i in 0..nx {
+                let at = j * nx + i;
                 let block = &mut shown[(j / stride) * dx + i / stride];
                 *block = block.max(under[at]);
                 let z = &mut self.map.z[at];
@@ -400,9 +449,13 @@ impl Workpiece {
                 ),
             ));
         }
+        if axis != 2 && !self.bodies.is_empty() {
+            said.push(SimProblem::new(ProblemKind::GluedIn, 0, GLUED_ON_EDGE.to_string()));
+        }
         let shown = Rc::new(shown);
         let side = ending + 1;
-        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, views, under, glued, glued_by, shown }));
+        let sides = (!sides.is_empty()).then(|| Rc::new(sides));
+        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, size, views, under, glued, glued_by, shown, sides }));
         if in_glued {
             self.settle();
         }
@@ -544,17 +597,34 @@ impl Workpiece {
         self.aside.as_ref().map(|aside| (aside.under.as_slice(), aside.thickness))
     }
 
-    /// The stock seen from `face`: how the material lay when that face was last up, which is the
-    /// frame of what is given; its top as it was last cut from there, with
-    /// every cell that is open by every view lowered to right through, `-t`;
-    /// and the byte of who cut into a part there. None for a face never up,
-    /// and for every face but the top before the first turn.
+    /// The stock seen from any of the six faces, and the frame it is given
+    /// in: for the face up, its own map; for a face cut before, its map as
+    /// last cut, in the lie it was cut in, lowered by what every other view
+    /// took (`cubes`: up to a cell more material than stands, never less),
+    /// a column open by every view right through, `-t` as it lies; for a
+    /// face never cut, the top of the material seen from there, found the
+    /// same way, in the lie of its page (`cubes::page_lie`: the face first
+    /// up as it first lay, the face underneath turned over about Y, an edge
+    /// by the one quarter turn about X or Y that brings it up). With it the
+    /// byte of who cut into a part there, empty for a face never cut. Before
+    /// the first turn, the face first up alone.
     pub(crate) fn seen_from(&self, face: Face) -> Option<(Lie, HeightMap, Vec<u8>)> {
         if face == self.up() {
             return Some((self.lie(), self.map.clone(), self.cut_by.clone()));
         }
         let aside = self.aside.as_ref()?;
-        let view = aside.views.iter().find(|view| view.face == face)?;
+        let view = aside.views.iter().find(|view| view.face == face);
+        let across = aside.views.iter().any(|view| cubes::axis_of(view.face) != cubes::axis_of(self.up()));
+        let Some(view) = view.filter(|view| !across && view.face == opposite(self.up())) else {
+            // Read cube by cube, every view counted.
+            let block = crate::sheet::Block::of(aside.size, self.map.cell);
+            let all = aside.views.iter().map(|view| (view.lie, view.map.z.as_slice())).chain([(self.lie(), self.map.z.as_slice())]);
+            let cubes = cubes::Cubes::of(block, aside.size, all);
+            let (lie, z) = cubes.seen(face, view.map(|view| (view.lie, view.map.z.as_slice())));
+            let lying = block.lying(lie);
+            let map = HeightMap { z, cell: self.map.cell, nx: lying.n[0], ny: lying.n[1], start: lying.start };
+            return Some((lie, map, view.map_or_else(Vec::new, |view| view.cut_by.clone())));
+        };
         let (map, nx) = (&self.map, view.map.nx);
         // Each cell of the view, in the frame of the side up.
         let flip = Flip::between(aside.lie, view.lie, map);

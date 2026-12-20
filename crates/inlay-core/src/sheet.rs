@@ -84,7 +84,7 @@ impl Block {
     /// the axis of the block each runs along, and whether it runs from the
     /// block's own end of it: right from the left edge, back from the front
     /// edge, down from the face first up.
-    fn axes(lie: Lie) -> [(usize, bool); 3] {
+    pub(crate) fn axes(lie: Lie) -> [(usize, bool); 3] {
         const OWN: [i8; 3] = [1, 1, -1];
         let m = lie.rotation();
         let of = |d: [i8; 3]| {
