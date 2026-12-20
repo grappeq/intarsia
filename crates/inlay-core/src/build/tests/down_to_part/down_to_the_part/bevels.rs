@@ -8,7 +8,7 @@ use super::*;
 /// 45° and along the middle of the side at 70°, with one tool and two:
 /// simulated, no problem, nothing cut into the part; the material over the
 /// bevel taken down to the part's top or below; every move that cuts within
-/// the slope grown by the widest tool; the material over the part's top far
+/// the slope grown by the bound; the material over the part's top far
 /// from the bevel as it was. If this fails, a bevel cut by a pocket in
 /// place of a chamfer gouges the part, or the pocket clears the whole part.
 #[test]
@@ -27,7 +27,7 @@ fn a_pocket_held_to_a_bevels_slope_cuts_over_it_and_not_into_the_part() {
             let found = held(&alone.map, &map_of(&p, &part), smallest / 2.0, 0.0);
             assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
             let design = p.design.as_ref().unwrap();
-            let bound = offset(&union(&design.placed_regions(&faces)), 6.0 + 0.01);
+            let bound = offset(&union(&design.placed_regions(&faces)), crate::build::down_to_part::bound_past(6.0) + 0.01);
             let moves = cutting(&alone.built);
             assert!(!moves.is_empty(), "{what}");
             for m in &moves {

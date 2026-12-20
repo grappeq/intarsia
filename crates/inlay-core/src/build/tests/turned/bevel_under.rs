@@ -41,7 +41,7 @@ fn part() -> Vec<Triangle> {
 
 /// A part underneath, as the test lays it: its triangles and faces, the
 /// material's size, where it is placed and how high off the bottom.
-struct Under {
+pub(super) struct Under {
     part: Vec<Triangle>,
     faces: Vec<PartFace>,
     size: [f64; 3],
@@ -76,9 +76,18 @@ fn placing(under: &Under) -> PlacedModel {
 /// part held to the underside's slopes with the sample's end mill at
 /// [`STEPDOWN`]; with the slopes' ids.
 fn turned_over(under: &Under, about: Axis) -> (Project, Vec<u32>) {
+    turned_over_with(under, about, "t-endmill", STEPDOWN)
+}
+
+/// As [`turned_over`], the pocket's end mill `tool` set to step down by
+/// `stepdown`.
+fn turned_over_with(under: &Under, about: Axis, tool: &str, stepdown: f64) -> (Project, Vec<u32>) {
     let size = under.size;
     let placed = placing(under);
     let mut p = crate::build::tests::project();
+    if !p.tools.iter().any(|t| t.id == tool) {
+        p.tools.push(super::super::tied_pocket_contour::six());
+    }
     p.base.thickness = size[2];
     p.machine.travel = [size[0] + 10.0, size[1] + 10.0];
     let design = p.design.as_mut().unwrap();
@@ -103,11 +112,11 @@ fn turned_over(under: &Under, about: Axis) -> (Project, Vec<u32>) {
     }
     let template = p.steps[0].clone();
     let turn = Step { id: "t".into(), name: "t".into(), region_ids: Vec::new(), task: crate::project::Task::Turn(Turn::over(about)), from_model: None, ..template };
-    let mut pocket = super::super::tied_pocket_contour::tied_pocket("under", slopes.clone(), &["t-endmill"]);
+    let mut pocket = super::super::tied_pocket_contour::tied_pocket("under", slopes.clone(), &[tool]);
     pocket.from_model.as_mut().unwrap().to_model = Some(ToModel::default());
     p.steps = vec![turn, pocket];
-    for row in &mut p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap().cutting {
-        row.stepdown = STEPDOWN;
+    for row in &mut p.tools.iter_mut().find(|t| t.id == tool).unwrap().cutting {
+        row.stepdown = stepdown;
     }
     p.validate().unwrap();
     (p, slopes)
@@ -145,7 +154,13 @@ fn the_slope_of_a_bevel_underneath_is_a_shape_of_the_face_underneath() {
 /// and simulated with no problem, the pocket cuts, and cuts into the part
 /// nowhere, on any side. Gives the project and its timeline.
 fn cut_after_a_turn(under: &Under, about: Axis) -> (Project, Timeline) {
-    let (p, slopes) = turned_over(under, about);
+    cut_after_a_turn_with(under, about, "t-endmill", STEPDOWN)
+}
+
+/// As [`cut_after_a_turn`], the pocket's end mill `tool` set to step down by
+/// `stepdown`.
+pub(super) fn cut_after_a_turn_with(under: &Under, about: Axis, tool: &str, stepdown: f64) -> (Project, Timeline) {
+    let (p, slopes) = turned_over_with(under, about, tool, stepdown);
     assert!(!slopes.is_empty(), "{about:?}");
     let placed = &p.design.as_ref().unwrap().models[0];
     let mut maps = Maps::default();
@@ -172,7 +187,7 @@ fn cut_after_a_turn(under: &Under, about: Axis) -> (Project, Timeline) {
 
 /// How thick the material is at the end of the list, at `x`, `y` of the
 /// plan as it first lay, measured as it lies at the end.
-fn thick_at(p: &Project, t: &Timeline, x: f64, y: f64) -> f64 {
+pub(super) fn thick_at(p: &Project, t: &Timeline, x: f64, y: f64) -> f64 {
     let last = p.steps.len();
     let lie = crate::turn::lies(p)[last - 1];
     let [w, h, _] = crate::views::size_of(p);
@@ -187,7 +202,7 @@ fn thick_at(p: &Project, t: &Timeline, x: f64, y: f64) -> f64 {
 /// cell of the point, the material stands no lower than its lowest and no
 /// higher than its highest and a level, so that the steepness of the face
 /// across a cell does not count.
-fn held_to_the_face(what: &str, p: &Project, t: &Timeline, points: &[[f64; 2]], face: impl Fn(f64, f64) -> f64) {
+pub(super) fn held_to_the_face(what: &str, p: &Project, t: &Timeline, points: &[[f64; 2]], face: impl Fn(f64, f64) -> f64) {
     // The cell the timeline gives the least thickness of.
     let cell = t.cell;
     for &[x, y] in points {
@@ -204,13 +219,13 @@ fn held_to_the_face(what: &str, p: &Project, t: &Timeline, points: &[[f64; 2]], 
 
 /// Points over a bevel, its foot along y = `foot` of the plan as the
 /// material first lay and `wide` across: three across at each of `xs`.
-fn across_a_bevel(foot: f64, wide: f64, xs: [f64; 3]) -> Vec<[f64; 2]> {
+pub(super) fn across_a_bevel(foot: f64, wide: f64, xs: [f64; 3]) -> Vec<[f64; 2]> {
     xs.iter().flat_map(|&x| [0.2, 0.5, 0.8].map(|t| [x, foot + t * wide])).collect()
 }
 
 /// The height of a bevel's face as the material lies turned, its foot along
 /// y = `foot` of the plan at `low`, rising to `high` `wide` across.
-fn bevel_face(foot: f64, wide: f64, low: f64, high: f64) -> impl Fn(f64, f64) -> f64 {
+pub(super) fn bevel_face(foot: f64, wide: f64, low: f64, high: f64) -> impl Fn(f64, f64) -> f64 {
     move |_, y| low + ((y - foot) / wide).clamp(0.0, 1.0) * (high - low)
 }
 
@@ -255,9 +270,7 @@ fn a_bevel_underneath_is_cut_after_a_turn_about_y() {
 #[test]
 fn the_owners_bevel_underneath_is_cut_after_a_turn() {
     let (drop, angle) = (1.0, 70.3);
-    let part = upside_down(&pad_bevelled_along(1.65, drop, angle), 3.0);
-    let under = Under { faces: plane_faces(&part), part, size: [70.0, 66.0, 3.0], at: [10.0, 10.0], lift: 0.0 };
-    let (p, t) = cut_after_a_turn(&under, Axis::X);
+    let (p, t) = cut_after_a_turn(&owners_under(), Axis::X);
     let wide = drop * f64::to_radians(angle).tan();
     // As it lies turned over, the pad's face is at the stock's top, 3, the
     // bevel's foot 1 below it at y = 8 of the part.
@@ -265,6 +278,13 @@ fn the_owners_bevel_underneath_is_cut_after_a_turn() {
     held_to_the_face("the owner's bevel", &p, &t, &points, bevel_face(10.0 + 8.0, wide, 2.0, 3.0));
     let thick = thick_at(&p, &t, 10.0 + 25.0, 10.0 + 25.0);
     assert!((thick - 3.0).abs() < 0.02, "over the pad's face the material is {thick} thick");
+}
+
+/// The owner's part, underneath, as
+/// [`the_owners_bevel_underneath_is_cut_after_a_turn`] lays it.
+pub(super) fn owners_under() -> Under {
+    let part = upside_down(&pad_bevelled_along(1.65, 1.0, 70.3), 3.0);
+    Under { faces: plane_faces(&part), part, size: [70.0, 66.0, 3.0], at: [10.0, 10.0], lift: 0.0 }
 }
 
 /// The fixture's block with its top edges rounded to 2 all round instead,

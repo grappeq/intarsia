@@ -12,7 +12,7 @@ use crate::model::fixtures::{band, cap, cap_down};
 /// Builds the pocket held to the slopes of `made`, placed at 15, 15 in a
 /// stock 12 thick, with each tool set alone: simulated with no problem,
 /// nothing cut into the part, every move that cuts within the slopes grown
-/// by the widest tool and no deeper than the lowest of them, the
+/// by the bound and no deeper than the lowest of them, the
 /// material over the part's top at `untouched` as it was.
 fn held_to_slopes(what: &str, made: &Made, lowest: f64, untouched: [f64; 2]) {
     for tools in [&["t-six"][..], &["t-six", "t-endmill"][..]] {
@@ -24,7 +24,7 @@ fn held_to_slopes(what: &str, made: &Made, lowest: f64, untouched: [f64; 2]) {
         let found = held(&alone.map, &map_of(&p, &made.triangles), smallest / 2.0, 0.0);
         assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
         let design = p.design.as_ref().unwrap();
-        let bound = offset(&union(&design.placed_regions(&faces)), 6.0 + 0.01);
+        let bound = offset(&union(&design.placed_regions(&faces)), crate::build::down_to_part::bound_past(6.0) + 0.01);
         let moves = cutting(&alone.built);
         assert!(!moves.is_empty(), "{what}");
         for m in &moves {
@@ -60,7 +60,7 @@ fn a_pocket_held_to_a_roundings_slope_cuts_nothing_into_the_part() {
 /// 22, 1 down; the walls upright below that, down to the floor at 6;
 /// `drafted` leans them in by 2° below the bevel's foot instead, so that
 /// they hang with the bevel as one slope.
-fn bevelled_mouth(drafted: bool) -> Made {
+pub(super) fn bevelled_mouth(drafted: bool) -> Made {
     let plate = rect(0.0, 0.0, 40.0, 30.0);
     let (rim, foot) = (rect(9.0, 7.0, 31.0, 23.0), rect(10.0, 8.0, 30.0, 22.0));
     let lean = if drafted { 3.0 * 2f64.to_radians().tan() } else { 0.0 };
@@ -83,7 +83,7 @@ fn bevelled_mouth(drafted: bool) -> Made {
 /// walls when a pocket cuts it.
 #[test]
 fn a_pocket_held_to_an_inside_bevel_cuts_nothing_into_the_part() {
-    held_to_slopes("a bevel round a pocket's mouth", &bevelled_mouth(false), 9.0, [18.0, 18.0]);
+    held_to_slopes("a bevel round a pocket's mouth", &bevelled_mouth(false), 9.0, [16.0, 16.0]);
 }
 
 /// A pocket held to a bevel round a pocket's mouth grouped with the drafted

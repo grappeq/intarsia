@@ -52,6 +52,7 @@ mod reach;
 pub use self::reach::*;
 mod down_to_part;
 use self::down_to_part::*;
+mod slopes_left;
 mod inlay_vcarve;
 use self::inlay_vcarve::*;
 mod inlay_flat;
