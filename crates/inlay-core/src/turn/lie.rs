@@ -1,32 +1,70 @@
 //! A turn of the material, and how the material lies after turns: a turn
-//! kept as an axis and an angle, a lie as the rotation of the first lie
-//! that the turns so far come to.
+//! kept as the change of lie it comes to, written as its fewest moves
+//! ([`super::moves`]), a lie as the rotation of the first lie that the turns
+//! so far come to.
 
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Serialize, Serializer};
 
+use super::moves::Move;
 use crate::geom::Point;
 
-/// The machine's axis a turn goes about: X to the right, Y to the back.
+/// The machine's axis a turn goes about: X to the right, Y to the back, Z
+/// up, about which the material only spins on the bed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Axis {
     X,
     Y,
+    Z,
 }
 
-/// A turn of the material by hand, about one of the machine's axes as the
-/// material lies when it is turned, by an angle in degrees. Only a turn over,
-/// by 180 degrees, is built; anything else is refused when it is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// A turn of the material by hand: the change of lie it comes to, one of the
+/// 24, made by moves about the machine's axes, each as the material lies
+/// when that move is made, by 90, 180 or 270 degrees, right-handed: about X
+/// by 90 the edge at the back comes up, about Y by 90 the edge on the left,
+/// and about Z by 90 the material spins counter-clockwise seen from above.
+///
+/// In the file a turn of one move is `{ "about": "y", "angle": 180 }`, as
+/// every turn written before was; one of more is `{ "moves": [{ "about":
+/// "x", "angle": 270 }, { "about": "z", "angle": 90 }] }`, the moves done in
+/// order. The core keeps only the change they come to, and writes it as its
+/// fewest moves ([`Turn::moves`]): one move in the first form, two in the
+/// second. Anything else is refused when it is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(try_from = "TurnInFile")]
 pub struct Turn {
-    pub about: Axis,
-    pub angle: u16,
+    /// The change of lie: the rotation, in the machine's axes, of the
+    /// material as it lies before the turn into how it lies after it.
+    pub(crate) change: Lie,
     /// Where the files of the stock after the turn, up to the next, are
     /// measured from in X and Y: the centre of a locator hole. None for the
     /// origin the stock has ([`crate::locate`]).
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::locate::TurnOrigin>,
+}
+
+/// How a turn of no change is written, since a turn has one move or more:
+/// spun a quarter left and a quarter right again.
+const NO_CHANGE: [Move; 2] = [Move { about: Axis::Z, angle: 90 }, Move { about: Axis::Z, angle: 270 }];
+
+impl Serialize for Turn {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let fewest = self.moves();
+        let moves: &[Move] = if fewest.is_empty() { &NO_CHANGE } else { &fewest };
+        let mut out = serializer.serialize_struct("Turn", 3)?;
+        match moves {
+            [one] => {
+                out.serialize_field("about", &one.about)?;
+                out.serialize_field("angle", &one.angle)?;
+            }
+            _ => out.serialize_field("moves", moves)?,
+        }
+        match &self.origin {
+            Some(origin) => out.serialize_field("origin", origin)?,
+            None => out.skip_field("origin")?,
+        }
+        out.end()
+    }
 }
 
 /// A turn as a file or the page may give it, before what is not built is
@@ -34,16 +72,90 @@ pub struct Turn {
 #[derive(Deserialize)]
 struct TurnInFile {
     /// The axis and the angle are kept as they are written, so that one of
-    /// another kind than it should be is refused in words.
-    #[serde(default)]
+    /// another kind than it should be is refused in words: one written as
+    /// `null` is there, as `null`, and is refused beside `moves` as any.
+    #[serde(default, deserialize_with = "written")]
     about: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "written")]
     angle: Option<serde_json::Value>,
+    /// The moves of a turn of more than one, in order, each `about` and
+    /// `angle` alone.
+    #[serde(default)]
+    moves: Option<serde_json::Value>,
     /// The 4th axis's form: to an angle counted from how the bar first lay.
     #[serde(default)]
     to: Option<serde_json::Value>,
     #[serde(default)]
     origin: Option<serde_json::Value>,
+    /// Every other field, refused in words: a later form of the turn is
+    /// never read as the part of it this version knows, which would be a
+    /// wrong lie.
+    #[serde(flatten)]
+    others: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+/// A field as it is written, `null` among the values: a field left out is
+/// None by `default`, one written is Some, `null` too.
+fn written<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(from).map(Some)
+}
+
+/// A move's axis as the file writes it, refused in words where it is not
+/// `x`, `y` or `z`.
+fn read_about(about: Option<&serde_json::Value>) -> Result<Axis, String> {
+    match about.map(serde_json::Value::as_str) {
+        Some(Some("x")) => Ok(Axis::X),
+        Some(Some("y")) => Ok(Axis::Y),
+        Some(Some("z")) => Ok(Axis::Z),
+        Some(Some(other)) => Err(format!("a turn is about \"x\", \"y\" or \"z\", not \"{other}\"")),
+        Some(None) => Err("a turn is about \"x\", \"y\" or \"z\", written as text".into()),
+        None => Err("a turn says the axis it goes about: \"x\", \"y\" or \"z\"".into()),
+    }
+}
+
+/// A move's angle as the file writes it, refused in words where it is not
+/// 90, 180 or 270 degrees.
+fn read_angle(angle: Option<&serde_json::Value>) -> Result<u16, String> {
+    match angle.map(serde_json::Value::as_f64) {
+        Some(Some(angle)) if angle == 90.0 => Ok(90),
+        Some(Some(angle)) if angle == 180.0 => Ok(180),
+        Some(Some(angle)) if angle == 270.0 => Ok(270),
+        Some(Some(angle)) => Err(format!(
+            "a turn by {} degrees is not built: by hand the material is turned by 90, 180 or 270 degrees",
+            said(angle)
+        )),
+        Some(None) => Err("a turn's angle is a number of degrees, as 90, 180 or 270, not text or anything else".into()),
+        None => Err("a turn says its angle: 90, 180 or 270 degrees".into()),
+    }
+}
+
+/// The moves of a turn of more than one as the file writes them, refused in
+/// words where they are not a list of one move or more, each `about` and
+/// `angle` alone.
+fn read_moves(moves: &serde_json::Value) -> Result<Vec<Move>, String> {
+    let Some(list) = moves.as_array() else {
+        return Err("a turn's \"moves\" is a list of moves, each { \"about\": \"x\", \"y\" or \"z\", \"angle\": 90, 180 or 270 }".into());
+    };
+    if list.is_empty() {
+        return Err("a turn's \"moves\" holds one move or more: a turn with no move is not read".into());
+    }
+    list.iter()
+        .enumerate()
+        .map(|(k, one)| {
+            let Some(fields) = one.as_object() else {
+                return Err(format!("move {} of a turn is {{ \"about\": \"x\", \"y\" or \"z\", \"angle\": 90, 180 or 270 }}", k + 1));
+            };
+            let others: Vec<String> = fields.keys().filter(|f| !matches!(f.as_str(), "about" | "angle")).map(|f| format!("\"{f}\"")).collect();
+            if !others.is_empty() {
+                return Err(format!(
+                    "move {} of a turn has \"about\" and \"angle\" alone, not {}: a move of a form this app does not know is not read",
+                    k + 1,
+                    others.join(" or ")
+                ));
+            }
+            Ok(Move { about: read_about(fields.get("about"))?, angle: read_angle(fields.get("angle"))? })
+        })
+        .collect()
 }
 
 impl TryFrom<TurnInFile> for Turn {
@@ -51,26 +163,38 @@ impl TryFrom<TurnInFile> for Turn {
 
     fn try_from(file: TurnInFile) -> Result<Self, String> {
         if file.to.is_some() {
-            return Err("a turn of the 4th axis to an angle is not built yet: only a turn over by hand, about X or Y, is".into());
+            return Err("a turn of the 4th axis to an angle is not built yet: only a turn by hand, about X, Y or Z, is".into());
         }
-        let about = match file.about.as_ref().map(serde_json::Value::as_str) {
-            Some(Some("x")) => Axis::X,
-            Some(Some("y")) => Axis::Y,
-            Some(Some("z")) => return Err("a turn about Z is not built yet: only a turn over, about X or Y, is".into()),
-            Some(Some(other)) => return Err(format!("a turn is about \"x\" or \"y\", not \"{other}\"")),
-            Some(None) => return Err("a turn is about \"x\" or \"y\", written as text".into()),
-            None => return Err("a turn says the axis it goes about: \"x\" or \"y\"".into()),
+        let turn = match &file.moves {
+            Some(moves) => {
+                if file.about.is_some() || file.angle.is_some() {
+                    return Err("a turn has \"moves\", or \"about\" and \"angle\" for one move, not both".into());
+                }
+                let moves = read_moves(moves)?;
+                let origin = crate::locate::TurnOrigin::read(file.origin.as_ref())?;
+                Turn { origin, ..Turn::of_moves(&moves) }
+            }
+            None => {
+                // Alone, a null axis or angle is none said.
+                let given = |v: &Option<serde_json::Value>| v.as_ref().filter(|v| !v.is_null()).cloned();
+                let about = read_about(given(&file.about).as_ref())?;
+                let origin = crate::locate::TurnOrigin::read(file.origin.as_ref())?;
+                let angle = read_angle(given(&file.angle).as_ref())?;
+                Turn { origin, ..Turn::by(about, angle) }
+            }
         };
-        let origin = crate::locate::TurnOrigin::read(file.origin.as_ref())?;
-        match file.angle.as_ref().map(serde_json::Value::as_f64) {
-            Some(Some(angle)) if angle == 180.0 => Ok(Turn { about, angle: 180, origin }),
-            Some(Some(angle)) => Err(format!(
-                "a turn by {} degrees is not built yet: by hand the material is turned over, by 180 degrees",
-                said(angle)
-            )),
-            Some(None) => Err("a turn's angle is a number of degrees, as 180, not text or anything else".into()),
-            None => Err("a turn says its angle: 180 degrees".into()),
+        if turn.origin.is_some() && !turn.is_over() {
+            return Err("only a turn over, about X or Y by 180 degrees, takes its origin on a locator hole".into());
         }
+        // The step's kind, where it is handed on with the turn's own fields.
+        let others: Vec<String> = file.others.keys().filter(|k| *k != "type").map(|k| format!("\"{k}\"")).collect();
+        if !others.is_empty() {
+            return Err(format!(
+                "a turn has \"about\" and \"angle\", or \"moves\", and \"origin\" alone, not {}: a turn of a form this app does not know is not read",
+                others.join(" or ")
+            ));
+        }
+        Ok(turn)
     }
 }
 
@@ -83,35 +207,75 @@ fn said(value: f64) -> String {
 impl Turn {
     /// A turn over about `about`, by 180 degrees.
     pub fn over(about: Axis) -> Turn {
-        Turn { about, angle: 180, origin: None }
+        Turn::by(about, 180)
     }
 
-    /// The rotation the turn makes, of directions in the frame of the
-    /// material as it lies before it: a quarter turn's cosine and sine are
-    /// whole numbers, so it is exact.
-    fn rotation(self) -> [[i8; 3]; 3] {
-        let (c, s) = match (self.angle / 90) % 4 {
-            0 => (1, 0),
-            1 => (0, 1),
-            2 => (-1, 0),
-            _ => (0, -1),
-        };
-        match self.about {
-            Axis::X => [[1, 0, 0], [0, c, -s], [0, s, c]],
-            Axis::Y => [[c, 0, s], [0, 1, 0], [-s, 0, c]],
+    /// A turn by hand of one move, about `about` by `angle` degrees, 90, 180
+    /// or 270.
+    pub fn by(about: Axis, angle: u16) -> Turn {
+        Turn::of_moves(&[Move { about, angle }])
+    }
+
+    /// The turn that `moves` make, done in order, each about the machine's
+    /// axis as the material lies when that move is made.
+    pub fn of_moves(moves: &[Move]) -> Turn {
+        Turn { change: moves.iter().fold(Lie::FIRST, |lie, m| lie.moved(*m)), origin: None }
+    }
+
+    /// The turn that takes the material from lying as `from` to lying as
+    /// `to`.
+    pub fn between(from: Lie, to: Lie) -> Turn {
+        Turn { change: from.change_to(to), origin: None }
+    }
+
+    /// The change of lie the turn comes to: the material as it lies before
+    /// it turned into how it lies after, as a lie of the first.
+    pub fn change(self) -> Lie {
+        self.change
+    }
+
+    /// The fewest moves that make the turn, in order ([`super::moves::fewest`]):
+    /// none for a turn of no change, never more than two.
+    pub fn moves(self) -> Vec<Move> {
+        super::moves::fewest(self.change)
+    }
+
+    /// For one turn over, about X or Y by 180 degrees, the axis it goes
+    /// about; None for every other turn. Pin holes are mirrored about its
+    /// line, and only it takes its origin on a locator hole.
+    pub fn over_about(self) -> Option<Axis> {
+        match self.moves().as_slice() {
+            [Move { about: about @ (Axis::X | Axis::Y), angle: 180 }] => Some(*about),
+            _ => None,
         }
     }
 
-    /// The turn in words, as its step says it: "turned over about Y".
+    /// Whether it turns the material over: one turn about X or Y by 180
+    /// degrees, so that the face underneath comes up with the edges where
+    /// they lay or end for end.
+    pub fn is_over(self) -> bool {
+        self.over_about().is_some()
+    }
+
+    /// Whether it keeps every edge along X and Y where it lay or turns it
+    /// end for end: a turn over, a spin half round, or no change. Not a
+    /// quarter turn, onto an edge or spun a quarter on the bed.
+    pub fn keeps_the_axes(self) -> bool {
+        self.change.plan_flips().is_some()
+    }
+
+    /// The turn in words, as its step says it, of the material as it lies
+    /// before the turn: "turned over about Y", "turned a quarter about X: the
+    /// edge at the back comes up", "spun a quarter on the bed: the edge on the
+    /// right goes to the back"; of two moves, each, the second after "then".
+    /// Never the angle alone. Of a turn of no change, that the material lies
+    /// as it lay.
     pub fn words(self) -> String {
-        let axis = match self.about {
-            Axis::X => "X",
-            Axis::Y => "Y",
-        };
-        match self.angle {
-            180 => format!("turned over about {axis}"),
-            angle => format!("turned by {angle} degrees about {axis}"),
+        let moves = self.moves();
+        if moves.is_empty() {
+            return "turned by hand and back: the material lies as it lay".to_string();
         }
+        moves.iter().map(|m| m.plain_words()).collect::<Vec<_>>().join(", then ")
     }
 }
 
@@ -141,6 +305,35 @@ impl Face {
             Face::Left => "the left edge",
         }
     }
+
+    /// The six, in the order a tie between them is settled by
+    /// ([`super::nearest`]).
+    pub const ALL: [Face; 6] = [Face::Top, Face::Bottom, Face::Front, Face::Right, Face::Back, Face::Left];
+
+    /// The direction the face looks out to, as the material first lay.
+    pub fn out(self) -> [i8; 3] {
+        match self {
+            Face::Top => [0, 0, 1],
+            Face::Bottom => [0, 0, -1],
+            Face::Front => [0, -1, 0],
+            Face::Right => [1, 0, 0],
+            Face::Back => [0, 1, 0],
+            Face::Left => [-1, 0, 0],
+        }
+    }
+
+    /// The face whose outward direction, as the material first lay, is
+    /// `d`: one of the six directions along an axis.
+    fn facing(d: [i8; 3]) -> Face {
+        match d {
+            [0, 0, 1] => Face::Top,
+            [0, 0, -1] => Face::Bottom,
+            [0, -1, 0] => Face::Front,
+            [1, 0, 0] => Face::Right,
+            [0, 1, 0] => Face::Back,
+            _ => Face::Left,
+        }
+    }
 }
 
 /// How the material lies: the rotation that takes a direction of the
@@ -164,7 +357,18 @@ impl Lie {
 
     /// The material as it lies once `turn` is done to it as it lies now.
     pub fn turned(self, turn: Turn) -> Lie {
-        let r = turn.rotation();
+        self.then(turn.change)
+    }
+
+    /// The material as it lies once the move `m` is made as it lies now.
+    pub fn moved(self, m: Move) -> Lie {
+        self.then(Lie { m: m.rotation() })
+    }
+
+    /// The lie `change`, a rotation in the machine's axes, done after this
+    /// one.
+    fn then(self, change: Lie) -> Lie {
+        let r = change.m;
         let mut m = [[0i8; 3]; 3];
         for (i, row) in m.iter_mut().enumerate() {
             for (j, v) in row.iter_mut().enumerate() {
@@ -174,23 +378,60 @@ impl Lie {
         Lie { m }
     }
 
+    /// The change that takes the material from lying as this to lying as
+    /// `to`: `self.then(change) == to`.
+    pub fn change_to(self, to: Lie) -> Lie {
+        self.inverse().then(to)
+    }
+
+    /// The lie whose rotation is `m`, row by row, where `m` is one of the 24:
+    /// each row and each column one ±1, turning without mirroring. None for
+    /// any other.
+    pub fn of_rotation(m: [[i8; 3]; 3]) -> Option<Lie> {
+        let ones = |v: [i8; 3]| v.iter().all(|x| (-1..=1).contains(x)) && v.iter().map(|x| x.unsigned_abs()).sum::<u8>() == 1;
+        let columns = [0, 1, 2].map(|j| [m[0][j], m[1][j], m[2][j]]);
+        if !m.iter().all(|row| ones(*row)) || !columns.iter().all(|c| ones(*c)) {
+            return None;
+        }
+        let a = m.map(|r| r.map(i32::from));
+        let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+            + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+        (det == 1).then_some(Lie { m })
+    }
+
     /// The rotation, row by row.
     pub fn rotation(self) -> [[i8; 3]; 3] {
         self.m
+    }
+
+    /// The face of the material as it first lay that faces `d` now, one of
+    /// the six directions along the machine's axes.
+    pub fn face_at(self, d: [i8; 3]) -> Face {
+        // The inverse of a rotation is its transpose.
+        let m = self.m;
+        Face::facing([0, 1, 2].map(|j| (0..3).map(|i| m[i][j] * d[i]).sum()))
+    }
+
+    /// The lie that undoes this one: the turn back to the first lie, as a
+    /// lie of the material as it lies now. Its own, for a lie that turns
+    /// each axis end for end or keeps it, as a turn over does.
+    pub fn inverse(self) -> Lie {
+        let m = self.m;
+        Lie { m: [0, 1, 2].map(|i| [m[0][i], m[1][i], m[2][i]]) }
     }
 
     /// The face of the material as it first lay that is up now.
     pub fn up(self) -> Face {
         // The direction that is turned to +Z is the third row of the
         // rotation, as its inverse is its transpose.
-        match self.m[2] {
-            [0, 0, 1] => Face::Top,
-            [0, 0, -1] => Face::Bottom,
-            [0, -1, 0] => Face::Front,
-            [1, 0, 0] => Face::Right,
-            [0, 1, 0] => Face::Back,
-            _ => Face::Left,
-        }
+        Face::facing(self.m[2])
+    }
+
+    /// The face of the material as it first lay that is at the front now:
+    /// the one that faces -Y.
+    pub fn front(self) -> Face {
+        let [x, y, z] = self.m[1];
+        Face::facing([-x, -y, -z])
     }
 
     /// How large the material is as it lies, from its size as it first lay:
@@ -244,12 +485,18 @@ impl Lie {
 
     /// How the material lies, in words, against how it first lay: "turned
     /// over about Y: the left edge is now on the right". None for the first
-    /// lie.
+    /// lie. The lies a turn over brings, one after another, say how the edges
+    /// lie; every other says the face up and the face at the front:
+    /// "spun on the bed: the face first up still up, the left edge now at the
+    /// front", "turned over and spun: the face first underneath up, ...",
+    /// "stood on an edge: the back edge up, the face first up now at the
+    /// front".
     pub fn words(self) -> Option<String> {
         if self == Lie::FIRST {
             return None;
         }
         let diagonal = |x: i8, y: i8, z: i8| self.m == [[x, 0, 0], [0, y, 0], [0, 0, z]];
+        let front = self.front().words();
         Some(if diagonal(-1, 1, -1) {
             "turned over about Y: the left edge is now on the right".to_string()
         } else if diagonal(1, -1, -1) {
@@ -257,7 +504,11 @@ impl Lie {
         } else if diagonal(-1, -1, 1) {
             "spun half round: the left edge is now on the right, the front edge at the back".to_string()
         } else {
-            format!("turned: {} up", self.up().words())
+            match self.up() {
+                Face::Top => format!("spun on the bed: the face first up still up, {front} now at the front"),
+                Face::Bottom => format!("turned over and spun: the face first underneath up, {front} now at the front"),
+                edge => format!("stood on an edge: {} up, {front} now at the front", edge.words()),
+            }
         })
     }
 }

@@ -21,10 +21,15 @@
 //! given to the step as they stand there ([`tabs`]).
 
 mod lie;
+pub mod moves;
+pub mod nearest;
+pub(crate) mod page;
 pub mod place;
 pub mod shapes;
+pub mod unbuilt;
 pub mod unreached;
 pub use lie::{Axis, Face, Lie, Turn};
+pub use moves::{Move, MoveSaid, TurnSaid};
 pub(crate) mod tabs;
 
 use std::borrow::Cow;
@@ -110,7 +115,11 @@ pub fn key(project: &Project, index: usize) -> String {
         Some(&stretch) if stretch > 0 => format!("|turned {stretch} {:?}", lies(project)[index].rotation()),
         _ => String::new(),
     };
-    // And where its file is measured from, and what pin holes mirror about.
+    // And where its file is measured from, and what pin holes mirror about:
+    // nothing for a step the lie refuses, where no file is made.
+    if unbuilt::refusal(project, index).is_some() {
+        return turned;
+    }
     turned + &crate::locate::key(project, index)
 }
 
@@ -140,9 +149,16 @@ pub fn part_key(project: &Project, index: usize) -> String {
 ///
 /// A drawn shape keeps its place in the material: turned over about Y, a
 /// point `x, y` of a drawing `w` wide comes to `w - x, y`; about X, to
-/// `x, h - y`. The outlines keep their winding and their points' order, so
-/// that tabs placed on them stay where they were put, and every builder cuts
-/// them as it cuts any shape.
+/// `x, h - y`; spun a quarter on the bed (about Z by 90), to `h - y, x` on a
+/// page `h` wide and `w` deep. The outlines keep their winding and their
+/// points' order, so that tabs placed on them stay where they were put, and
+/// every builder cuts them as it cuts any shape.
+///
+/// With any lie the page is as wide and deep, and the material as thick
+/// (`base.thickness`), as [`Lie::size`] has them, so that every builder and
+/// every check of a step reads them as the material lies. With an edge up
+/// the page is the edge's ([`page`]), and only the part's shapes of that
+/// edge are on it.
 pub fn as_it_lies(project: &Project, index: usize) -> Cow<'_, Project> {
     of_stretch(project, index, true)
 }
@@ -173,19 +189,27 @@ fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
         }
     }
     let size = crate::views::size_of(project);
-    if let Some(design) = &mut out.design {
-        if let Some(flips) = lie.plan_flips().filter(|_| lay) {
-            self::lay(design, flips);
-            // The parts placed as the material lies, so that a part's
-            // shapes of the face up are cut from its heights there. One
-            // that cannot be laid over stands as it was, and a step on its
-            // shapes is refused ([`place::unlaid`]).
-            for placed in &mut design.models {
-                if let Some(lying) = place::placed_as_lying(placed, lie, size) {
-                    *placed = lying;
-                }
+    if let Some(design) = out.design.as_mut().filter(|_| lay) {
+        match lie.plan_flips() {
+            Some(flips) => self::lay(design, flips),
+            // Spun a quarter, or stood on an edge: the page turned, or the
+            // edge's page ([`page::lay`]).
+            None => page::lay(design, lie, size),
+        }
+        // The parts placed as the material lies, so that a part's shapes of
+        // the face up are cut from its heights there. One that cannot be
+        // placed so stands as it was, and a step on its shapes is refused
+        // ([`place::unlaid`]).
+        for placed in &mut design.models {
+            if let Some(lying) = place::placed_as_lying(placed, lie, size) {
+                *placed = lying;
             }
         }
+    }
+    // The material as thick as it lies: stood on an edge, its width or its
+    // depth. The lies of the turns over keep the thickness as it is.
+    if lay && lie.plan_flips().is_none() {
+        out.base.thickness = lie.size(size)[2];
     }
     if let Cow::Owned(kept) = shapes::of_face(&out, lie.up()) {
         out = kept;
@@ -231,7 +255,10 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 }
 
 /// What keeps step `index` from being cut where it stands, of the turns, in
-/// words: after a turn, a lie the drawing is not turned into, and a step on
+/// words: a glue-up, a sawing off or an inlay's step with an edge up or
+/// after a cut on an edge, that alone ([`unbuilt::refusal`]); pin holes before a turn that is not a turn over
+/// ([`unbuilt::pins`]); drawn shapes with an edge up
+/// ([`unbuilt::step_refusal`]); after a turn, a step on
 /// the part's shapes of a kind not built there yet (all but pockets,
 /// contours, drillings, threads and chamfers), and a step on the shapes of
 /// a part that cannot be placed as the material lies; anywhere, a
@@ -241,15 +268,23 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 /// step, and for every step of a list with no turn whose shapes are of the
 /// face first up, as every shape written before slice 3 is.
 pub fn refusals(project: &Project, index: usize) -> Vec<String> {
+    match unbuilt::refusal(project, index) {
+        Some(refused) => vec![refused],
+        None => step_refusals(project, index),
+    }
+}
+
+/// [`refusals`], the stock aside: what keeps step `index` from being cut on
+/// the lie it stands on, of its shapes and its kind.
+pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let Some(step) = project.steps.get(index) else {
         return Vec::new();
     };
     let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
     let lie = lies(project).get(index).copied().unwrap_or(Lie::FIRST);
-    let mut out = Vec::new();
-    if after && lie.plan_flips().is_none() {
-        out.push("The material lies in a way its drawing is not turned into yet: only a turn over is built.".to_string());
-    }
+    let mut out: Vec<String> = unbuilt::pins(project, index).into_iter().collect();
+    // What the lie it stands on refuses of the step, the stock aside.
+    out.extend(unbuilt::step_refusal(project, index));
     let up = lie.up();
     let mut others: Vec<Face> = Vec::new();
     for region in project.design.iter().flat_map(|d| &d.regions).filter(|r| step.region_ids.contains(&r.id)) {
@@ -315,7 +350,10 @@ pub fn one_stretch(project: &Project, step_ids: &[String]) -> Result<(), Vec<Str
 /// What a file of the stock says of the side up, in its header and its
 /// name, in a list with a turn that counts: before the first turn the side
 /// alone ("Side 1 up"); after it the side, how the material lies, where the
-/// origin is taken and what the depths count on. Nothing in a list with no
+/// origin is taken and what the depths count on. How the material lies is
+/// one line for a lie the turns over and the half spin reach, as it always
+/// was; for any other, where the material ends up and the moves of the turn
+/// that began the side, numbered ([`moves::header`]). Nothing in a list with no
 /// turn that counts, and nothing for a plug's or an insert's board, which is
 /// not the stock.
 ///
@@ -342,20 +380,37 @@ impl FileSide {
         if stretch == 0 {
             return FileSide { lines: vec![up], name: Some(side), origin: None };
         }
-        let lie = lies(project)[index];
-        let how = lie.words().unwrap_or_else(|| "as it first lay".to_string());
-        let mut lines = vec![format!("{up}, {how}")];
+        let lies = lies(project);
+        let lie = lies[index];
+        // The lies the turns over and the half spin reach keep the line they
+        // always had; every other says where the material ends up and the
+        // moves of the turn that began the side.
+        let start = stretch_start(project, index);
+        let mut lines = match turn_of(project, &project.steps[start]).filter(|_| lie.plan_flips().is_none()) {
+            Some(turn) => {
+                let before = start.checked_sub(1).map_or(Lie::FIRST, |at| lies[at]);
+                moves::header(&side, &side_name(stretch), before, turn)
+            }
+            None => {
+                let how = lie.words().unwrap_or_else(|| "as it first lay".to_string());
+                vec![format!("{up}, {how}")]
+            }
+        };
         let origin = crate::locate::side_origin(project, index);
         match &origin {
             Some(origin) => lines.extend(origin.lines.iter().cloned()),
             None => lines.push("X0 Y0 and Z0 are taken on the stock as it lies now".to_string()),
         }
         // With Z0 on the bed every file says to check the thickness already.
+        // The thickness as the material lies: its width or its depth where
+        // it stands on an edge.
         if project.base.origin.z == OriginZ::Top {
-            lines.push(format!(
-                "Its depths count on the stock being {} mm thick, as the project says",
-                said(project.base.thickness)
-            ));
+            let thick = said(lie.size(crate::views::size_of(project))[2]);
+            lines.push(match lie.up() {
+                Face::Top | Face::Bottom => format!("Its depths count on the stock being {thick} mm thick, as the project says"),
+                Face::Left | Face::Right => format!("Its depths count on the stock being {thick} mm thick as it stands, its width as the project says"),
+                Face::Front | Face::Back => format!("Its depths count on the stock being {thick} mm thick as it stands, its depth as the project says"),
+            });
         }
         lines.extend(crate::locate::on_pins(project, index));
         FileSide { lines, name: Some(side), origin }
@@ -439,8 +494,12 @@ pub struct StepSide {
     pub side_name: String,
     /// The face of the material, as it first lay, that is up as the step is
     /// cut: "top" for the face first up, "bottom" for its opposite. After a
-    /// second turn over, side 3 is the top again.
+    /// second turn over, side 3 is the top again. The same as `up`.
     pub face: Face,
+    /// The faces of the material, as it first lay, that are up and at the
+    /// front as the step is cut.
+    pub up: Face,
+    pub front: Face,
     /// How many turns that count stand at or above it: 0 before the first.
     pub stretch: usize,
     /// How the material lies, in words, against how it first lay. None for
@@ -449,33 +508,64 @@ pub struct StepSide {
     /// The rotation of the first lie into this one, row by row: a direction
     /// `v` of the material as it first lay is `rotation · v` now.
     pub rotation: [[i8; 3]; 3],
+    /// How large the material is as it lies at the step: width (X), depth
+    /// (Y) and thickness (Z), mm.
+    pub size: [f64; 3],
     /// Of a turn: the turn in words. A turn's side and lie are how the
     /// material lies once it is done.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
+    /// Of a turn: its fewest moves in order ([`Turn::moves`]), each as the
+    /// file writes it (`about`, `angle`) and in the operator's words, from
+    /// how the material lies before it; none for a turn of no change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moves: Option<Vec<MoveSaid>>,
+    /// Of a turn: where the material ends up, "Up: the front edge. At the
+    /// front: the face first underneath."; of a turn of no change, that the
+    /// material lies as it lay, before that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<String>,
 }
 
 /// Each step of the list with the side it is cut from and how the material
 /// lies, in the order of the list.
 pub fn step_sides(project: &Project) -> Vec<StepSide> {
     let stretches = stretches(project);
+    let size = crate::views::size_of(project);
+    let lies = lies(project);
     project
         .steps
         .iter()
-        .zip(lies(project))
+        .enumerate()
         .zip(stretches)
-        .map(|((step, lie), stretch)| StepSide {
-            step_id: step.id.clone(),
-            side: stretch + 1,
-            side_name: side_name(stretch + 1),
-            face: lie.up(),
-            stretch,
-            lie: lie.words(),
-            rotation: lie.rotation(),
-            turn: match step.task {
-                Task::Turn(turn) => Some(turn.words()),
+        .map(|((at, step), stretch)| {
+            let lie = lies[at];
+            // A turn that counts, made from how the material lay above it;
+            // a suppressed turn is said as made from there too, and does
+            // nothing.
+            let before = at.checked_sub(1).map_or(Lie::FIRST, |above| lies[above]);
+            let said = match step.task {
+                Task::Turn(turn) => Some(TurnSaid::of(before, turn)),
                 _ => None,
-            },
+            };
+            StepSide {
+                step_id: step.id.clone(),
+                side: stretch + 1,
+                side_name: side_name(stretch + 1),
+                face: lie.up(),
+                up: lie.up(),
+                front: lie.front(),
+                stretch,
+                lie: lie.words(),
+                rotation: lie.rotation(),
+                size: lie.size(size),
+                turn: match step.task {
+                    Task::Turn(turn) => Some(turn.words()),
+                    _ => None,
+                },
+                moves: said.as_ref().map(|s| s.moves.clone()),
+                ends: said.map(|s| s.ends),
+            }
         })
         .collect()
 }

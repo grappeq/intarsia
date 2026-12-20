@@ -94,7 +94,9 @@ fn every_point_of_the_part_lies_where_the_turn_takes_it() {
 
 /// Turned over about Y, a place `x, y, z` of a material `w` wide and `t`
 /// thick lies at `w - x, y, t - z`; about X at `x, h - y, t - z`; spun half
-/// round at `w - x, h - y, z`. A lie that does not keep the axes has none.
+/// round at `w - x, h - y, z`. Stood on its back edge (about X by 90), at
+/// `x, t - z, y`; spun a quarter (about Z by 90), at `h - y, x, z`: as
+/// `Lie::point` has it, Z there being below the face up.
 #[test]
 fn a_point_lies_where_the_turn_takes_it() {
     let size = [70.0, 50.0, 12.0];
@@ -104,8 +106,18 @@ fn a_point_lies_where_the_turn_takes_it() {
     assert_eq!(point_as_lying(by(&[Axis::X]), size, p), Some([10.0, 43.0, 9.0]));
     assert_eq!(point_as_lying(by(&[Axis::X, Axis::Y]), size, p), Some([60.0, 43.0, 3.0]));
     assert_eq!(point_as_lying(Lie::FIRST, size, p), Some(p));
-    let quarter = Lie::FIRST.turned(Turn { about: Axis::X, angle: 90, origin: None });
-    assert_eq!(point_as_lying(quarter, size, p), None);
+    let quarter = Lie::FIRST.turned(Turn::by(Axis::X, 90));
+    assert_eq!(point_as_lying(quarter, size, p), Some([10.0, 9.0, 7.0]));
+    let spun = Lie::FIRST.turned(Turn::by(Axis::Z, 90));
+    assert_eq!(point_as_lying(spun, size, p), Some([43.0, 10.0, 3.0]));
+    // As `Lie::point` has every place, of every lie.
+    for lie in super::quarter::all_lies() {
+        let [x, y, z] = point_as_lying(lie, size, p).unwrap();
+        let along = lie.size(size);
+        let q = lie.point([p[0], p[1], p[2] - size[2]], size);
+        assert!((x - q[0]).abs() < 1e-9 && (y - q[1]).abs() < 1e-9 && (z - along[2] - q[2]).abs() < 1e-9, "{:?}", lie.rotation());
+    }
+    // A part turned by 23 degrees in its place is not placed with an edge up.
     assert!(placed_as_lying(&placings()[0], quarter, size).is_none());
 }
 

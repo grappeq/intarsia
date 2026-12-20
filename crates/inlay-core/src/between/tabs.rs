@@ -109,13 +109,13 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
         let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
         let t = lie.size(list.size)[2];
         let tools = web::tools_of(went, list.files);
-        let flip = Flip::on(lie, end, nx, ny);
-        // The step's own grid, as its frame has it.
-        let start = crate::sheet::start(lie, list.size, cell, [nx, ny]);
+        // The step's own grid, as its frame has it: on the one sheet.
+        let crate::sheet::Lying { n: [sx, sy], start, .. } = crate::sheet::Block::seen(list.size, cell, end, [nx, ny]).lying(lie);
+        let flip = Flip::on(lie, end, sx, sy);
         for tab in &built.tabs {
             // Its cells as the step's frame has them.
             let outline = Region::new(tab.outline.clone());
-            let Some(window) = window_of(&tab.outline, cell, start, nx, ny) else {
+            let Some(window) = window_of(&tab.outline, cell, start, sx, sy) else {
                 continue;
             };
             let depths = web::depths(&went.segments, &tools, window, cell, start);

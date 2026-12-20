@@ -52,6 +52,25 @@ impl StockTimeline {
         self.timeline.snapshots.get(at).map(|shot| shot.start.to_vec()).unwrap_or_default()
     }
 
+    /// The cells along X and Y of the heights at a point of the list, as the
+    /// material lies there, `[nx, ny]`: the timeline's `nx` and `ny`, which
+    /// are the first lie's, with the face first up or underneath up and not
+    /// spun a quarter; spun a quarter round on the bed `[ny, nx]`; with an
+    /// edge up the cells of the edge's page. Empty for a point the list does
+    /// not have.
+    #[wasm_bindgen(js_name = gridSize)]
+    pub fn grid_size(&self, at: usize) -> Vec<u32> {
+        self.timeline.snapshots.get(at).map(|shot| vec![shot.nx as u32, shot.ny as u32]).unwrap_or_default()
+    }
+
+    /// How thick the material is as it lies at a point of the list, mm: the
+    /// project's thickness with the face first up or underneath up. NaN for
+    /// a point the list does not have.
+    #[wasm_bindgen(js_name = thicknessAsItLies)]
+    pub fn thickness_as_it_lies(&self, at: usize) -> f64 {
+        self.timeline.snapshots.get(at).map_or(f64::NAN, |shot| shot.thickness)
+    }
+
     /// What is left between the sides over the rectangle from `x0`, `y0` to
     /// `x1`, `y1` mm of the stock as it lies at a point of the list, as
     /// `Left` JSON: `{ thinnest, at, cells, open }`, the thinnest material
@@ -137,5 +156,37 @@ mod tests {
         assert_eq!(timeline.grid_start(0), vec![0.0, 0.0]);
         let start = timeline.grid_start(1);
         assert!((start[0] - 0.02).abs() < 1e-9 && start[1] == 0.0, "{start:?}");
+    }
+
+    /// Spun a quarter round on the bed, the heights handed out are `ny` by
+    /// `nx` of the first lie, and say so; the thickness as it lies is the
+    /// project's. What is left and how thick it is are read on that grid:
+    /// the hole, drawn 20 to 30 across and up, lies 20 to 30 up and, of a
+    /// material `h` deep, `h - 30` to `h - 20` across.
+    #[test]
+    fn the_grid_of_a_spun_stock_reaches_the_page() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v21-turns.json");
+        let mut project = serde_json::to_value(inlay_core::project::project_from_file_json(text).unwrap()).unwrap();
+        let spin = serde_json::json!({"id": "s", "name": "s", "material": "hardwood", "regionIds": [], "task": {"type": "turn", "about": "z", "angle": 90}});
+        let pocket = serde_json::json!({"id": "a", "name": "a", "material": "hardwood", "regionIds": [0],
+            "task": {"type": "pocket", "depth": 1.0, "startDepth": 0.0, "pattern": "offset", "clearingToolIds": ["t-endmill"]}});
+        project["steps"] = serde_json::json!([pocket, spin]);
+        // Not square, nor a whole number of cells across.
+        project["design"]["width"] = serde_json::json!(80.03);
+        let h = project["design"]["height"].as_f64().unwrap();
+        let project: inlay_core::project::Project = serde_json::from_value(project).unwrap();
+        let timeline = StockTimeline { timeline: inlay_core::timeline::timeline(&project).unwrap(), sides: Vec::new() };
+        let (nx, ny) = (timeline.timeline.nx as u32, timeline.timeline.ny as u32);
+        assert_ne!(nx, ny);
+        assert_eq!((timeline.grid_size(0), timeline.grid_size(1)), (vec![nx, ny], vec![nx, ny]));
+        assert_eq!(timeline.grid_size(2), vec![ny, nx]);
+        assert_eq!(timeline.heights(2).len(), (nx * ny) as usize);
+        assert!(timeline.grid_size(3).is_empty() && timeline.thickness_as_it_lies(3).is_nan());
+        assert!((0..3).all(|at| timeline.thickness_as_it_lies(at) == project.base.thickness));
+        // Pocketed 1 deep, the square round the hole; the hole uncut.
+        let t = project.base.thickness;
+        assert!((timeline.thickness_at(2, h - 15.0, 15.0) - (t - 1.0)).abs() < 1e-3);
+        assert!((timeline.thickness_at(2, h - 25.0, 25.0) - t).abs() < 1e-3);
+        assert!(timeline.thickness_at(2, h + 1.0, 15.0).is_nan());
     }
 }

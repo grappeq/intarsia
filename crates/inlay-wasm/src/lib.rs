@@ -5,7 +5,10 @@
 
 mod faces;
 mod held;
+mod nearest;
+mod pages;
 mod problems;
+mod seen;
 mod sides;
 mod thread_numbers;
 mod views;
@@ -777,7 +780,9 @@ pub struct StockTimeline {
 
 #[wasm_bindgen]
 impl StockTimeline {
-    /// `TimelineInfo` as JSON: the grid, the inlays glued in, the files
+    /// `TimelineInfo` as JSON: the grid (its `nx`, `ny` and `thickness` the
+    /// material's as it first lay: each stock has its own, as it lies, from
+    /// `gridSize` and `thicknessAsItLies`), the inlays glued in, the files
     /// for the stock, and each step with its problems (each as
     /// [`problems_json`] gives it, as are a file's and a part's), errors and seat, and
     /// what the stock holds over each part checked after it and what it cut

@@ -88,26 +88,27 @@ fn with_turn_task(task: &str) -> String {
     serde_json::to_string_pretty(&file).unwrap()
 }
 
-/// Of a turn, only a turn over about X or Y is built: any other is refused
-/// when it is read, in plain words that say what is not built yet.
+/// Of a turn, one by hand about X, Y or Z by 90, 180 or 270 degrees is
+/// read: any other is refused when it is read, in plain words that say what
+/// is taken.
 #[test]
 fn a_turn_not_built_yet_is_refused_in_words() {
     for (task, words) in [
-        (r#"{ "type": "turn", "about": "y", "angle": 90 }"#, "a turn by 90 degrees is not built yet"),
-        (r#"{ "type": "turn", "about": "x", "angle": 270 }"#, "a turn by 270 degrees is not built yet"),
-        (r#"{ "type": "turn", "about": "y", "angle": 45.5 }"#, "a turn by 45.5 degrees is not built yet"),
+        (r#"{ "type": "turn", "about": "y", "angle": 45.5 }"#, "a turn by 45.5 degrees is not built: by hand the material is turned by 90, 180 or 270 degrees"),
+        (r#"{ "type": "turn", "about": "z", "angle": 360 }"#, "a turn by 360 degrees is not built"),
+        (r#"{ "type": "turn", "about": "x", "angle": -90 }"#, "a turn by -90 degrees is not built"),
+        (r#"{ "type": "turn", "about": "y", "angle": 0 }"#, "a turn by 0 degrees is not built"),
         (r#"{ "type": "turn", "to": 90 }"#, "a turn of the 4th axis to an angle is not built yet"),
         (r#"{ "type": "turn", "about": "x", "to": 90 }"#, "a turn of the 4th axis to an angle is not built yet"),
-        (r#"{ "type": "turn", "about": "z", "angle": 180 }"#, "a turn about Z is not built yet"),
-        (r#"{ "type": "turn", "about": "w", "angle": 180 }"#, "a turn is about \"x\" or \"y\", not \"w\""),
+        (r#"{ "type": "turn", "about": "w", "angle": 180 }"#, "a turn is about \"x\", \"y\" or \"z\", not \"w\""),
         (r#"{ "type": "turn", "angle": 180 }"#, "a turn says the axis it goes about"),
-        (r#"{ "type": "turn", "about": "y" }"#, "a turn says its angle"),
+        (r#"{ "type": "turn", "about": "y" }"#, "a turn says its angle: 90, 180 or 270 degrees"),
         (r#"{ "type": "turn", "about": "y", "turnedOver": true }"#, "a turn says its angle"),
         (r#"{ "type": "turn", "about": "y", "angle": null }"#, "a turn says its angle"),
-        (r#"{ "type": "turn", "about": "y", "angle": "180" }"#, "a turn's angle is a number of degrees, as 180"),
-        (r#"{ "type": "turn", "about": "x", "angle": [180] }"#, "a turn's angle is a number of degrees, as 180"),
-        (r#"{ "type": "turn", "about": "x", "angle": true }"#, "a turn's angle is a number of degrees, as 180"),
-        (r#"{ "type": "turn", "about": 1, "angle": 180 }"#, "a turn is about \"x\" or \"y\", written as text"),
+        (r#"{ "type": "turn", "about": "y", "angle": "180" }"#, "a turn's angle is a number of degrees, as 90, 180 or 270"),
+        (r#"{ "type": "turn", "about": "x", "angle": [180] }"#, "a turn's angle is a number of degrees"),
+        (r#"{ "type": "turn", "about": "x", "angle": true }"#, "a turn's angle is a number of degrees"),
+        (r#"{ "type": "turn", "about": 1, "angle": 180 }"#, "a turn is about \"x\", \"y\" or \"z\", written as text"),
     ] {
         match project_from_file_json(&with_turn_task(task)) {
             Err(FileError::Invalid(said)) => assert!(said.contains(words), "{task}: {said}"),
@@ -132,4 +133,35 @@ fn a_turn_is_done_by_hand_and_ends_a_file() {
     let mut q = p.clone();
     q.steps[2].suppressed = true;
     assert_eq!(crate::timeline::file_numbers(&q), vec![Some(1), Some(1), None, Some(1)]);
+}
+
+/// A turn with a field it does not have is refused on reading, in words
+/// that name the field: a later form of the turn, as several moves in one
+/// step, is never read as its first move alone, which would be a wrong lie.
+#[test]
+fn a_turn_with_a_field_it_does_not_have_is_refused_naming_it() {
+    for (task, words) in [
+        (r#"{ "type": "turn", "about": "x", "angle": 90, "then": [{ "about": "z", "angle": 90 }] }"#, "not \"then\""),
+        (r#"{ "type": "turn", "about": "z", "angle": 270, "speed": null }"#, "not \"speed\""),
+        (r#"{ "type": "turn", "about": "z", "angle": 90, "b": 1, "a": 2 }"#, "not \"a\" or \"b\""),
+    ] {
+        match project_from_file_json(&with_turn_task(task)) {
+            Err(FileError::Invalid(said)) => {
+                assert!(said.contains(words) && said.contains("a turn has \"about\" and \"angle\", or \"moves\", and \"origin\" alone"), "{task}: {said}")
+            }
+            other => panic!("{task}: {other:?}"),
+        }
+    }
+    // Moves beside an axis and an angle: refused, never read as either.
+    match project_from_file_json(&with_turn_task(r#"{ "type": "turn", "about": "y", "angle": 180, "moves": [] }"#)) {
+        Err(FileError::Invalid(said)) => assert!(said.contains("a turn has \"moves\", or \"about\" and \"angle\" for one move, not both"), "{said}"),
+        other => panic!("{other:?}"),
+    }
+    // Its own fields read as they always did.
+    let fine = with_turn_task(r#"{ "type": "turn", "about": "z", "angle": 90 }"#);
+    assert_eq!(project_from_file_json(&fine).unwrap().steps[1].task, Task::Turn(Turn::by(Axis::Z, 90)));
+    // As the page or an agent hands a step over, the same.
+    let step = r#"{ "id": "t", "name": "t", "material": "hardwood", "regionIds": [], "task": { "type": "turn", "about": "x", "angle": 90, "then": 1 } }"#;
+    let said = serde_json::from_str::<crate::project::Step>(step).unwrap_err().to_string();
+    assert!(said.contains("not \"then\""), "{said}");
 }

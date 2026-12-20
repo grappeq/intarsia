@@ -1,0 +1,390 @@
+{
+  "app": "wooden-inlays",
+  "formatVersion": 24,
+  "kind": "project",
+  "project": {
+    "base": {
+      "material": "hardwood",
+      "thickness": 6.0
+    },
+    "design": {
+      "height": 40.0,
+      "mirror": false,
+      "regions": [
+        {
+          "holes": [],
+          "id": 0,
+          "outer": [
+            [
+              5.0,
+              5.0
+            ],
+            [
+              35.0,
+              5.0
+            ],
+            [
+              35.0,
+              25.0
+            ],
+            [
+              5.0,
+              25.0
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 1,
+          "outer": [
+            [
+              40.0,
+              5.0
+            ],
+            [
+              55.0,
+              5.0
+            ],
+            [
+              55.0,
+              12.0
+            ],
+            [
+              47.0,
+              12.0
+            ],
+            [
+              47.0,
+              35.0
+            ],
+            [
+              40.0,
+              35.0
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 2,
+          "outer": [
+            [
+              8.5,
+              30.5
+            ],
+            [
+              11.5,
+              30.5
+            ],
+            [
+              11.5,
+              33.5
+            ],
+            [
+              8.5,
+              33.5
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 3,
+          "outer": [
+            [
+              26.5,
+              31.5
+            ],
+            [
+              29.5,
+              31.5
+            ],
+            [
+              29.5,
+              34.5
+            ],
+            [
+              26.5,
+              34.5
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 4,
+          "outer": [
+            [
+              10.5,
+              35.5
+            ],
+            [
+              13.5,
+              35.5
+            ],
+            [
+              13.5,
+              38.5
+            ],
+            [
+              10.5,
+              38.5
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 5,
+          "outer": [
+            [
+              49.0,
+              20.0
+            ],
+            [
+              54.0,
+              20.0
+            ],
+            [
+              50.0,
+              26.0
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 6,
+          "outer": [
+            [
+              3.0,
+              27.0
+            ],
+            [
+              17.0,
+              27.0
+            ],
+            [
+              17.0,
+              39.0
+            ],
+            [
+              3.0,
+              39.0
+            ]
+          ]
+        }
+      ],
+      "scale": 1.0,
+      "sourceName": "t.svg",
+      "width": 60.0
+    },
+    "id": "p",
+    "machine": {
+      "firstTool": 1,
+      "maxRpm": 13000,
+      "minRpm": 5000,
+      "name": "Carvera Air",
+      "rapidRate": 2000.0,
+      "travel": [
+        300.0,
+        200.0
+      ]
+    },
+    "name": "Test board",
+    "setup": {
+      "cutOutBorder": 5.0,
+      "finishAllowance": 0.1,
+      "insertFitExtra": 0.5,
+      "plungeClearance": 1.0,
+      "rampAngle": 5.0,
+      "rampByMaterial": true,
+      "safeHeight": 5.0,
+      "tabSpacing": 40.0,
+      "tabThickness": 1.0,
+      "tabWidth": 4.0,
+      "throughCut": 0.2
+    },
+    "steps": [
+      {
+        "id": "l",
+        "material": "hardwood",
+        "name": "l",
+        "regionIds": [
+          2,
+          3
+        ],
+        "task": {
+          "boardDepth": 6.0,
+          "depth": 4.0,
+          "diameter": 6.0,
+          "toolId": "t-d6",
+          "type": "locate",
+          "with": "probe"
+        }
+      },
+      {
+        "id": "a",
+        "material": "hardwood",
+        "name": "a",
+        "regionIds": [
+          0
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 1.0,
+          "pattern": "offset",
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "t",
+        "material": "hardwood",
+        "name": "t",
+        "regionIds": [],
+        "task": {
+          "about": "y",
+          "angle": 180,
+          "origin": {
+            "hole": 2,
+            "second": 3
+          },
+          "type": "turn"
+        }
+      },
+      {
+        "id": "p",
+        "material": "hardwood",
+        "name": "p",
+        "regionIds": [
+          4
+        ],
+        "task": {
+          "boardDepth": 6.0,
+          "depth": null,
+          "diameter": 4.1,
+          "toolId": "t-d41",
+          "type": "locate",
+          "with": "pins"
+        }
+      },
+      {
+        "id": "b",
+        "material": "hardwood",
+        "name": "b",
+        "regionIds": [
+          1
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 1.5,
+          "pattern": "offset",
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "u",
+        "material": "hardwood",
+        "name": "u",
+        "regionIds": [],
+        "task": {
+          "about": "x",
+          "angle": 180,
+          "type": "turn"
+        }
+      },
+      {
+        "id": "c",
+        "material": "hardwood",
+        "name": "c",
+        "regionIds": [
+          0
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 1.0,
+          "pattern": "offset",
+          "type": "pocket"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "cutting": [
+          {
+            "feed": 600.0,
+            "material": "hardwood",
+            "plunge": 90.0,
+            "rpm": 12000,
+            "stepdown": 0.62,
+            "stepover": 1.27
+          }
+        ],
+        "diameter": 3.175,
+        "fluteLength": 22.0,
+        "flutes": 1,
+        "id": "t-endmill",
+        "kind": "flat_end",
+        "length": 45.0,
+        "name": "Ø3.175×22 1F Downcut",
+        "shankDiameter": 3.175
+      },
+      {
+        "cutting": [],
+        "diameter": 12.0,
+        "fluteLength": 15.5,
+        "flutes": 2,
+        "id": "t-vbit",
+        "kind": "v_bit",
+        "length": 46.5,
+        "name": "60° V-groove Ø12 S6",
+        "shankDiameter": 6.0,
+        "tipAngle": 60.0,
+        "tipDiameter": 0.1
+      },
+      {
+        "cutting": [
+          {
+            "feed": 300.0,
+            "material": "hardwood",
+            "plunge": 100.0,
+            "rpm": 8000,
+            "stepdown": 2.0,
+            "stepover": 1.0
+          }
+        ],
+        "diameter": 6.0,
+        "fluteLength": 20.0,
+        "flutes": 2,
+        "id": "t-d6",
+        "kind": "drill",
+        "length": 50.0,
+        "name": "D6 Drill",
+        "shankDiameter": 6.0,
+        "tipAngle": 118.0
+      },
+      {
+        "cutting": [
+          {
+            "feed": 300.0,
+            "material": "hardwood",
+            "plunge": 100.0,
+            "rpm": 8000,
+            "stepdown": 2.0,
+            "stepover": 1.0
+          }
+        ],
+        "diameter": 4.1,
+        "fluteLength": 20.0,
+        "flutes": 2,
+        "id": "t-d41",
+        "kind": "drill",
+        "length": 50.0,
+        "name": "D4.1 Drill",
+        "shankDiameter": 4.1,
+        "tipAngle": 118.0
+      }
+    ]
+  }
+}

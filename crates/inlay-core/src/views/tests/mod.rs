@@ -11,10 +11,14 @@ use crate::timeline::{timeline_with, Cache, StepRun};
 use crate::turn::tests::{contour, pocket, turn};
 use crate::turn::{lies, Axis};
 
+mod edge;
+mod edge_list;
+mod edge_time;
 mod freed;
 mod glued;
 mod sheet;
 mod sides;
+mod spun;
 mod turns;
 
 /// The plate: 60.03 wide and 40 deep, so neither square nor a whole number

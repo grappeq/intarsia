@@ -1697,8 +1697,15 @@ place waits.
 refused in words where the core does not build it; the part's check stops at the first turn.
 The places left between the sides are not marked on the drawing. An inlay whose glue-up or sawing stands after a
 turn its pocket stands before is refused, and so are steps on either side of a turn
-exported as one file. A turn is half a turn only: other angles, and a 4th axis, are not
-built.
+exported as one file. A 4th axis is not built.
+
+**A quarter turn.** The core also builds a turn by 90 or 270 degrees, and a spin on the bed
+about Z, though the page offers only the turn over yet. Spun on the bed, the drawing turns
+with the material and every step is built. Stood on an edge, the material is as thick as
+it was wide or deep: only the part's shapes of that edge can be cut, a step on drawn shapes
+waits, what is cut there is not checked against the part, even once it is laid down again,
+and what is left between the sides goes unsaid. Glue-ups, sawing off and inlays are made
+with a face up. Locating holes are cut only above every quarter turn: none after one.
 
 ### The stock, step by step
 

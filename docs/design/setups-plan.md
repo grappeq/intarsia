@@ -10,7 +10,8 @@ More than one setup was left out by the owner's decision of 2026-11-29
 ([3d-plan.md](3d-plan.md#later-more-than-one-setup), and the roadmap). The owner asked for
 this plan on 2026-12-18, which takes that back.
 
-Slices 1 to 3 are built, the page and the commands of an agent with them; the rest is not. The research behind it was shown to the owner on 2026-12-18 as a page
+Slices 1 to 3 are built, the page and the commands of an agent with them. Slice 5's core is
+built, version 24 taken, its page not yet. The research behind it was shown to the owner on 2026-12-18 as a page
 of its own; what it found is kept below, with its sources.
 
 ## What is agreed, and what is only proposed
@@ -165,7 +166,9 @@ machine does: that one is not by hand (`is_by_hand`) and does not end a file
 (`file_numbers`).
 
 - **By hand**: about X or about Y, by 180°. From slice 5 also by 90° and 270°, and about Z,
-  which only spins the material on the bed.
+  which only spins the material on the bed; and one turn step may hold several such moves,
+  kept as the change of lie they come to and said as its fewest moves ("Slice 5, as
+  designed").
 - **On the 4th axis**: to an angle, any. It is counted from how the bar first lay.
 - **Chosen by a face** (decision 4): the user picks the face to be up, and the app offers
   the turn that brings it there. By hand that is the one turn about X or Y that does it; on
@@ -326,6 +329,10 @@ top.
   after it, `"origin": { "hole": 2, "second": 3 }`, shapes named by their ids. A version 21
   file reads as it is. An unknown `with`, a depth with pins, a size not above 0 and an
   origin of another form are refused on reading, in words.
+- Slice 5 (version 24, built in the core) lets a turn by hand be about `z`, and by 90 or 270
+  degrees as well as 180, and gives a part's shapes of an edge `front:`, `back:`, `left:` or
+  `right:` before their key, on the edge's page. A version 23 file reads as it is. A turn
+  with a field it does not have is refused on reading, in words that name it.
 - Slice 6 adds how the material is held (on the module), the bar's shape, and to the
   machine the height of the axis and where the chuck and the tailstock stand.
 
@@ -417,6 +424,124 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    follows it from above with a ball end mill. Chosen faces bound where the tool goes;
    material for the tailstock is a stretch at the bar's end no path enters. The firmware's
    `F` as the speed at the surface suits it.
+
+## Slice 5, as designed
+
+Settled on 2026-12-20 before building. Where this part and the parts above differ, this
+one holds for slice 5.
+
+### The turn
+
+- **One turn step holds a whole change of lie** (the owner, 2026-12-20, on the slice's
+  mockup): any of the 24 lies, by moves. A move is about `"x"`, `"y"` or `"z"` by 90, 180
+  or 270, right-handed about the machine's axis as the material lies when it is made:
+  about X by 90 the edge at the back comes up, by 270 the edge at the front; about Y by 90
+  the edge on the left comes up, by 270 the one on the right; about Z by 90 the material
+  is spun counter-clockwise seen from above, so the edge on the right goes to the back.
+- **In the file** (still version 24): a turn of one move as before,
+  `{ "type": "turn", "about": "y", "angle": 180 }`; of more,
+  `{ "type": "turn", "moves": [{ "about": "x", "angle": 270 }, { "about": "z", "angle": 90 }] }`,
+  done in order. The core keeps the change they come to and writes its **fewest moves**:
+  never more than two. Where two ways are as short, always the same one: first the tip or
+  roll that brings up the face that ends up (for the face underneath, the turn over about
+  Y), then the spin. Moves that come to no change are still a turn: a new side, a new file,
+  "the material lies as it lay".
+- **In words**, a line a move, the faces named as the material first lay: tip it away /
+  toward you (about X), roll it left / right (about Y), turn it over front to back / left
+  to right, spin it a quarter left / right, spin it half round. "Tip it away: the front
+  edge comes up." Then where it ends up: "Up: the front edge. At the front: the face first
+  underneath." The page, the file's header and an agent read the same words.
+- **The header** after a turn keeps its line for the four lies the turns over and the half
+  spin reach. Any other: the side, where it ends up, and the moves of the turn that began
+  the side, numbered. The file's name says the side alone.
+- **Refused on reading, in words**: any other angle, any other axis, `moves` beside
+  `about` or `angle`, an empty `moves`, a field a turn or a move does not have, the 4th
+  axis's `to`, and an `origin` (a locator hole) on a turn that is not one turn over about
+  X or Y.
+- **Bring this face up**: from a direction in the material (a part's face's normal), the
+  nearest face, how far off, and the one move that brings it up. Ties go to the first of
+  top, bottom, front, right, back, left. A sloped face is the page's to refuse.
+- **A side** is counted by the turns, as before: a spin about Z begins a new side and a
+  new file, though the same face is up.
+- **How it lies** is one of 24 lies. In words: the four lies of before keep their words to
+  the letter; any other says the face up and the face at the front.
+
+### One sheet in three directions
+
+The cells of every view are faces of one block of cubes, `cell` mm each way, fixed in the
+material: `cells_along` of the width, the depth and the thickness, counted from the left
+edge, the front edge and the face first up as the material first lay. A view's grid
+starts at 0 along an axis of its lie that runs from that end, and at the block's offset
+(`length - n * cell`, within half a cell) along one that runs towards it: the rule
+`sheet.rs` has for X and Y, with the thickness as a third axis. So at any size:
+
+- a cell of a view is a column of whole cubes, and a cube is the same piece of material
+  in every view, exactly;
+- two views of one face or of opposite faces meet cell for cell, as before, a spin about
+  Z among them (rows become columns);
+- a view at right angles to another reads it cube by cube. Heights within a view stay
+  exact; what one view takes from a view at right angles is rounded to a cube, always
+  towards more material: up to one cell more than stands, never less.
+
+The cell's size is that of the largest face a lie of the list brings up, so that no view
+holds more cells than a stock does today. With no quarter turn onto an edge, or with a
+plate thinner than it is wide and deep, it is the cell it was.
+
+### The stock at a turn
+
+- Each view keeps its own map, in the frame of the lie it was cut in. What is left is
+  what lies under every view: nothing is lost at a turn.
+- **The view that comes up** is its own map as last cut (a fresh face if never up),
+  then lowered, column by column, to the first cube that holds material by every other
+  view: the cube's upper face, or the view's own height where that is lower. A column
+  with no cube left is open, right through. Where no view at right angles has cut, no
+  cell changes: a list of turns over gives the stock it gave.
+- **The underside** is found the same way from below: the opposite view where there is
+  one, raised to the lowest cube that holds material.
+- **A hole into an edge that does not break out of the face up** is not seen from above:
+  a view is a height for each cell. The stock holds it in the edge's view, which is given
+  out to be drawn. A cut from above that goes down into such a hole is simulated as
+  cutting material: more than there is, never less.
+- **Each stock handed out** says its own grid and thickness, since they change with the
+  lie.
+
+### What is built on which lie
+
+| | Face first up or underneath, spun or not | An edge up |
+|---|---|---|
+| Drawn shapes | cut at their place in the material | refused: an edge has no page to draw on until slice 7 |
+| A part's shapes | built, from the part as that side sees it | built, for a part turned by quarter turns in its place; another angle is refused in words |
+| Cut below the bottom, stick-out, heights | read the thickness as it lies | the same |
+| Check against the part | made | not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) to the end of the list, for each side on an edge a step cut on |
+| Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words and as a fact (`betweenUnsaid`: `cutOnEdge`) | not said, in words and as a fact (`endsOnEdge`) |
+| Glue-up, sawing off, inlay steps | built, unless an edge has been cut before: then refused | refused |
+| Locating holes, a file measured from a locator hole | after turns over only, as before | refused |
+
+- A step is built from the project as it lies: the page as wide and deep, and the
+  material as thick, as the lie has them, so that every builder and every check reads
+  the thickness as it lies with no change of its own.
+- **A part's shapes of an edge** lie on that edge's page: the material seen from above
+  once the one quarter turn about X or Y that brings the edge up is done from the first
+  lie. Their keys carry the edge before the key, as `bottom:` does: `front:`, `back:`,
+  `left:`, `right:`. A step holds shapes of one face and is refused where that face is
+  not up.
+- **What no side reaches** counts the faces the list really brings up, edges among them.
+- **A piece glued in before the material is stood on an edge** is taken from the edge as
+  the stock's own material, and said as a problem on the turn.
+
+### The time of a turn
+
+Measured on 2026-12-20, native, release, at the finest grid (about 1,850,000 cells on the
+largest face), a turn onto the front edge and the turn back
+(`views/tests/edge_time.rs`):
+
+| | Cold, onto / back | After cuts, onto / back | The views hold |
+|---|---|---|---|
+| Plate 300 x 200 x 20, pockets from above, holes from the edge | 32 / 32 ms | 42 / 59 ms | 26 MB |
+| Bar 92 x 92 x 200, the same | 44 / 39 ms | 144 / 61 ms | 28 MB |
+
+Far below the seconds guessed: a column is walked only past cubes a view at right angles
+has taken.
 
 ## To decide
 

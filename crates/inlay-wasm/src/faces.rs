@@ -6,17 +6,22 @@ use inlay_core::project::{PlacedModel, Project};
 use inlay_core::turn::Face;
 use wasm_bindgen::prelude::*;
 
-/// The shapes of a part seen from `face` of the material, `top` (the face
-/// first up) or `bottom` (the face first underneath), as
+/// The shapes of a part seen from `face` of the material: `top` (the face
+/// first up), `bottom` (the face first underneath), or an edge as the
+/// material first lay, `front`, `back`, `left` or `right`; as
 /// `modelFeaturesNoted` gives them: `{"shapes": FoundShape[], "notes":
 /// ["…"], "unreached": mm²}`. `triangles`, `placed_json` and `faces_json` as
 /// there; `project_json` the project, for the material's size. Each shape's
-/// outline is as the material first lay, as the drawing keeps every shape;
-/// its key, and its levels' keys, say the face (`bottom:…`), but for the
-/// face first up, whose shapes are `modelFeaturesNoted`'s to the bit; its
+/// outline is as the material first lay for the top and the bottom, as the
+/// drawing keeps every shape, and on the edge's own page for an edge
+/// (`facePage` says how large that page is and how it lies); its key, and
+/// its levels' keys, say the face (`bottom:…`, `front:…`), but for the face
+/// first up, whose shapes are `modelFeaturesNoted`'s to the bit; its
 /// heights are above the bottom the material lies on with that face up.
 /// A face other than the first up, of a project with no drawing, whose
-/// material has no size, is refused in words.
+/// material has no size, is refused in words; so is an edge of a part
+/// turned in its place by an angle that is not a whole number of quarter
+/// turns, or one that does not stand inside the material with that edge up.
 #[wasm_bindgen(js_name = modelFeaturesOfFace)]
 pub fn model_features_of_face(
     triangles: &[f32],
@@ -64,9 +69,12 @@ pub(crate) fn features_of_face(triangles: &[f32], placed_json: &str, faces_json:
 /// file has `triangles` and, where the reader gave them, `faces_json`: JSON
 /// `null` for a list with no turn that counts, for a part the drawing does
 /// not place, and for one with no triangles; otherwise `Unreached`:
-/// `{ model, from: ["top", "bottom"], byFaces, faces: [{ face?, area, at:
-/// [x, y], low, high }], area }`. `from` the faces of the material the part
-/// was asked from, `byFaces` whether each entry is a face of the file (its
+/// `{ model, from: ["top", "front", ...], byFaces, faces: [{ face?, area,
+/// at: [x, y], low, high }], area }`. `from` the faces of the material the
+/// part was asked from, as the material first lay: the face first up, then
+/// each face the list brings up in the order it first comes up, the bottom
+/// and the edges among them (an edge only of a part turned in its place by
+/// whole quarter turns), `byFaces` whether each entry is a face of the file (its
 /// index in `face`) or, without faces, a patch of triangles joined along
 /// their edges; `area` mm², `at` in the stock as the material first lay,
 /// `low` and `high` above its bottom, the largest first; `area` of all.
@@ -86,7 +94,7 @@ pub(crate) fn unreached(triangles: &[f32], faces_json: &str, project_json: &str,
 }
 
 /// A face of the material by its name in JSON.
-fn face_named(face: &str) -> Result<Face, String> {
+pub(crate) fn face_named(face: &str) -> Result<Face, String> {
     [Face::Top, Face::Bottom, Face::Front, Face::Right, Face::Back, Face::Left]
         .into_iter()
         .find(|f| serde_json::to_value(f).ok().and_then(|v| v.as_str().map(|s| s == face)).unwrap_or(false))
@@ -145,7 +153,8 @@ mod tests {
 
     /// The face first up gives what modelFeaturesNoted gives; the face
     /// underneath, the recess as a level of the outline, its keys saying the
-    /// face; a face not built yet, or no face at all, is said in words.
+    /// face; an edge, the plate's outline on the edge's page, its keys saying
+    /// the edge; no face at all is said in words.
     #[test]
     fn the_shapes_of_a_face_are_said_in_json() {
         let p = project(false);
@@ -158,7 +167,18 @@ mod tests {
         let outline = shapes.iter().find(|s| s["feature"]["kind"] == "outline").unwrap();
         let floors: Vec<f64> = outline["feature"]["areas"].as_array().unwrap().iter().map(|a| a["floor"].as_f64().unwrap()).collect();
         assert!(floors.iter().any(|f| (f - 8.0).abs() < 1e-6), "{floors:?}");
-        assert!(features_of_face(&recessed(), &placed(), "", &p, "front").unwrap_err().contains("not built yet"));
+        // Seen from the front edge, the page 70 wide and 12 deep: the plate,
+        // 10 to 50 along X, stands from the face first underneath (0) up to
+        // 10 of it.
+        let front: serde_json::Value = serde_json::from_str(&features_of_face(&recessed(), &placed(), "", &p, "front").unwrap()).unwrap();
+        let shapes = front["shapes"].as_array().unwrap();
+        assert!(!shapes.is_empty() && shapes.iter().all(|s| s["feature"]["key"].as_str().unwrap().starts_with("front:")), "{shapes:?}");
+        let outline = shapes.iter().find(|s| s["feature"]["kind"] == "outline").unwrap();
+        let xs: Vec<f64> = outline["outer"].as_array().unwrap().iter().map(|p| p[0].as_f64().unwrap()).collect();
+        let ys: Vec<f64> = outline["outer"].as_array().unwrap().iter().map(|p| p[1].as_f64().unwrap()).collect();
+        let span = |v: &[f64]| (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        let ((x0, x1), (y0, y1)) = (span(&xs), span(&ys));
+        assert!((x0 - 10.0).abs() < 1e-6 && (x1 - 50.0).abs() < 1e-6 && y0.abs() < 1e-6 && (y1 - 10.0).abs() < 1e-6, "{xs:?} {ys:?}");
         assert!(features_of_face(&recessed(), &placed(), "", &p, "side").unwrap_err().starts_with("Internal error"));
     }
 
@@ -175,6 +195,12 @@ mod tests {
         assert_eq!(said["faces"], serde_json::json!([]));
         assert_eq!(said["area"], 0.0);
         assert_eq!(unreached(&recessed(), "", &turned, 9).unwrap(), "null");
+        // Stood on its front edge: the faces the list brings up, the edge
+        // among them.
+        let mut stood: serde_json::Value = serde_json::from_str(&turned).unwrap();
+        stood["steps"] = serde_json::json!([{ "id": "q", "name": "q", "material": "hardwood", "regionIds": [], "task": { "type": "turn", "about": "x", "angle": 270 } }]);
+        let said: serde_json::Value = serde_json::from_str(&unreached(&recessed(), "", &stood.to_string(), 1).unwrap()).unwrap();
+        assert_eq!(said["from"], serde_json::json!(["top", "front"]));
     }
 
     /// The project with no drawing.

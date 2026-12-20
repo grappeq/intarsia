@@ -195,19 +195,20 @@ pub struct Area {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     triangles: Vec<Triangle>,
+    /// Those that stand upright, set aside: a part stood on an edge of the
+    /// material lies them flat ([`Model::standing`]).
+    standing: Vec<Triangle>,
     outline: Vec<Region>,
     ground: Vec<Region>,
 }
 
 impl Model {
     /// Triangles with a corner that is not a number are left out, and so
-    /// are those that stand upright: seen from above they are nothing.
+    /// are those that stand upright: seen from above they are nothing. These
+    /// are kept aside ([`Model::standing`]).
     pub fn new(triangles: &[Triangle]) -> Self {
-        let triangles: Vec<Triangle> = triangles
-            .iter()
-            .filter(|t| t.iter().flatten().all(|v| v.is_finite()) && !upright(t))
-            .copied()
-            .collect();
+        let finite = triangles.iter().filter(|t| t.iter().flatten().all(|v| v.is_finite())).copied();
+        let (standing, triangles): (Vec<Triangle>, Vec<Triangle>) = finite.partition(upright);
         let outline = shadow(&triangles, f64::NEG_INFINITY);
         let filled: Vec<Region> = outline
             .iter()
@@ -215,6 +216,7 @@ impl Model {
             .collect();
         Self {
             triangles,
+            standing,
             outline,
             ground: union(&filled),
         }
@@ -298,6 +300,12 @@ impl Model {
     /// that is not a number and those that stand upright.
     pub fn triangles(&self) -> &[Triangle] {
         &self.triangles
+    }
+
+    /// The triangles that stand upright, set aside by [`Model::new`]: none
+    /// is seen from above, but stood on an edge of the material they lie.
+    pub fn standing(&self) -> &[Triangle] {
+        &self.standing
     }
 
     /// The areas of [`Model::areas_at`] at the height `rising` was taken at.

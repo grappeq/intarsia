@@ -28,7 +28,7 @@ mod check;
 mod found;
 pub(crate) use build::build;
 pub use check::{at_turn, WALL};
-pub use found::{found_again, FoundAgain, FoundBy, LocatorPlace, Share, SizeError};
+pub use found::{found_again, FoundAgain, FoundBy, LocatorPlace, Share, SizeError, NOT_SAID_REFUSED, NOT_WORKED_OUT};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -230,10 +230,11 @@ fn turn_at(project: &Project, index: usize) -> Option<crate::turn::Turn> {
     }
 }
 
-/// The next turn that counts below step `index`, and its place: what pin
-/// holes are mirrored about.
-pub(crate) fn next_turn(project: &Project, index: usize) -> Option<(usize, Axis)> {
-    (index + 1..project.steps.len()).find_map(|at| turn_at(project, at).map(|turn| (at, turn.about)))
+/// The next turn that counts below step `index`, its place, and the axis
+/// of its line where it is one turn over about X or Y: what pin holes are
+/// mirrored about. None for the axis of any other turn.
+pub(crate) fn next_turn(project: &Project, index: usize) -> Option<(usize, Option<Axis>)> {
+    (index + 1..project.steps.len()).find_map(|at| turn_at(project, at).map(|turn| (at, turn.over_about())))
 }
 
 /// A locator hole as the files after a turn find it.
@@ -418,7 +419,7 @@ pub fn key(project: &Project, index: usize) -> String {
     let mut key = String::new();
     if let Some(Task::Locate(l)) = project.steps.get(index).map(|s| &s.task) {
         if l.with == With::Pins {
-            key.push_str(&format!("|mirrored {:?}", next_turn(project, index).map(|(_, about)| about)));
+            key.push_str(&format!("|mirrored {:?}", next_turn(project, index).and_then(|(_, about)| about)));
         }
     }
     if let Some(found) = located_at(project, index) {

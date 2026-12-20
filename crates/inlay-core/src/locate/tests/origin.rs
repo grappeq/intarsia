@@ -31,6 +31,7 @@ fn hole_lies(about: Axis) -> [f64; 2] {
     match about {
         Axis::Y => [60.0 - SHAPE_2[0], SHAPE_2[1]],
         Axis::X => [SHAPE_2[0], 40.0 - SHAPE_2[1]],
+        Axis::Z => unreachable!("a locator hole is an origin after a turn over only"),
     }
 }
 

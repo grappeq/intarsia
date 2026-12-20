@@ -22,6 +22,7 @@ fn mirrored(about: Axis) -> Vec<[f64; 2]> {
     out.extend(centres.iter().map(|c| match about {
         Axis::Y => [60.0 - c[0], c[1]],
         Axis::X => [c[0], 40.0 - c[1]],
+        Axis::Z => unreachable!("pin holes are mirrored about a turn over only"),
     }));
     out
 }
@@ -37,6 +38,7 @@ fn pin_holes_are_cut_beside_their_mirror_about_the_line_of_the_turn_right_throug
         let line = match about {
             Axis::Y => "the line of the turn over about Y is cut: X 30 mm, the middle of the stock as it lies",
             Axis::X => "the line of the turn over about X is cut: Y 20 mm, the middle of the stock as it lies",
+            Axis::Z => unreachable!("pin holes are mirrored about a turn over only"),
         };
         assert!(built.notes.iter().any(|n| n.contains(line)), "{:?}", built.notes);
     }
@@ -188,6 +190,22 @@ fn pin_holes_with_no_turn_below_are_refused_in_words() {
     let mut p = pinned(Axis::Y);
     p.steps[2].suppressed = true;
     assert!(build(&p, "p", Part::Pocket).is_err());
+}
+
+/// Before a turn that is not one turn over, the pin holes' own build
+/// refuses them in the words the list refuses them with: never with none.
+#[test]
+fn pin_holes_before_a_turn_that_is_not_a_turn_over_are_refused_by_their_own_build_in_words() {
+    use crate::turn::unbuilt::{pins, PINS_BEFORE_NOT_OVER};
+    for (about, angle) in [(Axis::Z, 90), (Axis::X, 90), (Axis::Y, 270), (Axis::Z, 180)] {
+        let p = plate(vec![locate("p", vec![4], With::Pins, "t-d41"), step("t", Vec::new(), Task::Turn(Turn::by(about, angle))), pocket("b", 0, 1.0)]);
+        let Task::Locate(holes) = &p.steps[0].task else { panic!("the pin holes") };
+        for part in [Part::Pocket, Part::Plug] {
+            let said = crate::locate::build(&p, 0, holes, part, None, &crate::parts::Parts::none()).unwrap_err();
+            assert_eq!(said, [PINS_BEFORE_NOT_OVER], "{about:?} {angle} {part:?}");
+        }
+        assert_eq!(pins(&p, 0).as_deref(), Some(PINS_BEFORE_NOT_OVER), "{about:?} {angle}");
+    }
 }
 
 #[test]

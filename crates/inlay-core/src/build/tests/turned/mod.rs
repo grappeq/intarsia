@@ -31,6 +31,7 @@ mod both_faces;
 mod check;
 mod cut_into;
 mod files;
+mod edges;
 mod kinds;
 mod laid;
 mod meet;
@@ -39,6 +40,7 @@ mod scenes;
 mod setups;
 mod shifted;
 mod spaced;
+mod through_a_list;
 mod unlaid;
 mod wood;
 

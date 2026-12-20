@@ -289,7 +289,7 @@ impl Asked {
     /// nothing.
     pub(crate) fn add_seen(&mut self, seen: &Asked, lie: crate::turn::Lie, nx: usize, ny: usize) {
         let face = lie.up();
-        let Some(kept) = crate::turn::shapes::lie_of(face) else {
+        let Some(kept) = crate::turn::shapes::lie_of(face).filter(|_| !crate::turn::shapes::is_edge(face)) else {
             return;
         };
         let flip = crate::views::Flip::on(lie, kept, nx, ny);

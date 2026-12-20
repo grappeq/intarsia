@@ -63,8 +63,8 @@ pub(crate) fn sample_with_bottom_shapes() -> Project {
 
 /// Version 23 lets a part's shape be one seen from the face first
 /// underneath (`bottom:` before its key and its levels' keys). The fixtures
-/// load as the samples and are written back as they were; a version 22 file
-/// becomes the same but for the version. The one test of this version's
+/// load as the samples and are written back the same but for the version; a
+/// version 22 file becomes the same but for the version. The one test of this version's
 /// fixtures: to renumber it, rename the fixtures and the numbers here.
 #[test]
 fn version_23_fixtures_load_and_are_what_version_22_becomes() {
@@ -97,7 +97,9 @@ fn version_23_fixtures_load_and_are_what_version_22_becomes() {
         assert!(v23.contains("\"formatVersion\": 23"));
         let project = project_from_file_json(v23).unwrap();
         assert_eq!(project, sample);
-        assert_eq!(project_to_file_json(&project).trim(), v23.trim());
+        // Written back the same but for the version.
+        let now = v23.replace("\"formatVersion\": 23", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+        assert_eq!(project_to_file_json(&project).trim(), now.trim());
         if let Some(v22) = v22 {
             // A version 22 file has no shape of the face underneath, and
             // reads as it is.
@@ -119,7 +121,6 @@ fn version_23_fixtures_load_and_are_what_version_22_becomes() {
     let step = |id: &str| file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap().clone();
     assert_eq!(step("b-levels")["task"]["fromModel"]["levels"]["113"], serde_json::json!(["bottom:area@15.00,0.00,-7.00"]));
     assert!(step("b-pocket")["task"]["fromModel"]["levelCuts"]["113"]["bottom:area@20.00,0.00,-4.00"].is_object());
-    assert_eq!(PROJECT_FORMAT_VERSION, 23);
 }
 
 /// A project holding shapes of the face underneath, and steps on them after
@@ -143,29 +144,6 @@ fn shapes_of_the_face_underneath_are_saved_and_read_back() {
     let at = before.steps.iter().position(|s| s.id == "b-pocket").unwrap();
     let said = refusals(&before, at);
     assert!(said.iter().any(|s| s.contains("seen from the face first underneath, which is not up")), "{said:?}");
-}
-
-/// A file from a newer version of the app is refused in words, never read
-/// as far as this one understands it: a file at version 24 is said to be
-/// from a newer version, with the version this one reads up to. So an app
-/// at version 22 says the same of a file at 23 (format 23; up to 22), in
-/// place of taking its shapes of the face underneath for shapes of the face
-/// first up.
-#[test]
-fn a_file_from_a_newer_version_is_refused_in_words() {
-    let v23 = include_str!("../../../tests/fixtures/project-v23-bottom-shapes.json");
-    let v24 = v23.replace("\"formatVersion\": 23", "\"formatVersion\": 24");
-    assert_ne!(v24, v23);
-    match project_from_file_json(&v24) {
-        Err(e @ crate::file::FileError::NewerVersion { found: 24, supported: 23 }) => assert_eq!(
-            e.to_string(),
-            "This file was written by a newer version of the app (format 24; this version reads up to 23)."
-        ),
-        other => panic!("{other:?}"),
-    }
-    // And so with a file that holds nothing new at all.
-    let plain = include_str!("../../../tests/fixtures/project-v23.json").replace("\"formatVersion\": 23", "\"formatVersion\": 24");
-    assert!(matches!(project_from_file_json(&plain), Err(crate::file::FileError::NewerVersion { found: 24, supported: 23 })));
 }
 
 /// A key of a shape seen from the face first underneath counts `bottom:` in

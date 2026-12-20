@@ -96,12 +96,13 @@ fn rewritten(
     let mut centres: Vec<Point> = design.placed_regions(&step.region_ids).iter().map(centre).collect();
     let (w, h) = design.placed_size();
     let mut said_of = None;
-    if let Some(about) = mirror {
+    // Never about Z: refused in `build`.
+    if let Some(about) = mirror.filter(|about| *about != Axis::Z) {
         let mirrored: Vec<Point> = centres
             .iter()
             .map(|c| match about {
                 Axis::Y => [w - c[0], c[1]],
-                Axis::X => [c[0], h - c[1]],
+                _ => [c[0], h - c[1]],
             })
             .collect();
         centres.extend(mirrored);
@@ -110,7 +111,7 @@ fn rewritten(
                 "Beside each hole its mirror about the line of the turn over about Y is cut: X {} mm, the middle of the stock as it lies. A hole on that line is cut once.",
                 said(w / 2.0)
             ),
-            Axis::X => format!(
+            _ => format!(
                 "Beside each hole its mirror about the line of the turn over about X is cut: Y {} mm, the middle of the stock as it lies. A hole on that line is cut once.",
                 said(h / 2.0)
             ),
@@ -191,9 +192,13 @@ pub(crate) fn build(
             "Only an inlay, and pin holes in the board under the stock, have a second file. These holes have one file.".into(),
         ]);
     }
+    // Before a turn that is not a turn over, pin holes are refused before
+    // they come here ([`crate::turn::unbuilt::pins`]), in the same words,
+    // which are given here too: never a refusal with no words.
     let mirror = match (pins, next_turn(project, index)) {
         (false, _) => None,
-        (true, Some((_, about))) => Some(about),
+        (true, Some((_, None))) => return Err(vec![crate::turn::unbuilt::PINS_BEFORE_NOT_OVER.to_string()]),
+        (true, Some((_, Some(about)))) => Some(about),
         (true, None) => {
             return Err(vec![
                 "Pin holes are cut beside their mirror about the line of the turn over that follows them, and no turn follows this step. Put a turn over below it, or cut locator holes for the probe.".into(),
