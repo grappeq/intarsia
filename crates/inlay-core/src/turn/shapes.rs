@@ -13,6 +13,12 @@
 //!   back into the first lie's frame, wound and ordered so that the project
 //!   as it lies ([`super::as_it_lies`]) gives back the very rings found, and
 //!   a stretch of an edge with them.
+//! - **An edge's shapes are kept on the edge's page** ([`super::page`]): the
+//!   material seen from above once the one quarter turn about X or Y that
+//!   brings the edge up is done ([`lie_of`]). The first lie has no page for
+//!   them. Found on the part placed as the material then lies, which a part
+//!   turned in its place by an angle that is not a whole number of quarter
+//!   turns cannot be.
 //! - **The key says the face** ([`keyed`], [`face_of`]): a shape of the face
 //!   first up keeps the key it always had, so that no saved project changes;
 //!   one of another face has the face before it, `bottom:area@...`. The same
@@ -90,27 +96,45 @@ pub fn of_face(project: &Project, face: Face) -> Cow<'_, Project> {
 }
 
 /// How the material lies as a face's shapes are found: as it first lay for
-/// the face first up, turned over about Y for the one underneath. None for
-/// an edge, which no turn by hand brings up yet.
+/// the face first up, turned over about Y for the one underneath, and for
+/// an edge the one quarter turn about X or Y from the first lie that brings
+/// it up, which lays the edge's page ([`super::page`]): about X by 90 the
+/// back edge, by 270 the front edge; about Y by 90 the left edge, by 270 the
+/// right edge. Some for every face.
 pub fn lie_of(face: Face) -> Option<Lie> {
-    match face {
-        Face::Top => Some(Lie::FIRST),
-        Face::Bottom => Some(Lie::FIRST.turned(Turn::over(Axis::Y))),
-        _ => None,
-    }
+    let by = |about: Axis, angle: u16| Lie::FIRST.turned(Turn::by(about, angle));
+    Some(match face {
+        Face::Top => Lie::FIRST,
+        Face::Bottom => Lie::FIRST.turned(Turn::over(Axis::Y)),
+        Face::Back => by(Axis::X, 90),
+        Face::Front => by(Axis::X, 270),
+        Face::Left => by(Axis::Y, 90),
+        Face::Right => by(Axis::Y, 270),
+    })
+}
+
+/// Whether `face` is an edge of the material: neither the face first up nor
+/// the one underneath.
+pub fn is_edge(face: Face) -> bool {
+    !matches!(face, Face::Top | Face::Bottom)
 }
 
 /// The shapes of a part with `face` of the material up, as [`features_with`]
 /// finds them for the face first up: `triangles` and `faces` those of the
 /// model's file, `placed` the part as it is placed in the material as it
 /// first lies, `size` the material's width, depth and thickness. Each
-/// shape's outline as the material first lay, its key with the face
-/// ([`keyed`]), its heights above the bottom the material lies on with that
-/// face up. For the face first up, what [`features_with`] gives, to the bit.
+/// shape's outline as the material first lay for the face first up and the
+/// one underneath, and on the edge's own page for an edge ([`super::page`]),
+/// as found there: an edge's page is no page of the first lie. Its key with
+/// the face ([`keyed`]), its heights above the bottom the material lies on
+/// with that face up. For the face first up, what [`features_with`] gives,
+/// to the bit.
 ///
-/// Fails, in words, as [`features_with`] does, for an edge of the material,
-/// and for a part that stands higher than the material is thick, which
-/// cannot be laid on its other face.
+/// Fails, in words, as [`features_with`] does, and for a part that cannot be
+/// placed with that face up ([`super::place::Unlaid`]): laid on its other
+/// face, one that stands higher than the material is thick; seen from an
+/// edge, one turned in its place by an angle that is not a whole number of
+/// quarter turns, or one that does not stand inside the material.
 pub fn features_of_face(
     triangles: &[Triangle],
     faces: Option<&[PartFace]>,
@@ -118,15 +142,15 @@ pub fn features_of_face(
     size: [f64; 3],
     face: Face,
 ) -> Result<Features, String> {
-    let lie = lie_of(face).ok_or_else(|| format!("The part's shapes seen from {} are not built yet: only those of the face first up and the one underneath are.", face.words()))?;
+    let lie = lie_of(face).unwrap_or(Lie::FIRST);
     if lie == Lie::FIRST {
         return features_with(triangles, faces, placed);
     }
-    let lying = super::place::placed_as_lying(placed, lie, size).ok_or_else(|| {
-        format!("\"{}\" stands higher than the material is thick: it has no shapes seen from {}.", placed.name, face.words())
-    })?;
+    let lying = super::place::lying(placed, lie, size).map_err(|why| why.shape_words(placed, face))?;
     let found = features_with(triangles, faces, &lying)?;
-    let back = |p: Point| first_frame(lie, size, p);
+    // An edge's shapes stay on its page, as found.
+    let edge = is_edge(face);
+    let back = |p: Point| if edge { p } else { first_frame(lie, size, p) };
     let shapes = found
         .shapes
         .into_iter()

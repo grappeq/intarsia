@@ -14,6 +14,9 @@
 //!
 //! Pin holes are mirrored about the line of a turn over: before any other
 //! turn they are refused ([`pins`]).
+//!
+//! A step itself, the stock aside, can be built on any lie: the drawing and
+//! the parts are turned into every one ([`step_refusal`]).
 
 use std::borrow::Cow;
 
@@ -97,4 +100,15 @@ pub fn pins(project: &Project, index: usize) -> Option<String> {
     (!next.is_over()).then(|| {
         "Pin holes are cut beside their mirror about the line of a turn over, about X or Y by 180 degrees: the turn below this step is not one. Cut locator holes for the probe, or put a turn over below it.".to_string()
     })
+}
+
+/// Whether a step can be built on the lie it stands on, the stock aside,
+/// and if not, why, in words: on any of the 24 lies it can, but for a step
+/// on drawn shapes with an edge up, which has no page to draw on yet
+/// ([`super::page::drawn_on_edge`]). A part that cannot be placed as the
+/// material lies refuses the steps on its shapes ([`super::place::unlaid`]).
+/// Whether the stock can be turned to the lie is [`is_built`]'s, and holds
+/// back the steps after a turn it cannot make ([`refusal`]).
+pub fn step_refusal(project: &Project, index: usize) -> Option<String> {
+    super::page::drawn_on_edge(project, index)
 }

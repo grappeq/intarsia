@@ -22,9 +22,11 @@
 //! alone lets a tool reach it, as the shapes of the part are found.
 //!
 //! The faces of the material asked are the face first up, and every face up
-//! on a side of the list that is turned over: the face first underneath
-//! after a turn over about X or about Y, the face first up again after two.
-//! A side the drawing is not turned into yet adds nothing.
+//! on a side of the list: the face first underneath after a turn over about
+//! X or about Y, the face first up again after two, an edge after a quarter
+//! turn about X or Y. An edge is asked only of a part that can be placed
+//! with it up ([`super::place::placed_as_lying`]): one turned in its place
+//! by a whole number of quarter turns.
 //!
 //! **A part's faces** are those its file gives ([`PartFace`]): each face not
 //! wholly seen is one entry, by its index among them. A part of triangles
@@ -38,8 +40,8 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::place::{point_as_lying, triangles_as_lying};
-use super::shapes::lie_of;
+use super::place::{placed_as_lying, point_as_lying, triangles_as_lying};
+use super::shapes::{is_edge, lie_of};
 use super::{lies, stretches, Face, Lie};
 use crate::holes::{norm, unit, PartFace, Solid, UPRIGHT};
 use crate::model::Triangle;
@@ -116,14 +118,17 @@ pub fn unreached(project: &Project, model: u32, triangles: &[Triangle], faces: O
     if part.is_empty() {
         return None;
     }
+    let size = crate::views::size_of(project);
     let mut from = vec![Face::Top];
     for lie in lies(project) {
         let up = lie.up();
-        if lie.plan_flips().is_some() && lie_of(up).is_some() && !from.contains(&up) {
+        // An edge up reaches only a part that can be placed with it up:
+        // one turned in its place by a whole number of quarter turns.
+        let placed_so = || !is_edge(up) || lie_of(up).and_then(|lie| placed_as_lying(placed, lie, size)).is_some();
+        if !from.contains(&up) && placed_so() {
             from.push(up);
         }
     }
-    let size = crate::views::size_of(project);
     let hidden = hidden_from(&part, &from, size)?;
     // The entries: by face, or by patch.
     let groups: Vec<(Option<usize>, Vec<usize>)> = match faces {

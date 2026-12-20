@@ -17,9 +17,11 @@ mod sides;
 pub(crate) mod tabs;
 mod unreached;
 pub(crate) mod version;
-mod quarter;
+pub(crate) mod quarter;
 mod quarter_built;
 pub(crate) mod quarter_file;
+pub(crate) mod spun;
+pub(crate) mod edges;
 
 /// A file of side 1 in a list with a turn, as the same file is in the list
 /// without the turn: its one header line that says the side taken out, and

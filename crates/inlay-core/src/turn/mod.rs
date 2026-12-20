@@ -21,6 +21,7 @@
 //! given to the step as they stand there ([`tabs`]).
 
 mod lie;
+pub(crate) mod page;
 pub mod place;
 pub mod shapes;
 pub mod unbuilt;
@@ -145,9 +146,16 @@ pub fn part_key(project: &Project, index: usize) -> String {
 ///
 /// A drawn shape keeps its place in the material: turned over about Y, a
 /// point `x, y` of a drawing `w` wide comes to `w - x, y`; about X, to
-/// `x, h - y`. The outlines keep their winding and their points' order, so
-/// that tabs placed on them stay where they were put, and every builder cuts
-/// them as it cuts any shape.
+/// `x, h - y`; spun a quarter on the bed (about Z by 90), to `h - y, x` on a
+/// page `h` wide and `w` deep. The outlines keep their winding and their
+/// points' order, so that tabs placed on them stay where they were put, and
+/// every builder cuts them as it cuts any shape.
+///
+/// With any lie the page is as wide and deep, and the material as thick
+/// (`base.thickness`), as [`Lie::size`] has them, so that every builder and
+/// every check of a step reads them as the material lies. With an edge up
+/// the page is the edge's ([`page`]), and only the part's shapes of that
+/// edge are on it.
 pub fn as_it_lies(project: &Project, index: usize) -> Cow<'_, Project> {
     of_stretch(project, index, true)
 }
@@ -178,19 +186,27 @@ fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
         }
     }
     let size = crate::views::size_of(project);
-    if let Some(design) = &mut out.design {
-        if let Some(flips) = lie.plan_flips().filter(|_| lay) {
-            self::lay(design, flips);
-            // The parts placed as the material lies, so that a part's
-            // shapes of the face up are cut from its heights there. One
-            // that cannot be laid over stands as it was, and a step on its
-            // shapes is refused ([`place::unlaid`]).
-            for placed in &mut design.models {
-                if let Some(lying) = place::placed_as_lying(placed, lie, size) {
-                    *placed = lying;
-                }
+    if let Some(design) = out.design.as_mut().filter(|_| lay) {
+        match lie.plan_flips() {
+            Some(flips) => self::lay(design, flips),
+            // Spun a quarter, or stood on an edge: the page turned, or the
+            // edge's page ([`page::lay`]).
+            None => page::lay(design, lie, size),
+        }
+        // The parts placed as the material lies, so that a part's shapes of
+        // the face up are cut from its heights there. One that cannot be
+        // placed so stands as it was, and a step on its shapes is refused
+        // ([`place::unlaid`]).
+        for placed in &mut design.models {
+            if let Some(lying) = place::placed_as_lying(placed, lie, size) {
+                *placed = lying;
             }
         }
+    }
+    // The material as thick as it lies: stood on an edge, its width or its
+    // depth. The lies of the turns over keep the thickness as it is.
+    if lay && lie.plan_flips().is_none() {
+        out.base.thickness = lie.size(size)[2];
     }
     if let Cow::Owned(kept) = shapes::of_face(&out, lie.up()) {
         out = kept;
@@ -238,7 +254,8 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 /// What keeps step `index` from being cut where it stands, of the turns, in
 /// words: at or after a turn that is not built yet, that alone
 /// ([`unbuilt::refusal`]); pin holes before a turn that is not a turn over
-/// ([`unbuilt::pins`]); after a turn, a step on
+/// ([`unbuilt::pins`]); drawn shapes with an edge up
+/// ([`unbuilt::step_refusal`]); after a turn, a step on
 /// the part's shapes of a kind not built there yet (all but pockets,
 /// contours, drillings, threads and chamfers), and a step on the shapes of
 /// a part that cannot be placed as the material lies; anywhere, a
@@ -248,15 +265,23 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 /// step, and for every step of a list with no turn whose shapes are of the
 /// face first up, as every shape written before slice 3 is.
 pub fn refusals(project: &Project, index: usize) -> Vec<String> {
+    match unbuilt::refusal(project, index) {
+        Some(refused) => vec![refused],
+        None => step_refusals(project, index),
+    }
+}
+
+/// [`refusals`], the stock aside: what keeps step `index` from being cut on
+/// the lie it stands on, whether or not the stock can be turned to it.
+pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let Some(step) = project.steps.get(index) else {
         return Vec::new();
     };
-    if let Some(refused) = unbuilt::refusal(project, index) {
-        return vec![refused];
-    }
     let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
     let lie = lies(project).get(index).copied().unwrap_or(Lie::FIRST);
     let mut out: Vec<String> = unbuilt::pins(project, index).into_iter().collect();
+    // What the lie it stands on refuses of the step, the stock aside.
+    out.extend(unbuilt::step_refusal(project, index));
     let up = lie.up();
     let mut others: Vec<Face> = Vec::new();
     for region in project.design.iter().flat_map(|d| &d.regions).filter(|r| step.region_ids.contains(&r.id)) {
