@@ -172,7 +172,7 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   was clean, and together they left a web 0.36 mm thick along both ends of a plate. A
   first part of it: the flip as a step done by hand, the stock carried over it, and what
   still joins a part to the bar said after the last step. It also covers an indexed 4th
-  axis. Nothing of it is built. The plan holds what the owner decided that day and seven
+  axis. Its first three slices are built (the turn over, what is left between the sides, a part's other side as shapes, on the page and for an agent); the rest is not. The plan holds what the owner decided that day and seven
   points still to decide, the approach itself among them (a turn of the material as a
   step in the list); its first slice changes the screen and waits for a mockup.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the

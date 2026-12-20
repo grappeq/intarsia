@@ -5,6 +5,7 @@ import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline 
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
 import { isPlainEdge } from "../model/features";
+import { isUnderside } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
@@ -106,7 +107,7 @@ function shapeAs(s: ShapeJudged) {
  * its plain edges, which the check gives no cells of their own: a line on the part's top, no shape to cut or leave.
  */
 export function shapesAs(all: ShapeJudged[], project: Pick<Project, "design">) {
-  const plain = new Set((project.design?.regions ?? []).filter((r) => isPlainEdge(r.feature)).map((r) => r.id));
+  const plain = new Set((project.design?.regions ?? []).filter((r) => isPlainEdge(r.feature) || isUnderside(r.feature)).map((r) => r.id));
   const shapes = all.filter((s) => !plain.has(s.shape));
   const unfinished = shapes.filter((s) => s.verdict === "notCut" || s.verdict === "inPart");
   const byKind: Record<string, number> = {};

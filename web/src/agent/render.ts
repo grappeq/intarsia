@@ -8,6 +8,7 @@ import { isHole } from "../components/holes";
 import { isInlay, regionOwners, stepColor, stockColor } from "../state/model";
 import { againstColour, againstColours, blendHex, thinAgainst, type AgainstKind } from "../components/against";
 import { inkOn } from "../util/colour";
+import { isUnderside } from "../model/shapeFaces";
 
 const round = (n: number) => n.toFixed(2);
 
@@ -53,6 +54,8 @@ export function drawingSvg(project: Project, width: number, lists: ToolLists): {
   const shapes = regions
     .map((r) => {
       const owner = owners.get(r.id);
+      // The part's face first underneath, as the page draws it: dashed, where it lies, with nothing filled.
+      if (isUnderside(r.feature)) return `<path d="${[r.outer, ...r.holes].map(path).join("")}" fill="none" stroke="#5b4a8a" stroke-width="1.2" stroke-dasharray="5 3" fill-rule="evenodd"/>`;
       // An open line is a stroke, from end to end: nothing closes it and nothing fills it.
       if (r.open) return `<path d="${run(r.outer)}" fill="none" stroke="#2b2114" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
       const fill = owner && isInlay(owner.task) ? stepColor(owner, project.steps) : "#ffffff";
@@ -63,15 +66,16 @@ export function drawingSvg(project: Project, width: number, lists: ToolLists): {
     .map((r) => {
       const b = boxes.get(r.id)!;
       const owner = owners.get(r.id);
-      const ink = inkOn(owner && isInlay(owner.task) ? stepColor(owner, project.steps) : stock, INK_DARK, INK_LIGHT);
+      const below = isUnderside(r.feature);
+      const ink = below ? "#5b4a8a" : inkOn(owner && isInlay(owner.task) ? stepColor(owner, project.steps) : stock, INK_DARK, INK_LIGHT);
       const size = Math.max(10, Math.min(18, Math.min(b[2] - b[0], b[3] - b[1]) * s * 0.5));
-      return `<text x="${px((b[0] + b[2]) / 2)}" y="${py((b[1] + b[3]) / 2)}" font-size="${round(size)}" fill="${ink}" text-anchor="middle" dominant-baseline="central" font-weight="600">${r.id}</text>`;
+      return `<text x="${px((b[0] + b[2]) / 2)}" y="${py((b[1] + b[3]) / 2)}" font-size="${round(size)}" fill="${ink}" text-anchor="middle" dominant-baseline="central" font-weight="600">${below ? "↓" : ""}${r.id}</text>`;
     })
     .join("");
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="system-ui, sans-serif">` +
     `<rect width="${width}" height="${height}" fill="#f4f1ea"/>` +
-    `<text x="${pad}" y="20" font-size="13" fill="#2b2114">Stock ${round(design.width)} × ${round(design.height)} mm, origin at its lower left. Numbers are shape ids.</text>` +
+    `<text x="${pad}" y="20" font-size="13" fill="#2b2114">Stock ${round(design.width)} × ${round(design.height)} mm, origin at its lower left. Numbers are shape ids${design.regions.some((r) => isUnderside(r.feature)) ? "; dashed ↓ ones are of the part's face first underneath, where they lie, for steps cut from the side that has it up" : ""}.</text>` +
     `<rect x="${px(0)}" y="${py(design.height)}" width="${round(design.width * s)}" height="${round(design.height * s)}" fill="${stock}" stroke="#2b2114" stroke-width="1.5"/>` +
     shapes +
     labels +
