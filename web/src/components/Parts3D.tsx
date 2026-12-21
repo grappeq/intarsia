@@ -19,7 +19,7 @@ import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
-import { copyCamera, directionOf, shiftedCamera, stockCentre, turnFitDistance, type CameraKept } from "../model/turnCamera";
+import { copyCamera, directionOf, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
@@ -850,16 +850,37 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     // The swing last followed: where it ends, this scene is left as the scene of the next lie looks, until React makes that one (or, with
     // no turn open, `resetPose` puts it back). It is never put back to none on its own, or the old lie would show for a frame.
     let last: LiveSwing | null = null;
+    // With a turn open the camera moves with the material: by the centre's move, as the pose carries it, whatever the user has done
+    // with the camera since. `carried` is how much of it the camera has had.
+    const carried: [number, number, number] = [0, 0, 0];
+    const carry = (swing: LiveSwing) => {
+      if (!turnOpen) return;
+      const to = swingCentreOffset(swing.from, swing.arrow, swing.t, stockSize);
+      const d = [to[0] - carried[0], to[1] - carried[1], to[2] - carried[2]];
+      carried[0] = to[0];
+      carried[1] = to[1];
+      carried[2] = to[2];
+      camera.position.x += d[0];
+      camera.position.y += d[1];
+      camera.position.z += d[2];
+      controls.target.x += d[0];
+      controls.target.y += d[1];
+      controls.target.z += d[2];
+      controls.update();
+      markCamera();
+    };
     const follow = (): boolean => {
       const now = liveSwing();
       if (!now || lieKey(now.from) !== sceneLie) return false;
       last = now;
+      carry(now);
       pose(liveSwingPose(now, stockSize));
       return true;
     };
     const onSwing = () => {
       if (follow() || liveSwing()) return;
       const ended = poseWhenSwingEnds(last, sceneLie, stockSize);
+      if (ended && last) carry({ ...last, t: 1 });
       if (ended) pose(ended);
     };
     const unsubscribe = subscribeSwing(onSwing);
@@ -875,7 +896,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     const frame = () => {
       const distance = turnOpen ? turnFitDistance([width, depth, thickness], camera.fov, camera.aspect) : viewDistance(spans, camera.fov, camera.aspect);
-      camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance));
+      camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance)).add(new THREE.Vector3(...carried));
       controls.update();
       markCamera();
     };

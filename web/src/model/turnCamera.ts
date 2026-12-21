@@ -5,6 +5,8 @@
 // Closing it gives back the camera kept from before.
 
 import { viewDistance } from "./shown";
+import { ARROW_MOVES, moved, sizeLying, type Arrow, type Rot } from "./lie";
+import { eased } from "./turnPicture";
 
 export type V3 = [number, number, number];
 
@@ -49,4 +51,16 @@ export function openedCamera(kept: CameraKept | undefined, size: readonly [numbe
 export function shiftedCamera(cam: Required<CameraKept>, target: V3): Required<CameraKept> {
   const d = [0, 1, 2].map((i) => cam.position[i] - cam.target[i]);
   return { target: [...target], position: [target[0] + d[0], target[1] + d[1], target[2] + d[2]] };
+}
+
+/**
+ * How far the stock's centre has moved at time `t` (0 to 1) of the swing of `arrow` from the lie `from`: from where it is in that lie
+ * to where it is in the next, eased as the picture is. The camera moves by this much, so that the material stays at the one distance
+ * from its target all through the swing and at the end the target is at the new centre. `stock` is the size as it first lay.
+ */
+export function swingCentreOffset(from: Rot, arrow: Arrow, t: number, stock: readonly [number, number, number]): V3 {
+  const e = eased(Math.min(1, Math.max(0, t)));
+  const c0 = sizeLying(from, stock).map((v) => v / 2);
+  const c1 = sizeLying(moved(from, ARROW_MOVES[arrow]), stock).map((v) => v / 2);
+  return [(c1[0] - c0[0]) * e, (c1[1] - c0[1]) * e, (c1[2] - c0[2]) * e];
 }
