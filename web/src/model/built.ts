@@ -61,10 +61,11 @@ const keptLevelsOf = (pairs: BuiltLevelPairs, step: Pick<Step, "regionIds">, des
 
 /**
  * The project with `built` written into its tied steps, by step id, each for the step's present shapes only, with `stock`, the
- * thickness of the stock they were cut in. The project itself where nothing changes: a step not there, not tied, or holding these
+ * thickness of the stock they were cut in (a number for all, or by step id where the material lies in another way at each). The project itself where nothing changes: a step not there, not tied, or holding these
  * pairs, of this stock, already.
  */
-export function withBuilt(project: Project, built: Readonly<Record<string, BuiltPairs>>, stock: number, builtLevels: Readonly<Record<string, BuiltLevelPairs>> = {}): Project {
+export function withBuilt(project: Project, built: Readonly<Record<string, BuiltPairs>>, stock: number | Readonly<Record<string, number>>, builtLevels: Readonly<Record<string, BuiltLevelPairs>> = {}): Project {
+  const stockOf = (id: string) => (typeof stock === "number" ? stock : stock[id]);
   let changed = false;
   const steps = project.steps.map((step) => {
     const pairs = built[step.id];
@@ -72,10 +73,10 @@ export function withBuilt(project: Project, built: Readonly<Record<string, Built
     if (!pairs || !tie || !canTie(step.task)) return step;
     const kept: BuiltPairs = keptOf(pairs, step, project.design);
     const levels: BuiltLevelPairs = keptLevelsOf(builtLevels[step.id] ?? {}, step, project.design);
-    if (samePairs(tie.built, kept) && sameLevelPairs(tie.builtLevels, levels) && tie.builtStock === stock) return step;
+    if (samePairs(tie.built, kept) && sameLevelPairs(tie.builtLevels, levels) && tie.builtStock === stockOf(step.id)) return step;
     changed = true;
     const { builtLevels: _was, ...rest } = tie;
-    return { ...step, task: { ...step.task, fromModel: { ...rest, built: kept, ...(Object.keys(levels).length > 0 ? { builtLevels: levels } : {}), builtStock: stock } } } as Step;
+    return { ...step, task: { ...step.task, fromModel: { ...rest, built: kept, ...(Object.keys(levels).length > 0 ? { builtLevels: levels } : {}), builtStock: stockOf(step.id) } } } as Step;
   });
   return changed ? { ...project, steps } : project;
 }

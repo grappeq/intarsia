@@ -368,7 +368,7 @@ export type Action =
    * What tied steps cut when their files were just generated, by step id, written into project `projectId`'s steps: see
    * `recordBuilt` in work.ts. Not a step of the drawing to undo, and the files just made stay fresh.
    */
-  | { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; builtLevels?: Record<string, BuiltLevelPairs>; stock: number; begun: number };
+  | { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; builtLevels?: Record<string, BuiltLevelPairs>; stock: number | Record<string, number>; begun: number };
 
 /** The state before anything is loaded. */
 export const initial: AppState = {
