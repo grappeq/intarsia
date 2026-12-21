@@ -178,7 +178,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const part = model && read.get(model.fingerprint);
       return model && part ? { part, body: model.body } : undefined;
     },
-    thickness: project.base.thickness,
+    thickness,
     pickable: (id) => partPickable(design, id),
     ringsFor,
     chosen: new Set(arranging ? turns.parts : []),

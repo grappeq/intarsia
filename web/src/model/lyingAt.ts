@@ -3,6 +3,7 @@
 // the window and of the core, so that it can be tested.
 
 import type { StepSide } from "../core/types";
+import { FIRST_LIE, sizeLying, type Rot } from "./lie";
 import { isFirstLie, lieOf, shownLying, type Size } from "./lying";
 import type { Shown } from "./shown";
 
@@ -25,3 +26,18 @@ export function lieAt(sides: readonly StepSide[], stepId: string | null | undefi
   return side ? JSON.stringify(side.rotation) : "";
 }
 
+
+/**
+ * The stock's thickness as the material lies in a view (`lie` null is the first lie): the height that shapes of the face picked for
+ * are measured against. With an edge up it is the size along that edge's depth, not the stock's first thickness.
+ */
+export const thicknessLying = (lie: Rot | null, design: { width: number; height: number; scale: number } | null | undefined, thickness: number): number =>
+  design ? sizeLying(lie ?? FIRST_LIE, sizeOfStock(design, thickness))[2] : thickness;
+
+/** The stock's thickness as the material lies where the step `stepId` is cut (the first lie's where the sides do not name it). */
+export const thicknessAtStep = (
+  sides: readonly StepSide[],
+  stepId: string | null | undefined,
+  design: { width: number; height: number; scale: number } | null | undefined,
+  thickness: number,
+): number => thicknessLying(lieOf(stepId ? sides.find((one) => one.stepId === stepId)?.rotation : undefined), design, thickness);

@@ -2,11 +2,12 @@
 // of a part, as a row of the depth table names it. With the one-line summary and, where it is certain, the cause. Free of the
 // window and the core, so that it can be tested.
 
-import type { Design, DesignRegion, Project, Ring, ShapeCut, SimProblem, Step } from "../core/types";
+import type { Design, DesignRegion, Project, Ring, ShapeCut, SimProblem, Step, StepSide } from "../core/types";
 import { fmt } from "../state/model";
 import { endTyped, type Member } from "./depths";
 import { groupsOf, membersOf, type GroupMember } from "./groups";
 import { levelAt } from "./levels";
+import { thicknessAtStep } from "./lyingAt";
 import { lowPart, lowPartAdvice, lowPartSentence, rapidOf } from "./rapid";
 import { isTied } from "./tie";
 
@@ -110,11 +111,11 @@ function memberAt(point: readonly [number, number], step: Step, design: Design, 
  * cuts of the step, which give the rows their letters; without them, or for a step not tied, or for a move with no place or over
  * nothing of the step, a move goes to the group with no name.
  */
-export function rapidMoves(problems: readonly SimProblem[], project: Pick<Project, "steps" | "design" | "base">, stepId: string, cuts: readonly ShapeCut[] | null): RapidMoves {
+export function rapidMoves(problems: readonly SimProblem[], project: Pick<Project, "steps" | "design" | "base">, stepId: string, cuts: readonly ShapeCut[] | null, sides: readonly StepSide[] = []): RapidMoves {
   const step = project.steps.find((s) => s.id === stepId);
   const design = project.design;
   const moves: RapidMove[] = rapidOf(problems).map((problem, i) => ({ n: i + 1, problem }));
-  const members = step && design && isTied(step) && cuts ? membersOf(cuts, { step, design, thickness: project.base.thickness, rest: false, wood: null }).members : [];
+  const members = step && design && isTied(step) && cuts ? membersOf(cuts, { step, design, thickness: thicknessAtStep(sides, stepId, design, project.base.thickness), rest: false, wood: null }).members : [];
   const scale = design?.scale || 1;
   const byMember = new Map<GroupMember, RapidMove[]>();
   const nameless: RapidMove[] = [];
@@ -134,7 +135,7 @@ export function rapidMoves(problems: readonly SimProblem[], project: Pick<Projec
   const groups = nameless.length > 0 ? [...named, { key: "", name: null, member: null, label: null, kind: null, moves: nameless, deepest: deepestOf(nameless) }] : named;
   const total = moves.length;
   const over = total > 0 && nameless.length === 0 ? `over ${membersWords(sorted.map(([member]) => member))}` : null;
-  return { total, groups, summary: `${total} rapid move${total === 1 ? "" : "s"} through material`, over, cause: step ? causeOf(moves, [...byMember.entries()], project, step, cuts) : null };
+  return { total, groups, summary: `${total} rapid move${total === 1 ? "" : "s"} through material`, over, cause: step ? causeOf(moves, [...byMember.entries()], project, step, cuts, sides) : null };
 }
 
 /** Where the part alone would start the cut of a member, mm below the top, from the core's cuts; null where they do not say. */
@@ -151,7 +152,7 @@ function partStart(cuts: readonly ShapeCut[] | null, member: Member): number | n
  * board's top, and the bit came no deeper than the top of the lowest part the step cuts, which lies below the stock's top, with no
  * facing before it.
  */
-function causeOf(moves: readonly RapidMove[], over: readonly [GroupMember, RapidMove[]][], project: Pick<Project, "steps" | "design" | "base">, step: Step, cuts: readonly ShapeCut[] | null): RapidCause | null {
+function causeOf(moves: readonly RapidMove[], over: readonly [GroupMember, RapidMove[]][], project: Pick<Project, "steps" | "design" | "base">, step: Step, cuts: readonly ShapeCut[] | null, sides: readonly StepSide[]): RapidCause | null {
   if (moves.length === 0 || moves.some((m) => !m.problem.at)) return null;
   if (over.reduce((sum, [, list]) => sum + list.length, 0) !== moves.length) return null;
   const typedOf = over.map(([member]) => endTyped(step, member, "start"));
@@ -170,7 +171,7 @@ function causeOf(moves: readonly RapidMove[], over: readonly [GroupMember, Rapid
     return null;
   }
   if (typedOf.some((from) => from !== undefined)) return null;
-  const low = lowPart(project, step.id);
+  const low = lowPart(project, step.id, sides);
   if (!low || !project.design) return null;
   const ofLow = over.every(([member]) => project.design!.regions.find((r) => r.id === member.shape)?.feature?.model === low.model);
   if (ofLow && moves.every(({ problem: { at } }) => at!.stood >= -AT_TOP && at!.bit >= -low.below - NEAR)) return { text: lowPartSentence(low), advice: lowPartAdvice(low) };

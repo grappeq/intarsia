@@ -23,6 +23,7 @@ import { LEVEL_LOST, levelRows, pointedLevel, pointedWhole, pointingAt, targetOf
 import { pieceOffers, pieceTarget, pieceWords, withPiecesAdded, type PieceOffer } from "../model/pieceOffers";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, withShapesAdded, type FocusAfter, type TableRow } from "../model/alike";
 import { faceUpAt } from "../model/shapeFaces";
+import { useStepThickness } from "../state/useStepThickness";
 import { fmt, resolveTool } from "../state/model";
 import { useStepSides } from "../state/useStepSides";
 import { message, useApp, useDispatch } from "../state/store";
@@ -183,6 +184,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const overTable = useRef(false);
   const tie = tieOf(step);
   const design = project.design;
+  // The stock's thickness as the material lies where this step is cut: with an edge up, the depth of the stock along it, not the first lie's.
+  const thick = useStepThickness(step);
   const type = step.task.type;
   const down = clearsOf(step) === "part" && offersDownToPart(step, design);
   // Wood is of use to a row that takes a start or an end: not a chamfer's, and not a pocket that clears down to the part.
@@ -194,9 +197,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   // along the line does not wait on itself.
   const line = useMemo(() => {
     if (!tie || type === "chamfer" || down || !cuts) return null;
-    const row = pickedRow(groupsOf(membersOf(cuts, { step, design, thickness: project.base.thickness, rest, wood: null }).members), pickedNow ?? []);
+    const row = pickedRow(groupsOf(membersOf(cuts, { step, design, thickness: thick, rest, wood: null }).members), pickedNow ?? []);
     return lineFor(design, row?.members[0] ?? null, stock);
-  }, [tie, type, down, cuts, step, design, project.base.thickness, rest, stock, pickedNow]);
+  }, [tie, type, down, cuts, step, design, thick, rest, stock, pickedNow]);
   // The wood is asked for once the cuts have come, and shown only while it is of the project as it is.
   const woodAnswer = useStepWood(step, tie !== undefined && type !== "chamfer" && !down && known.fresh, line);
   const wood = woodAnswer.fresh ? woodAnswer.wood : null;
@@ -205,13 +208,13 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const made = useMemo(() => {
     if (!tie || type === "chamfer" || down || !cuts) return null;
-    const { members, plain } = membersOf(cuts, { step, design, thickness: project.base.thickness, rest, wood });
+    const { members, plain } = membersOf(cuts, { step, design, thickness: thick, rest, wood });
     return { groups: groupsOf(members, open), plain };
-  }, [tie, type, down, cuts, step, design, project.base.thickness, rest, wood, open]);
+  }, [tie, type, down, cuts, step, design, thick, rest, wood, open]);
   // A pocket down to the part has a row to each of its slopes, their From and To as cut, and none to its outline.
   const slopes = useMemo(
-    () => (tie && down && cuts ? slopeGroups(cuts, { step, design, thickness: project.base.thickness, rest: false, wood: null }, open) : []),
-    [tie, down, cuts, step, design, project.base.thickness, open],
+    () => (tie && down && cuts ? slopeGroups(cuts, { step, design, thickness: thick, rest: false, wood: null }, open) : []),
+    [tie, down, cuts, step, design, thick, open],
   );
   const groups = made?.groups ?? null;
   // What the side view and the drawing are given of the table while it is shown: the rows, the wood, the line and the bit.
@@ -223,8 +226,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const wide = runsOn && groups ? stripWide(sideTool, Math.max(0, ...groups.map((g) => g.end - g.start))) : 0;
   const strip = useMemo(() => (runsOn ? { wide, side: runsOn } : null), [runsOn, wide]);
   const side = useMemo(
-    () => (groups && groups.length > 0 ? { stepId: step.id, groups, wood: sideWood, line, waiting: !woodAnswer.lineFresh, bit: sideBit, strip, thickness: project.base.thickness, fresh: known.fresh } : null),
-    [groups, strip, sideWood, line, woodAnswer.lineFresh, sideKey, step.id, project.base.thickness, known.fresh], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (groups && groups.length > 0 ? { stepId: step.id, groups, wood: sideWood, line, waiting: !woodAnswer.lineFresh, bit: sideBit, strip, thickness: thick, fresh: known.fresh } : null),
+    [groups, strip, sideWood, line, woodAnswer.lineFresh, sideKey, step.id, thick, known.fresh], // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => publishSide(side), [side]);
   useEffect(() => () => publishSide(null), []);
@@ -274,7 +277,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     step.task.type === "chamfer"
       ? (feature: Feature | undefined, cut: { width?: number }) => edgeFit(feature?.edge && { ...feature.edge, width: cut.width ?? feature.edge.width }, tools, chosen, project.base.material)
       : undefined;
-  const table = cutTable(step, design, known.answer, known.fresh, project.base.thickness, fitOf);
+  const table = cutTable(step, design, known.answer, known.fresh, thick, fitOf);
   // The step's own width, for the plain edges it holds that have none typed: its field, the most it may be, and why it is not used.
   const plain = plainField(step, design, cuts, chosen?.kind === "corner_round" && (chosen.cornerRadius ?? 0) > 0);
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
@@ -418,7 +421,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
               readOnly
               plainRows={[]}
               lostLevels={[]}
-              thickness={project.base.thickness}
+              thickness={thick}
               dim={table.dim}
               wood={null}
               edge={null}
@@ -465,9 +468,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
         <DepthTable
           step={step}
           groups={groups}
-          plainRows={made.plain.map((cut) => cutRow(cut, regions.get(cut.shape)?.feature, type, project.base.thickness, null))}
+          plainRows={made.plain.map((cut) => cutRow(cut, regions.get(cut.shape)?.feature, type, thick, null))}
           lostLevels={step.regionIds.flatMap((shape) => levelRows(step, design, shape).filter((row) => !row.area).map((row) => ({ shape, key: row.key })))}
-          thickness={project.base.thickness}
+          thickness={thick}
           dim={table.dim}
           wood={wood}
           edge={edge}

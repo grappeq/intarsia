@@ -11,6 +11,7 @@ import { isTurn, sidesKey, turnStepOf } from "../state/turn";
 import { turnInWords } from "../state/turnLine";
 import { snapshotGrid } from "../model/snapshotGrid";
 import { faceShort, sizeLying } from "../model/lie";
+import { sizeOfStock } from "../model/lyingAt";
 import { reliefPng } from "./render";
 import { lieBefore, turnFieldsOf, turnTaskRefused } from "./turnTask";
 
@@ -169,7 +170,7 @@ export interface LieSaid {
 
 /** The stock's size as it first lay, width, depth and thickness, for what lies in another way: from the project. */
 export const stockSizeOf = (project: Pick<Project, "design" | "base">): [number, number, number] | undefined =>
-  project.design ? [project.design.width, project.design.height, project.base.thickness] : undefined;
+  project.design ? [...sizeOfStock(project.design, project.base.thickness)] as [number, number, number] : undefined;
 
 /** What the core says of how the material lies at a step, with the size as it lies worked out from the stock's (the core is asked without the drawing). */
 export function lieSaid(said: StepSide, stock?: readonly [number, number, number]): LieSaid {

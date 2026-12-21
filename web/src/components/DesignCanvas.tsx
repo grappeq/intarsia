@@ -36,6 +36,7 @@ import { pageNote } from "../model/edgeView";
 import { EdgePage } from "./EdgePage";
 import { onOtherFace } from "../model/tiedLook";
 import { usePickView } from "../state/pickingNow";
+import { thicknessLying } from "../model/lyingAt";
 import { useSelectionOfFace } from "../state/useSelectionOfFace";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { PickingFor } from "./PickingFor";
@@ -190,7 +191,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const sideNote = sideStep && !isByHand(sideStep.task) ? drawnFromNote(sideOf(sides, sideStep.id)) : null;
   // The face shapes are picked for: the open step's, or the switch's. The shapes of the face first underneath are drawn dashed, where
   // they lie underneath, only while it is up; those of the face first up are then drawn but not picked.
-  const { face, side: pickedSide } = usePickView();
+  const { face, side: pickedSide, lie: pickedLie } = usePickView();
+  // The stock's thickness as the material lies for that side: the height its shapes' tops and floors are measured against.
+  const lyingThick = thicknessLying(pickedLie, design, project.base.thickness);
   useSelectionOfFace();
   // A face that no side reaches, asked to be shown from a row of the part's detail, is shown in 3D.
   const unreachedShown = useUnreachedMark(project.id);
@@ -288,7 +291,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // The shapes pointed at whole beside them, as at the button that adds the shapes alike, are tagged too while they are pointed at.
   const tagged = tied ? taggedShapes(tied.regionIds, hovered).filter((id) => !lettered.has(id)) : [];
   const tiedKey = tagged.join(",");
-  const tags = useMemo(() => tagsOf(tagged, design, project.base.thickness, tied && { type: tied.task.type }, face), [tiedKey, design.regions, project.base.thickness, tied?.task.type, face]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tags = useMemo(() => tagsOf(tagged, design, lyingThick, tied && { type: tied.task.type }, face), [tiedKey, design.regions, lyingThick, tied?.task.type, face]); // eslint-disable-line react-hooks/exhaustive-deps
   // The letters of the levels, each where no other level lies and no other mark stands.
   const levelLetters = useMemo(
     () => (side && pixel > 0 ? levelMarks(design, side.groups.flatMap((g) => g.members), litMembers, 8.5 * pixel, tags.map((t) => ({ x: t.x, y: t.y }))) : []),
@@ -922,7 +925,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             inlay: owner?.name,
             usedBy: used.has(id) ? active?.name : undefined,
             selected,
-            thickness: project.base.thickness,
+            thickness: lyingThick,
             alongLength: stretch ? stretchLength(design.regions.find((r) => r.id === id)!) : undefined,
           });
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
@@ -974,7 +977,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               levels.map((area) => {
                 const key = area.key!;
                 const on = isLevelPicked(picked, { shape: id, key });
-                const levelText = levelLabel({ area, shape: id, partName, thickness: project.base.thickness, picked: on });
+                const levelText = levelLabel({ area, shape: id, partName, thickness: lyingThick, picked: on });
                 const pick = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => dispatch({ type: "clickLevel", shape: id, key, add: e.shiftKey, take: e.ctrlKey || e.metaKey });
                 return (
                   <path

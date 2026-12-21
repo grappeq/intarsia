@@ -8,6 +8,7 @@ import type { CoreProgress } from "../core/protocol";
 import type { Built, Part, PocketPreview, Project, Step, StockTimeline } from "../core/types";
 import { builtFrom, builtLevelsFrom, stepsBuiltIn, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
 import { sizeLying } from "../model/lie";
+import { sizeOfStock } from "../model/lyingAt";
 import { isTied } from "../model/tie";
 import { sidesKey } from "./turn";
 import { bothLacking, withBuildParts } from "../model/buildParts";
@@ -334,7 +335,7 @@ export async function thicknessesLying(project: Project): Promise<(stepId: strin
   try {
     // Without the drawing, which the sides do not read: their `size` may carry no width and depth, so it is worked out here.
     const sides = await core.call("stepSides", { ...project, design: null });
-    const stock: [number, number, number] = [project.design.width, project.design.height, first];
+    const stock: [number, number, number] = [...sizeOfStock(project.design, first)] as [number, number, number];
     return (id) => {
       const rotation = sides.find((s) => s.stepId === id)?.rotation;
       return Array.isArray(rotation) && rotation.length === 3 ? sizeLying(rotation, stock)[2] : first;

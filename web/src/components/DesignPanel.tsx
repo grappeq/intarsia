@@ -89,6 +89,7 @@ import { replaceWords } from "../model/features";
 import { deepestCut } from "../model/cuts";
 import { newStepOn, stepSummary } from "../state/model";
 import { isTied, shapeKinds, throughShapes, tieOffered, vbitProblem, withTie } from "../model/tie";
+import { useStepThickness } from "../state/useStepThickness";
 import { ModelCuts, useChangedSteps, useStepCuts } from "./ModelCuts";
 import { changedMark } from "../model/built";
 import { BitCut } from "./BitCut";
@@ -727,17 +728,18 @@ function OpEditor({ step }: { step: Step }) {
   const inlay = step.task;
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
+  const stepThickness = useStepThickness(step);
   const known = useStepCuts(step, tied);
   const thread = useThreadView(step, known);
   if (isInlay(inlay)) return null;
   const offered = tieOffered(step, project.design);
   // The tool list's reach, where it is the core's rule for a tied step: a contour's one tool against its deepest cut. A pocket's
   // end mills, a drill and a chamfer's bit are each held to their own cuts, and are not filtered.
-  const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, project.base.thickness, setup.throughCut) : null;
+  const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, stepThickness, setup.throughCut) : null;
   const reach = tied && inlay.type === "contour" && deepest !== null ? deepest : undefined;
   // A V-bit or a ball end mill does not cut right through, and a tied contour has no depth to give it: such a contour takes end mills.
-  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design, project.base.thickness).length > 0;
-  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), project.base.thickness) : null;
+  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design, stepThickness).length > 0;
+  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), stepThickness) : null;
   // What the step's last files said, for the rows they name.
   const said = output.mine && !output.stale ? [...output.mine.errors, ...Object.values(output.mine.parts).flatMap((part) => part?.built.warnings ?? [])] : [];
   const label = STEP_LABELS[inlay.type];
@@ -1398,7 +1400,7 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
   const setup = stepSetup(step, project);
   const chosen = resolveTool(inlay.toolId, tools, project);
   const tool = chosen?.kind === "drill" || chosen?.kind === "flat_end" ? chosen : undefined;
-  const thickness = project.base.thickness;
+  const thickness = useStepThickness(step);
   const start = inlay.startDepth ?? 0;
   const fullWidth = inlay.depthOf === "full_width";
   // Where the tip ends, as the core works it out; the depth as typed while no tool says how long its point is.
@@ -1482,7 +1484,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const chosen = resolveTool(inlay.toolId, tools, project);
   const bit = chosen && isGroover(chosen) ? chosen : undefined;
-  const thickness = project.base.thickness;
+  const thickness = useStepThickness(step);
   const start = inlay.startDepth ?? 0;
   const through = inlay.depth === null;
   // How deep the bit cuts below where the cut starts, and what that is too much for.

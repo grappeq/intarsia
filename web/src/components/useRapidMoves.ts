@@ -3,10 +3,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { core } from "../core/client";
-import type { Project, ShapeCut, SimProblem } from "../core/types";
+import type { Project, ShapeCut, SimProblem, StepSide } from "../core/types";
 import { hasRapid } from "../model/rapid";
 import { rapidMoves, type RapidMoves } from "../model/rapidMoves";
 import { isTied } from "../model/tie";
+import { sidesKey } from "../state/turn";
 
 
 /**
@@ -16,18 +17,20 @@ import { isTied } from "../model/tie";
 export function useRapidMoves(problems: readonly SimProblem[], project: Project, stepId: string): RapidMoves {
   const step = project.steps.find((s) => s.id === stepId);
   const ask = hasRapid(problems) && step !== undefined && isTied(step);
-  const [known, setKnown] = useState<{ project: unknown; stepId: string; cuts: ShapeCut[] | null } | null>(null);
+  const [known, setKnown] = useState<{ project: unknown; stepId: string; cuts: ShapeCut[] | null; sides: StepSide[] } | null>(null);
   useEffect(() => {
     if (!ask) return;
     let current = true;
-    core
-      .call("stepCuts", project as Project, stepId)
-      .then((answer) => current && setKnown({ project, stepId, cuts: answer && "cuts" in answer ? answer.cuts : null }))
-      .catch(() => current && setKnown({ project, stepId, cuts: null }));
+    // The sides say how the material lies where the step is cut, which the words of a part that stands low are of.
+    const sides = sidesKey(project.steps) === "" ? Promise.resolve([] as StepSide[]) : core.call("stepSides", { ...project, design: null }).catch(() => [] as StepSide[]);
+    Promise.all([core.call("stepCuts", project as Project, stepId), sides])
+      .then(([answer, lying]) => current && setKnown({ project, stepId, cuts: answer && "cuts" in answer ? answer.cuts : null, sides: lying }))
+      .catch(() => current && setKnown({ project, stepId, cuts: null, sides: [] }));
     return () => {
       current = false;
     };
   }, [ask, project, stepId]);
   const cuts = ask && known?.project === project && known.stepId === stepId ? known.cuts : null;
-  return useMemo(() => rapidMoves(problems, project, stepId, cuts), [problems, project, stepId, cuts]);
+  const sides = ask && known?.project === project && known.stepId === stepId ? known.sides : undefined;
+  return useMemo(() => rapidMoves(problems, project, stepId, cuts, sides), [problems, project, stepId, cuts, sides]);
 }

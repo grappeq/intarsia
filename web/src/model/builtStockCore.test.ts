@@ -20,6 +20,7 @@ import { shapesOfFace } from "./features";
 import { createUndersideKeeper } from "./undersides";
 import { tieOf } from "./tie";
 import { withBuilt } from "./built";
+import { lieSaid, stockSizeOf } from "../agent/turn";
 import { recordBuilt, type RecordAction } from "../state/work";
 
 type Files = { readFileSync(path: URL): Uint8Array; readFileSync(path: URL, encoding: "utf8"): string; existsSync(path: URL): boolean };
@@ -88,5 +89,18 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the stock a tied
     const written = await recorded(await turnedWithDrilling(70, over, "bottom"));
     expect(tieOf(written.steps[1])?.builtStock).toBe(10);
     expect(since(notesOf(written))).toEqual([]);
+  });
+
+  it("counts the drawing's scale in the stock's size: 35 deep, scaled by 2, is 70 thick on its back edge", async () => {
+    const project = await turnedWithDrilling(70);
+    const scaled: Project = { ...project, design: { ...project.design!, height: 35, scale: 2 } };
+    // The core's own size of the material as it lies, with the drawing in the project.
+    const sides = JSON.parse(wasm.stepSides(JSON.stringify(scaled))) as { stepId: string; size: [number, number, number] }[];
+    expect(sides.find((s) => s.stepId === "d")!.size[2]).toBe(70);
+    const written = await recorded(scaled);
+    expect(tieOf(written.steps[1])!.builtStock).toBe(70);
+    // The size an agent is told is the core's too.
+    const said = lieSaid(sides[1] as never, stockSizeOf(scaled));
+    expect(said.size).toEqual({ width: sides[1].size[0], depth: sides[1].size[1], thickness: 70 });
   });
 });

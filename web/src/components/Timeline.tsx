@@ -218,10 +218,10 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     // The snapshot's own grid and thickness: after a quarter spin or with an edge up they are not the first lie's.
     const own = snapshotGrid(result, at);
     const lying = lieOf(sides.find((s) => s.stepId === shown?.stepId)?.rotation) ?? FIRST_LIE;
-    const [width, depth] = sizeLying(lying, [made.design?.width ?? 0, made.design?.height ?? 0, result.thickness]);
+    const [width, depth] = sizeLying(lying, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
     if (faceView) {
       // The stock as that face saw it, on its own grid and thickness, in the lie the view is in: no tool path of another face's lie is drawn on it.
-      const [w, d] = sizeLying(lieOf(faceView.seen.rotation) ?? FIRST_LIE, [made.design?.width ?? 0, made.design?.height ?? 0, result.thickness]);
+      const [w, d] = sizeLying(lieOf(faceView.seen.rotation) ?? FIRST_LIE, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
       return { built: noFile(made, faceView.seen.thickness, made.design ? [w, d] : undefined), problems: [], checks: [], cell: faceView.seen.cell, nx: faceView.seen.nx, ny: faceView.seen.ny, start: faceView.seen.start, heights: faceView.heights, path: NO_PATH };
     }
     return {
