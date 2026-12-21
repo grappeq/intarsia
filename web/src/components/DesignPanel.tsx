@@ -89,7 +89,8 @@ import { replaceWords } from "../model/features";
 import { deepestCut } from "../model/cuts";
 import { newStepOn, stepSummary } from "../state/model";
 import { isTied, shapeKinds, throughShapes, tieOffered, vbitProblem, withTie } from "../model/tie";
-import { useStepThickness } from "../state/useStepThickness";
+import { useStepThickness, useStepWhere } from "../state/useStepThickness";
+import { stepWhereNew } from "../state/stepWhere";
 import { ModelCuts, useChangedSteps, useStepCuts } from "./ModelCuts";
 import { changedMark } from "../model/built";
 import { BitCut } from "./BitCut";
@@ -379,7 +380,9 @@ function StepsSection({ design }: { design: Design }) {
     // Open lines go into a contour only.
     // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
     // A Pocket takes the levels of a part that are selected.
-    const made = newStepOn(type, selection, design, project.steps, defaults, project.base.thickness, selectedLevels, stockColor(project, lists));
+    // A new step lies as the step before it where it goes.
+    const goesTo = stepWhereNew(stepSides, project.steps, { index: place.index(project.steps) }, project);
+    const made = newStepOn(type, selection, design, project.steps, defaults, goesTo.thickness, selectedLevels, stockColor(project, lists), goesTo.lie);
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     const step = made.step;
     // Where the tool list leaves no choice, make it.
@@ -714,6 +717,8 @@ function OpEditor({ step }: { step: Step }) {
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
   const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp>) => update({ task: { ...step.task, ...change } as Task });
+  // Where the step is cut: the stock as the material lies there is what a facing's depth, a contour's bit and a thread's length are held to.
+  const where = useStepWhere(step);
   // A facing's depth from the part follows its area, also as its margin changes, until one is typed.
   const setFacing = (change: Partial<FacingOp>) =>
     dispatch({
@@ -721,14 +726,14 @@ function OpEditor({ step }: { step: Step }) {
       id: step.id,
       update: (j) => {
         const next = { ...j, task: { ...j.task, ...change } as Task };
-        return "depth" in change ? next : withDepthFollowing(j, next, project.design, project.base.thickness, DEFAULT_FACING_DEPTH);
+        return "depth" in change ? next : withDepthFollowing(j, next, project.design, where.thickness, DEFAULT_FACING_DEPTH, where.lie);
       },
     });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const inlay = step.task;
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
-  const stepThickness = useStepThickness(step);
+  const stepThickness = where.thickness;
   const known = useStepCuts(step, tied);
   const thread = useThreadView(step, known);
   if (isInlay(inlay)) return null;
@@ -899,7 +904,7 @@ function OpEditor({ step }: { step: Step }) {
               value={inlay.toolId}
               use="contour"
               depth={reach}
-              onChange={(id) => setInlay(contourWithTool(inlay, resolveTool(id, tools, project), id, project.base.thickness))}
+              onChange={(id) => setInlay(contourWithTool(inlay, resolveTool(id, tools, project), id, where.thickness))}
             />
           )}
           {inlay.type === "chamfer" && (
@@ -910,7 +915,7 @@ function OpEditor({ step }: { step: Step }) {
           )}
           {inlay.type === "thread" && (
             <>
-              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied ? undefined : threadLength(inlay, project.base.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
+              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied ? undefined : threadLength(inlay, where.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
               <ThreadPasses view={thread} onChange={setInlay} />
             </>
           )}

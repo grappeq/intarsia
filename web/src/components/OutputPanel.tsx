@@ -17,6 +17,7 @@ import { hasRapid } from "../model/rapid";
 import { RapidAlert } from "./RapidAlert";
 import { oneTrackAsk, widthsById, withOneTrackBit, type OneTrackWidths } from "../model/edgeBits";
 import { core } from "../core/client";
+import { useStepThickness } from "../state/useStepThickness";
 
 export { partName, partsOf };
 
@@ -33,6 +34,8 @@ export function useOutput(step: Step) {
   const dispatch = useDispatch();
   // The making of this step's files while it goes on, whoever asked for it and whatever the panel showed meanwhile.
   const busy = useTask(generateKey(step.id));
+  // Held to the stock as the material lies where the step is cut.
+  const thickness = useStepThickness(step);
 
   // The output as it is shown now, for work that goes on while it changes.
   const shown = useRef(output);
@@ -41,7 +44,7 @@ export function useOutput(step: Step) {
   // Any edit since generating may have changed the result.
   const stale = mine !== null && mine.project !== project;
   // What has to be chosen before anything can be made.
-  const missing = missingFor(step, project.design, (id) => resolveTool(id, tools, project), project.base.thickness, heldFor(project, step)) ?? missingSettings(step, [...project.tools, ...tools.filter((t) => !project.tools.some((p) => p.id === t.id))], lists, project);
+  const missing = missingFor(step, project.design, (id) => resolveTool(id, tools, project), thickness, heldFor(project, step)) ?? missingSettings(step, [...project.tools, ...tools.filter((t) => !project.tools.some((p) => p.id === t.id))], lists, project);
 
   /** `want`: the stage to show when it is made, in place of the one that says most. */
   const generate = async (want?: Stage) => {

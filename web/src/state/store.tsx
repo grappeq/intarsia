@@ -53,6 +53,7 @@ import { withBuilt, withBuiltPruned, type BuiltLevelPairs, type BuiltPairs } fro
 import { boxIntoSelection, boxIntoStep } from "../model/boxPick";
 import { withDepthsPruned, type Member } from "../model/depths";
 import { withDepthFollowing } from "../model/facingDepth";
+import { stepWhereNow } from "./stepWhere";
 import { withOwnWidthsPruned, withWidthsPruned } from "../model/widths";
 import {
   DEFAULT_DRAW_OPTIONS,
@@ -997,7 +998,7 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     return reducer(state, {
       type: "updateStep",
       id: active.id,
-      update: () => withDepthFollowing(active, chosen.step, state.project.design, state.project.base.thickness, DEFAULT_FACING_DEPTH),
+      update: () => withDepthFollowing(active, chosen.step, state.project.design, stepWhereNow(state.project, active.id).thickness, DEFAULT_FACING_DEPTH, stepWhereNow(state.project, active.id).lie),
     });
   }
   // A shape that already has an inlay opens that inlay; with Shift it is selected, for an operation.
@@ -1048,7 +1049,7 @@ function faceNow(state: AppState) {
 function intoStep(state: AppState, active: Step, chosen: ReturnType<typeof chooseLevel>): AppState {
   if ("refused" in chosen) return { ...state, notice: { kind: "info", text: chosen.refused } };
   if (chosen.step === active) return state;
-  return reducer(state, { type: "updateStep", id: active.id, update: () => withDepthFollowing(active, chosen.step, state.project.design, state.project.base.thickness, DEFAULT_FACING_DEPTH) });
+  return reducer(state, { type: "updateStep", id: active.id, update: () => withDepthFollowing(active, chosen.step, state.project.design, stepWhereNow(state.project, active.id).thickness, DEFAULT_FACING_DEPTH, stepWhereNow(state.project, active.id).lie) });
 }
 
 /** A click on one level of a part's outline: see the action `clickLevel`. Not while the drawing is edited, nor on a level that cannot be picked. */

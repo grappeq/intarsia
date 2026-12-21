@@ -4,6 +4,7 @@
 import type { Design, FacingOp, PlacedModel, Step, Task } from "../core/types";
 import { boxOf, modelBox, type Box } from "../state/arrange";
 import { toThousandths } from "./depths";
+import { standing, type Rot } from "./lie";
 
 /** How high a part's top lies above the stock's bottom, mm. */
 export const partTop = (model: Pick<PlacedModel, "lift" | "size">): number => (model.lift ?? 0) + model.size[2];
@@ -22,12 +23,13 @@ function boxOnStock(design: Design, ids: readonly number[]): Box | null {
 /**
  * How far below the top of stock `thickness` mm thick a facing ends that just reaches the parts in its area: the highest top of
  * them, so that none is cut into, to the thousandth. The area is the box round its shapes with its margin, as it lies on the
- * stock, or the whole stock without any. A part counts by the box round it. Null where no part lies in it, where one reaches the stock's top, and for what is
+ * stock, or the whole stock without any. A part counts by the box round it. `thickness` is the stock's as the material lies at the step and `lie` how it lies there (null: the first). Null where no part lies in it, where one reaches the stock's top, and for what is
  * no facing from the stock's surface.
  */
-export function facingDepthToPart(step: Pick<Step, "task" | "regionIds">, design: Design | null | undefined, thickness: number): number | null {
+export function facingDepthToPart(step: Pick<Step, "task" | "regionIds">, design: Design | null | undefined, thickness: number, lie: Rot | null = null): number | null {
   const task = step.task;
-  if (!fromSurface(task)) return null;
+  // With an edge up the face of the part that comes up is not its top, which this does not work out: no depth follows the part there.
+  if (!fromSurface(task) || (lie && !standing(lie))) return null;
   let parts = design?.models ?? [];
   if (design && step.regionIds.length > 0) {
     const area = boxOnStock(design, step.regionIds);
@@ -44,8 +46,8 @@ export function facingDepthToPart(step: Pick<Step, "task" | "regionIds">, design
 }
 
 /** A new step, a facing's depth filled in from the parts in its area. Any other step, and a facing with none to go by, as it is. */
-export function withDepthToPart(step: Step, design: Design | null | undefined, thickness: number): Step {
-  const depth = facingDepthToPart(step, design, thickness);
+export function withDepthToPart(step: Step, design: Design | null | undefined, thickness: number, lie: Rot | null = null): Step {
+  const depth = facingDepthToPart(step, design, thickness, lie);
   return depth === null || step.task.type !== "facing" ? step : { ...step, task: { ...step.task, depth } };
 }
 
@@ -53,8 +55,8 @@ export function withDepthToPart(step: Step, design: Design | null | undefined, t
  * The step `next`, which is `was` with other shapes or another margin: a facing that still has the depth it was filled in with,
  * `usual` where no part gave one, gets the one for its new area. A depth somebody typed stays.
  */
-export function withDepthFollowing(was: Step, next: Step, design: Design | null | undefined, thickness: number, usual: number): Step {
-  if (!fromSurface(was.task) || !fromSurface(next.task) || was.task.depth !== (facingDepthToPart(was, design, thickness) ?? usual)) return next;
-  const depth = facingDepthToPart(next, design, thickness) ?? usual;
+export function withDepthFollowing(was: Step, next: Step, design: Design | null | undefined, thickness: number, usual: number, lie: Rot | null = null): Step {
+  if (!fromSurface(was.task) || !fromSurface(next.task) || was.task.depth !== (facingDepthToPart(was, design, thickness, lie) ?? usual)) return next;
+  const depth = facingDepthToPart(next, design, thickness, lie) ?? usual;
   return depth === next.task.depth ? next : { ...next, task: { ...next.task, depth } };
 }

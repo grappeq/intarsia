@@ -145,6 +145,8 @@ import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf }
 import { letterWords } from "../model/groups";
 import { depthsHeld, depthsOf, withStaleLevelCutsDropped, depthsProblem, endTyped, isShapeKey, levelCutsOf, levelCutsProblem, MOST_PAST, notAShapeKey, startsOf, startsProblem, toThousandths, withOwnDepthsDropped } from "../model/depths";
 import { withDepthFollowing, withDepthToPart } from "../model/facingDepth";
+import { thicknessAtStep } from "../model/lyingAt";
+import { stepWhereBy, stepWhereNew } from "../state/stepWhere";
 import { MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withToModelNumber, type ToModelKey } from "../model/downToPart";
 import { MOST_WIDTH, stepWidth, widthsAfter, widthsHeld, widthsOf, widthsProblem } from "../model/widths";
 import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
@@ -591,7 +593,7 @@ function describeStep(step: Step, state: AppState, said: SidesSaid = UNASKED) {
     ...waitsSaid(waits),
     /** What has to be chosen before its files can be made, or null. */
     missing:
-      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), project.base.thickness, waits) ??
+      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), thicknessAtStep(said.sides, step.id, project.design, project.base.thickness), waits) ??
       lostLevelsSaid(step, project.design) ??
       missingSettings(step, everyTool(state), state.lists, project),
   };
@@ -3342,14 +3344,16 @@ export const COMMANDS: Command[] = [
           step.regionIds,
           state.tools,
         );
-      step = await withoutOwnDepths(applyStepInput(step, input, state, true), input, state);
+      // A new step lies as the one before it where it goes: its depths are held to the stock as the material lies there.
+      const where = stepWhereNew((await sidesFor(project)).sides, project.steps, { index, after }, project);
+      step = await withoutOwnDepths(applyStepInput(step, input, state, true, where.thickness), input, state);
       // Where the agent named no thread mill, the one sold for its thread, else the only one.
       if (step.task.type === "thread" && input.task?.toolId === undefined) {
         const sold = threadMillFor(state.tools, step.task.diameter, step.task.pitch);
         if (sold) step = { ...step, task: { ...step.task, toolId: sold.id } };
       }
       // Without a depth of the agent's, a facing goes down to the part in its area, as one made on the page does.
-      if (input.forInlay === undefined && input.task?.depth === undefined) step = withDepthToPart(step, project.design, project.base.thickness);
+      if (input.forInlay === undefined && input.task?.depth === undefined) step = withDepthToPart(step, project.design, where.thickness, where.lie);
       const added = step;
       const next = await change(host, {
         type: "updateProject",
@@ -3416,11 +3420,13 @@ export const COMMANDS: Command[] = [
         const refused = turnUpdateRefused(input);
         if (refused) throw new CommandError("invalid_input", refused);
       }
-      let updated = await withoutOwnDepths(applyStepInput(was, input, state), input, state);
+      // Held to the stock as the material lies where the step is cut.
+      const where = stepWhereBy((await sidesFor(state.project)).sides, was.id, state.project);
+      let updated = await withoutOwnDepths(applyStepInput(was, input, state, false, where.thickness), input, state);
       const picked = withThreadMillPicked(was, updated, input.task, state.tools);
       updated = picked.step;
       // A facing's depth from the part follows its shapes and margin, as on the page, unless the agent gives one.
-      if (input.task?.depth === undefined) updated = withDepthFollowing(was, updated, state.project.design, state.project.base.thickness, DEFAULT_FACING_DEPTH);
+      if (input.task?.depth === undefined) updated = withDepthFollowing(was, updated, state.project.design, where.thickness, DEFAULT_FACING_DEPTH, where.lie);
       const next = await change(host, {
         type: "updateStep",
         id: input.id,
@@ -4163,7 +4169,7 @@ function withTabsByChecked(task: Task, givenBy: unknown, givenAt: unknown, given
 }
 
 /** A step with what a step_add or step_update names made to it, checked as far as the page can. */
-function applyStepInput(step: Step, input: Input, state: AppState, added = false): Step {
+function applyStepInput(step: Step, input: Input, state: AppState, added = false, thickness: number = state.project.base.thickness): Step {
   let out: Step = { ...step };
   if (input.name !== undefined) {
     if (input.name.trim() === "")
@@ -4243,7 +4249,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
           ? resolveTool(out.task.toolId, state.tools, state.project)
           : undefined,
         Object.keys(input.task),
-        state.project.base.thickness,
+        thickness,
       );
   }
   // Taking a level out of the step takes what was typed for it, as on the page.
@@ -4261,7 +4267,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
       const given = typeof named.levelCuts === "object" && named.levelCuts !== null ? (named.levelCuts as Record<string, unknown>) : {};
       out = withStaleLevelCutsDropped(out, state.project.design, Object.fromEntries(Object.entries(given).map(([id, keys]) => [id, typeof keys === "object" && keys !== null ? Object.keys(keys) : []])));
     }
-    const problem = check(out, state.project.design, state.project.base.thickness);
+    const problem = check(out, state.project.design, thickness);
     if (problem) throw new CommandError("invalid_input", problem);
   }
   // The widths typed, held against the step's edges, when they are typed or when what holds them changes: the step's own width, which
@@ -4271,11 +4277,11 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
   if (out.task.type === "chamfer" && (typedWidths || heldBy)) {
     // A plain edge is bevelled at the step's bit's angle, and a corner-rounding bit takes no width of it.
     const plainCut = plainCutOf(out.task.toolId, state.project, state.tools);
-    const after = widthsAfter(out, state.project.design, state.project.base.thickness, "bevel" in plainCut ? plainCut.bevel : null);
+    const after = widthsAfter(out, state.project.design, thickness, "bevel" in plainCut ? plainCut.bevel : null);
     if (after.problem) throw new CommandError("invalid_input", after.problem);
     out = after.step;
   } else if (typedWidths) {
-    const problem = widthsProblem(out, state.project.design, state.project.base.thickness);
+    const problem = widthsProblem(out, state.project.design, thickness);
     if (problem) throw new CommandError("invalid_input", problem);
   }
   // A plain edge is a chamfer's alone: a contour, a pocket or a drilling tied to the model on one is refused, in the core's words.
@@ -4286,7 +4292,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
   if (partialRefused) throw new CommandError("invalid_input", partialRefused);
   // A V-bit or a ball end mill does not cut right through, and a tied contour has no depth to give it.
   if (out.task.type === "contour") {
-    const vbit = vbitProblem(out, state.project.design, typeof out.task.toolId === "string" ? resolveTool(out.task.toolId, state.tools, state.project) : undefined, state.project.base.thickness);
+    const vbit = vbitProblem(out, state.project.design, typeof out.task.toolId === "string" ? resolveTool(out.task.toolId, state.tools, state.project) : undefined, thickness);
     if (vbit) throw new CommandError("invalid_input", vbit);
   }
   for (const key of ["rowProfiles", "cutOverrides", "cutOutToolId"] as const) {

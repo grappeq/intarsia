@@ -4,6 +4,7 @@ import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
 import { withLevels, type Levels } from "../model/levels";
 import { withDepthToPart } from "../model/facingDepth";
+import type { Rot } from "../model/lie";
 import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
 import { THREAD_LIMITS, threadName, threadSummary } from "../model/threads";
 import { linesOf, shapesFor } from "./arrange";
@@ -1897,10 +1898,10 @@ export function stepSummary(step: Step, design: Design | null = null, side?: Pic
  * A new step of a type on the shapes selected, as the panel makes it before its tools are chosen: open lines go into a contour
  * only; a part's shapes tie it to the model; a part's shapes with drawn ones, or in an inlay, are refused. A Pocket takes the
  * levels selected of a part's outline, `levels`; any other step takes the part whole. An inlay's colour stands out from `stock`.
- * A Facing goes down to the top of the part in its area, in stock `thickness` mm thick.
+ * A Facing goes down to the top of the part in its area, in stock `thickness` mm thick as the material lies where it goes (`lie`).
  */
-export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, thickness: number, levels: Levels = {}, stock: string = DEFAULT_STOCK_COLOR): Chosen {
+export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, thickness: number, levels: Levels = {}, stock: string = DEFAULT_STOCK_COLOR, lie: Rot | null = null): Chosen {
   const chosen = withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup, stock), design);
   if ("refused" in chosen) return chosen;
-  return { step: chosen.step.task.type === "pocket" ? withLevels(chosen.step, levels) : withDepthToPart(chosen.step, design, thickness) };
+  return { step: chosen.step.task.type === "pocket" ? withLevels(chosen.step, levels) : withDepthToPart(chosen.step, design, thickness, lie) };
 }

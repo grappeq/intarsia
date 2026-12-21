@@ -34,10 +34,13 @@ export function lieAt(sides: readonly StepSide[], stepId: string | null | undefi
 export const thicknessLying = (lie: Rot | null, design: { width: number; height: number; scale: number } | null | undefined, thickness: number): number =>
   design ? sizeLying(lie ?? FIRST_LIE, sizeOfStock(design, thickness))[2] : thickness;
 
+/** How the material lies where the step `stepId` is cut: null for the first lie, and where the sides do not name the step. */
+export const lieAtStep = (sides: readonly StepSide[], stepId: string | null | undefined): Rot | null => lieOf(stepId ? sides.find((one) => one.stepId === stepId)?.rotation : undefined);
+
 /** The stock's thickness as the material lies where the step `stepId` is cut (the first lie's where the sides do not name it). */
 export const thicknessAtStep = (
   sides: readonly StepSide[],
   stepId: string | null | undefined,
   design: { width: number; height: number; scale: number } | null | undefined,
   thickness: number,
-): number => thicknessLying(lieOf(stepId ? sides.find((one) => one.stepId === stepId)?.rotation : undefined), design, thickness);
+): number => thicknessLying(lieAtStep(sides, stepId), design, thickness);
