@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Design, Feature, Project, ShapeCut, Step, StockTimeline, Tool } from "../core/types";
 import { newProject, newStep } from "../state/model";
-import { builtFrom, changedCuts, changedMark, changedNotes, changedSinceBuilt, pairWords, sameCounts, stepsBuiltIn, stepsToAsk, wasGenerated, wasWords, withBuilt, withBuiltPruned } from "./built";
+import { builtFrom, changedCuts, changedMark, changedNotes, changedSinceBuilt, pairWords, recordRenewed, sameCounts, stepsBuiltIn, stepsToAsk, wasGenerated, wasWords, withBuilt, withBuiltPruned } from "./built";
 import { cutRow, cutTable } from "./cuts";
 import { chosenBit, cutsEdge, edgeFit } from "./edgeBits";
 
@@ -206,5 +206,19 @@ describe("the bits of the tool list that cut a part's edge, as the core judges t
     expect(table.rows[0]).toMatchObject({ text: "1.5 mm, V-bit 60°, no V-bit of 60°", unfit: true });
     expect(table.rows[0].title).toContain("The tool list has no bit that cuts this bevel");
     expect(table.rows[1].text).toBe("nothing to cut");
+  });
+});
+
+describe("a record written again since the files were worked out", () => {
+  const project: Project = { ...newProject("Bracket"), design: drawing([10]), steps: [tied([10], { "10": [0, 5] })] };
+
+  it("is seen once a step is generated again, so that the notes of what changed since its last generating are not shown for it", () => {
+    const again = withBuilt(project, { p: { "10": [0, 6] } }, 18);
+    expect(recordRenewed(project, project, "p")).toBe(false);
+    expect(recordRenewed(project, again, "p")).toBe(true);
+    // The same record written again is none.
+    expect(recordRenewed(again, withBuilt(again, { p: { "10": [0, 6] } }, 18), "p")).toBe(false);
+    // A step that is not there, or not tied, has none.
+    expect(recordRenewed(project, again, "other")).toBe(false);
   });
 });

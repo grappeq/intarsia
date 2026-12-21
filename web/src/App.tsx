@@ -9,7 +9,7 @@ import { answerPairing, getLink, startLink, subscribeLink } from "./agent/link";
 import { ArrangeBar, StageBar } from "./components/ArrangeBar";
 import { DesignCanvas } from "./components/DesignCanvas";
 import { freshTabs } from "./state/tabPlaces";
-import { flipsOfStep, placedBoard, placesBack, tabsBack } from "./state/lieFrame";
+import { drawnLieOfStep, placedBoard, placesBack, tabsOfFile } from "./state/lieFrame";
 import { useStepSides } from "./state/useStepSides";
 import { DesignPanel } from "./components/DesignPanel";
 import { FitView } from "./components/FitView";
@@ -174,8 +174,8 @@ function DesignView() {
   const marks = pocket ?? plug;
   // A step after a turn is built from the material as it lies: its narrow stretches and outline are taken back into the drawing's
   // frame, over the shapes they belong to. Nothing is drawn where the lie is not one the core builds.
-  const flips = step ? flipsOfStep(sides, step.id) : null;
-  const lay = marks ? placesBack(flips, marks.built, placedBoard(project.design)) : null;
+  const lie = step ? drawnLieOfStep(sides, step.id) : null;
+  const lay = marks ? placesBack(lie, marks.built, placedBoard(project.design)) : null;
   const laidTabs = step ? freshTabs(mine, step.id, project) : null;
   // What there is to look at, besides the drawing.
   const tabs: [Stage, string][] = [["drawing", "Drawing"]];
@@ -245,7 +245,7 @@ function DesignView() {
               cuttable={step?.task.type === "thread" && marks ? withHoleCircles(lay?.cuttable ?? [], step.task.fromModel ? holeWidthAt(step.regionIds, project.design, holeOf(step.task)) : holeOf(step.task)) : (lay?.cuttable ?? [])}
               // Every tab the step's last files leave, a contour's in its file and loose inserts' in theirs: while they are of the project as it is.
               // Tabs are of the board each file is cut on, so each part's are taken back by its own board.
-              tabs={(flips && laidTabs?.flatMap(({ part, tab }) => tabsBack(flips, mine!.parts[part]!.built.stock, [tab]))) ?? []}
+              tabs={(lie && laidTabs?.flatMap(({ part, tab }) => tabsOfFile(lie, mine!.parts[part]!.built.stock, [tab]))) ?? []}
             />
           </>
         )}

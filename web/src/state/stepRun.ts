@@ -8,6 +8,7 @@ import { missingFor, missingSettings, resolveTool } from "./model";
 import { heldFor, type Waiting } from "../model/undersideWaits";
 import { runFiles, runRefused, sameButLogs, sameEntry, withRun, type RunFile, type RunGroup, type RunSaid } from "./runLog";
 import type { AppState, Output, Stage } from "./store";
+import { stepWhereNow } from "./stepWhere";
 import { tasks } from "./tasks";
 import { buildBegins, builtByOutput, generateKey, recordBuilt, remakeOutput } from "./work";
 
@@ -24,7 +25,7 @@ export function shownFor(state: Pick<AppState, "output" | "project">, step: Step
 /** What the step still lacks before its files can be made, as its panel says it; null when nothing. */
 export function filesMissing(state: Pick<AppState, "tools" | "project" | "lists">, step: Step, waiting: Waiting | null = heldFor(state.project, step)): string | null {
   const every = [...state.tools, ...state.project.tools.filter((t) => !state.tools.some((own) => own.id === t.id))];
-  return missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project), state.project.base.thickness, waiting) ?? missingSettings(step, every, state.lists, state.project);
+  return missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project), stepWhereNow(state.project, step.id).thickness, waiting) ?? missingSettings(step, every, state.lists, state.project);
 }
 
 /**

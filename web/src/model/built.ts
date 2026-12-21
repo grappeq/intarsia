@@ -61,10 +61,11 @@ const keptLevelsOf = (pairs: BuiltLevelPairs, step: Pick<Step, "regionIds">, des
 
 /**
  * The project with `built` written into its tied steps, by step id, each for the step's present shapes only, with `stock`, the
- * thickness of the stock they were cut in. The project itself where nothing changes: a step not there, not tied, or holding these
+ * thickness of the stock they were cut in (a number for all, or by step id where the material lies in another way at each). The project itself where nothing changes: a step not there, not tied, or holding these
  * pairs, of this stock, already.
  */
-export function withBuilt(project: Project, built: Readonly<Record<string, BuiltPairs>>, stock: number, builtLevels: Readonly<Record<string, BuiltLevelPairs>> = {}): Project {
+export function withBuilt(project: Project, built: Readonly<Record<string, BuiltPairs>>, stock: number | Readonly<Record<string, number>>, builtLevels: Readonly<Record<string, BuiltLevelPairs>> = {}): Project {
+  const stockOf = (id: string) => (typeof stock === "number" ? stock : stock[id]);
   let changed = false;
   const steps = project.steps.map((step) => {
     const pairs = built[step.id];
@@ -72,10 +73,10 @@ export function withBuilt(project: Project, built: Readonly<Record<string, Built
     if (!pairs || !tie || !canTie(step.task)) return step;
     const kept: BuiltPairs = keptOf(pairs, step, project.design);
     const levels: BuiltLevelPairs = keptLevelsOf(builtLevels[step.id] ?? {}, step, project.design);
-    if (samePairs(tie.built, kept) && sameLevelPairs(tie.builtLevels, levels) && tie.builtStock === stock) return step;
+    if (samePairs(tie.built, kept) && sameLevelPairs(tie.builtLevels, levels) && tie.builtStock === stockOf(step.id)) return step;
     changed = true;
     const { builtLevels: _was, ...rest } = tie;
-    return { ...step, task: { ...step.task, fromModel: { ...rest, built: kept, ...(Object.keys(levels).length > 0 ? { builtLevels: levels } : {}), builtStock: stock } } } as Step;
+    return { ...step, task: { ...step.task, fromModel: { ...rest, built: kept, ...(Object.keys(levels).length > 0 ? { builtLevels: levels } : {}), builtStock: stockOf(step.id) } } } as Step;
   });
   return changed ? { ...project, steps } : project;
 }
@@ -187,3 +188,17 @@ export const changedNotes = (notes: readonly string[]): string[] => notes.filter
 
 /** What the core's note of a step that cuts otherwise than when it was last generated says: its first words, or that the stock's thickness changed. */
 export const CHANGED_NOTE = /Since it was last generated:|[Tt]he stock is [\d.]+ mm thick, was [\d.]+/;
+
+/**
+ * Whether a step's record of what it cut was written again since `made`, the project a taking of the stock was made from: generating
+ * the step again does it. The notes that file carries of what changed since the last generating were worked out against the record
+ * `made` had, and no longer say so.
+ */
+export function recordRenewed(made: Pick<Project, "steps">, now: Pick<Project, "steps">, stepId: string): boolean {
+  const [was, is] = [made, now].map((p) => {
+    const step = p.steps.find((s) => s.id === stepId);
+    const tie = step && tieOf(step);
+    return JSON.stringify([tie?.built ?? null, tie?.builtLevels ?? null, tie?.builtStock ?? null]);
+  });
+  return was !== is;
+}

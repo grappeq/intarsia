@@ -4,12 +4,13 @@
 // by hand. Free of the window, the reader and the core, so that it can be
 // tested.
 
-import type { Design, DesignRegion, Feature, FlatArea, FoundShape, Layer, PlacedModel, Project, Ring, Step } from "../core/types";
+import type { Design, DesignRegion, Face, Feature, FlatArea, FoundShape, Layer, PlacedModel, Project, Ring, Step } from "../core/types";
 import coreValues from "../core/core-values.json";
 import { heldByPart, modelBox } from "../state/arrange";
 import { freeName, layersOf } from "../state/layers";
 import { fmt } from "../state/model";
-import { isUnderside } from "./shapeFaces";
+import { edgeShifted, onPage } from "./edgePage";
+import { faceOfShape, isEdgeFace, isOtherFace, isUnderside } from "./shapeFaces";
 
 /** The widest margin round a part's outline the core takes, mm: `MOST_MARGIN` in `model.rs`. */
 export const MOST_MARGIN: number = coreValues.fromModel.margin.max;
@@ -23,12 +24,12 @@ export function partLayer(design: Design, modelId: number): Layer | undefined {
 }
 
 /**
- * The shapes of a part in the drawing as the screen has them: those of the face first up. The shapes of the face first underneath,
- * which the drawing keeps beside them once a turn over brings that face up (`allShapesOf`, `undersideOf`), are not among them, so that
- * what is said and drawn of a part is what it was before them.
+ * The shapes of a part in the drawing as the screen has them: those of the face first up. The shapes of the other faces, the one
+ * underneath and the edges, which the drawing keeps beside them once a turn brings that face up (`allShapesOf`, `undersideOf`,
+ * `shapesOfFace`), are not among them, so that what is said and drawn of a part is what it was before them.
  */
 export function shapesOf(design: Design, modelId: number): DesignRegion[] {
-  return design.regions.filter((region) => region.feature?.model === modelId && !isUnderside(region.feature));
+  return design.regions.filter((region) => region.feature?.model === modelId && !isOtherFace(region.feature));
 }
 
 /** The shapes of a part in the drawing of both faces: what writing the part's shapes anew, replacing its file and taking it away work on. */
@@ -41,12 +42,17 @@ export function undersideOf(design: Design, modelId: number): DesignRegion[] {
   return design.regions.filter((region) => region.feature?.model === modelId && isUnderside(region.feature));
 }
 
+/** The shapes of a part in the drawing that are of `face`: the face first up's are `shapesOf`, the underside's `undersideOf`, an edge's the part as that edge's page sees it. */
+export function shapesOfFace(design: Design, modelId: number, face: Face): DesignRegion[] {
+  return design.regions.filter((region) => region.feature?.model === modelId && faceOfShape(region.feature) === face);
+}
+
 /**
  * The shapes of a part as Layers count them: not its plain edges, which show only while a chamfer is open, so that the
  * count of a part's shapes is what it was before plain edges were found.
  */
 export function countedShapes(regions: readonly DesignRegion[]): DesignRegion[] {
-  return regions.filter((region) => !isPlainEdge(region.feature) && !isUnderside(region.feature));
+  return regions.filter((region) => !isPlainEdge(region.feature) && !isOtherFace(region.feature));
 }
 
 /** How many shapes a drawing has, as the page and an agent count them (`countedShapes`): not the parts' plain edges. 0 for none. */
@@ -54,7 +60,7 @@ export const shapeCountOf = (design: Pick<Design, "regions"> | null | undefined)
 
 /** Of the shapes `ids`, those counted (`countedShapes`): not a part's plain edges. */
 export function countedIds(design: Pick<Design, "regions">, ids: readonly number[]): number[] {
-  const plain = new Set(design.regions.filter((region) => isPlainEdge(region.feature) || isUnderside(region.feature)).map((region) => region.id));
+  const plain = new Set(design.regions.filter((region) => isPlainEdge(region.feature) || isOtherFace(region.feature)).map((region) => region.id));
   return ids.filter((id) => !plain.has(id));
 }
 
@@ -84,8 +90,9 @@ type Shape = { outer: Ring; holes: Ring[]; feature?: Feature };
 /**
  * What takes a shape of a part placed as `before` to where it lies with the part placed as `after`, the same part standing the same
  * way: turned by the change of turn about the middle of the part's box, which then goes where the middle of the other box is, and
- * raised by the change of lift. The same rigid motion the core's placing makes, so that the shapes are those it would find. Null when
- * nothing moves.
+ * raised by the change of lift. The same rigid motion the core's placing makes, so that the shapes are those it would find. A shape of
+ * an edge lies on that edge's page, where a move or a lift is a move along the page's axes (`onPage`) and a turn in place is no
+ * motion of the page at all: such a shape is marked lost, to be found again. Null when nothing moves.
  */
 export function carrying(before: PlacedModel, after: PlacedModel): (<S extends Shape>(shape: S) => S) | null {
   const [a, b] = [middle(before), middle(after)];
@@ -104,6 +111,8 @@ export function carrying(before: PlacedModel, after: PlacedModel): (<S extends S
     if (kept.top !== undefined) out.top = kept.top + rise;
     return out;
   };
+  // A part turned in its place has other shapes seen from an edge, not these turned: they are found again, and marked lost until then.
+  const same = cos === 1 && sin === 0;
   const raised = (feature: Feature): Feature => {
     // A shape of the face underneath has its heights above the bottom with that face up: lifting the part lowers them by as much.
     const rise = isUnderside(feature) ? -lifted : lifted;
@@ -113,7 +122,12 @@ export function carrying(before: PlacedModel, after: PlacedModel): (<S extends S
     if (feature.areas) out.areas = feature.areas.map((kept) => area(kept, rise));
     return out;
   };
-  return (shape) => ({ ...shape, outer: ring(shape.outer), holes: shape.holes.map(ring), ...(shape.feature ? { feature: raised(shape.feature) } : {}) });
+  return (shape) => {
+    const face = shape.feature ? faceOfShape(shape.feature) : "top";
+    // A shape of an edge's page moves by what the part's move is on that page: its place along the page's axes and its height.
+    if (isEdgeFace(face)) return same ? edgeShifted(shape, onPage(face, [b[0] - a[0], b[1] - a[1], lifted])) : { ...shape, feature: { ...shape.feature!, lost: true } };
+    return { ...shape, outer: ring(shape.outer), holes: shape.holes.map(ring), ...(shape.feature ? { feature: raised(shape.feature) } : {}) };
+  };
 }
 
 /**

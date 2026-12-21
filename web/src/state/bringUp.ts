@@ -1,0 +1,76 @@
+// "Bring this face up": a face of a part in the 3D view, and the turn that lays the material with that face up. What it works out, free of
+// the window: where a face looks out in the material as it first lay, which turn step it goes to, the step it makes, and the words of
+// the refusal for a face that is at a slope. Which face is nearest, and the turn that brings it up, are the core's (`nearestFace`).
+
+import type { Face, Nearest, Step, StepSide } from "../core/types";
+import { faceShort, FIRST_LIE, moved, turnFields, type Move, type Rot } from "../model/lie";
+import { insertionIndex } from "../model/pickingFace";
+import { fmt } from "./model";
+import { isTurn } from "./turn";
+import { asItLayFields, lieAtIndex, lieBefore, newTurn, withFields } from "./turnPanel";
+
+export type Vec3 = [number, number, number];
+
+/** How far a face may be off a face of the material and still be taken as square to it, degrees: what the mesh's own rounding comes to. */
+export const SQUARE_WITHIN = 0.05;
+
+/**
+ * Where a face looks out in the material as it first lay, from where it looks out in the view (`normal`), which shows the material as
+ * it lies as `lie` (null for the first lie). A lie is a rotation, so its transpose undoes it.
+ */
+export function firstDirection(lie: Rot | null, normal: Vec3): Vec3 {
+  const m = lie ?? FIRST_LIE;
+  return [0, 1, 2].map((j) => m[0][j] * normal[0] + m[1][j] * normal[1] + m[2][j] * normal[2]) as Vec3;
+}
+
+/** A face of the material said as it comes up: "the front edge up", "the face first underneath up", "the face first up". */
+export function comesUp(face: Face): string {
+  return face === "top" ? "the face first up" : `${faceWords(face)} up`;
+}
+
+const faceWords = (face: Face): string => `the ${faceShort(face)}`;
+
+/** Whether the face is square to the material, so that a quarter turn brings it up. */
+export const isSquare = (nearest: Pick<Nearest, "degreesOff">): boolean => nearest.degreesOff <= SQUARE_WITHIN;
+
+/**
+ * The line a sloped face is refused with, where the menu was: how far it is from a face of the material and which is nearest.
+ * Null for a face that is square.
+ */
+export function refusalWords(nearest: Pick<Nearest, "face" | "degreesOff">): string | null {
+  if (isSquare(nearest)) return null;
+  const off = fmt(nearest.degreesOff);
+  return `This face is at ${off}° to the material: no quarter turn brings it up. Nearest: ${comesUp(nearest.face)}, ${off}° off.`;
+}
+
+/** Said where a face is up already, so that no turn is made. */
+export const UP_ALREADY = "This face is up already.";
+
+/** Where the turn goes: the open turn, or a new one in the list; and how the material lies there, before the turn. */
+export type Place = { kind: "edit"; stepId: string; before: Rot } | { kind: "new"; index: number; before: Rot };
+
+/**
+ * Where "Bring this face up" puts its turn: into the turn that is open, or else a new turn at the end of the side the view shows (the
+ * end of the list for the last side), as a new step of that side goes.
+ */
+export function placeFor(steps: readonly Step[], sides: readonly StepSide[], openId: string | null, side: number): Place {
+  const open = steps.find((step) => step.id === openId);
+  if (open && isTurn(open.task)) return { kind: "edit", stepId: open.id, before: lieBefore(steps, open.id) };
+  const index = insertionIndex(steps, sides, side);
+  return { kind: "new", index, before: lieAtIndex(steps, index) };
+}
+
+/** The list after the face is brought up, and the step to open; null where nothing is made, with the reason to say. */
+export function bringUp(steps: readonly Step[], place: Place, nearest: Nearest, material: Step["material"]): { steps: Step[]; open: string } | { said: string } {
+  const refused = refusalWords(nearest);
+  if (refused) return { said: refused };
+  const moves = nearest.turn?.moves ?? [];
+  const change = moves.reduce((lie, move) => moved(lie, { about: move.about, angle: move.angle } as Move), FIRST_LIE);
+  if (place.kind === "edit") {
+    const fields = moves.length > 0 ? turnFields(change) : asItLayFields();
+    return { steps: steps.map((step) => (step.id === place.stepId ? withFields(step, fields) : step)), open: place.stepId };
+  }
+  if (moves.length === 0) return { said: UP_ALREADY };
+  const made: Step = { ...newTurn(steps, material), task: { type: "turn", ...turnFields(change) } };
+  return { steps: [...steps.slice(0, place.index), made, ...steps.slice(place.index)], open: made.id };
+}

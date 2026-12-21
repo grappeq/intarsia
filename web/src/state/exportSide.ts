@@ -1,10 +1,12 @@
 // What the Export tab says under a file about the side it is cut from: the core's own numbers and words, put in a line. Nothing here
 // knows of the window.
 
-import type { StepSide } from "../core/types";
+import type { StepSide, TurnAxis } from "../core/types";
 import { fmt } from "./model";
 import { originShort, type Origin } from "./origin";
-import { aboutWords, lieWords } from "./turn";
+import { lieOf } from "../model/lying";
+import { fileSide, onEdge, sizeOnSide } from "./sideWords";
+import { turnWhat } from "./turnLine";
 import type { TurnStep } from "../core/types";
 
 /** The lines under a file: where the work origin is and, after a turn, the side and what depths count on. */
@@ -29,22 +31,22 @@ export function fileSideLines(
   sides: StepSide[],
   origin: Origin,
   thickness: number,
+  stock?: readonly [number, number, number],
 ): FileSideLines {
   const where = `origin ${originShort(origin)}`;
   if (!listHasTurn(sides)) return { head: `· ${where}`, depths: null };
   const number = side?.side ?? 1;
   if (number <= 1 || !side)
     return { head: `· side 1 · ${where}`, depths: null };
-  const lie = side.lie ? lieWords(side.lie) : "";
-  const said =
-    lie !== "" && lie !== "as laid down"
-      ? `side ${number}, ${lie}`
-      : `side ${number}`;
+  const said = fileSide(side);
+  const lie = lieOf(side.rotation);
+  const size = onEdge(side) && lie ? sizeOnSide(side, lie, stock) : null;
+  const standsTall = size ? `${fmt(size[2])} mm tall` : `${fmt(thickness)} mm thick`;
   return {
     head: `· ${said} · ${where}`,
     depths:
       origin.z === "top"
-        ? `· depths count on material ${fmt(thickness)} mm thick`
+        ? `· depths count on material ${standsTall}`
         : null,
   };
 }
@@ -52,9 +54,11 @@ export function fileSideLines(
 /** What a step done by hand says beside its name: "by hand", and for a turn the line it is about. */
 export function byHandWords(task: {
   type: string;
-  about?: TurnStep["about"];
-}): string {
-  return task.type === "turn" && task.about
-    ? `by hand, ${aboutWords(task.about)}`
-    : "by hand";
+  about?: TurnAxis;
+  angle?: number;
+  moves?: TurnStep["moves"];
+}, side?: Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>, suppressed = false): string {
+  if (task.type !== "turn") return "by hand";
+  const what = turnWhat(task, side, suppressed);
+  return what ? `by hand, ${what}` : "by hand";
 }

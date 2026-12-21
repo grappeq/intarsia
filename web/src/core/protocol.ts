@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Face, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
+import type { Attention, Built, Design, EdgePlan, Face, FacePage, Feature, Nearest, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -162,6 +162,16 @@ export interface CoreApi {
   buildPartsLacking(project: Project, stepId?: string): number[];
   /** Which side of the material each step of the list is cut from, and how the material lies, in the order of the list. Of the steps and their turns only: the drawing is not read. */
   stepSides(project: Project): StepSide[];
+  /** The page of a face of the material: the top and the bottom have the drawing's, an edge the material stood on it, seen from above. Fails for a project with no drawing. */
+  facePage(project: Project, face: Face): FacePage;
+  /** The face of the material nearest a direction of the material as it first lay (a part's face's normal), how far off it is, and the turn that brings it up from the lie `rotation` (a `StepSide`'s). A sloped face is the page's to refuse. */
+  nearestFace(rotation: number[][], direction: [number, number, number]): Nearest;
+  /**
+   * The stock seen from a face at point `at` of the list (0 the fresh stock, n after step n), of the timeline `stockTimeline` last made
+   * for this very project: the heights are those of `seenFromHeights`, laid as `seen` says. Null where no view is kept of that face
+   * there, or where the timeline held is not of this project (ask `stockTimeline` first).
+   */
+  seenFrom(project: Project, at: number, face: Face): { seen: SeenFrom; heights: Float32Array } | null;
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */
   checkFit(project: Project, stepId: string, given?: GivenMaps): FitCheck;
 }

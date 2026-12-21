@@ -4,13 +4,15 @@ import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
 import { withLevels, type Levels } from "../model/levels";
 import { withDepthToPart } from "../model/facingDepth";
+import type { Rot } from "../model/lie";
 import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
 import { THREAD_LIMITS, threadName, threadSummary } from "../model/threads";
 import { linesOf, shapesFor } from "./arrange";
-import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, TurnStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
+import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, TurnStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, StepSide, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
 import { DEFAULT_STOCK_COLOR, newInlayColor, suggestedStockColor } from "./swatches";
+import { turnLine } from "./turnLine";
 
 export { DEFAULT_STOCK_COLOR } from "./swatches";
 
@@ -1857,7 +1859,7 @@ function facingStopSummary(task: FacingOp, whole: boolean): string {
 const REST_SUFFIX = " · only what is left";
 
 /** A step in a line, for the list: what it is, how deep, and on how many shapes. */
-export function stepSummary(step: Step, design: Design | null = null): string {
+export function stepSummary(step: Step, design: Design | null = null, side?: Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>): string {
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
   const inlay = step.task;
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
@@ -1888,7 +1890,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
     case "saw":
       return "By hand, no file";
     case "turn":
-      return `By hand, about ${inlay.about === "x" ? "X" : "Y"}`;
+      return turnLine(inlay, side, step.suppressed === true);
   }
 }
 
@@ -1896,10 +1898,10 @@ export function stepSummary(step: Step, design: Design | null = null): string {
  * A new step of a type on the shapes selected, as the panel makes it before its tools are chosen: open lines go into a contour
  * only; a part's shapes tie it to the model; a part's shapes with drawn ones, or in an inlay, are refused. A Pocket takes the
  * levels selected of a part's outline, `levels`; any other step takes the part whole. An inlay's colour stands out from `stock`.
- * A Facing goes down to the top of the part in its area, in stock `thickness` mm thick.
+ * A Facing goes down to the top of the part in its area, in stock `thickness` mm thick as the material lies where it goes (`lie`).
  */
-export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, thickness: number, levels: Levels = {}, stock: string = DEFAULT_STOCK_COLOR): Chosen {
+export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, thickness: number, levels: Levels = {}, stock: string = DEFAULT_STOCK_COLOR, lie: Rot | null = null): Chosen {
   const chosen = withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup, stock), design);
   if ("refused" in chosen) return chosen;
-  return { step: chosen.step.task.type === "pocket" ? withLevels(chosen.step, levels) : withDepthToPart(chosen.step, design, thickness) };
+  return { step: chosen.step.task.type === "pocket" ? withLevels(chosen.step, levels) : withDepthToPart(chosen.step, design, thickness, lie) };
 }

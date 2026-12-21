@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StepSide } from "../core/types";
 import { FIRST_VIEW, insertionIndex, newStepSide, pickView, switchSides } from "./pickingFace";
 import { pocket, turn } from "./testParts";
+import { ARROW_MOVES, moved, type Rot } from "./lie";
 
 const ROT = { top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], bottom: [[-1, 0, 0], [0, 1, 0], [0, 0, -1]] };
 const side = (stepId: string, n: number, face: "top" | "bottom"): StepSide => ({ stepId, side: n, sideName: `side ${n}`, face, stretch: n - 1, lie: null, rotation: ROT[face] });
@@ -15,7 +16,7 @@ describe("what the view shows", () => {
   });
 
   it("follows the open step: side 2 for a step of side 2, side 1 for one of side 1", () => {
-    expect(pickView(sides, steps, "b", null)).toMatchObject({ side: 2, face: "bottom", flips: [-1, 1, -1] });
+    expect(pickView(sides, steps, "b", null)).toMatchObject({ side: 2, face: "bottom", lie: ROT.bottom });
     expect(pickView(sides, steps, "a", 2)).toMatchObject({ side: 1, face: "top" });
   });
 
@@ -31,9 +32,41 @@ describe("what the view shows", () => {
     expect(pickView(sides, more, "d", null)).toMatchObject({ side: 2, face: "bottom" });
   });
 
-  it("shows the first side for a lie that is no flip of axes", () => {
-    const odd = [side("a", 1, "top"), { ...side("b", 2, "bottom"), rotation: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]] }];
-    expect(pickView(odd, steps, "b", null)).toBe(FIRST_VIEW);
+  it("shows the first side for a rotation that is no lie, and for one that does not have the face up the side says", () => {
+    const mirror = [side("a", 1, "top"), { ...side("b", 2, "bottom"), rotation: [[0, 1, 0], [1, 0, 0], [0, 0, 1]] }];
+    expect(pickView(mirror, steps, "b", null)).toBe(FIRST_VIEW);
+    const wrong = [side("a", 1, "top"), { ...side("b", 2, "front" as never), rotation: ROT.top }];
+    expect(pickView(wrong, steps, "b", null)).toBe(FIRST_VIEW);
+  });
+
+  it("shows a side with an edge up as that edge's page: its face, and the whole lie the material stands in", () => {
+    const stood = moved(ROT.top, ARROW_MOVES.tipAway);
+    const edge = [side("a", 1, "top"), { ...side("b", 2, "front" as never), rotation: stood.map((row) => [...row]) }];
+    expect(pickView(edge, steps, "b", null)).toMatchObject({ side: 2, face: "front", lie: stood });
+    // With no step open, the switch picks it.
+    expect(pickView(edge, steps, null, 2)).toMatchObject({ side: 2, face: "front" });
+    // A list of nothing but an edge up still has the switch.
+    expect(switchSides(edge)).toEqual([1, 2]);
+  });
+
+  it("offers every side of a list, edges among them, up to the sixth", () => {
+    const up = (arrows: (keyof typeof ARROW_MOVES)[]): number[][] => arrows.reduce<Rot>((lie, a) => moved(lie, ARROW_MOVES[a]), ROT.top).map((row) => [...row]);
+    const list = [
+      side("a", 1, "top"),
+      { ...side("b", 2, "front" as never), rotation: up(["tipAway"]) },
+      { ...side("c", 3, "top"), rotation: ROT.top },
+      { ...side("d", 4, "back" as never), rotation: up(["tipToward"]) },
+      { ...side("e", 5, "left" as never), rotation: up(["rollRight"]) },
+      { ...side("f", 6, "right" as never), rotation: up(["rollLeft"]) },
+    ];
+    expect(switchSides(list)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("shows a side the material is spun on, as it lies there, the whole rotation", () => {
+    // Turned over about Y, then spun a quarter left on the bed: the face first underneath is still up.
+    const spun = moved(ROT.bottom, ARROW_MOVES.spinLeft);
+    const list = [side("a", 1, "top"), side("t1", 2, "bottom"), side("b", 2, "bottom"), { ...side("c", 3, "bottom"), rotation: spun.map((row) => [...row]) }];
+    expect(pickView(list, steps, "c", null)).toMatchObject({ side: 3, face: "bottom", lie: spun });
   });
 });
 

@@ -7,7 +7,10 @@ import { core } from "../core/client";
 import type { CoreProgress } from "../core/protocol";
 import type { Built, Part, PocketPreview, Project, Step, StockTimeline } from "../core/types";
 import { builtFrom, builtLevelsFrom, stepsBuiltIn, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
+import { sizeLying } from "../model/lie";
+import { sizeOfStock } from "../model/lyingAt";
 import { isTied } from "../model/tie";
+import { sidesKey } from "./turn";
 import { bothLacking, withBuildParts } from "../model/buildParts";
 import type { GivenMaps } from "../model/maps";
 import { withMaps } from "../model/maps";
@@ -320,7 +323,27 @@ let begins = 0;
 export const buildBegins = (): number => ++begins;
 
 /** What `recordBuilt` gives the store. */
-export type RecordAction = { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; builtLevels?: Record<string, BuiltLevelPairs>; stock: number; begun: number };
+export type RecordAction = { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; builtLevels?: Record<string, BuiltLevelPairs>; stock: number | Record<string, number>; begun: number };
+
+/**
+ * The stock's thickness at each step, as the material lies there: the core builds a step from the project as it lies at it, and
+ * compares `builtStock` with that. The thickness of the first lie where the list has no quarter turn (the core is not asked then).
+ */
+export async function thicknessesLying(project: Project): Promise<(stepId: string) => number> {
+  const first = project.base.thickness;
+  if (sidesKey(project.steps) === "" || !project.design) return () => first;
+  try {
+    // Without the drawing, which the sides do not read: their `size` may carry no width and depth, so it is worked out here.
+    const sides = await core.call("stepSides", { ...project, design: null });
+    const stock: [number, number, number] = [...sizeOfStock(project.design, first)] as [number, number, number];
+    return (id) => {
+      const rotation = sides.find((s) => s.stepId === id)?.rotation;
+      return Array.isArray(rotation) && rotation.length === 3 ? sizeLying(rotation, stock)[2] : first;
+    };
+  } catch {
+    return () => first;
+  }
+}
 
 /**
  * Records what the tied steps among `stepIds` cut, as the files of `project` whose making began at `begun` (`buildBegins`) cut
@@ -332,6 +355,8 @@ export type RecordAction = { type: "recordBuilt"; projectId: string; built: Reco
 export async function recordBuilt(project: Project, stepIds: readonly string[], apply: (action: RecordAction) => unknown, begun: number): Promise<void> {
   const built: Record<string, BuiltPairs> = {};
   const builtLevels: Record<string, BuiltLevelPairs> = {};
+  const thickness = await thicknessesLying(project);
+  const stock: Record<string, number> = {};
   for (const step of project.steps.filter((s) => stepIds.includes(s.id) && isTied(s))) {
     try {
       const answer = await core.call("stepCuts", project, step.id);
@@ -339,12 +364,13 @@ export async function recordBuilt(project: Project, stepIds: readonly string[], 
         built[step.id] = builtFrom(step, answer.cuts);
         // The levels an outline was cleared as, level by level.
         builtLevels[step.id] = builtLevelsFrom(step, answer.cuts);
+        stock[step.id] = thickness(step.id);
       }
     } catch {
       // Not recorded: the step says nothing of what changed until it is generated again.
     }
   }
-  if (Object.keys(built).length > 0) await apply({ type: "recordBuilt", projectId: project.id, built, builtLevels, stock: project.base.thickness, begun });
+  if (Object.keys(built).length > 0) await apply({ type: "recordBuilt", projectId: project.id, built, builtLevels, stock, begun });
 }
 
 /** The steps an output made the files of: its step, where every part of it was made and nothing was refused. */

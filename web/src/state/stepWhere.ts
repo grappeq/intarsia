@@ -1,0 +1,37 @@
+// Where a step is cut, as the material lies there: the stock's thickness and how it lies. The first lie's thickness is not
+// the step's once the material stands on an edge or lies spun. Free of the window.
+
+import type { Project, StepSide } from "../core/types";
+import { lieAtStep, thicknessAtStep } from "../model/lyingAt";
+import type { Rot } from "../model/lie";
+import { sidesOf } from "../model/undersideWaits";
+
+export interface StepWhere {
+  /** The stock's thickness as the material lies at the step, mm. */
+  thickness: number;
+  /** How the material lies there; null for the first lie. */
+  lie: Rot | null;
+}
+
+/** Where the step `stepId` is cut, from the sides of the list. A step they do not name lies as the material first did. */
+export const stepWhereBy = (sides: readonly StepSide[], stepId: string | null | undefined, project: Pick<Project, "design" | "base">): StepWhere => ({
+  thickness: thicknessAtStep(sides, stepId, project.design, project.base.thickness),
+  lie: lieAtStep(sides, stepId),
+});
+
+/** Where a step is cut, by the sides the page has now, for where no hook can be called: the first lie's until the core has said. */
+export const stepWhereNow = (project: Pick<Project, "id" | "steps" | "design" | "base">, stepId: string | null | undefined): StepWhere => stepWhereBy(sidesOf(project), stepId, project);
+
+/**
+ * Where a step is cut that is about to be put into the list: as the step before it lies, which is the one named by `after`, else
+ * the one at `index - 1`, else the last of the list. The first lie at the head of the list and where the sides do not name it.
+ */
+export function stepWhereNew(
+  sides: readonly StepSide[],
+  steps: readonly { id: string }[],
+  where: { index?: number; after?: string },
+  project: Pick<Project, "design" | "base">,
+): StepWhere {
+  const before = where.after ?? (where.index === undefined ? steps[steps.length - 1]?.id : steps[where.index - 1]?.id);
+  return stepWhereBy(sides, before, project);
+}

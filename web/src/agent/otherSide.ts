@@ -4,12 +4,12 @@
 // reached only for what no side reaches, through the page's notes of it. A list with no turn that counts says none of it.
 
 import type { Design, DesignRegion, Feature, PlacedModel, Project, Step, StepSide, StepType, Unreached } from "../core/types";
-import { isPlainEdge, undersideOf } from "../model/features";
+import { isPlainEdge, shapesOfFace, undersideOf } from "../model/features";
 import { unreachedNotes } from "../model/live";
 import { newStepPlace } from "../model/newStepPlace";
 import { fromOtherSides } from "../model/otherSides";
 import { partShapesTaken } from "../model/partShapeKinds";
-import { faceOfShape, sidesWithFace } from "../model/shapeFaces";
+import { faceOfShape, isEdgeFace, isEdgeShape, sidesWithFace } from "../model/shapeFaces";
 import { heldFor, stepWaiting, type Waiting } from "../model/undersideWaits";
 import { unreachedRows } from "../model/unreachedRows";
 import { hasTurnCounted, sidesFor } from "./turn";
@@ -42,8 +42,13 @@ export function partOtherSide(design: Design, model: Pick<PlacedModel, "id">, si
   if (!hasTurnCounted([...sides])) return {};
   const under = undersideOf(design, model.id).filter((r) => !isPlainEdge(r.feature) && !r.feature?.lost).length;
   const from = fromOtherSides(design, model.id, sides);
+  // A part's shapes of each edge, kept on that edge's own page: counted apart, as the underside's are.
+  const edges = Object.fromEntries(
+    (["front", "back", "left", "right"] as const).map((face) => [face, shapesOfFace(design, model.id, face).filter((r) => !isPlainEdge(r.feature) && !r.feature?.lost).length]).filter(([, n]) => (n as number) > 0),
+  );
   return {
     ...(under > 0 ? { undersideShapes: under } : {}),
+    ...(Object.keys(edges).length > 0 ? { edgeShapes: edges } : {}),
     ...(from ? { fromOtherSide: { sides: from.sides, says: from.text, counts: Object.fromEntries(Object.entries(from.counts).filter(([, n]) => n > 0)) } } : {}),
   };
 }
@@ -102,6 +107,10 @@ function oneFace(shapes: DesignRegion[]): string | null {
   return `Shapes ${top.join(", ")} are of the part's face first up and shapes ${other.join(", ")} of its other face: a step holds shapes of one face. Make a step for each.`;
 }
 
+/** Whether the material stands on an edge where a step is cut: the side it is cut from has an edge up, or the shapes are of an edge. */
+const standsOnEdge = (sides: readonly StepSide[], side: number, picked: readonly DesignRegion[]): boolean =>
+  sides.some((s) => s.side === side && isEdgeFace(s.face)) || picked.some((r) => isEdgeShape(r.feature));
+
 /** Where a new step on shapes goes, and why it is refused. */
 export type Placing = { refused: string } | { index?: number };
 
@@ -120,7 +129,7 @@ export function placeNewStep(type: StepType, design: Design, steps: readonly Ste
   const place = newStepPlace(sides, sidesWithFace(sides, face)[0] ?? null, design, [...shapeIds]);
   const standsOn = after === undefined ? (place.side ?? 1) : (sides.find((s) => s.stepId === after)?.side ?? 1);
   // The page's own control: a kind the core does not build on a part's shapes after a turn is refused in its words.
-  const takes = partShapesTaken(type, standsOn > 1 || face !== "top");
+  const takes = partShapesTaken(type, standsOn > 1 || face !== "top", standsOnEdge(sides, standsOn, picked));
   if (!takes.ok) return { refused: takes.why };
   return after === undefined ? { index: place.index([...steps]) } : {};
 }
@@ -132,7 +141,8 @@ export function updateRefused(type: StepType, design: Design, sides: readonly St
   const mixed = oneFace(picked);
   if (mixed) return mixed;
   const afterTurn = (sides.find((s) => s.stepId === stepId)?.side ?? 1) > 1 || faceOfShape(picked[0].feature) !== "top";
-  const takes = partShapesTaken(type, afterTurn);
+  const side = sides.find((s) => s.stepId === stepId)?.side ?? 1;
+  const takes = partShapesTaken(type, afterTurn, standsOnEdge(sides, side, picked));
   return takes.ok ? null : takes.why;
 }
 

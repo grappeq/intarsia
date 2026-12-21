@@ -4,12 +4,13 @@
 
 import type { PlacedModel, Project, Unreached } from "../core/types";
 import { isTurn } from "../state/turn";
+import { movesKey } from "./lie";
 
 /** The most answers kept at once: a part moved about is asked about at each place it comes to rest. */
 const KEPT = 64;
 
-/** Whether a turn over that counts stands in the list, as a text part of the key: which steps are turns, about what, and suppressed or not. */
-const turnsOf = (project: Project): string => project.steps.filter((step) => isTurn(step.task)).map((step) => `${step.id}${step.task.type === "turn" ? step.task.about : ""}${step.suppressed ? "!" : ""}`).join(",");
+/** Whether a turn over that counts stands in the list, as a text part of the key: which steps are turns, with which moves, and suppressed or not. */
+const turnsOf = (project: Project): string => project.steps.filter((step) => isTurn(step.task)).map((step) => `${step.id}${step.task.type === "turn" ? movesKey(step.task) : ""}${step.suppressed ? "!" : ""}`).join(",");
 
 /**
  * What the answer depends on, as a text: the part as it is placed, the material's size and the list's turns. Where the drawing

@@ -70,10 +70,10 @@
   bottom: 30px;
 }
 
-/* The turn's panel: the picture of what the turn does, and the facts under it. */
+/* The turn's panel: the material drawn as it will lie, with an arrow for each quarter turn, and its words under it. */
 .turn-pic {
-  margin: 8px 0;
-  padding: 6px 8px 8px;
+  margin: 8px 0 4px;
+  padding: 4px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface-2);
@@ -81,72 +81,135 @@
 .turn-pic svg {
   display: block;
   width: 100%;
+  max-width: 360px;
   height: auto;
+  margin: 0 auto;
 }
-.turn-caps {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 8px;
-  font-size: 12px;
-  color: var(--muted);
-  text-align: center;
-}
-.turn-plate {
-  fill: var(--turn-top);
-  stroke: var(--shape-edge);
+.turn-face {
+  stroke: #2b3138;
   stroke-width: 1;
+  stroke-linejoin: round;
 }
-.turn-plate-under {
+.turn-face[data-face="top"] {
+  fill: var(--turn-top);
+}
+.turn-face[data-face="bottom"] {
   fill: var(--turn-under);
 }
+.turn-face[data-face="front"] {
+  fill: #c2410c;
+}
+.turn-face[data-face="back"] {
+  fill: #b4b9c1;
+}
+.turn-face[data-face="left"] {
+  fill: #8a9099;
+}
+.turn-face[data-face="right"] {
+  fill: #7b818b;
+}
 .turn-mark {
+  font-size: 12px;
+  font-weight: 700;
+  fill: #2b3138;
+  text-anchor: middle;
+  pointer-events: none;
+}
+.turn-mark[data-face="front"] {
+  fill: #fff;
+}
+.turn-ground {
+  fill: var(--line);
+  opacity: 0.6;
+}
+/* An arrow: a curve and its name, one button. The wide clear stroke under it is the place a finger lands. */
+.turn-arrow {
+  cursor: pointer;
+  outline: none;
+}
+.turn-arrow .turn-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 30;
+}
+.turn-arrow .turn-arc {
+  fill: none;
   stroke: var(--accent);
-  stroke-width: 4;
+  stroke-width: 3;
   stroke-linecap: round;
 }
-.turn-origin-x {
-  stroke: var(--axis-x);
-  stroke-width: 2.5;
-}
-.turn-origin-y {
-  stroke: var(--axis-y);
-  stroke-width: 2.5;
-}
-.turn-axis-x {
-  stroke: var(--axis-x);
-  stroke-width: 1.5;
-  fill: none;
-}
-.turn-axis-y {
-  stroke: var(--axis-y);
-  stroke-width: 1.5;
-  fill: none;
-}
-.turn-head.turn-axis-x {
-  fill: var(--axis-x);
-  stroke: none;
-}
-.turn-head.turn-axis-y {
-  fill: var(--axis-y);
-  stroke: none;
-}
-.turn-letter {
+.turn-arrow text {
   font-size: 11px;
-  stroke: none;
+  fill: var(--accent);
 }
-.turn-letter.turn-axis-x {
-  fill: var(--axis-x);
+.turn-arrow:hover .turn-arc,
+.turn-arrow:focus-visible .turn-arc {
+  stroke-width: 5;
 }
-.turn-letter.turn-axis-y {
-  fill: var(--axis-y);
+.turn-arrow:focus-visible text {
+  font-weight: 700;
 }
-.turn-arrow {
-  stroke: var(--muted);
-  stroke-width: 2;
-  fill: none;
+.turn-arrow[aria-disabled="true"] {
+  cursor: default;
 }
-.turn-arrow-head {
-  fill: var(--muted);
+.turn-head-fill {
+  fill: var(--accent);
+}
+.turn-visit {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+.turn-visit .link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.turn-says {
+  margin: 6px 0;
+}
+.turn-lab {
+  margin: 8px 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.turn-moves {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.turn-moves .muted {
+  list-style: none;
+  margin-left: -1.4em;
+}
+
+/* "Bring this face up": the little menu over the 3D view, and the line in its place when a face cannot be brought up. */
+.face-menu {
+  position: fixed;
+  z-index: 30;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+}
+.face-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+}
+.face-menu .callout {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .turn-fact dd .help-mark {
   margin-left: 6px;
@@ -250,4 +313,14 @@
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
+}
+
+/* A narrow screen: the name of a side stands on its line, and the facts wrap under it. */
+@media (max-width: 480px) {
+  .jobs .side-head .side-name {
+    flex-basis: 100%;
+  }
+  .jobs .side-head .side-name::after {
+    content: none;
+  }
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StepSide } from "../core/types";
 import { withFeatures } from "./features";
 import { fromOtherSides } from "./otherSides";
-import { fromSideLine, undersideToCut } from "./sideLines";
+import { fromSideLine, sideToCutLines } from "./sideLines";
 import { bare, pocket, turn } from "./testParts";
 import { twoSidedPlate } from "./twoSidedPlate";
 
@@ -34,7 +34,7 @@ describe("the plate cut from both sides", () => {
 
   it("counts what is still to cut of side 2", () => {
     const steps = [pocket("a", []), turn(), pocket("b", [])];
-    expect(undersideToCut(design, 1, sides, steps)!.text).toBe("Side 2 · To cut: the outline and 3 shapes");
-    expect(undersideToCut(design, 1, sides, [pocket("a", []), turn(), pocket("b", [5])])!.text).toBe("Side 2 · To cut: 3 shapes");
+    expect(sideToCutLines(design, 1, sides, steps, null)[0]!.text).toBe("Side 2 · To cut: the outline and 3 shapes");
+    expect(sideToCutLines(design, 1, sides, [pocket("a", []), turn(), pocket("b", [5])], null)[0]!.text).toBe("Side 2 · To cut: 3 shapes");
   });
 });

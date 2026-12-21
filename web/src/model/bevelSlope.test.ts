@@ -8,7 +8,10 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { Design, DesignRegion, FromModel, Step } from "../core/types";
 import { newProject, newStep } from "../state/model";
 import { openStep } from "./downToPart";
-import { regionLying, type Flips } from "./lying";
+import { regionLying } from "./lying";
+
+type Flips = [1 | -1, 1 | -1, 1 | -1];
+const diag = (f: Flips) => [[f[0], 0, 0], [0, f[1], 0], [0, 0, f[2]]];
 import { aimOffered, faceTable, REASONS, type Aim, type PartPick } from "./pickFace";
 import type { PartFace } from "./reader";
 import { withTie } from "./tie";
@@ -53,7 +56,7 @@ function plate(flips: Flips, along: boolean, slope: boolean): { pick: PartPick; 
     const origin = at([0, 0, 0]);
     list.push({ kind: "plane", first, count: face.tris.length, reversed: false, area: 1, meets: [], normal: [out[0] - origin[0], out[1] - origin[1], face.out[2]] });
   }
-  const regions = [outlineRegion(), edgeRegion(along), ...(slope ? [slopeRegion()] : [])].map((region) => regionLying(region, flips, SIZE));
+  const regions = [outlineRegion(), edgeRegion(along), ...(slope ? [slopeRegion()] : [])].map((region) => regionLying(region, diag(flips), SIZE));
   return { pick: { mesh: new Float32Array(mesh), at: [0, 0, 0], faces: list, regions, thickness: 8 }, names, regions };
 }
 

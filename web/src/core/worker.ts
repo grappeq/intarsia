@@ -11,6 +11,9 @@ import { giveMaps, snapshotsOf, type TimelineSnapshots } from "../model/maps";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
 import type { FoundShape } from "./types";
 
+/** The stock timeline last made and the project text it was made for, kept for `seenFrom`. */
+let held: { text: string; timeline: ReturnType<typeof wasm.stockTimeline> } | null = null;
+
 /** The call that is going on, for its words of progress to be sent under. */
 let current: number | null = null;
 /** At most a word of progress each this long, ms, within one stage. */
@@ -156,17 +159,25 @@ const api: CoreApi = {
       );
     }
     const timeline = wasm.stockTimeline(text);
-    try {
-      const info = JSON.parse(timeline.info);
-      return {
-        ...info,
-        steps: info.steps.map((step: object, i: number) => ({ ...step, path: timeline.path(i) })),
-        snapshots: snapshotsOf(timeline as unknown as TimelineSnapshots, info.steps.length),
-      };
-    } finally {
-      timeline.free();
-    }
+    // The timeline is kept, to be asked what the stock looks like from a face (`seenFrom`), until the next one is made.
+    held?.timeline.free();
+    held = { text, timeline };
+    const info = JSON.parse(timeline.info);
+    return {
+      ...info,
+      steps: info.steps.map((step: object, i: number) => ({ ...step, path: timeline.path(i) })),
+      snapshots: snapshotsOf(timeline as unknown as TimelineSnapshots, info.steps.length),
+    };
   },
+  seenFrom: (project, at, face) => {
+    // Only of the timeline last made, for this very project: the stock is not worked out again for a look.
+    const text = JSON.stringify(project);
+    if (!held || held.text !== text) return null;
+    const seen = held.timeline.seenFrom(at, face);
+    return seen ? { seen: JSON.parse(seen), heights: held.timeline.seenFromHeights(at, face) } : null;
+  },
+  facePage: (project, face) => JSON.parse(wasm.facePage(JSON.stringify(project), face)),
+  nearestFace: (rotation, direction) => JSON.parse(wasm.nearestFace(JSON.stringify(rotation), JSON.stringify(direction))),
   modelMapsLacking: (project) => {
     const lacking = (wasm as unknown as Record<string, unknown>).modelMapsLacking;
     return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project)) as string) : [];

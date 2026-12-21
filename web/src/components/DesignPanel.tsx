@@ -72,7 +72,8 @@ import { useApp, useDispatch, type PanelPage } from "../state/store";
 import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
-import { isTurn, sideHeadings, tailHeading, turnStep } from "../state/turn";
+import { isTurn, sideHeadings, tailHeading } from "../state/turn";
+import { newTurn } from "../state/turnPanel";
 import { useStepSides } from "../state/useStepSides";
 import { usePickSide } from "../state/pickSide";
 import { insertAt, newStepPlace } from "../model/newStepPlace";
@@ -88,6 +89,8 @@ import { replaceWords } from "../model/features";
 import { deepestCut } from "../model/cuts";
 import { newStepOn, stepSummary } from "../state/model";
 import { isTied, shapeKinds, throughShapes, tieOffered, vbitProblem, withTie } from "../model/tie";
+import { useStepThickness, useStepWhere } from "../state/useStepThickness";
+import { stepWhereNew } from "../state/stepWhere";
 import { ModelCuts, useChangedSteps, useStepCuts } from "./ModelCuts";
 import { changedMark } from "../model/built";
 import { BitCut } from "./BitCut";
@@ -345,7 +348,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   drill: "Drills a hole at the centre of each shape, as wide as the drill: to a depth or right through.",
   thread: "Mills a screw thread in the hole at the centre of each shape, with a thread mill: to a length or right through.",
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
-  turn: "Done by hand, with no file: the material is turned over, about X or about Y. The steps below it are cut from the side that is then up.",
+  turn: "Done by hand, with no file: the material is turned to lie another way, by quarter turns. The steps below it are cut from the side that is then up.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
 
@@ -377,7 +380,9 @@ function StepsSection({ design }: { design: Design }) {
     // Open lines go into a contour only.
     // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
     // A Pocket takes the levels of a part that are selected.
-    const made = newStepOn(type, selection, design, project.steps, defaults, project.base.thickness, selectedLevels, stockColor(project, lists));
+    // A new step lies as the step before it where it goes.
+    const goesTo = stepWhereNew(stepSides, project.steps, { index: place.index(project.steps) }, project);
+    const made = newStepOn(type, selection, design, project.steps, defaults, goesTo.thickness, selectedLevels, stockColor(project, lists), goesTo.lie);
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     const step = made.step;
     // Where the tool list leaves no choice, make it.
@@ -442,7 +447,7 @@ function StepsSection({ design }: { design: Design }) {
     });
   // A turn goes at the end of the list, about Y, and is dragged to where the material is turned.
   const addTurn = () => {
-    const step = turnStep(project.steps, "y", project.base.material);
+    const step = newTurn(project.steps, project.base.material);
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
@@ -452,13 +457,16 @@ function StepsSection({ design }: { design: Design }) {
   // A heading over each stretch of the list between turns, once a turn counts in it.
   const sides = useStepSides();
   const headingOrigin = originShort(originOf(project.base.origin));
-  const headings = sideHeadings(project.steps, sides, headingOrigin);
+  const stock: [number, number, number] | undefined = design ? [design.width * design.scale, design.height * design.scale, project.base.thickness] : undefined;
+  const headings = sideHeadings(project.steps, sides, headingOrigin, stock);
+  const sideOf = (step: Step) => sides.find((s) => s.stepId === step.id);
   // A turn last in the list begins a side nothing is in yet: its heading stands after it, so that the next step is seen to land there.
-  const tail = tailHeading(project.steps, sides, headingOrigin);
+  const tail = tailHeading(project.steps, sides, headingOrigin, stock);
   const headingOf = (h: NonNullable<typeof tail>) => (
     <>
       <h3 className="side-name">{h.name}</h3>
       <span>{h.lie}</span>
+      {h.size && <span>{h.size}</span>}
       <span>origin {h.origin}</span>
     </>
   );
@@ -527,7 +535,7 @@ function StepsSection({ design }: { design: Design }) {
                   <StepSymbol step={step} />
                 </span>
                 <span className="job-name">{step.name}</span>
-                <StepLineText step={step} summary={isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design)}` : stepSummary(step, project.design)} />
+                <StepLineText step={step} summary={isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design, sideOf(step))}` : stepSummary(step, project.design, sideOf(step))} />
                 {(() => {
                   const mark = changedMark(changed.get(step.id) ?? 0);
                   return mark && (
@@ -618,7 +626,7 @@ function StepsSection({ design }: { design: Design }) {
             onBlur={() => setAbout(null)}
           >
             <StepIcon type="turn" />
-            <strong>Turn over</strong>
+            <strong>Turn</strong>
           </button>
         </div>
         {project.steps.some((j) => isInlay(j.task)) && (
@@ -709,6 +717,8 @@ function OpEditor({ step }: { step: Step }) {
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
   const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp>) => update({ task: { ...step.task, ...change } as Task });
+  // Where the step is cut: the stock as the material lies there is what a facing's depth, a contour's bit and a thread's length are held to.
+  const where = useStepWhere(step);
   // A facing's depth from the part follows its area, also as its margin changes, until one is typed.
   const setFacing = (change: Partial<FacingOp>) =>
     dispatch({
@@ -716,24 +726,25 @@ function OpEditor({ step }: { step: Step }) {
       id: step.id,
       update: (j) => {
         const next = { ...j, task: { ...j.task, ...change } as Task };
-        return "depth" in change ? next : withDepthFollowing(j, next, project.design, project.base.thickness, DEFAULT_FACING_DEPTH);
+        return "depth" in change ? next : withDepthFollowing(j, next, project.design, where.thickness, DEFAULT_FACING_DEPTH, where.lie);
       },
     });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const inlay = step.task;
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
+  const stepThickness = where.thickness;
   const known = useStepCuts(step, tied);
   const thread = useThreadView(step, known);
   if (isInlay(inlay)) return null;
   const offered = tieOffered(step, project.design);
   // The tool list's reach, where it is the core's rule for a tied step: a contour's one tool against its deepest cut. A pocket's
   // end mills, a drill and a chamfer's bit are each held to their own cuts, and are not filtered.
-  const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, project.base.thickness, setup.throughCut) : null;
+  const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, stepThickness, setup.throughCut) : null;
   const reach = tied && inlay.type === "contour" && deepest !== null ? deepest : undefined;
   // A V-bit or a ball end mill does not cut right through, and a tied contour has no depth to give it: such a contour takes end mills.
-  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design, project.base.thickness).length > 0;
-  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), project.base.thickness) : null;
+  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design, stepThickness).length > 0;
+  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), stepThickness) : null;
   // What the step's last files said, for the rows they name.
   const said = output.mine && !output.stale ? [...output.mine.errors, ...Object.values(output.mine.parts).flatMap((part) => part?.built.warnings ?? [])] : [];
   const label = STEP_LABELS[inlay.type];
@@ -893,7 +904,7 @@ function OpEditor({ step }: { step: Step }) {
               value={inlay.toolId}
               use="contour"
               depth={reach}
-              onChange={(id) => setInlay(contourWithTool(inlay, resolveTool(id, tools, project), id, project.base.thickness))}
+              onChange={(id) => setInlay(contourWithTool(inlay, resolveTool(id, tools, project), id, where.thickness))}
             />
           )}
           {inlay.type === "chamfer" && (
@@ -904,7 +915,7 @@ function OpEditor({ step }: { step: Step }) {
           )}
           {inlay.type === "thread" && (
             <>
-              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied ? undefined : threadLength(inlay, project.base.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
+              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied ? undefined : threadLength(inlay, where.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
               <ThreadPasses view={thread} onChange={setInlay} />
             </>
           )}
@@ -1394,7 +1405,7 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
   const setup = stepSetup(step, project);
   const chosen = resolveTool(inlay.toolId, tools, project);
   const tool = chosen?.kind === "drill" || chosen?.kind === "flat_end" ? chosen : undefined;
-  const thickness = project.base.thickness;
+  const thickness = useStepThickness(step);
   const start = inlay.startDepth ?? 0;
   const fullWidth = inlay.depthOf === "full_width";
   // Where the tip ends, as the core works it out; the depth as typed while no tool says how long its point is.
@@ -1478,7 +1489,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const chosen = resolveTool(inlay.toolId, tools, project);
   const bit = chosen && isGroover(chosen) ? chosen : undefined;
-  const thickness = project.base.thickness;
+  const thickness = useStepThickness(step);
   const start = inlay.startDepth ?? 0;
   const through = inlay.depth === null;
   // How deep the bit cuts below where the cut starts, and what that is too much for.

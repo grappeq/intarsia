@@ -1,0 +1,31 @@
+/*
+ * An edge's own page, in place of the drawing: the material as it stands seen from above, zoomed to fill the width. The shapes are the
+ * drawing's own (`.region`); the page's size is a small line at the foot, right, so that the note of the side keeps the left.
+ */
+.edge-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+.edge-page-svg {
+  touch-action: none;
+  user-select: none;
+}
+.edge-page-size {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 3px 8px;
+  font-size: 12px;
+  pointer-events: none;
+}
+/* "Picking for" may offer up to six sides: where they do not fit, they wrap to a second row. */
+.picking-for {
+  flex-wrap: wrap;
+}
+.picking-for .seg.picking-for-segments {
+  flex-wrap: wrap;
+}

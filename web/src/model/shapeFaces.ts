@@ -31,6 +31,15 @@ export const faceOfShape = (feature: Pick<Feature, "key"> | undefined | null): K
 /** True for a shape of the face first underneath: the part as the material turned over sees it. */
 export const isUnderside = (feature: Pick<Feature, "key"> | undefined | null): boolean => faceOfShape(feature) === "bottom";
 
+/** True for one of the four edges of the material: neither the face first up nor the one underneath. */
+export const isEdgeFace = (face: KeyFace): boolean => face !== "top" && face !== "bottom";
+
+/** True for a shape of an edge's page: the part as the material stood on that edge sees it. */
+export const isEdgeShape = (feature: Pick<Feature, "key"> | undefined | null): boolean => isEdgeFace(faceOfShape(feature));
+
+/** True for a shape of any face but the one first up: those the drawing keeps beside a part's own, for the sides a turn brings up. */
+export const isOtherFace = (feature: Pick<Feature, "key"> | undefined | null): boolean => faceOfShape(feature) !== "top";
+
 /** The key with the face taken off it: what the shape is, whichever face it is seen from. A part's through hole has this key for both. */
 export const keyWithoutFace = (key: string): string => (faceOfKey(key) === "top" ? key : key.slice(key.indexOf(BETWEEN) + 1));
 
@@ -41,6 +50,15 @@ export const keyWithoutFace = (key: string): string => (faceOfKey(key) === "top"
  * is neither of the two a turn over brings up gives none (null): nothing is built there yet.
  */
 export function faceUpAt(sides: readonly StepSide[], stepId: string, steps?: readonly Pick<Step, "id">[]): Face | null {
+  const face = faceUpOn(sides, stepId, steps);
+  return face === "top" || face === "bottom" ? face : null;
+}
+
+/**
+ * The face up where a step stands, whichever of the six it is: `faceUpAt` for the two a drawing is cut on, and an edge where the
+ * material stands on one. A list with no sides has the face first up.
+ */
+export function faceUpOn(sides: readonly StepSide[], stepId: string, steps?: readonly Pick<Step, "id">[]): Face {
   if (sides.length === 0) return "top";
   const by = new Map(sides.map((side) => [side.stepId, side]));
   let side = by.get(stepId);
@@ -48,7 +66,7 @@ export function faceUpAt(sides: readonly StepSide[], stepId: string, steps?: rea
     for (let at = steps.findIndex((step) => step.id === stepId) - 1; at >= 0 && !side; at--) side = by.get(steps[at].id);
   }
   side ??= sides[0];
-  return side.face === "top" || side.face === "bottom" ? side.face : null;
+  return side.face;
 }
 
 /** The numbers of the sides of the list that have `face` up, in order, each once: side 3 after two turns over has the face side 1 has. */
@@ -58,3 +76,9 @@ export function sidesWithFace(sides: readonly StepSide[], face: KeyFace): number
 
 /** True where some side of the list brings the face first underneath up: only then are the part's shapes of that face of use. */
 export const undersideComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => side.face === "bottom");
+
+/** True where some side of the list brings `face` up. */
+export const faceComesUp = (sides: readonly StepSide[], face: KeyFace): boolean => sides.some((side) => side.face === face);
+
+/** True where some side of the list brings a face other than the first up: only then is there another page to pick shapes on. */
+export const otherFaceComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => side.face !== "top");

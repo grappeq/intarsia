@@ -11,7 +11,7 @@ import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
 import { carrying, isPlainEdge, sameStanding, shapesOf } from "./features";
 import type { Go } from "./partCard";
-import { isUnderside } from "./shapeFaces";
+import { isOtherFace } from "./shapeFaces";
 import type { ReadPart } from "./reader";
 
 /** What the core answers when it works out a part's shapes: the shapes, and what it found that is none. */
@@ -76,8 +76,8 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
   };
 
   function put(model: PlacedModel, found: Found): void {
-    // The notes say what is of the part's top: the shapes of its underside, found with them, are not what the drawing is held against.
-    const top = found.shapes.filter((shape) => !isUnderside(shape.feature));
+    // The notes say what is of the part's top: the shapes of its other faces, found with them, are not what the drawing is held against.
+    const top = found.shapes.filter((shape) => !isOtherFace(shape.feature));
     known.set(standingKey(model), { placed: model, notes: found.notes, holes: holesOf(top), plain: plainOf(top), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) });
     told();
   }

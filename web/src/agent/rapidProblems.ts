@@ -3,10 +3,11 @@
 // page's own (`rapidMoves`), so that the agent and the alert say the same.
 
 import { core } from "../core/client";
-import type { Project, SimProblem } from "../core/types";
+import type { Project, SimProblem, StepSide } from "../core/types";
 import { hasRapid } from "../model/rapid";
 import { rapidMoves, type RapidMoves } from "../model/rapidMoves";
 import { isTied } from "../model/tie";
+import { sidesKey } from "../state/turn";
 
 /** The most problems of a file told one by one. */
 export const PROBLEMS_MOST = 20;
@@ -27,7 +28,15 @@ export async function rapidAbout(problems: readonly SimProblem[], project: Proje
       cuts = null;
     }
   }
-  return rapidMoves(problems, project, stepId, cuts);
+  let sides: StepSide[] = [];
+  if (sidesKey(project.steps) !== "") {
+    try {
+      sides = await core.call("stepSides", { ...project, design: null });
+    } catch {
+      sides = [];
+    }
+  }
+  return rapidMoves(problems, project, stepId, cuts, sides);
 }
 
 /** `rapidAbout` of each step of a list that has a rapid move through material, by step id. */

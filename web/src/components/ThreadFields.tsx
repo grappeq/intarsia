@@ -7,6 +7,7 @@ import type { Hand, Step, ThreadAsk, ThreadNumbers, ThreadOp, ThreadStandard, To
 import { cutRow, fmt, resolveTool, stepMaterial, stepSetup } from "../state/model";
 import { useApp } from "../state/store";
 import { answerFor, passesOf, partHoles, tiedCaption, tiedHoles, tiedSample, tiedTask, withThreadPicked, STANDARDS, THREAD_LIMITS, circleOf, holeOf, lineNear, passRows, sizeFacts, tableLines, threadAsk, threadFactLines, threadFits, threadLine, threadSection, threadProblemsFor, threadWarnings, usualDrill } from "../model/threads";
+import { useStepThickness } from "../state/useStepThickness";
 import type { KnownCuts } from "./ModelCuts";
 import { NumberField } from "./NumberField";
 import { HelpTip } from "./HelpTip";
@@ -35,6 +36,7 @@ export function useThreadNumbers(ask: ThreadAsk | null): ThreadNumbers | null {
 /** Everything the thread step's three sections show: its tool and the row it runs, and the core's numbers. Nothing for any other step. */
 export function useThreadView(step: Step, known: KnownCuts) {
   const { project, tools } = useApp();
+  const stepThickness = useStepThickness(step);
   const own = step.task.type === "thread" ? step.task : null;
   const tied = own?.fromModel !== undefined;
   // A tied thread has the part's holes, each with the start and end the part gives it where the core has said them.
@@ -50,7 +52,7 @@ export function useThreadView(step: Step, known: KnownCuts) {
   const feed = row && tool ? (step.cutOverrides?.[tool.id]?.feed ?? row.feed) : undefined;
   const ask = task && threadFits(task.diameter, task.pitch) ? threadAsk(task, tool, row && feed !== undefined ? { passes: row.passes, feed } : undefined) : null;
   const numbers = useThreadNumbers(ask);
-  return { task, tied, holes, sampled: tied && real === null, tool, row, numbers, setup: stepSetup(step, project), thickness: project.base.thickness };
+  return { task, tied, holes, sampled: tied && real === null, tool, row, numbers, setup: stepSetup(step, project), thickness: stepThickness };
 }
 
 export type ThreadView = ReturnType<typeof useThreadView>;
