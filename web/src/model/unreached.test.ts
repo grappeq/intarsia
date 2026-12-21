@@ -38,7 +38,13 @@ describe("what no side reaches, kept for the visit", () => {
     await asks({ ...p, base: { ...p.base, thickness: 15 } });
     await asks({ ...p, steps: p.steps.map((s) => (s.id === "t1" ? { ...s, suppressed: true } : s)) });
     await asks({ ...p, steps: p.steps.map((s) => (s.id === "t1" ? { ...s, task: { type: "turn" as const, about: "x" as const, angle: 180 } } : s)) });
-    expect(calls).toBe(7);
+    // A turn's moves, whatever they are: a quarter turn, a spin about Z, moves in a list, each in its order.
+    const turned = (task: Record<string, unknown>) => ({ ...p, steps: p.steps.map((s) => (s.id === "t1" ? { ...s, task: { type: "turn" as const, ...task } } : s)) });
+    await asks(turned({ about: "x", angle: 90 }));
+    await asks(turned({ about: "z", angle: 90 }));
+    await asks(turned({ moves: [{ about: "x", angle: 270 }, { about: "z", angle: 90 }] }));
+    await asks(turned({ moves: [{ about: "z", angle: 90 }, { about: "x", angle: 270 }] }));
+    expect(calls).toBe(11);
     expect(new Set([unreachedKey(p, model), unreachedKey(p, plate({ id: 2 }))]).size).toBe(2);
   });
 

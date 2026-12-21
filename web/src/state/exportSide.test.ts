@@ -58,8 +58,11 @@ describe("fileSideLines", () => {
 
 describe("byHandWords", () => {
   it("says the line of a turn", () => {
-    expect(byHandWords({ type: "turn", about: "y" })).toBe("by hand, about Y");
-    expect(byHandWords({ type: "turn", about: "x" })).toBe("by hand, about X");
+    expect(byHandWords({ type: "turn", about: "y", angle: 180 })).toBe("by hand, about Y");
+    expect(byHandWords({ type: "turn", about: "x", angle: 180 })).toBe("by hand, about X");
+    // Any other turn says where the material ends up, from the core's side, and no more than "by hand" before it has.
+    expect(byHandWords({ type: "turn", about: "x", angle: 270 }, { up: "front", face: "front" })).toBe("by hand, front edge up");
+    expect(byHandWords({ type: "turn", about: "z", angle: 90 })).toBe("by hand");
     expect(byHandWords({ type: "glue" })).toBe("by hand");
   });
 });

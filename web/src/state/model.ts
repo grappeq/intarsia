@@ -7,10 +7,11 @@ import { withDepthToPart } from "../model/facingDepth";
 import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
 import { THREAD_LIMITS, threadName, threadSummary } from "../model/threads";
 import { linesOf, shapesFor } from "./arrange";
-import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, TurnStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
+import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, TurnStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, StepSide, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
 import { DEFAULT_STOCK_COLOR, newInlayColor, suggestedStockColor } from "./swatches";
+import { turnLine } from "./turnLine";
 
 export { DEFAULT_STOCK_COLOR } from "./swatches";
 
@@ -1857,7 +1858,7 @@ function facingStopSummary(task: FacingOp, whole: boolean): string {
 const REST_SUFFIX = " · only what is left";
 
 /** A step in a line, for the list: what it is, how deep, and on how many shapes. */
-export function stepSummary(step: Step, design: Design | null = null): string {
+export function stepSummary(step: Step, design: Design | null = null, side?: Pick<StepSide, "up" | "face">): string {
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
   const inlay = step.task;
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
@@ -1888,7 +1889,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
     case "saw":
       return "By hand, no file";
     case "turn":
-      return `By hand, about ${inlay.about === "x" ? "X" : "Y"}`;
+      return turnLine(inlay, side);
   }
 }
 

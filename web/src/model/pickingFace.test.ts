@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StepSide } from "../core/types";
 import { FIRST_VIEW, insertionIndex, newStepSide, pickView, switchSides } from "./pickingFace";
 import { pocket, turn } from "./testParts";
+import { ARROW_MOVES, moved } from "./lie";
 
 const ROT = { top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], bottom: [[-1, 0, 0], [0, 1, 0], [0, 0, -1]] };
 const side = (stepId: string, n: number, face: "top" | "bottom"): StepSide => ({ stepId, side: n, sideName: `side ${n}`, face, stretch: n - 1, lie: null, rotation: ROT[face] });
@@ -15,7 +16,7 @@ describe("what the view shows", () => {
   });
 
   it("follows the open step: side 2 for a step of side 2, side 1 for one of side 1", () => {
-    expect(pickView(sides, steps, "b", null)).toMatchObject({ side: 2, face: "bottom", flips: [-1, 1, -1] });
+    expect(pickView(sides, steps, "b", null)).toMatchObject({ side: 2, face: "bottom", lie: ROT.bottom });
     expect(pickView(sides, steps, "a", 2)).toMatchObject({ side: 1, face: "top" });
   });
 
@@ -31,9 +32,18 @@ describe("what the view shows", () => {
     expect(pickView(sides, more, "d", null)).toMatchObject({ side: 2, face: "bottom" });
   });
 
-  it("shows the first side for a lie that is no flip of axes", () => {
-    const odd = [side("a", 1, "top"), { ...side("b", 2, "bottom"), rotation: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]] }];
-    expect(pickView(odd, steps, "b", null)).toBe(FIRST_VIEW);
+  it("shows the first side for a rotation that is no lie, and for a lie with an edge up, which has no page to show yet", () => {
+    const mirror = [side("a", 1, "top"), { ...side("b", 2, "bottom"), rotation: [[0, 1, 0], [1, 0, 0], [0, 0, 1]] }];
+    expect(pickView(mirror, steps, "b", null)).toBe(FIRST_VIEW);
+    const edge = [side("a", 1, "top"), { ...side("b", 2, "front" as never), rotation: [[1, 0, 0], [0, 0, 1], [0, -1, 0]] }];
+    expect(pickView(edge, steps, "b", null)).toBe(FIRST_VIEW);
+  });
+
+  it("shows a side the material is spun on, as it lies there, the whole rotation", () => {
+    // Turned over about Y, then spun a quarter left on the bed: the face first underneath is still up.
+    const spun = moved(ROT.bottom, ARROW_MOVES.spinLeft);
+    const list = [side("a", 1, "top"), side("t1", 2, "bottom"), side("b", 2, "bottom"), { ...side("c", 3, "bottom"), rotation: spun.map((row) => [...row]) }];
+    expect(pickView(list, steps, "c", null)).toMatchObject({ side: 3, face: "bottom", lie: spun });
   });
 });
 

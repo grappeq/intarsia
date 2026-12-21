@@ -159,6 +159,7 @@ import { ORIGIN_XS, ORIGIN_YS, ORIGIN_ZS, originOf, originToKeep } from "../stat
 import { stepBetweenAs } from "./between";
 import { againstLegend, describeAgainst, describeHeldAt, describeLastCheck, describeLastStep, whyNoColours } from "./check";
 import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
+import { snapshotGrid } from "../model/snapshotGrid";
 import { object, problemWith, type Schema } from "./schema";
 import { TURN_NOTES, TURN_WHAT, belowSaid, builtTab, tabsOfBuilt, fileSide, newTurn, sidesError, sidesFor, sidesOfList, tabsAsDrawn, turnAddRefused, turnUpdateRefused, turnsBetween, withSide, sideSaid, type SidesSaid, UNASKED } from "./turn";
 
@@ -3918,15 +3919,17 @@ export const COMMANDS: Command[] = [
       const why = input.against === true ? whyNoColours(result, timeline.project, at, smallest) : null;
       const drawn = input.against === true && why === null;
       const end = at === result.steps.length;
+      // The snapshot's own grid and thickness: after a quarter spin or with an edge up they are not the first lie's.
+      const grid = snapshotGrid(result, at);
       const picture = reliefPng(
         {
-          nx: result.nx,
-          ny: result.ny,
+          nx: grid.nx,
+          ny: grid.ny,
           cell: result.cell,
           heights: snapshot.heights,
           owners: snapshot.owners,
           colors,
-          thickness: result.thickness,
+          thickness: grid.thickness,
           ...(drawn ? { against: { diff: snapshot.against!, bits: snapshot.againstKinds, smallest } } : {}),
         },
         width,

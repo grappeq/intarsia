@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BuildStats, Built, SimProblem, Step, StepType, StockTimeline } from "../core/types";
+import type { BuildStats, Built, SimProblem, Step, StepSide, StepType, StockTimeline } from "../core/types";
 import { aboveOrBelow, isInlay, isInlayBound, stepColor } from "../state/model";
 import { byHandWords, fileSideLines } from "../state/exportSide";
 import { useSidesOf } from "../state/useStepSides";
@@ -49,7 +49,7 @@ interface Cut {
 type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; how: string; seat: string; notes: string[]; warnings: string[]; at: number };
 
 /** Everything there is to cut and to do, in the order to do it: a part is cut before the glue-up that needs it. */
-export function rowsOf(result: StockTimeline, steps: Step[], waiting?: (step: Step) => Waiting | null): Row[] {
+export function rowsOf(result: StockTimeline, steps: Step[], waiting?: (step: Step) => Waiting | null, sideOf?: (stepId: string) => StepSide | undefined): Row[] {
   const out: Row[] = [];
   const shown = new Set<string>();
   const part = (inlayId: string) => {
@@ -87,7 +87,7 @@ export function rowsOf(result: StockTimeline, steps: Step[], waiting?: (step: St
         name: listed.name,
         type: listed.task.type,
         color: inlay ? stepColor(inlay, steps) : undefined,
-        how: byHandWords(task),
+        how: byHandWords(task, sideOf?.(step.stepId)),
         seat: step.seat ? `Its top is ${aboveOrBelow(step.seat.above)} the surface.` : "",
         notes: step.errors,
         warnings: step.warnings,
@@ -172,7 +172,7 @@ export function ExportList() {
     const own = result?.steps.flatMap((s) => (s.side ? [s.side] : [])) ?? [];
     return own.length > 0 ? own : madeSides;
   }, [result, madeSides]);
-  const rows = useMemo(() => (result ? rowsOf(result, made.steps, (step) => waitingOf(made, step)) : []), [result, made, sides]);
+  const rows = useMemo(() => (result ? rowsOf(result, made.steps, (step) => waitingOf(made, step), (id) => sides.find((s) => s.stepId === id)) : []), [result, made, sides]);
   // Everything is ticked until it is unticked.
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const cuts = rows.filter((row): row is Cut => row.kind === "cut");

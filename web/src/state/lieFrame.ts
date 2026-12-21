@@ -2,42 +2,40 @@
 //
 // The core builds a step that stands after a turn from the project as the material then lies (`as_it_lies`): a drawn point `x, y`
 // of a drawing `w` wide and `h` deep comes to `w - x, y` after a turn about Y, to `x, h - y` after one about X, to `w - x, h - y`
-// after both. What such a build says in x and y (its tabs, its narrow stretches, the outline it cuts) is in that frame. The drawing
-// on the page, and the shapes an agent draws and is told of, are the material as it first lay; these functions take the places
-// back, so that they lie over the shapes they belong to. The rule is its own inverse. Nothing here knows of the window.
+// after both, to `h - y, x` spun a quarter on the bed (the lies of model/lie.ts). What such a build says in x and y (its tabs, its
+// narrow stretches, the outline it cuts) is in that frame. The drawing on the page, and the shapes an agent draws and is told of, are
+// the material as it first lay; these functions take the places back, so that they lie over the shapes they belong to. Nothing here
+// knows of the window.
+//
+// Only the lies with the face first up or underneath up are taken back: with an edge up a build is of a part's shapes on that edge's
+// page, whose frame the drawing has no place in, and nothing is drawn for it (`drawnLie` says none).
 
 import type { Built, BuiltTab, StepSide } from "../core/types";
-
-/** Which of the two edges' directions the lie turns end for end, seen from above. */
-export interface Flips {
-  x: boolean;
-  y: boolean;
-}
+import { FIRST_LIE, isLie, mirrorsPlan, pointFirst, sameLie, standing, swapsAxes, type Rot } from "../model/lie";
 
 /** The first lie, and any list with no turn: nothing is turned. */
-export const NO_FLIPS: Flips = { x: false, y: false };
+export const NO_FLIPS: Rot = FIRST_LIE;
 
 /**
- * The flips of a lie from its rotation (`StepSide.rotation`, row by row), as the core's `plan_flips` has them: null for a lie
- * that is not a turn over (the edges along X and Y are not where they were), which the core does not build either. A rotation
- * that is not given, or is empty, is the first lie.
+ * The lie of a step from its rotation (`StepSide.rotation`, row by row), where the places of its build can be taken back into the
+ * drawing: the first lie, a turn over, a spin on the bed, the face first underneath spun, which keep the face first up or the one
+ * underneath up. Null for a lie with an edge up, whose build is on the edge's page and has no place in the drawing, and for a rotation
+ * that is no lie. A rotation that is not given, or is empty, is the first lie.
  */
-export function flipsOf(rotation: number[][] | undefined | null): Flips | null {
-  if (!rotation || rotation.length < 3) return NO_FLIPS;
-  const m = rotation;
-  const plain = m[0][1] === 0 && m[0][2] === 0 && m[1][0] === 0 && m[1][2] === 0;
-  return plain ? { x: m[0][0] < 0, y: m[1][1] < 0 } : null;
+export function drawnLie(rotation: number[][] | undefined | null): Rot | null {
+  if (!rotation || rotation.length < 3) return FIRST_LIE;
+  return isLie(rotation) && standing(rotation) ? rotation : null;
 }
 
-/** The flips of a step's lie, from the sides the core says; the first lie for a step the sides do not name. */
-export function flipsOfStep(sides: StepSide[], stepId: string): Flips | null {
-  return flipsOf(sides.find((s) => s.stepId === stepId)?.rotation);
+/** The lie of a step, from the sides the core says; the first lie for a step the sides do not name. */
+export function drawnLieOfStep(sides: StepSide[], stepId: string): Rot | null {
+  return drawnLie(sides.find((s) => s.stepId === stepId)?.rotation);
 }
 
 /** True where nothing is turned: the places need no change. */
-export const isFirstLie = (flips: Flips) => !flips.x && !flips.y;
+export const isFirstLie = (lie: Rot) => sameLie(lie, FIRST_LIE);
 
-/** A size, the width along X and the depth along Y, of the board a place is on. */
+/** A size, the width along X and the depth along Y, of the board a place is on, as the board first lay. */
 export interface Board {
   width: number;
   height: number;
@@ -51,38 +49,45 @@ export const placedBoard = (design: { width: number; height: number; scale: numb
   height: design.height * design.scale,
 });
 
-/** A place as the material lies, in the drawing's frame. The turn is its own inverse. */
-export function pointBack(flips: Flips, board: Board, p: Pt): Pt {
-  return [flips.x ? board.width - p[0] : p[0], flips.y ? board.height - p[1] : p[1]];
+/** A place as the material lies, in the drawing's frame: `board` is the board as it first lay. The inverse of the core's `point_as_lying`. */
+export function pointBack(lie: Rot, board: Board, p: Pt): Pt {
+  const [x, y] = pointFirst(lie, [board.width, board.height, 0], [p[0], p[1], 0]);
+  return [x, y];
 }
 
 /**
- * A ring in the drawing's frame, keeping its winding: one flip alone is a mirror, which turns a ring's way round over, so the
- * points are taken in the other order. Two flips turn it half round and keep it.
+ * A ring in the drawing's frame, keeping its winding: where the plan is mirrored (the face first underneath up) a ring's way round
+ * is turned over, so the points are taken in the other order. A turn that is no mirror keeps it.
  */
-export function ringBack(flips: Flips, board: Board, ring: Pt[]): Pt[] {
-  const back = ring.map((p) => pointBack(flips, board, p));
-  return flips.x !== flips.y ? back.reverse() : back;
+export function ringBack(lie: Rot, board: Board, ring: Pt[]): Pt[] {
+  const back = ring.map((p) => pointBack(lie, board, p));
+  return mirrorsPlan(lie) ? back.reverse() : back;
 }
+
+/** The board a file is cut on, as the material lies (`Built.stock`), as it first lay: its width and depth swap in a quarter spin. */
+export const firstBoard = (lie: Rot, file: Board): Board => (swapsAxes(lie) ? { width: file.height, height: file.width } : { width: file.width, height: file.height });
+
+/** The tabs a file leaves, on the board it is cut on (as the material lies), in the drawing's frame. */
+export const tabsOfFile = (lie: Rot, file: Board, tabs: BuiltTab[]): BuiltTab[] => tabsBack(lie, firstBoard(lie, file), tabs);
 
 /** A tab in the drawing's frame: its outline and its middle. */
-export function tabBack(flips: Flips, board: Board, tab: BuiltTab): BuiltTab {
-  return { ...tab, outline: ringBack(flips, board, tab.outline), at: pointBack(flips, board, tab.at) };
+export function tabBack(lie: Rot, board: Board, tab: BuiltTab): BuiltTab {
+  return { ...tab, outline: ringBack(lie, board, tab.outline), at: pointBack(lie, board, tab.at) };
 }
 
-/** The tabs of a build in the drawing's frame, on the board the file is cut on. */
-export function tabsBack(flips: Flips, board: Board, tabs: BuiltTab[]): BuiltTab[] {
-  return isFirstLie(flips) ? tabs : tabs.map((tab) => tabBack(flips, board, tab));
+/** The tabs of a build in the drawing's frame, on the board the file is cut on, as it first lay. */
+export function tabsBack(lie: Rot, board: Board, tabs: BuiltTab[]): BuiltTab[] {
+  return isFirstLie(lie) ? tabs : tabs.map((tab) => tabBack(lie, board, tab));
 }
 
 /** The narrow stretches of a build, each two points, in the drawing's frame. */
-export function narrowBack(flips: Flips, board: Board, narrow: Built["narrow"]): Built["narrow"] {
-  return isFirstLie(flips) ? narrow : narrow.map(([a, b]) => [pointBack(flips, board, a), pointBack(flips, board, b)]);
+export function narrowBack(lie: Rot, board: Board, narrow: Built["narrow"]): Built["narrow"] {
+  return isFirstLie(lie) ? narrow : narrow.map(([a, b]) => [pointBack(lie, board, a), pointBack(lie, board, b)]);
 }
 
 /** The outlines a build cuts, rings, in the drawing's frame. */
-export function cuttableBack(flips: Flips, board: Board, cuttable: Built["cuttable"]): Built["cuttable"] {
-  return isFirstLie(flips) ? cuttable : cuttable.map((ring) => ringBack(flips, board, ring));
+export function cuttableBack(lie: Rot, board: Board, cuttable: Built["cuttable"]): Built["cuttable"] {
+  return isFirstLie(lie) ? cuttable : cuttable.map((ring) => ringBack(lie, board, ring));
 }
 
 /** What a build says in places, in the drawing's frame. */
@@ -100,12 +105,13 @@ export interface PlacesBack {
  * Not taken back: a problem's place, the file's lines and the box of a plug on its board (`piece`, `shapes`): those are of the file,
  * as the material lies.
  */
-export function placesBack(flips: Flips | null, built: Built, drawing: Board): PlacesBack | null {
-  if (!flips) return null;
-  const board = { width: built.stock.width, height: built.stock.height };
+export function placesBack(lie: Rot | null, built: Built, drawing: Board): PlacesBack | null {
+  if (!lie) return null;
+  // The file's board is as the material lies; the places are taken back by the board as it first lay: its width and depth swap in a quarter spin.
+  const board = firstBoard(lie, built.stock);
   return {
-    ...(built.tabs ? { tabs: tabsBack(flips, board, built.tabs) } : {}),
-    narrow: narrowBack(flips, drawing, built.narrow),
-    cuttable: cuttableBack(flips, drawing, built.cuttable),
+    ...(built.tabs ? { tabs: tabsBack(lie, board, built.tabs) } : {}),
+    narrow: narrowBack(lie, drawing, built.narrow),
+    cuttable: cuttableBack(lie, drawing, built.cuttable),
   };
 }

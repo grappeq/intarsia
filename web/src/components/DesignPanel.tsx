@@ -453,6 +453,7 @@ function StepsSection({ design }: { design: Design }) {
   const sides = useStepSides();
   const headingOrigin = originShort(originOf(project.base.origin));
   const headings = sideHeadings(project.steps, sides, headingOrigin);
+  const sideOf = (step: Step) => sides.find((s) => s.stepId === step.id);
   // A turn last in the list begins a side nothing is in yet: its heading stands after it, so that the next step is seen to land there.
   const tail = tailHeading(project.steps, sides, headingOrigin);
   const headingOf = (h: NonNullable<typeof tail>) => (
@@ -527,7 +528,7 @@ function StepsSection({ design }: { design: Design }) {
                   <StepSymbol step={step} />
                 </span>
                 <span className="job-name">{step.name}</span>
-                <StepLineText step={step} summary={isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design)}` : stepSummary(step, project.design)} />
+                <StepLineText step={step} summary={isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design, sideOf(step))}` : stepSummary(step, project.design, sideOf(step))} />
                 {(() => {
                   const mark = changedMark(changed.get(step.id) ?? 0);
                   return mark && (

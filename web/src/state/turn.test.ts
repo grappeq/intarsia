@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Step, StepSide } from "../core/types";
 import { defaultInlay, duplicateStep, fileNumbers, isByHand, isInlayBound, isSuppressed, missingFor, newStep, stepSummary, stepToolIds, withSuppressed, withoutOrphans, withoutStep, STEP_LABELS, DEFAULT_SETUP } from "./model";
 import { DEFAULT_ORIGIN } from "./origin";
-import { canDuplicate, depthsAfterTurn, drawnFromNote, isTurn, lieWords, sideHeadings, sideOf, sidesKey, tailHeading, turnDrawn, turnEdges, turnFacts, turnSentence, turnStep, turnedAbout } from "./turn";
+import { aboutLetter, aboutWords, canDuplicate, depthsAfterTurn, drawnFromNote, isTurn, lieWords, sideHeadings, sideOf, sidesKey, tailHeading, turnDrawn, turnEdges, turnFacts, turnSaid, turnSentence, turnStep, turnStepFor, turnStepOf, turnedAbout } from "./turn";
+import { ARROW_MOVES, FIRST_LIE, moved } from "../model/lie";
 
 const pocket = (id: string): Step => ({ ...newStep("pocket", [0], [], DEFAULT_SETUP), id, name: id });
 const turn = (id: string, about: "x" | "y" = "y", suppressed = false): Step => ({ ...turnStep([]), id, name: id, task: { type: "turn", about, angle: 180 }, ...(suppressed ? { suppressed } : {}) });
@@ -246,5 +247,76 @@ describe("the headings of a list with two turns in a row, and of a turn last", (
   it("gives a new turn the stock's material", () => {
     expect(turnStep([], "y", "maple").material).toBe("maple");
     expect(turnStep([]).material).toBe("hardwood");
+  });
+});
+
+describe("a turn that is no turn over", () => {
+  const task = (fields: Record<string, unknown>) => ({ type: "turn" as const, ...fields }) as import("../core/types").TurnStep;
+  const frontUp = [[1, 0, 0], [0, 0, 1], [0, -1, 0]];
+
+  it("names the line a move is about, Z too", () => {
+    expect(aboutLetter("z")).toBe("Z");
+    expect(aboutWords("z")).toBe("about Z");
+    expect(aboutWords("x")).toBe("about X");
+  });
+
+  it("is made for a change of lie as its fewest moves, a turn over as it always was", () => {
+    expect(turnStepFor([], moved(FIRST_LIE, ARROW_MOVES.tipAway)).task).toEqual({ type: "turn", about: "x", angle: 270 });
+    expect(turnStepFor([], moved(moved(FIRST_LIE, ARROW_MOVES.tipAway), ARROW_MOVES.spinLeft)).task).toEqual({ type: "turn", moves: [{ about: "x", angle: 270 }, { about: "z", angle: 90 }] });
+    expect(turnStepFor([], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]]).task).toEqual(turnStep([]).task);
+    expect(turnStepOf([turnStep([])], { about: "z", angle: 90 }).name).toBe("Turn over 2");
+  });
+
+  it("is told again about when its moves change, though about and angle alone do not show it", () => {
+    const one = (fields: Record<string, unknown>) => sidesKey([{ ...turnStep([]), id: "t", task: task(fields) }]);
+    const keys = [one({ about: "y", angle: 180 }), one({ about: "x", angle: 90 }), one({ about: "x", angle: 270 }), one({ about: "z", angle: 90 }), one({ moves: [{ about: "x", angle: 270 }, { about: "z", angle: 90 }] }), one({ moves: [{ about: "x", angle: 270 }, { about: "z", angle: 270 }] })];
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.some((key) => key.includes("undefined"))).toBe(false);
+  });
+
+  it("is said in the core's words, never as a swap of front and back", () => {
+    const said = side("t", 2, 1, "stood on an edge: the front edge up, the face first underneath now at the front", {
+      face: "front",
+      up: "front",
+      front: "bottom",
+      rotation: frontUp,
+      turn: "turned a quarter about X: the edge at the front comes up",
+      moves: [{ about: "x", angle: 270, words: "Tip it away: the front edge comes up." }],
+      ends: "Up: the front edge. At the front: the face first underneath.",
+    });
+    expect(turnSaid(task({ about: "x", angle: 270 }), said)).toBe("Tip it away: the front edge comes up.");
+    expect(turnSaid(task({ about: "x", angle: 270 }), said)).not.toMatch(/swap|Turned over/);
+    // Not said before the core has said it: nothing is made up.
+    expect(turnSaid(task({ about: "x", angle: 270 }), undefined)).toBeNull();
+    expect(turnSaid(task({ about: "z", angle: 90 }), undefined)).toBeNull();
+  });
+
+  it("says each move of a turn of two, one after the other", () => {
+    const said = side("t", 2, 1, "x", {
+      moves: [
+        { about: "x", angle: 270, words: "Tip it away: the front edge comes up." },
+        { about: "z", angle: 90, words: "Spin it a quarter left: the left edge comes to the front." },
+      ],
+      ends: "Up: the front edge. At the front: the left edge.",
+    });
+    expect(turnSaid(task({ moves: [{ about: "x", angle: 270 }, { about: "z", angle: 90 }] }), said)).toBe("Tip it away: the front edge comes up. Spin it a quarter left: the left edge comes to the front.");
+  });
+
+  it("keeps a turn over's sentence, and for a turn over from a lie that keeps no edge in its place, uses the core's", () => {
+    expect(turnSaid(task({ about: "y", angle: 180 }), undefined)).toBe("Turned over about Y: the left edge is now on the right.");
+    expect(turnSaid(task({ moves: [{ about: "x", angle: 90 }, { about: "x", angle: 90 }] }), undefined)).toBe("Turned over about X: the back edge is now at the front.");
+    // After the face first up is spun, a turn over about Y does not swap left and right of the first lie: the core's words are said.
+    const spun = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
+    const after = moved(spun, { about: "y", angle: 180 });
+    const said = side("t", 3, 2, "turned over and spun: the face first underneath up, the right edge now at the front", {
+      rotation: after.map((row) => [...row]),
+      moves: [{ about: "y", angle: 180, words: "Turn it over, left to right: the face first underneath comes up." }],
+    });
+    expect(turnSaid(task({ about: "y", angle: 180 }), said)).toBe("Turn it over, left to right: the face first underneath comes up.");
+  });
+
+  it("does not offer a new turn the name another has", () => {
+    const first = turnStep([]);
+    expect(turnStepFor([first], FIRST_LIE).name).toBe("Turn over 2");
   });
 });

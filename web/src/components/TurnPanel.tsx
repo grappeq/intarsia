@@ -1,18 +1,19 @@
 // The panel of a turn: the material turned over by hand, about X or about Y. It has a name, the choice of the line, a picture of
 // what the turn does, and a few facts. Where the sides begin and end is the core's to say; this only shows it.
 
-import type { Step, TurnStep } from "../core/types";
+import type { Step, TurnAxis, TurnStep } from "../core/types";
+import { overAbout } from "../model/lie";
 import { useApp, useDispatch } from "../state/store";
 import { originOf } from "../state/origin";
 import { withSuppressed, withoutStep } from "../state/model";
-import { turnDrawn, turnFacts, turnSentence, turnedAbout, type PlateDrawn } from "../state/turn";
+import { turnDrawn, turnFacts, turnSaid, turnedAbout, type PlateDrawn } from "../state/turn";
 import { useStepSides } from "../state/useStepSides";
 import { StepIcon } from "./icons";
 import { HelpTip } from "./HelpTip";
 import { PictureChoice } from "./PictureChoice";
 
 /** The small picture of a choice: the plate with the line it turns about, and the arc over it. */
-function AboutPicture({ about }: { about: TurnStep["about"] }) {
+function AboutPicture({ about }: { about: TurnAxis }) {
   return (
     <svg viewBox="0 0 64 44" aria-hidden="true">
       <rect x="10" y="10" width="44" height="24" rx="1.5" className="turn-plate" />
@@ -45,7 +46,7 @@ function OriginMarks({ plate }: { plate: PlateDrawn }) {
 }
 
 /** The plate from above before the turn and after it, with one edge marked as the same edge of the material in both. */
-function TurnPicture({ about, width, height }: { about: TurnStep["about"]; width: number; height: number }) {
+function TurnPicture({ about, width, height }: { about: TurnAxis; width: number; height: number }) {
   const d = turnDrawn(about, width, height);
   const plate = (p: PlateDrawn, className: string) => (
     <>
@@ -76,6 +77,9 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
   const task = step.task;
   const origin = originOf(project.base.origin);
   const side = sides.find((s) => s.stepId === step.id);
+  // About X or Y by 180 is the turn over the panel has always drawn; any other turn is shown in the core's words alone, until its own panel.
+  const over = overAbout(task);
+  const said = turnSaid(task, side);
   const back = () => dispatch({ type: "setActiveStep", id: null });
   const remove = () => {
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: withoutStep(p.steps, step.id) }) });
@@ -116,22 +120,24 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
         <section>
           <PictureChoice
             label="Turn the material over about"
-            value={task.about}
-            onChange={(about) => dispatch({ type: "updateStep", id: step.id, update: (j) => turnedAbout(j, about) })}
+            value={over ?? ""}
+            onChange={(about) => about !== "" && dispatch({ type: "updateStep", id: step.id, update: (j) => turnedAbout(j, about) })}
             options={[
               { value: "y", label: "About Y", picture: <AboutPicture about="y" />, tip: "Left and right swap." },
               { value: "x", label: "About X", picture: <AboutPicture about="x" />, tip: "Front and back swap." },
             ]}
-            hint={task.about === "y" ? "Left and right swap." : "Front and back swap."}
+            hint={over === "y" ? "Left and right swap." : over === "x" ? "Front and back swap." : undefined}
           />
-          <div className="turn-pic">
-            <TurnPicture about={task.about} width={width} height={height} />
-            <div className="turn-caps">
-              <span>before{after !== null ? `: side ${after - 1} up` : ""}</span>
-              <span>after{after !== null ? `: side ${after} up` : ""}</span>
+          {over && (
+            <div className="turn-pic">
+              <TurnPicture about={over} width={width} height={height} />
+              <div className="turn-caps">
+                <span>before{after !== null ? `: side ${after - 1} up` : ""}</span>
+                <span>after{after !== null ? `: side ${after} up` : ""}</span>
+              </div>
             </div>
-          </div>
-          <p className="derived">{turnSentence(task.about, side)}</p>
+          )}
+          {said && <p className="derived">{said}</p>}
         </section>
         <section>
           <dl className="turn-facts">

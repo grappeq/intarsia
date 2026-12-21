@@ -2,7 +2,8 @@
 // the turn does. Nothing here knows of the window, so that it can be tried without one. Which side a step is cut from is the
 // core's to say (`stepSides`); this only shows it.
 
-import type { Material, Step, StepSide, Task, TurnStep } from "../core/types";
+import type { Material, Step, StepSide, Task, TurnAxis, TurnStep } from "../core/types";
+import { after as afterLie, changeOfTask, inverse as inverseLie, movesKey, overAbout, turnFields, type Rot } from "../model/lie";
 import { newId, fmt, isByHand } from "./model";
 import { originShort, type Origin } from "./origin";
 
@@ -23,35 +24,43 @@ export function canDuplicate(task: Task): boolean {
   return !isByHand(task);
 }
 
-/** The letter of the line a turn is about, as the screen writes it. */
-export function aboutLetter(about: TurnStep["about"]): "X" | "Y" {
-  return about === "x" ? "X" : "Y";
+/** The letter of the line a move is about, as the screen writes it. */
+export function aboutLetter(about: TurnAxis): "X" | "Y" | "Z" {
+  return about === "x" ? "X" : about === "z" ? "Z" : "Y";
 }
 
 /** "about Y": where a turn is said in a line. */
-export function aboutWords(about: TurnStep["about"]): string {
+export function aboutWords(about: TurnAxis): string {
   return `about ${aboutLetter(about)}`;
 }
 
-/** A new turn, about Y unless said, by the name no step has yet: "Turn over", "Turn over 2". It has the stock's material, as a glue-up has its owner's. */
-export function turnStep(existing: Step[], about: TurnStep["about"] = "y", material: Material = "hardwood"): Step {
+/** A new turn over, about Y unless said, by the name no step has yet: "Turn over", "Turn over 2". It has the stock's material, as a glue-up has its owner's. */
+export function turnStep(existing: Step[], about: TurnAxis = "y", material: Material = "hardwood"): Step {
+  return turnStepOf(existing, { about, angle: 180 }, material);
+}
+
+/** A new turn with the fields said (`turnFields`), by the name no step has yet. */
+export function turnStepOf(existing: Step[], fields: Pick<TurnStep, "about" | "angle" | "moves">, material: Material = "hardwood"): Step {
   let name = TURN_NAME;
   for (let n = 2; existing.some((j) => j.name === name); n++) name = `${TURN_NAME} ${n}`;
-  return { id: newId(), name, material, regionIds: [], task: { type: "turn", about, angle: 180 } };
+  return { id: newId(), name, material, regionIds: [], task: { type: "turn", ...fields } };
 }
 
-/** The same step turned about the other line, or the one said. */
-export function turnedAbout(step: Step, about: TurnStep["about"]): Step {
-  return isTurn(step.task) ? { ...step, task: { ...step.task, about } } : step;
+/** A new turn that makes the change of lie `change`, written as its fewest moves. */
+export const turnStepFor = (existing: Step[], change: Rot, material: Material = "hardwood"): Step => turnStepOf(existing, turnFields(change), material);
+
+/** The same step turned over about the other line, or the one said: a turn over by 180, whatever it was. */
+export function turnedAbout(step: Step, about: TurnAxis): Step {
+  return isTurn(step.task) ? { ...step, task: { type: "turn", about, angle: 180 } } : step;
 }
 
-/** Which two edges of the plate swap places: the one marked before the turn, and where it is after it. */
-export function turnEdges(about: TurnStep["about"]): { from: "left" | "back"; to: "right" | "front" } {
+/** Which two edges of the plate swap places: the one marked before the turn, and where it is after it. For a turn over about X or Y. */
+export function turnEdges(about: TurnAxis): { from: "left" | "back"; to: "right" | "front" } {
   return about === "y" ? { from: "left", to: "right" } : { from: "back", to: "front" };
 }
 
-/** The sentence the files' header uses for a turn, said without the core: the edge that was at one side is now at the other. */
-export function turnSentenceFallback(about: TurnStep["about"]): string {
+/** The sentence the files' header uses for a turn over, said without the core: the edge that was at one side is now at the other. */
+export function turnSentenceFallback(about: TurnAxis): string {
   const { from, to } = turnEdges(about);
   return `Turned over ${aboutWords(about)}: the ${from} edge is now ${to === "right" ? "on the right" : "at the front"}.`;
 }
@@ -60,13 +69,33 @@ export function turnSentenceFallback(about: TurnStep["about"]): string {
  * The sentence for a turn: the core's own where it can be taken, which is for the first turn of the list, whose lie is this turn
  * alone (a later turn's lie says what all of them do together). Else the plain one for the line.
  */
-export function turnSentence(about: TurnStep["about"], side: StepSide | undefined): string {
+export function turnSentence(about: TurnAxis, side: StepSide | undefined): string {
   const said = side?.lie ?? null;
   if (side && side.side === 2 && said && said.toLowerCase().startsWith(`turned over ${aboutWords(about).toLowerCase()}`)) {
     return `${said.charAt(0).toUpperCase()}${said.slice(1)}${said.endsWith(".") ? "" : "."}`;
   }
   return turnSentenceFallback(about);
 }
+
+/**
+ * The words of a turn step, whatever it is. A turn over about X or Y by 180 from a lie that keeps the edges along X and Y says what it
+ * always said (`turnSentence`). Any other, and a turn over from a lie that does not keep them, is said in the core's own words, each move
+ * one after the other (`StepSide.moves`). Null where the core has not said it: nothing is made up.
+ */
+export function turnSaid(task: TurnStep, side: StepSide | undefined): string | null {
+  const over = overAbout(task);
+  if (over && (!side || keepsEdges(before(task, side)))) return turnSentence(over, side);
+  const moves = side?.moves ?? [];
+  return moves.length > 0 ? moves.map((m) => m.words).join(" ") : (side?.ends ?? null);
+}
+
+/** How the material lay before a turn step, from how the core says it lies after it. */
+function before(task: TurnStep, side: StepSide): Rot {
+  return afterLie(side.rotation, inverseLie(changeOfTask(task)));
+}
+
+/** Whether a lie keeps every edge along X and Y where it lay or turns it end for end: no quarter turn about any axis. */
+const keepsEdges = (lie: Rot): boolean => lie[0][0] !== 0 && lie[2][2] !== 0;
 
 /** What a turn's panel says of the origin after it: where it is, on the material as it then lies. */
 export function originAfterTurn(origin: Origin): string {
@@ -114,7 +143,7 @@ export function lieWords(lie: string | null): string {
  */
 export function sidesKey(steps: Step[]): string {
   if (!steps.some((s) => isTurn(s.task))) return "";
-  return steps.map((s) => `${s.id}${isTurn(s.task) ? `:${s.task.about}${s.task.angle}` : ""}${s.suppressed ? "!" : ""}`).join("|");
+  return steps.map((s) => `${s.id}${isTurn(s.task) ? `:${movesKey(s.task)}` : ""}${s.suppressed ? "!" : ""}`).join("|");
 }
 
 /**
@@ -207,7 +236,7 @@ const INSET = 3;
  * proportions of the stock, as large as the picture's box allows. The origin stays bottom left, as the material lies; the line
  * the turn is about runs through the middle of the first plate. A stock with no size (zero or less) is drawn 2 to 1.
  */
-export function turnDrawn(about: TurnStep["about"], stockWidth: number, stockHeight: number): TurnDrawn {
+export function turnDrawn(about: TurnAxis, stockWidth: number, stockHeight: number): TurnDrawn {
   const [sw, sh] = stockWidth > 0 && stockHeight > 0 ? [stockWidth, stockHeight] : [2, 1];
   const scale = Math.min(BOX.w / sw, BOX.h / sh);
   const [w, h] = [sw * scale, sh * scale];

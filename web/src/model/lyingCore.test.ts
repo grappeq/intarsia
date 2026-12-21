@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Project, Step, StepSide } from "../core/types";
-import { flipsOf, pointLying, shownLying, tagLying, type Size } from "./lying";
+import { lieOf, pointLying, shownLying, tagLying, type Size } from "./lying";
 import { lieAt, partsAtStep } from "./lyingAt";
 
 type Files = { readFileSync(path: URL): Uint8Array; readFileSync(path: URL, encoding: "utf8"): string; existsSync(path: URL): boolean };
@@ -30,6 +30,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the lie of a tur
   };
   const points = [[10, 20, 3], [0, 0, 0], [70, 50, 12], [33.5, 4.25, 11]];
 
+  const diag = (f: readonly number[]) => [[f[0], 0, 0], [0, f[1], 0], [0, 0, f[2]]];
   it("is a flip of the axes the core's rotation says, for a turn about X, about Y and for two turns", () => {
     for (const [what, abouts, flips] of [
       ["about X", ["x"], [1, -1, -1]],
@@ -37,8 +38,8 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the lie of a tur
       ["X then Y", ["x", "y"], [-1, -1, 1]],
     ] as const) {
       const last = sidesOf([...abouts]).at(-1)!;
-      expect(flipsOf(last.rotation), what).toEqual(flips);
-      for (const p of points) expect(pointLying(flipsOf(last.rotation)!, size, p as [number, number, number]), `${what} ${p}`).toEqual(rotated(last.rotation, p));
+      expect(lieOf(last.rotation), what).toEqual(diag(flips));
+      for (const p of points) expect(pointLying(lieOf(last.rotation)!, size, p as [number, number, number]), `${what} ${p}`).toEqual(rotated(last.rotation, p));
     }
   });
 
@@ -46,12 +47,12 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the lie of a tur
     const sides = sidesOf(["x"]);
     const last = sides.at(-1)!;
     const part = { id: 1, triangles: Float32Array.from([0, 0, 0, 10, 0, 0, 0, 5, 2]), at: [10, 20, 1] as [number, number, number] };
-    const [turned] = shownLying([part], flipsOf(last.rotation), size);
+    const [turned] = shownLying([part], lieOf(last.rotation), size);
     const [a, b, c] = [[10, 20, 1], [20, 20, 1], [10, 25, 3]];
     expect([...turned.triangles]).toEqual([...rotated(last.rotation, a), ...rotated(last.rotation, b), ...rotated(last.rotation, c)]);
     expect(partsAtStep([part], sides, last.stepId, size)[0].triangles).toEqual(turned.triangles);
     expect(lieAt(sides, last.stepId)).toBe(JSON.stringify([[1, 0, 0], [0, -1, 0], [0, 0, -1]]));
-    const tag = tagLying({ x: 10, y: 20, z: 1 } as never, flipsOf(last.rotation), size);
+    const tag = tagLying({ x: 10, y: 20, z: 1 } as never, "bottom", lieOf(last.rotation), size);
     expect([tag.x, tag.y]).toEqual(rotated(last.rotation, [10, 20, 0]).slice(0, 2));
   });
 });

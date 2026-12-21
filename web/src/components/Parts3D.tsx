@@ -15,7 +15,8 @@ import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pres
 import { useParts, useShownParts } from "../model/useOutlines";
 import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
-import { flipsKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
+import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
+import { FIRST_LIE, sizeLying } from "../model/lie";
 import { usePickView } from "../state/pickingNow";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { usePartTurns } from "./partTurns";
@@ -108,7 +109,6 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const host = useRef<HTMLDivElement>(null);
   const [broken, setBroken] = useState(false);
   const { parts: laid, key: laidKey, shown: showable, reading } = useShownParts(models);
-  const [width, depth, thickness] = stock;
 
   const { arranging, project, selection, selectedLevels, activeStepId, hovered } = useApp();
   const dispatch = useDispatch();
@@ -119,23 +119,26 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const turns = usePartTurns(design);
   // The side the view shows: the part, its shapes and their tags as the material lies when that side is up. Not while the drawing is edited.
   const pick = usePickView();
-  const flips = arranging ? null : pick.flips;
+  const lay = arranging ? null : pick.lie;
   const face = arranging ? "top" : pick.face;
-  const lie = flipsKey(flips);
+  const lie = lieKey(lay);
+  // The stock as it lies is the first lie's size turned with the material: a quarter spin swaps its width and depth. `stock` is as it first lay.
+  const [first0, first1, first2] = stock;
+  const [width, depth, thickness] = sizeLying(lay ?? FIRST_LIE, stock);
   const marked = useUnreachedMark(project.id);
-  const parts = useMemo(() => shownLying(laid, flips, stock), [laid, lie, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  const parts = useMemo(() => shownLying(laid, lay, stock), [laid, lie, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${laidKey}|${lie}`;
   // The parts as the scene is made of them, read when it is made.
   const shown = useRef(parts);
   shown.current = parts;
   // The shapes of the face that is up, as the material lies; and the open step's tags and the mark placed as it lies.
-  const lied = useMemo(() => regionsLying(design.regions, face, flips, stock), [design.regions, face, lie, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lied = useMemo(() => regionsLying(design.regions, face, lay, stock), [design.regions, face, lie, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
   const tagsShown = useMemo(() => {
-    const own = tags.map((tag) => tagLying(tag, flips, stock));
+    const own = tags.map((tag) => tagLying(tag, face, lay, stock));
     if (!marked || arranging) return own;
-    const [x, y, z] = flips ? pointLying(flips, stock, [marked.at[0], marked.at[1], marked.height]) : [marked.at[0], marked.at[1], marked.height];
+    const [x, y, z] = lay ? pointLying(lay, stock, [marked.at[0], marked.at[1], marked.height]) : [marked.at[0], marked.at[1], marked.height];
     return [...own, { id: -1, label: "▲", x, y, z, room: 0 }];
-  }, [tags, lie, marked, arranging, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tags, face, lie, marked, arranging, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
   const tip = useRef<HTMLDivElement>(null);
   const view = useRef<Scene | null>(null);
   const ringsFor = arranging && turns.alone ? turns.alone.id : null;

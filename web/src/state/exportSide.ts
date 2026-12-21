@@ -1,10 +1,11 @@
 // What the Export tab says under a file about the side it is cut from: the core's own numbers and words, put in a line. Nothing here
 // knows of the window.
 
-import type { StepSide } from "../core/types";
+import type { StepSide, TurnAxis } from "../core/types";
 import { fmt } from "./model";
 import { originShort, type Origin } from "./origin";
-import { aboutWords, lieWords } from "./turn";
+import { lieWords } from "./turn";
+import { turnWhat } from "./turnLine";
 import type { TurnStep } from "../core/types";
 
 /** The lines under a file: where the work origin is and, after a turn, the side and what depths count on. */
@@ -52,9 +53,11 @@ export function fileSideLines(
 /** What a step done by hand says beside its name: "by hand", and for a turn the line it is about. */
 export function byHandWords(task: {
   type: string;
-  about?: TurnStep["about"];
-}): string {
-  return task.type === "turn" && task.about
-    ? `by hand, ${aboutWords(task.about)}`
-    : "by hand";
+  about?: TurnAxis;
+  angle?: number;
+  moves?: TurnStep["moves"];
+}, side?: Pick<StepSide, "up" | "face">): string {
+  if (task.type !== "turn") return "by hand";
+  const what = turnWhat(task, side);
+  return what ? `by hand, ${what}` : "by hand";
 }

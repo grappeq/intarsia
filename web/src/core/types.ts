@@ -907,17 +907,32 @@ export interface SawStep {
   leave: number;
 }
 
-/** A step done by hand, with no file: the material is turned over, about X or about Y by 180 degrees. */
-export interface TurnStep {
-  type: "turn";
-  /** The line the material turns about: Y swaps left and right, X swaps front and back. */
-  about: "x" | "y";
-  /** Degrees. 180 is the only turn by hand for now. */
-  angle: number;
+/** The machine's axis a move of a turn is about: X to the right, Y to the back, Z up. */
+export type TurnAxis = "x" | "y" | "z";
+
+/** One move of a turn by hand, as the file writes it: about the machine's axis as the material lies when it is made, right-handed, by 90, 180 or 270 degrees. */
+export interface TurnMove {
+  about: TurnAxis;
+  angle: 90 | 180 | 270;
 }
 
-/** The face of the material, as it first lay, that is up as a step is cut. */
-export type Face = "top" | "bottom";
+/**
+ * A step done by hand, with no file: the material is turned to another way it lies (version 24). One move is `about` and `angle`, as
+ * a turn over always was (about X or Y by 180); more is `moves`, done in order, never beside `about` or `angle`. How the material
+ * lies after it is the core's to say (`StepSide`), not read from these.
+ */
+export interface TurnStep {
+  type: "turn";
+  /** One move: the line the material turns about. Not with `moves`. */
+  about?: TurnAxis;
+  /** One move: degrees, 90, 180 or 270. Not with `moves`. */
+  angle?: number;
+  /** Two moves, or more: each as the material lies when it is made. Not with `about` or `angle`. */
+  moves?: TurnMove[];
+}
+
+/** The face of the material, as it first lay, that is up as a step is cut, or that a shape is of: the six faces. */
+export type Face = "top" | "bottom" | "front" | "back" | "left" | "right";
 
 /**
  * What no side of a list with a turn reaches of a part (`modelUnreached`): faces of the part that a tool straight down cannot touch
@@ -948,22 +963,74 @@ export interface UnreachedFace {
   high: number;
 }
 
-/** Which side of the material a step is cut from, as the core counts them (`stepSides`). */
+/** One move of a turn as the core says it: as the file writes it, and in the operator's words ("Tip it away: the front edge comes up."). */
+export interface MoveSaid {
+  about: TurnAxis;
+  angle: 90 | 180 | 270;
+  words: string;
+}
+
+/** Which side of the material a step is cut from, as the core counts them (`stepSides`), and how the material lies there. */
 export interface StepSide {
   stepId: string;
   /** The side's number: the turns that count at or above the step, plus one. 1, 2, then 3 after a second turn. */
   side: number;
   /** What the core calls it: "side 2". */
   sideName: string;
+  /** The face of the material, as it first lay, that is up. */
   face: Face;
+  /** The face up and the face at the front, as the material first lay. Missing from an older core. */
+  up?: Face;
+  front?: Face;
   /** How many turns that count stand at or above the step: 0 before the first. */
   stretch: number;
   /** How the material lies in words against how it first lay; null for the first lie. */
   lie: string | null;
-  /** The rotation of the first lie into this one, row by row. */
+  /** The rotation of the first lie into this one, row by row: a direction v of the first lie is rotation x v. */
   rotation: number[][];
+  /** How large the material is as it lies: width, depth and thickness, mm. Missing from an older core. */
+  size?: [number, number, number];
   /** Of a turn alone: the turn in words, "turned over about Y". */
   turn?: string;
+  /** Of a turn alone: its fewest moves in order, each with its words; empty for a turn of no change. */
+  moves?: MoveSaid[];
+  /** Of a turn alone: where the material ends up, "Up: the front edge. At the front: the face first underneath." */
+  ends?: string;
+}
+
+/** The page of a face of the material (`facePage`): the top and the bottom have the drawing's; an edge has the material stood on it, seen from above. */
+export interface FacePage {
+  face: Face;
+  width: number;
+  depth: number;
+  thickness: number;
+  /** The lie whose page it is, row by row. */
+  rotation: number[][];
+}
+
+/** The nearest face of the material to a direction, and the turn by hand that brings it up (`nearestFace`). */
+export interface Nearest {
+  face: Face;
+  /** How far the direction is off the face, degrees; 0 for a face square to the material. */
+  degreesOff: number;
+  /** The turn that brings the face up from the lie given; null where it is up already. */
+  turn: { moves: MoveSaid[]; ends: string } | null;
+}
+
+/** What places the heights of the stock seen from a face at a point of the list (`seenFrom`); the heights come with it. */
+export interface SeenFrom {
+  face: Face;
+  /** "above": the view of the face, seen with it up; "below": the underside as the face up sees it. */
+  from: "above" | "below";
+  nx: number;
+  ny: number;
+  cell: number;
+  /** Where the first cell begins, [x, y] mm, as the material lies so. */
+  start: [number, number];
+  /** How thick the material is so, mm. */
+  thickness: number;
+  /** The lie the heights are in, row by row. */
+  rotation: number[][];
 }
 
 /** An inlay proper: a pocket in the stock and the plug or insert that fills it. */
@@ -1417,6 +1484,12 @@ export interface PartChecked {
   leftBetween?: LeftBetween;
   /** In such a list: what still joins the part to the rest of the stock after the last step. */
   stillJoined?: StillJoined;
+  /** What is not said of the part where the material stood on an edge, each in one short line. */
+  notSaid?: string[];
+  /** The sides, by number, whose cuts were not checked against the part: those the material stood on an edge on and a step cut on, to the end of the list. A fact, not a warning. */
+  notCheckedOn?: number[];
+  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or was cut standing on one. A fact, not a warning. */
+  betweenUnsaid?: "endsOnEdge" | "cutOnEdge";
 }
 
 /** A part as one side of a list that turns the material cuts it. */
@@ -1431,6 +1504,8 @@ export interface SideChecked {
   /** On the last side of each face: what the stock holds over the part seen from that face at the end, and where material is left on its level faces. */
   end?: Compared;
   places?: Places;
+  /** The material stood on an edge on this side and a step cut on it: what it cut is not checked against the part, so the fields above are empty because nothing was looked for. */
+  notChecked?: boolean;
 }
 
 /** The later step that cut at a place left between two sides: how far short it stops, and the depth from its own face that would meet. */
@@ -1653,6 +1728,14 @@ export interface StockTimeline {
      * material whose size is not a whole number of cells, where it is under half a cell either way. Missing from an older core.
      */
     start?: [number, number];
+    /**
+     * This snapshot's own grid and thickness (`gridSize`, `thicknessAsItLies`): the cells along X and Y of its heights, and how thick the
+     * material is as it lies there. The timeline's `nx`, `ny` and `thickness` are the first lie's; these differ after a quarter spin
+     * or on an edge. Missing from an older core: read them with `snapshotGrid` (model/snapshotGrid.ts).
+     */
+    nx?: number;
+    ny?: number;
+    thickness?: number;
   }[];
 }
 

@@ -153,6 +153,10 @@ export interface TimelineSnapshots {
   againstBelowKinds?: (at: number) => Uint8Array;
   /** Where the grid's first cell begins at a point of the list, [x, y] mm. Missing from a core older than the one sheet. */
   gridStart?: (at: number) => Float64Array | number[];
+  /** The cells along X and Y of a snapshot's own grid, [nx, ny]. Missing from a core older than the quarter turns. */
+  gridSize?: (at: number) => Uint32Array | number[];
+  /** How thick the material is as it lies at a point of the list, mm. Missing from a core older than the quarter turns. */
+  thicknessAsItLies?: (at: number) => number;
 }
 
 /** The snapshots of a core's timeline of `steps` steps: the fresh stock, then the stock after each. The difference from the parts where the core gives it. */
@@ -169,7 +173,18 @@ export function snapshotsOf(timeline: TimelineSnapshots, steps: number): StockTi
       ? { againstBelow: timeline.againstBelow(i), againstBelowKinds: timeline.againstBelowKinds(i) }
       : {}),
     ...startOf(timeline, i),
+    ...gridOf(timeline, i),
   }));
+}
+
+/** A snapshot's own grid and thickness, as `{ nx, ny, thickness }`; nothing where the core does not say. */
+function gridOf(timeline: TimelineSnapshots, at: number): { nx?: number; ny?: number; thickness?: number } {
+  const size = typeof timeline.gridSize === "function" ? timeline.gridSize(at) : undefined;
+  const thickness = typeof timeline.thicknessAsItLies === "function" ? timeline.thicknessAsItLies(at) : undefined;
+  return {
+    ...(size && size.length === 2 && size[0] > 0 && size[1] > 0 ? { nx: size[0], ny: size[1] } : {}),
+    ...(typeof thickness === "number" && Number.isFinite(thickness) ? { thickness } : {}),
+  };
 }
 
 /** Where the grid begins at point `at`, as `{ start }`; nothing where the core does not say, or says [0, 0]. */

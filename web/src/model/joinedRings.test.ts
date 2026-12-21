@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRinged, placeThickness, ringsOf, sideUpFlips, straightDown, thicknessLabel, type JoinedModel } from "./joinedRings";
+import { isRinged, placeThickness, ringsOf, sideUpLie, straightDown, thicknessLabel, type JoinedModel } from "./joinedRings";
 
 const board = { width: 120, height: 60 };
 const Y = [[-1, 0, 0], [0, 1, 0], [0, 0, -1]];
@@ -39,41 +39,55 @@ describe("the thickness on a ring", () => {
 
 describe("the rings of what still joins", () => {
   it("are in the drawing's frame on the first side", () => {
-    const rings = ringsOf(models, sideUpFlips([{ side: { rotation: FIRST } }], 1), board);
+    const rings = ringsOf(models, sideUpLie([{ side: { rotation: FIRST } }], 1), board);
     expect(rings.map((r) => r.at)).toEqual([[20, 10], [100, 10], [5, 30]]);
     expect(rings.map((r) => r.label)).toEqual(["0.4 mm", "1.0 mm", "0.36 mm"]);
     expect(rings.map((r) => [r.model, r.place])).toEqual([[0, 0], [0, 1], [0, 2]]);
   });
 
   it("are turned end for end across X after a turn about Y", () => {
-    const flips = sideUpFlips([{ side: { rotation: FIRST } }, { side: { rotation: Y } }], 2);
+    const flips = sideUpLie([{ side: { rotation: FIRST } }, { side: { rotation: Y } }], 2);
     expect(ringsOf(models, flips, board).map((r) => r.at)).toEqual([[100, 10], [20, 10], [115, 30]]);
   });
 
   it("are turned end for end across Y after a turn about X", () => {
-    const flips = sideUpFlips([{ side: { rotation: FIRST } }, { side: { rotation: X } }], 2);
+    const flips = sideUpLie([{ side: { rotation: FIRST } }, { side: { rotation: X } }], 2);
     expect(ringsOf(models, flips, board).map((r) => r.at)).toEqual([[20, 50], [100, 50], [5, 30]]);
   });
 
   it("are turned both ways after a second turn", () => {
-    const flips = sideUpFlips([{ side: { rotation: XY } }], 1);
+    const flips = sideUpLie([{ side: { rotation: XY } }], 1);
     expect(ringsOf(models, flips, board).map((r) => r.at)).toEqual([[100, 50], [20, 50], [115, 30]]);
   });
 
   it("are none for a part with nothing said, a list with no places, or a lie the core does not build", () => {
-    expect(ringsOf([{}, { stillJoined: null }, { stillJoined: { list: [] } }], sideUpFlips(undefined, 0), board)).toEqual([]);
-    expect(ringsOf(undefined, sideUpFlips(undefined, 0), board)).toEqual([]);
+    expect(ringsOf([{}, { stillJoined: null }, { stillJoined: { list: [] } }], sideUpLie(undefined, 0), board)).toEqual([]);
+    expect(ringsOf(undefined, sideUpLie(undefined, 0), board)).toEqual([]);
+    // With an edge up (the front edge, about X by 270) a part's joins are not on the drawing's frame.
+    const edgeUp = [[1, 0, 0], [0, 0, 1], [0, -1, 0]];
+    expect(ringsOf(models, sideUpLie([{ side: { rotation: edgeUp } }], 1), board)).toEqual([]);
+  });
+
+  it("are laid where the material lies after a quarter spin left, which is no turn over: h - y, x", () => {
+    const spun = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
+    expect(ringsOf(models, sideUpLie([{ side: { rotation: spun } }], 1), board).map((r) => r.at)).toEqual([[50, 20], [50, 100], [30, 5]]);
+    // The same places, spun the other way and back, are where they were.
+    const right = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]];
+    expect(ringsOf(models, sideUpLie([{ side: { rotation: right } }], 1), board).map((r) => r.at)).toEqual([[10, 100], [10, 20], [30, 115]]);
+  });
+
+  it("are laid by the whole rotation for a turn over and a spin together", () => {
     const sideways = [[0, 1, 0], [1, 0, 0], [0, 0, -1]];
-    expect(ringsOf(models, sideUpFlips([{ side: { rotation: sideways } }], 1), board)).toEqual([]);
+    expect(ringsOf(models, sideUpLie([{ side: { rotation: sideways } }], 1), board).map((r) => r.at)).toEqual([[10, 20], [10, 100], [30, 5]]);
   });
 
   it("skip a place with no usable middle", () => {
     const odd = [{ stillJoined: { list: [{ at: [NaN, 1] as [number, number] }, { at: [1, 2] as [number, number], thickest: 0.5 }] } }];
-    expect(ringsOf(odd, sideUpFlips(undefined, 0), board)).toEqual([{ model: 0, place: 1, at: [1, 2], label: "0.5 mm" }]);
+    expect(ringsOf(odd, sideUpLie(undefined, 0), board)).toEqual([{ model: 0, place: 1, at: [1, 2], label: "0.5 mm" }]);
   });
 
   it("find the one a row asks for", () => {
-    const rings = ringsOf(models, sideUpFlips(undefined, 0), board);
+    const rings = ringsOf(models, sideUpLie(undefined, 0), board);
     expect(rings.map((r) => isRinged(r, { model: 0, place: 1 }))).toEqual([false, true, false]);
     expect(rings.some((r) => isRinged(r, null))).toBe(false);
   });
@@ -82,15 +96,15 @@ describe("the rings of what still joins", () => {
 describe("the side up at a point of the list", () => {
   const steps = [{ side: { rotation: FIRST } }, { side: null }, { side: { rotation: Y } }, { side: null }];
   it("is the first lie before any step", () => {
-    expect(sideUpFlips(steps, 0)).toEqual({ x: false, y: false });
+    expect(sideUpLie(steps, 0)).toEqual(FIRST);
   });
   it("is the last lie said at or before the step", () => {
-    expect(sideUpFlips(steps, 2)).toEqual({ x: false, y: false });
-    expect(sideUpFlips(steps, 3)).toEqual({ x: true, y: false });
-    expect(sideUpFlips(steps, 4)).toEqual({ x: true, y: false });
+    expect(sideUpLie(steps, 2)).toEqual(FIRST);
+    expect(sideUpLie(steps, 3)).toEqual(Y);
+    expect(sideUpLie(steps, 4)).toEqual(Y);
   });
   it("is the first lie for a core that names no side", () => {
-    expect(sideUpFlips([{}, {}], 2)).toEqual({ x: false, y: false });
+    expect(sideUpLie([{}, {}], 2)).toEqual(FIRST);
   });
 });
 
@@ -120,7 +134,7 @@ describe("the rings at a point of the list", () => {
 });
 
 describe("which rings are drawn", () => {
-  const rings = ringsOf(models, sideUpFlips([{ side: { rotation: FIRST } }], 1), board);
+  const rings = ringsOf(models, sideUpLie([{ side: { rotation: FIRST } }], 1), board);
 
   it("is every one while the difference is compared with the part", () => {
     expect(rings.filter((r) => ringVisible(r, null, true))).toHaveLength(3);

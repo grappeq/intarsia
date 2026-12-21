@@ -4,10 +4,12 @@
 // carries it into the answers.
 
 import { core } from "../core/client";
-import type { Built, BuiltTab, Project, Step, StepSide, StockTimeline, TurnStep } from "../core/types";
-import { flipsOfStep, tabsBack, type Board } from "../state/lieFrame";
+import type { Built, BuiltTab, Project, Step, StepSide, StockTimeline } from "../core/types";
+import { drawnLieOfStep, tabsOfFile, type Board } from "../state/lieFrame";
 import { stockColor } from "../state/model";
-import { aboutWords, isTurn, sidesKey, turnStep } from "../state/turn";
+import { isTurn, sidesKey, turnStep } from "../state/turn";
+import { turnInWords } from "../state/turnLine";
+import { snapshotGrid } from "../model/snapshotGrid";
 import { reliefPng } from "./render";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -73,7 +75,7 @@ export function turnUpdateRefused(input: Record<string, any>): Refusal {
  * the input says. The caller has run `turnAddRefused`.
  */
 export function newTurn(input: Record<string, any>, existing: Step[], material?: Step["material"]): Step {
-  const step = turnStep(existing, (input.task?.about as TurnStep["about"] | undefined) ?? "y", material);
+  const step = turnStep(existing, (input.task?.about as "x" | "y" | undefined) ?? "y", material);
   return typeof input.name === "string" && input.name.trim() !== "" ? { ...step, name: input.name } : step;
 }
 
@@ -119,13 +121,13 @@ export function sidesError(said: SidesSaid): { sidesError?: string } {
 /**
  * The tabs a build leaves, in the drawing's frame, as the shapes are: a step after a turn is built from the material as it lies, and
  * its places are taken back. Undefined where they cannot be told: the core could not say how the material lies, or it lies in a way
- * that is no turn over. A list with no turn needs nothing asked.
+ * with an edge up. A list with no turn needs nothing asked.
  */
 function drawnTabs(steps: Step[], said: SidesSaid, stepId: string, board: Board, tabs: BuiltTab[]): BuiltTab[] | undefined {
   if (sidesKey(steps) === "") return tabs;
   if (said.error) return undefined;
-  const flips = flipsOfStep(said.sides, stepId);
-  return flips ? tabsBack(flips, board, tabs) : undefined;
+  const lie = drawnLieOfStep(said.sides, stepId);
+  return lie ? tabsOfFile(lie, board, tabs) : undefined;
 }
 
 /** A tab a file leaves, as an agent is told of it: its middle, mm on the drawing, and whether it was placed. */
@@ -165,7 +167,7 @@ export function sideSaid(step: Step, sides: StepSide[]): { side?: number; sideNa
   return {
     side: said.side,
     sideName: sideName(said.side),
-    ...(isTurn(step.task) ? { turn: said.turn ?? `turned over ${aboutWords(step.task.about)}` } : {}),
+    ...(isTurn(step.task) ? { turn: turnInWords(step.task, said) } : {}),
   };
 }
 
@@ -192,7 +194,7 @@ function turnBefore(steps: Step[], sides: StepSide[], at: number): string | null
     const task = steps[j].task;
     if (!said || !isTurn(task)) continue;
     const before = j > 0 ? (by.get(steps[j - 1].id)?.stretch ?? 0) : 0;
-    if (said.stretch > before) return said.turn ?? `turned over ${aboutWords(task.about)}`;
+    if (said.stretch > before) return turnInWords(task, said);
   }
   return null;
 }
@@ -225,7 +227,7 @@ export function turnsBetween(steps: Step[], sides: StepSide[]): { id: string; na
     if (!said || !isTurn(step.task)) return;
     const before = j > 0 ? (by.get(steps[j - 1].id)?.stretch ?? 0) : 0;
     if (said.stretch <= before) return;
-    out.push({ id: step.id, name: step.name, turn: said.turn ?? `turned over ${aboutWords(step.task.about)}`, from: sideName(said.side - 1), to: sideName(said.side) });
+    out.push({ id: step.id, name: step.name, turn: turnInWords(step.task, said), from: sideName(said.side - 1), to: sideName(said.side) });
   });
   return out;
 }
@@ -282,9 +284,11 @@ export async function belowSaid(
   at: number,
   width: number,
 ): Promise<{ why: string } | { said: Record<string, unknown> }> {
-  const seen = belowHeights(result.snapshots[at], result.nx, result.ny, result.thickness);
+  // The snapshot's own grid and thickness: after a quarter spin or with an edge up they are not the first lie's.
+  const grid = snapshotGrid(result, at);
+  const seen = belowHeights(result.snapshots[at], grid.nx, grid.ny, grid.thickness);
   if ("why" in seen) return seen;
-  const picture = reliefPng({ nx: result.nx, ny: result.ny, cell: result.cell, heights: seen.heights, colors: [stockColor(project, lists)], thickness: result.thickness }, width);
+  const picture = reliefPng({ nx: grid.nx, ny: grid.ny, cell: result.cell, heights: seen.heights, colors: [stockColor(project, lists)], thickness: grid.thickness }, width);
   const said = await sidesFor(project);
   // The side that is up as the list stands there: the one the steps now cut from.
   const side = said.sides.find((s) => s.stepId === result.steps[Math.max(at, 1) - 1]?.stepId)?.side;

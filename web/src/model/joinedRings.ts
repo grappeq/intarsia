@@ -4,7 +4,8 @@
 // the side up at the point of the list shown, so each place is brought there with the turns of that side (state/lieFrame.ts).
 // Free of the window, so that it can be tried. The shapes below are read from the core's answer through a structure of their own.
 
-import { NO_FLIPS, flipsOf, pointBack, type Board, type Flips } from "../state/lieFrame";
+import { NO_FLIPS, drawnLie, type Board } from "../state/lieFrame";
+import { pointLying, type Rot } from "./lie";
 
 /** One place that joins a part, as the core's `stillJoined.list` gives it; only what the ring needs. */
 export interface JoinPlace {
@@ -54,31 +55,37 @@ export function placeThickness(place: JoinPlace): number | null {
   return typeof place.thickest === "number" && Number.isFinite(place.thickest) ? place.thickest : null;
 }
 
+/** A place of the first lie as the material lies: the core's `point_as_lying`. `board` is the drawing placed on the stock, as it first lay. */
+function placeLying(lie: Rot, board: Board, at: [number, number]): [number, number] {
+  const [x, y] = pointLying(lie, [board.width, board.height, 0], [at[0], at[1], 0]);
+  return [x, y];
+}
+
 /**
- * The rings of every place that joins a part, in the frame of the side up. `flips` are that side's turns (`sideUpFlips`); null for a
- * lie the core does not build, which rings nothing. A list with no turn, or a part with nothing said, gives none.
+ * The rings of every place that joins a part, in the frame of the side up. `lie` is that side's (`sideUpLie`); null for a
+ * lie with an edge up, which rings nothing. A list with no turn, or a part with nothing said, gives none.
  */
-export function ringsOf(models: JoinedModel[] | undefined | null, flips: Flips | null, board: Board): JoinRing[] {
-  if (!flips || !models) return [];
+export function ringsOf(models: JoinedModel[] | undefined | null, lie: Rot | null, board: Board): JoinRing[] {
+  if (!lie || !models) return [];
   const rings: JoinRing[] = [];
   models.forEach((model, m) => {
     (model.stillJoined?.list ?? []).forEach((place, p) => {
       if (!place || !Array.isArray(place.at) || !Number.isFinite(place.at[0]) || !Number.isFinite(place.at[1])) return;
       const thickness = placeThickness(place);
-      rings.push({ model: m, place: p, at: pointBack(flips, board, place.at), label: thickness === null ? "" : thicknessLabel(thickness) });
+      rings.push({ model: m, place: p, at: placeLying(lie, board, place.at), label: thickness === null ? "" : thicknessLabel(thickness) });
     });
   });
   return rings;
 }
 
 /**
- * The turns of the side that is up at point `at` of the list (0 is the fresh stock, k the stock after step k): the lie of the last
- * step at or before it that names one, the first lie where none does. Null where that lie is not a turn over.
+ * The lie of the side that is up at point `at` of the list (0 is the fresh stock, k the stock after step k): the lie of the last
+ * step at or before it that names one, the first lie where none does. Null where an edge is up.
  */
-export function sideUpFlips(steps: { side?: { rotation: number[][] } | null }[] | undefined, at: number): Flips | null {
+export function sideUpLie(steps: { side?: { rotation: number[][] } | null }[] | undefined, at: number): Rot | null {
   for (let i = Math.min(at, steps?.length ?? 0) - 1; i >= 0; i--) {
     const side = steps?.[i]?.side;
-    if (side) return flipsOf(side.rotation);
+    if (side) return drawnLie(side.rotation);
   }
   return NO_FLIPS;
 }
@@ -110,7 +117,7 @@ export function ringsAtPoint(
   board: Board,
 ): JoinRing[] {
   if (at !== (steps?.length ?? 0)) return [];
-  return ringsOf(models, sideUpFlips(steps, at), board);
+  return ringsOf(models, sideUpLie(steps, at), board);
 }
 
 /** Whether a ring is drawn: every one while the difference is compared with the part, else only the one a row of the table asked for. */

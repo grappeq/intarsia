@@ -5,25 +5,27 @@
 import type { Face, Step, StepSide } from "../core/types";
 import { isByHand } from "../state/model";
 import { isTurn } from "../state/turn";
-import { flipsOf, type Flips } from "./lying";
+import { lieOf } from "./lying";
+import { standing, type Rot } from "./lie";
 import { faceUpAt, undersideComesUp } from "./shapeFaces";
 
 /** What the view shows: the side of the list, the face of the material it has up, and how the material lies. */
 export interface PickView {
   side: number;
   face: Face;
-  /** How the material lies as that side has it, or null for the first lie. */
-  flips: Flips | null;
+  /** How the material lies as that side has it (one of the 24 lies), or null for the first lie. */
+  lie: Rot | null;
 }
 
 /** The first side, as every list with no turn has it. */
-export const FIRST_VIEW: PickView = { side: 1, face: "top", flips: null };
+export const FIRST_VIEW: PickView = { side: 1, face: "top", lie: null };
 
 const viewOfSide = (side: StepSide): PickView => {
-  const flips = flipsOf(side.rotation);
-  // A lie that is no flip of axes, or a face that is not one of the two a turn over brings up, is not shown: nothing is built there yet.
-  if ((side.face !== "top" && side.face !== "bottom") || !flips) return FIRST_VIEW;
-  return { side: side.side, face: side.face, flips };
+  const lie = lieOf(side.rotation);
+  // A lie with an edge up, or a rotation that is none of the 24, is not shown: an edge's page is not drawn yet (it is the stock view's
+  // and the 3D view's, a piece of its own). The face first up or underneath up is shown as it lies, spun or not.
+  if ((side.face !== "top" && side.face !== "bottom") || !lie || !standing(lie)) return FIRST_VIEW;
+  return { side: side.side, face: side.face, lie };
 };
 
 /**
