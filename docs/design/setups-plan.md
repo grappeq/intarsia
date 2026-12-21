@@ -263,6 +263,8 @@ reasoning and is not tried.
 
 - **Against the part, from each side**: a `ModelMap` for each view, each held against the
   stock as that side sees it. Cut into the part and material left are said for each side.
+  What of this holds from an edge and at any angle is reasoned in
+  [Any angle](#any-angle-the-stock-and-the-check).
 - **Left between two sides**: where the part is open right through and the stock is not,
   the thickness of what stands between, the places counted, the thickest said. This is the
   web of 0.36 mm.
@@ -414,7 +416,8 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
 6. **The 4th axis, locked.** The bar on the axis, a turn to any angle chosen by a face,
    done by the machine in one file. The chuck and the tailstock as places no tool goes.
    Starts with the tries [below](#to-learn-on-the-machine); no file with an A is given out
-   before them.
+   before them. How the stock is held and read at an angle is reasoned in
+   [Any angle](#any-angle-the-stock-and-the-check).
 7. **A drawing on a side.** A page of a side other than the first can be drawn on, or a
    drawing brought onto it, and its shapes cut by any step that takes drawn shapes. *Done
    when* a line of writing is engraved on one side of a bar turned by the 4th axis.
@@ -542,6 +545,270 @@ largest face), a turn onto the front edge and the turn back
 
 Far below the seconds guessed: a column is walked only past cubes a view at right angles
 has taken.
+
+## Any angle: the stock and the check
+
+Reasoned on 2026-12-21 from this plan and from the code as slice 5's core left it. It
+answers one question: from slice 6 a turn is to any angle about X, so how is the stock
+held then, and how is it checked against the part, so that what is built next for quarter
+turns is not built twice. **Nothing here is built, timed or tried**, but for the lines
+that say "as built" or "measured". What is the owner's to choose is at its end.
+
+### What holds the stock today
+
+- **The views hold it, and nothing else.** Each view is a height map with its own cuts in
+  it (`views/mod.rs`).
+- **The cubes are not kept.** `views/cubes.rs` makes them from the views at each turn,
+  reads them, and lets them go. They are the way one view reads another at right angles.
+- **At a turn the view that comes up is lowered** by what the cubes say. It only goes
+  down, and never below what stands.
+- So the stock at any angle has its answer in "The stock" above: a cut from a locked
+  direction only lowers that direction's map. What a slant lacks is the **reader**: how
+  the view that comes up finds the top of the material from the other views.
+- **A view that reads nothing from the others is still never less than stands**: the
+  uncut material seen from there, with its own cuts. It is only fuller than need be. The
+  reader sets how close the stock is said, not whether a cut is safe.
+- **Towards more material is the safe way for a cut, and the unsafe way for what holds a
+  part.** A web or a tab read fuller than it is is said to hold when it may not. So what
+  still joins is said only where the stock is read cell for cell, or with the rounding
+  said beside it.
+
+### One question for every view
+
+**Does this small box of material lie wholly above your surface?** Yes: the box holds
+none. No: it may hold some. A box holds material unless some view says yes.
+
+- **A flat view at any angle** answers from its height map: the lowest corner of the box
+  as the view sees it, against the highest of the view's cells the box stands over.
+- **The cubes** are these answers for the boxes that are cubes of the block, among views
+  at right angles. There a box stands over one cell, so the answer is exact.
+- **The round view** of slice 8 can answer the same question: a depth along and round the
+  axis, the box held against it.
+- **The view that comes up** is found as now: down each of its columns, box by box, every
+  other view asked of each box, to the first box of which none says yes. Every view is
+  asked of every box: lowering by one view after another would say more material than
+  stands by more than the rounding.
+
+### The ways weighed
+
+The numbers are for the bar of "The time of a turn", 92 x 92 x 200 mm at the finest
+grid: a cell of about 0.1 mm, 2,000 cells along X, 920 across and 920 down.
+
+| Way | Less than stands, ever | More than stands, at most | Memory | A turn | Of slice 5's code |
+|---|---|---|---|---|---|
+| Views at any angle, each on its own grid, read by walking columns; no cubes | No | About a cell and a half at a slant. At right angles a cell, but only if that case is written apart | 8 MB a view, with its two bytes a cell beside | Not timed. At right angles slower than measured, unless written apart | The cubes and their tests go |
+| **The cubes for right angles, the walk beside them for a slant** | No | A cell at right angles (as built). About a cell and a half at a slant | The same | 32 to 144 ms at right angles (measured). At a slant not timed: the guess is tenths of a second to seconds | All of it stays |
+| One block kept for both: a bit for each cube, written by every cut | No | Two to three cells at a slant: rounded once into the block and once out of it | 212 MB for the bar, 26 MB for the plate | Every cut is written twice, or the block is made anew at each turn | The cubes are written anew, their tests with them |
+| The round view under everything | No | No limit: see below | About 33 MB for the bar | Every locked cut is brought into it at each turn | The reader goes. A locked cut is still simulated on a flat view |
+
+- **A cell and a half** is a guess, not worked through: a cell times the sine and the
+  cosine of the angle between two views, added, 1.41 at 45°, in cells as that list has
+  them. It is how far what is said to stand reaches past what does,
+  across a surface. It is not a height down a column: at a wall a height map jumps from
+  top to floor in one cell, at any angle.
+- **The round view cannot be what slice 6 stands on.** It holds one depth along each line
+  out from the axis. A pocket whose wall stands off that line has material, then air,
+  then material along it, and the round view can keep only the outermost: a hole drilled
+  beside the axis is not in it at all. It is right for slice 8, where the tool points at
+  the axis, and then it is one more view that answers the question above.
+- **Memory grows with each direction cut**: a bar cut from six directions holds six
+  views, about 60 MB beside the undersides. Not measured.
+- **The cell at a slant** is sized by the widest the material is seen: a square bar seen
+  at 45° is 1.41 times as wide, so its cell is about 1.19 times the cell it has at right
+  angles, in every view of that list.
+
+**Recommended: the second row.** The views stay what holds the stock. The cubes stay for
+a list whose views all stand at right angles to one another: every list turned by hand,
+and a bar turned to 0°, 90°, 180° and 270°. The walk is new code beside them, used once a
+view stands at a slant, and built in slice 6 after it is timed. In a list with views at
+0°, 90° and 30°, the cubes still answer for the two at right angles, and the view at 30°
+is asked beside them of each box.
+
+### On the axis the material is turned about X only
+
+- **Every view has the same cells along X**, from the same start. A turn about X neither
+  reverses X nor swaps it with another axis. So a row along X is the same slab of
+  material in every view.
+- **Reading across views falls into one flat problem a slab**: the bar's cross-section,
+  each view one row of heights at its own angle. No slab depends on another.
+- What follows:
+  - Along X nothing is rounded, at any angle. Only the cross-section is.
+  - The walk can be held by a test against a cross-section drawn fine, a slab at a time,
+    as the cubes are held against a brute-force block.
+  - Two views half a turn apart can meet cell for cell, as two sides do now, if the grid
+    across is laid the same way from both.
+  - 0°, 90°, 180° and 270° are four of the 24 lies: the cubes serve them as built.
+  - No view looks along X: the chuck and the tailstock stand there.
+  - The round view has the same slabs.
+  - The part seen from an angle is its triangles turned about X.
+- **It does not hold by hand**: a turn about Y or Z reverses X or swaps it. By hand stays
+  at quarter turns, on the cubes.
+- **It holds only while a list does not mix** turns on the axis with turns by hand
+  about Y or Z. A quarter turn by hand about X would keep it, but a bar in the chuck is
+  not turned by hand.
+
+### The check against the part
+
+**"Did this cut go into the part" can be asked in the direction of the cut, at any
+angle.** Why:
+
+- A tool cuts straight down, and the view it cuts in holds that cut to its grid. What
+  the view took from other views at a turn is rounded up, so the view never stands lower
+  than the material.
+- The part seen from the same direction is its top over each cell. Where the view stands
+  below it, material is gone from where the part is.
+- So a cut said is a true cut, and a cut that goes into the part is said by the view it
+  was made in, within what the check sees from above today: not less than the smallest
+  difference said, and not at a wall that falls between two cells (`against::difference`).
+  No second view is asked, and no rule of right angles is in it.
+- Cuts from two directions that each keep to the part as their own direction sees it
+  cannot take of the part together: each takes only what lies above the part's top in
+  its own columns.
+
+Where it says less than that, or other than hoped:
+
+| Case | What happens |
+|---|---|
+| Another view later takes the material above a cut | Nothing is lost: the first cut stays in its own view, the later one is in its own |
+| Which step is named | Where another view's cut shows in the view up, the view stands up to a cell fuller. A step that passes there is told it took of the part what the other step took. The cut is true, and is said from the other direction too; the step named may be the wrong one |
+| How deep | Counted down from the part's top in that direction. Where the part is hollow under that top, the depth said counts the hollow |
+| A cut from above that goes sideways into an upright wall of the part | Not seen from above today: a wall between two cells gives nothing. Seen from the side that wall is a floor, but the side's view holds the cut from above only to a cell, rounded up. So it is still not said: an edge's check is no second look at a face's cut |
+| Material left, seen from another direction than it was cut from | Up to a cell more than is left, a cell and a half at a slant |
+| A glue-up | The part is the same from any direction, so the cut into it is said as before. But a glue-up after another direction has cut adds material which that direction's view holds as air: less than stands. Today a glue-up is built after turns over, the piece staying with its view, and refused with an edge up or once an edge has been cut (`turn/unbuilt.rs`). At any angle it stays refused once a view other than the one up and its opposite has cut |
+| A part of several bodies | The map holds the highest of the part over each cell, whichever body. A body behind another is hidden, as an undercut is. Nothing wrong is said |
+
+**What is left, what still joins and what is left between sides need the views
+together.**
+
+- They read the top less the underside of one view (`between/stands.rs`): two opposite
+  directions. A hole from a third direction that lies between them is in neither.
+- They need what stands in each column as stretches of material, from every view, and
+  whether those hang together.
+- At right angles the cubes can give that, to a cube.
+- Between two opposite faces a thickness is exact, cell for cell. Between a face and an
+  edge it is known to a cell, whatever holds the stock: a view knows how deep it cut,
+  and where its walls stand only to a cell.
+- The rounding is towards more material: a web is said up to a cell thicker than it is,
+  and one thinner than a cell may be none.
+
+**Whether the check's code takes a direction that is none of the six faces:**
+
+| Code | Today | For any direction |
+|---|---|---|
+| `against::check_part`, `cut_since`, `places`, `judge`, `thinned` | A stock's map and a part's map on one grid. No direction in them | Nothing |
+| `ModelMap::of_placed` | A map from triangles as they lie in the stock: any direction. Private; `ModelMap::new` reaches it through a placing, one of six sides up | Opened to triangles turned by any rotation |
+| `turn/place.rs` (`triangles_as_lying`) | Turns a part's triangles into one of the 24 lies | The same with a rotation of any numbers; the 24 give the bits they gave |
+| `ModelMap::seen` with `views::Flip` | The part's map read cell for cell: the face first up or underneath, spun or not | Stays for those. An edge or an angle gets a map made from triangles |
+| `between/mod.rs` (`seen`, `Kept`) | Leaves out every stretch with an edge up | Holds a map for each direction cut |
+| `between/end.rs` | Reads the stock from the face first up and the one underneath | Reads it from each direction cut |
+| `asked.rs` (`Asked`) | Floors asked are kept by face; an edge's are dropped | Kept by direction |
+| Where a place is said | In the drawing's frame, which has no place on an edge | On the page of the side it was cut on |
+
+### What can be built now
+
+**Slice 5b: the check from the side a cut was made on.** A core slice, for
+`builder-core`.
+
+- The part as a lie with an edge up sees it: a map made from its triangles as that lie
+  has them. The turn is taken as a rotation of any numbers, not as one of the 24.
+- With an edge up each step is checked against the part, and the end of the list says
+  what each edge's cuts took.
+- The line "What was cut standing on an edge is not checked against the part" goes for
+  the cut into the part. What is left between the sides and what still joins stay
+  unsaid after an edge cut, in the words they have.
+- Floors asked on an edge are kept, so that a bevel typed wider there is asked for and
+  not said as a cut.
+- A place on an edge is said on that edge's page.
+- New work goes into files of its own. `timeline.rs` is on the list of long files and
+  takes only what cannot live elsewhere.
+
+*Done when*:
+
+1. A hole cut 0.3 mm too deep into a plate's edge, the plate stood on that edge, is said
+   as a cut into the part, on that step and at the end. One cut to its depth says
+   nothing.
+2. The same holds once the plate is laid down again, and the side is no longer named as
+   not checked.
+3. **At 30°**: a part's triangles turned by 30° about X, its map made from them, a
+   height map cut by the simulation 0.3 mm into the part's slanted face in one place and
+   down to it in another: the check says the one and not the other. This holds the
+   part's map and its comparison with the stock at an angle that is no quarter turn, and
+   no more: not the grid of a view at a slant, nor the thickness as it lies, nor a list
+   at 30°. No list turns there before slice 6.
+4. A list with no cut on an edge says what it said, and every file is the file it was.
+
+**Slice 5c: what stands, in three directions.** What is left between, what still joins
+and the tabs held, once an edge has been cut, through the cubes.
+
+- It stands at right angles only. It is not built twice: by hand a turn is a quarter
+  turn for good, and a bar at 0°, 90°, 180° and 270° reads the same cubes.
+- A thickness between a face and an edge is said with its cell: "0.4 mm, to 0.1 mm".
+  It errs towards thicker, the unsafe way for what holds a part: what joins by less than
+  a cell is said as perhaps cut through.
+- How the stretches of material in a column are read from the cubes is not designed
+  here: `between/stands.rs` holds a top and an underside only. It is this slice's first
+  work.
+- *Done when* a plate with a pocket from above and a hole from an edge that leave 0.4 mm
+  between them says that web, and a hole that breaks into the pocket says it open.
+
+**What waits for slice 6**: a lie at an angle beside the 24; the bar's shape, and the
+fresh view of a bar seen at a slant; the walk, timed first; the cell sized by the widest
+view; the views kept by direction; the stock given to the page by angle. At a slant,
+what is left between and what still joins are not said, in words, until they are asked
+for.
+
+### What of slice 5 would change
+
+Nothing built in slice 5 is thrown away. What changes is added to, or keyed otherwise.
+
+| What | The change | When, and what it costs |
+|---|---|---|
+| `views/cubes.rs`, the block of `sheet.rs`, `views::Flip` | None. They stay as the case of right angles | |
+| The views kept by `Face` (`View.face`) | Kept by direction: a face, or an angle | Slice 6. The key of a view, read in `views/mod.rs` and `views/cubes.rs` (`axis_of`, `Side.face`, `seen_from`) |
+| `Lie`, one of 24 | A lie at an angle about X beside it. The 24 stay exact | Slice 6 |
+| The turn in the file | A turn to an angle, `to`, is refused on reading in version 24 | Slice 6, a new version |
+| The cell's size | By the widest view, not the largest face | Slice 6 |
+| The check's sides: `Kept`, `SideCheck.face`, `Asked`, the two faces `between/end.rs` reads | In 5b they take the four edges, which `Face` names already. By direction, a face or an angle, in slice 6 | Twice, each time a small change. Only the part's map is made free of the six faces in 5b |
+| What the page is given: `face`, `notCheckedOn`, `betweenUnsaid` | The same names. After 5b `notCheckedOn` is empty where it named an edge | Nothing now. An angle is given beside `face` in slice 6 |
+
+### For the owner
+
+1. **Build slice 5b now?** Recommended: yes. It closes the gap that an edge's cuts are
+   not checked, and its test at 30° holds it at any angle.
+2. **Material left, seen from an edge.** Read as it stands it would be said along every
+   wall another side cut, since that side's cut shows up to a cell fuller. Two ways:
+   say it only where more than a cell is left, or say none of it from an edge.
+   Recommended: the first.
+3. **Slice 5c now, or when it is missed?** Recommended: after 5b, as a slice of its own.
+   What is left between sides is what this plan began with, and by hand it is never
+   built twice.
+4. **May one list mix turns by hand with turns on the axis?** Recommended: no, in slice
+   6. Then every view of a bar shares its cells along X.
+5. **At a slant, is a stock said up to a cell and a half fuller close enough?** And may
+   what still joins go unsaid there in slice 6? Recommended: yes to both, with the
+   numbers below measured first.
+
+### To measure, first thing in slice 6
+
+- The time of a turn to 30° on the bar after cuts, against the 144 ms of a quarter turn.
+  It settles whether the walk goes down each column asking every view, or whether a
+  slab's cross-section is first drawn on squares and read from those.
+- How far the stock read at a slant stands past a cross-section drawn fine.
+- The memory of a bar cut from six directions.
+
+### Not settled by reading
+
+- **Who makes a part's map for an edge.** Today the page makes each map through
+  `model_map` (`inlay-wasm`), from the file's triangles and the placing. Whether the list
+  has the triangles at hand when it checks, or the page is asked for one more map a
+  direction, is slice 5b's to find.
+- **A part turned in its place by other than quarter turns**, seen from an edge, is
+  refused today (`turn/place.rs`, `Unlaid::Turned`), since no placing holds it. A map
+  from triangles turned by any rotation would not need the placing; whether the shapes
+  of such a part can follow is not read.
+- **A round bar, and a bar held off the axis**: what the fresh view and the underside
+  are then.
+- **Every number said of a slant**: the cell and a half, the time, the memory.
 
 ## To decide
 
