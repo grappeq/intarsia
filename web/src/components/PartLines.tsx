@@ -54,6 +54,13 @@ export function PartLines({ lines, workOut, busy = false, prefix = "" }: { lines
             )}
             {line.title && <Tip entry={{ title: line.text, text: line.title }} label={`About: ${line.text}`} />}{" "}
             <Unreached model={line.model} />
+            {line.unsaid && (
+              <span className={line.unsaid.tone === "check" ? "mark warn" : "muted"}>
+                {line.unsaid.tone === "check" ? "▲ " : ""}
+                {line.unsaid.text}
+                {line.unsaid.title && <Tip entry={{ title: line.unsaid.text, text: line.unsaid.title }} label={`About: ${line.unsaid.text}`} />}{" "}
+              </span>
+            )}
             {line.action !== undefined && workOut && (
               <button type="button" className="link" disabled={busy} onClick={workOut}>
                 {busy ? "Working…" : line.action}

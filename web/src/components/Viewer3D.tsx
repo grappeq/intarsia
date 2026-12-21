@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { PocketPreview } from "../core/types";
+import type { Face, PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, gridBox, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
+import "./lookFaces.css";
+import type { LookChoice } from "../model/lookFaces";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
@@ -103,12 +105,17 @@ interface Props {
   ringed?: RingedPlace | null;
   /** Where the work origin lies on the board shown: the default is bottom left, on the top face. */
   origin?: Origin;
+  /**
+   * Beside Above and Below, the faces the stock can be looked at from where the list has cut from them (`lookChoices`): one choice each,
+   * the one chosen pressed (null: Above or Below, the camera's). The view shown is then that face's (`seenFrom`), made by the caller.
+   */
+  lookFaces?: { choices: LookChoice[]; chosen: Face | null; onChoose: (face: Face | null) => void };
   /** Which file this is, as the alert that lists its rapid moves names it (`AppState.rapidHand`): without it no move is put in hand from here. */
   scope?: string;
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -635,13 +642,37 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       </div>
       <div className="viewer-stage">
         <div className="viewer-canvas" ref={host} role="img" aria-label="3D preview of the stock after cutting" />
-        {hasUnder && (
+        {(hasUnder || (lookFaces?.choices.length ?? 0) > 0) && (
           <span className="look-from">
             Look from
-            <span className="seg" role="group" aria-label="Look at the stock from above or from below">
-              {(["above", "below"] as const).map((side) => (
-                <button key={side} type="button" aria-pressed={lookFrom === side} onClick={() => look.current(side)}>
-                  {side === "above" ? "Above" : "Below"}
+            <span className="seg wrap" role="group" aria-label="Look at the stock from above, from below or from a face it was cut from">
+              {(["above", "below"] as const)
+                .filter((side) => side === "above" || hasUnder)
+                .map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    aria-pressed={lookFaces?.chosen == null && lookFrom === side}
+                    onClick={() => {
+                      lookFaces?.onChoose(null);
+                      look.current(side);
+                    }}
+                  >
+                    {side === "above" ? "Above" : "Below"}
+                  </button>
+                ))}
+              {lookFaces?.choices.map((choice) => (
+                <button
+                  key={choice.face}
+                  type="button"
+                  aria-pressed={lookFaces.chosen === choice.face}
+                  title={`The stock as it stood when the ${choice.label.toLowerCase()} was up, with what was cut from it`}
+                  onClick={() => {
+                    lookFaces.onChoose(choice.face);
+                    look.current("above");
+                  }}
+                >
+                  {choice.label}
                 </button>
               ))}
             </span>

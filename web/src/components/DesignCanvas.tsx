@@ -31,7 +31,9 @@ import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snap
 import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
 import { drawnFromNote, sideOf } from "../state/turn";
-import { isUnderside } from "../model/shapeFaces";
+import { isEdgeFace, isUnderside } from "../model/shapeFaces";
+import { pageNote } from "../model/edgeView";
+import { EdgePage } from "./EdgePage";
 import { onOtherFace } from "../model/tiedLook";
 import { usePickView } from "../state/pickingNow";
 import { useSelectionOfFace } from "../state/useSelectionOfFace";
@@ -188,7 +190,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const sideNote = sideStep && !isByHand(sideStep.task) ? drawnFromNote(sideOf(sides, sideStep.id)) : null;
   // The face shapes are picked for: the open step's, or the switch's. The shapes of the face first underneath are drawn dashed, where
   // they lie underneath, only while it is up; those of the face first up are then drawn but not picked.
-  const { face } = usePickView();
+  const { face, side: pickedSide } = usePickView();
   useSelectionOfFace();
   // A face that no side reaches, asked to be shown from a row of the part's detail, is shown in 3D.
   const unreachedShown = useUnreachedMark(project.id);
@@ -334,8 +336,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // A step of drawn shapes open shows the drawing, as long as it is open, unless 3D is asked for then: the choice kept stays.
   const drawnStep = drawnStepOpen(project.steps.find((j) => j.id === activeStepId), design);
   const [stepSolid, setStepSolid] = useState<{ id: string; on: boolean } | null>(null);
-  const solid = solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
+  // A side with an edge up is picked on that edge's own flat page, in place of the drawing; its 3D view is asked for, each time the face changes.
+  const edgePicked = !arranging && hasModels && isEdgeFace(face);
+  const [edgeSolid, setEdgeSolid] = useState(false);
+  useEffect(() => setEdgeSolid(false), [face, pickedSide]);
+  const solid = edgePicked ? edgeSolid : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
+  const onEdgePage = edgePicked && !solid;
   const setSolid = (on: boolean) => {
+    if (edgePicked) return setEdgeSolid(on);
     if (arranging) return setEditSolid(on);
     if (drawnStep && activeStepId !== null) return setStepSolid({ id: activeStepId, on });
     setPickSolid(on);
@@ -818,7 +826,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                   ? "Drawing, being edited. Click a shape to select it, drag it to move it."
                   : "Drawing. Click a shape to select it, or drag a box around several with Shift held."
         }
-        style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT), ...(marks ? { "--pointed": marks.pointed, "--picked": marks.picked } : {}) } as React.CSSProperties}
+        style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT), ...(marks ? { "--pointed": marks.pointed, "--picked": marks.picked } : {}), ...(onEdgePage ? { display: "none" } : {}) } as React.CSSProperties}
         onPointerDown={onPointerDown}
         onClickCapture={(e) => {
           if (!boxed.current) return;
@@ -1237,6 +1245,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           />
         )}
       </svg>
+      {onEdgePage && <EdgePage design={design} face={face} />}
       {solid && hasModels && (
         <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} nothing={nothing} tags={tags} />
       )}
@@ -1252,13 +1261,13 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             3D
           </button>
         )}
-        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom in" title="Zoom in" disabled={solid && hasModels}>
+        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom in" title="Zoom in" disabled={(solid && hasModels) || onEdgePage}>
           +
         </button>
-        <button onClick={() => zoomBy(1.4)} aria-label="Zoom out" title="Zoom out" disabled={!zoomed || (solid && hasModels)}>
+        <button onClick={() => zoomBy(1.4)} aria-label="Zoom out" title="Zoom out" disabled={!zoomed || (solid && hasModels) || onEdgePage}>
           −
         </button>
-        <button onClick={() => setZoomed(null)} disabled={!zoomed || (solid && hasModels)}>
+        <button onClick={() => setZoomed(null)} disabled={!zoomed || (solid && hasModels) || onEdgePage}>
           Whole stock
         </button>
       </div>
@@ -1268,14 +1277,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </p>
       )}
       {/* Over the foot of the drawing, so that the drawing does not move when a step on another side is opened. */}
-      {sideNote && !(solid && hasModels) && (
+      {(onEdgePage ? pageNote(pickedSide, face) : sideNote) && !(solid && hasModels) && (
         <p className="canvas-side-note" role="status">
-          {sideNote}
+          {onEdgePage ? pageNote(pickedSide, face) : sideNote}
         </p>
       )}
     </div>
     {/* Under the drawing, not under the 3D view that stands in its place. */}
-    {!(solid && hasModels) && <SideView />}
+    {!(solid && hasModels) && !onEdgePage && <SideView />}
     </div>
   );
 }

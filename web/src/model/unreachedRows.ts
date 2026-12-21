@@ -60,3 +60,8 @@ export function unreachedShort(name: string, unreached: Unreached | null | undef
   const mark = unreachedMark(unreached);
   return mark === null ? null : `"${name}" ${mark}`;
 }
+
+/** The line once the sides the list has reach every face of the part: "Every face is reached by a side." Null where one is not reached, and for no answer. */
+export function reachedAll(unreached: Unreached | null | undefined): string | null {
+  return unreached && unreached.faces.length === 0 ? "Every face is reached by a side." : null;
+}

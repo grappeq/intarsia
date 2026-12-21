@@ -15,8 +15,9 @@ import { hasAgainst } from "./againstSeen";
 import { partWords, type Named } from "./partName";
 import { smallestSaid } from "./smallest";
 import { cleanSides, leftBetweenRow, sideRows, stillJoinedRow, type JoinedTable, type Say } from "./between";
-import { fromSideLine, undersideToCut } from "./sideLines";
-import { undersideComesUp } from "./shapeFaces";
+import { fromSideLine, sideToCutLines } from "./sideLines";
+import { otherFaceComesUp } from "./shapeFaces";
+import { NOT_CHECKED_KEY, unsaidRows } from "./notChecked";
 import { sidesOf } from "./undersideWaits";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
@@ -204,10 +205,13 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   // What is still to cut, as one line.
   // Once a turn brings the underside up each side says its own: the first side's line says so, and the others follow it.
   const stepSides = project.design ? sidesOf(project) : [];
-  const twoFaced = undersideComesUp(stepSides);
+  const twoFaced = otherFaceComesUp(stepSides);
   const first = toCutLine(part.shapes, project);
   const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
-  const otherSides = twoFaced && project.design ? [undersideToCut(project.design, model.id, stepSides, project.steps), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
+  const otherSides = twoFaced && project.design ? [...sideToCutLines(project.design, model.id, stepSides, project.steps, first), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
+  // What the check did not say of a side cut standing on an edge: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
+  const unsaid = unsaidRows(part);
+  faults.push(...unsaid.filter((line) => line.tone === "check"));
   // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
   const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
@@ -216,7 +220,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   if (between) faults.push(between);
   faults.push(...eachSide.faults);
   // Nothing to say of any side (what is left between them is said by its own row): one quiet line, after what joins.
-  const sidesClean = turned && eachSide.faults.length === 0 && eachSide.facts.length === 0 ? [cleanSides(part.sides?.length ?? 0)] : [];
+  // Not where a side was not checked: "every side is as the part has it" would read as nothing found.
+  const sidesClean = turned && eachSide.faults.length === 0 && eachSide.facts.length === 0 && (part.notCheckedOn?.length ?? 0) === 0 ? [cleanSides(part.sides?.length ?? 0)] : [];
   facts.unshift(...eachSide.facts);
 
   // What a drawn step did, plainly; material left; material on slopes.
@@ -250,7 +255,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  const lines = [...faults, ...(todo ? [todo] : []), ...otherSides, ...(held ? [held] : []), ...sidesClean, ...facts];
+  const lines = [...faults, ...(todo ? [todo] : []), ...otherSides, ...(held ? [held] : []), ...sidesClean, ...unsaid.filter((line) => line.tone !== "check"), ...facts];
   if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the part has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
   return { state: "checked", lines };
 }
@@ -390,6 +395,8 @@ export interface PartLine {
   go?: Go;
   /** The words of the button that works the stock out, where there is no verdict to give yet. */
   action?: string;
+  /** What was not checked of the part (`notChecked.ts`), said beside the line where the line is of something else: its tone is the pick's, quiet or a warning. */
+  unsaid?: { text: string; title?: string; tone: CardLine["tone"] };
 }
 
 /**
@@ -402,7 +409,7 @@ export function lineOf(card: Card): CardLine | null {
   if (card.state === "notWorked" || card.state === "calledOff" || card.state === "stale") return { key: "state", tone: "quiet", text: card.text, action: card.action };
   if (card.state === "failed") return { key: "state", tone: "check", text: card.text, title: card.title, action: card.action };
   if (card.state !== "checked") return null;
-  const first = card.lines.find((l) => l.tone === "check") ?? card.lines.find((l) => l.key === "tocut") ?? card.lines[0] ?? null;
+  const first = card.lines.find((l) => l.tone === "check") ?? card.lines.find((l) => l.key === "tocut") ?? card.lines.find((l) => l.key === NOT_CHECKED_KEY) ?? card.lines[0] ?? null;
   // The line over the 3D view may say a row in other words; the row's own are the card's.
   return first?.lineText !== undefined ? { ...first, text: first.lineText, lineText: undefined, table: undefined } : first;
 }
@@ -423,7 +430,9 @@ export function partLines(timeline: { project: Project; result: StockTimeline | 
     const card = cardOf(timeline, project, model, calledOff);
     const line = lineOf(card) ?? (card.state === "nothing" && project.steps.length > 0 ? { key: "none", tone: "quiet" as const, text: "Not checked: the stock's list says nothing of it" } : null);
     if (!line) continue;
-    out.push({ model: model.id, name: partWords(placed, model.id, model.name, quoted), tone: line.tone, text: line.text, title: line.title, go: line.go, action: line.action });
+    // The check's fact that it did not look is said whichever line leads: a line of something to cut must not leave it unsaid.
+    const unsaid = card.state === "checked" && line.key !== NOT_CHECKED_KEY ? card.lines.find((l) => l.key === NOT_CHECKED_KEY) : undefined;
+    out.push({ model: model.id, name: partWords(placed, model.id, model.name, quoted), tone: line.tone, text: line.text, title: line.title, go: line.go, action: line.action, ...(unsaid ? { unsaid: { text: unsaid.text, title: unsaid.title, tone: unsaid.tone } } : {}) });
   }
   if (out.length <= PART_LINES_MOST) return out;
   const ordered = [...out.filter((l) => l.tone === "check"), ...out.filter((l) => l.tone !== "check")];

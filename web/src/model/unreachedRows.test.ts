@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Unreached } from "../core/types";
-import { areaWords, unreachedMark, unreachedRows, unreachedShort, unreachedTotal } from "./unreachedRows";
+import { areaWords, reachedAll, unreachedMark, unreachedRows, unreachedShort, unreachedTotal } from "./unreachedRows";
 
 const two: Unreached = {
   model: 1,
@@ -12,6 +12,15 @@ const two: Unreached = {
   ],
   area: 145,
 };
+
+describe("once every face is reached", () => {
+  it("says so where the core found nothing unreached, and says nothing while it is not known", () => {
+    expect(reachedAll({ ...two, from: ["top", "front"], faces: [], area: 0 })).toBe("Every face is reached by a side.");
+    expect(reachedAll(two)).toBeNull();
+    expect(reachedAll(null)).toBeNull();
+    expect(reachedAll(undefined)).toBeNull();
+  });
+});
 
 describe("what no side reaches, as the screen says it", () => {
   it("is rows of face, where, height and area, the largest first as the core gives them", () => {

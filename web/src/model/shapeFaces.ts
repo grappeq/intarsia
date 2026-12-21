@@ -79,3 +79,6 @@ export const undersideComesUp = (sides: readonly StepSide[]): boolean => sides.s
 
 /** True where some side of the list brings `face` up. */
 export const faceComesUp = (sides: readonly StepSide[], face: KeyFace): boolean => sides.some((side) => side.face === face);
+
+/** True where some side of the list brings a face other than the first up: only then is there another page to pick shapes on. */
+export const otherFaceComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => side.face !== "top");

@@ -8,7 +8,7 @@ import { allShapesOf, isSlope, partLayer, shapesOf } from "./features";
 import { holesBehind, noteMarks, PLAIN_BEHIND, plainBehind, type NoteMark, type Noted } from "./notes";
 import { cardOf, type Card } from "./partCard";
 import { sidesOf } from "./undersideWaits";
-import { undersideComesUp } from "./shapeFaces";
+import { otherFaceComesUp } from "./shapeFaces";
 import { cannotLayOver, unlaidWords } from "./unlaid";
 import { turnCounts } from "./undersides";
 
@@ -159,7 +159,7 @@ export function partsSaid(
     const card = cardOf(timeline, project, model, calledOff);
     first ??= card;
     const unlaid = turnCounts(project.steps) && cannotLayOver(model, project.base.thickness) ? unlaidWords(model.name) : null;
-    const marks = shapeMarks(design, model, look.noted(model), undersideComesUp(sidesOf(project)), unlaid);
+    const marks = shapeMarks(design, model, look.noted(model), otherFaceComesUp(sidesOf(project)), unlaid);
     const sits = look.sits(model);
     // A part that could not be checked says why on its own: its file not read is that.
     const unread = card.state === "unchecked" ? "" : look.unread(model);

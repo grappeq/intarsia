@@ -1,0 +1,10 @@
+/* "Look from" with the faces the list has cut from beside Above and Below: where they do not fit, the choices wrap to a second row. */
+.look-from {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.look-from .seg.wrap {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 3px;
+}

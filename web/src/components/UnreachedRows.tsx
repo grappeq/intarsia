@@ -3,7 +3,7 @@
 
 import { useId } from "react";
 import type { PlacedModel } from "../core/types";
-import { unreachedRows, unreachedTotal } from "../model/unreachedRows";
+import { reachedAll, unreachedRows, unreachedTotal } from "../model/unreachedRows";
 import { useUnreached } from "../model/useUnreached";
 import { markOf, unreachedMark, useUnreachedMark } from "../state/unreachedMark";
 import { pickSide } from "../state/pickSide";
@@ -19,6 +19,14 @@ export function UnreachedRows({ model }: { model: PlacedModel }) {
   const marked = useUnreachedMark(project.id);
   const id = useId();
   const total = unreachedTotal(unreached);
+  const reached = reachedAll(unreached);
+  if (reached !== null) {
+    return (
+      <p className="muted unreached-ok" role="status">
+        {reached}
+      </p>
+    );
+  }
   if (!unreached || total === null) return null;
   const rows = unreachedRows(unreached);
   const shown = rows.slice(0, MOST_ROWS);

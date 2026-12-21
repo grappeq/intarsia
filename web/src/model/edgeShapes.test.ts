@@ -483,8 +483,9 @@ describe("the kinds of step an edge takes", () => {
     expect(place.takes("pocket")).toEqual({ ok: true });
     expect(place.takes("facing").ok).toBe(false);
     expect(place.takes("glue")).toEqual({ ok: false, why: NOT_ON_EDGE });
-    // Shapes of the face first up are as they were: with no switch to offer, the end of the list.
-    expect(newStepPlace(sides, null, design, [0]).side).toBe(null);
+    // Shapes of the face first up: the switch now offers the sides a list with an edge up has, so they go to the first side, before its turn.
+    expect(newStepPlace(sides, null, design, [0]).side).toBe(1);
+    expect(newStepPlace(sides, null, design, [0]).index(list)).toBe(1);
     // An edge no turn brings up: the step goes where the switch says, and will wait.
     expect(newStepPlace(sides.map((s) => ({ ...s, face: "top" as const })), null, design, [4]).side).toBe(null);
   });

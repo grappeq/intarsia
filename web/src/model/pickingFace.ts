@@ -6,8 +6,8 @@ import type { Face, Step, StepSide } from "../core/types";
 import { isByHand } from "../state/model";
 import { isTurn } from "../state/turn";
 import { lieOf } from "./lying";
-import { standing, type Rot } from "./lie";
-import { faceUpAt, undersideComesUp } from "./shapeFaces";
+import { standing, upOf, type Rot } from "./lie";
+import { faceUpAt, otherFaceComesUp } from "./shapeFaces";
 
 /** What the view shows: the side of the list, the face of the material it has up, and how the material lies. */
 export interface PickView {
@@ -22,18 +22,19 @@ export const FIRST_VIEW: PickView = { side: 1, face: "top", lie: null };
 
 const viewOfSide = (side: StepSide): PickView => {
   const lie = lieOf(side.rotation);
-  // A lie with an edge up, or a rotation that is none of the 24, is not shown: an edge's page is not drawn yet (it is the stock view's
-  // and the 3D view's, a piece of its own). The face first up or underneath up is shown as it lies, spun or not.
-  if ((side.face !== "top" && side.face !== "bottom") || !lie || !standing(lie)) return FIRST_VIEW;
-  return { side: side.side, face: side.face, lie };
+  if (!lie) return FIRST_VIEW;
+  // The face first up or underneath up is shown as it lies, spun or not; a side on an edge by its own page (`components/EdgePage.tsx`), the
+  // material as it stands. A rotation that is none of the 24, or that does not have the face up that the side says, is not shown.
+  const fits = side.face === "top" || side.face === "bottom" ? standing(lie) : upOf(lie) === side.face;
+  return fits ? { side: side.side, face: side.face, lie } : FIRST_VIEW;
 };
 
 /**
- * The sides the switch offers: side 1 always and then each side of the list that has a face to show, once a turn brings the face first underneath up, and none
- * otherwise, as for a list with no turn that counts.
+ * The sides the switch offers: side 1 always and then each side of the list that has a face to show (up to six), once a turn brings any
+ * face but the first up, and none otherwise, as for a list with no turn that counts.
  */
 export function switchSides(sides: readonly StepSide[]): number[] {
-  if (!undersideComesUp(sides)) return [];
+  if (!otherFaceComesUp(sides)) return [];
   // Side 1 is always one, whether or not a step stands on it (a list may open with the turn); then each side the view can show.
   return [...new Set([1, ...sides.filter((side) => viewOfSide(side) !== FIRST_VIEW).map((side) => side.side)])].sort((a, b) => a - b);
 }
@@ -44,7 +45,7 @@ export function switchSides(sides: readonly StepSide[]): number[] {
  * no turn that counts shows the first side, whatever is asked.
  */
 export function pickView(sides: readonly StepSide[], steps: readonly Step[], activeStepId: string | null, choice: number | null): PickView {
-  if (sides.length === 0 || !undersideComesUp(sides)) return FIRST_VIEW;
+  if (sides.length === 0 || !otherFaceComesUp(sides)) return FIRST_VIEW;
   const active = steps.find((step) => step.id === activeStepId);
   if (active && !isByHand(active.task)) {
     const face = faceUpAt(sides, active.id, steps);
