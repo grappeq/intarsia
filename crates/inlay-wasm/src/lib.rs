@@ -3,6 +3,7 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod edge_maps;
 mod faces;
 mod held;
 mod nearest;
@@ -2142,10 +2143,17 @@ thread_local! {
 /// The grid and the thickness of a project's stock, as its list of steps is
 /// simulated: what a part's map is made on.
 fn stock_of(project_json: &str) -> Result<(inlay_core::against::Grid, f64), String> {
+    project_and_stock(project_json).map(|(_, grid, thickness)| (grid, thickness))
+}
+
+/// The project of `project_json`, and its stock's grid and thickness as
+/// [`stock_of`] gives them.
+fn project_and_stock(project_json: &str) -> Result<(Project, inlay_core::against::Grid, f64), String> {
     let project: Project =
         serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
     let grid = inlay_core::against::Grid::of(&project).ok_or_else(|| "The project has no design.".to_string())?;
-    Ok((grid, project.base.thickness))
+    let thickness = project.base.thickness;
+    Ok((project, grid, thickness))
 }
 
 fn placed_of(placed_json: &str) -> Result<inlay_core::project::PlacedModel, String> {
@@ -2180,7 +2188,9 @@ pub fn model_map_kept(key: &str) -> bool {
 /// `project_json` is the `Project`, whose drawing and thickness give the
 /// stock. Returns the key it is kept by. Fails, and keeps nothing, for
 /// numbers that are not nine to a triangle, a part that is not a valid one,
-/// and a part with a corner that is not a number, which has no map.
+/// and a part with a corner that is not a number, which has no map. Its
+/// maps for the edges the list cuts on are made and kept beside it
+/// ([`edge_maps`]).
 #[wasm_bindgen(js_name = modelMap)]
 pub fn model_map(triangles: &[f32], placed_json: &str, project_json: &str) -> Result<String, JsError> {
     model_map_of(triangles, placed_json, project_json).map_err(|e| JsError::new(&e))
@@ -2194,8 +2204,9 @@ fn model_map_of(triangles: &[f32], placed_json: &str, project_json: &str) -> Res
         ));
     }
     let placed = placed_of(placed_json)?;
-    let (grid, thickness) = stock_of(project_json)?;
-    let map = match inlay_core::against::ModelMap::new(&triangles_of(triangles), &placed, grid, thickness) {
+    let (project, grid, thickness) = project_and_stock(project_json)?;
+    let triangles = triangles_of(triangles);
+    let map = match inlay_core::against::ModelMap::new(&triangles, &placed, grid, thickness) {
         Ok(map) => map,
         Err(why) => {
             // Remembered by its key, so that the timeline says why and the
@@ -2208,6 +2219,7 @@ fn model_map_of(triangles: &[f32], placed_json: &str, project_json: &str) -> Res
     };
     let key = map.key().to_string();
     MODEL_MAPS.with(|maps| maps.borrow_mut().keep(map))?;
+    MODEL_MAPS.with(|maps| edge_maps::give(&mut maps.borrow_mut(), &project, &triangles, &placed));
     Ok(key)
 }
 
@@ -2232,13 +2244,16 @@ fn model_maps_lacking_of(project_json: &str) -> Result<String, String> {
         .iter()
         .filter_map(|placed| Some((placed.id, inlay_core::against::valid_key(placed, grid, thickness).ok()?)))
         .collect();
+    // Their maps for the edges the list cuts on, wanted with them; none in a
+    // list that never cuts on an edge.
+    let edges = edge_maps::keys(&project);
     let lacking: Vec<u32> = MODEL_MAPS.with(|maps| {
         let mut maps = maps.borrow_mut();
-        maps.want(keys.iter().map(|(_, key)| key.clone()));
+        maps.want(keys.iter().map(|(_, key)| key.clone()).chain(edges.iter().flat_map(|(_, keys)| keys.iter().cloned())));
         let all: Vec<String> = keys.iter().map(|(_, key)| key.clone()).collect();
         let lacking = maps.lacking(&all);
         keys.iter()
-            .filter(|(_, key)| lacking.contains(&key))
+            .filter(|(id, key)| lacking.contains(&key) || edge_maps::lacking(&maps, &edges, *id, key))
             .map(|(id, _)| *id)
             .collect()
     });
