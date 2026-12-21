@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, PlacedModel, Ring, Step, StepType } from "../core/types";
 import { newProject, newStep } from "./model";
-import { drawnStepOpen, solidShown } from "./solidView";
+import { drawnStepOpen, solidShown, turnSolidShown } from "./solidView";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
   [x0, y0],
@@ -48,5 +48,18 @@ describe("a step open whose shapes the 3D view does not show", () => {
     // Editing is as it was.
     expect(solidShown({ ...picking, arranging: true, drawnStep: true })).toBe(false);
     expect(solidShown({ ...picking, arranging: true, editSolid: true, drawnStep: true })).toBe(true);
+  });
+});
+
+describe("the 3D view while a turn is open", () => {
+  it("is on by default where there is a part, and off without one", () => {
+    expect(turnSolidShown(true)).toBe(true);
+    expect(turnSolidShown(false)).toBe(false);
+    expect(turnSolidShown(false, true)).toBe(false);
+  });
+
+  it("follows the choice made while the turn is open", () => {
+    expect(turnSolidShown(true, false)).toBe(false);
+    expect(turnSolidShown(true, true)).toBe(true);
   });
 });

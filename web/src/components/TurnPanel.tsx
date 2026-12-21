@@ -12,6 +12,7 @@ import { originOf } from "../state/origin";
 import { withSuppressed, withoutStep } from "../state/model";
 import { arrowFields, asItLayFields, endsLine, fieldsOf, lieBefore, lieWouldBe, movesWords, panelFacts, sizeNow, visitAfter, withFields, type Visit } from "../state/turnPanel";
 import { useStepSides } from "../state/useStepSides";
+import { setLiveSwing } from "../state/turnSwingLive";
 import { planSwing, queued, type Swing, type Tail } from "../state/turnSwing";
 import { StepIcon } from "./icons";
 import { HelpTip } from "./HelpTip";
@@ -102,6 +103,7 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
       queue.current = [];
       running.current = false;
       if (last) latest.current(last.fields);
+      setLiveSwing(null);
     },
     [],
   );
@@ -112,6 +114,7 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
       running.current = false;
       tail.current = null;
       setSwing(null);
+      setLiveSwing(null);
       return;
     }
     running.current = true;
@@ -131,9 +134,11 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
     const tick = () => {
       const t = Math.min(1, (performance.now() - began) / SWING_MS);
       setSwing({ from: item.from, arrow: item.arrow, t });
+      setLiveSwing({ from: item.from, arrow: item.arrow, t });
       if (t < 1) frame.current = requestAnimationFrame(tick);
     };
     setSwing({ from: item.from, arrow: item.arrow, t: 0 });
+    setLiveSwing({ from: item.from, arrow: item.arrow, t: 0 });
     frame.current = requestAnimationFrame(tick);
     // The swing ends in its quarter of a second even where frames come slowly or not at all.
     timer.current = window.setTimeout(finish, SWING_MS);

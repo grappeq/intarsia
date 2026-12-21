@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { StepSide } from "../core/types";
-import { FIRST_VIEW, insertionIndex, newStepSide, pickView, switchSides } from "./pickingFace";
+import type { Step, StepSide } from "../core/types";
+import { FIRST_VIEW, insertionIndex, newStepSide, pickView, switchSides, turnIsOpen } from "./pickingFace";
 import { pocket, turn } from "./testParts";
 import { ARROW_MOVES, moved, type Rot } from "./lie";
 
@@ -117,5 +117,66 @@ describe("where a new step goes", () => {
     expect(insertionIndex(list, three, 1)).toBe(1);
     expect(insertionIndex(list, three, 2)).toBe(3);
     expect(insertionIndex(list, three, 3)).toBe(5);
+  });
+});
+
+describe("what the view shows with a turn step open", () => {
+  const tip = (id: string, extra: Partial<Step> = {}): Step => turn(id, { task: { type: "turn", moves: [ARROW_MOVES.tipAway] }, ...extra });
+
+  it("is the lie after the turn, worked out from the steps, with no sides from the core yet", () => {
+    const view = pickView([], [pocket("a", []), turn("t1")], "t1", null);
+    expect(view).toMatchObject({ face: "bottom", turn: true });
+    expect(view.lie).not.toBeNull();
+  });
+
+  it("has an edge up where the turn tips the material on its edge", () => {
+    const view = pickView([], [tip("t1")], "t1", null);
+    expect(["front", "back", "left", "right"]).toContain(view.face);
+    expect(view.turn).toBe(true);
+  });
+
+  it("follows the turns above it, and not the switch", () => {
+    const list = [turn("t1"), turn("t2")];
+    expect(pickView(sides, list, "t2", 2)).toMatchObject({ face: "top", lie: null, turn: true });
+  });
+
+  it("shows a suppressed turn where it would take the material", () => {
+    const view = pickView([], [turn("t1", { suppressed: true })], "t1", null);
+    expect(view).toMatchObject({ face: "bottom", turn: true });
+  });
+
+  it("is a turn that does nothing as the first lie, still marked as a turn's", () => {
+    const view = pickView([], [turn("t1", { task: { type: "turn", moves: [] } })], "t1", null);
+    expect(view).toMatchObject({ face: "top", lie: null, turn: true });
+  });
+
+  it("gives the switch's side back once the step is closed", () => {
+    expect(pickView(sides, steps, null, 2)).toMatchObject({ side: 2, face: "bottom" });
+    expect(pickView(sides, steps, null, 2).turn).toBeUndefined();
+  });
+
+  it("leaves the glue and saw steps as they were: the switch's side", () => {
+    const hand = (id: string, task: Step["task"]): Step => ({ ...pocket(id, []), task });
+    const list = [pocket("a", []), turn("t1"), hand("g", { type: "glue" } as Step["task"]), hand("s", { type: "saw" } as Step["task"])];
+    for (const id of ["g", "s"]) {
+      expect(pickView(sides, list, id, 2)).toMatchObject({ side: 2, face: "bottom" });
+      expect(pickView(sides, list, id, null)).toBe(FIRST_VIEW);
+    }
+  });
+
+  it("leaves the drawing's view as the switch has it where the 3D view is not asked to follow (withTurn off)", () => {
+    // No parts, no 3D, or 3D off: the canvas asks without the turn, and a tipped turn leaves the switch's side, as before it.
+    expect(pickView([], [tip("t1")], "t1", null, false)).toBe(FIRST_VIEW);
+    expect(pickView(sides, steps, "t1", 2, false)).toMatchObject({ side: 2, face: "bottom" });
+    expect(pickView(sides, steps, "t1", 2, false).turn).toBeUndefined();
+    expect(pickView(sides, steps, "t1", null, false)).toBe(FIRST_VIEW);
+  });
+
+  it("says a turn is open only for a turn step, and not while the drawing is edited", () => {
+    const list = [pocket("a", []), turn("t1")];
+    expect(turnIsOpen(list, "t1", false)).toBe(true);
+    expect(turnIsOpen(list, "t1", true)).toBe(false);
+    expect(turnIsOpen(list, "a", false)).toBe(false);
+    expect(turnIsOpen(list, null, false)).toBe(false);
   });
 });
