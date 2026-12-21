@@ -4,7 +4,7 @@
 // carries it into the answers.
 
 import { core } from "../core/client";
-import type { Built, BuiltTab, Project, Step, StepSide, StockTimeline, TurnStep } from "../core/types";
+import type { Built, BuiltTab, Project, Step, StepSide, StockTimeline } from "../core/types";
 import { drawnLieOfStep, tabsOfFile, type Board } from "../state/lieFrame";
 import { stockColor } from "../state/model";
 import { isTurn, sidesKey, turnStepOf } from "../state/turn";
@@ -75,7 +75,7 @@ export function newTurn(input: Record<string, any>, existing: Step[], material?:
 /** A turn changed by step_update: the task replaces the turn, never merged into it, so that about and moves are never both written. */
 export function updatedTurn(was: Step, steps: Step[], task: Record<string, any>): Step {
   const index = steps.findIndex((s) => s.id === was.id);
-  const fields = turnFieldsOf(task, lieBefore(steps, index), was.task as TurnStep);
+  const fields = turnFieldsOf(task, lieBefore(steps, index));
   return { ...was, task: { type: "turn", ...fields } };
 }
 

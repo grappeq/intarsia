@@ -1858,7 +1858,7 @@ function facingStopSummary(task: FacingOp, whole: boolean): string {
 const REST_SUFFIX = " · only what is left";
 
 /** A step in a line, for the list: what it is, how deep, and on how many shapes. */
-export function stepSummary(step: Step, design: Design | null = null, side?: Pick<StepSide, "up" | "face">): string {
+export function stepSummary(step: Step, design: Design | null = null, side?: Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>): string {
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
   const inlay = step.task;
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
@@ -1889,7 +1889,7 @@ export function stepSummary(step: Step, design: Design | null = null, side?: Pic
     case "saw":
       return "By hand, no file";
     case "turn":
-      return turnLine(inlay, side);
+      return turnLine(inlay, side, step.suppressed === true);
   }
 }
 

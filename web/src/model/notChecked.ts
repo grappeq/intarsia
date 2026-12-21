@@ -23,6 +23,9 @@ export const toneOf = (fact: Unsaid, tones: Readonly<Record<Unsaid, Tone>> = TON
 /** "Side 2", "Sides 2 and 4". */
 const head = (sides: readonly number[]): string => sidesWords(sides).replace(/^./, (c) => c.toUpperCase());
 
+/** True where the core did not check a side, or did not work out what is left between the sides: "every side is as the part has it" is then not said. */
+export const somethingUnsaid = (part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid">): boolean => (part.notCheckedOn?.length ?? 0) > 0 || !!part.betweenUnsaid;
+
 /** The key of the line that says what was not checked: the stock view's line for a part prefers it where nothing is to cut. */
 export const NOT_CHECKED_KEY = "not-checked";
 

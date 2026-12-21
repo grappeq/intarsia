@@ -69,6 +69,17 @@ describe("in a card and in the stock view's line", () => {
     expect(card.lines.filter((l) => l.tone === "check")).toEqual([]);
   });
 
+  it("does not say every side is as the part has it where only what is left between the sides was not worked out", async () => {
+    sidesCache.ask(p.id, sidesKey(p.steps), async () => []);
+    await Promise.resolve();
+    const part = checked({ sides: [{ side: 1, sideName: "side 1", face: "top", tied: null, drawn: null }, { side: 2, sideName: "side 2", face: "back", tied: null, drawn: null }], notCheckedOn: [], betweenUnsaid: "endsOnEdge" });
+    const card = cardOf(timeline(part), p, p.design!.models![0]);
+    if (card.state !== "checked") throw new Error(card.state);
+    const said = card.lines.map((l) => l.text);
+    expect(said).toContain("Left between the sides: not worked out across an edge");
+    expect(said.join("|")).not.toMatch(/Both sides are as the part has them|Every side is as the part has it/);
+  });
+
   it("is the part's line in the stock view and Export where nothing else is to say, muted and without ▲", () => {
     const part = checked({ notCheckedOn: [2], betweenUnsaid: "endsOnEdge" });
     const card = cardOf(timeline(part), p, p.design!.models![0]);

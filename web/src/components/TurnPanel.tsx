@@ -10,13 +10,14 @@ import { ARROWS, markShown, pictureOf, pointsText, swung, SWING_MS, VIEW, type M
 import { useApp, useDispatch } from "../state/store";
 import { originOf } from "../state/origin";
 import { withSuppressed, withoutStep } from "../state/model";
-import { arrowFields, asItLayFields, endsLine, fieldsOf, lieAfterStep, lieBefore, movesWords, panelFacts, sizeNow, visitAfter, withFields, type Visit } from "../state/turnPanel";
+import { arrowFields, asItLayFields, endsLine, fieldsOf, lieBefore, lieWouldBe, movesWords, panelFacts, sizeNow, visitAfter, withFields, type Visit } from "../state/turnPanel";
 import { useStepSides } from "../state/useStepSides";
+import { planSwing, queued, type Swing, type Tail } from "../state/turnSwing";
 import { StepIcon } from "./icons";
 import { HelpTip } from "./HelpTip";
 
 /** The material as it lies, with the six arrows round it. `rotation` may be a lie or one in the middle of a turn. */
-function TurnPicture({ rotation, stock, busy, press }: { rotation: Mat; stock: [number, number, number]; busy: boolean; press: (arrow: Arrow) => void }) {
+function TurnPicture({ rotation, stock, press }: { rotation: Mat; stock: [number, number, number]; press: (arrow: Arrow) => void }) {
   const faces = pictureOf(rotation, stock);
   return (
     <svg viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} role="group" aria-label="The material as it will lie, with arrows to turn it">
@@ -43,7 +44,6 @@ function TurnPicture({ rotation, stock, busy, press }: { rotation: Mat; stock: [
           role="button"
           tabIndex={0}
           aria-label={a.name}
-          aria-disabled={busy || undefined}
           onClick={() => press(a.arrow)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -73,48 +73,85 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
   const stock: [number, number, number] = design ? [design.width * design.scale, design.height * design.scale, project.base.thickness] : [0, 0, project.base.thickness];
   // How it lies before this step and after it, worked out here from the turns above, so that the picture is right the moment a click is made.
   const before = lieBefore(project.steps, step.id);
-  const now = lieAfterStep(before, step);
+  // A suppressed turn is drawn where it would take the material: the words beside it are of that too.
+  const now = lieWouldBe(before, step);
   // The core's words are of the lie it was asked about: until it has answered for this one, nothing is said, and nothing is guessed.
   const sideLie = side ? lieOf(side.rotation) : null;
-  const told = side && sideLie && sameLie(sideLie, now) ? side : undefined;
+  const told = side && sideLie && sameLie(sideLie, step.suppressed ? before : now) ? side : undefined;
   const ends = endsLine(told);
   const moves = told?.moves ? movesWords(told) : null;
 
   const [visit, setVisit] = useState<Visit>([]);
   const [swing, setSwing] = useState<{ from: Rot; arrow: Arrow; t: number } | null>(null);
+  // The arrows clicked and not yet swung: a click made while the picture swings waits its turn, and none is lost.
+  const queue = useRef<Swing[]>([]);
+  const tail = useRef<Tail>(null);
+  const running = useRef(false);
   const frame = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-
+  const timer = useRef(0);
   const write = (fields: ReturnType<typeof arrowFields>) => dispatch({ type: "updateStep", id: step.id, update: (j) => withFields(j, fields) });
-  const press = (arrow: Arrow) => {
-    if (swing) return;
-    const fields = arrowFields(before, now, arrow);
-    const go = () => {
-      setVisit((v) => visitAfter(v, fieldsOf(step.task)));
-      write(fields);
+  // The latest `write`, for what is still waiting when the panel closes.
+  const latest = useRef(write);
+  latest.current = write;
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      clearTimeout(timer.current);
+      // Arrows still waiting are written, so that none of the clicks is lost.
+      const last = queue.current[queue.current.length - 1];
+      queue.current = [];
+      running.current = false;
+      if (last) latest.current(last.fields);
+    },
+    [],
+  );
+
+  const swingNext = () => {
+    const item = queue.current[0];
+    if (!item) {
+      running.current = false;
+      tail.current = null;
+      setSwing(null);
+      return;
+    }
+    running.current = true;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(frame.current);
+      clearTimeout(timer.current);
+      queue.current.shift();
+      setVisit((v) => visitAfter(v, item.was));
+      write(item.fields);
+      swingNext();
     };
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return go();
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return finish();
     const began = performance.now();
-    const tick = (at: number) => {
-      const t = Math.min(1, (at - began) / SWING_MS);
-      if (t < 1) {
-        setSwing({ from: now, arrow, t });
-        frame.current = requestAnimationFrame(tick);
-      } else {
-        go();
-        setSwing(null);
-      }
+    const tick = () => {
+      const t = Math.min(1, (performance.now() - began) / SWING_MS);
+      setSwing({ from: item.from, arrow: item.arrow, t });
+      if (t < 1) frame.current = requestAnimationFrame(tick);
     };
-    setSwing({ from: now, arrow, t: 0 });
+    setSwing({ from: item.from, arrow: item.arrow, t: 0 });
     frame.current = requestAnimationFrame(tick);
+    // The swing ends in its quarter of a second even where frames come slowly or not at all.
+    timer.current = window.setTimeout(finish, SWING_MS);
   };
+  const press = (arrow: Arrow) => {
+    const planned = planSwing(tail.current, before, now, fieldsOf(step.task), arrow);
+    tail.current = planned.tail;
+    queue.current = queued(queue.current, planned.swing);
+    if (!running.current) swingNext();
+  };
+  const idle = swing === null && !running.current;
   const undo = () => {
-    if (swing || visit.length === 0) return;
+    if (!idle || visit.length === 0) return;
     write(visit[visit.length - 1]);
     setVisit(visit.slice(0, -1));
   };
   const asItLay = () => {
-    if (swing) return;
+    if (!idle) return;
     setVisit((v) => visitAfter(v, fieldsOf(step.task)));
     write(asItLayFields());
   };
@@ -124,7 +161,7 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: withoutStep(p.steps, step.id) }) });
     back();
   };
-  const facts = panelFacts(origin, sizeNow(told, now, stock), now);
+  const facts = panelFacts(origin, sizeNow(told, now, stock), now, step.suppressed === true);
   const shown: Mat = swing ? swung(swing.from, ARROW_MOVES[swing.arrow], swing.t) : now;
 
   return (
@@ -146,7 +183,7 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
           </label>
           {step.suppressed && (
             <p className="callout">
-              Suppressed: the material is not turned for the steps below it.{" "}
+              Suppressed: the material is not turned for the steps below it. This is where it would take it.{" "}
               <button className="link" onClick={() => dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: withSuppressed(p.steps, step.id, false) }) })}>
                 Unsuppress
               </button>
@@ -155,7 +192,7 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
         </section>
         <section>
           <div className="turn-pic">
-            <TurnPicture rotation={shown} stock={stock} busy={swing !== null} press={press} />
+            <TurnPicture rotation={shown} stock={stock} press={press} />
           </div>
           <div className="turn-visit">
             <button className="link" onClick={undo} disabled={visit.length === 0 || swing !== null}>

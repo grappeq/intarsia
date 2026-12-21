@@ -3,7 +3,8 @@
 // core's to say (`stepSides`); this only shows it.
 
 import type { Material, Step, StepSide, Task, TurnAxis, TurnStep } from "../core/types";
-import { after as afterLie, changeOfTask, inverse as inverseLie, movesKey, overAbout, turnFields, type Rot } from "../model/lie";
+import { movesKey, overAbout, turnFields, type Rot } from "../model/lie";
+import { turnLies } from "./turnLies";
 import { newId, isByHand } from "./model";
 import { lieOf } from "../model/lying";
 import { headingSize, lieHeading, onEdge } from "./sideWords";
@@ -83,16 +84,12 @@ export function turnSentence(about: TurnAxis, side: StepSide | undefined): strin
  * always said (`turnSentence`). Any other, and a turn over from a lie that does not keep them, is said in the core's own words, each move
  * one after the other (`StepSide.moves`). Null where the core has not said it: nothing is made up.
  */
-export function turnSaid(task: TurnStep, side: StepSide | undefined): string | null {
+export function turnSaid(task: TurnStep, side: StepSide | undefined, suppressed = false): string | null {
   const over = overAbout(task);
-  if (over && (!side || keepsEdges(before(task, side)))) return turnSentence(over, side);
+  const lies = side ? turnLies(task, side, suppressed) : null;
+  if (over && (!side || !lies || keepsEdges(lies.before))) return turnSentence(over, side);
   const moves = side?.moves ?? [];
   return moves.length > 0 ? moves.map((m) => m.words).join(" ") : (side?.ends ?? null);
-}
-
-/** How the material lay before a turn step, from how the core says it lies after it. */
-function before(task: TurnStep, side: StepSide): Rot {
-  return afterLie(side.rotation, inverseLie(changeOfTask(task)));
 }
 
 /** Whether a lie keeps every edge along X and Y where it lay or turns it end for end: no quarter turn about any axis. */

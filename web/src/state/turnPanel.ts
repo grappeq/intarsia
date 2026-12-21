@@ -73,8 +73,15 @@ export function depthsFact(origin: Origin, size: readonly [number, number, numbe
   return origin.z === "top" ? `count on the material being ${fmt(size[2])} mm ${heightWord(lie)}` : null;
 }
 
-/** The facts a turn's panel lists, each a short line. */
-export function panelFacts(origin: Origin, size: readonly [number, number, number], lie: Rot): { label: string; text: string }[] {
+/** Where a turn step takes the material from where it lies before it, whether the step counts or is suppressed: what its picture draws. */
+export const lieWouldBe = (before: Rot, step: Step & { task: TurnStep }): Rot => after(before, changeOfTask(step.task));
+
+/**
+ * The facts a turn's panel lists, each a short line. A suppressed turn turns nothing: what it would make of the size, the origin and the
+ * depths is not a fact of the material as it lies, so it lists only that the step is done by hand.
+ */
+export function panelFacts(origin: Origin, size: readonly [number, number, number], lie: Rot, suppressed = false): { label: string; text: string }[] {
+  if (suppressed) return [{ label: "Done", text: "by hand, with no file" }];
   const depths = depthsFact(origin, size, lie);
   return [
     { label: "Done", text: "by hand, with no file" },

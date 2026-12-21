@@ -11,7 +11,7 @@ import { BeforeCut, CheckMarks, ChecksHere } from "./BeforeCut";
 import { PartLines } from "./PartLines";
 import { partLinesFor } from "../model/partCard";
 import { FILES, buildBegins, joinedFile, recordBuilt, stockCalledOff } from "../state/work";
-import { changedMark, changedNotes } from "../model/built";
+import { changedMark, changedNotes, recordRenewed } from "../model/built";
 import { useChangedSteps } from "./ModelCuts";
 import { originOf, originShort } from "../state/origin";
 import { partName } from "./OutputPanel";
@@ -87,7 +87,7 @@ export function rowsOf(result: StockTimeline, steps: Step[], waiting?: (step: St
         name: listed.name,
         type: listed.task.type,
         color: inlay ? stepColor(inlay, steps) : undefined,
-        how: byHandWords(task, sideOf?.(step.stepId)),
+        how: byHandWords(task, sideOf?.(step.stepId), listed.suppressed === true),
         seat: step.seat ? `Its top is ${aboveOrBelow(step.seat.above)} the surface.` : "",
         notes: step.errors,
         warnings: step.warnings,
@@ -334,7 +334,9 @@ export function ExportList() {
               </span>
             )}
             {out.errors.length > 0 && <span className="export-notes">{out.errors.join(" ")}</span>}
-            {out.built && changedNotes(out.built.notes).length > 0 && <span className="export-notes warn">{changedNotes(out.built.notes).join(" ")}</span>}
+            {out.built && !lines.some((line) => recordRenewed(made, project, line.stepId)) && changedNotes(out.built.notes).length > 0 && (
+              <span className="export-notes warn">{changedNotes(out.built.notes).join(" ")}</span>
+            )}
             {out.built && (out.built.warnings.length > 0 || out.built.before.length > 0) && (
               <span className="export-marks">
                 <CheckMarks texts={out.built.warnings} names={made.steps.map((s) => s.name)} />

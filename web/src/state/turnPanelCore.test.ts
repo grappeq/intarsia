@@ -10,6 +10,7 @@ import { fileSideLines } from "./exportSide";
 import { DEFAULT_SETUP, newStep } from "./model";
 import { DEFAULT_ORIGIN } from "./origin";
 import { sideHeadings } from "./turn";
+import { turnLine } from "./turnLine";
 import { arrowFields, endsLine, lieAtIndex, lieBefore, movesWords, newTurn, withFields } from "./turnPanel";
 
 type Files = { readFileSync(path: URL): Uint8Array; readFileSync(path: URL, encoding: "utf8"): string; existsSync(path: URL): boolean };
@@ -95,6 +96,18 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the turn's panel
     const nearest = nearestOf(FIRST_LIE, [Math.cos(t), 0, Math.sin(t)]);
     expect(nearest.face).toBe("right");
     expect(refusalWords(nearest)).toBe("This face is at 30° to the material: no quarter turn brings it up. Nearest: the right edge up, 30° off.");
+  });
+  it("says in the list and the panel where a suppressed turn would take the material, as the core's own words for it do", () => {
+    const steps: Step[] = [turn("a", { about: "y", angle: 90 }), { ...turn("b", { about: "x", angle: 270 }), suppressed: true }, { ...turn("c", { about: "z", angle: 90 }), suppressed: true }, turn("d", { about: "z", angle: 90 })];
+    const sides = sidesOf(steps);
+    // The core's lie of a suppressed turn is the lie before it; its words are of where it would take the material.
+    expect(sides[1].rotation).toEqual(sides[0].rotation);
+    expect(sides[2].rotation).toEqual(sides[0].rotation);
+    expect(sides[1].ends).toBe("Up: the front edge. At the front: the right edge.");
+    expect(turnLine(steps[1].task as TurnStep, sides[1], true)).toBe("By hand, front edge up");
+    expect(turnLine(steps[2].task as TurnStep, sides[2], true)).toBe("By hand, " + sides[2].moves![0].words.split(":")[0].replace(/^./, (c) => c.toLowerCase()));
+    // A spin keeps the edge up where it was: it says it spun, not which edge is up.
+    expect(turnLine(steps[3].task as TurnStep, sides[3])).toBe("By hand, spin it a quarter left");
   });
 });
 

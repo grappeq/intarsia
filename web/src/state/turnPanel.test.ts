@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Step, StepSide, TurnStep } from "../core/types";
 import { FIRST_LIE, afterArrow, changeOfTask, frontOf, lieAfter, upOf } from "../model/lie";
 import { DEFAULT_ORIGIN } from "./origin";
-import { arrowFields, asItLayFields, endsLine, fieldsOf, lieAfterStep, lieAtIndex, lieBefore, movesWords, newTurn, newTurnName, panelFacts, sizeNow, visitAfter, withFields } from "./turnPanel";
+import { arrowFields, asItLayFields, endsLine, fieldsOf, lieAfterStep, lieAtIndex, lieBefore, lieWouldBe, movesWords, newTurn, newTurnName, panelFacts, sizeNow, visitAfter, withFields } from "./turnPanel";
 
 const turn = (id: string, task: Pick<TurnStep, "about" | "angle" | "moves"> = { about: "y", angle: 180 }, extra: Partial<Step> = {}): Step & { task: TurnStep } =>
   ({ id, name: id, material: "hardwood", regionIds: [], task: { type: "turn", ...task }, ...extra }) as Step & { task: TurnStep };
@@ -48,6 +48,14 @@ describe("how the material lies before and after a turn step", () => {
     expect(lieBefore(off, "q")).toEqual(FIRST_LIE);
     expect(lieAfterStep(FIRST_LIE, off[1] as Step & { task: TurnStep })).toEqual(FIRST_LIE);
     expect(upOf(lieAfterStep(FIRST_LIE, list[1] as Step & { task: TurnStep }))).toBe("front");
+  });
+
+  it("draws a turn that is suppressed where it would take the material, and lists only that it is done by hand", () => {
+    const off = { ...list[1], suppressed: true } as Step & { task: TurnStep };
+    expect(upOf(lieWouldBe(FIRST_LIE, off))).toBe("front");
+    expect(upOf(lieWouldBe(FIRST_LIE, list[1] as Step & { task: TurnStep }))).toBe("front");
+    const facts = panelFacts(DEFAULT_ORIGIN, [110, 70, 10], FIRST_LIE, true);
+    expect(facts).toEqual([{ label: "Done", text: "by hand, with no file" }]);
   });
 });
 

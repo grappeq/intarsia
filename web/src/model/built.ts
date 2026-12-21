@@ -188,3 +188,17 @@ export const changedNotes = (notes: readonly string[]): string[] => notes.filter
 
 /** What the core's note of a step that cuts otherwise than when it was last generated says: its first words, or that the stock's thickness changed. */
 export const CHANGED_NOTE = /Since it was last generated:|[Tt]he stock is [\d.]+ mm thick, was [\d.]+/;
+
+/**
+ * Whether a step's record of what it cut was written again since `made`, the project a taking of the stock was made from: generating
+ * the step again does it. The notes that file carries of what changed since the last generating were worked out against the record
+ * `made` had, and no longer say so.
+ */
+export function recordRenewed(made: Pick<Project, "steps">, now: Pick<Project, "steps">, stepId: string): boolean {
+  const [was, is] = [made, now].map((p) => {
+    const step = p.steps.find((s) => s.id === stepId);
+    const tie = step && tieOf(step);
+    return JSON.stringify([tie?.built ?? null, tie?.builtLevels ?? null, tie?.builtStock ?? null]);
+  });
+  return was !== is;
+}

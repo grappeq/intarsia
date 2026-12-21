@@ -166,7 +166,15 @@ describe.skipIf(!built)("step_update for a turn", () => {
     expect(steps(host)[1].task).toEqual({ type: "turn", about: "x", angle: 180 });
   });
 
-  it("changes an angle alone on a turn of one move, and takes the faces as step_add does", async () => {
+  it("replaces the whole turn: a lone angle on a turn over about X is about Y by that angle, as step_add gives it, not about X kept", async () => {
+    const host = app([pocket("a", [1]), { ...turn("t"), task: { type: "turn", about: "x", angle: 180 } } as Step]);
+    await run(host, "step_update", { id: "t", task: { angle: 90 } });
+    expect(steps(host)[1].task).toEqual({ type: "turn", about: "y", angle: 90 });
+    await run(host, "step_add", { type: "turn", task: { angle: 90 } });
+    expect(steps(host)[2].task).toEqual({ type: "turn", about: "y", angle: 90 });
+  });
+
+  it("takes an angle alone as about Y, and takes the faces as step_add does", async () => {
     const host = app([pocket("a", [1]), turn("t")]);
     await run(host, "step_update", { id: "t", task: { angle: 90 } });
     expect(steps(host)[1].task).toEqual({ type: "turn", about: "y", angle: 90 });
