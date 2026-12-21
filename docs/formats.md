@@ -1274,6 +1274,10 @@ and by 90 or 270 degrees, and `moves`, since version 24.
 | `moves` | Of a turn of more than one move, in place of `about` and `angle`: `[{ "about": "x", "angle": 270 }, { "about": "z", "angle": 90 }]`, done in order, each `about` and `angle` as above, about the machine's axis as the material lies when that move is made. One move or more. |
 | `origin` | Optional, since version 22, on one turn over (about `x` or `y` by 180, or moves that come to it) only. `{ "hole": 2, "second": 3 }`: the files after the turn, up to the next turn, are measured in X and Y from the centre of the locator hole cut for shape `hole` (see locating holes below), as the material lies once turned; `second`, optional, a second locator hole to set the angle by. Shapes are named by their ids, whole numbers. Missing (or `null`): X0 Y0 taken on the stock, as before. Not written when missing. |
 
+An agent's `step_add` and `step_update` may give a turn as `about` and `angle`, as `moves`, or as the
+faces to be up and at the front; none of that is a field of the file, which always holds the fewest
+moves, so that the page and an agent write the same turn.
+
 A turn is kept as where it takes the material, and written as the fewest moves that take it
 there: one move as `about` and `angle`, as every turn written before version 24 is, so that
 such a file is written back as it was; two as `moves`. No more than two are ever needed.

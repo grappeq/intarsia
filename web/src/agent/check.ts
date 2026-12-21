@@ -5,11 +5,12 @@ import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline 
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
 import { isPlainEdge } from "../model/features";
-import { isUnderside } from "../model/shapeFaces";
+import { isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
 import { BETWEEN_MEANING, betweenAs, listTurns } from "./between";
+import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -107,7 +108,7 @@ function shapeAs(s: ShapeJudged) {
  * its plain edges, which the check gives no cells of their own: a line on the part's top, no shape to cut or leave.
  */
 export function shapesAs(all: ShapeJudged[], project: Pick<Project, "design">) {
-  const plain = new Set((project.design?.regions ?? []).filter((r) => isPlainEdge(r.feature) || isUnderside(r.feature)).map((r) => r.id));
+  const plain = new Set((project.design?.regions ?? []).filter((r) => isPlainEdge(r.feature) || isOtherFace(r.feature)).map((r) => r.id));
   const shapes = all.filter((s) => !plain.has(s.shape));
   const unfinished = shapes.filter((s) => s.verdict === "notCut" || s.verdict === "inPart");
   const byKind: Record<string, number> = {};
@@ -157,7 +158,10 @@ function said(part: PartChecked, project: Project, smallest: number): string {
   if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
   const loose = (part.shapes ?? []).filter((s) => s.verdict === "notCut" || s.verdict === "inPart").length;
   if (loose > 0) bits.push(`${loose} shape${loose === 1 ? "" : "s"} not cut or not cut through`);
-  return bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
+  const unchecked = notCheckedLine(part);
+  if (bits.length === 0 && unchecked) return `nothing found in what was checked; ${unchecked}`;
+  const found = bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
+  return unchecked ? `${found}; ${unchecked}` : found;
 }
 
 /**
@@ -169,7 +173,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
   if (!models || models.length === 0) return {};
   const smallest = usable(result.smallest) ? result.smallest : smallestSaid(project);
   return {
-    againstMeaning: listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING : AGAINST_MEANING,
+    againstMeaning: listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING + (models.some((m) => notCheckedAs(m).notChecked) ? NOT_CHECKED_MEANING : "") : AGAINST_MEANING,
     smallestDifference: smallest,
     againstModels: models.map((part) => {
       if (typeof part.unchecked === "string") {
@@ -194,6 +198,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
             }
           : {}),
         ...betweenAs(part, project),
+        ...notCheckedAs(part),
         cutLooseByStep: looseAs(part.cutLoose, project),
         tookOutByStepTiedToTheModel: byStep(part.tied, project),
         tookOutByDrawnStep: byStep(part.drawn, project),

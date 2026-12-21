@@ -1616,15 +1616,21 @@ and whether that is out of date, failed or not worked out.
 ### Turning the material over
 
 Some work is cut from both faces: a pocket from the top, then the material turned over and
-a pocket from the other face. **Turn over**, under "By hand" where inlays and operations are
-added, puts that turn in the list as a step, at the end, about Y. Like a glue-up it is done
-by hand and has no file, tool or inlay. Drag it to where the material is turned, open it,
+a pocket from the other face. **Turn**, under "By hand" where inlays and operations are
+added, puts that turn in the list as a step, at the end, named "Turn 1", "Turn 2". Like a
+glue-up it is done by hand and has no file, tool or inlay. Drag it to where the material is turned, open it,
 rename it, suppress it, duplicate it or delete it like any other line. A suppressed turn
 does nothing.
 
-**About X or about Y.** Its panel picks the line the material turns about, and shows the
-plate before and after with one edge marked. About Y the left and right edges swap
-places, about X the front and back swap. It is always half a turn: 180 degrees.
+**Where the material lies.** One turn step takes the material to any way it can lie, as one
+step. Its panel shows the material as it lies, with six arrows: tip it away or toward you, roll it
+left or right, spin it a quarter left or right on the bed. Press as many as you like: the step
+holds where the material ends up, and writes the fewest moves that get it there, so a turn over
+is still "about Y". A quarter turn stands the material on an edge; a spin keeps the same face up.
+Under the picture the panel says, in the core's words, where it ends up ("Up: the front edge.
+At the front: the face first underneath.") and its moves. A face that is sloped is refused, with the
+nearest face and how far off it is. In the 3D view, a right-click (a long press on a phone) on a
+face of a part opens **Bring this face up**, which sets the turn to bring that face up.
 
 **Sides.** What is cut before the first turn is **Side 1**; each turn begins the next side,
 Side 2, then Side 3 after a second turn, whichever face is up (after two turns the first
@@ -1643,6 +1649,20 @@ An agent is told the same places in the same frame, as its own shapes are: the t
 `step_build` and in `project_get` (`tabsLeft`). A problem's place and a line number are of
 the file, as the material lies when it is cut.
 
+**A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
+the size of the material as it lies, and the file's header says the edge too, but the file's name
+carries only the side. **Export** says it under the file ("side 2 · front edge up"). Only the
+part's shapes of that edge can be cut there, and they are kept on that edge's own page: with a step
+on them open, or with **Picking for** set to that side, the drawing area shows the edge's page
+instead of the drawing, and Draw and Edit are greyed, as drawn shapes cannot be cut with an edge up.
+A step on drawn shapes there waits, and says so. Glue-ups, sawing off and inlays are refused with
+an edge up.
+
+**What the check did not look at.** What was cut standing on an edge is not checked against the
+part, and where the material stands on an edge when the list ends, what is left between the sides and
+what still joins the part are not said. The part's line says so quietly, in a line of its own with no mark
+of something to mend, and it is never read as "nothing found": it is what the check cannot say. An agent has these as `notChecked` of each part, apart from what was found.
+
 **The files.** The lines from one turn to the next are one file, and none goes across a
 turn. In a list with a turn each file says its side in its name (`Plate-01-side-2-stock.cnc`)
 and in its header: the side, how the material lies, and that X0 Y0 and Z0 are taken on the
@@ -1654,9 +1674,11 @@ writes the files it always wrote.
 
 **The 3D view.** After a turn, the stock in 3D can be looked at from above, the side that is up
 and the cuts made from it, and from below, the face that is down, with the cuts of the other
-sides. An agent's `stock_render` takes `from: "below"` for the same, and `project_get`,
-`timeline_build` and `gcode_export` say the side of each step and file and the turn
-before it.
+sides. For a cut made standing on an edge, **Look from** picks the face to look from, and the
+stock is shown as that face's cuts left it. An agent's `stock_render` takes `from: "below"` for the
+first, `seenFrom` (a face: top, bottom, front, back, left, right) for the second, and `project_get`,
+`timeline_build` and `gcode_export` say the side of each step and file, how the material lies there
+(`up`, `front`, `size`, `lie`) and the turn before it, a turn its `moves` and where it `ends`.
 
 **What is left between the sides.** Where a cut from one side and a cut from the other
 meet, material may stand between them and still join a part to the rest of the stock: a web.
@@ -1675,7 +1697,7 @@ and `stock_render`: per part `sides`, `leftBetweenSides` and `stillJoined`, per 
 `shortOf` and `tabsHeld`. A list with no turn says none of it.
 
 **A part's other side.** After a turn the part shows the face now up, and its shapes: a
-recess underneath, holes from below. They are of the face the step stands on, and a step on
+recess underneath, holes from below, or the shapes of an edge. They are of the face the step stands on, and a step on
 them is cut from that side. With a step open, the 3D view shows the part as the material
 lies for that step; with none open, **Picking for** over the view, Side 1 and Side 2, says
 which side's shapes are picked and where a new step goes (at the end of that side). On the
@@ -1688,8 +1710,8 @@ no side of the list reaches a face of the part, "No side reaches: 5 faces, 185 m
 table of them (face, where, how high, area); that is read from the part's own geometry, not
 from what the steps cut, and the files are still given. Facing, sawing off and inlays
 cannot take a part's shapes after a turn, and say so. An agent reads the same in
-`project_get` (each shape's `face` and `sides`, a part's `undersideShapes`, `fromOtherSide`
-and `noSideReaches`, a step's `waiting`) and in `timeline_build`; `step_add` puts a step on
+`project_get` (each shape's `face`, any of the six, and `sides`, a part's `undersideShapes`,
+`edgeShapes` for each edge, `fromOtherSide` and `noSideReaches`, a step's `waiting`) and in `timeline_build`; `step_add` puts a step on
 the underside's shapes after the turn, as the page does, and says when a step it was told to
 place waits.
 
@@ -1699,13 +1721,17 @@ The places left between the sides are not marked on the drawing. An inlay whose 
 turn its pocket stands before is refused, and so are steps on either side of a turn
 exported as one file. A 4th axis is not built.
 
-**A quarter turn.** The core also builds a turn by 90 or 270 degrees, and a spin on the bed
-about Z, though the page offers only the turn over yet. Spun on the bed, the drawing turns
-with the material and every step is built. Stood on an edge, the material is as thick as
-it was wide or deep: only the part's shapes of that edge can be cut, a step on drawn shapes
-waits, what is cut there is not checked against the part, even once it is laid down again,
-and what is left between the sides goes unsaid. Glue-ups, sawing off and inlays are made
-with a face up. Locating holes are cut only above every quarter turn: none after one.
+**For an agent.** `step_add` and `step_update` take the turn as `about` (x, y, z) with `angle`
+(90, 180, 270), as `moves` in order, or as `up` and `front` (the face that is to be up and the face
+at the front, as the material first lay: top, bottom, front, back, left, right). Any of them is
+written as the page writes it, its fewest moves, so the page's panel and an agent give the same
+file. An update that gives one form replaces the turn, never both. A pair of faces that is no lie
+(the same face, or opposite faces) is refused in words. The answer says where the material ends up
+and the moves, in the core's words. A turn is over about Y by default.
+
+**Not built.** A quarter turn is built as far as the material goes; a locating hole is cut only
+above every quarter turn: none after one. What stands on an edge cuts the part's shapes of that edge,
+nothing else.
 
 ### The stock, step by step
 

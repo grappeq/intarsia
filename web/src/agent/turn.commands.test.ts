@@ -99,11 +99,11 @@ describe("step_add for a turn", () => {
     expect(names(host)).toEqual(["Pocket", "Turn over", "Turn over 2"]);
   });
 
-  it("refuses an angle but 180, and a line but x or y, in words", async () => {
+  it("refuses an angle that is no quarter, a line that is no axis and a setting it has not, in words", async () => {
     const host = app();
-    expect((await run(host, "step_add", { type: "turn", task: { angle: 90 } })).refused).toBe("A turn over is by 180 degrees only: 90 is not. Leave angle out, or give 180.");
-    expect((await run(host, "step_add", { type: "turn", task: { about: "z" } })).refused).toContain('about "x" or "y"');
-    expect((await run(host, "step_add", { type: "turn", task: { depth: 3 } })).refused).toBe("task.depth is not a setting of a turn over. It has: about, angle.");
+    expect((await run(host, "step_add", { type: "turn", task: { angle: 45 } })).refused).toBe("A move of a turn is by 90, 180 or 270 degrees: 45 is none of them.");
+    expect((await run(host, "step_add", { type: "turn", task: { about: "up" } })).refused).toContain('about "x", "y" or "z"');
+    expect((await run(host, "step_add", { type: "turn", task: { depth: 3 } })).refused).toBe("task.depth is not a setting of a turn. It has: about, angle, moves, up, front.");
     expect(host.now().project.steps).toHaveLength(1);
   });
 
@@ -134,8 +134,8 @@ describe("step_update for a turn", () => {
 
   it("refuses what step_add refuses", async () => {
     const { host, id } = await withTurn();
-    expect((await run(host, "step_update", { id, task: { angle: 90 } })).refused).toContain("180 degrees only");
-    expect((await run(host, "step_update", { id, task: { about: "up" } })).refused).toContain('about "x" or "y"');
+    expect((await run(host, "step_update", { id, task: { angle: 45 } })).refused).toContain("90, 180 or 270");
+    expect((await run(host, "step_update", { id, task: { about: "up" } })).refused).toContain('about "x", "y" or "z"');
     expect((await run(host, "step_update", { id, setup: { safeHeight: 3 } })).refused).toBe("A turn over has no setup settings: it is done by hand.");
     expect((await run(host, "step_update", { id, shapeIds: [0] })).refused).toContain("no shapes");
     expect((await run(host, "step_update", { id, color: "#ff0000" })).refused).toContain("has no color");
@@ -147,9 +147,9 @@ describe("step_settings, step_move and step_remove", () => {
   it("names the turn and its two settings", async () => {
     const said = await run(app(), "step_settings", { type: "turn" });
     expect(said.types).toHaveLength(1);
-    expect(said.types[0]).toMatchObject({ type: "turn", what: "Turn over", defaults: { type: "turn", about: "y", angle: 180 }, optional: [], setupUsed: "Nothing: it is done by hand." });
-    expect(Object.keys(said.types[0].settings)).toEqual(["about", "angle"]);
-    expect(said.types[0].note).toContain("turned over by hand");
+    expect(said.types[0]).toMatchObject({ type: "turn", what: "Turn over", defaults: { type: "turn", about: "y", angle: 180 }, optional: ["moves", "up", "front"], setupUsed: "Nothing: it is done by hand." });
+    expect(Object.keys(said.types[0].settings)).toEqual(["about", "angle", "moves", "up", "front"]);
+    expect(said.types[0].note).toContain("turned by hand");
     // And it is among the types when none is asked for.
     expect((await run(app(), "step_settings")).types.map((t: { type: string }) => t.type)).toContain("turn");
   });
@@ -238,8 +238,8 @@ describe("the files of a list with a turn", () => {
   ] as never;
 
   it("says for a file its side, the turn before it and how the material lies", () => {
-    expect(fileSide(steps, sides, ["a"])).toEqual({ side: 1, sideName: "Side 1" });
-    expect(fileSide(steps, sides, ["b"])).toEqual({ side: 2, sideName: "Side 2", turnBefore: "turned over about Y", lie: "turned over about Y: the left edge is now on the right" });
+    expect(fileSide(steps, sides, ["a"])).toEqual({ side: 1, sideName: "Side 1", up: "top", lie: "as laid down" });
+    expect(fileSide(steps, sides, ["b"])).toEqual({ side: 2, sideName: "Side 2", turnBefore: "turned over about Y", up: "bottom", lie: "turned over about Y: the left edge is now on the right" });
     expect(fileSide(steps, [], ["b"])).toEqual({});
   });
 
