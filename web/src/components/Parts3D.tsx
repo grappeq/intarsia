@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
@@ -19,6 +19,8 @@ import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { usePickView } from "../state/pickingNow";
 import { useUnreachedMark } from "../state/unreachedMark";
+import { firstDirection, type Vec3 } from "../state/bringUp";
+import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { usePartTurns } from "./partTurns";
 import type { KeptCamera } from "./Viewer3D";
 
@@ -76,6 +78,8 @@ interface Live {
   writing: (model: PlacedModel) => boolean;
   /** A face of a part that no side reaches, asked to be shown: its triangles are lit as pointed at. */
   marked: { model: number; face?: number } | null;
+  /** Opens "Bring this face up" at a place in the window, for a face looking out as `normal` in the view. */
+  askFace: (x: number, y: number, normal: Vec3) => void;
 }
 
 /** What the component can ask of the scene it has made. */
@@ -141,6 +145,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   }, [tags, face, lie, marked, arranging, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
   const tip = useRef<HTMLDivElement>(null);
   const view = useRef<Scene | null>(null);
+  // The menu a right click or a long press on a face of a part opens: "Bring this face up".
+  const [faceMenu, setFaceMenu] = useState<FaceMenuAt | null>(null);
+  const closeFaceMenu = useCallback(() => setFaceMenu(null), []);
   const ringsFor = arranging && turns.alone ? turns.alone.id : null;
   const live = useRef<Live>(null as unknown as Live);
   live.current = {
@@ -183,6 +190,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     after: (id, axis, sign) => partAfterTurn(design, id, axis, sign, turns.at, turns.zRef),
     writing: turns.isWriting,
     marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
+    askFace: (x, y, normal) => setFaceMenu({ x, y, direction: firstDirection(lay, normal) }),
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
   // without making the scene anew.
@@ -556,7 +564,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     // What is under the pointer: an arrow first, since it is drawn over the part, then a part.
     const raycaster = new THREE.Raycaster();
-    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number; at?: [number, number, number]; reach?: number } => {
+    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number; at?: [number, number, number]; reach?: number; normal?: Vec3 } => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return { handle: null, part: null, triangle: -1 };
       raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
@@ -571,7 +579,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       // How far from a plain edge's ring a click on a level face still takes it: 8 pixels of the screen there (`rimReachAt`).
       const depth = hit ? hit.point.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())) : 0;
       const reach = hit ? rimReachAt(depth, camera.fov, rect.height, raycaster.ray.direction.z) : undefined;
-      return { handle: null, part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}) };
+      // Where the face looks out: the way its triangle faces, turned toward the eye that saw it, since its winding is not trusted.
+      const out = hit?.face ? hit.face.normal.clone().multiplyScalar(hit.face.normal.dot(raycaster.ray.direction) > 0 ? -1 : 1) : undefined;
+      return { handle: null, part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
     };
     // What the pointer is on while shapes are picked, and whether this view said so to the page.
     let pointedHere = false;
@@ -698,10 +708,47 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     view.current = { sync, settle };
 
     const press = pressTracker();
-    const onDown = (e: PointerEvent) => press.down(e.pointerId, e.clientX, e.clientY, e.button);
-    const onCancel = (e: PointerEvent) => press.cancel(e.pointerId);
+    // "Bring this face up": a right click on a face of a part, or a finger held on it, opens the menu. Not while the drawing is edited.
+    const askAt = (e: { clientX: number; clientY: number }): boolean => {
+      if (turning || live.current.editing) return false;
+      const { handle, part, normal } = look(e);
+      if (handle || part === null || !normal) return false;
+      live.current.askFace(e.clientX, e.clientY, normal);
+      return true;
+    };
+    let hold = 0;
+    let held = false;
+    let holdFrom = { x: 0, y: 0 };
+    const letGo = () => window.clearTimeout(hold);
+    const onContext = (e: MouseEvent) => {
+      if (askAt(e)) e.preventDefault();
+    };
+    const onHoldMove = (e: PointerEvent) => {
+      if (hold && Math.hypot(e.clientX - holdFrom.x, e.clientY - holdFrom.y) > 8) letGo();
+    };
+    const onDown = (e: PointerEvent) => {
+      press.down(e.pointerId, e.clientX, e.clientY, e.button);
+      held = false;
+      letGo();
+      if (e.pointerType !== "mouse") {
+        holdFrom = { x: e.clientX, y: e.clientY };
+        hold = window.setTimeout(() => {
+          held = askAt({ clientX: holdFrom.x, clientY: holdFrom.y });
+        }, 550);
+      }
+    };
+    const onCancel = (e: PointerEvent) => {
+      letGo();
+      press.cancel(e.pointerId);
+    };
     const onUp = (e: PointerEvent) => {
+      letGo();
       const ended = press.up(e.pointerId, e.clientX, e.clientY);
+      // A press that opened the menu is not a click on the face.
+      if (held) {
+        held = false;
+        return;
+      }
       if (!ended || turning) return;
       const { handle, part, triangle, at, reach } = look(e);
       if (handle) {
@@ -728,6 +775,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     canvas.addEventListener("pointerleave", onLeave);
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointermove", onHoldMove);
+    canvas.addEventListener("contextmenu", onContext);
     canvas.addEventListener("pointercancel", onCancel);
     canvas.addEventListener("dblclick", onDouble);
     // A change of the page's colours shows at once.
@@ -767,6 +816,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointermove", onHoldMove);
+      canvas.removeEventListener("contextmenu", onContext);
+      letGo();
       observer.disconnect();
       controls.dispose();
       scene.traverse((object) => {
@@ -792,6 +844,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts in it">
       {note && <p className="parts-3d-note">{note}</p>}
       <div className="parts-3d-tip" ref={tip} hidden aria-hidden="true" />
+      {faceMenu && <FaceMenu at={faceMenu} close={closeFaceMenu} />}
     </div>
   );
 }

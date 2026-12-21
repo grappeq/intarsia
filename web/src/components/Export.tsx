@@ -314,7 +314,7 @@ export function ExportList() {
   /** What comes to one file, in a frame: its lines, and under them the file the ticked ones make. */
   const card = (key: string, lines: Cut[], out: Out | undefined) => {
     // Where the file's stretch lies: the side of its first step, said once a turn counts in the list. Not for a board of its own.
-    const said = out && out.built && lines[0].run !== null ? fileSideLines(sides.find((s) => s.stepId === lines[0].stepId), sides, originOf(made.base.origin), made.base.thickness) : null;
+    const said = out && out.built && lines[0].run !== null ? fileSideLines(sides.find((s) => s.stepId === lines[0].stepId), sides, originOf(made.base.origin), made.base.thickness, made.design ? [made.design.width * made.design.scale, made.design.height * made.design.scale, made.base.thickness] : undefined) : null;
     return (
     <li className="export-card" key={key}>
       <ul>{lines.map(line)}</ul>

@@ -1,71 +1,64 @@
-// The panel of a turn: the material turned over by hand, about X or about Y. It has a name, the choice of the line, a picture of
-// what the turn does, and a few facts. Where the sides begin and end is the core's to say; this only shows it.
+// The panel of a turn: the material drawn as it will lie, with an arrow for each quarter turn from how it lies now. A click on an arrow
+// turns the picture and sets the step's turn to the fewest moves that make the new lie. The words, where the material ends up and the
+// moves in order, are the core's own; what the page works out is the picture and the numbers.
 
-import type { Step, TurnAxis, TurnStep } from "../core/types";
-import { overAbout } from "../model/lie";
+import { useEffect, useRef, useState } from "react";
+import type { Step, TurnStep } from "../core/types";
+import { ARROW_MOVES, sameLie, type Arrow, type Rot } from "../model/lie";
+import { lieOf } from "../model/lying";
+import { ARROWS, markShown, pictureOf, pointsText, swung, SWING_MS, VIEW, type Mat } from "../model/turnPicture";
 import { useApp, useDispatch } from "../state/store";
 import { originOf } from "../state/origin";
 import { withSuppressed, withoutStep } from "../state/model";
-import { turnDrawn, turnFacts, turnSaid, turnedAbout, type PlateDrawn } from "../state/turn";
+import { arrowFields, asItLayFields, endsLine, fieldsOf, lieAfterStep, lieBefore, movesWords, panelFacts, sizeNow, visitAfter, withFields, type Visit } from "../state/turnPanel";
 import { useStepSides } from "../state/useStepSides";
 import { StepIcon } from "./icons";
 import { HelpTip } from "./HelpTip";
-import { PictureChoice } from "./PictureChoice";
 
-/** The small picture of a choice: the plate with the line it turns about, and the arc over it. */
-function AboutPicture({ about }: { about: TurnAxis }) {
+/** The material as it lies, with the six arrows round it. `rotation` may be a lie or one in the middle of a turn. */
+function TurnPicture({ rotation, stock, busy, press }: { rotation: Mat; stock: [number, number, number]; busy: boolean; press: (arrow: Arrow) => void }) {
+  const faces = pictureOf(rotation, stock);
   return (
-    <svg viewBox="0 0 64 44" aria-hidden="true">
-      <rect x="10" y="10" width="44" height="24" rx="1.5" className="turn-plate" />
-      {about === "y" ? (
-        <>
-          <line x1="32" y1="3" x2="32" y2="41" className="turn-axis-y" strokeDasharray="3 2" />
-          <path d="M22 6 q10 -6 20 0" className="turn-arc turn-axis-y" />
-          <path d="M42 6 l-4.5 -0.5 l2.5 -3.5 z" className="turn-head turn-axis-y" />
-        </>
-      ) : (
-        <>
-          <line x1="3" y1="22" x2="61" y2="22" className="turn-axis-x" strokeDasharray="3 2" />
-          <path d="M5 13 q-5 9 0 18" className="turn-arc turn-axis-x" />
-          <path d="M5 31 l-0.5 -4.5 l-3.5 2.5 z" className="turn-head turn-axis-x" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-/** The origin's two axes at the plate's lower left corner, which stays the origin as the material lies. */
-function OriginMarks({ plate }: { plate: PlateDrawn }) {
-  const { x, y } = plate.origin;
-  return (
-    <>
-      <line x1={x} y1={y} x2={x + 18} y2={y} className="turn-origin-x" />
-      <line x1={x} y1={y} x2={x} y2={y - 18} className="turn-origin-y" />
-    </>
-  );
-}
-
-/** The plate from above before the turn and after it, with one edge marked as the same edge of the material in both. */
-function TurnPicture({ about, width, height }: { about: TurnAxis; width: number; height: number }) {
-  const d = turnDrawn(about, width, height);
-  const plate = (p: PlateDrawn, className: string) => (
-    <>
-      <rect x={p.x} y={p.y} width={p.w} height={p.h} rx="2" className={className} />
-      <line x1={p.mark.x1} y1={p.mark.y1} x2={p.mark.x2} y2={p.mark.y2} className="turn-mark" />
-      <OriginMarks plate={p} />
-    </>
-  );
-  const { axis, arrow } = d;
-  return (
-    <svg viewBox={`0 0 ${d.view.w} ${d.view.h}`} role="img" aria-label={`The plate from above before the turn and after it, turned about ${axis.letter}`}>
-      {plate(d.before, "turn-plate")}
-      <line x1={axis.x1} y1={axis.y1} x2={axis.x2} y2={axis.y2} className={about === "y" ? "turn-axis-y" : "turn-axis-x"} strokeDasharray="5 3" />
-      <text x={axis.lx} y={axis.ly} className={`turn-letter ${about === "y" ? "turn-axis-y" : "turn-axis-x"}`}>
-        {axis.letter}
-      </text>
-      <path d={`M${arrow.x1} ${arrow.y} h34`} className="turn-arrow" />
-      <path d={`M${arrow.x2} ${arrow.y} l-8 -5 v10 z`} className="turn-arrow-head" />
-      {plate(d.after, "turn-plate turn-plate-under")}
+    <svg viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} role="group" aria-label="The material as it will lie, with arrows to turn it">
+      <defs>
+        <marker id="turn-head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" className="turn-head-fill" />
+        </marker>
+      </defs>
+      <ellipse className="turn-ground" cx={VIEW.cx} cy={VIEW.cy + 70} rx="95" ry="14" />
+      {faces.map((f) => (
+        <g key={f.face} aria-hidden="true">
+          <polygon className="turn-face" data-face={f.face} points={pointsText(f)} />
+          {markShown(f) && (
+            <text className="turn-mark" data-face={f.face} x={f.centre[0].toFixed(1)} y={(f.centre[1] + 4).toFixed(1)}>
+              {f.mark}
+            </text>
+          )}
+        </g>
+      ))}
+      {ARROWS.map((a) => (
+        <g
+          key={a.arrow}
+          className="turn-arrow"
+          role="button"
+          tabIndex={0}
+          aria-label={a.name}
+          aria-disabled={busy || undefined}
+          onClick={() => press(a.arrow)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              press(a.arrow);
+            }
+          }}
+        >
+          <path d={a.path} className="turn-hit" />
+          <path d={a.path} className="turn-arc" markerEnd="url(#turn-head)" />
+          <text x={a.label.x} y={a.label.y} textAnchor={a.label.anchor}>
+            {a.text}
+          </text>
+        </g>
+      ))}
     </svg>
   );
 }
@@ -74,25 +67,68 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
   const { project } = useApp();
   const dispatch = useDispatch();
   const sides = useStepSides();
-  const task = step.task;
   const origin = originOf(project.base.origin);
   const side = sides.find((s) => s.stepId === step.id);
-  // About X or Y by 180 is the turn over the panel has always drawn; any other turn is shown in the core's words alone, until its own panel.
-  const over = overAbout(task);
-  const said = turnSaid(task, side);
+  const design = project.design;
+  const stock: [number, number, number] = design ? [design.width * design.scale, design.height * design.scale, project.base.thickness] : [0, 0, project.base.thickness];
+  // How it lies before this step and after it, worked out here from the turns above, so that the picture is right the moment a click is made.
+  const before = lieBefore(project.steps, step.id);
+  const now = lieAfterStep(before, step);
+  // The core's words are of the lie it was asked about: until it has answered for this one, nothing is said, and nothing is guessed.
+  const sideLie = side ? lieOf(side.rotation) : null;
+  const told = side && sideLie && sameLie(sideLie, now) ? side : undefined;
+  const ends = endsLine(told);
+  const moves = told?.moves ? movesWords(told) : null;
+
+  const [visit, setVisit] = useState<Visit>([]);
+  const [swing, setSwing] = useState<{ from: Rot; arrow: Arrow; t: number } | null>(null);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  const write = (fields: ReturnType<typeof arrowFields>) => dispatch({ type: "updateStep", id: step.id, update: (j) => withFields(j, fields) });
+  const press = (arrow: Arrow) => {
+    if (swing) return;
+    const fields = arrowFields(before, now, arrow);
+    const go = () => {
+      setVisit((v) => visitAfter(v, fieldsOf(step.task)));
+      write(fields);
+    };
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return go();
+    const began = performance.now();
+    const tick = (at: number) => {
+      const t = Math.min(1, (at - began) / SWING_MS);
+      if (t < 1) {
+        setSwing({ from: now, arrow, t });
+        frame.current = requestAnimationFrame(tick);
+      } else {
+        go();
+        setSwing(null);
+      }
+    };
+    setSwing({ from: now, arrow, t: 0 });
+    frame.current = requestAnimationFrame(tick);
+  };
+  const undo = () => {
+    if (swing || visit.length === 0) return;
+    write(visit[visit.length - 1]);
+    setVisit(visit.slice(0, -1));
+  };
+  const asItLay = () => {
+    if (swing) return;
+    setVisit((v) => visitAfter(v, fieldsOf(step.task)));
+    write(asItLayFields());
+  };
+
   const back = () => dispatch({ type: "setActiveStep", id: null });
   const remove = () => {
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: withoutStep(p.steps, step.id) }) });
     back();
   };
-  const design = project.design;
-  const [width, height] = design ? [design.width * design.scale, design.height * design.scale] : [0, 0];
-  // The side before and after, as the core numbers them; a turn that is suppressed turns nothing.
-  const after = !step.suppressed && side && side.stretch > 0 ? side.side : null;
-  const facts = turnFacts(origin, project.base.thickness);
+  const facts = panelFacts(origin, sizeNow(told, now, stock), now);
+  const shown: Mat = swing ? swung(swing.from, ARROW_MOVES[swing.arrow], swing.t) : now;
 
   return (
-    <aside className="panel" aria-label={`Turn over ${step.name}`}>
+    <aside className="panel" aria-label={`Turn step ${step.name}`}>
       <div className="panel-scroll">
         <section>
           <div className="editor-head">
@@ -118,26 +154,26 @@ export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
           )}
         </section>
         <section>
-          <PictureChoice
-            label="Turn the material over about"
-            value={over ?? ""}
-            onChange={(about) => about !== "" && dispatch({ type: "updateStep", id: step.id, update: (j) => turnedAbout(j, about) })}
-            options={[
-              { value: "y", label: "About Y", picture: <AboutPicture about="y" />, tip: "Left and right swap." },
-              { value: "x", label: "About X", picture: <AboutPicture about="x" />, tip: "Front and back swap." },
-            ]}
-            hint={over === "y" ? "Left and right swap." : over === "x" ? "Front and back swap." : undefined}
-          />
-          {over && (
-            <div className="turn-pic">
-              <TurnPicture about={over} width={width} height={height} />
-              <div className="turn-caps">
-                <span>before{after !== null ? `: side ${after - 1} up` : ""}</span>
-                <span>after{after !== null ? `: side ${after} up` : ""}</span>
-              </div>
-            </div>
+          <div className="turn-pic">
+            <TurnPicture rotation={shown} stock={stock} busy={swing !== null} press={press} />
+          </div>
+          <div className="turn-visit">
+            <button className="link" onClick={undo} disabled={visit.length === 0 || swing !== null}>
+              Undo
+            </button>
+            <button className="link" onClick={asItLay} disabled={swing !== null}>
+              As it lay
+            </button>
+          </div>
+          {ends && <p className="derived turn-says">{ends}</p>}
+          {moves !== null && (
+            <>
+              <div className="turn-lab">At the machine</div>
+              <ol className="turn-moves">
+                {moves.length > 0 ? moves.map((words, i) => <li key={i}>{words}</li>) : <li className="muted">No move: it lies as it lay.</li>}
+              </ol>
+            </>
           )}
-          {said && <p className="derived">{said}</p>}
         </section>
         <section>
           <dl className="turn-facts">

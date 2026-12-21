@@ -4,7 +4,8 @@
 import type { StepSide, TurnAxis } from "../core/types";
 import { fmt } from "./model";
 import { originShort, type Origin } from "./origin";
-import { lieWords } from "./turn";
+import { lieOf } from "../model/lying";
+import { fileSide, onEdge, sizeOnSide } from "./sideWords";
 import { turnWhat } from "./turnLine";
 import type { TurnStep } from "../core/types";
 
@@ -30,22 +31,22 @@ export function fileSideLines(
   sides: StepSide[],
   origin: Origin,
   thickness: number,
+  stock?: readonly [number, number, number],
 ): FileSideLines {
   const where = `origin ${originShort(origin)}`;
   if (!listHasTurn(sides)) return { head: `· ${where}`, depths: null };
   const number = side?.side ?? 1;
   if (number <= 1 || !side)
     return { head: `· side 1 · ${where}`, depths: null };
-  const lie = side.lie ? lieWords(side.lie) : "";
-  const said =
-    lie !== "" && lie !== "as laid down"
-      ? `side ${number}, ${lie}`
-      : `side ${number}`;
+  const said = fileSide(side);
+  const lie = lieOf(side.rotation);
+  const size = onEdge(side) && lie ? sizeOnSide(side, lie, stock) : null;
+  const standsTall = size ? `${fmt(size[2])} mm tall` : `${fmt(thickness)} mm thick`;
   return {
     head: `· ${said} · ${where}`,
     depths:
       origin.z === "top"
-        ? `· depths count on material ${fmt(thickness)} mm thick`
+        ? `· depths count on material ${standsTall}`
         : null,
   };
 }
