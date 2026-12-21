@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Step, StepSide } from "../core/types";
 import { defaultInlay, duplicateStep, fileNumbers, isByHand, isInlayBound, isSuppressed, missingFor, newStep, stepSummary, stepToolIds, withSuppressed, withoutOrphans, withoutStep, STEP_LABELS, DEFAULT_SETUP } from "./model";
-import { DEFAULT_ORIGIN } from "./origin";
-import { aboutLetter, aboutWords, canDuplicate, depthsAfterTurn, drawnFromNote, isTurn, lieWords, sideHeadings, sideOf, sidesKey, tailHeading, turnDrawn, turnEdges, turnFacts, turnSaid, turnSentence, turnStep, turnStepFor, turnStepOf, turnedAbout } from "./turn";
+import { aboutLetter, aboutWords, canDuplicate, drawnFromNote, isTurn, lieWords, sideHeadings, sideOf, sidesKey, tailHeading, turnEdges, turnSaid, turnSentence, turnStep, turnStepFor, turnStepOf, turnedAbout } from "./turn";
 import { ARROW_MOVES, FIRST_LIE, moved } from "../model/lie";
 
 const pocket = (id: string): Step => ({ ...newStep("pocket", [0], [], DEFAULT_SETUP), id, name: id });
@@ -90,15 +89,6 @@ describe("the words of a turn", () => {
     expect(turnSentence("x", side("t2", 3, 2, "turned over about X and Y: something"))).toBe("Turned over about X: the back edge is now at the front.");
   });
 
-  it("lists the facts, and the depths only where Z0 is on the top face", () => {
-    expect(turnFacts(DEFAULT_ORIGIN, 12).map((f) => f.label)).toEqual(["Done", "Origin after it", "Depths after it"]);
-    expect(turnFacts(DEFAULT_ORIGIN, 12)[1].text).toBe("bottom left, top face, on the material as it then lies");
-    expect(turnFacts(DEFAULT_ORIGIN, 12)[2].text).toBe("count on the material being 12 mm thick");
-    const bed = { ...DEFAULT_ORIGIN, z: "bed" as const };
-    expect(depthsAfterTurn(bed, 12)).toBeNull();
-    expect(turnFacts(bed, 12).map((f) => f.label)).toEqual(["Done", "Origin after it"]);
-  });
-
   it("says how a side lies in a few words", () => {
     expect(lieWords(null)).toBe("as laid down");
     expect(lieWords("turned over about Y: the left edge is now on the right")).toBe("turned over about Y");
@@ -123,7 +113,7 @@ describe("the sides in the list", () => {
   it("puts a heading over each stretch, the turn staying in the side it ends", () => {
     const heads = sideHeadings(list, sides, "bottom left, top face");
     expect(heads.map((h) => h?.name ?? null)).toEqual(["Side 1", null, null, "Side 2"]);
-    expect(heads[0]).toEqual({ side: 1, name: "Side 1", lie: "as laid down", origin: "bottom left, top face" });
+    expect(heads[0]).toEqual({ side: 1, name: "Side 1", lie: "as laid down", size: null, origin: "bottom left, top face" });
     expect(heads[3]).toMatchObject({ lie: "turned over about Y" });
   });
 
@@ -165,50 +155,6 @@ describe("the sides in the list", () => {
   });
 });
 
-describe("the picture of a turn", () => {
-  it("marks the left edge before and the right edge after a turn about Y, a line down the middle", () => {
-    const d = turnDrawn("y", 120, 60);
-    expect(d.before.mark.x1).toBe(d.before.x);
-    expect(d.before.mark.x2).toBe(d.before.x);
-    expect(d.after.mark.x1).toBe(d.after.x + d.after.w);
-    expect(d.after.mark.y1).toBeLessThan(d.after.mark.y2);
-    expect(d.axis.letter).toBe("Y");
-    expect(d.axis.x1).toBe(d.axis.x2);
-    expect(d.axis.x1).toBeCloseTo(d.before.x + d.before.w / 2);
-  });
-
-  it("marks the back edge before and the front edge after a turn about X", () => {
-    const d = turnDrawn("x", 120, 60);
-    // The back is the top of the picture, the front its bottom.
-    expect(d.before.mark.y1).toBe(d.before.y);
-    expect(d.before.mark.y2).toBe(d.before.y);
-    expect(d.after.mark.y1).toBe(d.after.y + d.after.h);
-    expect(d.axis.letter).toBe("X");
-    expect(d.axis.y1).toBe(d.axis.y2);
-  });
-
-  it("draws the plate in the stock's proportions, inside the picture, and the origin stays bottom left", () => {
-    for (const [w, h] of [[120, 60], [60, 120], [300, 20], [10, 10]]) {
-      const d = turnDrawn("y", w, h);
-      expect(d.before.w / d.before.h).toBeCloseTo(w / h);
-      expect(d.after.w).toBeCloseTo(d.before.w);
-      for (const p of [d.before, d.after]) {
-        expect(p.x).toBeGreaterThanOrEqual(0);
-        expect(p.x + p.w).toBeLessThanOrEqual(d.view.w);
-        expect(p.y + p.h + 12).toBeLessThanOrEqual(d.view.h);
-        expect(p.origin).toEqual({ x: p.x, y: p.y + p.h });
-      }
-      expect(d.arrow.x2).toBeLessThan(d.after.x);
-      expect(d.arrow.x1).toBeGreaterThan(d.before.x + d.before.w);
-    }
-  });
-
-  it("draws 2 to 1 for a stock with no size", () => {
-    const d = turnDrawn("y", 0, 0);
-    expect(d.before.w / d.before.h).toBeCloseTo(2);
-  });
-});
-
 describe("the headings of a list with two turns in a row, and of a turn last", () => {
   const tl = "turned over about Y: the left edge is now on the right";
   it("says of a side that begins with a turn how the material lies on it, not as laid down", () => {
@@ -231,7 +177,7 @@ describe("the headings of a list with two turns in a row, and of a turn last", (
   it("shows a heading after a turn that is last, and none otherwise", () => {
     const steps = [pocket("a"), turn("t")];
     const said = [side("a", 1, 0), side("t", 2, 1, tl)];
-    expect(tailHeading(steps, said, "o")).toEqual({ side: 2, name: "Side 2", lie: "turned over about Y", origin: "o" });
+    expect(tailHeading(steps, said, "o")).toEqual({ side: 2, name: "Side 2", lie: "turned over about Y", size: null, origin: "o" });
     expect(sideHeadings(steps, said, "o").map((h) => h?.name ?? null)).toEqual(["Side 1", null]);
     expect(tailHeading([...steps, pocket("c")], [...said, side("c", 2, 1, tl)], "o")).toBeNull();
     expect(tailHeading([pocket("a")], [side("a", 1, 0)], "o")).toBeNull();

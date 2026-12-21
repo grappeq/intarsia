@@ -72,7 +72,8 @@ import { useApp, useDispatch, type PanelPage } from "../state/store";
 import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
-import { isTurn, sideHeadings, tailHeading, turnStep } from "../state/turn";
+import { isTurn, sideHeadings, tailHeading } from "../state/turn";
+import { newTurn } from "../state/turnPanel";
 import { useStepSides } from "../state/useStepSides";
 import { usePickSide } from "../state/pickSide";
 import { insertAt, newStepPlace } from "../model/newStepPlace";
@@ -345,7 +346,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   drill: "Drills a hole at the centre of each shape, as wide as the drill: to a depth or right through.",
   thread: "Mills a screw thread in the hole at the centre of each shape, with a thread mill: to a length or right through.",
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
-  turn: "Done by hand, with no file: the material is turned over, about X or about Y. The steps below it are cut from the side that is then up.",
+  turn: "Done by hand, with no file: the material is turned to lie another way, by quarter turns. The steps below it are cut from the side that is then up.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
 
@@ -442,7 +443,7 @@ function StepsSection({ design }: { design: Design }) {
     });
   // A turn goes at the end of the list, about Y, and is dragged to where the material is turned.
   const addTurn = () => {
-    const step = turnStep(project.steps, "y", project.base.material);
+    const step = newTurn(project.steps, project.base.material);
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
@@ -452,14 +453,16 @@ function StepsSection({ design }: { design: Design }) {
   // A heading over each stretch of the list between turns, once a turn counts in it.
   const sides = useStepSides();
   const headingOrigin = originShort(originOf(project.base.origin));
-  const headings = sideHeadings(project.steps, sides, headingOrigin);
+  const stock: [number, number, number] | undefined = design ? [design.width * design.scale, design.height * design.scale, project.base.thickness] : undefined;
+  const headings = sideHeadings(project.steps, sides, headingOrigin, stock);
   const sideOf = (step: Step) => sides.find((s) => s.stepId === step.id);
   // A turn last in the list begins a side nothing is in yet: its heading stands after it, so that the next step is seen to land there.
-  const tail = tailHeading(project.steps, sides, headingOrigin);
+  const tail = tailHeading(project.steps, sides, headingOrigin, stock);
   const headingOf = (h: NonNullable<typeof tail>) => (
     <>
       <h3 className="side-name">{h.name}</h3>
       <span>{h.lie}</span>
+      {h.size && <span>{h.size}</span>}
       <span>origin {h.origin}</span>
     </>
   );
@@ -619,7 +622,7 @@ function StepsSection({ design }: { design: Design }) {
             onBlur={() => setAbout(null)}
           >
             <StepIcon type="turn" />
-            <strong>Turn over</strong>
+            <strong>Turn</strong>
           </button>
         </div>
         {project.steps.some((j) => isInlay(j.task)) && (
