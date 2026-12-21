@@ -9,7 +9,7 @@ import { useApp, useDispatch } from "./store";
 export function useSelectionOfFace(): void {
   const { project, selection, arranging } = useApp();
   const dispatch = useDispatch();
-  const { face } = usePickView();
+  const { face } = usePickView(false);
   const design = project.design;
   useEffect(() => {
     if (arranging) return;

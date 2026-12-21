@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
@@ -18,7 +18,8 @@ import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { usePickView } from "../state/pickingNow";
-import { liveSwing, liveSwingPose, NO_SWING_POSE, subscribeSwing, type SwingPose } from "../state/turnSwingLive";
+import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
+import { copyCamera, directionOf, shiftedCamera, stockCentre, turnFitDistance, type CameraKept } from "../model/turnCamera";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
@@ -88,6 +89,8 @@ interface Scene {
   sync: () => void;
   /** Called when the part or its writing has changed: puts a swung part back if its turn came to nothing. */
   settle: () => void;
+  /** Puts the pose of a swing back to none, where no swing is live. */
+  resetPose: () => void;
 }
 
 interface Props {
@@ -123,7 +126,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const picked: Picked = active ? stepPicked(active) : { ids: selection, levels: selectedLevels };
   const turns = usePartTurns(design);
   // The side the view shows: the part, its shapes and their tags as the material lies when that side is up. Not while the drawing is edited.
-  const pick = usePickView();
+  const pick = usePickView(true);
   const lay = arranging ? null : pick.lie;
   const turnOpen = !arranging && pick.turn === true;
   const face = arranging ? "top" : pick.face;
@@ -133,7 +136,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const [width, depth, thickness] = sizeLying(lay ?? FIRST_LIE, stock);
   const marked = useUnreachedMark(project.id);
   const parts = useMemo(() => shownLying(laid, lay, stock), [laid, lie, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
-  const key = `${laidKey}|${lie}`;
+  const key = `${laidKey}|${lie}|${turnOpen}`;
   // The parts as the scene is made of them, read when it is made.
   const shown = useRef(parts);
   shown.current = parts;
@@ -151,6 +154,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const [faceMenu, setFaceMenu] = useState<FaceMenuAt | null>(null);
   const closeFaceMenu = useCallback(() => setFaceMenu(null), []);
   const ringsFor = arranging && turns.alone ? turns.alone.id : null;
+  // The camera of an open turn: the one kept from before it was opened, and where the camera is now (the user's own zoom and orbit).
+  const turnCam = useRef<{ saved: CameraKept | null; now: { position: [number, number, number]; target: [number, number, number] } | null }>({ saved: null, now: null });
+  // Whether a swing is going on: a change of it makes this drawn again, so that the pose is put back after React has committed.
+  const swingLive = useSyncExternalStore(subscribeSwing, () => liveSwing() !== null, () => false);
   const live = useRef<Live>(null as unknown as Live);
   live.current = {
     editing: arranging,
@@ -446,21 +453,53 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const camera = new THREE.PerspectiveCamera(35, 1, reach / 100, reach * 40);
     camera.up.set(0, 0, 1);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(centre);
+    // With a turn open the camera looks at the stock's own centre, whichever way it lies; otherwise at the middle of all that is in view.
+    const aim = turnOpen ? new THREE.Vector3(...stockCentre([width, depth, thickness])) : centre;
+    controls.target.copy(aim);
     let userMoved = false;
     controls.addEventListener("start", () => (userMoved = true));
-    // While a turn is open the material may stand another way up with each click: the view is refitted to the stock, from the side the
-    // camera was on, so that material standing on an edge is not out of frame. Otherwise the camera is kept as it was.
+    // A turn that is open: opening it fits the view to the stock in any lie, from the side the camera was on; each click after that keeps
+    // the user's zoom and orbit and moves the target to the stock's new centre; closing it gives back the camera kept before it was
+    // opened. Otherwise the camera is kept as it was.
+    const turnNow = turnCam.current;
     let refitDir: THREE.Vector3 | null = null;
-    if (keepCamera?.position && keepCamera.target && turnOpen) {
-      const dir = new THREE.Vector3(...keepCamera.position).sub(new THREE.Vector3(...keepCamera.target));
-      if (dir.lengthSq() > 1e-9) refitDir = dir.normalize();
-    } else if (keepCamera?.position && keepCamera.target) {
-      camera.position.set(...keepCamera.position);
-      controls.target.set(...keepCamera.target);
-      controls.update();
-      userMoved = true;
+    if (turnOpen) {
+      if (!turnNow.saved) {
+        turnNow.saved = copyCamera(keepCamera);
+        turnNow.now = null;
+      }
+      if (turnNow.now) {
+        const next = shiftedCamera(turnNow.now, [aim.x, aim.y, aim.z]);
+        camera.position.set(...next.position);
+        controls.target.set(...next.target);
+        controls.update();
+        userMoved = true;
+      } else {
+        const dir = directionOf(turnNow.saved);
+        if (dir) refitDir = new THREE.Vector3(...dir);
+      }
+    } else {
+      if (turnNow.saved) {
+        // The turn is closed: the camera from before it was opened is the one kept.
+        if (keepCamera) {
+          delete keepCamera.position;
+          delete keepCamera.target;
+          Object.assign(keepCamera, turnNow.saved);
+        }
+        turnNow.saved = null;
+        turnNow.now = null;
+      }
+      if (keepCamera?.position && keepCamera.target) {
+        camera.position.set(...keepCamera.position);
+        controls.target.set(...keepCamera.target);
+        controls.update();
+        userMoved = true;
+      }
     }
+    const markCamera = () => {
+      if (!turnOpen) return;
+      turnNow.now = { position: camera.position.toArray() as [number, number, number], target: controls.target.toArray() as [number, number, number] };
+    };
     const render = () => {
       renderer.render(scene, camera);
       placeTags();
@@ -469,7 +508,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     let onCamera: () => void = () => undefined;
     controls.addEventListener("change", () => {
       onCamera();
-      if (keepCamera && userMoved) {
+      markCamera();
+      if (keepCamera && userMoved && !turnOpen) {
         keepCamera.position = camera.position.toArray();
         keepCamera.target = controls.target.toArray();
       }
@@ -717,7 +757,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       };
       swing = requestAnimationFrame(step);
     };
-    view.current = { sync, settle };
+    view.current = { sync, settle, resetPose: () => undefined };
 
     const press = pressTracker();
     // "Bring this face up": a right click on a face of a part, or a finger held on it, opens the menu. Not while the drawing is edited.
@@ -807,26 +847,37 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       render();
     };
     const sceneLie = lieKey(lay);
+    // The swing last followed: where it ends, this scene is left as the scene of the next lie looks, until React makes that one (or, with
+    // no turn open, `resetPose` puts it back). It is never put back to none on its own, or the old lie would show for a frame.
+    let last: LiveSwing | null = null;
     const follow = (): boolean => {
       const now = liveSwing();
       if (!now || lieKey(now.from) !== sceneLie) return false;
+      last = now;
       pose(liveSwingPose(now, stockSize));
       return true;
     };
-    let cleared = 0;
     const onSwing = () => {
-      cancelAnimationFrame(cleared);
-      if (follow()) return;
-      // Cleared: put back once the scene for the new lie, if one is made, has had its turn; not at once, or the old lie flashes.
-      if (!liveSwing()) cleared = requestAnimationFrame(() => pose(NO_SWING_POSE));
+      if (follow() || liveSwing()) return;
+      const ended = poseWhenSwingEnds(last, sceneLie, stockSize);
+      if (ended) pose(ended);
     };
     const unsubscribe = subscribeSwing(onSwing);
     world.matrix.identity();
     follow();
+    if (view.current) {
+      view.current.resetPose = () => {
+        if (liveSwing() || !last) return;
+        last = null;
+        pose(NO_SWING_POSE);
+      };
+    }
 
     const frame = () => {
-      camera.position.copy(centre).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(viewDistance(spans, camera.fov, camera.aspect)));
+      const distance = turnOpen ? turnFitDistance([width, depth, thickness], camera.fov, camera.aspect) : viewDistance(spans, camera.fov, camera.aspect);
+      camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance));
       controls.update();
+      markCamera();
     };
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;
@@ -845,7 +896,6 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     return () => {
       view.current = null;
       unsubscribe();
-      cancelAnimationFrame(cleared);
       cancelAnimationFrame(moveFrame);
       cancelAnimationFrame(swing);
       // A swing the scene is made anew in the middle of is not dropped: the turn is made at once.
@@ -879,7 +929,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     // `key` stands for the parts: their triangles and where they lie.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, width, depth, thickness, color, keepCamera]);
+  }, [key, width, depth, thickness, color, keepCamera, turnOpen]);
+
+  // The scene's effect is above, so this runs after it: the pose of a swing is put back once no swing is live and no turn is open. With
+  // a turn open it waits for the scene of the new lie, which starts with none; shown unturned here, the old lie would flash.
+  useEffect(() => {
+    if (poseIsReset(swingLive, turnOpen)) view.current?.resetPose();
+  });
 
   const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading);
   return (

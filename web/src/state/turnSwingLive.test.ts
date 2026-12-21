@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { ARROW_MOVES, FIRST_LIE, moved, sizeLying } from "../model/lie";
-import { liveSwing, liveSwingPose, NO_SWING_POSE, setLiveSwing, subscribeSwing } from "./turnSwingLive";
+import { ARROW_MOVES, FIRST_LIE, moved, sizeLying, type Arrow, type Rot } from "../model/lie";
+import { lieKey, pointLying } from "../model/lying";
+import { liveSwing, liveSwingPose, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, setLiveSwing, subscribeSwing } from "./turnSwingLive";
 
 const STOCK: [number, number, number] = [110, 70, 10];
 const apply = (m: readonly (readonly number[])[], offset: number[], p: number[]) => [0, 1, 2].map((i) => m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + offset[i]);
@@ -54,5 +55,53 @@ describe("the swing shared with the 3D view", () => {
     const over = liveSwingPose({ from: FIRST_LIE, arrow: "rollLeft", t: 3 }, STOCK);
     const end = liveSwingPose({ from: FIRST_LIE, arrow: "rollLeft", t: 1 }, STOCK);
     expect(over).toEqual(end);
+  });
+});
+
+describe("the pose at the end of a swing", () => {
+  const arrows = Object.keys(ARROW_MOVES) as Arrow[];
+  // All 24 lies: the first, and each reached by one move from the first, and again from those.
+  const lies = (): Rot[] => {
+    const seen = new Map<string, Rot>([[lieKey(FIRST_LIE), FIRST_LIE]]);
+    for (let round = 0; round < 4; round++) for (const lie of [...seen.values()]) for (const arrow of arrows) {
+      const next = moved(lie, ARROW_MOVES[arrow]);
+      seen.set(lieKey(next), next);
+    }
+    return [...seen.values()];
+  };
+  // The eight corners of a stock with three different sides, as the first lie has them.
+  const corners = (): [number, number, number][] => {
+    const out: [number, number, number][] = [];
+    for (const x of [0, STOCK[0]]) for (const y of [0, STOCK[1]]) for (const z of [0, STOCK[2]]) out.push([x, y, z]);
+    return out;
+  };
+
+  it("has all 24 lies to start from", () => expect(lies()).toHaveLength(24));
+
+  it("puts every corner of the old scene where the scene of the next lie has it, for every arrow from every lie", () => {
+    for (const from of lies()) for (const arrow of arrows) {
+      const pose = liveSwingPose({ from, arrow, t: 1 }, STOCK);
+      const next = moved(from, ARROW_MOVES[arrow]);
+      for (const corner of corners()) {
+        const q = pointLying(from, STOCK, corner);
+        const want = pointLying(next, STOCK, corner);
+        close(apply(pose.matrix, pose.offset, q), want);
+      }
+    }
+  });
+
+  it("is the pose at t = 1 for the scene that swung, and none for another lie's", () => {
+    const last = { from: FIRST_LIE, arrow: "tipAway" as Arrow, t: 0.4 };
+    expect(poseWhenSwingEnds(last, lieKey(FIRST_LIE), STOCK)).toEqual(liveSwingPose({ ...last, t: 1 }, STOCK));
+    expect(poseWhenSwingEnds(last, lieKey(moved(FIRST_LIE, ARROW_MOVES.tipAway)), STOCK)).toBeNull();
+    expect(poseWhenSwingEnds(null, lieKey(FIRST_LIE), STOCK)).toBeNull();
+  });
+
+  it("is put back to none only with no swing live and no turn open", () => {
+    expect(poseIsReset(false, false)).toBe(true);
+    expect(poseIsReset(true, false)).toBe(false);
+    // A turn still open waits for the scene of the new lie, so that the old lie is not shown unturned for a frame.
+    expect(poseIsReset(false, true)).toBe(false);
+    expect(poseIsReset(true, true)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
 // each frame of a swing and clears it at the end; the view reads it. Free of the window: a plain store with subscribers, and the
 // arithmetic of the pose the view gives its scene.
 
-import { useSyncExternalStore } from "react";
+import { lieKey } from "../model/lying";
 import { ARROW_MOVES, moved, sizeLying, type Arrow, type Rot } from "../model/lie";
 import { eased, rotationAbout, type Mat } from "../model/turnPicture";
 
@@ -31,9 +31,6 @@ export function subscribeSwing(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
-/** The swing now, in a component. */
-export const useLiveSwing = (): LiveSwing | null => useSyncExternalStore(subscribeSwing, liveSwing, liveSwing);
-
 /** How the scene's content is put while it swings: the point `p` of the scene goes to `matrix * p + offset`. */
 export interface SwingPose {
   matrix: Mat;
@@ -60,3 +57,18 @@ export function liveSwingPose(swing: LiveSwing, stock: readonly [number, number,
   const rc = [0, 1, 2].map((i) => matrix[i][0] * c0[0] + matrix[i][1] * c0[1] + matrix[i][2] * c0[2]);
   return { matrix, offset: [c[0] - rc[0], c[1] - rc[1], c[2] - rc[2]] };
 }
+
+/**
+ * The pose a scene made for the lie `sceneLie` is left in when the swing `last` ends: the end of that swing, which looks as the scene for
+ * the next lie does, so that there is no frame of the old lie unturned while React makes the new scene. Null where the swing was of
+ * another lie: the scene is not the one that swung.
+ */
+export function poseWhenSwingEnds(last: LiveSwing | null, sceneLie: string, stock: readonly [number, number, number]): SwingPose | null {
+  return last && lieKey(last.from) === sceneLie ? liveSwingPose({ ...last, t: 1 }, stock) : null;
+}
+
+/**
+ * Whether the scene's pose is put back to none, once React has committed: where no swing is live and no turn is open. With a turn open
+ * the pose waits for the scene of the new lie, which starts with none; a turn that is closed leaves no rotation behind.
+ */
+export const poseIsReset = (swingLive: boolean, turnOpen: boolean): boolean => !swingLive && !turnOpen;

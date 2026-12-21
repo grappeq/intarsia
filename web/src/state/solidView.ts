@@ -29,7 +29,7 @@ export function drawnStepOpen(step: Pick<Step, "task" | "regionIds"> | undefined
 
 /**
  * Whether the 3D view is shown while a turn step is open: where there is a part, unless the drawing was asked for while the turn is
- * open (`chosen`). It is never the flat page of an edge, which cannot show the material turning.
+ * open (`chosen`). With it off, the drawing or the edge's page is the switch's side, as without a turn.
  */
 export const turnSolidShown = (hasModels: boolean, chosen?: boolean): boolean => hasModels && (chosen ?? true);
 

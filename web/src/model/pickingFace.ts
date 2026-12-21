@@ -53,14 +53,22 @@ export function turnView(sides: readonly StepSide[], steps: readonly Step[], ste
   return { side, face: upOf(lie), lie: isFirstLie(lie) ? null : lie, turn: true };
 }
 
+/** Whether a turn step is open (and the drawing is not being edited): the only time the 3D view shows the material as the turn leaves it. */
+export const turnIsOpen = (steps: readonly Step[], activeStepId: string | null, arranging: boolean): boolean => {
+  if (arranging) return false;
+  const open = steps.find((step) => step.id === activeStepId);
+  return open !== undefined && isTurn(open.task);
+};
+
 /**
  * What the 3D view shows and shapes are picked for. A step open, not one done by hand, says it by its own side; with none open, or
  * one done by hand, it is the side the switch is on (`choice`), and the first side where it is on none that the list has. A list with
  * no turn that counts shows the first side, whatever is asked.
  */
-export function pickView(sides: readonly StepSide[], steps: readonly Step[], activeStepId: string | null, choice: number | null): PickView {
+export function pickView(sides: readonly StepSide[], steps: readonly Step[], activeStepId: string | null, choice: number | null, withTurn = true): PickView {
   const open = steps.find((step) => step.id === activeStepId);
-  if (open && isTurn(open.task)) return turnView(sides, steps, open as Step & { task: TurnStep });
+  // Only the 3D view follows an open turn (`withTurn`); the drawing and the pages are of the switch's side, as they were.
+  if (withTurn && open && isTurn(open.task)) return turnView(sides, steps, open as Step & { task: TurnStep });
   if (sides.length === 0 || !otherFaceComesUp(sides)) return FIRST_VIEW;
   const active = steps.find((step) => step.id === activeStepId);
   if (active && !isByHand(active.task)) {

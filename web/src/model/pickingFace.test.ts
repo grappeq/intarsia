@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Step, StepSide } from "../core/types";
-import { FIRST_VIEW, insertionIndex, newStepSide, pickView, switchSides } from "./pickingFace";
+import { FIRST_VIEW, insertionIndex, newStepSide, pickView, switchSides, turnIsOpen } from "./pickingFace";
 import { pocket, turn } from "./testParts";
 import { ARROW_MOVES, moved, type Rot } from "./lie";
 
@@ -162,5 +162,21 @@ describe("what the view shows with a turn step open", () => {
       expect(pickView(sides, list, id, 2)).toMatchObject({ side: 2, face: "bottom" });
       expect(pickView(sides, list, id, null)).toBe(FIRST_VIEW);
     }
+  });
+
+  it("leaves the drawing's view as the switch has it where the 3D view is not asked to follow (withTurn off)", () => {
+    // No parts, no 3D, or 3D off: the canvas asks without the turn, and a tipped turn leaves the switch's side, as before it.
+    expect(pickView([], [tip("t1")], "t1", null, false)).toBe(FIRST_VIEW);
+    expect(pickView(sides, steps, "t1", 2, false)).toMatchObject({ side: 2, face: "bottom" });
+    expect(pickView(sides, steps, "t1", 2, false).turn).toBeUndefined();
+    expect(pickView(sides, steps, "t1", null, false)).toBe(FIRST_VIEW);
+  });
+
+  it("says a turn is open only for a turn step, and not while the drawing is edited", () => {
+    const list = [pocket("a", []), turn("t1")];
+    expect(turnIsOpen(list, "t1", false)).toBe(true);
+    expect(turnIsOpen(list, "t1", true)).toBe(false);
+    expect(turnIsOpen(list, "a", false)).toBe(false);
+    expect(turnIsOpen(list, null, false)).toBe(false);
   });
 });

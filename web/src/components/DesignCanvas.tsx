@@ -36,6 +36,7 @@ import { pageNote } from "../model/edgeView";
 import { EdgePage } from "./EdgePage";
 import { onOtherFace } from "../model/tiedLook";
 import { usePickView } from "../state/pickingNow";
+import { turnIsOpen } from "../model/pickingFace";
 import { thicknessLying } from "../model/lyingAt";
 import { useSelectionOfFace } from "../state/useSelectionOfFace";
 import { useUnreachedMark } from "../state/unreachedMark";
@@ -191,7 +192,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const sideNote = sideStep && !isByHand(sideStep.task) ? drawnFromNote(sideOf(sides, sideStep.id)) : null;
   // The face shapes are picked for: the open step's, or the switch's. The shapes of the face first underneath are drawn dashed, where
   // they lie underneath, only while it is up; those of the face first up are then drawn but not picked.
-  const { face, side: pickedSide, lie: pickedLie, turn: turnOpen = false } = usePickView();
+  const { face, side: pickedSide, lie: pickedLie } = usePickView(false);
+  // A turn that is open changes the 3D view only; the drawing and the edge's page stay the switch's side.
+  const turnOpen = turnIsOpen(project.steps, activeStepId, arranging);
   // The stock's thickness as the material lies for that side: the height its shapes' tops and floors are measured against.
   const lyingThick = thicknessLying(pickedLie, design, project.base.thickness);
   useSelectionOfFace();
@@ -342,7 +345,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // A side with an edge up is picked on that edge's own flat page, in place of the drawing; its 3D view is asked for, each time the face changes.
   // While a turn is open the view is the 3D one where there are parts, edge up or not, so that the material is seen turning; 3D is the default.
   const [turnSolid, setTurnSolid] = useState<{ id: string; on: boolean } | null>(null);
-  const edgePicked = !arranging && hasModels && isEdgeFace(face) && !turnOpen;
+  const edgePicked = !arranging && hasModels && isEdgeFace(face);
   const [edgeSolid, setEdgeSolid] = useState(false);
   useEffect(() => setEdgeSolid(false), [face, pickedSide]);
   const solid = turnOpen ? turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });

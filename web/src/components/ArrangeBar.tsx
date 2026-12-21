@@ -52,7 +52,7 @@ export function StageBar() {
   const dispatch = useDispatch();
   const addDrawing = useImportSvg();
   // With an edge's page shown nothing is drawn or edited: its Edit is greyed, with why.
-  const onEdge = !arranging && isEdgeFace(usePickView().face);
+  const onEdge = !arranging && isEdgeFace(usePickView(false).face);
   return (
     <div className="stage-bar">
       <div className="tabs" role="group" aria-label="What a click on the drawing does">
