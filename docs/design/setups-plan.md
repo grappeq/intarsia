@@ -759,7 +759,7 @@ done-test above is a test in the core (`build/tests/turned/edge_check.rs`,
   as a 12 mm cut on the edge's side: found by the tester, mended.
 - **Material left from an edge** is said, and coloured in the picture, only where more
   than a cell is left: one function, `least_said_on_edge`. Giving it no bound says none of
-  it from an edge. The design's pick, not yet the owner's word.
+  it from an edge. The owner's choice of 2026-12-21: "Keep it so".
 - **A place on an edge** is said on that edge's page, also where the edge is up and spun.
 
 The limits kept, each said in `between/edge_maps.rs`:
@@ -821,7 +821,8 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
 2. **Material left, seen from an edge.** Read as it stands it would be said along every
    wall another side cut, since that side's cut shows up to a cell fuller. Two ways:
    say it only where more than a cell is left, or say none of it from an edge.
-   Recommended: the first.
+   Recommended: the first. **Chosen by the owner on 2026-12-21: the first**, as slice 5b
+   built it.
 3. **Slice 5c now, or when it is missed?** Recommended: after 5b, as a slice of its own.
    What is left between sides is what this plan began with, and by hand it is never
    built twice.
