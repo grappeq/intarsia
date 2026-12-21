@@ -240,7 +240,7 @@ describe("the check's facts of what it did not look at", () => {
   it("says the sides and why what lies between the sides is not said, as facts", () => {
     const said = notCheckedAs(part).notChecked!;
     expect(said).toMatchObject({ onSides: [2], sideNames: ["Side 2"], betweenSidesUnsaid: "cutOnEdge" });
-    expect(said.says).toContain("What was cut standing on an edge is not checked against the part");
+    expect(said.says).toContain("The part as the edge sees it was not at hand");
     expect(notCheckedAs({ sides: [] } as unknown as PartChecked)).toEqual({});
   });
 
