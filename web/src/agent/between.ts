@@ -32,6 +32,7 @@ function worstIn(found: (Found & { stepId: string }) | null | undefined, project
 
 /** A side's line: what it did, said as the part's own says it. */
 function sideSays(side: NonNullable<PartChecked["sides"]>[number]): string {
+  if (side.notChecked) return "not checked: the material stood on an edge and a step cut on it; what it cut is not held against the part";
   const bits: string[] = [];
   if (side.tied && usable(side.tied.most)) bits.push(`FAULT: a step of this side tied to the model took up to ${r3(side.tied.most)} mm out of the part`);
   if (side.drawn && usable(side.drawn.most)) bits.push(`a drawn step of this side took up to ${r3(side.drawn.most)} mm out of the part, as drawn`);
@@ -69,6 +70,7 @@ export function betweenAs(part: PartChecked, project: Project) {
             side: side.side,
             face: side.face,
             says: sideSays(side),
+            ...(side.notChecked ? { notChecked: true } : {}),
             tookOutByStepTiedToTheModel: worstIn(side.tied, project),
             tookOutByDrawnStep: worstIn(side.drawn, project),
             ...(side.end ? { left: foundIn(side.end.left), leftSloped: foundIn(side.end.leftSloped), cutInto: foundIn(side.end.cutInto) } : {}),

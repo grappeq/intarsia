@@ -8,7 +8,7 @@ import { isHole } from "../components/holes";
 import { isInlay, regionOwners, stepColor, stockColor } from "../state/model";
 import { againstColour, againstColours, blendHex, thinAgainst, type AgainstKind } from "../components/against";
 import { inkOn } from "../util/colour";
-import { isUnderside } from "../model/shapeFaces";
+import { isEdgeShape, isUnderside } from "../model/shapeFaces";
 
 const round = (n: number) => n.toFixed(2);
 
@@ -23,7 +23,10 @@ export function drawingSvg(project: Project, width: number, lists: ToolLists): {
   // Shapes may lie outside the stock: the picture takes in both.
   let [x0, y0, x1, y1] = [0, 0, design.width, design.height];
   const boxes = new Map<number, [number, number, number, number]>();
-  for (const r of design.regions) {
+  // A part's edge shapes lie on their edge's page, in that page's frame: not on this drawing, and not in its bounds.
+  const onPage = design.regions.filter((r) => !isEdgeShape(r.feature));
+  const edgeShapes = design.regions.length - onPage.length;
+  for (const r of onPage) {
     const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const [x, y] of r.outer) {
       box[0] = Math.min(box[0], x);
@@ -50,7 +53,7 @@ export function drawingSvg(project: Project, width: number, lists: ToolLists): {
     return (b[2] - b[0]) * (b[3] - b[1]);
   };
   // Large shapes first, so that what lies inside one is drawn over it.
-  const regions = [...design.regions].sort((a, b) => area(b.id) - area(a.id));
+  const regions = [...onPage].sort((a, b) => area(b.id) - area(a.id));
   const shapes = regions
     .map((r) => {
       const owner = owners.get(r.id);
@@ -75,7 +78,7 @@ export function drawingSvg(project: Project, width: number, lists: ToolLists): {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="system-ui, sans-serif">` +
     `<rect width="${width}" height="${height}" fill="#f4f1ea"/>` +
-    `<text x="${pad}" y="20" font-size="13" fill="#2b2114">Stock ${round(design.width)} × ${round(design.height)} mm, origin at its lower left. Numbers are shape ids${design.regions.some((r) => isUnderside(r.feature)) ? "; dashed ↓ ones are of the part's face first underneath, where they lie, for steps cut from the side that has it up" : ""}.</text>` +
+    `<text x="${pad}" y="20" font-size="13" fill="#2b2114">Stock ${round(design.width)} × ${round(design.height)} mm, origin at its lower left. Numbers are shape ids${design.regions.some((r) => isUnderside(r.feature)) ? "; dashed ↓ ones are of the part's face first underneath, where they lie, for steps cut from the side that has it up" : ""}${edgeShapes > 0 ? `. ${edgeShapes} shape${edgeShapes === 1 ? "" : "s"} of the part's edges ${edgeShapes === 1 ? "is" : "are"} not drawn: they lie on their edge's page, not on this one` : ""}.</text>` +
     `<rect x="${px(0)}" y="${py(design.height)}" width="${round(design.width * s)}" height="${round(design.height * s)}" fill="${stock}" stroke="#2b2114" stroke-width="1.5"/>` +
     shapes +
     labels +
