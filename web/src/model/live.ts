@@ -4,7 +4,7 @@
 
 import { host, type Host } from "../agent/host";
 import { core } from "../core/client";
-import type { FoundShape, PlacedModel, Project } from "../core/types";
+import type { Face, FoundShape, PlacedModel, Project } from "../core/types";
 import type { GivenPart } from "../core/protocol";
 import * as models from "../storage/db";
 import * as home from "../storage/home";
@@ -16,7 +16,7 @@ import { forgetUnreadable } from "./maps";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
 import { createUnreachedNotes } from "./unreached";
-import { createUndersideKeeper, projectForFaces, undersideAsked, withUndersideFound } from "./undersides";
+import { createUndersideKeeper, facesAsked, projectForFaces, withFacesFound } from "./undersides";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
@@ -80,21 +80,22 @@ async function featuresNoted(part: ReadPart, model: PlacedModel): Promise<Found>
   return withSetAside(found, part);
 }
 
-/** The core's shapes of a part seen from the face first underneath, placed as `model` says, for the material of `project`. */
-async function undersideNoted(part: ReadPart, model: PlacedModel, project: Project): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesOfFace", model.fingerprint, model, bodyRange(part, model.body), projectForFaces(project), "bottom", sent(part, withPart)));
+/** The core's shapes of a part seen from `face`, the face first underneath or an edge, placed as `model` says, for the material of `project`. */
+async function faceNoted(part: ReadPart, model: PlacedModel, project: Project, face: Face): Promise<Found> {
+  const found = await withGiven((withPart) => core.call("modelFeaturesOfFace", model.fingerprint, model, bodyRange(part, model.body), projectForFaces(project), face, sent(part, withPart)));
   return withSetAside(found, part);
 }
 
 /**
- * The core's shapes of a part and what it found that is no shape, with, while a turn over counts in the open project, its shapes
- * seen from the face first underneath after those of the face first up. What a part's shapes are written from.
+ * The core's shapes of a part and what it found that is no shape, with, for each face a turn of the open project brings up or a step
+ * holds shapes of (the underside and the edges), its shapes seen from there after those of the face first up. What a part's shapes are
+ * written from.
  */
 async function featuresBoth(part: ReadPart, model: PlacedModel): Promise<Found> {
   const top = await featuresNoted(part, model);
   const project = host()?.state().project;
-  const under = project?.design && undersideAsked(project) ? () => undersideNoted(part, model, project) : null;
-  return withUndersideFound(top, under);
+  const faces = project?.design ? facesAsked(project) : [];
+  return withFacesFound(top, project ? faces.map((face) => [face, () => faceNoted(part, model, project, face)] as const) : []);
 }
 
 /** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
@@ -113,9 +114,9 @@ export const unreachedNotes = createUnreachedNotes(async (project, model) => {
   return withGiven((withPart) => core.call("modelUnreached", model.fingerprint, bodyRange(part, model.body), projectForFaces(project), model.id, sent(part, withPart)));
 });
 
-/** The shapes of a part's underside through the core, for the keeper of them (`createUndersideKeeper`). */
+/** The shapes of a part's other faces, the underside's and the edges', through the core, for the keeper of them (`createUndersideKeeper`). */
 export const undersideKeeper = createUndersideKeeper(
-  async (model, project) => (await undersideNoted(await partOf(model.fingerprint), model, project)).shapes,
+  async (model, project, face) => (await faceNoted(await partOf(model.fingerprint), model, project, face)).shapes,
   (model, note) => featureNotes.say(model, note),
 );
 

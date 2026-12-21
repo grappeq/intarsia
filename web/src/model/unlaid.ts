@@ -1,10 +1,14 @@
 // A part that stands higher than the stock is thick cannot be laid on its other face (`placed_as_lying` in the core): it has no
-// shapes seen from there, and what was kept of them would hang below the stock's bottom, which a project cannot be saved with. Such a
-// part has its underside shapes that no step holds taken out of the drawing, and those a step holds marked lost (cut by nothing, so
-// that the step says it lacks them, with their heights kept in range), in the change that makes it so. Free of the window and the core.
+// shapes seen from there, and what was kept of them would hang below the stock's bottom, which a project cannot be saved with. The same
+// for a part seen from an edge that is turned in its place by other than quarter turns or does not stand inside the material between
+// that edge and the one opposite (`edgeUnseen`). Such a part has its shapes of that face that no step holds taken out of the drawing,
+// and those a step holds marked lost (cut by nothing, so that the step says it lacks them, with their heights kept in range), in the
+// change that makes it so. Free of the window and the core.
 
-import type { DesignRegion, Feature, PlacedModel, Project } from "../core/types";
-import { isUnderside } from "./shapeFaces";
+import type { DesignRegion, Face, Feature, PlacedModel, Project } from "../core/types";
+import { edgeUnseen } from "./edgePage";
+import { faceOfShape, isOtherFace } from "./shapeFaces";
+import { stockOf } from "./undersideThickness";
 
 /** The least a lift or a height is taken to be: the core's `SLACK` in `turn/place.rs`. */
 const SLACK = 1e-6;
@@ -13,6 +17,13 @@ const SLACK = 1e-6;
 export function cannotLayOver(model: Pick<PlacedModel, "lift" | "size">, thickness: number): boolean {
   const lift = (model.lift ?? 0) > SLACK ? model.lift! : 0;
   return lift + (model.size?.[2] ?? 0) > thickness + SLACK;
+}
+
+/** Whether a part cannot be seen from `face` in the project's material: laid on its other face for the underside, stood on that edge for an edge. Never for the face first up. */
+export function cannotSee(model: Pick<PlacedModel, "at" | "size" | "turn" | "lift">, face: Face, project: Pick<Project, "design" | "base">): boolean {
+  if (face === "top") return false;
+  if (face === "bottom") return cannotLayOver(model, project.base.thickness);
+  return edgeUnseen(model, face, stockOf(project)) !== null;
 }
 
 /** The core's words for a part that cannot be laid over, for its card. */
@@ -29,19 +40,23 @@ function inRange(feature: Feature): Feature {
 }
 
 /**
- * The project with the underside shapes of every part that cannot be laid over taken out where no step holds them, and marked lost
- * where one does. The same project where there is nothing of the kind.
+ * The project with the shapes of the other faces of every part that cannot be seen from there (`cannotSee`) taken out where no step
+ * holds them, and marked lost where one does. The same project where there is nothing of the kind.
  */
 export function withUndersideUnlaid(project: Project): Project {
   const design = project.design;
-  if (!design || !design.regions.some((region) => isUnderside(region.feature))) return project;
-  const unlaid = new Set((design.models ?? []).filter((model) => cannotLayOver(model, project.base.thickness)).map((model) => model.id));
-  if (unlaid.size === 0) return project;
+  if (!design || !design.regions.some((region) => isOtherFace(region.feature))) return project;
+  const models = new Map((design.models ?? []).map((model) => [model.id, model]));
+  const unlaid = (feature: Feature): boolean => {
+    const model = models.get(feature.model);
+    return model !== undefined && cannotSee(model, faceOfShape(feature), project);
+  };
+  if (!design.regions.some((region) => isOtherFace(region.feature) && unlaid(region.feature!))) return project;
   const used = new Set(project.steps.flatMap((step) => step.regionIds));
   let changed = false;
   const regions: DesignRegion[] = [];
   for (const region of design.regions) {
-    if (!isUnderside(region.feature) || !unlaid.has(region.feature!.model)) regions.push(region);
+    if (!isOtherFace(region.feature) || !unlaid(region.feature!)) regions.push(region);
     else if (!used.has(region.id)) changed = true;
     else {
       const lost = region.feature!.lost === true && JSON.stringify(inRange(region.feature!)) === JSON.stringify(region.feature);

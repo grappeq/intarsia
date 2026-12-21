@@ -1,12 +1,15 @@
 // A step tied to a part's shapes of a face that is not up where the step stands waits: it keeps its shapes, is marked, and gives no
 // file until it is dragged back, or given shapes of the face that is up. Said in a short line for the step's row and in a sentence
-// for its detail and Export; the core's own refusal (`turn::refusals`) stays what a build says. Free of the window and of the core.
+// for its detail and Export; the core's own refusal (`turn::refusals`) stays what a build says. A step on drawn shapes with an edge up
+// is refused alike, in the core's words (`drawn_on_edge`), and gives no file. Free of the window and of the core.
 
 import type { Design, Project, Step, StepSide } from "../core/types";
 import { sidesCache } from "../state/sidesCache";
 import { sidesKey, sideOf } from "../state/turn";
 import { turnCounts } from "./undersides";
-import { faceOfShape, faceUpAt, sidesWithFace, type KeyFace } from "./shapeFaces";
+import { facesBroughtUp } from "./facesUp";
+import { FACE_WORDS } from "./lie";
+import { faceOfShape, faceUpOn, isEdgeFace, sidesWithFace, type KeyFace } from "./shapeFaces";
 
 /** What a waiting step says of itself. */
 export interface Waiting {
@@ -26,6 +29,13 @@ export function sidesWords(sides: readonly number[]): string {
   return `sides ${sides.slice(0, -1).join(", ")} and ${sides[sides.length - 1]}`;
 }
 
+/** What the core says of a step on drawn shapes with an edge up (`drawn_on_edge`, `turn/page.rs`): an edge has no page to draw on yet. */
+export const drawnOnEdgeWords = (edge: KeyFace): string =>
+  `An edge has no page to draw on yet: drawn shapes are not cut with ${FACE_WORDS[edge]} up. Choose the part's shapes seen from ${FACE_WORDS[edge]}, which can be cut, or move the step.`;
+
+/** "the front edge", "the front edge and the back edge", "the front edge, the face first underneath and the left edge". */
+const facesWords = (faces: readonly KeyFace[]): string => (faces.length === 1 ? FACE_WORDS[faces[0]] : `${faces.slice(0, -1).map((face) => FACE_WORDS[face]).join(", ")} and ${FACE_WORDS[faces[faces.length - 1]]}`);
+
 /**
  * Whether a step waits, and for what: it holds shapes of a part of a face that is not up where it stands (`faceUpAt`), one of the
  * step's side after a turn, or a step before the turn that holds shapes of the underside. Null for a step that holds none, or none of
@@ -34,18 +44,34 @@ export function sidesWords(sides: readonly number[]): string {
  */
 export function stepWaiting(step: Pick<Step, "id" | "regionIds">, design: Pick<Design, "regions"> | null | undefined, sides: readonly StepSide[], steps?: readonly Pick<Step, "id">[]): Waiting | null {
   if (!design || step.regionIds.length === 0) return null;
-  const up = faceUpAt(sides, step.id, steps);
+  const up = faceUpOn(sides, step.id, steps);
   const faces: KeyFace[] = [];
+  let drawn = false;
   for (const region of design.regions) {
-    if (!region.feature || !step.regionIds.includes(region.id)) continue;
+    if (!step.regionIds.includes(region.id)) continue;
+    if (!region.feature) {
+      drawn = true;
+      continue;
+    }
     const face = faceOfShape(region.feature);
     if (face !== up && !faces.includes(face)) faces.push(face);
   }
-  if (faces.length === 0) return null;
+  if (faces.length === 0) {
+    // Drawn shapes have no page on an edge: refused, as a step that waits is, with no file.
+    return drawn && isEdgeFace(up) ? { faces: [], sides: [], line: "Drawn shapes cannot be cut here", detail: drawnOnEdgeWords(up) } : null;
+  }
   // With no sides, every step is on side 1, which has the face first up.
   const where = [...new Set(faces.flatMap((face) => (sides.length === 0 ? (face === "top" ? [1] : []) : sidesWithFace(sides, face))))].sort((a, b) => a - b);
   const here = sideOf([...sides], step.id);
   if (where.length === 0) {
+    if (faces.some((face) => face !== "bottom")) {
+      return {
+        faces,
+        sides: where,
+        line: `Shapes are on ${facesWords(faces)}`,
+        detail: `Its shapes are on ${facesWords(faces)}, and no turn brings ${faces.length === 1 ? "it" : "them"} up. No file until a turn stands before it or you pick shapes of side ${here}.`,
+      };
+    }
     return {
       faces,
       sides: where,
@@ -86,6 +112,8 @@ export const SIDES_NOT_KNOWN = "Which side it is cut from is not known yet: the 
 export function heldFor(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
   const waiting = waitingOf(project, step);
   if (waiting || sidesOf(project).length > 0 || !turnCounts(project.steps) || !project.design) return waiting;
-  const under = project.design.regions.some((region) => region.feature && step.regionIds.includes(region.id) && faceOfShape(region.feature) !== "top");
-  return under ? { faces: ["bottom"], sides: [], line: "Sides not known yet", detail: SIDES_NOT_KNOWN } : null;
+  const other = project.design.regions.find((region) => region.feature && step.regionIds.includes(region.id) && faceOfShape(region.feature) !== "top");
+  // Drawn shapes are held back too where the list stands the material on an edge: whether one is up where the step stands is not known.
+  const drawn = facesBroughtUp(project.steps).some(isEdgeFace) && project.design.regions.some((region) => !region.feature && step.regionIds.includes(region.id));
+  return other || drawn ? { faces: other ? [faceOfShape(other.feature)] : [], sides: [], line: "Sides not known yet", detail: SIDES_NOT_KNOWN } : null;
 }

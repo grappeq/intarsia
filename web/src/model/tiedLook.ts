@@ -6,7 +6,7 @@ import type { Design, DesignRegion, Face, Feature, Ring, ShapeCut, Step } from "
 import coreValues from "../core/core-values.json";
 import { deltaE, isHexColour } from "../util/colour";
 import { isPlainEdge, isSlope } from "./features";
-import { faceOfKey, isUnderside } from "./shapeFaces";
+import { faceOfKey } from "./shapeFaces";
 import { alongOf, lineMiddle, stretchPoints } from "./stretch";
 import { pointedWhole, targetShapes, type Target } from "./levels";
 
@@ -324,14 +324,15 @@ export function partialEdgeRefused(step: Pick<Step, "task" | "regionIds">, desig
 }
 
 /**
- * Whether a part's shape is hidden: one of the face first underneath (`isUnderside`), unless `face`, the face picked for, is that one (a
+ * Whether a part's shape is hidden: one of a face other than the first up, unless `face`, the face picked for, is that one (a
  * step of a side that has it up is open, or the switch is on it) and the drawing is not edited; a plain edge, unless a step that cuts
  * plain edges (a chamfer) is open, and always while the drawing is edited. A hidden shape is not drawn or numbered, in the drawing or in 3D, takes no pointer or click, is in no selection
  * and is not counted among the part's shapes. The one rule, which each of them asks.
  */
 export function shapeHidden(feature: (Pick<Feature, "kind" | "edge"> & { key?: string }) | undefined, open: { type: string } | null | undefined, arranging: boolean, face: Face = "top"): boolean {
-  // A shape of the part's underside, kept in the drawing for the side a turn over brings up, is drawn and picked for that side only.
-  if (feature?.key !== undefined && isUnderside({ key: feature.key }) && (arranging || face !== "bottom")) return true;
+  // A shape of a part's other face, the underside's or an edge's, kept in the drawing for the side a turn brings up, is drawn and picked
+  // for that side only.
+  if (feature?.key !== undefined && faceOfKey(feature.key) !== "top" && (arranging || faceOfKey(feature.key) !== face)) return true;
   if (!isPlainEdge(feature)) return false;
   return arranging || !open || !takesPlainEdges(open.type);
 }

@@ -5,7 +5,7 @@ import type { Design, Step, StepSide } from "../core/types";
 import { insertionIndex, newStepSide } from "./pickingFace";
 import { partShapesTaken, type Takes } from "./partShapeKinds";
 import type { StepType } from "../core/types";
-import { isUnderside } from "./shapeFaces";
+import { faceOfShape, isEdgeFace, isEdgeShape, isOtherFace, sidesWithFace } from "./shapeFaces";
 
 /** Where a new step goes and what it is cut from. */
 export interface NewStepPlace {
@@ -30,18 +30,23 @@ export const partShapesPicked = (design: Pick<Design, "regions">, selection: rea
 
 /**
  * Where a new step goes. With a part's shapes picked and a turn that brings another side up, it goes to the side the switch is on
- * (`choice`): after that side's last step, which for the first side is before the turn. Otherwise at the end of the list, as it has
+ * (`choice`), or, for shapes of an edge, to the first side that has that edge up: after that side's last step, which for the first side is before the turn. Otherwise at the end of the list, as it has
  * always gone, and the kinds that take a part's shapes are those of a list with no turn.
  */
 export function newStepPlace(sides: readonly StepSide[], choice: number | null, design: Pick<Design, "regions">, selection: readonly number[]): NewStepPlace {
-  const side = partShapesPicked(design, selection) ? newStepSide(sides, choice) : null;
+  // Shapes of an edge go to the side that has that edge up, whatever side the switch is on: the switch offers the sides a drawing is cut on.
+  const edge = design.regions.find((region) => selection.includes(region.id) && isEdgeShape(region.feature));
+  const edgeSide = edge ? (sidesWithFace(sides, faceOfShape(edge.feature))[0] ?? null) : null;
+  const side = partShapesPicked(design, selection) ? (edgeSide ?? newStepSide(sides, choice)) : null;
   // Shapes of the underside picked stand for a side after a turn however the picking came about, as a selection kept from another view.
-  const below = design.regions.some((region) => selection.includes(region.id) && isUnderside(region.feature));
+  const below = design.regions.some((region) => selection.includes(region.id) && isOtherFace(region.feature));
   const afterTurn = side !== null && (side > 1 || below);
+  // Standing on an edge: the side the step goes to has one up, or the shapes picked are of one.
+  const onEdge = (side !== null && sides.some((one) => one.side === side && isEdgeFace(one.face))) || design.regions.some((region) => selection.includes(region.id) && isEdgeShape(region.feature));
   return {
     side,
     afterTurn,
     index: (steps) => (side === null ? steps.length : insertionIndex(steps, sides, side)),
-    takes: (type) => (partShapesPicked(design, selection) ? partShapesTaken(type, afterTurn || below) : { ok: true }),
+    takes: (type) => (partShapesPicked(design, selection) ? partShapesTaken(type, afterTurn || below, onEdge) : { ok: true }),
   };
 }
