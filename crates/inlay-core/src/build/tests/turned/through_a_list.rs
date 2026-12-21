@@ -31,23 +31,23 @@ use crate::turn::tests::edges::{block, block_with_faces, HOLE};
 use crate::turn::{Axis, Face, Turn};
 
 /// A size of whole cells of 0.05, and one that is not.
-const WHOLE: [f64; 3] = [60.0, 44.0, 16.0];
-const OFF: [f64; 3] = [60.04, 44.03, 16.02];
+pub(super) const WHOLE: [f64; 3] = [60.0, 44.0, 16.0];
+pub(super) const OFF: [f64; 3] = [60.04, 44.03, 16.02];
 
 /// Where the block lies: its left at 12.3, its front face on the front edge,
 /// lifted 1.5.
-const AT: [f64; 2] = [12.3, 0.0];
-const LIFT: f64 = 1.5;
+pub(super) const AT: [f64; 2] = [12.3, 0.0];
+pub(super) const LIFT: f64 = 1.5;
 
 /// The hole's axis: across, and up from the face first underneath.
-const ACROSS: f64 = 12.3 + 11.2;
-const UP: f64 = 1.5 + 6.1;
+pub(super) const ACROSS: f64 = 12.3 + 11.2;
+pub(super) const UP: f64 = 1.5 + 6.1;
 
 /// The drawn rectangle over the hole's run: 6 either side of it, from the
 /// front edge 12 in.
-const OVER: [f64; 4] = [ACROSS - 6.0, 0.0, ACROSS + 6.0, 12.0];
+pub(super) const OVER: [f64; 4] = [ACROSS - 6.0, 0.0, ACROSS + 6.0, 12.0];
 
-fn placing(at: [f64; 2], lift: f64) -> PlacedModel {
+pub(super) fn placing(at: [f64; 2], lift: f64) -> PlacedModel {
     let placing = PlacedModel {
         id: 1,
         fingerprint: "5".repeat(64),
@@ -62,7 +62,7 @@ fn placing(at: [f64; 2], lift: f64) -> PlacedModel {
     crate::parts::sized(&block(), &placing)
 }
 
-fn turn(id: &str, about: Axis, angle: u16) -> Step {
+pub(super) fn turn(id: &str, about: Axis, angle: u16) -> Step {
     let template = crate::build::tests::project().steps[0].clone();
     Step { id: id.into(), name: id.into(), region_ids: Vec::new(), from_model: None, task: Task::Turn(Turn::by(about, angle)), ..template }
 }
@@ -75,7 +75,7 @@ fn drawn_pocket(id: &str, depth: f64) -> Step {
 /// drawn rectangle, shape 0, and the block's shapes of the faces `faces`
 /// (ids from 100), the tools of the tied steps' tests and a drill 5 mm
 /// across; the steps `steps`.
-fn plate(size: [f64; 3], placed: &PlacedModel, faces: &[Face], rect: [f64; 4], steps: Vec<Step>) -> Project {
+pub(super) fn plate(size: [f64; 3], placed: &PlacedModel, faces: &[Face], rect: [f64; 4], steps: Vec<Step>) -> Project {
     let mut p = with_holes_and_edges(Vec::new());
     p.base.thickness = size[2];
     p.machine.travel = [200.0, 200.0];
@@ -103,7 +103,7 @@ fn plate(size: [f64; 3], placed: &PlacedModel, faces: &[Face], rect: [f64; 4], s
 }
 
 /// The id of the hole seen from the front edge.
-fn the_hole(p: &Project) -> u32 {
+pub(super) fn the_hole(p: &Project) -> u32 {
     let regions = &p.design.as_ref().unwrap().regions;
     regions.iter().find(|r| r.feature.as_ref().is_some_and(|f| f.hole.is_some() && face_of(&f.key) == Face::Front)).expect("the hole from the front edge").id
 }
@@ -115,7 +115,7 @@ fn the_outline(p: &Project) -> u32 {
 }
 
 /// A drilling tied to the hole from the front edge.
-fn drilling(p: &Project, depth: Option<f64>) -> Step {
+pub(super) fn drilling(p: &Project, depth: Option<f64>) -> Step {
     let mut step = tied_drilling("drill", vec![the_hole(p)], "t-drill5");
     if let Some(depth) = depth {
         step.from_model.as_mut().unwrap().depths.insert(the_hole(p), depth);
@@ -125,7 +125,7 @@ fn drilling(p: &Project, depth: Option<f64>) -> Step {
 
 /// The list taken through with the block at hand, checked against it where
 /// `checked`, and the cache that keeps its stocks.
-fn taken(p: &Project, placed: &PlacedModel, checked: bool) -> (Timeline, Cache) {
+pub(super) fn taken(p: &Project, placed: &PlacedModel, checked: bool) -> (Timeline, Cache) {
     let parts = Parts::none().with(1, Rc::new(crate::parts::placed(&block(), placed)));
     let mut maps = Maps::default();
     if checked {
@@ -134,6 +134,17 @@ fn taken(p: &Project, placed: &PlacedModel, checked: bool) -> (Timeline, Cache) 
     let mut cache = Cache::default();
     let t = timeline_given(p, &mut cache, Some(&maps), &parts).unwrap_or_else(|e| panic!("{e:?}"));
     (t, cache)
+}
+
+/// The list taken through checked against the block, with its maps for the
+/// lies with an edge up the list cuts on given beside its own, as the page
+/// gives them (`between::edge_maps::give`).
+pub(super) fn taken_on_edges(p: &Project, placed: &PlacedModel) -> Timeline {
+    let parts = Parts::none().with(1, Rc::new(crate::parts::placed(&block(), placed)));
+    let mut maps = Maps::default();
+    maps.keep(ModelMap::new(&block(), placed, Grid::of(p).unwrap(), p.base.thickness).unwrap()).unwrap();
+    crate::between::edge_maps::give(&mut maps, p, &block(), placed);
+    timeline_given(p, &mut Cache::default(), Some(&maps), &parts).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
 /// The cell of a grid `nx` wide, starting at `start`, of `cell` mm, that
@@ -165,7 +176,7 @@ fn problems(t: &Timeline) -> Vec<(ProblemKind, String)> {
 }
 
 /// The moves of a step that cut: from, to.
-fn cuts(t: &Timeline, id: &str) -> Vec<([f64; 3], [f64; 3])> {
+pub(super) fn cuts(t: &Timeline, id: &str) -> Vec<([f64; 3], [f64; 3])> {
     let step = t.steps.iter().find(|s| s.step_id == id).unwrap();
     step.segments.iter().filter(|s| !s.rapid).map(|s| (s.from, s.to)).collect()
 }
@@ -367,21 +378,40 @@ enum Ends {
     Over,
 }
 
+/// Whether the part's map for the front edge up is given beside its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum EdgeMap {
+    Given,
+    NotAtHand,
+}
+
 /// Stood on the front edge, the hole drilled `past` mm deeper than its floor,
 /// into the part, inside the thickness where neither face sees it; then laid
-/// down, and turned over where `ends` says: the part's check still names
+/// down, and turned over where `ends` says.
+///
+/// With the part's map for the front edge given, the drilling is checked
+/// from the edge it was cut on: 3 mm past the floor is said as a cut into the
+/// part, on the drilling, at its place on the front edge's page, and at the
+/// end on side 2 and the part; 0.03 mm, less than the smallest difference
+/// said (0.05), is not. Either way side 2 is checked, and is not named as
+/// not checked; what is left between the sides stays unsaid.
+///
+/// With that map not at hand, as before slice 5b: the part's check names
 /// side 2 as not checked, as a fact and in a line saying what was cut there
 /// is not checked against the part, and side 2's check is marked as never
 /// made: nothing says the part was checked whole.
-fn a_cut_into_the_part_from_an_edge_stays_unchecked(past: f64, ends: Ends) {
-    let why = format!("{past} {ends:?}");
+fn a_cut_into_the_part_from_an_edge(past: f64, ends: Ends, map: EdgeMap) {
+    let why = format!("{past} {ends:?} {map:?}");
     let placed = placing(AT, LIFT);
     let mut p = plate(WHOLE, &placed, &[Face::Front], OVER, Vec::new());
     p.steps = vec![turn("up", Axis::X, 270), drilling(&p, Some(HOLE[3] + past)), turn("down", Axis::X, 90)];
     if ends == Ends::Over {
         p.steps.push(turn("over", Axis::Y, 180));
     }
-    let (t, _) = taken(&p, &placed, true);
+    let t = match map {
+        EdgeMap::Given => taken_on_edges(&p, &placed),
+        EdgeMap::NotAtHand => taken(&p, &placed, true).0,
+    };
     for went in &t.steps {
         assert!(went.errors.is_empty(), "{why}: {}: {:?}", went.step_id, went.errors);
     }
@@ -390,35 +420,85 @@ fn a_cut_into_the_part_from_an_edge_stays_unchecked(past: f64, ends: Ends) {
     assert!((deepest + HOLE[3] + past).abs() < 1e-3, "{why}: {deepest}");
     let check = &t.models[0];
     let turned = &check.turned;
-    assert_eq!(turned.not_checked_on, [2], "{why}");
-    assert_eq!(turned.not_said.first().map(String::as_str), Some(format!("{NOT_CHECKED_ON_EDGE}: side 2.").as_str()), "{why}: {:?}", turned.not_said);
-    assert!(NOT_CHECKED_ON_EDGE.contains("cut") && NOT_CHECKED_ON_EDGE.contains("not checked against the part"), "{NOT_CHECKED_ON_EDGE}");
     assert_eq!(turned.between_unsaid, Some(Unsaid::CutOnEdge), "{why}");
     let side_2 = turned.sides.iter().find(|s| s.side == 2).unwrap_or_else(|| panic!("{why}: no side 2"));
-    assert!(side_2.not_checked && side_2.tied.is_none() && side_2.end.is_none(), "{why}: {side_2:?}");
     let json = serde_json::to_value(check).unwrap();
-    assert_eq!(json["notCheckedOn"], serde_json::json!([2]), "{why}");
-    assert!(t.steps[1].against.is_empty(), "{why}: the drilling on the edge is not checked");
+    if map == EdgeMap::NotAtHand {
+        assert_eq!(turned.not_checked_on, [2], "{why}");
+        assert_eq!(turned.not_said.first().map(String::as_str), Some(format!("{NOT_CHECKED_ON_EDGE}: side 2.").as_str()), "{why}: {:?}", turned.not_said);
+        assert!(NOT_CHECKED_ON_EDGE.contains("cut") && NOT_CHECKED_ON_EDGE.contains("not checked against the part"), "{NOT_CHECKED_ON_EDGE}");
+        assert!(side_2.not_checked && side_2.tied.is_none() && side_2.end.is_none(), "{why}: {side_2:?}");
+        assert_eq!(json["notCheckedOn"], serde_json::json!([2]), "{why}");
+        assert!(t.steps[1].against.is_empty(), "{why}: the drilling on the edge is not checked");
+        return;
+    }
+    // Checked on side 2: named as not checked nowhere.
+    assert!(turned.not_checked_on.is_empty() && !side_2.not_checked, "{why}: {side_2:?}");
+    assert_eq!(turned.not_said, [NOT_SAID_AFTER_EDGE.to_string()], "{why}");
+    assert!(json.get("notCheckedOn").is_none() && json["sides"][1].get("notChecked").is_none(), "{why}");
+    let drilled = &t.steps[1];
+    assert_eq!(drilled.against.len(), 1, "{why}: the drilling on the edge is checked");
+    let said = drilled.against[0].cut_into;
+    let end = side_2.end.unwrap_or_else(|| panic!("{why}: side 2 says nothing of the end"));
+    if past < 0.05 {
+        assert!(said.is_none() && side_2.tied.is_none() && check.tied.is_none() && end.cut_into.is_none(), "{why}: {said:?} {side_2:?}");
+        assert!(drilled.warnings.iter().all(|w| !w.contains("into")), "{why}: {:?}", drilled.warnings);
+        return;
+    }
+    // Said on the drilling: as deep as it went past the floor, within a
+    // cell; on the front edge's page, at the hole.
+    let cut = said.unwrap_or_else(|| panic!("{why}: the cut into the part is not said"));
+    assert!(cut.most > past - 0.1 && cut.most < past + 0.01, "{why}: {cut:?}");
+    assert!((cut.at[0] - ACROSS).abs() < HOLE[2] && (cut.at[1] - UP).abs() < HOLE[2], "{why}: {cut:?}");
+    assert!(drilled.warnings.iter().any(|w| w.contains("block.step")), "{why}: {:?}", drilled.warnings);
+    // At the end: on side 2, the part, and what the stock holds over it seen
+    // from the front edge.
+    let tied = side_2.tied.clone().unwrap_or_else(|| panic!("{why}: side 2 names no cut"));
+    assert_eq!((tied.step_id.as_str(), tied.found), ("drill", cut), "{why}");
+    assert_eq!(check.tied.as_ref().map(|w| w.step_id.as_str()), Some("drill"), "{why}");
+    let held = end.cut_into.unwrap_or_else(|| panic!("{why}: the end does not hold the cut"));
+    assert!((held.most - cut.most).abs() < 0.06, "{why}: {held:?} against {cut:?}");
+    assert!((held.at[0] - ACROSS).abs() < HOLE[2] && (held.at[1] - UP).abs() < HOLE[2], "{why}: {held:?}");
 }
 
 #[test]
-fn a_cut_less_than_a_cell_into_the_part_from_an_edge_stays_unchecked_laid_down() {
-    a_cut_into_the_part_from_an_edge_stays_unchecked(0.03, Ends::Laid);
+fn a_cut_less_than_a_cell_into_the_part_from_an_edge_is_not_said_laid_down() {
+    a_cut_into_the_part_from_an_edge(0.03, Ends::Laid, EdgeMap::Given);
 }
 
 #[test]
-fn a_cut_less_than_a_cell_into_the_part_from_an_edge_stays_unchecked_turned_over() {
-    a_cut_into_the_part_from_an_edge_stays_unchecked(0.03, Ends::Over);
+fn a_cut_less_than_a_cell_into_the_part_from_an_edge_is_not_said_turned_over() {
+    a_cut_into_the_part_from_an_edge(0.03, Ends::Over, EdgeMap::Given);
 }
 
 #[test]
-fn a_cut_mm_into_the_part_from_an_edge_stays_unchecked_laid_down() {
-    a_cut_into_the_part_from_an_edge_stays_unchecked(3.0, Ends::Laid);
+fn a_cut_mm_into_the_part_from_an_edge_is_said_laid_down() {
+    a_cut_into_the_part_from_an_edge(3.0, Ends::Laid, EdgeMap::Given);
 }
 
 #[test]
-fn a_cut_mm_into_the_part_from_an_edge_stays_unchecked_turned_over() {
-    a_cut_into_the_part_from_an_edge_stays_unchecked(3.0, Ends::Over);
+fn a_cut_mm_into_the_part_from_an_edge_is_said_turned_over() {
+    a_cut_into_the_part_from_an_edge(3.0, Ends::Over, EdgeMap::Given);
+}
+
+#[test]
+fn a_cut_less_than_a_cell_into_the_part_from_an_edge_without_its_map_stays_unchecked_laid_down() {
+    a_cut_into_the_part_from_an_edge(0.03, Ends::Laid, EdgeMap::NotAtHand);
+}
+
+#[test]
+fn a_cut_less_than_a_cell_into_the_part_from_an_edge_without_its_map_stays_unchecked_turned_over() {
+    a_cut_into_the_part_from_an_edge(0.03, Ends::Over, EdgeMap::NotAtHand);
+}
+
+#[test]
+fn a_cut_mm_into_the_part_from_an_edge_without_its_map_stays_unchecked_laid_down() {
+    a_cut_into_the_part_from_an_edge(3.0, Ends::Laid, EdgeMap::NotAtHand);
+}
+
+#[test]
+fn a_cut_mm_into_the_part_from_an_edge_without_its_map_stays_unchecked_turned_over() {
+    a_cut_into_the_part_from_an_edge(3.0, Ends::Over, EdgeMap::NotAtHand);
 }
 
 /// A plate 60 by 40 by 12 stood on its front edge is 40 thick: a drilling

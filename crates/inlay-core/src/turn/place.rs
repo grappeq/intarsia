@@ -269,9 +269,48 @@ pub(crate) fn unlaid(project: &Project, step: &crate::project::Step, lie: Lie) -
 /// takes it, each triangle wound as it was, so that a face that looked out
 /// of the part still does: a turn, never a mirror. Some for every lie.
 pub fn triangles_as_lying(triangles: &[Triangle], lie: Lie, size: [f64; 3]) -> Option<Vec<Triangle>> {
-    let ax = axes(lie);
-    let at = |p: [f64; 3]| ax.map(|(j, s)| if s > 0 { p[j] } else { size[j] - p[j] });
-    Some(triangles.iter().map(|t| t.map(at)).collect())
+    Some(triangles_turned(triangles, lie.rotation().map(|row| row.map(f64::from)), size))
+}
+
+/// The triangles of a part set in the stock, mm above its bottom as the
+/// material first lay, as the material turned by `rotation` has them, of a
+/// material `size` large as it first lay: each point `p` at `R · p`, moved so
+/// that the box round the material turned has its lowest corner at 0 (X and Y
+/// from its lower left, Z above the lowest it reaches). `rotation` is any
+/// turn, row by row, a turn about X by 30 degrees as well as one of the 24
+/// lies; a mirror is not looked for. Each triangle is wound as it was.
+///
+/// Where every number of `rotation` is 0, 1 or -1 and it is one of the 24
+/// (a quarter turn about each axis), each point is taken over axis by axis,
+/// `p[j]` or `size[j] - p[j]`, with no product nor sum: the very bits
+/// [`triangles_as_lying`] always gave.
+pub fn triangles_turned(triangles: &[Triangle], rotation: [[f64; 3]; 3], size: [f64; 3]) -> Vec<Triangle> {
+    if let Some(ax) = quarter_axes(rotation) {
+        let at = |p: [f64; 3]| ax.map(|(j, s)| if s > 0 { p[j] } else { size[j] - p[j] });
+        return triangles.iter().map(|t| t.map(at)).collect();
+    }
+    // The lowest the material's box reaches along each axis, turned.
+    let low = rotation.map(|row| (0..3).map(|j| (row[j] * size[j]).min(0.0)).sum::<f64>());
+    let at = |p: [f64; 3]| [0, 1, 2].map(|i| (0..3).map(|j| rotation[i][j] * p[j]).sum::<f64>() - low[i]);
+    triangles.iter().map(|t| t.map(at)).collect()
+}
+
+/// Of a rotation that is one of the 24, each row one 1 or -1 and the rest 0
+/// to the bit, as [`axes`] reads a lie: the axis each row runs along and its
+/// sign. None for any other.
+fn quarter_axes(rotation: [[f64; 3]; 3]) -> Option<[(usize, i8); 3]> {
+    let mut m = [[0i8; 3]; 3];
+    for (i, row) in rotation.iter().enumerate() {
+        for (j, v) in row.iter().enumerate() {
+            m[i][j] = match *v {
+                v if v == 1.0 => 1,
+                v if v == -1.0 => -1,
+                v if v == 0.0 => 0,
+                _ => return None,
+            };
+        }
+    }
+    Lie::of_rotation(m).map(axes)
 }
 
 /// The parts at hand for a build of a step after a turn: each of `parts`,

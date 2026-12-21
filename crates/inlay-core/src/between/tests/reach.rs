@@ -215,7 +215,7 @@ impl Given {
         let places = web::places(&stock, &stands, &[&self.map], not);
         let sizes = places.iter().filter(|p| p.parts == [0]).map(|p| p.cells.len()).collect();
         let checked = [(1, "part 1", &self.map)];
-        let kept = crate::between::seen(&mut Seen::default(), &self.p, &checked);
+        let kept = crate::between::seen(&mut Seen::default(), &self.p, &checked, &crate::between::edge_maps::EdgeMaps::none());
         let sides = kept.sides(&checked);
         let ids: Vec<String> = self.p.steps.iter().map(|s| s.id.clone()).collect();
         let numbers = crate::turn::side_numbers(&self.p);

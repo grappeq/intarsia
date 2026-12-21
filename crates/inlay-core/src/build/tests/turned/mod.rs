@@ -25,11 +25,15 @@ use std::collections::BTreeMap;
 use crate::turn::Axis;
 
 mod asked;
+mod asked_on_edge;
 mod bevel_under;
 mod bevel_under_left;
 mod both_faces;
 mod check;
 mod cut_into;
+mod edge_check;
+mod edge_end;
+mod edge_lists;
 mod files;
 mod edges;
 mod kinds;

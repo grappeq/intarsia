@@ -124,9 +124,17 @@ fn made(sides: &Sides, at: &End) -> Ends {
     if sides.lists[0].is_empty() {
         return Ends { tabs: held, ..Ends::default() };
     }
-    // The stock seen from each face, as it was last cut from there.
-    let faces: Vec<(Face, Option<(Lie, HeightMap, Vec<u8>)>)> =
-        [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face))).collect();
+    // The stock seen from the face first up and the one underneath, as it
+    // was last cut from there, every view counted; and from each edge a step
+    // cut on, as it stood when that edge was last up: what each edge's cuts
+    // took, and no later cut from another face, which is said on its own
+    // side.
+    let faces: Vec<(Face, Option<(Lie, HeightMap, Vec<u8>)>)> = [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face))).collect();
+    let edges: Vec<(Face, (Lie, HeightMap))> = Face::ALL
+        .into_iter()
+        .filter(|&face| crate::turn::shapes::is_edge(face) && unsaid.stood.iter().any(|&s| lies[s - 1].up() == face))
+        .filter_map(|face| Some((face, stock.as_last_up(face)?)))
+        .collect();
     let found = if quiet { Vec::new() } else { left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len())) };
     let tab_of: std::collections::HashMap<usize, usize> =
         tabs.iter().enumerate().flat_map(|(k, tab)| tab.cells.iter().map(move |&c| (c, k))).collect();
@@ -139,6 +147,9 @@ fn made(sides: &Sides, at: &End) -> Ends {
         let floors = at.asked.of(model);
         end.push(against::check_part(at.first, own, at.smallest, floors, None, None, |_, _, _| {}).0);
         let mut side_checks = Vec::new();
+        // The edges whose end could not be read against the part's map for
+        // them: on another grid than the stock seen from there.
+        let mut blind: Vec<Face> = Vec::new();
         for (stretch, lie) in lies.iter().enumerate().take(now + 1) {
             let face = lie.up();
             let worst = |tied: bool| {
@@ -156,21 +167,38 @@ fn made(sides: &Sides, at: &End) -> Ends {
                     })
             };
             let last_of_face = !lies[stretch + 1..=now].iter().any(|later| later.up() == face);
-            // After a cut standing on an edge, the face read here is up to a
+            // After a cut standing on an edge, a face read here is up to a
             // cell fuller than the material where that cut shows through it,
-            // and does not show it at all where it stays inside: such a cut
-            // is never held against the part here (`not_checked`).
-            let seen = faces.iter().find(|(f, _)| *f == face).and_then(|(_, seen)| seen.as_ref());
-            let (end, places) = match seen.filter(|_| last_of_face) {
-                Some((lie, from, _)) => {
-                    let map = sides.lists[stretch][k].2;
-                    let floors = asked_as(*lie, face, at.asked.of_face(model, face), sides.kept.grid);
-                    let held = against::check_part(from, map, at.smallest, &floors, None, None, |_, _, _| {}).0;
-                    let mut places = against::places(from, map, at.smallest);
-                    places.largest = places.largest.iter().map(|p| LeftPlace { at: first_frame(*lie, size, p.at), ..*p }).collect();
-                    (Some(sides.drawn(stretch, held, None).0), Some(places))
+            // and does not show it at all where it stays inside: that cut is
+            // held against the part from its own edge, where the part's map
+            // for it is at hand, and is not checked where it is not
+            // (`not_checked`). With an edge up, the part as that lie sees it
+            // (`super::edge_maps`), read on the last side of that edge
+            // unless that side is named as not checked ([`edge_end`]).
+            let named = unsaid.stood.contains(&(stretch + 1)) && sides.missing(stretch, k);
+            let (end, places) = if crate::turn::unbuilt::on_edge(*lie) {
+                let view = edges.iter().find(|(f, _)| *f == face).filter(|_| last_of_face && !named);
+                match view.and_then(|(_, view)| edge_end(sides, at, k, model, face, view, now)) {
+                    Some(Ok((end, places))) => (Some(end), Some(places)),
+                    Some(Err(())) => {
+                        blind.push(face);
+                        (None, None)
+                    }
+                    None => (None, None),
                 }
-                None => (None, None::<Places>),
+            } else {
+                let seen = faces.iter().find(|(f, _)| *f == face).and_then(|(_, seen)| seen.as_ref());
+                match seen.filter(|_| last_of_face) {
+                    Some((lie, from, _)) => {
+                        let map = sides.lists[stretch][k].2;
+                        let floors = asked_as(*lie, face, at.asked.of_face(model, face), sides.kept.grid, size);
+                        let held = against::check_part(from, map, at.smallest, &floors, None, None, |_, _, _| {}).0;
+                        let mut places = against::places(from, map, at.smallest);
+                        places.largest = places.largest.iter().map(|p| LeftPlace { at: first_frame(*lie, size, p.at), ..*p }).collect();
+                        (Some(sides.drawn(stretch, held, None).0), Some(places))
+                    }
+                    None => (None, None::<Places>),
+                }
             };
             side_checks.push(SideCheck {
                 side: stretch + 1,
@@ -180,8 +208,14 @@ fn made(sides: &Sides, at: &End) -> Ends {
                 drawn: worst(false),
                 end,
                 places,
-                not_checked: unsaid.stood.contains(&(stretch + 1)),
+                not_checked: named,
             });
+        }
+        // The sides on an edge whose cuts this part was not checked against:
+        // its map for that lie not at hand, or that edge blind at the end.
+        let not_checked_on: Vec<usize> = unsaid.stood.iter().copied().filter(|&s| sides.missing(s - 1, k) || blind.contains(&lies[s - 1].up())).collect();
+        for side in side_checks.iter_mut().filter(|side| not_checked_on.contains(&side.side)) {
+            side.not_checked = true;
         }
         let loose = at.steps.iter().any(|went| went.cut_loose.iter().any(|l| l.model == model));
         let joined = (!quiet).then(|| still_joined(sides.lists[now][k].2, loose, &joins));
@@ -189,8 +223,8 @@ fn made(sides: &Sides, at: &End) -> Ends {
             sides: side_checks,
             left_between: of_part(&found, k),
             still_joined: joined,
-            not_said: unsaid.lines.clone(),
-            not_checked_on: unsaid.stood.clone(),
+            not_said: unsaid.lines(&not_checked_on),
+            not_checked_on,
             between_unsaid: unsaid.why,
         });
     }
@@ -198,8 +232,45 @@ fn made(sides: &Sides, at: &End) -> Ends {
     Ends { parts, end, short, tabs: held }
 }
 
+/// What the stock holds over part `k`, of id `model`, seen from the edge
+/// `face` at the end of the list: `view` is the stock as that edge stood
+/// when it was last up, and the lie it was up in. Read against the part's
+/// map for a lie with that edge up, at hand, which only a lie a step cut on
+/// has: that of `view` where it is one, else the last such, the view
+/// brought into its frame by the spin on the bed between them. The places on
+/// the edge's page, material left from [`super::edge_maps::least_said_on_edge`].
+/// None where no map for that edge is at hand: each side a step cut on with
+/// it up then names the part as not checked. Err where the view is not on
+/// the map's grid: to be named so too.
+fn edge_end(sides: &Sides, at: &End, k: usize, model: u32, face: Face, (up, view): &(Lie, HeightMap), now: usize) -> Option<Result<(Compared, Places), ()>> {
+    let (lies, size) = (&sides.kept.lies, sides.kept.size);
+    let at_hand = |s: &usize| lies[*s].up() == face && !sides.missing(*s, k);
+    let stretch = (0..=now).rev().filter(at_hand).find(|&s| lies[s] == *up).or_else(|| (0..=now).rev().find(at_hand))?;
+    let (lie, map) = (lies[stretch], sides.lists[stretch][k].2);
+    let spun;
+    let from = if lie == *up {
+        view
+    } else {
+        let flip = crate::views::Flip::on(*up, lie, view.nx, view.ny);
+        let (nx, ny) = flip.size();
+        let start = sides.kept.grid.map_or(view.start, |grid| grid.as_lying(lie, size).start);
+        spun = HeightMap { z: flip.cells(&view.z), cell: view.cell, nx, ny, start };
+        &spun
+    };
+    if !map.grid().fits(from) {
+        return Some(Err(()));
+    }
+    let floors = asked_as(lie, face, at.asked.of_face(model, face), sides.kept.grid, size);
+    let held = against::check_part(from, map, at.smallest, &floors, None, None, |_, _, _| {}).0;
+    let held = sides.held(stretch, from, map, at.smallest, &floors, held);
+    let mut places = against::places(from, map, sides.least(stretch, at.smallest, from.cell));
+    places.largest = places.largest.iter().map(|p| LeftPlace { at: first_frame(lie, size, p.at), ..*p }).collect();
+    Some(Ok((sides.drawn(stretch, held, None).0, places)))
+}
+
 /// What a step cut on a side the material stands on an edge on is not held
-/// against the part, there nor once laid down again: the faces see such a
+/// against the part, there nor once laid down again, where the part's map
+/// for that lie is not at hand (`super::edge_maps`): the faces see such a
 /// cut only where it breaks out of them, and then to a cell.
 pub const NOT_CHECKED_ON_EDGE: &str = "What was cut standing on an edge is not checked against the part";
 
@@ -212,17 +283,18 @@ pub const NOT_SAID_ON_EDGE: &str = "What is left between the sides, what still j
 pub const NOT_SAID_AFTER_EDGE: &str =
     "What is left between the sides, what still joins and the tabs held are not said: the material was cut standing on an edge, and neither face sees a hole from an edge.";
 
-/// Of a list as the end sees it: what each part says is not said where the
-/// material stood on an edge, a line each, and whether what is left between
-/// the sides, what still joins and the tabs held go unsaid: with an edge up
-/// at the end, and once a step has cut the material standing on an edge
-/// ([`crate::turn::unbuilt::edge_cut`]). The check against the part, made
+/// Of a list as the end sees it: the sides the material stood on an edge on
+/// and a step cut on, and whether what is left between the sides, what
+/// still joins and the tabs held go unsaid: with an edge up at the end, and
+/// once a step has cut the material standing on an edge
+/// ([`crate::turn::unbuilt::edge_cut`]). Of those sides, each part names as
+/// not checked, to the end of the list whatever lie it ends on, those where
+/// its map for that lie was not at hand: the check against the part, made
 /// on the face first up or underneath after a cut from an edge, reads a
 /// stock up to a cell fuller than it is where that cut shows
-/// ([`crate::views`]), and nothing of it where it does not: so every side a
-/// step cut standing on an edge is named as not checked to the end of the
-/// list, whatever lie it ends on. A side on an edge where no step cuts (none
-/// but turns, or every step suppressed) took nothing, and is not named.
+/// ([`crate::views`]), and nothing of it where it does not. A side on an
+/// edge where no step cuts (none but turns, or every step suppressed) took
+/// nothing, and is not named.
 fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
     use crate::turn::unbuilt::{edge_cut, on_edge};
     let project = at.project;
@@ -231,31 +303,42 @@ fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
     let cut_on = |s: usize| {
         project.steps.iter().zip(&stretches).any(|(step, &of)| of == s && !step.task.is_by_hand() && !project.is_suppressed(step))
     };
-    let mut lines = Vec::new();
     let stood: Vec<usize> = (0..=now).filter(|&s| on_edge(sides.lie(s)) && cut_on(s)).map(|s| s + 1).collect();
-    if !stood.is_empty() {
-        let names: Vec<String> = stood.iter().map(|&s| side_name(s)).collect();
-        lines.push(format!("{NOT_CHECKED_ON_EDGE}: {}.", names.join(", ")));
-    }
     let why = if on_edge(sides.lie(now)) {
-        lines.push(NOT_SAID_ON_EDGE.to_string());
         Some(super::Unsaid::EndsOnEdge)
     } else if edge_cut(at.project, at.steps.len()) {
-        lines.push(NOT_SAID_AFTER_EDGE.to_string());
         Some(super::Unsaid::CutOnEdge)
     } else {
         None
     };
-    Unsaid { lines, stood, why }
+    Unsaid { stood, why }
 }
 
-/// What [`not_said`] finds: the lines, the sides the material stood on an
-/// edge on, by number, and why what is left between the sides is not said,
-/// where it is not.
+/// What [`not_said`] finds: the sides the material stood on an edge on and
+/// a step cut on, by number, and why what is left between the sides is not
+/// said, where it is not.
 struct Unsaid {
-    lines: Vec<String>,
     stood: Vec<usize>,
     why: Option<super::Unsaid>,
+}
+
+impl Unsaid {
+    /// What a part says is not said, a line each: the sides of `not_checked`
+    /// it was not checked on, by number, and why what is left between the
+    /// sides is not said.
+    fn lines(&self, not_checked: &[usize]) -> Vec<String> {
+        let mut lines = Vec::new();
+        if !not_checked.is_empty() {
+            let names: Vec<String> = not_checked.iter().map(|&s| side_name(s)).collect();
+            lines.push(format!("{NOT_CHECKED_ON_EDGE}: {}.", names.join(", ")));
+        }
+        match self.why {
+            Some(super::Unsaid::EndsOnEdge) => lines.push(NOT_SAID_ON_EDGE.to_string()),
+            Some(super::Unsaid::CutOnEdge) => lines.push(NOT_SAID_AFTER_EDGE.to_string()),
+            None => {}
+        }
+        lines
+    }
 }
 
 /// The places left between the sides at the end of the list, of the parts

@@ -640,6 +640,21 @@ impl Workpiece {
         Some((view.lie, seen, view.cut_by.clone()))
     }
 
+    /// The stock seen from `face` as it stood when that face was last up,
+    /// and the lie it was up in, the frame it is given in: the face up, its
+    /// own map; a face up before, its view as it went aside at the turn that
+    /// put it down, lowered then by what every other view had taken
+    /// (`cubes`), and by nothing cut since. None for a face never up. What
+    /// an edge's cuts took is read from this (`crate::between::end`), so
+    /// that a later cut from another face is said on its own side only.
+    pub(crate) fn as_last_up(&self, face: Face) -> Option<(Lie, HeightMap)> {
+        if face == self.up() {
+            return Some((self.lie(), self.map.clone()));
+        }
+        let view = self.aside.as_ref()?.views.iter().find(|view| view.face == face)?;
+        Some((view.lie, view.map.clone()))
+    }
+
     /// After a turn, the byte of who cut into a part from the face
     /// underneath, per cell of the view up. Empty before, and while no part
     /// is checked.

@@ -30,8 +30,19 @@ pub(crate) fn asks(project: &Project, index: usize) -> bool {
 /// Takes in what step `index` of `project` asks of the parts `checked`, as
 /// the step's side sees them, once it has cut the stock to `stock`, the
 /// stock of that side: see `Pass::ask` in the timeline. `before` is the stock
-/// over each part checked before the step, in the order of `checked`.
-pub(crate) fn take_in(project: &Project, index: usize, stock: &HeightMap, checked: &[(u32, &str, &ModelMap)], before: &[Option<Vec<f32>>], asked: &mut Rc<Asked>) {
+/// over each part checked before the step, in the order of `checked`. A part
+/// `missing` says of by its place among them is not checked on the step's
+/// side (an edge up with no map for it: `super::Sides::missing`) and has
+/// nothing asked of it.
+pub(crate) fn take_in(
+    project: &Project,
+    index: usize,
+    stock: &HeightMap,
+    checked: &[(u32, &str, &ModelMap)],
+    before: &[Option<Vec<f32>>],
+    asked: &mut Rc<Asked>,
+    missing: impl Fn(usize) -> bool,
+) {
     // Only a chamfer or a thread tied to a part asks anything
     // ([`bevels_of`], [`rings_of`]): no other step has the project as it
     // lies made for it.
@@ -43,8 +54,13 @@ pub(crate) fn take_in(project: &Project, index: usize, stock: &HeightMap, checke
     let Some(step) = lying.steps.get(index) else {
         return;
     };
-    let bevels = bevels_of(&lying, step);
-    let rings = rings_of(&lying, step);
+    // Nothing is asked of a part not checked here: with no map to hold it
+    // to, a bevel would be asked all along its band.
+    let skipped = |model: u32| checked.iter().position(|(id, _, _)| *id == model).is_some_and(&missing);
+    let mut bevels = bevels_of(&lying, step);
+    let mut rings = rings_of(&lying, step);
+    bevels.retain(|bevel| !skipped(bevel.model));
+    rings.retain(|ring| !skipped(ring.model));
     if bevels.is_empty() && rings.is_empty() {
         return;
     }
