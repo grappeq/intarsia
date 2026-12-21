@@ -17,7 +17,7 @@ import { smallestSaid } from "./smallest";
 import { cleanSides, leftBetweenRow, sideRows, stillJoinedRow, type JoinedTable, type Say } from "./between";
 import { fromSideLine, sideToCutLines } from "./sideLines";
 import { otherFaceComesUp } from "./shapeFaces";
-import { NOT_CHECKED_KEY, unsaidRows } from "./notChecked";
+import { NOT_CHECKED_KEY, somethingUnsaid, unsaidRows } from "./notChecked";
 import { sidesOf } from "./undersideWaits";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
@@ -221,7 +221,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   faults.push(...eachSide.faults);
   // Nothing to say of any side (what is left between them is said by its own row): one quiet line, after what joins.
   // Not where a side was not checked: "every side is as the part has it" would read as nothing found.
-  const sidesClean = turned && eachSide.faults.length === 0 && eachSide.facts.length === 0 && (part.notCheckedOn?.length ?? 0) === 0 ? [cleanSides(part.sides?.length ?? 0)] : [];
+  const sidesClean = turned && eachSide.faults.length === 0 && eachSide.facts.length === 0 && !somethingUnsaid(part) ? [cleanSides(part.sides?.length ?? 0)] : [];
   facts.unshift(...eachSide.facts);
 
   // What a drawn step did, plainly; material left; material on slopes.

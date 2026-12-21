@@ -110,7 +110,9 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the lies of the 
       const task = step.task as TurnStep;
       const line = turnLine(task, side);
       if (overAbout(task)) expect(line).toBe(`By hand, about ${overAbout(task)!.toUpperCase()}`);
-      else if (side.up === "top") expect(line).toBe("By hand, face first up again");
+      else if (JSON.stringify(lie) === JSON.stringify(FIRST_LIE)) expect(line).toBe("By hand, as it first lay");
+      // A spin on the bed, the face first up still up: what it did, in the core's words for the move; never "again".
+      else if (side.up === "top") expect(line).toBe(`By hand, ${side.moves!.map((m) => m.words.split(":")[0].replace(/^./, (c) => c.toLowerCase())).join(", ")}`);
       else expect(line).toBe(`By hand, ${side.ends!.match(/^Up: the ([^.]*)\./)![1]} up`);
     }
   });

@@ -78,13 +78,12 @@ type Fields = Pick<TurnStep, "about" | "angle" | "moves">;
 
 /**
  * The turn a task comes to, written as the page writes it: its fewest moves. `before` is how the material lies before the step. For a
- * task that gives `about` or `angle` alone, the missing one is the turn's own where `was` is a turn of one move, else about Y or by 180.
+ * task that gives `about` or `angle` alone, the missing one is about Y or by 180, as for a new turn: a task replaces the turn, none of the old one is kept.
  * The caller has run `turnTaskRefused`.
  */
-export function turnFieldsOf(task: Record<string, any> | undefined, before: Rot, was?: Fields): Fields {
+export function turnFieldsOf(task: Record<string, any> | undefined, before: Rot): Fields {
   if (task?.up !== undefined) return turnFields(changeTo(before, lieOfFaces(task.up, task.front)!));
   if (task?.moves !== undefined) return turnFields(changeOfTask({ moves: task.moves as Move[] }));
-  const kept = was && was.moves === undefined ? was : undefined;
-  const move: Move = { about: task?.about ?? kept?.about ?? "y", angle: task?.angle ?? kept?.angle ?? 180 };
+  const move: Move = { about: task?.about ?? "y", angle: task?.angle ?? 180 };
   return turnFields(changeOfTask(move));
 }
