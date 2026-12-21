@@ -306,7 +306,7 @@ fn edge_end(sides: &Sides, at: &End, k: usize, model: u32, face: Face, (up, view
 /// against the part, there nor once laid down again, where the part's map
 /// for that lie is not at hand (`super::edge_maps`): the faces see such a
 /// cut only where it breaks out of them, and then to a cell.
-pub const NOT_CHECKED_ON_EDGE: &str = "What was cut standing on an edge is not checked against the part";
+pub const NOT_CHECKED_ON_EDGE: &str = "What was cut standing on an edge is not checked against the part where the part as that edge sees it was not at hand";
 
 /// What is left between the sides, what still joins a part and the tabs held
 /// are not said with an edge up at the end of the list.
