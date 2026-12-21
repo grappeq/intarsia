@@ -883,16 +883,21 @@ fn taken_through(
         .filter_map(|(placed, status)| status.as_ref().ok().map(|map| (placed.id, placed.name.as_str(), *map)))
         .collect();
     let smallest = project.check.smallest;
-    // What the check hangs on: the parts checked, by their maps' keys, and
-    // the smallest difference said.
+    // Their maps for the lies with an edge up the list cuts on, those at hand.
+    let edges = crate::between::edge_maps::EdgeMaps::given(project, check, &checked);
+    // What the check hangs on: the parts checked, by their maps' keys, those
+    // for an edge among them, and the smallest difference said.
     let check_key = check.map(|_| {
         let at_hand: Vec<String> = checked.iter().map(|(id, _, map)| format!("{id}:{}", map.key())).collect();
-        hash_of(1, &[&format!("{smallest:?}"), &at_hand.join("\n")])
+        match edges.key() {
+            on_edges if !on_edges.is_empty() => hash_of(1, &[&format!("{smallest:?}"), &at_hand.join("\n"), &on_edges]),
+            _ => hash_of(1, &[&format!("{smallest:?}"), &at_hand.join("\n")]),
+        }
     });
     let (nx, ny) = (grid.nx, grid.ny);
     let stride = nx.max(ny).div_ceil(DISPLAY_CELLS).max(1);
     // The parts as each side of the list sees them.
-    let kept_sides = crate::between::seen(&mut cache.seen, project, &checked);
+    let kept_sides = crate::between::seen(&mut cache.seen, project, &checked, &edges);
     let sides = kept_sides.sides(&checked);
 
     // What a step's outcome hangs on.
@@ -1502,7 +1507,8 @@ impl Pass<'_> {
     /// After a turn, as the side up sees the parts ([`crate::between::asked`]).
     fn ask(&mut self, index: usize, before: &[Option<Vec<f32>>]) {
         if !self.checked.is_empty() {
-            crate::between::asked::take_in(self.project, index, &self.stock.map, self.checked, before, &mut self.asked);
+            let (sides, now) = (self.sides, self.now);
+            crate::between::asked::take_in(self.project, index, &self.stock.map, self.checked, before, &mut self.asked, |k| sides.missing(now, k));
         }
     }
 
@@ -1515,7 +1521,8 @@ impl Pass<'_> {
     /// near enough to the end of the list.
     fn keep(&mut self, index: usize, went: &StepRun, start: u32) -> Rc<Snapshot> {
         let mut snapshot = self.stock.snapshot(self.stride, self.project.base.thickness);
-        if !self.checked.is_empty() {
+        // With an edge up and no part's map for it at hand, nothing is checked.
+        if self.sides.checks(self.now) {
             // Made again only where the entry changed the stock over a part;
             // after a turn whole, with what is left between the sides.
             if self.changed || (self.turned && self.touched.is_some()) {
@@ -1602,8 +1609,11 @@ impl Pass<'_> {
         went.air_minutes = outcome.feeding.map(|f| f.air);
         let snapshot = outcome.snapshot.clone();
         self.asked = outcome.asked.clone();
-        if went.against.len() == self.last_held.len() {
-            self.last_held = went.against.iter().map(|a| a.held).collect();
+        // By the part: on an edge a part with no map there has none.
+        for a in &went.against {
+            if let Some(k) = self.checked.iter().position(|(id, ..)| *id == a.model).filter(|&k| k < self.last_held.len()) {
+                self.last_held[k] = a.held;
+            }
         }
         self.last_snapshot = snapshot.clone();
         snapshot
@@ -1680,6 +1690,11 @@ impl Pass<'_> {
         let by = if went.tied { against::CUT_BY_TIED } else { against::CUT_BY_DRAWN };
         let mut against = Vec::with_capacity(self.checked.len());
         for (k, ((model, name, map), before)) in self.checked.iter().zip(before).enumerate() {
+            // With an edge up and its map for it not at hand: nothing is said
+            // of it here, and it says so at the end (`between::end`).
+            if sides.missing(now, k) {
+                continue;
+            }
             let Some(before) = before else {
                 against.push(Against {
                     model: *model,
@@ -1698,8 +1713,9 @@ impl Pass<'_> {
                 .collect();
             let nx = stock.nx;
             let floors = sides.asked(now, &asked, *model);
-            // After a cut standing on an edge the stock read is up to a cell fuller where that cut
-            // shows, and blind to it inside: the part says so (`between::end`, `notCheckedOn`).
+            // After a cut standing on an edge the stock read from a face is up to a cell fuller where
+            // that cut shows, and blind to it inside: that cut is held from its edge
+            // (`between::edge_maps`), or named as not checked (`between::end`, `notCheckedOn`).
             let (held, took) = against::check_part(stock, map, smallest, &floors, cutting.then_some(before.as_slice()), None, |at, cut, taken| {
                 let Some(mark) = cut_by.get_mut(at) else {
                     return;
@@ -1718,6 +1734,7 @@ impl Pass<'_> {
                     }
                 }
             });
+            let held = sides.held(now, stock, map, smallest, &floors, held);
             let (held, took) = sides.drawn(now, held, took);
             let cut_into = if cutting { took } else { None };
             if let (true, Some(cut)) = (went.tied, &cut_into) {

@@ -1,0 +1,246 @@
+//! A part as the material stood on an edge sees it: a map made from the
+//! part's triangles turned as the material is, and the check against it from
+//! the side a cut was made on.
+//!
+//! - **Made from the triangles.** A part's own map is the part seen from the
+//!   face first up, and a face up or underneath reads it cell for cell
+//!   (`crate::views::Flip`). An edge sees what no cell of it holds: the part's
+//!   side. So the part is set in the stock as it is placed, its triangles
+//!   turned by the lie's rotation ([`triangles_turned`], which takes a
+//!   rotation of any numbers), and a map made of them on the grid as the
+//!   material then lies, with its thickness as it lies ([`edge_map`]). A part
+//!   turned in its place by an angle that is no quarter turn needs no placing
+//!   for it, and is checked from an edge as any other; its shapes seen from
+//!   an edge stay refused (`crate::turn::place::Unlaid::Turned`).
+//! - **Who makes it.** The list has no triangles when it checks: the page
+//!   makes each part's map through `inlay-wasm`'s `model_map`, from the file's
+//!   triangles, the placing and the project. In that same call the maps of
+//!   the lies with an edge up the list cuts on ([`edge_lies`]) are made and
+//!   kept beside it, each under a key of its own ([`edge_key`], [`give`]), and
+//!   a part lacks its maps while one of them is neither kept nor refused
+//!   ([`lacking`]). The list then finds them by their keys ([`EdgeMaps`]).
+//!   Where one is not at hand (not given, refused, no room), the part is not
+//!   checked on that side, and says so (`crate::between::end`).
+//! - **What the check says from an edge is what it says from a face**: what
+//!   the stock holds over the part, and what each step cut into it, the view
+//!   up and the part's map on one grid (`crate::against::check_part`). A cut
+//!   said is a true cut: the view of the edge holds the cut to its grid, and
+//!   what it took from the other views at the turn is rounded up, never
+//!   down. Its limits, kept as the design names them:
+//!   - **The step named may be the wrong one** where another side's cut shows
+//!     in the view up: that view stands up to a cell fuller there, so a step
+//!     that passes over it is told it took of the part what the other step
+//!     took. The cut is true, and said from the other side too.
+//!   - **How deep** is counted down from the part's top in that direction:
+//!     where the part is hollow under that top, the depth said counts the
+//!     hollow.
+//!   - **No second look at a face's cut.** A cut from above that goes
+//!     sideways into an upright wall of the part is not seen from above (a
+//!     wall between two cells gives nothing), and the edge's view holds the
+//!     cut from above only to a cell, rounded up: it is still not said.
+//!   - **Material left** seen from an edge is said only where more than a
+//!     cell of it stands ([`least_left_on_edge`]): read as it stands it would
+//!     be said along every wall another side cut, since that side's cut shows
+//!     up to a cell fuller.
+//! - **Where a place is said**: on the page of the edge it was cut on, the
+//!   material seen from above after the one quarter turn that brings that
+//!   edge up (`crate::turn::shapes::lie_of`), also where the edge is up and
+//!   spun ([`page_point`]). Of the face first up and the one underneath, in
+//!   the drawing's frame, as before.
+//!
+//! What is left between the sides, what still joins and the tabs held stay
+//! unsaid after a cut on an edge (`crate::between::end`); a glue-up, a sawing
+//! off and an inlay's steps stay refused with an edge up and once an edge has
+//! been cut (`crate::turn::unbuilt`).
+
+use crate::against::{self, map_key, valid_key, Compared, Grid, Maps, ModelMap};
+use crate::model::Triangle;
+use crate::project::{PlacedModel, Project};
+use crate::sim::HeightMap;
+use crate::turn::place::{point_as_lying, triangles_turned};
+use crate::turn::unbuilt::on_edge;
+use crate::turn::Lie;
+
+/// The lies with an edge up the list of `project` cuts on, each once, in the
+/// order of the list: the lie of each step that cuts (not done by hand, not
+/// suppressed) with an edge up. A stretch on an edge where no step cuts took
+/// nothing of the part and wants no map. None in a list that never stands
+/// the material on an edge.
+pub fn edge_lies(project: &Project) -> Vec<Lie> {
+    let lies = crate::turn::lies(project);
+    let mut out: Vec<Lie> = Vec::new();
+    for (step, lie) in project.steps.iter().zip(&lies) {
+        if on_edge(*lie) && !step.task.is_by_hand() && !project.is_suppressed(step) && !out.contains(lie) {
+            out.push(*lie);
+        }
+    }
+    out
+}
+
+/// The key the map of a part placed as `placed` is kept by, as the material
+/// lying as `lie` sees it: the key of its own map on the first lie's `grid`
+/// in a stock `size` large as it first lay ([`map_key`]), with the lie and
+/// the size to the bit, which the turned frame hangs on.
+pub fn edge_key(placed: &PlacedModel, grid: Grid, size: [f64; 3], lie: Lie) -> String {
+    format!("{}|lie {:?}|size {:?}", map_key(placed, grid, size[2]), lie.rotation(), size.map(f64::to_bits))
+}
+
+/// The map of a part as the material lying as `lie` sees it: `triangles` are
+/// those of the model's file, or of the body placed, as [`PlacedModel::place`]
+/// takes them; `grid` is the stock's as it first lies and `size` its size
+/// then. On the grid as the material lies ([`Grid::as_lying`]), its heights
+/// below the face up, the material as thick as it lies. Fails as
+/// [`ModelMap::new`] does.
+pub fn edge_map(triangles: &[Triangle], placed: &PlacedModel, grid: Grid, size: [f64; 3], lie: Lie) -> Result<ModelMap, String> {
+    placed.validate()?;
+    let part = placed.place(triangles);
+    if part.is_empty() && !triangles.is_empty() {
+        return Err(format!("part \"{}\": a corner of its triangles is not a number, so it has no map", placed.name));
+    }
+    let rotation = lie.rotation().map(|row| row.map(f64::from));
+    Ok(turned_map(&part, rotation, size, grid.as_lying(lie, size), lie.size(size)[2], edge_key(placed, grid, size, lie)))
+}
+
+/// The map of `part`, triangles set in the stock mm above its bottom as the
+/// material first lay, turned by `rotation`, any turn, with the material
+/// `size` large as it first lay ([`triangles_turned`]): on `grid`, the grid
+/// of the material as it then lies, in a stock `thickness` thick as it lies,
+/// kept by `key`. What a map is made of, at any angle.
+pub fn turned_map(part: &[Triangle], rotation: [[f64; 3]; 3], size: [f64; 3], grid: Grid, thickness: f64, key: String) -> ModelMap {
+    ModelMap::of_placed(&triangles_turned(part, rotation, size), grid, thickness, key)
+}
+
+/// The grid of the stock as it first lies and its size: what an edge's map
+/// is keyed and made by. None for a project with no drawing.
+fn stock_of(project: &Project) -> Option<(Grid, [f64; 3])> {
+    Some((Grid::of(project)?, crate::views::size_of(project)))
+}
+
+/// The keys of the maps a part placed as `placed` wants for the list of
+/// `project`: one for each lie of [`edge_lies`]. None for a part that is not
+/// a valid one, and in a project with no drawing.
+pub fn keys(project: &Project, placed: &PlacedModel) -> Vec<String> {
+    let Some((grid, size)) = stock_of(project) else {
+        return Vec::new();
+    };
+    if valid_key(placed, grid, size[2]).is_err() {
+        return Vec::new();
+    }
+    edge_lies(project).into_iter().map(|lie| edge_key(placed, grid, size, lie)).collect()
+}
+
+/// Whether a part placed as `placed` lacks a map its list wants for an edge
+/// that can still be given: one neither kept in `maps` nor known to be
+/// impossible to have.
+pub fn lacking(maps: &Maps, project: &Project, placed: &PlacedModel) -> bool {
+    let keys = keys(project, placed);
+    !maps.lacking(&keys).is_empty()
+}
+
+/// Makes and keeps in `maps` each map a part placed as `placed` wants for an
+/// edge of the list of `project`, `triangles` being the model's, that `maps`
+/// neither keeps nor knows it cannot have. One that cannot be made is
+/// remembered as refused, with why; one that finds no room is not kept, and
+/// `maps` says so where it is wanted.
+pub fn give(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: &PlacedModel) {
+    let Some((grid, size)) = stock_of(project) else {
+        return;
+    };
+    for lie in edge_lies(project) {
+        let key = edge_key(placed, grid, size, lie);
+        if maps.get(&key).is_some() || maps.why_none(&key).is_some() {
+            continue;
+        }
+        match edge_map(triangles, placed, grid, size, lie) {
+            Ok(map) => {
+                // No room is remembered by `maps` itself.
+                let _ = maps.keep(map);
+            }
+            Err(why) => maps.refuse(key, why),
+        }
+    }
+}
+
+/// The maps of the parts checked for the lies with an edge up a list cuts
+/// on, those at hand, found by their keys.
+#[derive(Default)]
+pub(crate) struct EdgeMaps<'m> {
+    found: Vec<(u32, Lie, &'m ModelMap)>,
+}
+
+impl<'m> EdgeMaps<'m> {
+    /// None at hand.
+    pub(crate) fn none() -> EdgeMaps<'m> {
+        EdgeMaps::default()
+    }
+
+    /// Of the parts `checked` of `project`, by their ids, the maps `maps`
+    /// keeps for each lie of [`edge_lies`].
+    pub(crate) fn given(project: &Project, maps: Option<&'m Maps>, checked: &[(u32, &str, &ModelMap)]) -> EdgeMaps<'m> {
+        let (Some(maps), Some((grid, size)), Some(design)) = (maps, stock_of(project), project.design.as_ref()) else {
+            return EdgeMaps::none();
+        };
+        let mut found = Vec::new();
+        for lie in edge_lies(project) {
+            for (id, _, _) in checked {
+                let Some(placed) = design.models.iter().find(|m| m.id == *id) else { continue };
+                if let Some(map) = maps.get(&edge_key(placed, grid, size, lie)) {
+                    found.push((*id, lie, map));
+                }
+            }
+        }
+        EdgeMaps { found }
+    }
+
+    /// The map of part `model` as the material lying as `lie` sees it, where
+    /// it is at hand.
+    pub(crate) fn of(&self, model: u32, lie: Lie) -> Option<&'m ModelMap> {
+        self.found.iter().find(|(id, l, _)| *id == model && *l == lie).map(|(_, _, map)| *map)
+    }
+
+    /// What the check hangs on of them: each at hand, by its part and its
+    /// key. Empty where none is.
+    pub(crate) fn key(&self) -> String {
+        self.found.iter().map(|(id, _, map)| format!("{id}:{}", map.key())).collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// The least material left over a part that is said seen from an edge, on a
+/// grid of `cell` mm: more than a cell. Another side's cut shows in the view
+/// of an edge up to a cell fuller than it is (`crate::views`, the cubes), so
+/// material read as it stands would be said along every wall another side
+/// cut. The one place of the rule: to say none of it from an edge, give
+/// `f64::INFINITY` here.
+pub(crate) fn least_left_on_edge(cell: f64) -> f64 {
+    cell + 1e-4
+}
+
+/// What the stock holds over a part seen from an edge, `held` as the check
+/// found it with `smallest`: its cut into the part as found, its material
+/// left found again with no less than [`least_left_on_edge`] said. `floors`
+/// are those asked, as the check took them.
+pub(crate) fn held_on_edge(stock: &HeightMap, map: &ModelMap, smallest: f64, floors: &[f32], held: Compared) -> Compared {
+    if held.left.is_none() && held.left_sloped.is_none() {
+        return held;
+    }
+    let least = smallest.max(least_left_on_edge(stock.cell));
+    let again = against::check_part(stock, map, least, floors, None, None, |_, _, _| {}).0;
+    Compared { left: again.left, left_sloped: again.left_sloped, ..held }
+}
+
+/// A place seen from above with the material lying as `lie`, an edge up, of
+/// a material `size` large as it first lay, on that edge's page: where it
+/// lies once the material is turned to lie as the page lays it
+/// ([`crate::turn::shapes::lie_of`]), not spun. Taken through the first lie
+/// on the face up; a lie and its page share the face up, so only a spin on
+/// the bed lies between them.
+pub(crate) fn page_point(lie: Lie, size: [f64; 3], [x, y]: [f64; 2]) -> [f64; 2] {
+    let page = crate::turn::shapes::lie_of(lie.up()).unwrap_or(lie);
+    if page == lie {
+        return [x, y];
+    }
+    let lying = lie.size(size);
+    let first = point_as_lying(lie.inverse(), lying, [x, y, lying[2]]).expect("a lie keeps the axes");
+    let [px, py, _] = point_as_lying(page, size, first).expect("a lie keeps the axes");
+    [px, py]
+}

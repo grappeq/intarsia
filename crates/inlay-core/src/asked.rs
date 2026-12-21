@@ -285,11 +285,12 @@ impl Asked {
     /// material lying as `lie`, on its grid of `nx` by `ny` cells and as the
     /// side up sees the parts, kept as of the face of the first lie: each
     /// cell brought to where [`Asked`] keeps the face up, the lowest kept
-    /// where both ask. A lie with no face kept so (an edge up) takes in
-    /// nothing.
+    /// where both ask. With an edge up, kept as the edge's page lays the
+    /// material ([`crate::turn::shapes::lie_of`]), so that a bevel typed
+    /// wider from an edge is asked for there as from a face.
     pub(crate) fn add_seen(&mut self, seen: &Asked, lie: crate::turn::Lie, nx: usize, ny: usize) {
         let face = lie.up();
-        let Some(kept) = crate::turn::shapes::lie_of(face).filter(|_| !crate::turn::shapes::is_edge(face)) else {
+        let Some(kept) = crate::turn::shapes::lie_of(face) else {
             return;
         };
         let flip = crate::views::Flip::on(lie, kept, nx, ny);

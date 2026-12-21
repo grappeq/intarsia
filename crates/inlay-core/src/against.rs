@@ -274,8 +274,10 @@ impl ModelMap {
     /// The map of triangles as they lie in the stock, mm above its bottom.
     /// `place` gives only finite corners, but a part so large that moving
     /// it overflows can still give one that is not: such a triangle is left
-    /// out.
-    fn of_placed(part: &[Triangle], grid: Grid, thickness: f64, key: String) -> ModelMap {
+    /// out. Any triangles: those of a part turned by any rotation as well
+    /// (`crate::between::edge_maps`), on the grid of the material as it then
+    /// lies, `thickness` the material's as it lies.
+    pub(crate) fn of_placed(part: &[Triangle], grid: Grid, thickness: f64, key: String) -> ModelMap {
         let kept: Vec<&Triangle> = part
             .iter()
             .filter(|t| t.iter().flatten().all(|v| v.is_finite()) && !upright(t))

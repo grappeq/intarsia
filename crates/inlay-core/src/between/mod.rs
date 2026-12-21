@@ -12,15 +12,15 @@
 //! - **The check goes on after a turn**, against the part as the side up sees
 //!   it, as it went before: what the stock holds over it, what each step cut
 //!   into it, who cut. Every place said (`at`) is in the drawing's frame, the
-//!   first lie, whichever side is up.
-//! - **With an edge up** the check against the part is not made, and what is
-//!   left between the sides and what still joins are not said: each part
-//!   says so ([`end`]). Laid down again after a cut from an edge, the check
-//!   is made, on a stock up to a cell fuller than it is where a cut from an
-//!   edge shows (`crate::views`) and blind to it where it does not: each
-//!   part still names that side as not checked; what is left between and what still joins
-//!   are not said, since a hole from an edge between the sides is not seen
-//!   by either face.
+//!   first lie, with the face first up or underneath up; with an edge up, on
+//!   that edge's page ([`edge_maps::page_point`]).
+//! - **With an edge up** the check is made against the part's map for that
+//!   lie, made from its triangles and given with the maps
+//!   ([`edge_maps`]), with its limits said there. Where that map is not at
+//!   hand, the part is not checked on that side, and names it as not checked
+//!   to the end of the list ([`end`]). What is left between the sides and
+//!   what still joins are not said with an edge up, nor after a cut on one,
+//!   since a hole from an edge between the sides is not seen by either face.
 //! - **Left between two sides** (`web`): a cell counts where both faces have
 //!   cut over one another, material still stands, and no part checked holds
 //!   material. Cells that count make places, a place a part's where it lies
@@ -45,6 +45,7 @@ use crate::turn::{Face, Lie};
 use crate::views::Flip;
 
 pub(crate) mod asked;
+pub mod edge_maps;
 pub(crate) mod end;
 pub(crate) mod joins;
 pub(crate) mod shot;
@@ -80,11 +81,12 @@ pub struct TurnedCheck {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_said: Vec<String>,
     /// The sides, by number, whose cuts it was not checked against: those
-    /// the material stood on an edge on and a step cut on, named to the end
-    /// of the list, whatever lie it ends on, since laid down again the faces
-    /// see such a cut only where it breaks out of them. Their `sides` find
-    /// nothing because nothing was looked for. Empty where every cut was
-    /// checked.
+    /// the material stood on an edge on and a step cut on, where its map for
+    /// that lie was not at hand ([`edge_maps`]: not given, refused, no room),
+    /// named to the end of the list, whatever lie it ends on, since laid down
+    /// again the faces see such a cut only where it breaks out of them. Their
+    /// `sides` find nothing because nothing was looked for. Empty where every
+    /// cut was checked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_checked_on: Vec<usize>,
     /// Why what is left between the sides, what still joins and the tabs
@@ -121,15 +123,18 @@ pub struct SideCheck {
     pub drawn: Option<Worst>,
     /// On the last side of its face: what the stock holds over the part seen
     /// from that face at the end of the list, a cell open where every view
-    /// has it open, and where material is left on its level faces.
+    /// has it open, and where material is left on its level faces. Of an
+    /// edge, material left only where more than a cell of it stands
+    /// ([`edge_maps::least_left_on_edge`]), and places on the edge's page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<Compared>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub places: Option<Places>,
-    /// The material stands on an edge on this side and a step cuts on it:
-    /// what it cut is not checked against the part, here nor on a later
-    /// side, so `tied`, `drawn`, `end` and `places` are empty because
-    /// nothing was looked for. False on an edge where no step cuts.
+    /// The material stands on an edge on this side, a step cuts on it, and
+    /// the part's map for that lie is not at hand: what it cut is not
+    /// checked against the part, here nor on a later side, so `tied`,
+    /// `drawn`, `end` and `places` are empty because nothing was looked for.
+    /// False on an edge where no step cuts, and where the map is at hand.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub not_checked: bool,
 }
@@ -250,23 +255,40 @@ impl Seen {
 }
 
 /// The parts checked as each stretch of the list sees them: see [`seen`].
-pub(crate) struct Kept {
+pub(crate) struct Kept<'m> {
     size: [f64; 3],
     grid: Option<Grid>,
     /// Of each stretch, how the material lies; of each step, its stretch.
     lies: Vec<Lie>,
     stretches: Vec<usize>,
-    /// Of each stretch, each part with the face up seen, None where that
-    /// is the part's own map; and with the face underneath, after a turn.
-    /// No part of a stretch with an edge up: it is not checked there.
-    up: Vec<Vec<Option<Rc<ModelMap>>>>,
+    /// Of each stretch, each part with the face up, every part in every
+    /// stretch, in the order of the parts checked; and with the face
+    /// underneath, after a turn, none with an edge up.
+    up: Vec<Vec<Up<'m>>>,
     below: Vec<Vec<Rc<ModelMap>>>,
 }
 
+/// A part as one stretch sees it with the face up.
+enum Up<'m> {
+    /// The part's own map, as the material first lies.
+    Own,
+    /// The part's own map read cell for cell: the face first up or the one
+    /// underneath up, spun or not.
+    Seen(Rc<ModelMap>),
+    /// With an edge up, its map for that lie, given with the maps
+    /// ([`edge_maps`]).
+    Edge(&'m ModelMap),
+    /// With an edge up, no map for that lie at hand: the part is not checked
+    /// in this stretch. A map of no cells on the grid as the material lies
+    /// stands in its place, so that every stretch lists the same parts.
+    Missing(Rc<ModelMap>),
+}
+
 /// The parts `checked` as each stretch of the list sees them, kept in
-/// `cache` from the last time. In a list with no turn that counts, the
-/// parts' own maps and nothing made.
-pub(crate) fn seen(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &ModelMap)]) -> Kept {
+/// `cache` from the last time; with an edge up, their maps `edges` holds
+/// for that lie. In a list with no turn that counts, the parts' own maps and
+/// nothing made.
+pub(crate) fn seen<'m>(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &'m ModelMap)], edges: &edge_maps::EdgeMaps<'m>) -> Kept<'m> {
     let stretches = crate::turn::stretches(project);
     let step_lies = crate::turn::lies(project);
     let count = stretches.last().map_or(1, |last| last + 1);
@@ -279,13 +301,18 @@ pub(crate) fn seen(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &
     let (mut up, mut below) = (Vec::with_capacity(count), Vec::with_capacity(count));
     for (stretch, lie) in lies.iter().enumerate() {
         let face = lie.up();
-        // With an edge up the part is not checked: no list of parts.
+        // With an edge up, the part's map for that lie, or none.
         if crate::turn::unbuilt::on_edge(*lie) {
-            up.push(Vec::new());
+            let mut none: Option<Rc<ModelMap>> = None;
+            let mut missing = |map: &ModelMap| {
+                let made = none.get_or_insert_with(|| Rc::new(ModelMap::of_placed(&[], map.grid().as_lying(*lie, size), lie.size(size)[2], "none".into())));
+                Up::Missing(made.clone())
+            };
+            up.push(checked.iter().map(|(id, _, map)| edges.of(*id, *lie).map_or_else(|| missing(map), Up::Edge)).collect());
             below.push(Vec::new());
             continue;
         }
-        up.push(checked.iter().map(|(_, _, map)| (*lie != Lie::FIRST).then(|| cache.map(&mut used, map, *lie, face, size))).collect());
+        up.push(checked.iter().map(|(_, _, map)| if *lie == Lie::FIRST { Up::Own } else { Up::Seen(cache.map(&mut used, map, *lie, face, size)) }).collect());
         let under = crate::views::opposite(face);
         below.push(if stretch == 0 { Vec::new() } else { checked.iter().map(|(_, _, map)| cache.map(&mut used, map, *lie, under, size)).collect() });
     }
@@ -296,10 +323,13 @@ pub(crate) fn seen(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &
     Kept { size, grid, lies, stretches, up, below }
 }
 
-impl Kept {
+impl<'m> Kept<'m> {
     /// The parts checked with the face up of each stretch, as the check
     /// takes them: of each, its id, its name and its map.
-    pub(crate) fn sides<'a>(&'a self, checked: &[(u32, &'a str, &'a ModelMap)]) -> Sides<'a> {
+    pub(crate) fn sides<'a>(&'a self, checked: &[(u32, &'a str, &'a ModelMap)]) -> Sides<'a>
+    where
+        'm: 'a,
+    {
         let lists = self
             .up
             .iter()
@@ -307,7 +337,14 @@ impl Kept {
                 checked
                     .iter()
                     .zip(maps)
-                    .map(|(&(id, name, own), seen)| (id, name, seen.as_deref().unwrap_or(own)))
+                    .map(|(&(id, name, own), seen)| {
+                        let map: &'a ModelMap = match seen {
+                            Up::Own => own,
+                            Up::Seen(map) | Up::Missing(map) => map,
+                            Up::Edge(map) => map,
+                        };
+                        (id, name, map)
+                    })
                     .collect()
             })
             .collect();
@@ -317,7 +354,7 @@ impl Kept {
 
 /// The parts checked as each stretch sees them, for the timeline.
 pub(crate) struct Sides<'a> {
-    kept: &'a Kept,
+    kept: &'a Kept<'a>,
     lists: Vec<Vec<(u32, &'a str, &'a ModelMap)>>,
 }
 
@@ -339,19 +376,43 @@ impl<'a> Sides<'a> {
         self.kept.lies.len() > 1
     }
 
+    /// Whether part `k` of those checked is not checked in stretch `now`:
+    /// with an edge up, its map for that lie not at hand.
+    pub(crate) fn missing(&self, now: usize, k: usize) -> bool {
+        matches!(self.kept.up.get(now).and_then(|parts| parts.get(k)), Some(Up::Missing(_)))
+    }
+
+    /// Whether any part is checked in stretch `now`.
+    pub(crate) fn checks(&self, now: usize) -> bool {
+        self.kept.up.get(now).is_some_and(|parts| parts.iter().any(|part| !matches!(part, Up::Missing(_))))
+    }
+
+    /// What the stock `stock` of stretch `now` holds over part `map`, `held`
+    /// as the check found it with `smallest` and the floors `floors`: with an
+    /// edge up, material left said only where more than a cell of it stands
+    /// ([`edge_maps::held_on_edge`]); else as found.
+    pub(crate) fn held(&self, now: usize, stock: &crate::sim::HeightMap, map: &ModelMap, smallest: f64, floors: &[f32], held: Compared) -> Compared {
+        if crate::turn::unbuilt::on_edge(self.lie(now)) {
+            edge_maps::held_on_edge(stock, map, smallest, floors, held)
+        } else {
+            held
+        }
+    }
+
     /// How the material lies in stretch `now`.
     fn lie(&self, now: usize) -> Lie {
         self.kept.lies[now]
     }
 
     /// A place of the material as it lies in stretch `now`, in the drawing's
-    /// frame, to a hundredth: as it is before the first turn.
+    /// frame, to a hundredth: as it is before the first turn; with an edge
+    /// up, on that edge's page ([`first_frame`]).
     pub(crate) fn point(&self, now: usize, at: [f64; 2]) -> [f64; 2] {
         first_frame(self.lie(now), self.kept.size, at)
     }
 
     /// What the check found as stretch `now` sees the part, with every place
-    /// in the drawing's frame.
+    /// in the drawing's frame, or on an edge's page ([`first_frame`]).
     pub(crate) fn drawn(&self, now: usize, held: Compared, took: Option<Found>) -> (Compared, Option<Found>) {
         let lie = self.lie(now);
         let found = |f: Option<Found>| f.map(|f| Found { at: first_frame(lie, self.kept.size, f.at), ..f });
@@ -362,18 +423,25 @@ impl<'a> Sides<'a> {
     /// part with the face up: those asked from that face.
     pub(crate) fn asked<'x>(&self, now: usize, asked: &'x crate::asked::Asked, model: u32) -> Cow<'x, [f32]> {
         let face = self.lie(now).up();
-        asked_as(self.lie(now), face, asked.of_face(model, face), self.kept.grid)
+        asked_as(self.lie(now), face, asked.of_face(model, face), self.kept.grid, self.kept.size)
     }
 }
 
 /// The floors asked of a part from `face`, `floors` as [`crate::asked::Asked`]
 /// keeps them for that face (as the material first lay, for the face first
-/// up), with the material lying as `lie`: each cell brought to where it lies.
-/// None for a face no floors are kept of.
-pub(crate) fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], grid: Option<Grid>) -> Cow<'x, [f32]> {
+/// up; on the edge's page for an edge), with the material lying as `lie`:
+/// each cell brought to where it lies. `grid` is the stock's as it first
+/// lies, of a material `size` large then. None for a face no floors are kept
+/// of.
+pub(crate) fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], grid: Option<Grid>, size: [f64; 3]) -> Cow<'x, [f32]> {
     match (crate::turn::shapes::lie_of(face), grid) {
         _ if floors.is_empty() => Cow::Borrowed(&[]),
         (Some(kept), _) if kept == lie => Cow::Borrowed(floors),
+        // An edge's page has a grid of its own.
+        (Some(kept), Some(grid)) if crate::turn::shapes::is_edge(face) => {
+            let page = grid.as_lying(kept, size);
+            Cow::Owned(Flip::on(kept, lie, page.nx, page.ny).cells(floors))
+        }
         (Some(kept), Some(grid)) => Cow::Owned(Flip::on(kept, lie, grid.nx, grid.ny).cells(floors)),
         _ => Cow::Borrowed(&[]),
     }
@@ -382,13 +450,19 @@ pub(crate) fn asked_as<'x>(lie: Lie, face: Face, floors: &'x [f32], grid: Option
 /// A place of the material lying as `lie`, of a material `size` large as it
 /// first lay, in the drawing's frame, to a hundredth. Unchanged as it first
 /// lay. Found by the turn back ([`Lie::inverse`]): a turn over undoes
-/// itself, a spin a quarter round is undone by the spin the other way.
+/// itself, a spin a quarter round is undone by the spin the other way. With
+/// an edge up, which has no place in the drawing's frame, on that edge's
+/// page ([`edge_maps::page_point`]).
 fn first_frame(lie: Lie, size: [f64; 3], at: [f64; 2]) -> [f64; 2] {
     if lie == Lie::FIRST {
         return at;
     }
-    let [w, h, _] = lie.size(size);
-    let [x, y] = lie.inverse().plan_point(at, w, h);
+    let [x, y] = if crate::turn::unbuilt::on_edge(lie) {
+        edge_maps::page_point(lie, size, at)
+    } else {
+        let [w, h, _] = lie.size(size);
+        lie.inverse().plan_point(at, w, h)
+    };
     [rounded(x, 2), rounded(y, 2)]
 }
 
