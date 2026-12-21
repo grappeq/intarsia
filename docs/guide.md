@@ -1658,9 +1658,11 @@ instead of the drawing, and Draw and Edit are greyed, as drawn shapes cannot be 
 A step on drawn shapes there waits, and says so. Glue-ups, sawing off and inlays are refused with
 an edge up.
 
-**What the check did not look at.** What was cut standing on an edge is not checked against the
-part, and where the material stands on an edge when the list ends, what is left between the sides and
-what still joins the part are not said. The part's line says so quietly, in a line of its own with no mark
+**What the check did not look at.** What was cut standing on an edge is checked against the part
+from that edge, and said on the step and on the part's line as any side's cut is, its place on that
+edge's page. Where the part as that edge sees it is not at hand, that side is not checked. Once the
+material has been cut standing on an edge, or stands on one when the list ends, what is left between
+the sides and what still joins the part are not said. The part's line says so quietly, in a line of its own with no mark
 of something to mend, and it is never read as "nothing found": it is what the check cannot say. An agent has these as `notChecked` of each part, apart from what was found.
 
 **The files.** The lines from one turn to the next are one file, and none goes across a

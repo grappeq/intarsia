@@ -515,7 +515,7 @@ plate thinner than it is wide and deep, it is the cell it was.
 | Drawn shapes | cut at their place in the material | refused: an edge has no page to draw on until slice 7 |
 | A part's shapes | built, from the part as that side sees it | built, for a part turned by quarter turns in its place; another angle is refused in words |
 | Cut below the bottom, stick-out, heights | read the thickness as it lies | the same |
-| Check against the part | made | not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) to the end of the list, for each side on an edge a step cut on |
+| Check against the part | made | made from the edge the cut was made on, since slice 5b, against the part's map for that edge. Where that map is not at hand it is not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) to the end of the list |
 | Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words and as a fact (`betweenUnsaid`: `cutOnEdge`) | not said, in words and as a fact (`endsOnEdge`) |
 | Glue-up, sawing off, inlay steps | built, unless an edge has been cut before: then refused | refused |
 | Locating holes, a file measured from a locator hole | after turns over only, as before | refused |
@@ -737,6 +737,49 @@ together.**
    at 30°. No list turns there before slice 6.
 4. A list with no cut on an edge says what it said, and every file is the file it was.
 
+**Slice 5b is built** (2026-12-21, core and wasm; nothing of the page changed). Each
+done-test above is a test in the core (`build/tests/turned/edge_check.rs`,
+`through_a_list.rs`, `between/tests/edge_maps.rs`). What it came to, and where it differs:
+
+- **Who makes the map for an edge**: the list has no triangles when it checks. The page's
+  call that makes a part's map (`modelMap`, which carries the project) makes beside it a
+  map for each lie with an edge up that a step of the list cuts on, kept under a key of
+  its own; `modelMapsLacking` names a part while one of them is missing. The page's calls
+  are as they were (`between/edge_maps.rs`, `inlay-wasm`'s `edge_maps.rs`).
+- **Where a map for an edge is not at hand** (not given, no room, another grid), that side
+  is not checked and is named so, in the words and facts slice 5 had. Never silent.
+- **A part's own map comes first**: an edge's map gives way to an own map that would not
+  fit beside it within the bound of the maps kept.
+- **The turn of the triangles** takes a rotation of any numbers (`triangles_turned`); the
+  24 lies give the bits they gave. A part turned in its place by other than quarter turns
+  has its map for an edge as any other; its shapes there stay refused.
+- **The end of the list reads each edge as it stood when it was last up**
+  (`Workpiece::as_last_up`), so that a later cut from another face is said on its own side
+  only. Read with every later view, a pocket from underneath 0.5 mm into the part was said
+  as a 12 mm cut on the edge's side: found by the tester, mended.
+- **Material left from an edge** is said, and coloured in the picture, only where more
+  than a cell is left: one function, `least_said_on_edge`. Giving it no bound says none of
+  it from an edge. The design's pick, not yet the owner's word.
+- **A place on an edge** is said on that edge's page, also where the edge is up and spun.
+
+The limits kept, each said in `between/edge_maps.rs`:
+
+- The step named may be the wrong one where another side's cut shows in the view up.
+- The depth is counted along the edge's direction, and counts a hollow under the part's
+  top. A cut from a face 0.5 mm into the part, made **before** the edge comes up, is said
+  from the edge too, as about 12 mm deep where the pocket is 12 mm long that way (held by
+  a test as the limit it is).
+- An edge's check is no second look at a face's cut: a cut from above sideways into an
+  upright wall is still not said.
+- A glue-up, a sawing off and an inlay's steps stay refused with an edge up and once an
+  edge has been cut.
+
+Left for a page slice: the words for agents and the guide's line on the page still say an
+edge's cuts are not checked (`mcp/src/mcp.js`, the descriptions of `timeline_build` and
+`stock_render`, `web/src/agent/notChecked.ts`, `web/src/agent/between.ts`); a place on an
+edge is shown as "X, Y" with no word that it is on the edge's page; uncut stock over a
+part seen from an edge reads loud ("Material left: up to 20 mm").
+
 **Slice 5c: what stands, in three directions.** What is left between, what still joins
 and the tabs held, once an edge has been cut, through the cubes.
 
@@ -798,14 +841,11 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
 
 ### Not settled by reading
 
-- **Who makes a part's map for an edge.** Today the page makes each map through
-  `model_map` (`inlay-wasm`), from the file's triangles and the placing. Whether the list
-  has the triangles at hand when it checks, or the page is asked for one more map a
-  direction, is slice 5b's to find.
-- **A part turned in its place by other than quarter turns**, seen from an edge, is
-  refused today (`turn/place.rs`, `Unlaid::Turned`), since no placing holds it. A map
-  from triangles turned by any rotation would not need the placing; whether the shapes
-  of such a part can follow is not read.
+- **Who makes a part's map for an edge**: settled in slice 5b, see "Slice 5b is built"
+  above. The page's one call makes them.
+- **A part turned in its place by other than quarter turns**, seen from an edge: its map
+  is made since slice 5b. Its shapes are still refused (`turn/place.rs`,
+  `Unlaid::Turned`), since no placing holds it; whether they can follow is not read.
 - **A round bar, and a bar held off the axis**: what the fresh view and the underside
   are then.
 - **Every number said of a slant**: the cell and a half, the time, the memory.
