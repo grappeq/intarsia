@@ -132,11 +132,13 @@ What this session changes while merging is a change like any other: say it in th
 When all are merged, edit `docs/roadmap.md`:
 
 - Take out what was built. The roadmap holds what is open; git holds what was done.
-- Put in what each session left: what it did not build, what it could not measure, what
-  it saw only in tests.
-- Keep the file sorted by what an item waits for: **to try** (built, not yet seen on the
-  machine or in the real programs), **to decide** (waits for the owner's word),
-  **to build** (by area), **known limits** (looked at and left, with the reason),
+- Put in what each session left: what it did not build and what waits for the owner's
+  word.
+- What is built and only not yet tried, on the machine or in the browser, is not
+  tracked in the roadmap: the owner tests as they go. It goes in the report, under
+  "Not verified".
+- Keep the file sorted by what an item waits for: **to decide** (waits for the owner's
+  word), **to build** (by area), **known limits** (looked at and left, with the reason),
   **further out**.
 - A recorded limit that is not planned is not an item to build. Keep the conditions and
   dates an item carried; shortening is where they get lost.

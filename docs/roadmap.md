@@ -7,174 +7,12 @@ The list is sorted by what an item waits for:
 
 | Section | What it holds |
 |---|---|
-| [To try](#to-try-on-the-machine-and-in-the-real-programs) | Built, and not yet seen on the machine or in the real programs |
 | [To decide](#to-decide) | Waits for the owner's word |
 | [To build](#to-build) | Not built, by area; some of it only if it is wanted |
 | [Known limits](#known-limits-left-as-they-are) | Looked at and left |
 | [Further out](#further-out) | What version 1 was not to do |
 
 Within a section the order is the order to take things in, where there is one.
-
-## To try on the machine and in the real programs
-
-Built and checked in tests and in the simulation only. Most of it is the owner's.
-
-**On the machine**
-
-- **A first part from a STEP file.** Cut it, measure it against the drawing, and hold it
-  against the stock as the app works it out. It is what is left of stages 3 and 4 of
-  [design/3d-plan.md](design/3d-plan.md); nothing of either has been on the machine.
-- **The holder and the Z travel.** Set the holder's numbers under Settings, Machine from
-  your own machine, and seat a bit within the range a file gives. Whether the range holds
-  on the machine, with the holder 1 mm off the wood, is not seen; nor is a clamp or a
-  spoilboard, which the app does not know.
-- **Drilling.** The pecks are plain moves, not a canned cycle (G83). To watch for: whether
-  a full lift between pecks is needed in wood at all, and a spot for a drill that wanders
-  on the surface. The wait between pecks is written as `G4 S` and whole seconds, which the
-  Carvera Community Firmware is known to take from files of another project; it has not
-  been run from this app, nor on Makera's own firmware.
-- **Chamfers in passes.** A chamfer's passes are planned against the row's groove, and wide
-  bevels are cut in layers. To watch for: a layered bevel's time, and how a
-  corner-rounding bit's shallower last passes cut. Not yet seen in the running app either.
-- **The ring round a part, in brass.** An agent saw it shallower at a plate's ends than
-  along its sides, which the reading of the code does not bear out. Cut it again on that
-  part before the ring's depth, under "To build", is taken up.
-- **A helix into a pocket.** With the setup's helix on, an end mill goes down round
-  arcs with Z, about two to a turn. To watch for: that the machine runs them at an even
-  speed and depth, as the firmware's source says it does, and how chips clear from the
-  hole a helix opens in brass.
-- **A bevel along part of a rim.** A chamfer tied to the model cuts it along its stretch,
-  ramped in, and stops short where the part goes on past an end. To watch for: what is
-  left at such an end against what the warning says, and the corner where two meet.
-- **A pocket down to the part.** Nothing of it has been cut. To watch for: the stairs it
-  leaves on a slope, a floor after it that a later step starts on, and how much time the
-  lifts between levels cost. Nor has one held to a part's slopes been cut, nor one set to
-  "Only what is left": for that, to watch for a small tool's step after a large tool's
-  meeting the wood the stock says is left, and the fins that may stay along walls.
-- **A groove cut with a ball end mill.** A contour takes a ball end mill for a
-  round-bottomed groove; none has been cut. To watch for: the groove's width against the
-  one the panel gives, and the feed, which is raised by up to twice for the thin chip of
-  the ball's curve (see "To decide").
-- **From and To, and the wood that stands.** A start typed for a shape or a level, a To
-  typed short of a floor to leave material on it, and a short end mill let down into wood
-  by its reach. Nothing of it has been cut. To watch for: that a pocket cut from a typed
-  start meets the wood the simulation says it does, a short bit that is let into an inner
-  pocket after the outer is cleared round it, and the "Run this after" line against the
-  order the files are run in.
-- **A milled thread.** Thread milling was built on 2026-12-13 and no thread has been cut.
-  To watch for: whether a screw fits, and "Looser by" against it; very small arcs on the
-  Carvera's firmware; and the passes, which are of equal area (0.122, 0.152 and 0.175 mm
-  for the M1.4 bit, where the owner's later runs from Fusion used 0.149 for the middle
-  one).
-- **The thread mills under a loupe.** The flat on a tooth's tip and the neck's width are
-  on neither shop's page. Until the tip flat is measured and typed on the tool's sheet,
-  nothing is taken back for the cutter's size.
-- **The brass job with "Only what is left".** A 1 mm tool over the whole part took 468
-  minutes. The small case of it went from 9.99 minutes to 0.83; the job's own time has
-  not been measured, as its file is not in the repository. Nor has it been measured with
-  a pocket down to the part set to "Only what is left": on the test parts a 3.175 mm
-  tool's step after a 6 mm one's took 1.4 to 6.1 minutes where clearing everything took
-  12.9 to 46.5.
-- **A notch cut on its own.** Since 2026-12-19 a part's level is split where its flat
-  floors lie apart, and a notch cut alone runs out through its mouth into what an
-  earlier step really cleared: a level cleared from the notch's start and no less deep,
-  or a hole a pocket has cut right through. Nothing of it has been cut. To watch for:
-  the two corners at a notch's mouth, after a large bit for the hole or the floor and a
-  small one for the notches; what the earlier bit left in the hole's corners, which the
-  notch's bit is to leave standing; and a mouth that stayed a wall.
-- **More than one setup.** Nothing of it has been cut on the machine. First a small
-  two-sided part (the turn over, slices 1 to 3), then a cut standing on an edge
-  (slice 5). The time of a quarter turn was measured natively only (32 to 144 ms, up to
-  553 ms on a slower build), not in the browser. See
-  [design/setups-plan.md](design/setups-plan.md).
-
-**In the real programs and the browser**
-
-- **A level's pieces, in the page.** A level whose flat floors lie apart is a level for
-  each floor, and one for what of it lies over something deeper (C, C1, C2...). Tried on
-  2026-12-19 on a part of the owner's and on a made part with 14 notches, by scripts
-  against the page, the browser's pane being hidden: the pieces and their rows, a pocket
-  of every piece building the file it built whole, the notches alone running out to a
-  hole cut first with no material left and no cut into the part, the open sides staying
-  walls with the hole not yet cut, and undo after "Write the shapes anew". Not seen: the
-  stock at the notches with the eye, as no picture was taken; a new version of a part's
-  file; a part standing on its side; a notch no tool fits; a rapid move's alert over a
-  notch, which a test holds.
-- **More than one setup, in the page and through an agent.** Not seen in the browser:
-  G-code headers, save and load, undo, and dragging a step across a turn; a second turn
-  and a part cut loose (tests only); the table of what is left at phone width; a sloped
-  face refused, a long press, two turns onto different edges, and dark mode; a part laid
-  down again, two edges, and a spin with the check from an edge. How smooth the 3D
-  view's swing looks when a turn step's arrows are clicked (the browser was throttled
-  when tried); the camera wiring has no test; a project with no 3D part was not tried.
-  The agent commands for turns, underside shapes and edges were never driven through MCP
-  against a real page.
-- **The alert for rapid moves through material, in the page.** Seen in a browser on a
-  test part with a From typed for one level, at a usual width: the red block with the
-  level, a move's facts and the cause, the red mark on the chip and the Export row, the
-  moves in 3D, and "Go to From" scrolling to its row; at a phone's width the red block
-  only. Not seen: moves over several levels, the cause "material never cut above the
-  part's top", the block in a step's own panel, the red callout for problems of other
-  kinds, and the Export row and the 3D view at a phone's width.
-- **A step beside a pocket down to the part, in the page.** Since 2026-12-18 a step that
-  needs no part builds at once. It was tried against the real core by script, not by hand
-  in a browser, and before its last mend: that a facing which takes the material above
-  from the list waits for every part rests on one test.
-- **`step_update` changing a thread's mill**, through the relay with a real page. Held by
-  tests only; a thread on a part's holes and undo after the change have no test.
-- **The libraries the app writes**, imported into Makera CAM, Makera Studio and Fusion
-  360. They match the old tooling library's output byte for byte for a made-up list, and
-  have not been opened in the programs themselves.
-- **A real, full-size tool list** through the list, the sheet and the writers. Everything
-  so far was checked with made-up lists of about ten tools.
-- **The card of a bit, with real tools.** Its profile buttons were looked at with made-up
-  profiles only: the lists the app was tried with have no row on a profile.
-- **An agent from the hosted page**, in Chrome, Edge and Firefox, where the browser asks
-  whether the site may reach this computer. It was checked against a page on this
-  computer.
-- **A pocket down to the part, on a large real part.** How long its paths take in a
-  browser and how much memory they need were not measured; it was looked at on a small
-  hand-made part only, and before the holder's check was merged in.
-- **A part's slopes, in the page.** The part's row, picking in the drawing and in 3D, a
-  pocket's rows, building in rows and rings, "Only what is left", a reload and a phone's
-  width were tried by a tester in the browser. Not tried there, and held by tests only:
-  the Shift and drag box over slopes, undo and redo through steps on slopes, a 6 mm bit,
-  and saving to a file and loading it back. Not timed: finding the slopes of a real part
-  with tens of thousands of triangles, and a part with slopes in the 3D view, which is
-  worked out twice. Not probed by the tester at all: two parts with slopes in one step,
-  and a slot at 0.09 mm a pass with two tools.
-- **"Only what is left" for a pocket down to the part, in the page.** The tick on the
-  panel and the step's line were not tried in a browser by the session that built them.
-- **A thread, in the page.** A thread on a part's hole was added and built in a browser,
-  and the panel, the picture and the refusals read. After the last mends only the panel's
-  reach warning was looked at again; the dashed circles of the drilled holes in the
-  drawing were not.
-- **Fields in a row, in the page.** Since 2026-12-14 a row where one field has small
-  text under its box keeps the boxes on one line, by a rule in the shared style sheet;
-  seen for the thread step's Passes and Looser by at the usual width and at 375 px. Not
-  seen: rows that show only once shapes and tools are picked (tabs, per-row fields),
-  widths between 375 and 1024 px, and the holes' caption ("All 8 holes are that wide")
-  with a real part. A select beside a number box still sits 3 px off. M7×1 is in the
-  thread list; its largest bore, 6.153, was not checked against a quoted table.
-- **A ball end mill, in the page.** The side view with a ball's round nose, and the last
-  mends to its rows (the ridge of a suggested row, a typed ridge setting the stepover, a
-  line held to the ball's diameter) were not seen in a browser.
-- **The depth table and the side view, in the page.** Grouped rows, levels lettered A, B,
-  C, From and To, the warnings with their buttons, and the dragged lines of the side view
-  were looked at in tests, not by hand on a real part: how the table reads with a part of
-  many levels, dragging on a phone, and one pocket inside another with the wood known and
-  not.
-- **A bevel along part of a rim, in the page.** It was looked at on one hand-made part
-  before its last mends. Picking a stretch in 3D was not tried by hand.
-- **A whole step with the holder's numbers set.** Only the rows under Settings, Machine
-  were looked at; a file's stick-out range was not seen in the page.
-- **A helix in the 3D view**, and its tick in a step's own setup. Seen in tests only.
-- **An agent changing the toolpath defaults.** The page asks the user to allow it; the
-  answer "Allow" was not tried in a browser, nor the commands through the relay.
-- **Undo after deleting a shape that an inlay used**, with the inlay changed since. The
-  code keeps the inlay's present settings; it has not been tried in the app.
-- **The mark in the list for a step that runs mostly in the air.** Seen in tests, not in
-  the browser.
 
 ## To decide
 
@@ -292,7 +130,7 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **A depth for the ring round a part.** A pocket on a part's outline with a margin takes
   the ring's depth from the part's open levels: there is no setting for it, and the build
   does not say its floor. To do: a depth, fixed or right through, and the floor in the
-  build. After the ring is cut again, under "To try".
+  build. After the ring has been cut again on the machine.
 - **Tabs placed on the cut that frees a plug's blank.** A contour and a flat inlay of
   loose inserts take tabs placed by hand and edges kept free. The cut that frees the
   blank of a V-carve plug, or of a flat inlay on a backer, is a rectangle worked out from
