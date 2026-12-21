@@ -226,7 +226,8 @@ impl<'m> EdgeMaps<'m> {
 /// of an edge up to a cell fuller than it is (`crate::views`, the cubes), so
 /// material read as it stands would be said along every wall another side
 /// cut. The one place of the rule: to say none of it from an edge, give
-/// `f64::INFINITY` here.
+/// `f64::INFINITY` here. The owner's choice of 2026-12-21, over saying none
+/// of it from an edge.
 pub(crate) fn least_left_on_edge(cell: f64) -> f64 {
     cell + 1e-4
 }

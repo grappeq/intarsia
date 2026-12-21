@@ -774,11 +774,15 @@ The limits kept, each said in `between/edge_maps.rs`:
 - A glue-up, a sawing off and an inlay's steps stay refused with an edge up and once an
   edge has been cut.
 
-Left for a page slice: the words for agents and the guide's line on the page still say an
-edge's cuts are not checked (`mcp/src/mcp.js`, the descriptions of `timeline_build` and
-`stock_render`, `web/src/agent/notChecked.ts`, `web/src/agent/between.ts`); a place on an
-edge is shown as "X, Y" with no word that it is on the edge's page; uncut stock over a
-part seen from an edge reads loud ("Material left: up to 20 mm").
+Mended after the merge: an edge up on two sides, the later one without its map, has its
+end read against the earlier side's map, and the side without is still named as not
+checked; the words an agent reads (`mcp/src/mcp.js`, `timeline_build`,
+`web/src/agent/notChecked.ts`, `between.ts`) say that an edge's cuts are checked and that
+their places are on the edge's page.
+
+Left for a page slice, for the owner to see first: on the screen a place on an edge is
+shown as "X, Y" with no word that it is on the edge's page; uncut stock over a part seen
+from an edge reads loud ("Material left: up to 20 mm").
 
 **Slice 5c: what stands, in three directions.** What is left between, what still joins
 and the tabs held, once an edge has been cut, through the cubes.
