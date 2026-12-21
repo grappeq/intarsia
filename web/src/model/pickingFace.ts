@@ -2,11 +2,12 @@
 // is open says it: its own side. With no step open, a switch above the view says it, and a new step goes to that side. Free of the
 // window and of the core, so that it can be tested.
 
-import type { Face, Step, StepSide } from "../core/types";
+import type { Face, Step, StepSide, TurnStep } from "../core/types";
 import { isByHand } from "../state/model";
 import { isTurn } from "../state/turn";
-import { lieOf } from "./lying";
+import { isFirstLie, lieOf } from "./lying";
 import { standing, upOf, type Rot } from "./lie";
+import { lieBefore, lieWouldBe } from "../state/turnPanel";
 import { faceUpAt, otherFaceComesUp } from "./shapeFaces";
 
 /** What the view shows: the side of the list, the face of the material it has up, and how the material lies. */
@@ -15,6 +16,8 @@ export interface PickView {
   face: Face;
   /** How the material lies as that side has it (one of the 24 lies), or null for the first lie. */
   lie: Rot | null;
+  /** Set while a turn step is open: the lie is that turn's, worked out from the steps, and the view is of the material as it lies after it. */
+  turn?: true;
 }
 
 /** The first side, as every list with no turn has it. */
@@ -40,11 +43,24 @@ export function switchSides(sides: readonly StepSide[]): number[] {
 }
 
 /**
+ * What the view shows while a turn step is open: the material as it lies after that turn (where it would take it, if it is suppressed),
+ * worked out here from the steps, so that it is right the moment a click is written and does not wait for the core's sides. The face up
+ * is the one that lie has up, an edge included.
+ */
+export function turnView(sides: readonly StepSide[], steps: readonly Step[], step: Step & { task: TurnStep }): PickView {
+  const lie = lieWouldBe(lieBefore(steps, step.id), step);
+  const side = sides.find((one) => one.stepId === step.id)?.side ?? 1;
+  return { side, face: upOf(lie), lie: isFirstLie(lie) ? null : lie, turn: true };
+}
+
+/**
  * What the 3D view shows and shapes are picked for. A step open, not one done by hand, says it by its own side; with none open, or
  * one done by hand, it is the side the switch is on (`choice`), and the first side where it is on none that the list has. A list with
  * no turn that counts shows the first side, whatever is asked.
  */
 export function pickView(sides: readonly StepSide[], steps: readonly Step[], activeStepId: string | null, choice: number | null): PickView {
+  const open = steps.find((step) => step.id === activeStepId);
+  if (open && isTurn(open.task)) return turnView(sides, steps, open as Step & { task: TurnStep });
   if (sides.length === 0 || !otherFaceComesUp(sides)) return FIRST_VIEW;
   const active = steps.find((step) => step.id === activeStepId);
   if (active && !isByHand(active.task)) {

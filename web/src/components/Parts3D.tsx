@@ -18,6 +18,7 @@ import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { usePickView } from "../state/pickingNow";
+import { liveSwing, liveSwingPose, NO_SWING_POSE, subscribeSwing, type SwingPose } from "../state/turnSwingLive";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
@@ -124,6 +125,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   // The side the view shows: the part, its shapes and their tags as the material lies when that side is up. Not while the drawing is edited.
   const pick = usePickView();
   const lay = arranging ? null : pick.lie;
+  const turnOpen = !arranging && pick.turn === true;
   const face = arranging ? "top" : pick.face;
   const lie = lieKey(lay);
   // The stock as it lies is the first lie's size turned with the material: a quarter spin swaps its width and depth. `stock` is as it first lay.
@@ -218,6 +220,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.1));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     scene.add(sun);
+    // All that is of the stock and its parts is in this group, so that a swing of a turn can carry it without the scene being made anew.
+    const world = new THREE.Group();
+    world.matrixAutoUpdate = false;
+    scene.add(world);
 
     // The parts, solid. Each is kept by its model's number, to be coloured as selected and to be told by a click. Each triangle has
     // its colour, so that what is picked of a part and what is pointed at are lit without the part being made anew.
@@ -238,7 +244,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, emissive: select, emissiveIntensity: 0, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide, flatShading: true }));
       mesh.position.set(...part.at);
-      scene.add(mesh);
+      world.add(mesh);
       partMeshes.set(part.id, mesh);
       meshOf.set(part.id, { triangles: part.triangles, at: part.at });
       lit.set(part.id, { looks: new Uint8Array(part.triangles.length / 9).fill(255), colours: "" });
@@ -328,7 +334,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     // A flat cap at the top of a picked or pointed hole or way through, which from above shows only thin walls. Not among the parts: the
     // pointer goes through it to the part's faces, and picking is as it was.
     const caps = new THREE.Group();
-    scene.add(caps);
+    world.add(caps);
     // The lines of the plain edges drawn, whose width is in pixels of the view: told its size when it changes.
     const rimLines: LineMaterial[] = [];
     const clearCaps = () => {
@@ -428,8 +434,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     block.translate(width / 2, depth / 2, thickness / 2);
     const body = new THREE.Mesh(block, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
     body.renderOrder = 1;
-    scene.add(body);
-    scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(block), new THREE.LineBasicMaterial({ color: getComputedStyle(el).color, transparent: true, opacity: 0.6 })));
+    world.add(body);
+    world.add(new THREE.LineSegments(new THREE.EdgesGeometry(block), new THREE.LineBasicMaterial({ color: getComputedStyle(el).color, transparent: true, opacity: 0.6 })));
 
     // All of it in view: the stock, and a part that reaches out of it, sideways or above.
     const [low, high] = partsBox([width, depth, thickness], shown.current);
@@ -443,7 +449,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     controls.target.copy(centre);
     let userMoved = false;
     controls.addEventListener("start", () => (userMoved = true));
-    if (keepCamera?.position && keepCamera.target) {
+    // While a turn is open the material may stand another way up with each click: the view is refitted to the stock, from the side the
+    // camera was on, so that material standing on an edge is not out of frame. Otherwise the camera is kept as it was.
+    let refitDir: THREE.Vector3 | null = null;
+    if (keepCamera?.position && keepCamera.target && turnOpen) {
+      const dir = new THREE.Vector3(...keepCamera.position).sub(new THREE.Vector3(...keepCamera.target));
+      if (dir.lengthSq() > 1e-9) refitDir = dir.normalize();
+    } else if (keepCamera?.position && keepCamera.target) {
       camera.position.set(...keepCamera.position);
       controls.target.set(...keepCamera.target);
       controls.update();
@@ -473,7 +485,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       base: THREE.Color;
     }
     const gizmo = new THREE.Group();
-    scene.add(gizmo);
+    world.add(gizmo);
     let handles: Handle[] = [];
     let hovered: Handle | null = null;
     // A swing that is made and waits to land: the part it was of as it was placed, and when it was to be put back if nothing came of it.
@@ -784,8 +796,36 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     scheme?.addEventListener?.("change", sync);
     sync();
 
+    // The swing of a turn's panel carries the material the same way at the same time. A swing of another lie is of a scene that is
+    // being made anew: it is left alone, and the scene made for that lie takes it up when it is made.
+    const stockSize: [number, number, number] = [first0, first1, first2];
+    const pose = (p: SwingPose) => {
+      const m = p.matrix;
+      world.matrix.set(m[0][0], m[0][1], m[0][2], p.offset[0], m[1][0], m[1][1], m[1][2], p.offset[1], m[2][0], m[2][1], m[2][2], p.offset[2], 0, 0, 0, 1);
+      world.matrixWorldNeedsUpdate = true;
+      world.updateMatrixWorld(true);
+      render();
+    };
+    const sceneLie = lieKey(lay);
+    const follow = (): boolean => {
+      const now = liveSwing();
+      if (!now || lieKey(now.from) !== sceneLie) return false;
+      pose(liveSwingPose(now, stockSize));
+      return true;
+    };
+    let cleared = 0;
+    const onSwing = () => {
+      cancelAnimationFrame(cleared);
+      if (follow()) return;
+      // Cleared: put back once the scene for the new lie, if one is made, has had its turn; not at once, or the old lie flashes.
+      if (!liveSwing()) cleared = requestAnimationFrame(() => pose(NO_SWING_POSE));
+    };
+    const unsubscribe = subscribeSwing(onSwing);
+    world.matrix.identity();
+    follow();
+
     const frame = () => {
-      camera.position.copy(centre).add(new THREE.Vector3(0, -0.77, 0.64).multiplyScalar(viewDistance(spans, camera.fov, camera.aspect)));
+      camera.position.copy(centre).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(viewDistance(spans, camera.fov, camera.aspect)));
       controls.update();
     };
     const resize = () => {
@@ -804,6 +844,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     return () => {
       view.current = null;
+      unsubscribe();
+      cancelAnimationFrame(cleared);
       cancelAnimationFrame(moveFrame);
       cancelAnimationFrame(swing);
       // A swing the scene is made anew in the middle of is not dropped: the turn is made at once.

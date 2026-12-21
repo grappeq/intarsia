@@ -10,5 +10,5 @@ export function usePickView(): PickView {
   const { project, activeStepId, arranging } = useApp();
   const sides = useSidesOf(project);
   const choice = usePickSide(project.id);
-  return pickView(arranging ? [] : sides, project.steps, activeStepId, choice);
+  return pickView(arranging ? [] : sides, project.steps, arranging ? null : activeStepId, choice);
 }
