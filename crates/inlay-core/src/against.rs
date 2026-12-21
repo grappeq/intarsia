@@ -715,11 +715,19 @@ struct Kept {
 /// than [`Maps::MOST_BYTES`]. A map that is wanted and does not fit beside the
 /// other wanted ones within that is not kept, and its part has no room.
 /// Making a map, and looking one up, count as use.
+///
+/// The maps wanted beside them ([`Maps::want_beside`]: a part's maps for the
+/// edges its list cuts on) come after: one is kept only where it fits beside
+/// every map wanted, and gives way, as having no room, to a part's own map
+/// that would not fit beside it. So a part checked without them is checked
+/// with them.
 #[derive(Debug, Clone)]
 pub struct Maps {
     kept: Vec<Kept>,
     /// The keys of the maps the project in hand needs.
     wanted: Vec<String>,
+    /// The keys of the maps it needs beside those, after them.
+    beside: Vec<String>,
     /// Maps that cannot be made, by their keys, and why: the same for as long
     /// as the key is, since the key names the model's file and the place.
     refused: Vec<(String, String)>,
@@ -747,6 +755,7 @@ impl Maps {
         Maps {
             kept: Vec::new(),
             wanted: Vec::new(),
+            beside: Vec::new(),
             refused: Vec::new(),
             no_room: Vec::new(),
             tick: std::cell::Cell::new(0),
@@ -776,26 +785,40 @@ impl Maps {
     /// held from now on, and the rest may go. What found no room before is
     /// tried again.
     pub fn want(&mut self, keys: impl IntoIterator<Item = String>) {
+        self.want_beside(keys, Vec::new());
+    }
+
+    /// As [`Maps::want`], with the maps of `beside` wanted after those of
+    /// `keys`: see [`Maps`].
+    pub fn want_beside(&mut self, keys: impl IntoIterator<Item = String>, beside: impl IntoIterator<Item = String>) {
         self.wanted = keys.into_iter().collect();
+        self.beside = beside.into_iter().filter(|key| !self.wanted.contains(key)).collect();
         self.no_room.clear();
         self.trim();
     }
 
     fn is_wanted(&self, key: &str) -> bool {
+        self.is_first(key) || self.beside.iter().any(|wanted| wanted == key)
+    }
+
+    /// Whether `key` is of the maps wanted first, not of those beside.
+    fn is_first(&self, key: &str) -> bool {
         self.wanted.iter().any(|wanted| wanted == key)
     }
 
     /// Keeps a map, in place of one with its key, as the one used last, and
     /// lets go of maps not wanted while there are more bytes than the bound
     /// allows. A wanted map that does not fit beside the other wanted ones
-    /// is not kept, and the sentence says so.
+    /// is not kept, and the sentence says so; one wanted first counts only
+    /// the others wanted first, and the maps wanted beside give way to it.
     pub fn keep(&mut self, map: ModelMap) -> Result<(), String> {
         self.kept.retain(|kept| kept.map.key != map.key);
         let wanted = self.is_wanted(&map.key);
+        let first = self.is_first(&map.key);
         let held: usize = self
             .kept
             .iter()
-            .filter(|kept| self.is_wanted(&kept.map.key))
+            .filter(|kept| if first { self.is_first(&kept.map.key) } else { self.is_wanted(&kept.map.key) })
             .map(|kept| kept.map.bytes())
             .sum();
         if held + map.bytes() > self.most_bytes {
@@ -817,16 +840,21 @@ impl Maps {
     }
 
     /// Lets go of the maps not wanted, the one used longest ago first, while
-    /// all together take more than the bound.
+    /// all together take more than the bound; then of the maps wanted
+    /// beside, the same way, each remembered as having no room.
     fn trim(&mut self) {
         while self.kept.iter().map(|kept| kept.map.bytes()).sum::<usize>() > self.most_bytes {
-            let Some(oldest) = (0..self.kept.len())
-                .filter(|&k| !self.is_wanted(&self.kept[k].map.key))
-                .min_by_key(|&k| self.kept[k].used.get())
-            else {
+            let oldest = |of: &dyn Fn(&str) -> bool| (0..self.kept.len()).filter(|&k| of(&self.kept[k].map.key)).min_by_key(|&k| self.kept[k].used.get());
+            if let Some(k) = oldest(&|key| !self.is_wanted(key)) {
+                self.kept.remove(k);
+            } else if let Some(k) = oldest(&|key| !self.is_first(key)) {
+                let gone = self.kept.remove(k);
+                if !self.no_room.contains(&gone.map.key) {
+                    self.no_room.push(gone.map.key);
+                }
+            } else {
                 break;
-            };
-            self.kept.remove(oldest);
+            }
         }
     }
 

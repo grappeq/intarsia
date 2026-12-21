@@ -308,7 +308,11 @@ pub(crate) fn seen<'m>(cache: &mut Seen, project: &Project, checked: &[(u32, &st
                 let made = none.get_or_insert_with(|| Rc::new(ModelMap::of_placed(&[], map.grid().as_lying(*lie, size), lie.size(size)[2], "none".into())));
                 Up::Missing(made.clone())
             };
-            up.push(checked.iter().map(|(id, _, map)| edges.of(*id, *lie).map_or_else(|| missing(map), Up::Edge)).collect());
+            // A map on another grid than the material's as it lies is none:
+            // the part is named as not checked there, not read cell for cell
+            // against a stock it does not fit.
+            let fits = |edge: &&ModelMap, map: &ModelMap| edge.grid() == map.grid().as_lying(*lie, size);
+            up.push(checked.iter().map(|(id, _, map)| edges.of(*id, *lie).filter(|edge| fits(edge, map)).map_or_else(|| missing(map), Up::Edge)).collect());
             below.push(Vec::new());
             continue;
         }
@@ -396,6 +400,45 @@ impl<'a> Sides<'a> {
             edge_maps::held_on_edge(stock, map, smallest, floors, held)
         } else {
             held
+        }
+    }
+
+    /// The least material left said in stretch `now`, `smallest` the
+    /// smallest difference said, on a grid of `cell` mm: with an edge up,
+    /// [`edge_maps::least_said_on_edge`]; else `smallest`.
+    pub(crate) fn least(&self, now: usize, smallest: f64, cell: f64) -> f64 {
+        if crate::turn::unbuilt::on_edge(self.lie(now)) {
+            edge_maps::least_said_on_edge(smallest, cell)
+        } else {
+            smallest
+        }
+    }
+
+    /// The difference over `parts` thinned for the picture of the stock
+    /// `stock` of stretch `now`, as [`crate::against::thinned`] makes it, or
+    /// [`crate::against::rethinned`] over the region of `again`: with an edge
+    /// up, material left shown only where it is said
+    /// ([`edge_maps::thinned_on_edge`]).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn thinned(
+        &self,
+        now: usize,
+        stock: &crate::sim::HeightMap,
+        parts: &[&ModelMap],
+        cut_by: &[u8],
+        asked: &[&[f32]],
+        smallest: f64,
+        stride: usize,
+        again: Option<((&[f32], &[u8]), crate::against::Window)>,
+    ) -> (Vec<f32>, Vec<u8>) {
+        use crate::against::{rethinned, thinned};
+        if crate::turn::unbuilt::on_edge(self.lie(now)) {
+            let least = edge_maps::least_said_on_edge(smallest, stock.cell);
+            return edge_maps::thinned_on_edge(stock, parts, cut_by, asked, smallest, least, stride, again);
+        }
+        match again {
+            Some((last, region)) => rethinned(stock, parts, cut_by, asked, smallest, stride, last, region),
+            None => thinned(stock, parts, cut_by, asked, smallest, stride),
         }
     }
 

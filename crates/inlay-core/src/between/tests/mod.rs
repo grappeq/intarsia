@@ -14,6 +14,8 @@ mod brass;
 mod cells;
 mod coarse;
 mod edge_maps;
+mod edge_picture;
+mod edge_room;
 mod edges;
 mod joins;
 mod mirror;

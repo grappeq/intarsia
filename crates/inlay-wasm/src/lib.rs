@@ -2249,7 +2249,8 @@ fn model_maps_lacking_of(project_json: &str) -> Result<String, String> {
     let edges = edge_maps::keys(&project);
     let lacking: Vec<u32> = MODEL_MAPS.with(|maps| {
         let mut maps = maps.borrow_mut();
-        maps.want(keys.iter().map(|(_, key)| key.clone()).chain(edges.iter().flat_map(|(_, keys)| keys.iter().cloned())));
+        // After the parts' own maps, which never give way to them.
+        maps.want_beside(keys.iter().map(|(_, key)| key.clone()), edges.iter().flat_map(|(_, keys)| keys.iter().cloned()));
         let all: Vec<String> = keys.iter().map(|(_, key)| key.clone()).collect();
         let lacking = maps.lacking(&all);
         keys.iter()

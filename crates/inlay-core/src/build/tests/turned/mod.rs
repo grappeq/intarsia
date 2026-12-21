@@ -32,6 +32,8 @@ mod both_faces;
 mod check;
 mod cut_into;
 mod edge_check;
+mod edge_end;
+mod edge_lists;
 mod files;
 mod edges;
 mod kinds;

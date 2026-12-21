@@ -19,8 +19,11 @@
 //!   kept beside it, each under a key of its own ([`edge_key`], [`give`]), and
 //!   a part lacks its maps while one of them is neither kept nor refused
 //!   ([`lacking`]). The list then finds them by their keys ([`EdgeMaps`]).
-//!   Where one is not at hand (not given, refused, no room), the part is not
-//!   checked on that side, and says so (`crate::between::end`).
+//!   They are wanted after the parts' own maps (`Maps::want_beside`): one
+//!   gives way, as having no room, to a part's own map that would not fit
+//!   beside it. Where one is not at hand (not given, refused, no room, or on
+//!   another grid than the material as it lies), the part is not checked on
+//!   that side, and says so (`crate::between::end`).
 //! - **What the check says from an edge is what it says from a face**: what
 //!   the stock holds over the part, and what each step cut into it, the view
 //!   up and the part's map on one grid (`crate::against::check_part`). A cut
@@ -38,10 +41,21 @@
 //!     sideways into an upright wall of the part is not seen from above (a
 //!     wall between two cells gives nothing), and the edge's view holds the
 //!     cut from above only to a cell, rounded up: it is still not said.
-//!   - **Material left** seen from an edge is said only where more than a
-//!     cell of it stands ([`least_left_on_edge`]): read as it stands it would
-//!     be said along every wall another side cut, since that side's cut shows
-//!     up to a cell fuller.
+//!   - **Material left** seen from an edge is said, and shown in the picture
+//!     of the stock, only where more than a cell of it stands
+//!     ([`least_left_on_edge`], read through [`least_said_on_edge`]): read
+//!     as it stands it would be said along every wall another side cut,
+//!     since that side's cut shows up to a cell fuller.
+//!   - **Cuts made before the edge came up** are taken into the edge's view
+//!     at the turn, up to a cell more material, and so are said from the edge
+//!     too, their depth counted along the edge's direction: a face's cut into
+//!     the part shows in the edge's check of the stretch and at its end.
+//! - **The end of the list** reads each edge a step cut on as it stood when
+//!   it was last up (`Workpiece::as_last_up`), against the part's map for a
+//!   lie with that edge up a step cut on, brought there by a spin on the bed
+//!   where it was last up in another (`crate::between::end`). So a cut from
+//!   another face after the edge went down is said on that face's side only,
+//!   never as the edge's.
 //! - **Where a place is said**: on the page of the edge it was cut on, the
 //!   material seen from above after the one quarter turn that brings that
 //!   edge up (`crate::turn::shapes::lie_of`), also where the edge is up and
@@ -53,7 +67,7 @@
 //! off and an inlay's steps stay refused with an edge up and once an edge has
 //! been cut (`crate::turn::unbuilt`).
 
-use crate::against::{self, map_key, valid_key, Compared, Grid, Maps, ModelMap};
+use crate::against::{self, map_key, valid_key, Compared, Grid, Maps, ModelMap, Window};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project};
 use crate::sim::HeightMap;
@@ -215,17 +229,60 @@ pub(crate) fn least_left_on_edge(cell: f64) -> f64 {
     cell + 1e-4
 }
 
+/// The least material left over a part that is said or shown seen from an
+/// edge, `smallest` being the smallest difference said, on a grid of `cell`
+/// mm: no less than [`least_left_on_edge`]. Every reader of material left
+/// from an edge goes through this: what the check holds, the places, the
+/// end of the list and the picture of the stock.
+pub(crate) fn least_said_on_edge(smallest: f64, cell: f64) -> f64 {
+    smallest.max(least_left_on_edge(cell))
+}
+
 /// What the stock holds over a part seen from an edge, `held` as the check
 /// found it with `smallest`: its cut into the part as found, its material
-/// left found again with no less than [`least_left_on_edge`] said. `floors`
-/// are those asked, as the check took them.
+/// left found again from [`least_said_on_edge`]. `floors` are those asked,
+/// as the check took them.
 pub(crate) fn held_on_edge(stock: &HeightMap, map: &ModelMap, smallest: f64, floors: &[f32], held: Compared) -> Compared {
     if held.left.is_none() && held.left_sloped.is_none() {
         return held;
     }
-    let least = smallest.max(least_left_on_edge(stock.cell));
+    let least = least_said_on_edge(smallest, stock.cell);
     let again = against::check_part(stock, map, least, floors, None, None, |_, _, _| {}).0;
     Compared { left: again.left, left_sloped: again.left_sloped, ..held }
+}
+
+/// The difference over `parts` thinned for the picture of the stock seen
+/// from an edge, as [`against::thinned`] makes it, or [`against::rethinned`]
+/// over the region of `again` from the picture before: a cut into a part
+/// from `smallest`, as the check says it, and material left from `least`,
+/// [`least_said_on_edge`] (the argument is there for the tests), so that
+/// the picture shows no material the words do not say.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn thinned_on_edge(
+    stock: &HeightMap,
+    parts: &[&ModelMap],
+    cut_by: &[u8],
+    asked: &[&[f32]],
+    smallest: f64,
+    least: f64,
+    stride: usize,
+    again: Option<((&[f32], &[u8]), Window)>,
+) -> (Vec<f32>, Vec<u8>) {
+    let take = |smallest: f64| match again {
+        Some((last, region)) => against::rethinned(stock, parts, cut_by, asked, smallest, stride, last, region),
+        None => against::thinned(stock, parts, cut_by, asked, smallest, stride),
+    };
+    let (mut worst, mut kinds) = take(smallest);
+    let (left, left_kinds) = take(least);
+    // A block with no cut into a part holds what is left from `least`: the
+    // most of it there where that comes to `least`, else nothing.
+    for (b, worst) in worst.iter_mut().enumerate() {
+        if !(*worst < 0.0) {
+            *worst = left[b];
+            kinds[b] = left_kinds[b];
+        }
+    }
+    (worst, kinds)
 }
 
 /// A place seen from above with the material lying as `lie`, an edge up, of

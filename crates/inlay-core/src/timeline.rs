@@ -1531,10 +1531,8 @@ impl Pass<'_> {
                 let asked = self.asked_of_parts();
                 let asked: Vec<&[f32]> = asked.iter().map(|floors| floors.as_ref()).collect();
                 let last = (&self.last_snapshot.against[..], &self.last_snapshot.against_kinds[..]);
-                (snapshot.against, snapshot.against_kinds) = match self.touched.filter(|_| !self.turned) {
-                    Some(region) => against::rethinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride, last, region),
-                    None => against::thinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride),
-                };
+                let again = self.touched.filter(|_| !self.turned).map(|region| (last, region));
+                (snapshot.against, snapshot.against_kinds) = self.sides.thinned(self.now, &self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride, again);
                 let quiet = crate::turn::unbuilt::edge_cut(self.project, index + 1);
                 crate::between::shot::shot(&mut snapshot, &self.stock, self.sides, self.now, &self.asked, self.smallest, self.stride, quiet);
             } else {
