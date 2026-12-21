@@ -55,7 +55,9 @@
 //!   lie with that edge up a step cut on, brought there by a spin on the bed
 //!   where it was last up in another (`crate::between::end`). So a cut from
 //!   another face after the edge went down is said on that face's side only,
-//!   never as the edge's.
+//!   never as the edge's. It is said on the edge's last side; where that side
+//!   lacks its map, on the side whose map it was read against, the side
+//!   lacking it still named as not checked.
 //! - **Where a place is said**: on the page of the edge it was cut on, the
 //!   material seen from above after the one quarter turn that brings that
 //!   edge up (`crate::turn::shapes::lie_of`), also where the edge is up and

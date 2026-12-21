@@ -125,7 +125,9 @@ pub struct SideCheck {
     /// from that face at the end of the list, a cell open where every view
     /// has it open, and where material is left on its level faces. Of an
     /// edge, material left only where more than a cell of it stands
-    /// ([`edge_maps::least_left_on_edge`]), and places on the edge's page.
+    /// ([`edge_maps::least_left_on_edge`]), and places on the edge's page;
+    /// where the last side of an edge is not checked, on the side whose map
+    /// for that edge the end was read against, and of every cut on the edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<Compared>,
     #[serde(skip_serializing_if = "Option::is_none")]

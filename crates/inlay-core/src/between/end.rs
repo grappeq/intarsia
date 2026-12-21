@@ -130,10 +130,16 @@ fn made(sides: &Sides, at: &End) -> Ends {
     // took, and no later cut from another face, which is said on its own
     // side.
     let faces: Vec<(Face, Option<(Lie, HeightMap, Vec<u8>)>)> = [Face::Top, Face::Bottom].into_iter().map(|face| (face, stock.seen_from(face))).collect();
-    let edges: Vec<(Face, (Lie, HeightMap))> = Face::ALL
+    // An edge a step cut on is never dropped for want of its view: where
+    // there is none, its sides are named as not checked (`blind`). None is
+    // not met through a list: every turn puts the view of the face going
+    // down aside and keeps it until that face comes up again
+    // (`Workpiece::turn`), and a turn is never refused, so a face up on a
+    // side at or before `now` is up or aside.
+    let edges: Vec<(Face, Option<(Lie, HeightMap)>)> = Face::ALL
         .into_iter()
         .filter(|&face| crate::turn::shapes::is_edge(face) && unsaid.stood.iter().any(|&s| lies[s - 1].up() == face))
-        .filter_map(|face| Some((face, stock.as_last_up(face)?)))
+        .map(|face| (face, stock.as_last_up(face)))
         .collect();
     let found = if quiet { Vec::new() } else { left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len())) };
     let tab_of: std::collections::HashMap<usize, usize> =
@@ -148,8 +154,31 @@ fn made(sides: &Sides, at: &End) -> Ends {
         end.push(against::check_part(at.first, own, at.smallest, floors, None, None, |_, _, _| {}).0);
         let mut side_checks = Vec::new();
         // The edges whose end could not be read against the part's map for
-        // them: on another grid than the stock seen from there.
+        // them: on another grid than the stock seen from there, or with no
+        // view of them.
         let mut blind: Vec<Face> = Vec::new();
+        // Of each edge a step cut on, what its end comes to and the side it
+        // is said on: the last side of that edge; or, where that side is
+        // named as not checked, the side whose map it was read against, so
+        // that the end is read wherever a map for the edge is at hand, and
+        // said on a side that is checked. The side named stays named: its
+        // steps were not checked one by one.
+        let mut edge_ends: Vec<(usize, Compared, Places)> = Vec::new();
+        for (face, view) in &edges {
+            let Some(last) = (0..=now).rev().find(|&s| lies[s].up() == *face) else { continue };
+            let read = match view {
+                Some(view) => edge_end(sides, at, k, model, *face, view, now),
+                None => Some((last, Err(()))),
+            };
+            match read {
+                Some((read_on, Ok((end, places)))) => {
+                    let named = unsaid.stood.contains(&(last + 1)) && sides.missing(last, k);
+                    edge_ends.push((if named { read_on } else { last }, end, places));
+                }
+                Some((_, Err(()))) => blind.push(*face),
+                None => {}
+            }
+        }
         for (stretch, lie) in lies.iter().enumerate().take(now + 1) {
             let face = lie.up();
             let worst = |tied: bool| {
@@ -173,16 +202,14 @@ fn made(sides: &Sides, at: &End) -> Ends {
             // held against the part from its own edge, where the part's map
             // for it is at hand, and is not checked where it is not
             // (`not_checked`). With an edge up, the part as that lie sees it
-            // (`super::edge_maps`), read on the last side of that edge
-            // unless that side is named as not checked ([`edge_end`]).
+            // (`super::edge_maps`), read once for the edge above, on the
+            // side found there ([`edge_end`]).
             let named = unsaid.stood.contains(&(stretch + 1)) && sides.missing(stretch, k);
             let (end, places) = if crate::turn::unbuilt::on_edge(*lie) {
-                let view = edges.iter().find(|(f, _)| *f == face).filter(|_| last_of_face && !named);
-                match view.and_then(|(_, view)| edge_end(sides, at, k, model, face, view, now)) {
-                    Some(Ok((end, places))) => (Some(end), Some(places)),
-                    Some(Err(())) => {
-                        blind.push(face);
-                        (None, None)
+                match edge_ends.iter().position(|(on, ..)| *on == stretch) {
+                    Some(said_on) => {
+                        let (_, end, places) = edge_ends.swap_remove(said_on);
+                        (Some(end), Some(places))
                     }
                     None => (None, None),
                 }
@@ -232,6 +259,10 @@ fn made(sides: &Sides, at: &End) -> Ends {
     Ends { parts, end, short, tabs: held }
 }
 
+/// What an edge's end comes to and its places, or Err where it could not be
+/// read ([`edge_end`]).
+type EdgeRead = Result<(Compared, Places), ()>;
+
 /// What the stock holds over part `k`, of id `model`, seen from the edge
 /// `face` at the end of the list: `view` is the stock as that edge stood
 /// when it was last up, and the lie it was up in. Read against the part's
@@ -239,10 +270,13 @@ fn made(sides: &Sides, at: &End) -> Ends {
 /// has: that of `view` where it is one, else the last such, the view
 /// brought into its frame by the spin on the bed between them. The places on
 /// the edge's page, material left from [`super::edge_maps::least_said_on_edge`].
-/// None where no map for that edge is at hand: each side a step cut on with
-/// it up then names the part as not checked. Err where the view is not on
-/// the map's grid: to be named so too.
-fn edge_end(sides: &Sides, at: &End, k: usize, model: u32, face: Face, (up, view): &(Lie, HeightMap), now: usize) -> Option<Result<(Compared, Places), ()>> {
+/// With the side whose map it was read against, by its index in the list's
+/// stretches. None where no map for that edge is at hand: each side a step
+/// cut on with it up then names the part as not checked. Err where the view
+/// is not on the map's grid: to be named so too. Err is not met through a
+/// list: a map at hand is on the part's own grid as the material lies
+/// (`Sides`), and the part's own map on the stock's (`crate::timeline`).
+fn edge_end(sides: &Sides, at: &End, k: usize, model: u32, face: Face, (up, view): &(Lie, HeightMap), now: usize) -> Option<(usize, EdgeRead)> {
     let (lies, size) = (&sides.kept.lies, sides.kept.size);
     let at_hand = |s: &usize| lies[*s].up() == face && !sides.missing(*s, k);
     let stretch = (0..=now).rev().filter(at_hand).find(|&s| lies[s] == *up).or_else(|| (0..=now).rev().find(at_hand))?;
@@ -258,14 +292,14 @@ fn edge_end(sides: &Sides, at: &End, k: usize, model: u32, face: Face, (up, view
         &spun
     };
     if !map.grid().fits(from) {
-        return Some(Err(()));
+        return Some((stretch, Err(())));
     }
     let floors = asked_as(lie, face, at.asked.of_face(model, face), sides.kept.grid, size);
     let held = against::check_part(from, map, at.smallest, &floors, None, None, |_, _, _| {}).0;
     let held = sides.held(stretch, from, map, at.smallest, &floors, held);
     let mut places = against::places(from, map, sides.least(stretch, at.smallest, from.cell));
     places.largest = places.largest.iter().map(|p| LeftPlace { at: first_frame(lie, size, p.at), ..*p }).collect();
-    Some(Ok((sides.drawn(stretch, held, None).0, places)))
+    Some((stretch, Ok((sides.drawn(stretch, held, None).0, places))))
 }
 
 /// What a step cut on a side the material stands on an edge on is not held

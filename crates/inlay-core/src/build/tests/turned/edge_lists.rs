@@ -19,14 +19,14 @@ use crate::turn::{Axis, Face};
 
 /// The block turned in its place by `turn` degrees, its box's lower left
 /// corner at `at`, lifted as in [`super::through_a_list`].
-fn turned_block(turn: f64, at: [f64; 2]) -> PlacedModel {
+pub(super) fn turned_block(turn: f64, at: [f64; 2]) -> PlacedModel {
     let placing = PlacedModel { id: 1, fingerprint: "5".repeat(64), name: "block.step".into(), body: None, up: Up::PlusZ, turn, at, lift: LIFT, size: [1.0; 3] };
     crate::parts::sized(&block(), &placing)
 }
 
 /// The hole seen from `face`: its id and the middle of its shape on that
 /// face's page.
-fn hole_of(p: &Project, face: Face) -> (u32, [f64; 2]) {
+pub(super) fn hole_of(p: &Project, face: Face) -> (u32, [f64; 2]) {
     let regions = &p.design.as_ref().unwrap().regions;
     let hole = regions.iter().find(|r| r.feature.as_ref().is_some_and(|f| f.hole.is_some() && face_of(&f.key) == face)).unwrap_or_else(|| panic!("no hole seen from {face:?}"));
     let (xs, ys): (Vec<f64>, Vec<f64>) = hole.outer.iter().map(|p| (p[0], p[1])).unzip();
@@ -34,19 +34,28 @@ fn hole_of(p: &Project, face: Face) -> (u32, [f64; 2]) {
     (hole.id, [mid(&xs), mid(&ys)])
 }
 
-/// The block turned so that its hole is in the left or the back edge, the
-/// material stood on that edge by the one quarter turn that brings it up,
-/// the hole drilled 0.3 past its floor, laid down again: the cut is said on
-/// the drilling and at the end of side 2, about 0.3 deep, at the hole's
-/// place on that edge's page. Left and right swap the grid's X and Y. If
-/// this fails, a cut into the part from the left or the back edge is said in
-/// the wrong place, or not at all.
-fn into_an_edge(face: Face) {
-    let (turn_in_place, at, up, down) = match face {
+/// How the block stands so that its hole is in the edge `face` of the
+/// material 60 by 44: turned in its place by so many degrees, its box's
+/// lower left corner there; and the one quarter turn that brings that edge
+/// up, and the one that lays the material down again.
+pub(super) fn standing(face: Face) -> (f64, [f64; 2], (Axis, u16), (Axis, u16)) {
+    match face {
         Face::Left => (270.0, [0.0, 6.0], (Axis::Y, 90), (Axis::Y, 270)),
+        Face::Right => (90.0, [WHOLE[0] - 20.25, 6.0], (Axis::Y, 270), (Axis::Y, 90)),
         Face::Back => (180.0, [12.3, WHOLE[1] - 20.25], (Axis::X, 90), (Axis::X, 270)),
         _ => unreachable!(),
-    };
+    }
+}
+
+/// The block turned so that its hole is in the left, the right or the back
+/// edge, the material stood on that edge by the one quarter turn that
+/// brings it up, the hole drilled 0.3 past its floor, laid down again: the
+/// cut is said on the drilling and at the end of side 2, about 0.3 deep, at
+/// the hole's place on that edge's page. Left and right swap the grid's X
+/// and Y. If this fails, a cut into the part from that edge is said in the
+/// wrong place, or not at all.
+fn into_an_edge(face: Face) {
+    let (turn_in_place, at, up, down) = standing(face);
     let placed = turned_block(turn_in_place, at);
     let mut p = plate(WHOLE, &placed, &[face], OVER, Vec::new());
     let (hole, middle) = hole_of(&p, face);
@@ -79,6 +88,11 @@ fn into_an_edge(face: Face) {
 #[test]
 fn into_the_left_edge() {
     into_an_edge(Face::Left);
+}
+
+#[test]
+fn into_the_right_edge() {
+    into_an_edge(Face::Right);
 }
 
 #[test]
