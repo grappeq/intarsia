@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use crate::turn::Axis;
 
 mod asked;
+mod asked_on_edge;
 mod bevel_under;
 mod bevel_under_left;
 mod both_faces;

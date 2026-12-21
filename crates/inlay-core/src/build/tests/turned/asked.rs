@@ -108,12 +108,12 @@ pub(super) fn plain(found: &[Found], side: Side) -> u32 {
 }
 
 /// The bevel round the part.
-fn bevel(found: &[Found]) -> u32 {
+pub(super) fn bevel(found: &[Found]) -> u32 {
     id_of(found, &|f| f.feature.edge.is_some_and(|e| !crate::edges::is_plain(&e)))
 }
 
 /// The hole.
-fn hole(found: &[Found]) -> u32 {
+pub(super) fn hole(found: &[Found]) -> u32 {
     id_of(found, &|f| f.feature.hole.is_some())
 }
 
@@ -196,7 +196,7 @@ pub(super) fn went<'t>(t: &'t Timeline, id: &str) -> &'t StepRun {
 }
 
 /// The notes of a step's file.
-fn notes(went: &StepRun) -> Vec<String> {
+pub(super) fn notes(went: &StepRun) -> Vec<String> {
     match went.part.as_deref() {
         Some(Ok(built)) => built.notes.clone(),
         other => panic!("{}: {other:?}", went.step_id),
@@ -204,12 +204,12 @@ fn notes(went: &StepRun) -> Vec<String> {
 }
 
 /// The warnings that say a cut into the part.
-fn cut_into_said(went: &StepRun) -> Vec<String> {
+pub(super) fn cut_into_said(went: &StepRun) -> Vec<String> {
     went.warnings.iter().filter(|w| w.starts_with("Cuts into the part")).cloned().collect()
 }
 
 /// How deep and over how much a step cut into the part, as the check says.
-fn cut(went: &StepRun) -> Option<(f64, f64)> {
+pub(super) fn cut(went: &StepRun) -> Option<(f64, f64)> {
     went.against.first().and_then(|a| a.cut_into).map(|c| (c.most, c.area))
 }
 
