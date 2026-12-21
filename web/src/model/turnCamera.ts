@@ -39,14 +39,6 @@ export const stockCentre = (size: readonly [number, number, number]): V3 => [siz
  */
 export const turnFitDistance = (size: readonly [number, number, number], fov: number, aspect: number): number => viewDistance([size[0], size[1], size[2]], fov, aspect);
 
-/** The camera that opens a turn: at the fit distance from the centre, in the direction kept (or `fallback`). */
-export function openedCamera(kept: CameraKept | undefined, size: readonly [number, number, number], fov: number, aspect: number, fallback: V3): Required<CameraKept> {
-  const dir = directionOf(kept) ?? fallback;
-  const target = stockCentre(size);
-  const distance = turnFitDistance(size, fov, aspect);
-  return { target, position: [target[0] + dir[0] * distance, target[1] + dir[1] * distance, target[2] + dir[2] * distance] };
-}
-
 /** The camera moved with its target to `target`, its direction and distance as they were: what a click keeps of the user's zoom and orbit. */
 export function shiftedCamera(cam: Required<CameraKept>, target: V3): Required<CameraKept> {
   const d = [0, 1, 2].map((i) => cam.position[i] - cam.target[i]);

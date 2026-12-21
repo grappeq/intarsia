@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyCamera, directionOf, openedCamera, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance } from "./turnCamera";
+import { copyCamera, shiftedCamera, swingCentreOffset, turnFitDistance } from "./turnCamera";
 import { ALL_LIES, ARROW_MOVES, FIRST_LIE, moved, sizeLying } from "./lie";
 import { liveSwingPose } from "../state/turnSwingLive";
 import { viewDistance } from "./shown";
@@ -18,21 +18,6 @@ describe("the camera of an open turn", () => {
       const lying = sizeLying(moved(FIRST_LIE, ARROW_MOVES[arrow]), STOCK);
       expect(turnFitDistance(lying, 35, 1.5)).toBeCloseTo(d, 9);
     }
-  });
-
-  it("opens from the direction kept, at the fit distance, about the stock's centre", () => {
-    const kept = { position: [100, -50, 40] as [number, number, number], target: [5, 5, 5] as [number, number, number] };
-    const cam = openedCamera(kept, STOCK, 35, 1, [0, -1, 0]);
-    expect(cam.target).toEqual(stockCentre(STOCK));
-    expect(dist(cam.position, cam.target)).toBeCloseTo(turnFitDistance(STOCK, 35, 1), 9);
-    const dir = directionOf(kept)!;
-    const now = directionOf(cam)!;
-    now.forEach((v, i) => expect(v).toBeCloseTo(dir[i], 9));
-  });
-
-  it("opens from the fallback direction where nothing was kept", () => {
-    const cam = openedCamera(undefined, STOCK, 35, 1, [0, -1, 0]);
-    expect(directionOf(cam)).toEqual([0, -1, 0]);
   });
 
   it("keeps the user's direction and distance on a click, and only moves the target", () => {
