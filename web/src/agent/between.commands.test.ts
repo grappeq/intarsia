@@ -162,3 +162,64 @@ describe("timeline_build after a turn about X", () => {
     expect(said.steps[2].shortOf).toEqual({ fromSide: 1, places: 1, shortBy: 0.5, meetsAtDepth: 2.5, at: [60, 5.5] });
   });
 });
+
+describe("where a list with a turn says a part's worst cuts are", () => {
+  const worst = (stepId: string) => ({ stepId, most: 1, at: [10, 20], area: 4, cells: 9 });
+  const at = (face: string, n: number) => ({ ...side(n), face, tied: worst("two"), end: { left: worst("two"), leftSloped: null, cutInto: null } });
+  const onSides = (face: string) =>
+    build(
+      [part({ sides: [{ ...side(1), drawn: worst("one") }, at(face, 2)], tied: worst("two"), drawn: worst("one") })],
+      [
+        { stepId: "one", side: { stepId: "one", side: 1, face: "top" } },
+        { stepId: "two", side: { stepId: "two", side: 2, face } },
+      ],
+    );
+
+  it("names the side beside each, and says a place on an edge is on that edge's page", async () => {
+    const [said] = (await onSides("front")).againstModels;
+    expect(said.tookOutByStepTiedToTheModel).toMatchObject({ at: [10, 20], side: 2, atIsOn: "the front edge's page" });
+    expect(said.sides[1].tookOutByStepTiedToTheModel.atIsOn).toBe("the front edge's page");
+    expect(said.sides[1].left.atIsOn).toBe("the front edge's page");
+    // The step from above: its side, and no page of an edge.
+    expect(said.tookOutByDrawnStep.side).toBe(1);
+    expect(said.tookOutByDrawnStep).not.toHaveProperty("atIsOn");
+    expect(said.sides[0].tookOutByDrawnStep).not.toHaveProperty("atIsOn");
+  });
+
+  it("says no page of an edge for a side from underneath", async () => {
+    const [said] = (await onSides("bottom")).againstModels;
+    expect(said.tookOutByStepTiedToTheModel.side).toBe(2);
+    expect(JSON.stringify(said)).not.toContain("atIsOn");
+  });
+
+  it("adds nothing to a list with no turn", async () => {
+    const [said] = (await build([part({ tied: worst("two") })], [{ stepId: "two", side: { stepId: "two", side: 1, face: "top" } }])).againstModels;
+    expect(said.tookOutByStepTiedToTheModel).not.toHaveProperty("side");
+  });
+});
+
+describe("stock_render at a point of a list that turns: the places of what a step holds and took", () => {
+  const found = { most: 1, at: [10, 20], area: 4, cells: 9 };
+  const against = [{ model: 1, held: { left: found, leftSloped: found, cutInto: found }, cutInto: found }];
+  const step = (stepId: string, n: number, face: string) => ({ stepId, side: { stepId, side: n, face }, against });
+  const steps = [step("one", 1, "top"), step("two", 2, "front")];
+  const render = async (at?: number) => {
+    mocks.result = stock([part({ sides: [side(1), side(2)] })], steps);
+    return (await runCommand("stock_render", at === undefined ? {} : { at }, app())) as Record<string, any>;
+  };
+
+  it("says a place of a step cut with an edge up is on that edge's page, with the side", async () => {
+    const last = (await render()).lastStepTook[0];
+    expect(last).toMatchObject({ side: 2, tookOutOfThePart: { at: [10, 20], atIsOn: "the front edge's page" } });
+    mocks.result = stock([part({ sides: [side(1), side(2)] })], [...steps, step("long", 2, "front")]);
+    const held = ((await runCommand("stock_render", { at: 2 }, app())) as Record<string, any>).heldAtThisPoint[0];
+    expect(held.side).toBe(2);
+    for (const name of ["left", "leftSloped", "cutInto", "cutIntoByThisStep"]) expect(held[name].atIsOn, name).toBe("the front edge's page");
+  });
+
+  it("gives none for a step from above", async () => {
+    const held = (await render(1)).heldAtThisPoint;
+    expect(held[0]).toMatchObject({ side: 1, left: { at: [10, 20] } });
+    expect(JSON.stringify(held)).not.toContain("atIsOn");
+  });
+});

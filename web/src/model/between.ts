@@ -5,6 +5,9 @@
 
 import type { Found, Joint, LeftBetween, PartChecked, ShortOf, SideChecked, StillJoined, TabsHeld } from "../core/types";
 import type { CardLine, Go } from "./partCard";
+import { faceShort } from "./lie";
+import { isEdgeFace } from "./shapeFaces";
+import { placeWords, splitLeft, type EdgeParts } from "./sideLeft";
 
 /** What the words of the rows need from the card: the steps' names, how a name and a depth are said, and where a click leads. */
 export interface Say {
@@ -83,9 +86,10 @@ export function leftBetweenRow(between: LeftBetween | undefined, say: Say): Card
  * The rows of what each side did to a part, a side only where it has something to say, its number at the start of the row: a cut into
  * by a step tied to the model (a fault), a cut no step named accounts for (a fault), a cut as drawn, material left, material left on
  * slopes. `faults` and `facts` are kept apart so that the card sets faults first. `between` is what stands between the sides: material
- * left that is only that is not said again for a side.
+ * left that is only that is not said again for a side. On a side with an edge up, `edge` makes the material left quiet while the part's
+ * outline is not cut, and says apart what a drill's point left (`sideLeft.ts`).
  */
-export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween): { faults: CardLine[]; facts: CardLine[] } {
+export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, edge?: EdgeParts): { faults: CardLine[]; facts: CardLine[] } {
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
   const worst = (found: (Found & { stepId: string }) | null | undefined) => (found && usable(found.most) ? found : null);
@@ -100,7 +104,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween):
         key: `side${side.side}-tied`,
         tone: "check",
         text: `${label} · Cut into by ${tiedName !== undefined ? say.quoted(tiedName) : "an operation with depths from the part"}: up to ${mmShort(tied.most)} mm`,
-        title: `${tiedName !== undefined ? say.quoted(tiedName, false) : "An operation with depths from the part"}, cut from ${side.sideName}, took ${mmShort(tied.most)} mm out of the part. The picture after that step shows it. The file is still given.`,
+        title: `${tiedName !== undefined ? say.quoted(tiedName, false) : "An operation with depths from the part"}, cut from ${side.sideName}, took ${mmShort(tied.most)} mm out of the part${placeWords(tied.at, side.face)}. The picture after that step shows it. The file is still given.`,
         go: say.toStep(tied.stepId),
       });
     }
@@ -110,7 +114,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween):
         key: `side${side.side}-cut`,
         tone: "check",
         text: `${label} · Cut into, by no step known: up to ${mmShort(standing.most)} mm`,
-        title: `Seen from the face of ${side.sideName}, the stock stands below the part, deeper than any step named took it.`,
+        title: `Seen from the face of ${side.sideName}, the stock stands below the part${placeWords(standing.at, side.face)}, deeper than any step named took it.`,
         go: say.toEnd,
       });
     }
@@ -119,7 +123,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween):
         key: `side${side.side}-drawn`,
         tone: "plain",
         text: `${label} · Cut as drawn${drawnName !== undefined ? ` by ${say.quoted(drawnName)}` : ""}: up to ${mmShort(drawn.most)} mm`,
-        title: `${drawnName !== undefined ? say.quoted(drawnName, false) : "An operation on drawn shapes"}, cut from ${side.sideName}, took ${mmShort(drawn.most)} mm out of the part: an inlay or an engraving over it, as meant.`,
+        title: `${drawnName !== undefined ? say.quoted(drawnName, false) : "An operation on drawn shapes"}, cut from ${side.sideName}, took ${mmShort(drawn.most)} mm out of the part${placeWords(drawn.at, side.face)}: an inlay or an engraving over it, as meant.`,
         go: say.toStep(drawn.stepId),
       });
     }
@@ -127,14 +131,35 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween):
     // Material left that is only the web between the sides is what the row "Left between the sides" says: not a second thing to say.
     const onlyTheWeb = !!left && !!between && between.between.includes(side.side) && usable(between.thickest) && Math.abs(left.most - between.thickest) < 0.01;
     if (left && usable(left.most) && !onlyTheWeb) {
-      const places = side.places?.count;
-      facts.push({
-        key: `side${side.side}-left`,
-        tone: "plain",
-        text: `${label} · Material left: up to ${mmShort(left.most)} mm${places ? ` in ${plural(places, "place", "places")}` : ""}`,
-        title: `Seen from the face of ${side.sideName}, material stands over the part's level faces by up to ${mmShort(left.most)} mm.`,
-        go: say.toEnd,
-      });
+      const onEdge = isEdgeFace(side.face);
+      const { drill, rest } = splitLeft(side, onEdge && edge ? edge.drilled(side.face) : []);
+      // While the outline is not cut, what stands over an edge is mostly the stock round the part: said quietly, and not counted.
+      if (rest && onEdge && edge?.outlineNotCut) {
+        facts.push({
+          key: `side${side.side}-left`,
+          tone: "quiet",
+          text: `${label} · Uncut over the edge: up to ${mmShort(rest.most)} mm`,
+          title: `Seen from the ${faceShort(side.face)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest)}. The outline is not cut yet, so most of it is the stock around the part.`,
+          go: say.toEnd,
+        });
+      } else if (rest) {
+        facts.push({
+          key: `side${side.side}-left`,
+          tone: "plain",
+          text: `${label} · Material left: up to ${mmShort(rest.most)} mm${rest.places ? ` in ${plural(rest.places, "place", "places")}` : ""}`,
+          title: `Seen from the face of ${side.sideName}, material stands over the part's level faces by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest)}.`,
+          go: say.toEnd,
+        });
+      }
+      if (drill) {
+        facts.push({
+          key: `side${side.side}-drill-left`,
+          tone: "quiet",
+          text: `${label} · Left by a drill's point: up to ${mmShort(drill.most)} mm`,
+          title: "A drill's point is a cone: it leaves this at the corner of the hole's flat floor. A flat end mill takes it.",
+          go: say.toEnd,
+        });
+      }
     }
     const sloped = side.end?.leftSloped;
     if (sloped && usable(sloped.most)) {
@@ -142,7 +167,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween):
         key: `side${side.side}-sloped`,
         tone: "plain",
         text: `${label} · Material left on slopes: up to ${mmShort(sloped.most)} mm`,
-        title: `Seen from the face of ${side.sideName}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm. A pocket down to the part cuts it, as stairs.`,
+        title: `Seen from the face of ${side.sideName}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm${placeWords(sloped.at, side.face)}. A pocket down to the part cuts it, as stairs.`,
         go: say.toEnd,
       });
     }

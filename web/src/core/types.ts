@@ -1486,7 +1486,7 @@ export interface PartChecked {
   stillJoined?: StillJoined;
   /** What is not said of the part where the material stood on an edge, each in one short line. */
   notSaid?: string[];
-  /** The sides, by number, whose cuts were not checked against the part: those the material stood on an edge on and a step cut on, to the end of the list. A fact, not a warning. */
+  /** The sides, by number, whose cuts were not checked against the part: those the material stood on an edge on and a step cut on, where the part as that edge sees it was not at hand, to the end of the list. A fact, not a warning. */
   notCheckedOn?: number[];
   /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or was cut standing on one. A fact, not a warning. */
   betweenUnsaid?: "endsOnEdge" | "cutOnEdge";
@@ -1504,7 +1504,7 @@ export interface SideChecked {
   /** On the last side of each face: what the stock holds over the part seen from that face at the end, and where material is left on its level faces. */
   end?: Compared;
   places?: Places;
-  /** The material stood on an edge on this side and a step cut on it: what it cut is not checked against the part, so the fields above are empty because nothing was looked for. */
+  /** The material stood on an edge on this side, a step cut on it and the part as that edge sees it was not at hand: what it cut is not checked against the part, so the fields above are empty because nothing was looked for. */
   notChecked?: boolean;
 }
 

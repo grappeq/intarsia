@@ -2,31 +2,36 @@
 // sides' cuts, what still joins it, and for a step that stops short of another side's cut or has tabs, what became of them. Free of the
 // window and of the core. A list with no turn gives the core none of it, and none of these names are in its answers.
 
-import type { Found, Joint, LastCut, PartChecked, Project, StockTimeline, TimelineStep } from "../core/types";
+import type { Face, Found, Joint, LastCut, PartChecked, Project, StockTimeline, TimelineStep } from "../core/types";
+import { faceShort } from "../model/lie";
+import { isEdgeFace } from "../model/shapeFaces";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
 /** What the words of the sides, of what stands between them and of what joins mean, said once with the answer of a list with a turn. */
 export const BETWEEN_MEANING =
-  " The list turns the material over, so each part is also told side by side (sides: what each side's own steps took out of it, and on the last side of each face what stands over it seen from that face; a side's number is its place in the list, side 1 first). leftBetweenSides is material that stands between the cuts of two sides where both have cut over one another and the part has nothing between: it joins the part to the rest of the stock, and is a FAULT to report (places, the thickest in mm and where, its area; lastCutBy is the later step that cut there, shortBy how far it stops short of the other side's cut and meetsAtDepth the depth from its own face that would meet it). The file is still given. stillJoined is what holds the part to the stock after the last step, place by place: a tab (with the step that made it, asCut its thickness as cut, and where a later side cut into it cutIntoFrom the side and cutIntoBy the step; thickness is what is left) or other material beside the part; list holds at most 12 and more says how many it left out. A tab cut into is a plain fact, a FAULT only where nothing is left of it. Every `at` is in the drawing's frame, except those of a side on an edge: they are on that edge's page (the material seen from above with that edge up). In steps, shortOf says a step stops short of another side's cut and tabsHeld how many of a step's tabs stand whole after the last step.";
+  " The list turns the material over, so each part is also told side by side (sides: what each side's own steps took out of it, and on the last side of each face what stands over it seen from that face; a side's number is its place in the list, side 1 first). leftBetweenSides is material that stands between the cuts of two sides where both have cut over one another and the part has nothing between: it joins the part to the rest of the stock, and is a FAULT to report (places, the thickest in mm and where, its area; lastCutBy is the later step that cut there, shortBy how far it stops short of the other side's cut and meetsAtDepth the depth from its own face that would meet it). The file is still given. stillJoined is what holds the part to the stock after the last step, place by place: a tab (with the step that made it, asCut its thickness as cut, and where a later side cut into it cutIntoFrom the side and cutIntoBy the step; thickness is what is left) or other material beside the part; list holds at most 12 and more says how many it left out. A tab cut into is a plain fact, a FAULT only where nothing is left of it. Every `at` is in the drawing's frame, except those of a side on an edge: they are on that edge's page (the material seen from above with that edge up), and atIsOn beside one says so. In steps, shortOf says a step stops short of another side's cut and tabsHeld how many of a step's tabs stand whole after the last step.";
 
 /** The name of a step, or its id where the project has none such. */
 function stepName(project: Project, id: string): string {
   return project.steps.find((s) => s.id === id)?.name ?? id;
 }
 
-function foundIn(found: Found | null | undefined) {
+/** A difference with where it is; `face` the face up where it was found, an edge making `at` a place on that edge's page. */
+function foundIn(found: Found | null | undefined, face?: Face) {
   if (!found || !usable(found.most)) return null;
+  const at = Array.isArray(found.at) && usable(found.at[0]) && usable(found.at[1]) ? [r3(found.at[0]), r3(found.at[1])] : null;
   return {
     most: r3(found.most),
-    ...(Array.isArray(found.at) && usable(found.at[0]) && usable(found.at[1]) ? { at: [r3(found.at[0]), r3(found.at[1])] } : {}),
+    ...(at ? { at } : {}),
+    ...(at && face && isEdgeFace(face) ? { atIsOn: `the ${faceShort(face)}'s page` } : {}),
     ...(usable(found.area) ? { area: r3(found.area) } : {}),
   };
 }
 
-function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project) {
-  const said = foundIn(found);
+function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project, face: Face) {
+  const said = foundIn(found, face);
   return said && found ? { ...said, stepId: found.stepId, step: stepName(project, found.stepId) } : null;
 }
 
@@ -71,9 +76,9 @@ export function betweenAs(part: PartChecked, project: Project) {
             face: side.face,
             says: sideSays(side),
             ...(side.notChecked ? { notChecked: true } : {}),
-            tookOutByStepTiedToTheModel: worstIn(side.tied, project),
-            tookOutByDrawnStep: worstIn(side.drawn, project),
-            ...(side.end ? { left: foundIn(side.end.left), leftSloped: foundIn(side.end.leftSloped), cutInto: foundIn(side.end.cutInto) } : {}),
+            tookOutByStepTiedToTheModel: worstIn(side.tied, project, side.face),
+            tookOutByDrawnStep: worstIn(side.drawn, project, side.face),
+            ...(side.end ? { left: foundIn(side.end.left, side.face), leftSloped: foundIn(side.end.leftSloped, side.face), cutInto: foundIn(side.end.cutInto, side.face) } : {}),
             ...(side.places ? { placesLeft: { count: side.places.count, area: r3(side.places.area) } } : {}),
           })),
         }

@@ -1738,7 +1738,7 @@ impl Pass<'_> {
             let (held, took) = sides.drawn(now, held, took);
             let cut_into = if cutting { took } else { None };
             if let (true, Some(cut)) = (went.tied, &cut_into) {
-                let mut said = cut_into_check(name, cut);
+                let mut said = cut_into_check(name, cut, &sides.page_said(now));
                 if let Some(typed) = typed_past() {
                     said = format!("{said} {typed}");
                 }
@@ -2773,8 +2773,8 @@ fn rounded2(v: f64) -> f64 {
 /// What a step tied to the model says when it cuts into a part: the part,
 /// how deep at most, to a hundredth, where, to a tenth, and over how much:
 /// whole square millimetres from 10 up, a tenth below, and "less than 0.1"
-/// below that.
-fn cut_into_check(name: &str, cut: &Found) -> String {
+/// below that. `page` follows the place ([`between::Sides::page_said`]).
+fn cut_into_check(name: &str, cut: &Found, page: &str) -> String {
     let decimals = |v: f64, n: i32| {
         // From the ten-thousandths the numbers are handed on in, so that 1.925 is 1.93.
         let scale = 10f64.powi(n);
@@ -2794,7 +2794,7 @@ fn cut_into_check(name: &str, cut: &Found) -> String {
         "less than 0.1 mm²".to_string()
     };
     format!(
-        "Cuts into the part \"{name}\": up to {} mm deep, the deepest at X {} Y {} mm, over {area}.",
+        "Cuts into the part \"{name}\": up to {} mm deep, the deepest at X {} Y {} mm{page}, over {area}.",
         decimals(cut.most, 2),
         decimals(cut.at[0], 1),
         decimals(cut.at[1], 1),
@@ -5465,11 +5465,11 @@ pub(crate) mod tests {
             cells: 1,
         };
         assert_eq!(
-            cut_into_check("p", &cut(1.925, 112.63)),
+            cut_into_check("p", &cut(1.925, 112.63), ""),
             "Cuts into the part \"p\": up to 1.93 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 113 mm²."
         );
-        assert!(cut_into_check("p", &cut(4.0, 3.24)).ends_with("up to 4 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 3.2 mm²."));
-        assert!(cut_into_check("p", &cut(0.05, 0.05)).ends_with("over less than 0.1 mm²."));
+        assert!(cut_into_check("p", &cut(4.0, 3.24), "").ends_with("up to 4 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 3.2 mm²."));
+        assert!(cut_into_check("p", &cut(0.05, 0.05), "").ends_with("over less than 0.1 mm²."));
     }
 
     #[test]

@@ -1565,6 +1565,10 @@ the longer sentence is behind its "?", which can be tapped:
   counted here.
 - "The stock is as the part has it", where there is nothing to say.
 
+After a turn each side says its own rows. On a side with an edge up two of them are quiet: "Side
+2 · Uncut over the edge: up to 20 mm" while the outline is not cut, and "Side 2 · Left by a
+drill's point: up to 1.47 mm" for what the point leaves at the corner of a flat-floored hole.
+
 A click on a line about a cut or material left shows the stock in 3D at that step with the
 colours on. A click on a shapes line leaves the drawing's editing and lights the shapes up.
 

@@ -3,6 +3,11 @@
  * short lines under a step's Depth and Tabs. In a sheet of its own: app.css is on the size guard's list.
  */
 
+/* A quiet row that is still a link is grey, as a quiet row with no link is. */
+.part-rows li > button.link.muted {
+  color: var(--muted);
+}
+
 /* The row "Still joined in N places" is a button that opens the table; the "?" and "Show" stay on its line, the table lies under them
    at the full width of the card and wraps: it does not scroll sideways. */
 .part-rows li.joined {

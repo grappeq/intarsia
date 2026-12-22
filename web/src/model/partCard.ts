@@ -2,8 +2,9 @@
 // a click on each leads to. The sentences are on hover. Free of the window; the part's row in the layers, opened
 // (components/PartRow.tsx), draws it.
 //
-// The most a card says is eight lines: a cut by a tied step, a cut by a drawn step, a cut no step is known for, material left, material on
-// sloped or curved faces, the outline, the other shapes together, and the parts it overlaps together.
+// With no turn there is one line to a kind of fact: the part cut loose, a cut by a tied step, by a drawn step or by none known, the parts
+// it overlaps, what is to cut, the outline held, material left, and material left on slopes. After a turn each side says rows of its own,
+// so there is no fixed most.
 
 import type { Design, Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { changeLayer, layersOf, pickable, shapesOn } from "../state/layers";
@@ -19,6 +20,7 @@ import { fromSideLine, sideToCutLines } from "./sideLines";
 import { otherFaceComesUp } from "./shapeFaces";
 import { NOT_CHECKED_KEY, somethingUnsaid, unsaidRows } from "./notChecked";
 import { sidesOf } from "./undersideWaits";
+import { drilledHoles, type EdgeParts } from "./sideLeft";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -127,7 +129,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     return usable(final.cutInto?.most) ? { to: "stock", at: end, colours } : undefined;
   };
   const toEnd: Go = { to: "stock", at: end, colours };
-  // The rows: faults first, then what is still to cut as one line, then the plain facts. One line to a row, eight at most.
+  // The rows: faults first, then what is still to cut as one line, then the plain facts. One line to a row.
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
   // In a list with a turn each side says its own; the rows of the list as a whole (what a step took, what is left) are not said twice.
@@ -209,14 +211,18 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const first = toCutLine(part.shapes, project);
   const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
   const otherSides = twoFaced && project.design ? [...sideToCutLines(project.design, model.id, stepSides, project.steps, first), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
-  // What the check did not say of a side cut standing on an edge: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
+  // What the check did not say of a side where the part as its edge sees it was not at hand: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
   const unsaid = unsaidRows(part);
   faults.push(...unsaid.filter((line) => line.tone === "check"));
   // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
   const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
   const between = turned ? leftBetweenRow(part.leftBetween, say) : null;
-  const eachSide = turned ? sideRows(part.sides ?? [], say, part.leftBetween) : { faults: [], facts: [] };
+  const edge: EdgeParts = {
+    outlineNotCut: (part.shapes ?? []).some((s) => s.kind === "outline" && s.verdict === "notCut"),
+    drilled: (face) => drilledHoles(project, model.id, face, (id) => result.steps.some((s) => s.stepId === id && (s.errors?.length ?? 0) === 0)),
+  };
+  const eachSide = turned ? sideRows(part.sides ?? [], say, part.leftBetween, edge) : { faults: [], facts: [] };
   if (between) faults.push(between);
   faults.push(...eachSide.faults);
   // Nothing to say of any side (what is left between them is said by its own row): one quiet line, after what joins.
