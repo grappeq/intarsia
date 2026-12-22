@@ -1040,9 +1040,15 @@ is in "Open, for the owner" at its end.
 4. **The material on the axis is a rectangular bar centred on the axis, or a round bar**,
    both from the start. A bar held off the axis is not asked for.
 5. **X0 is the Controller's own point by the headstock**, with 0 and 0 typed in its
-   origin dialog; the bar's distance from it is typed in the app. Decided later that day,
-   after the firmware and the Controller were read. The machine is a Carvera Air on the
-   community firmware and Controller.
+   origin dialog. Decided later that day, after the firmware and the Controller were
+   read. The machine is a Carvera Air on the community firmware and Controller.
+6. **Where the bar lies is said by one number a user can measure**: how far it sticks
+   out of the jaws. Said on the mockup: a distance from X0 typed in the stock's settings
+   was not to be understood, and the length must be seen to start inside the chuck.
+7. **The module's sizes have defaults for the Carvera Air.** Which values is still to
+   settle.
+8. **What the page says of the chuck and the tailstock is that the tool would hit
+   them**, not that a move is near.
 
 Also of that day: slice 6 comes before slice 4, and no file with an A is given out before
 the tries on the machine.
@@ -1066,11 +1072,13 @@ the tries on the machine.
   face level, so the app writes none.
 - **Held along X**: a stretch at one end is in the chuck's jaws (`base.inChuck`, mm of
   the bar), and the other end is free or on the tailstock (`base.tailstock`). From the
-  reading: the chuck is at the bar's low end in X, and **the bar's place along the
-  module is a number too**: how far its end in the chuck lies from X0, the point by the
-  headstock the Controller's origin gives with both offsets 0 (`base.fromX0`, mm). The
-  operator reads it at the machine, the tool jogged to the bar's end, and the header
-  says it. How far the chuck reaches past X0 is the machine's (`machine.axis`).
+  reading: the chuck is at the bar's low end in X. **The bar's length starts at its end
+  inside the jaws**, and the page asks for what a rule measures at the machine: how far
+  the bar sticks out of the jaws. `base.inChuck` is the length less that. Where the
+  jaws' face stands from X0 is the machine's (`machine.axis`), with a default for the
+  module, so the bar's place from X0 is worked out and never typed. The stock's picture
+  shows the length, the stretch in the jaws and the stretch that sticks out; the header
+  says how far the bar is to stick out.
 - **What is refused on the axis, in words**, in slice 6: a turn by hand (decision 1); a
   glue-up, a sawing off and an inlay's steps; locating holes and pin holes; a file
   measured from a locator hole. On the bed a turn to an angle is refused the same way.
@@ -1372,6 +1380,30 @@ holds its own, which a calibration changes.
 
 What it changes here is written into the parts below, each marked "from the reading".
 
+**What Makera's own CAM writes for the 4th axis**, seen on 2026-12-22 in files it wrote
+for this machine, read by a reader on sonnet and at their start and end by the session.
+All of them turn while they cut; none cuts at a locked angle, so they show the machine's
+habits, not slice 6's own case.
+
+- **Z0 on the axis and Y0 on it**: every Z is a distance from the axis and every cut is
+  at Y0. As this plan has it.
+- **X runs from 0 to the bar's length**: X0 is at an end of the bar, not at the
+  headstock, so with such a file the place along the module is set at the Controller.
+  This plan's X0 is the other way (decision 5): open again for the owner, below.
+- **No `G54`**, and no height of its own after a change of tool: the first moves after
+  `M6` are across, then down at a feed. It leans on a change leaving Z at the top.
+- **A is set to 0 where it stands after every change of tool** (`G92.4 A0 R0`) and
+  winds up through hundreds of turns between. Slice 6 writes angles within one turn and
+  no `G92.4`; it is noted for slice 8.
+- **Between cuts the tool is lifted to a height set for the path**, about 3 mm over the
+  bar by default, and crosses there at a feed, not a rapid.
+- **Before the spindle stops or a tool is changed the tool goes aside in Y**, to the
+  bar's radius and 5 mm, after lifting. A habit to weigh for the Air, where the hand
+  comes in at a change.
+- **The end** is coolant off, spindle off, `G28`, `M02`.
+- **Its machine's definition** gives the Air's 4th axis a bar up to 200 long and 92
+  across. It holds no size of the chuck or the tailstock, and its files none either.
+
 ### A turn the machine makes, and the A word
 
 - **A turn on the axis is not by hand and ends no file**: `Task::is_by_hand` says so by
@@ -1418,8 +1450,9 @@ What it changes here is written into the parts below, each marked "from the read
   the width seen across, and half the height seen down, from where the builders count.
   **X0 is the Controller's own point by the headstock**, from the reading: what its
   origin for the 4th axis gives with 0 and 0 typed. The stock's origin along X is not
-  offered on the axis, and every X of a file is the place along the bar plus
-  `base.fromX0`. So the chuck stands at a place the file knows, and what the operator
+  offered on the axis, and every X of a file is the place along the bar, plus where the
+  jaws' face stands from X0, less the stretch in the jaws. So the chuck stands at a
+  place the file knows, and what the operator
   types at the Controller is the same for every bar: 0 and 0. Decided by the owner on
   2026-12-22, over X0 at the bar's end with the distance typed in the Controller. The lines a file says before it is run of Z0 on the bed and of
   the automatic probe (`build/mod.rs`, `origin_before`, `origin_probe_before`, and their
@@ -1427,18 +1460,19 @@ What it changes here is written into the parts below, each marked "from the read
 - **What the file says before it is run, on the axis**, from the reading, as short
   lines of the header and of the page's export: **tick the Controller's Z probe**, which
   touches the module and puts Z0 on the axis; set its origin for the 4th axis with **0
-  and 0 typed**, since the dialog opens with the last job's; the first work coordinates
-  (`G54`) in use; clear any levelling kept in the machine; set A0. A file run with the Z probe
+  and 0 typed**, since the dialog opens with the last job's; clear any levelling kept in
+  the machine; set A0. A file run with the Z probe
   unticked cuts at whatever height the last job left, and nothing in the file can tell:
   this line is the only guard, so it is the first.
 - **Every file on the axis has an A word**, its first turn, A0 too: without one the
   Controller runs the file as a flat job and probes Z on the bar. The lint refuses a
   file on the axis with none, and a comment on the axis never holds what could be read
   as one outside its brackets.
-- **`G54` is the first line that bears on a place**, before the first turn and the first
-  move, in a file on the axis: today the post writes it after the spindle starts
-  (`post/carvera.rs`), which on the axis would be after an A already turned by another
-  set's offset.
+- **No `G54` is written in a file on the axis.** The Controller writes the origin and
+  the Z probe into the work coordinates in use, so the file cuts by those, whichever
+  they are. A `G54` in the file would change to the first set, which may hold another
+  job's. Makera's own CAM writes none for the 4th axis. A file on the bed keeps its
+  `G54` as it is (`post/carvera.rs`).
 - **A file on the axis has a cut inside the machine's size**, as any file that cuts has:
   held by the lint, since the Controller otherwise sends no Z probe.
 - **A never winds up**: every A written lies within one turn of 0, and the machine goes
@@ -1477,7 +1511,8 @@ What it changes here is written into the parts below, each marked "from the read
   there is none at that end.
 - **Checked on every move, rapids too.** The tool itself, tip to holder, is kept a
   clearance off both: a move that comes nearer is an error of its step, in words that
-  name the chuck or the tailstock, how near, and where along the bar. No file is given,
+  say the tool, or its holder, would hit the chuck's jaws or the tailstock, how near it
+  passes and how much is kept. No file is given,
   as for a move past the machine's travel (`build/mod.rs`).
 - **The holder and the spindle** (`sim/holder.rs`, `Holder`) stand where the bit's
   stick-out puts them, which the app does not set: it says the least a bit must stick
@@ -1644,7 +1679,7 @@ At most two `builder-core` at once, counted over every session: 6a with 6b; then
   the first.
 
 **6a. The bar on the axis at quarter angles.** `base.held`, `base.bar` (read, a round one
-refused as not built yet), `inChuck`, `fromX0`, `tailstock`, `machine.axis`, the turn `to` of 0, 90,
+refused as not built yet), `inChuck`, `tailstock`, `machine.axis`, the turn `to` of 0, 90,
 180 or 270 (another angle refused as not built yet), version 25, the refusals of the
 axis, the lock. A turn on the axis is one of the four lies about X; the stock is slice
 5's. The run turns the stock at a turn inside it, a turn on the axis is no step that
@@ -1683,7 +1718,7 @@ that times, this plan's "Measured".
 *Leaves alone*: `views/mod.rs`, `views/cubes.rs`, `sheet.rs`, everything outside `views/`.
 
 **6c. The A word.** `Move::Turn`, the post's line and what it leaves out, the reader and
-its refusals, the lint (an A in every file on the axis, `G54` before the first turn), the
+its refusals, the lint (an A in every file on the axis, no `G54` there), the
 height of travel over the circle swept, Y0 and Z0 on the axis and X0 at the headstock,
 the longest tool clear at the top of Z, the lines before a run with the Z probe first, the time of a turn, the header. Still behind the lock: the text is built, read back
 and simulated inside the core, and not given out.
@@ -1840,12 +1875,13 @@ Each with what is recommended. None is decided here.
    the simple rule and the safe one. It costs time in the air, and the fourth try may
    show there is no room for it over the largest bar. It is above the chuck and the
    tailstock too, not the bar alone.
-5. **A move near the chuck or the tailstock**: an error, with no file. Recommended, since
-   the firmware has no guard. The other way is a warning.
-6. **The chuck's and the tailstock's sizes**: typed by the owner in the machine's
-   settings, with no default trusted. Recommended. The sizes the Controller draws
-   (chuck 50 across, 40 long) could be shown beside the fields as what to expect, never
-   filled in. Where the chuck lies from X0 differs by module and is measured.
+5. **A tool that would hit the chuck or the tailstock**: an error, with no file.
+   Recommended, since the firmware has no guard. The other way is a warning.
+6. **The chuck's and the tailstock's sizes**: decided 2026-12-22, defaults for the
+   Carvera Air's module, changed by the owner where the module differs. Open: which
+   values. The Controller's drawing gives a chuck 50 across from 4 to 44 mm past X0 and
+   a tailstock 70 across; Makera's own files hold no size of the module. A size with no
+   default yet, the axis's depth below the top of Z among them, still stops a step.
 7. **How many directions one list may cut from**: 12. Recommended as a start; about
    100 MB at the slant's cell.
 8. **A turn to where the bar lies already**: a new side, as by hand. Recommended.
@@ -1866,6 +1902,15 @@ Each with what is recommended. None is decided here.
     open: whether its module has a home switch, which the machine itself reports and the
     second try reads. The spot the Z probe touches, where the chuck lies from X0, the steps a
     degree and the base's length differ by it. Asked, not guessed.
+16. **X0, once more**: Makera's own CAM puts X0 at an end of the bar, and the place is
+    set at the Controller. Decision 5 has X0 by the headstock with 0 and 0 typed.
+    Recommended: keep decision 5, since the app then knows where the chuck stands
+    without a number typed at the machine. Asked because the owner's habit is the other.
+17. **The defaults for the Air's module**: which values. To hand: the Controller's
+    drawing (chuck 50 across, 4 to 44 mm past X0, tailstock 70 across), Makera's largest
+    bar (200 by 92), 3 mm over the bar between cuts, 1800 degrees a minute. Not to hand:
+    how far the axis lies below the top of Z, and the jaws' real sweep. Recommended:
+    take those to hand as defaults, and measure the two missing at the tries.
 15. **Which firmware and Controller the machine runs**: the community's, said by the
     owner on 2026-12-22, so what was read is of the machine's own kind. Which version it
     runs is noted at the second try: what was read is the newest of that day, and an
@@ -1932,7 +1977,9 @@ its own, and those three take only what cannot live elsewhere.
 ## Not confirmed
 
 - **Everything of the machine** is read, not tried.
-- **What Makera's own CAM writes for the 4th axis.** Its pages did not load for reading.
+- **What Makera's own CAM writes for the 4th axis** was seen in files it wrote, for
+  work that turns while it cuts. What it writes for a cut at a locked angle was not
+  seen, and its pages did not load for reading.
 - **The height of the axis**, the module's outer size, and whether the owner's module
   has a switch for homing A. The firmware says the first Carvera module has none.
 - **What the community firmware and Controller do with the 4th axis** was read in their
