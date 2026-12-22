@@ -35,6 +35,7 @@ mod edge_check;
 mod edge_end;
 mod edge_lists;
 mod edge_twice;
+mod edge_warning;
 mod files;
 mod edges;
 mod kinds;

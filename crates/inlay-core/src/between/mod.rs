@@ -456,6 +456,18 @@ impl<'a> Sides<'a> {
         first_frame(self.lie(now), self.kept.size, at)
     }
 
+    /// What follows a place of stretch `now` in a sentence, to say which page
+    /// it is on: with an edge up, that edge ([`first_frame`]); else nothing,
+    /// the place being in the drawing's frame.
+    pub(crate) fn page_said(&self, now: usize) -> String {
+        let lie = self.lie(now);
+        if crate::turn::unbuilt::on_edge(lie) {
+            format!(" on {} as it stands", lie.up().words())
+        } else {
+            String::new()
+        }
+    }
+
     /// What the check found as stretch `now` sees the part, with every place
     /// in the drawing's frame, or on an edge's page ([`first_frame`]).
     pub(crate) fn drawn(&self, now: usize, held: Compared, took: Option<Found>) -> (Compared, Option<Found>) {
