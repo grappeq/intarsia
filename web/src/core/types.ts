@@ -1488,8 +1488,8 @@ export interface PartChecked {
   notSaid?: string[];
   /** The sides, by number, whose cuts were not checked against the part: those the material stood on an edge on and a step cut on, to the end of the list. A fact, not a warning. */
   notCheckedOn?: number[];
-  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or was cut standing on one. A fact, not a warning. */
-  betweenUnsaid?: "endsOnEdge" | "cutOnEdge";
+  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge. A fact, not a warning. */
+  betweenUnsaid?: "endsOnEdge";
 }
 
 /** A part as one side of a list that turns the material cuts it. */
@@ -1513,12 +1513,18 @@ export interface LastCut {
   stepId: string;
   side: number;
   shortBy: number;
+  /** How far `shortBy` is said to, mm. Left out where it is exact. */
+  saidTo?: number;
   meets: number;
 }
 
 /** One place left between two sides. */
 export interface WebPlace {
   thickest: number;
+  /** How far that thickness is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
+  saidTo?: number;
+  /** The thickness is no more than what it is said to: perhaps cut through. Left out where it is not. */
+  perhapsCutThrough?: boolean;
   at: [number, number];
   area: number;
   cells: number;
@@ -1530,6 +1536,8 @@ export interface WebPlace {
 export interface LeftBetween {
   places: number;
   thickest: number;
+  /** How far that thickness is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
+  saidTo?: number;
   at: [number, number];
   area: number;
   between: [number, number];
@@ -1544,9 +1552,15 @@ export interface Joint {
   length: number;
   thickest: number;
   thinnest: number;
+  /** How far `thickest` and `thinnest` are said to, the further of the two, mm. Left out where they are exact. */
+  saidTo?: number;
+  /** The thickness is no more than what it is said to: perhaps cut through. Left out where it is not. */
+  perhapsCutThrough?: boolean;
   stepId?: string;
   asCut?: number;
   left?: number;
+  /** Of a tab: how far `left` is said to, mm. Left out where it is exact. */
+  leftSaidTo?: number;
   cutIntoFrom?: number;
   cutIntoBy?: string;
 }
@@ -1557,6 +1571,8 @@ export interface StillJoined {
   tabs: number;
   others: number;
   thinnest: number | null;
+  /** How far `thinnest` is said to, mm. Left out where it is exact. */
+  saidTo?: number;
   list: Joint[];
   more: number;
 }
@@ -1566,6 +1582,8 @@ export interface ShortOf {
   fromSide: number;
   places: number;
   shortBy: number;
+  /** How far `shortBy` is said to, mm. Left out where it is exact. */
+  saidTo?: number;
   meets: number;
   at: [number, number];
 }
@@ -1575,6 +1593,10 @@ export interface TabCut {
   at: [number, number];
   asCut: number;
   left: number | null;
+  /** How far `left` is said to, mm. Left out where it is exact. */
+  saidTo?: number;
+  /** The thickness is no more than what it is said to: perhaps cut through. Left out where it is not. */
+  perhapsCutThrough?: boolean;
   side?: number;
   stepId?: string;
 }

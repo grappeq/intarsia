@@ -50,10 +50,7 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
       key: "between-unsaid",
       tone: toneOf("between", tones),
       text: "Left between the sides: not worked out across an edge",
-      title:
-        part.betweenUnsaid === "endsOnEdge"
-          ? "The list ends with the material standing on an edge, so what is left between the sides, what still joins the part and the tabs held are not worked out."
-          : "The material was cut standing on an edge, so what is left between the sides, what still joins the part and the tabs held are not worked out.",
+      title: "The list ends with the material standing on an edge, so what is left between the sides, what still joins the part and the tabs held are not worked out.",
     });
   }
   return rows;

@@ -162,3 +162,60 @@ describe("timeline_build after a turn about X", () => {
     expect(said.steps[2].shortOf).toEqual({ fromSide: 1, places: 1, shortBy: 0.5, meetsAtDepth: 2.5, at: [60, 5.5] });
   });
 });
+
+describe("thicknesses read from a cut on an edge", () => {
+  const last = { stepId: "two", side: 2, shortBy: 0.1, saidTo: 0.1, meets: 3 };
+  const web = part({
+    sides: [side(1), side(2)],
+    leftBetween: { places: 1, thickest: 0.1, saidTo: 0.1, at: [5, 30], area: 4, between: [2, 2], lastCut: last, largest: [{ thickest: 0.1, saidTo: 0.1, perhapsCutThrough: true, at: [5, 30], area: 4, cells: 4, between: [2, 2], lastCut: last }] },
+    stillJoined: {
+      places: 3, tabs: 2, others: 1, thinnest: 0.1, saidTo: 0.1, more: 0,
+      list: [
+        { kind: "other", at: [5, 30], length: 8, thickest: 0.1, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true },
+        { kind: "tab", stepId: "long", at: [30, 10], length: 4, thickest: 1, thinnest: 0.08, saidTo: 0.2, asCut: 1, left: 0.08, leftSaidTo: 0.1, cutIntoFrom: 3 },
+        { kind: "tab", stepId: "long", at: [60, 10], length: 4, thickest: 1, thinnest: 1, asCut: 1, left: 1 },
+      ],
+    },
+  });
+  const steps = [
+    { stepId: "one" },
+    { stepId: "long", tabsHeld: { tabs: 2, whole: 1, gone: 0, cutInto: [{ at: [30, 10], asCut: 1, left: 0.08, saidTo: 0.1, perhapsCutThrough: true, side: 3 }], more: 0 } },
+    { stepId: "two", shortOf: { fromSide: 3, places: 1, shortBy: 0.4, saidTo: 0.1, meets: 3, at: [5, 30] } },
+  ];
+
+  it("gives an agent how far each is said to, and which are perhaps cut through", async () => {
+    const said = await build([web], steps);
+    const one = said.againstModels[0];
+    expect(one.leftBetweenSides).toMatchObject({ thickest: 0.1, saidTo: 0.1, between: [2, 2], lastCutBy: { shortBy: 0.1, saidTo: 0.1 } });
+    expect(one.leftBetweenSides.largest[0]).toMatchObject({ saidTo: 0.1, perhapsCutThrough: true });
+    expect(one.stillJoined).toMatchObject({ thinnest: 0.1, saidTo: 0.1 });
+    expect(one.stillJoined.list[0]).toMatchObject({ thickness: 0.1, saidTo: 0.1, perhapsCutThrough: true });
+    // A tab cut into is told by what is left, with that figure's own, and held to the same rule.
+    expect(one.stillJoined.list[1]).toMatchObject({ thickness: 0.08, saidTo: 0.1, perhapsCutThrough: true, cutIntoFrom: 3 });
+    expect(one.stillJoined.list[1]).not.toHaveProperty("cutIntoBy");
+    expect(one.stillJoined.list[2]).not.toHaveProperty("saidTo");
+    expect(one.stillJoined.list[2]).not.toHaveProperty("perhapsCutThrough");
+    expect(said.steps[1].tabsHeld.cutInto[0]).toEqual({ at: [30, 10], asCut: 1, left: 0.08, saidTo: 0.1, perhapsCutThrough: true, cutIntoFromSide: 3 });
+    expect(said.steps[2].shortOf).toMatchObject({ shortBy: 0.4, saidTo: 0.1 });
+    expect(said.againstMeaning).toContain("known only to that many mm");
+    expect(said.againstMeaning).toContain("perhapsCutThrough it may be cut through");
+  });
+
+  it("leaves both out where the thickness is exact", async () => {
+    const exact = part({
+      sides: [side(1), side(2)],
+      leftBetween: { places: 1, thickest: 0.36, at: [5, 30], area: 4, between: [1, 2], lastCut: null, largest: [{ thickest: 0.36, at: [5, 30], area: 4, cells: 4, between: [1, 2], lastCut: null }] },
+      stillJoined: { places: 1, tabs: 0, others: 1, thinnest: 0.36, list: [{ kind: "other", at: [5, 30], length: 8, thickest: 0.36, thinnest: 0.36 }], more: 0 },
+    });
+    const said = await build([exact], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
+    expect(JSON.stringify([said.againstModels, said.steps])).not.toMatch(/saidTo|perhapsCutThrough/);
+  });
+
+  it("tells an agent that tabs cut standing on an edge are not held against the stock, where nothing else is unsaid", async () => {
+    const line = 'The tabs cut standing on an edge are not held against the stock: "step two".';
+    const said = await build([part({ sides: [side(1), side(2)], notSaid: [line] })], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
+    const one = said.againstModels[0];
+    expect(one.notChecked).toEqual({ notSaid: [line] });
+    expect(one.says).toBe(`nothing found in what was checked; ${line.slice(0, -1)}`);
+  });
+});
