@@ -131,7 +131,7 @@ fn x_is_the_place_along_the_bar_from_the_jaws_face() {
 }
 
 /// The stock's origin says nothing on the axis: the same file, wherever it
-/// is, and nothing of it is said.
+/// is, and before a run only what any file on the axis says.
 #[test]
 fn the_stocks_origin_says_nothing_on_the_axis() {
     use crate::project::{OriginX, OriginY, OriginZ, WorkOrigin};
@@ -140,7 +140,8 @@ fn the_stocks_origin_says_nothing_on_the_axis() {
     other.base.origin = WorkOrigin { x: OriginX::Right, y: OriginY::Middle, z: OriginZ::Bed };
     let (a, b) = (file_of(&p), file_of(&other));
     assert_eq!((&a.gcode, &a.before), (&b.gcode, &b.before));
-    assert!(!a.gcode.contains("Z0 = ") && !a.before.iter().any(|line| line.contains("Z0") || line.contains("origin")), "{:?}", a.before);
+    assert!(!a.gcode.contains("Z0 = "));
+    assert_eq!(a.before, BEFORE_RUN);
 }
 
 /// A bar `deep` by `thick` with a round pocketed at 0 and at 180.

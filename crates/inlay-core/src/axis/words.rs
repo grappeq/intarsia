@@ -1,0 +1,140 @@
+//! What a file of a bar on the 4th axis says in words: its header, and what
+//! is to be done before it is run.
+//!
+//! The Controller sets Y0 and Z0 on the axis and X0 by the headstock, and
+//! only where the operator asks it to: nothing in the file can tell whether
+//! that was done. So the file says it, in its header and among the lines
+//! before a run ([`BEFORE_RUN`]), the Z probe first, as it alone keeps the
+//! cuts from being made at the height the last job left.
+//!
+//! The Controller takes a file for the 4th axis by an A word outside a
+//! comment. Every line here is written as one comment, and holds only
+//! characters [`crate::post::carvera::comment_line`] keeps, so that it is
+//! read in the file as it stands here.
+
+use super::{module_of, said, step_angles, Bar, BarShape, Module};
+use crate::gcode::Interpreted;
+use crate::project::{Machine, Project};
+
+/// Before a run: the Controller's Z probe, which is off until it is ticked.
+pub const TICK_Z_PROBE: &str = "Tick the Z probe in the Controller: it touches the module and puts Z0 on the axis.";
+/// Before a run: the Controller's origin, which puts X0 by the headstock and
+/// Y0 on the axis.
+pub const TYPE_ORIGIN: &str = "Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.";
+/// Before a run: a levelling grid the machine kept.
+pub const CLEAR_LEVELLING: &str = "Clear any levelling kept in the machine.";
+/// Before a run: A0, as the bar is held.
+pub const SET_A0: &str = "Have A0 set with the bar as it first lay, the face first up level.";
+/// Before a run of a file that does not begin at the list's first step that
+/// cuts: its cuts meet the earlier ones only with A0 where it was.
+pub const KEEP_A0: &str = "Leave A0 where it was for the cuts before: the bar not taken out, A0 not set again.";
+
+/// What is to be done before any file on the axis is run, in its order.
+pub const BEFORE_RUN: [&str; 4] = [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0];
+
+/// Why there is no file of steps that find nothing to cut: it would hold no
+/// A, and the Controller would run it as a flat job and probe Z on the bar.
+pub const NOTHING_TO_RUN: &str = "None of its steps finds anything to cut: there is no file to run.";
+
+/// What is to be done before the file is run that holds the steps at
+/// `places` in the list, in its order.
+pub(crate) fn before_run(project: &Project, places: &[usize]) -> Vec<String> {
+    let kept = places.first().is_some_and(|&at| !is_first_cut(project, at));
+    BEFORE_RUN.into_iter().chain(kept.then_some(KEEP_A0)).map(str::to_string).collect()
+}
+
+/// Whether step `index` is the first of the list that cuts, those
+/// suppressed left out.
+pub(crate) fn is_first_cut(project: &Project, index: usize) -> bool {
+    project.steps.iter().position(|step| step.task.cuts() && !project.is_suppressed(step)) == Some(index)
+}
+
+/// Whether `line` is one of those of [`before_run`].
+pub(crate) fn is_before_run(line: &str) -> bool {
+    line == KEEP_A0 || BEFORE_RUN.contains(&line)
+}
+
+/// `lines` with those of [`before_run`] put first, all else in its order.
+/// The lines of a file on the bed are as they were.
+pub(crate) fn before_run_first(lines: Vec<String>) -> Vec<String> {
+    let (mut first, rest): (Vec<String>, Vec<String>) = lines.into_iter().partition(|line| is_before_run(line));
+    first.extend(rest);
+    first
+}
+
+/// The lines of the header of the file that holds the steps at `places` in
+/// the list, after its tools. Empty for a project on the bed.
+pub(crate) fn header(project: &Project, places: &[usize]) -> Vec<String> {
+    let Some(bar) = project.base.held.bar() else {
+        return Vec::new();
+    };
+    let mut lines = vec![
+        "X0 at the Controller point by the headstock, Y0 and Z0 on the axis".to_string(),
+        "For the 4th axis. A0 is the bar as it first lay, the face first up level".to_string(),
+    ];
+    lines.extend(of_the_bar(bar, crate::views::size_of(project)));
+    lines.extend(of_the_sides(project, places));
+    lines.push("Before a run, in this order".to_string());
+    lines.extend(before_run(project, places));
+    lines
+}
+
+/// The bar `long` by `deep` by `thick` as it first lay, and how it is held.
+fn of_the_bar(bar: &Bar, [long, deep, thick]: [f64; 3]) -> Vec<String> {
+    let mut lines = vec![match bar.shape {
+        BarShape::Rectangular => format!("Bar: rectangular, {} mm long, {} deep, {} thick", said(long), said(deep), said(thick)),
+        BarShape::Round => format!("Bar: round, {} mm long, {} across", said(long), said(thick)),
+    }];
+    // A step is refused, and gives no file, while this is not said.
+    if let Some(held) = bar.in_chuck {
+        lines.push(format!("{} mm of it in the chuck, {} mm out of the jaws", said(held), said(long - held)));
+    }
+    lines
+}
+
+/// Each side the steps at `places` are cut from, once, with the bar's angle,
+/// and the A the file says where the machine's sign makes that another.
+fn of_the_sides(project: &Project, places: &[usize]) -> Vec<String> {
+    let numbers = crate::turn::side_numbers(project);
+    let angles = step_angles(project).unwrap_or_default();
+    let Module { a_sign, .. } = module_of(project);
+    let mut told: Vec<usize> = Vec::new();
+    let mut lines = Vec::new();
+    for &at in places {
+        let (Some(&number), Some(step)) = (numbers.get(at), angles.get(at)) else {
+            continue;
+        };
+        if told.contains(&number) {
+            continue;
+        }
+        told.push(number);
+        let degrees = step.angle.degrees();
+        let side = crate::heights::capital(&crate::turn::side_name(number));
+        let a = if a_sign < 0 && degrees != 0.0 { format!(", A-{} in this file", said(degrees)) } else { String::new() };
+        lines.push(format!("{side}: the bar at {} degrees{a}", said(degrees)));
+    }
+    lines
+}
+
+/// Why a file on the axis, `read` back with its zero at `zero`, is none the
+/// Controller would set up and the machine could cut, in words: it cuts
+/// nothing, or it goes further from its zero than the machine travels. The
+/// Controller sends nothing before such a file, the Z probe neither. X0 is a
+/// place on the machine here, not on the material, so how far the file spans
+/// does not tell it. `name` is what the file cuts.
+pub(crate) fn past_the_machine(read: &Interpreted, zero: [f64; 3], machine: &Machine, name: &str) -> Option<String> {
+    if read.segments.iter().all(|s| s.rapid) {
+        return Some(format!("Internal error: the {name} on the 4th axis puts a tool in and cuts nothing."));
+    }
+    [(0, "X from the Controller's point by the headstock"), (1, "Y from the 4th axis")].into_iter().find_map(|(k, along)| {
+        let furthest = read.segments.iter().flat_map(|s| [s.from[k], s.to[k]]).map(|v| (v - zero[k]).abs()).fold(0.0, f64::max);
+        (furthest > machine.travel[k] + 1e-6).then(|| {
+            format!(
+                "The {name} goes to {} mm in {along}, further than the {} can travel ({} mm).",
+                said(furthest.ceil()),
+                machine.name,
+                said(machine.travel[k])
+            )
+        })
+    })
+}

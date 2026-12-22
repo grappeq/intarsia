@@ -60,7 +60,7 @@ pub fn build_combined_given(project: &Project, step_ids: &[String], given: &Part
         }
     }
     before.append(&mut built.before);
-    built.before = before;
+    built.before = crate::axis::before_run_first(before);
     Ok(built)
 }
 
@@ -259,6 +259,11 @@ pub fn join_at(
         moves.extend(marker.take());
     }
 
+    // With no A the Controller would run it as a flat job.
+    if axis.is_some() && !moves.iter().any(|m| matches!(m, Move::Turn { .. })) {
+        return Err(vec![crate::axis::NOTHING_TO_RUN.to_string()]);
+    }
+
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
     let mut program = Program {
         name: format!("{} - {label} - {}", project.name, names.join(", ")),
@@ -332,7 +337,9 @@ pub fn join_at(
                 if !said.contains(w) {
                     said.push(w.clone());
                 }
-            } else {
+            } else if !crate::axis::is_before_run(w) {
+                // What a part on the 4th axis says before a run of its own
+                // file alone is not said of this one.
                 before.push(format!("{name}: {w}"));
             }
         }
@@ -351,6 +358,7 @@ pub fn join_at(
         }
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
+    let before = crate::axis::before_run_first(before);
     let pocket: Vec<Region> = parts.iter().flat_map(|(_, b)| b.pocket.clone()).collect();
     let built = Built {
         part: Part::Pocket,

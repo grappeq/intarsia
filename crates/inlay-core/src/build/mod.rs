@@ -1379,6 +1379,7 @@ pub(crate) fn build_lying(
         before.extend(exact_board_before(project, width, height, blank));
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
+    let before = crate::axis::before_run_first(before);
 
     let built = Built {
         part,
@@ -1594,6 +1595,10 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
         )]);
     }
     let interpreted = frames.read(&gcode, frames.first())?;
+
+    if let Some(why) = program.on_axis().then(|| crate::axis::past_the_machine(&interpreted, frames.first(), machine, name)).flatten() {
+        return Err(vec![why]);
+    }
 
     // Everything the tool does, from the first move to the last, has to fit
     // within the machine's travel wherever the board is clamped.
