@@ -48,6 +48,8 @@ interface DimensionView {
 export interface KeptCamera {
   position?: [number, number, number];
   target?: [number, number, number];
+  /** The lie (`lieKey`) the camera was placed for, where the view says one. */
+  lie?: string;
 }
 
 interface Props {

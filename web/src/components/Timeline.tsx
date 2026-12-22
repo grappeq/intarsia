@@ -9,6 +9,7 @@ import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
 import { lieAt, partsAtStep, sizeOfStock } from "../model/lyingAt";
+import { sidesNow } from "../model/sidesNow";
 import { lieOf, shownLying } from "../model/lying";
 import { lookChoices, seenFromNote } from "../model/lookFaces";
 import { useSeenFrom } from "../state/useSeenFrom";
@@ -179,7 +180,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   // The parts of the 3D models, as the project had them when this was worked out.
   const { parts: firstParts } = useShownParts(made.design?.models);
   // At a step after a turn the stock lies as that side has it, and the part with it.
-  const sides = useSidesOf(made);
+  const sides = sidesNow(useSidesOf(made), made.steps);
   const shownId = step?.stepId;
   const lieHere = lieAt(sides, shownId);
   const partsHere = useMemo(

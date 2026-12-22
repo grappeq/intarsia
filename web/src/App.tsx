@@ -25,6 +25,7 @@ import { FolderGate } from "./components/StorageView";
 import { Viewer3D } from "./components/Viewer3D";
 import { useShownParts } from "./model/useOutlines";
 import { lieAt, partsAtStep, sizeOfStock } from "./model/lyingAt";
+import { sidesNow } from "./model/sidesNow";
 import { useLevelKeys } from "./model/useLevelKeys";
 import { useUndersides } from "./model/useUndersides";
 import { useFileActions } from "./state/files";
@@ -143,9 +144,10 @@ function DesignView() {
   // Which side each step is cut from: what a build says in places is of the material as it lies, and is taken back to the drawing.
   const sides = useStepSides();
   // The parts beside the stock of a step after a turn lie as the material lies there, as the stock does.
-  const lieOfStep = lieAt(sides, activeStepId);
+  const sidesHere = sidesNow(sides, project.steps);
+  const lieOfStep = lieAt(sidesHere, activeStepId);
   const stockParts = useMemo(
-    () => (project.design ? partsAtStep(firstParts, sides, activeStepId, sizeOfStock(project.design, project.base.thickness)) : firstParts),
+    () => (project.design ? partsAtStep(firstParts, sidesHere, activeStepId, sizeOfStock(project.design, project.base.thickness)) : firstParts),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [firstParts, lieOfStep, activeStepId, project.design?.width, project.design?.height, project.design?.scale, project.base.thickness],
   );

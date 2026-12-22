@@ -19,7 +19,7 @@ import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
-import { copyCamera, directionOf, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
+import { cameraPlan, copyCamera, directionOf, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
@@ -460,9 +460,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     controls.addEventListener("start", () => (userMoved = true));
     // A turn that is open: opening it fits the view to the stock in any lie, from the side the camera was on; each click after that keeps
     // the user's zoom and orbit and moves the target to the stock's new centre; closing it gives back the camera kept before it was
-    // opened. Otherwise the camera is kept as it was.
+    // opened. Otherwise the camera is kept as it was while the lie is, and fitted anew from the side it was on when the lie is another.
     const turnNow = turnCam.current;
     let refitDir: THREE.Vector3 | null = null;
+    // Set where the camera is fitted anew for another lie: what it is fitted to is then the camera kept.
+    let refitKept = false;
     if (turnOpen) {
       if (!turnNow.saved) {
         turnNow.saved = copyCamera(keepCamera);
@@ -484,16 +486,21 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         if (keepCamera) {
           delete keepCamera.position;
           delete keepCamera.target;
+          delete keepCamera.lie;
           Object.assign(keepCamera, turnNow.saved);
         }
         turnNow.saved = null;
         turnNow.now = null;
       }
-      if (keepCamera?.position && keepCamera.target) {
-        camera.position.set(...keepCamera.position);
-        controls.target.set(...keepCamera.target);
+      const plan = cameraPlan(keepCamera, lie);
+      if (plan.kind === "keep") {
+        camera.position.set(...plan.position);
+        controls.target.set(...plan.target);
         controls.update();
         userMoved = true;
+      } else if (plan.kind === "refit") {
+        refitDir = new THREE.Vector3(...plan.direction);
+        refitKept = true;
       }
     }
     const markCamera = () => {
@@ -512,6 +519,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       if (keepCamera && userMoved && !turnOpen) {
         keepCamera.position = camera.position.toArray();
         keepCamera.target = controls.target.toArray();
+        keepCamera.lie = lie;
       }
       render();
     });
@@ -899,6 +907,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance)).add(new THREE.Vector3(...carried));
       controls.update();
       markCamera();
+      if (refitKept && keepCamera) {
+        keepCamera.position = camera.position.toArray();
+        keepCamera.target = controls.target.toArray();
+        keepCamera.lie = lie;
+      }
     };
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;

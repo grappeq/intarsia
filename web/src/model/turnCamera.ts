@@ -14,12 +14,18 @@ export type V3 = [number, number, number];
 export interface CameraKept {
   position?: V3;
   target?: V3;
+  /** The lie (`lieKey`) the camera was placed for. */
+  lie?: string;
 }
+
+/** A camera that is somewhere. */
+export type CameraAt = Required<Pick<CameraKept, "position" | "target">>;
 
 /** The camera kept from before a turn was opened (a copy, so that moving the camera while the turn is open leaves it alone). */
 export const copyCamera = (cam: CameraKept | undefined): CameraKept => ({
   ...(cam?.position ? { position: [...cam.position] as V3 } : {}),
   ...(cam?.target ? { target: [...cam.target] as V3 } : {}),
+  ...(cam?.lie !== undefined ? { lie: cam.lie } : {}),
 });
 
 /** The unit direction from the target to the camera, or null where the two are one point or one is missing. */
@@ -40,7 +46,7 @@ export const stockCentre = (size: readonly [number, number, number]): V3 => [siz
 export const turnFitDistance = (size: readonly [number, number, number], fov: number, aspect: number): number => viewDistance([size[0], size[1], size[2]], fov, aspect);
 
 /** The camera moved with its target to `target`, its direction and distance as they were: what a click keeps of the user's zoom and orbit. */
-export function shiftedCamera(cam: Required<CameraKept>, target: V3): Required<CameraKept> {
+export function shiftedCamera(cam: CameraAt, target: V3): CameraAt {
   const d = [0, 1, 2].map((i) => cam.position[i] - cam.target[i]);
   return { target: [...target], position: [target[0] + d[0], target[1] + d[1], target[2] + d[2]] };
 }
@@ -55,4 +61,18 @@ export function swingCentreOffset(from: Rot, arrow: Arrow, t: number, stock: rea
   const c0 = sizeLying(from, stock).map((v) => v / 2);
   const c1 = sizeLying(moved(from, ARROW_MOVES[arrow]), stock).map((v) => v / 2);
   return [(c1[0] - c0[0]) * e, (c1[1] - c0[1]) * e, (c1[2] - c0[2]) * e];
+}
+
+/** What the view does with the camera as its scene is made with no turn open. */
+export type CameraPlan = { kind: "default" } | ({ kind: "keep" } & CameraAt) | { kind: "refit"; direction: V3 };
+
+/**
+ * The camera kept is put back where it was while the material lies as it did when it was placed. Where the lie shown is another (the
+ * stock may stand tall where it lay flat), the view is fitted anew to what is in view, from the direction the camera was on.
+ */
+export function cameraPlan(kept: CameraKept | undefined, lie: string): CameraPlan {
+  if (!kept?.position || !kept.target) return { kind: "default" };
+  if (kept.lie === undefined || kept.lie === lie) return { kind: "keep", position: kept.position, target: kept.target };
+  const direction = directionOf(kept);
+  return direction ? { kind: "refit", direction } : { kind: "default" };
 }

@@ -8,6 +8,7 @@ import { sidesCache } from "../state/sidesCache";
 import { sidesKey, sideOf } from "../state/turn";
 import { turnCounts } from "./undersides";
 import { facesBroughtUp } from "./facesUp";
+import { sidesNow } from "./sidesNow";
 import { FACE_WORDS } from "./lie";
 import { faceOfShape, faceUpOn, isEdgeFace, sidesWithFace, type KeyFace } from "./shapeFaces";
 
@@ -97,7 +98,7 @@ export const sidesOf = (project: Pick<Project, "id" | "steps">): StepSide[] => s
 export function waitingOf(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
   const sides = sidesOf(project);
   if (sides.length === 0 && turnCounts(project.steps)) return null;
-  return stepWaiting(step, project.design, sides, project.steps);
+  return stepWaiting(step, project.design, sidesNow(sides, project.steps), project.steps);
 }
 
 /** What a step says while the list's sides are not known yet and it holds shapes that are not of the face first up: which side it is cut from is not known. */

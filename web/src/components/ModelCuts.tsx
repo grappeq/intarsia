@@ -23,6 +23,7 @@ import { LEVEL_LOST, levelRows, pointedLevel, pointedWhole, pointingAt, targetOf
 import { pieceOffers, pieceTarget, pieceWords, withPiecesAdded, type PieceOffer } from "../model/pieceOffers";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, withShapesAdded, type FocusAfter, type TableRow } from "../model/alike";
 import { faceUpAt } from "../model/shapeFaces";
+import { sidesNow } from "../model/sidesNow";
 import { useStepThickness } from "../state/useStepThickness";
 import { fmt, resolveTool } from "../state/model";
 import { useStepSides } from "../state/useStepSides";
@@ -247,7 +248,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   // What a step can add of shapes alike: asked again only when what it depends on changes.
   // Of the face up where the step stands: shapes of another face are none to add.
   const stepSides = useStepSides();
-  const faceUp = faceUpAt(stepSides, step.id, project.steps) ?? "top";
+  const faceUp = faceUpAt(sidesNow(stepSides, project.steps), step.id, project.steps) ?? "top";
   const offers = useMemo(() => alikeOffers(step, design, faceUp), [step.regionIds, step.task.type, tie !== undefined, design, faceUp]); // eslint-disable-line react-hooks/exhaustive-deps
   // What a pocket can add of the pieces of a level it holds some of: by row, asked again as the rows change.
   const pieces = useMemo(() => (groups && !down ? pieceOffers(step, design, groups) : undefined), [groups, down, step, design]);

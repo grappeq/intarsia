@@ -1,9 +1,10 @@
 // Where a step is cut, as the material lies there: the stock's thickness and how it lies. The first lie's thickness is not
 // the step's once the material stands on an edge or lies spun. Free of the window.
 
-import type { Project, StepSide } from "../core/types";
+import type { Project, Step, StepSide } from "../core/types";
 import { lieAtStep, thicknessAtStep } from "../model/lyingAt";
 import type { Rot } from "../model/lie";
+import { sidesNow } from "../model/sidesNow";
 import { sidesOf } from "../model/undersideWaits";
 
 export interface StepWhere {
@@ -13,13 +14,16 @@ export interface StepWhere {
   lie: Rot | null;
 }
 
-/** Where the step `stepId` is cut, from the sides of the list. A step they do not name lies as the material first did. */
-export const stepWhereBy = (sides: readonly StepSide[], stepId: string | null | undefined, project: Pick<Project, "design" | "base">): StepWhere => ({
-  thickness: thicknessAtStep(sides, stepId, project.design, project.base.thickness),
-  lie: lieAtStep(sides, stepId),
-});
+/**
+ * Where the step `stepId` is cut, from the sides of the list, and from its turns where the sides are behind it or not in (`sidesNow`).
+ * A step that neither names lies as the material first did.
+ */
+export const stepWhereBy = (sides: readonly StepSide[], stepId: string | null | undefined, project: Pick<Project, "design" | "base"> & { steps?: readonly Step[] }): StepWhere => {
+  const now = sidesNow(sides, project.steps);
+  return { thickness: thicknessAtStep(now, stepId, project.design, project.base.thickness), lie: lieAtStep(now, stepId) };
+};
 
-/** Where a step is cut, by the sides the page has now, for where no hook can be called: the first lie's until the core has said. */
+/** Where a step is cut, by the sides the page has now, for where no hook can be called. */
 export const stepWhereNow = (project: Pick<Project, "id" | "steps" | "design" | "base">, stepId: string | null | undefined): StepWhere => stepWhereBy(sidesOf(project), stepId, project);
 
 /**
@@ -30,7 +34,7 @@ export function stepWhereNew(
   sides: readonly StepSide[],
   steps: readonly { id: string }[],
   where: { index?: number; after?: string },
-  project: Pick<Project, "design" | "base">,
+  project: Pick<Project, "design" | "base"> & { steps?: readonly Step[] },
 ): StepWhere {
   const before = where.after ?? (where.index === undefined ? steps[steps.length - 1]?.id : steps[where.index - 1]?.id);
   return stepWhereBy(sides, before, project);
