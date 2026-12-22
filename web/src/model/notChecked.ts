@@ -32,8 +32,7 @@ export const NOT_CHECKED_KEY = "not-checked";
 
 /**
  * The lines for what the core did not check of a part: one for the sides where the part as their edge sees it was not at hand, and one
- * for what is left between the sides ("Left between the sides: not worked out across an edge"). The first line's text still reads
- * "cut standing on an edge"; its hover gives the reason. None where the core says nothing of either, as for every list with no quarter
+ * for what is left between the sides ("Left between the sides: not worked out across an edge"). None where the core says nothing of either, as for every list with no quarter
  * turn onto an edge.
  */
 export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid">, tones: Readonly<Record<Unsaid, Tone>> = TONES): CardLine[] {
@@ -43,7 +42,7 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
     rows.push({
       key: NOT_CHECKED_KEY,
       tone: toneOf("notChecked", tones),
-      text: `${head(sides)} · Not checked against the part: cut standing on an edge`,
+      text: `${head(sides)} · Not checked: the part from ${sides.length === 1 ? "this edge" : "their edges"} was not at hand`,
       title: `The part as the edge sees it was not at hand, so what ${sidesWords(sides)} cut is not held against the part: nothing was looked for there, so it is not a finding of none. The files are still given.`,
     });
   }

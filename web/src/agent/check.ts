@@ -5,7 +5,8 @@ import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline 
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
 import { isPlainEdge } from "../model/features";
-import { isOtherFace } from "../model/shapeFaces";
+import { faceShort } from "../model/lie";
+import { isEdgeFace, isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
@@ -42,11 +43,21 @@ function foundAs(found: Found | null | undefined) {
   };
 }
 
-/** What a step took, with the step: its id and its name. */
-function byStep(found: (Found & { stepId: string }) | null | undefined, project: Project) {
+/**
+ * What a step took, with the step: its id and its name. In a list with a turn (`result` given) also the side the step is cut from, and
+ * where that side has an edge up, that its place is on that edge's page and not in the drawing's frame.
+ */
+function byStep(found: (Found & { stepId: string }) | null | undefined, project: Project, result?: StockTimeline) {
   const said = foundAs(found);
   if (!said || !found) return null;
-  return { ...said, stepId: found.stepId, step: project.steps.find((s) => s.id === found.stepId)?.name ?? found.stepId };
+  const side = result?.steps.find((s) => s.stepId === found.stepId)?.side;
+  return {
+    ...said,
+    stepId: found.stepId,
+    step: project.steps.find((s) => s.id === found.stepId)?.name ?? found.stepId,
+    ...(side ? { side: side.side } : {}),
+    ...(side && said.at && isEdgeFace(side.face) ? { atIsOn: `the ${faceShort(side.face)}'s page` } : {}),
+  };
 }
 
 /** A part cut loose: the step, where and how much. Null where it is not. */
@@ -200,8 +211,8 @@ export function describeAgainst(result: StockTimeline, project: Project) {
         ...betweenAs(part, project),
         ...notCheckedAs(part),
         cutLooseByStep: looseAs(part.cutLoose, project),
-        tookOutByStepTiedToTheModel: byStep(part.tied, project),
-        tookOutByDrawnStep: byStep(part.drawn, project),
+        tookOutByStepTiedToTheModel: byStep(part.tied, project, listTurns(result) ? result : undefined),
+        tookOutByDrawnStep: byStep(part.drawn, project, listTurns(result) ? result : undefined),
         cutIntoAtTheEnd: foundAs(part.end?.cutInto),
         cutIntoWithNoStepKnown: foundAs(standing),
         ...(part.shapes ? { shapes: shapesAs(part.shapes, project) } : {}),

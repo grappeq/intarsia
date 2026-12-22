@@ -13,12 +13,12 @@ import { pocket, project, topShapes, turn } from "./testParts";
 describe("what the check did not say", () => {
   it("says a side cut standing on an edge was not checked, and what is left between the sides is not worked out", () => {
     const rows = unsaidRows({ notCheckedOn: [2], betweenUnsaid: "cutOnEdge" });
-    expect(rows.map((row) => row.text)).toEqual(["Side 2 · Not checked against the part: cut standing on an edge", "Left between the sides: not worked out across an edge"]);
+    expect(rows.map((row) => row.text)).toEqual(["Side 2 · Not checked: the part from this edge was not at hand", "Left between the sides: not worked out across an edge"]);
     expect(rows.map((row) => row.key)).toEqual([NOT_CHECKED_KEY, "between-unsaid"]);
   });
 
   it("names several sides together", () => {
-    expect(unsaidRows({ notCheckedOn: [4, 2], betweenUnsaid: undefined })[0].text).toBe("Sides 2 and 4 · Not checked against the part: cut standing on an edge");
+    expect(unsaidRows({ notCheckedOn: [4, 2], betweenUnsaid: undefined })[0].text).toBe("Sides 2 and 4 · Not checked: the part from their edges was not at hand");
   });
 
   it("says nothing where the core says nothing, and never says none was found", () => {
@@ -72,7 +72,7 @@ describe("in a card and in the stock view's line", () => {
     const card = cardOf(timeline(part), p, p.design!.models![0]);
     if (card.state !== "checked") throw new Error(card.state);
     const said = card.lines.map((l) => l.text);
-    expect(said).toContain("Side 2 · Not checked against the part: cut standing on an edge");
+    expect(said).toContain("Side 2 · Not checked: the part from this edge was not at hand");
     expect(said).toContain("Left between the sides: not worked out across an edge");
     expect(said.join("|")).not.toMatch(/Every side is as the part has it|The stock is as the part has it/);
     expect(card.lines.filter((l) => l.tone === "check")).toEqual([]);
@@ -94,13 +94,13 @@ describe("in a card and in the stock view's line", () => {
     const card = cardOf(timeline(part), p, p.design!.models![0]);
     expect(lineOf(card)).toMatchObject({ key: NOT_CHECKED_KEY, tone: "quiet" });
     const [line] = partLines(timeline(part), p);
-    expect(line).toMatchObject({ tone: "quiet", text: "Side 2 · Not checked against the part: cut standing on an edge" });
+    expect(line).toMatchObject({ tone: "quiet", text: "Side 2 · Not checked: the part from this edge was not at hand" });
   });
 
   it("is said beside a line of something to cut, which would else leave it unsaid", () => {
     const part = checked({ shapes: [{ shape: 0, kind: "outline", verdict: "notCut", cells: 1, share: 1, shareInside: null, most: null, wall: null }] as never, notCheckedOn: [2] });
     const [line] = partLines(timeline(part), p);
     expect(line.text).toMatch(/To cut|Outline not cut yet/);
-    expect(line.unsaid).toMatchObject({ tone: "quiet", text: "Side 2 · Not checked against the part: cut standing on an edge" });
+    expect(line.unsaid).toMatchObject({ tone: "quiet", text: "Side 2 · Not checked: the part from this edge was not at hand" });
   });
 });

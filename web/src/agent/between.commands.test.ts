@@ -162,3 +162,38 @@ describe("timeline_build after a turn about X", () => {
     expect(said.steps[2].shortOf).toEqual({ fromSide: 1, places: 1, shortBy: 0.5, meetsAtDepth: 2.5, at: [60, 5.5] });
   });
 });
+
+describe("where a list with a turn says a part's worst cuts are", () => {
+  const worst = (stepId: string) => ({ stepId, most: 1, at: [10, 20], area: 4, cells: 9 });
+  const at = (face: string, n: number) => ({ ...side(n), face, tied: worst("two"), end: { left: worst("two"), leftSloped: null, cutInto: null } });
+  const onSides = (face: string) =>
+    build(
+      [part({ sides: [{ ...side(1), drawn: worst("one") }, at(face, 2)], tied: worst("two"), drawn: worst("one") })],
+      [
+        { stepId: "one", side: { stepId: "one", side: 1, face: "top" } },
+        { stepId: "two", side: { stepId: "two", side: 2, face } },
+      ],
+    );
+
+  it("names the side beside each, and says a place on an edge is on that edge's page", async () => {
+    const [said] = (await onSides("front")).againstModels;
+    expect(said.tookOutByStepTiedToTheModel).toMatchObject({ at: [10, 20], side: 2, atIsOn: "the front edge's page" });
+    expect(said.sides[1].tookOutByStepTiedToTheModel.atIsOn).toBe("the front edge's page");
+    expect(said.sides[1].left.atIsOn).toBe("the front edge's page");
+    // The step from above: its side, and no page of an edge.
+    expect(said.tookOutByDrawnStep.side).toBe(1);
+    expect(said.tookOutByDrawnStep).not.toHaveProperty("atIsOn");
+    expect(said.sides[0].tookOutByDrawnStep).not.toHaveProperty("atIsOn");
+  });
+
+  it("says no page of an edge for a side from underneath", async () => {
+    const [said] = (await onSides("bottom")).againstModels;
+    expect(said.tookOutByStepTiedToTheModel.side).toBe(2);
+    expect(JSON.stringify(said)).not.toContain("atIsOn");
+  });
+
+  it("adds nothing to a list with no turn", async () => {
+    const [said] = (await build([part({ tied: worst("two") })], [{ stepId: "two", side: { stepId: "two", side: 1, face: "top" } }])).againstModels;
+    expect(said.tookOutByStepTiedToTheModel).not.toHaveProperty("side");
+  });
+});

@@ -19,6 +19,7 @@ import { fromSideLine, sideToCutLines } from "./sideLines";
 import { otherFaceComesUp } from "./shapeFaces";
 import { NOT_CHECKED_KEY, somethingUnsaid, unsaidRows } from "./notChecked";
 import { sidesOf } from "./undersideWaits";
+import { drilledHoles, type EdgeParts } from "./sideLeft";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -216,7 +217,11 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
   const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
   const between = turned ? leftBetweenRow(part.leftBetween, say) : null;
-  const eachSide = turned ? sideRows(part.sides ?? [], say, part.leftBetween) : { faults: [], facts: [] };
+  const edge: EdgeParts = {
+    outlineNotCut: (part.shapes ?? []).some((s) => s.kind === "outline" && s.verdict === "notCut"),
+    drilled: (face) => drilledHoles(project, model.id, face, (id) => result.steps.some((s) => s.stepId === id && (s.errors?.length ?? 0) === 0)),
+  };
+  const eachSide = turned ? sideRows(part.sides ?? [], say, part.leftBetween, edge) : { faults: [], facts: [] };
   if (between) faults.push(between);
   faults.push(...eachSide.faults);
   // Nothing to say of any side (what is left between them is said by its own row): one quiet line, after what joins.
