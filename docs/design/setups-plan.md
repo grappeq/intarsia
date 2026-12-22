@@ -1389,7 +1389,7 @@ habits, not slice 6's own case.
   at Y0. As this plan has it.
 - **X runs from 0 to the bar's length**: X0 is at an end of the bar, not at the
   headstock, so with such a file the place along the module is set at the Controller.
-  This plan's X0 is the other way (decision 5): open again for the owner, below.
+  This plan's X0 is the other way (decision 5), which the owner kept after seeing both.
 - **No `G54`**, and no height of its own after a change of tool: the first moves after
   `M6` are across, then down at a feed. It leans on a change leaving Z at the top.
 - **A is set to 0 where it stands after every change of tool** (`G92.4 A0 R0`) and
@@ -1906,10 +1906,10 @@ Each with what is recommended. None is decided here.
     owner on 2026-12-22, so what was read is of the machine's own kind. Which version it
     runs is noted at the second try: what was read is the newest of that day, and an
     older one may do otherwise.
-16. **X0, once more**: Makera's own CAM puts X0 at an end of the bar, and the place is
-    set at the Controller. Decision 5 has X0 by the headstock with 0 and 0 typed.
-    Recommended: keep decision 5, since the app then knows where the chuck stands
-    without a number typed at the machine. Asked because the owner's habit is the other.
+16. **X0, once more**: decided 2026-12-22, X0 stays by the headstock (decision 5),
+    though Makera's own CAM puts it at an end of the bar. It is the Controller's own
+    default for the 4th axis, it stays set between bars, and the tailstock hides the
+    bar's free end from the tool.
 17. **The defaults for the Air's module**: which values. To hand: the Controller's
     drawing (chuck 50 across, 4 to 44 mm past X0, tailstock 70 across), Makera's largest
     bar (200 by 92), 3 mm over the bar between cuts, 1800 degrees a minute. Not to hand:
