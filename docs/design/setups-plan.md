@@ -1902,6 +1902,10 @@ Each with what is recommended. None is decided here.
     open: whether its module has a home switch, which the machine itself reports and the
     second try reads. The spot the Z probe touches, where the chuck lies from X0, the steps a
     degree and the base's length differ by it. Asked, not guessed.
+15. **Which firmware and Controller the machine runs**: the community's, said by the
+    owner on 2026-12-22, so what was read is of the machine's own kind. Which version it
+    runs is noted at the second try: what was read is the newest of that day, and an
+    older one may do otherwise.
 16. **X0, once more**: Makera's own CAM puts X0 at an end of the bar, and the place is
     set at the Controller. Decision 5 has X0 by the headstock with 0 and 0 typed.
     Recommended: keep decision 5, since the app then knows where the chuck stands
@@ -1911,10 +1915,6 @@ Each with what is recommended. None is decided here.
     bar (200 by 92), 3 mm over the bar between cuts, 1800 degrees a minute. Not to hand:
     how far the axis lies below the top of Z, and the jaws' real sweep. Recommended:
     take those to hand as defaults, and measure the two missing at the tries.
-15. **Which firmware and Controller the machine runs**: the community's, said by the
-    owner on 2026-12-22, so what was read is of the machine's own kind. Which version it
-    runs is noted at the second try: what was read is the newest of that day, and an
-    older one may do otherwise.
 
 ## To decide
 
