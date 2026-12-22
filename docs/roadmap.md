@@ -40,11 +40,6 @@ Within a section the order is the order to take things in, where there is one.
   - **Tabs after a turn about X then about Y** stand where side 1's stood; the suggestion
     is to keep it.
   - **A turn that changes nothing** is written as spin left then spin right: the wording.
-  - **From the plan's section "Any angle"**: decided on 2026-12-22, with every other
-    choice of slice 6, in the plan's "Slice 6, as designed": one list does not mix turns
-    by hand with turns of the axis, and a cell and a half fuller at a slant is close
-    enough, with what still joins unsaid there. When to build slice 5c is under
-    "To build".
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
@@ -234,16 +229,15 @@ In the order proposed:
 
 The plan is [design/setups-plan.md](design/setups-plan.md), which holds the detail.
 
-- **Slice 6: the 4th axis locked at any angle**, designed on 2026-12-22 with every
-  choice of the owner's made and the page's mockup approved. The plan's "Slice 6, as
-  designed" begins with a brief for a builder and holds the sub-slices 6a to 6k. The
-  core starts once slice 5c is merged. No file with an A is given out before the tries
-  at the machine, listed there as a checklist.
-
 - **Slice 5c: what is left between, what still joins and whether tabs hold after a cut
   on an edge**, read through the block of cubes, at right angles only. The first work is
   the design of how stretches of material in a column are read. Suggested after an edge
   cut has been tried on the machine; when to build it waits for the owner.
+- **Slice 6: the 4th axis locked at any angle**, after slice 5c. Designed on 2026-12-22
+  with every choice of the owner's made and the page's mockup approved. The plan's
+  "Slice 6, as designed" begins with a brief for a builder and holds the sub-slices 6a
+  to 6k. No file with an A is given out before the tries at the machine, listed there
+  as a checklist.
 - **A page slice for how the check from an edge reads on the card**, which needs a
   mockup and the owner's word first:
   - Uncut stock over a part seen from an edge reads loud ("up to 20 mm in 1 place").
