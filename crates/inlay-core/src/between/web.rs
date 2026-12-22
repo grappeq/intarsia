@@ -5,9 +5,9 @@
 //! both ends: from a face, or by a view at right angles, a cut from an edge.
 //! A round hole from an edge leaves such a stretch over its whole width, thin
 //! over its axis and as much thicker beside it as the hole's wall falls away:
-//! what counts of it is the least. Where a face's cut has broken into the
-//! hole, the hole's wall falling away from the break is no web, and does not
-//! count; a web that stands beside the break does ([`super::broken`]).
+//! what is said of it is the least. Where a face's cut has broken into the
+//! hole, what stands beside the break counts as anywhere, and the place says
+//! that it stands beside an opening ([`super::broken`]).
 
 use std::collections::HashMap;
 
@@ -60,9 +60,7 @@ pub(super) fn left_at(stands: &Stands, c: usize, t: f32) -> Option<Stretch> {
 /// passes under or over a face's or another edge's, and material still
 /// stands; and no part holds material: it is off every part or in a way
 /// through of one. The stock is read cell by cell ([`Stands`]). A cell
-/// of `not`, a mask over the map (empty for none), does not count: a tab's;
-/// nor one where the wall of an edge's cut falls away from a break into it
-/// ([`super::broken`]).
+/// of `not`, a mask over the map (empty for none), does not count: a tab's.
 /// Nothing before a turn.
 pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], not: &[bool]) -> Vec<Place> {
     let Some((_, t)) = stock.underside() else {
@@ -71,8 +69,7 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
     debug_assert!(parts.iter().all(|part| stands.fits(part)), "a part not on the grid of the side up");
     let (nx, ny) = (stands.nx, stands.ny);
     let held = |at: usize| parts.iter().any(|part| part.at(at % nx, at / nx).top.is_some());
-    let mut counts: Vec<bool> = (0..nx * ny).map(|at| left_at(stands, at, t).is_some() && !held(at) && !not.get(at).copied().unwrap_or(false)).collect();
-    let beside = super::broken::strike(stands, t, &mut counts);
+    let counts: Vec<bool> = (0..nx * ny).map(|at| left_at(stands, at, t).is_some() && !held(at) && !not.get(at).copied().unwrap_or(false)).collect();
     let mut seen = vec![false; counts.len()];
     let mut out = Vec::new();
     let mut stack = Vec::new();
@@ -98,8 +95,8 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
         let standing = |at: usize| stands.stands(at) && !not.get(at).copied().unwrap_or(false) && !held(at);
         let of: Vec<usize> = (0..parts.len()).filter(|&k| of_part(&cells, parts[k], nx, ny, &standing)).collect();
         if !of.is_empty() {
-            let left = cells.iter().map(|&c| left_at(stands, c, t).expect("a cell that counts")).collect();
-            let broken_into_beside = cells.iter().any(|&c| beside[c]);
+            let left: Vec<Stretch> = cells.iter().map(|&c| left_at(stands, c, t).expect("a cell that counts")).collect();
+            let broken_into_beside = cells.iter().zip(&left).any(|(&c, left)| super::broken::beside(stands, c, left));
             out.push(Place { cells, left, parts: of, broken_into_beside });
         }
     }

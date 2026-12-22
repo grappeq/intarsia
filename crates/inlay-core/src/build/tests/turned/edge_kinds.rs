@@ -64,6 +64,11 @@ fn a_part_with_both_kinds_gives_the_thickest_and_the_least_against_an_edge() {
         let against = web.largest.iter().find(|w| w.thinnest.is_some()).unwrap();
         let between = web.largest.iter().find(|w| w.thinnest.is_none()).unwrap();
         assert!(near(between.thickest, faces) && between.said_to.is_none(), "{why}");
+        // What is of an edge's end alone is not given between two faces.
+        assert_eq!((between.thickest_at, between.thickest_said_to), (None, None), "{why}");
+        let json = serde_json::to_value(between).unwrap();
+        assert!(json.get("thickestAt").is_none() && json.get("thickestSaidTo").is_none(), "{json}");
+        assert_eq!((against.thickest_said_to, web.thickest_said_to), (Some(0.05), (faces < edge).then_some(0.05)), "{why}");
         let thick = if faces > edge { between } else { against };
         assert_eq!((web.at, web.between, &web.last_cut), (thick.at, thick.between, &thick.last_cut), "{why}");
         assert_eq!(web.last_cut.as_ref().unwrap().step_id, if faces > edge { "beside" } else { "onto" }, "{why}");
@@ -86,6 +91,12 @@ fn a_place_is_perhaps_cut_through_where_any_of_its_cells_is() {
         assert_eq!((web.places, web.thinnest, web.said_to), (1, Some(0.07), Some(0.05)), "{web:?}");
         assert_eq!((place.thinnest, place.said_to, place.perhaps_cut_through), (Some(0.07), Some(0.05), perhaps), "{web:?}");
         assert_eq!(web.perhaps_cut_through, perhaps, "{web:?}");
+        // The thickest stands between the round corners the bit leaves at the
+        // holes' sides: of both their cuts, and said to both its ends.
+        assert!(web.thickest > 2.0 && web.at[0] > 29.0, "{web:?}");
+        assert_eq!((web.between, web.last_cut.is_none(), place.between), ([2, 2], true, [2, 3]), "{web:?}");
+        assert_eq!((web.thickest_said_to, place.thickest_said_to, place.thickest_at), (Some(0.1), Some(0.1), Some(web.at)), "{web:?}");
+        assert_ne!(web.thinnest_at, Some(web.at), "{web:?}");
         assert_eq!(serde_json::to_value(&web).unwrap().get("perhapsCutThrough").is_some(), perhaps);
     }
 }

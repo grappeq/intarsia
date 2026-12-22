@@ -832,7 +832,7 @@ underside):
 | Open | no stretch | as before |
 | Thickness of a column, for what still joins and for a tab | the stretches added up: the material in the column | with its cell where an end of any is to a cell |
 | Left between | each stretch whose two ends are both cuts (below the face up, above the face underneath, or a run's end), off every part and every tab; of a column, the thinnest such | its least, with its cell where an end is to a cell; the two sides, an edge's among them |
-| The step told it stops short | only a step from the face up or underneath that cut last there | "Stops 0.4 mm, to 0.1 mm, short of the cut from side 2", and the depth that meets the run's end |
+| The step told it stops short | only a step from the face up or underneath that cut last there, and not beside a break into the edge's cut | "Stops 0.4 mm, to 0.1 mm, short of the cut from side 2", and the depth that meets the run's end |
 | A tab | thinner than as cut by the column's thickness; cut into from an edge where a run's end lies in its column and no step from a face is found | the edge's side, no step |
 | Perhaps cut through | a thickness said to a cell that is no more than a cell | a fact on the joint, the tab and the place; in words on the step that made the tab |
 
@@ -847,24 +847,29 @@ underside):
   round hole's axis: `saidTo`, `at`, the two sides and the last cut are of the cell it
   stands at. Every step that is the later at some of its cells is told
   by the least there, with the depth that first meets the edge's cut. `thickest` is given
-  beside it as a fact: over a round hole it is the hole's wall falling away. A place
+  beside it as a fact, with where it stands and what it is said to (`thickestAt`,
+  `thickestSaidTo`): over a round hole it is the hole's wall falling away. A place
   between two faces is said by its thickest, as before.
 - **Broken into**: where a face's cut has reached the edge's in a column beside the place,
-  what stands beside the break is said and told as any place is, by its least, with the fact
-  that it stands beside an opening (`brokenIntoBeside`). Only the wall of the edge's cut
-  falling away from the break, cube by cube, is no web, and is not said
-  (`between/broken.rs`): under the one level floor that broke in, no more than a cell
-  further from it a column, and only ever steeper. So a round hole's wall is not said, nor a
-  sloped roof's; the web over a narrower section of a stepped hole is, milled or drilled,
-  and so is that of a shallower pocket beside the break.
-  It errs to saying too much: past 45 degrees from its crown a round hole's wall falls by
-  more than a cell a column, and the strip there is said where it lies against the part; and
-  what stands beside a groove cut by a V-bit or a ball end that broke in is said.
+  all that stands beside the break is said on the part as any place is, by its least, with
+  the fact that it stands beside an opening (`brokenIntoBeside`, `between/broken.rs`): a
+  web, and a round hole's own wall falling away from the break. The step is not told it
+  stops short of such a place (no warning, no `shortOf`, no `lastCut`): there its cut has met
+  the edge's, and what stands beside is said on the part. A place against an edge's cut
+  with no break beside it is told as before.
+  The reason: a rule that guesses which material is only a hole's wall was built three
+  times, and each time hid a web that stands (over the narrower section of a stepped hole,
+  past a drill's cone, over the level end of a roof that slopes first). So nothing that
+  stands between two cuts is left out. What it costs: beside a round hole broken into the
+  least is the first cube of its wall, a cell, and a web that hangs together with that
+  wall has no figure of its own; and the step of a shallower pocket beside the break is not
+  told either.
 - **A step short of both kinds**, a web between two faces and one against an edge's cut, is
   warned of both; `shortOf` holds the one whose depth that meets is the greater.
-- **A part with both kinds** gives its thickest over all its places, with that place's `at`,
-  `between` and `lastCut`; and beside it `thinnest`, the least against an edge's cut, with
-  its `saidTo` and `thinnestAt`. `perhapsCutThrough` is of any of its places, and of a place
+- **A part with both kinds** gives its thickest over all its places, with `at`, `between`,
+  `lastCut` and `thickestSaidTo` of where that stands; and beside it `thinnest`, the least
+  against an edge's cut, with its `saidTo` and `thinnestAt`.
+  `perhapsCutThrough` is of any of its places, and of a place
   where any of its cells is no thicker than that cell is said to.
 - **A part the cuts from an edge free** is warned of on the last step that cut on an edge,
   where nothing joins it at the end and no step was found to cut it loose

@@ -1,7 +1,7 @@
 //! A round hole drilled into an edge with a pocket from a face over it
 //! (`docs/design/setups-plan.md`, slice 5c): what is left is said by its
-//! least, over the hole's axis, and by nothing once the pocket has broken
-//! into the hole. And what is said of a place three sides cut.
+//! least, over the hole's axis, and once the pocket has broken into the hole
+//! the hole's wall beside the break is said, and no step told of it. And what is said of a place three sides cut.
 
 use super::edge_web::{board, drilled, left, milled, on_front, pentagon, pocket, run, said, shown, stops, told_nothing, FRONT, TO_PLATE};
 use super::through_a_list::{turn, OFF, WHOLE};
@@ -27,8 +27,9 @@ fn over(size: [f64; 3], under: bool, depth: f64) -> Project {
 /// The pocket 5.5 deep leaves 0.4 over the axis, and up to 2.9 beside it:
 /// said as 0.4, over the axis, and the step is told so. At 5.89 the 0.01 left
 /// is said as perhaps cut through. From 5.95, 0.05 past the hole's wall, the
-/// two have met, and what stands either side is the hole's wall: nothing is
-/// said, on the part, on the step or in the picture, down to past the axis.
+/// two have met: what stands either side, the hole's wall down to its axis, is
+/// said on the part and in the picture, beside the break, and the step is told
+/// nothing. Past the axis nothing stands.
 fn a_pocket_over_a_round_hole(size: [f64; 3], under: bool) {
     let side = if under { 4 } else { 3 };
     for true_web in [0.4, 0.01] {
@@ -41,13 +42,18 @@ fn a_pocket_over_a_round_hole(size: [f64; 3], under: bool) {
         assert_eq!((web.places, web.said_to, web.between), (1, Some(0.05), [2, side]), "{why}");
         assert!((least - true_web).abs() <= 0.05, "{why}");
         assert!(web.thickest > 2.0, "{why}");
-        assert!((web.at[0] - 23.5).abs() < 0.5 && web.at[1] > 1.2 && web.at[1] < 6.05, "{why}");
+        let at = web.thinnest_at.unwrap();
+        assert!((at[0] - 23.5).abs() < 0.5 && at[1] > 1.2 && at[1] < 6.05, "{why}");
         let place = &web.largest[0];
-        assert_eq!((place.thinnest, place.said_to, place.at, place.perhaps_cut_through), (Some(least), Some(0.05), web.at, true_web < 0.05), "{why}");
+        assert_eq!((place.thinnest, place.said_to, place.at, place.perhaps_cut_through), (Some(least), Some(0.05), at, true_web < 0.05), "{why}");
+        // The thickest has a place of its own, against the plate, past the
+        // drill's tip.
+        assert_eq!((place.thickest, place.thickest_at, place.thickest_said_to), (web.thickest, Some(web.at), Some(0.05)), "{why}");
+        assert!(web.at[1] > at[1] + 1.0 && web.thickest_said_to == Some(0.05) && !place.broken_into_beside, "{why}");
         let last = web.last_cut.as_ref().unwrap();
         assert_eq!((last.step_id.as_str(), last.side, last.short_by, last.said_to), ("face", side, least, Some(0.05)), "{why}");
         let short = t.steps.last().unwrap().short_of.as_ref().unwrap();
-        assert_eq!((short.from_side, short.places, short.short_by, short.said_to, short.at), (2, 1, least, Some(0.05), web.at), "{why}");
+        assert_eq!((short.from_side, short.places, short.short_by, short.said_to, short.at), (2, 1, least, Some(0.05), at), "{why}");
         assert!((short.meets - (5.9 - true_web) - least).abs() < 2e-4, "{why}");
         assert_eq!(stops(&t, "face").len(), 1, "{why}");
         if size == WHOLE && true_web == 0.4 {
@@ -59,9 +65,17 @@ fn a_pocket_over_a_round_hole(size: [f64; 3], under: bool) {
     }
     for depth in [5.95, 6.0, 7.0, 8.3, 8.5] {
         let t = run(&over(size, under, depth));
-        assert_eq!(said(&t).left_between, None, "{size:?} {under} {depth}");
         told_nothing(&t);
-        assert_eq!(shown(&t), None, "{size:?} {under} {depth}");
+        let why = format!("{size:?} {under} {depth}: {:?}", said(&t).left_between);
+        if depth > 8.4 {
+            assert!(said(&t).left_between.is_none() && shown(&t).is_none(), "{why}");
+            continue;
+        }
+        let web = left(&t);
+        // No more than down to the axis, but for the cell.
+        assert!(web.thinnest.unwrap() <= 0.1 + 1e-9 && web.thickest < 8.4 - depth + 0.1 && web.last_cut.is_none(), "{why}");
+        assert!(web.largest.iter().all(|p| p.broken_into_beside && p.last_cut.is_none()), "{why}");
+        assert!((f64::from(shown(&t).unwrap()) - web.thickest).abs() < 1e-3, "{why}");
     }
 }
 
@@ -93,15 +107,18 @@ fn a_break_into_a_round_hole_is_one_after_later_turns_and_before_the_hole() {
         let mut p = over(WHOLE, false, 5.95);
         p.steps.extend(after);
         let t = run(&p);
-        assert_eq!(said(&t).left_between, None);
+        let web = left(&t);
+        assert!(web.places == 1 && web.largest[0].broken_into_beside && web.last_cut.is_none(), "{web:?}");
+        assert_eq!((web.thinnest, web.thickest, web.perhaps_cut_through), (Some(0.05), 2.4, true), "{web:?}");
         told_nothing(&t);
     }
-    for (depth, web) in [(5.95, None), (5.5, Some(0.4))] {
+    for (depth, least) in [(5.95, 0.05), (5.5, 0.4)] {
         let mut p = over(WHOLE, false, depth);
         let face = p.steps.pop().unwrap();
         p.steps.insert(0, face);
         let t = run(&p);
-        assert_eq!(said(&t).left_between.as_ref().map(|w| (w.thinnest.unwrap(), w.last_cut.is_none())), web.map(|w| (w, true)));
+        let web = left(&t);
+        assert_eq!((web.thinnest, web.last_cut.is_none(), web.largest[0].broken_into_beside), (Some(least), true, least < 0.4), "{web:?}");
         told_nothing(&t);
     }
 }
@@ -115,10 +132,9 @@ fn of(id: &str, shape: u32, depth: f64) -> Step {
     Step { region_ids: vec![shape], ..pocket(id, depth) }
 }
 
-/// What does not touch the wall a break leaves is still said: the web of a
-/// shallower pocket beside the one that broke in, along the same hole; and
-/// the web a pocket leaves round a hole from above that goes right through
-/// the drilled one, broken into it on purpose.
+/// The web of a shallower pocket beside the one that broke in, along the same
+/// hole, and the web a pocket leaves round a hole from above that goes right
+/// through the drilled one, are said beside the break, and no step is told.
 #[test]
 fn a_web_beside_a_break_that_is_not_its_own_is_said() {
     let mut p = board(WHOLE, rect(20.0, 1.5, 27.0, 6.0), &[round(WHOLE, false)], &[]);
@@ -128,10 +144,11 @@ fn a_web_beside_a_break_that_is_not_its_own_is_said() {
     p.steps.extend([of("breaks", 1, 6.0), of("leaves", 0, 5.5)]);
     let t = run(&p);
     let web = left(&t);
-    assert_eq!((web.places, web.thinnest, web.said_to), (1, Some(0.4), Some(0.05)), "{web:?}");
-    assert!(web.at[1] > 1.4, "{web:?}");
-    assert!(stops(&t, "breaks").is_empty());
-    assert_eq!(stops(&t, "leaves"), ["Stops 0.4 mm, to 0.05 mm, short of the cut from side 2, in 1 place: a depth of 5.9 mm meets it."]);
+    // One place with the walls beside the break, whose first cube is its least.
+    assert_eq!((web.places, web.thinnest, web.said_to), (1, Some(0.05), Some(0.05)), "{web:?}");
+    assert!(web.largest[0].broken_into_beside && web.thinnest_at.unwrap()[1] < 1.5, "{web:?}");
+    assert!(web.thickest > 2.8 && web.at[1] > 1.4, "{web:?}");
+    told_nothing(&t);
 
     for turned in [false, true] {
         let mut p = board(WHOLE, pentagon(), &[round(WHOLE, false)], &[]);
@@ -142,16 +159,17 @@ fn a_web_beside_a_break_that_is_not_its_own_is_said() {
             p.steps.push(turn("over", Axis::X, 180));
         }
         let t = run(&p);
-        assert_eq!(left(&t).thinnest, Some(0.4), "{:?}", left(&t));
-        assert!(stops(&t, "across").is_empty());
-        assert_eq!(stops(&t, "leaves").len(), 1);
+        let web = left(&t);
+        assert!(web.thinnest == Some(0.4) && web.largest.iter().all(|p| p.broken_into_beside), "{web:?}");
+        told_nothing(&t);
     }
 }
 
 /// A place that three sides cut: a flat hole from the front edge, a pocket
 /// from above over half of it and one from underneath under the other half.
 /// The two sides, the step and how far it stops short are those of where the
-/// least stands; both steps are told, each by its own.
+/// least stands; both steps are told, each by its own. Of the part, whose
+/// thickest is given where it stands, they are those of there.
 #[test]
 fn the_sides_and_the_step_of_a_place_three_sides_cut_are_of_one_cell() {
     for (above, under) in [(0.6, 0.3), (0.3, 0.6)] {
@@ -163,11 +181,17 @@ fn the_sides_and_the_step_of_a_place_three_sides_cut_are_of_one_cell() {
         let web = left(&t);
         let why = format!("{web:?}");
         let (id, side, least) = if above < under { ("above", 3, above) } else { ("under", 4, under) };
-        assert_eq!((web.places, web.between), (1, [2, side]), "{why}");
-        let last = web.last_cut.as_ref().unwrap();
+        let place = &web.largest[0];
+        assert_eq!((web.places, place.between), (1, [2, side]), "{why}");
+        let last = place.last_cut.as_ref().unwrap();
         assert_eq!((last.step_id.as_str(), last.side), (id, side), "{why}");
         assert!((web.thinnest.unwrap() - least).abs() < 1e-9 && last.short_by == web.thinnest.unwrap(), "{why}");
-        assert_eq!(web.at[0] < 23.0, above < under, "{why}");
+        assert_eq!((place.at[0] < 23.0, web.thinnest_at), (above < under, Some(place.at)), "{why}");
+        let (id, side) = if above < under { ("under", 4) } else { ("above", 3) };
+        let thick = web.last_cut.as_ref().unwrap();
+        assert_eq!((web.between, thick.step_id.as_str(), thick.side), ([2, side], id, side), "{why}");
+        assert!((web.thickest - 0.6).abs() < 1e-9 && thick.short_by == web.thickest, "{why}");
+        assert_eq!((web.at[0] < 23.0, place.thickest_at), (above > under, Some(web.at)), "{why}");
         for (id, by) in [("above", above), ("under", under)] {
             assert_eq!(stops(&t, id), [format!("Stops {by} mm, to 0.05 mm, short of the cut from side 2, in 1 place: a depth of 6 mm meets it.")]);
         }
