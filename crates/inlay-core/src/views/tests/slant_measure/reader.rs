@@ -1,97 +1,20 @@
-//! Two readers of a bar's views at any angle about X, for measuring only:
-//! nothing outside these tests calls them, and no list turns to a slant.
+//! A second reader of a bar's views at any angle about X, for measuring only:
+//! what the core's walk (`views/walk.rs`) is compared with. Nothing outside
+//! these tests calls it.
 //!
-//! The bar's cross-section is looked at from its middle: `y` across and `z`
-//! up as it first lay. A view at `angle` degrees has `u` across and `v` up
-//! as the bar lies turned by that angle about X. Its map holds heights below
-//! the highest the bar reaches there, one row of cells for each step along
-//! `u`, laid the same way from the middle in every view, so that two views
-//! half a turn apart meet cell for cell.
-//!
-//! - **The walk** ([`walk`]): down each column of the view that comes up, box
-//!   by box, every other view asked whether the box lies wholly above it.
-//! - **The squares** ([`squares`]): each cross-section drawn once on squares,
-//!   a bit each, by every view, and any number of views read from it.
-//!
-//! Both ask the same question of a box: its lowest corner, as the view sees
-//! it, against the highest of the cells it stands over.
+//! **The squares** ([`squares`]): each cross-section is drawn once on squares,
+//! a bit each, by every view, and any number of views read from it. The frame
+//! is the walk's. It asks the same question of a square as the walk of a box:
+//! its lowest corner, as the view sees it, against the highest of the cells it
+//! stands over.
 
 use crate::sim::HeightMap;
-
-/// As `cubes.rs` has it: what lies less than this into a surface, or over a
-/// cell beside, mm, is no material.
-pub const SLIVER: f64 = 1e-4;
-
-/// A bar `len` long along X, `deep` and `thick` across as it first lay.
-#[derive(Clone, Copy, Debug)]
-pub struct Bar {
-    pub len: f64,
-    pub deep: f64,
-    pub thick: f64,
-    pub cell: f64,
-}
-
-/// The bar as cut from one direction.
-#[derive(Clone)]
-pub struct View {
-    pub angle: f64,
-    pub map: HeightMap,
-}
+use crate::views::walk::{Bar, Rectangle, Section, View, SLIVER};
 
 /// The cosine and sine of an angle in degrees.
 fn turn(angle: f64) -> (f64, f64) {
     let (s, c) = angle.to_radians().sin_cos();
     (c, s)
-}
-
-/// The highest of a rectangle `2a` by `2b` turned by `c`, `s`, over `u` from
-/// `u0` to `u1`, seen from its middle.
-fn roof(a: f64, b: f64, (c, s): (f64, f64), u0: f64, u1: f64) -> f64 {
-    let wide = a * c.abs() + b * s.abs();
-    let peak = (a * s.signum() * c - b * c.signum() * s).clamp(u0.min(wide), u1.max(-wide));
-    let u = peak.clamp(-wide, wide);
-    let by = |n: f64, d: f64| if d.abs() < 1e-9 { f64::INFINITY } else { n / d.abs() };
-    by(a - u * c * s.signum(), s).min(by(b + u * s * c.signum(), c))
-}
-
-impl Bar {
-    /// Half as wide, and half as high, as the bar is seen at an angle.
-    pub fn half(&self, angle: f64) -> [f64; 2] {
-        let (c, s) = turn(angle);
-        let (a, b) = (self.deep / 2.0, self.thick / 2.0);
-        [a * c.abs() + b * s.abs(), a * s.abs() + b * c.abs()]
-    }
-
-    /// Cells that cover `2 half` mm, laid from the middle.
-    fn across(&self, half: f64) -> usize {
-        (2.0 * half / self.cell - 1e-6).ceil().max(1.0) as usize
-    }
-
-    /// The uncut bar seen at an angle: over each cell the highest it reaches.
-    pub fn fresh(&self, angle: f64) -> View {
-        let [wide, high] = self.half(angle);
-        let (nx, ny) = (crate::sim::cells_along(self.len, self.cell), self.across(wide));
-        let start = -(ny as f64) * self.cell / 2.0;
-        let mut map = HeightMap::on(self.cell, nx, ny);
-        map.start = [0.0, start];
-        for (j, row) in map.z.chunks_mut(nx).enumerate() {
-            let u = start + j as f64 * self.cell;
-            row.fill((roof(self.deep / 2.0, self.thick / 2.0, turn(angle), u, u + self.cell) - high) as f32);
-        }
-        View { angle, map }
-    }
-
-    /// The lowest the bar reaches over each row of cells of the view at
-    /// `angle`, below its highest: the roof half a turn round.
-    fn floor(&self, angle: f64, ny: usize) -> Vec<f64> {
-        let high = self.half(angle)[1];
-        let start = -(ny as f64) * self.cell / 2.0;
-        let row = |j: usize| {
-            let u = start + j as f64 * self.cell;
-            -roof(self.deep / 2.0, self.thick / 2.0, turn(angle), -u - self.cell, -u) - high
-        };
-        (0..ny).map(row).collect()
-    }
 }
 
 /// The rows of a view that `u` from `u0` to `u1` stands over: none where it
@@ -102,81 +25,9 @@ fn over(map: &HeightMap, u0: f64, u1: f64) -> Option<(usize, usize)> {
     (b >= 0.0 && a < map.ny as f64).then(|| (a.max(0.0) as usize, (b as usize).min(map.ny - 1)))
 }
 
-/// Half the width of a box one cell wide, seen turned by `c`, `s`.
+/// Half the width of a square one cell wide, seen turned by `c`, `s`.
 fn reach(cell: f64, (c, s): (f64, f64)) -> f64 {
     cell / 2.0 * (c.abs() + s.abs())
-}
-
-/// Lowers `up` to the top of the material by every view of `views`: each
-/// column to the first box none of them says is gone, its own height where
-/// that is the box it lies in; right through where there is none. Returns
-/// how many boxes were asked.
-pub fn walk(bar: &Bar, views: &[View], up: &mut View) -> usize {
-    let (nx, ny, cell) = (up.map.nx, up.map.ny, bar.cell);
-    let high = bar.half(up.angle)[1];
-    let floors = bar.floor(up.angle, ny);
-    let turned: Vec<_> = views.iter().map(|v| (turn(v.angle - up.angle), bar.half(v.angle)[1])).collect();
-    let layers = (2.0 * high / cell).ceil() as usize + 1;
-    // The columns of a row that start at each box, as chains.
-    let none = u32::MAX;
-    let (mut head, mut next) = (vec![none; layers + 1], vec![none; nx]);
-    let mut active: Vec<u32> = Vec::with_capacity(nx);
-    let mut asked = 0;
-    for j in 0..ny {
-        let row = &mut up.map.z[j * nx..(j + 1) * nx];
-        let (mut first, mut last) = (layers, 0);
-        for (i, z) in row.iter().enumerate() {
-            let m = ((-f64::from(*z) / cell).max(0.0) as usize).min(layers);
-            (next[i], head[m]) = (head[m], i as u32);
-            (first, last) = (first.min(m), last.max(m));
-        }
-        let u = up.map.start[1] + (j as f64 + 0.5) * cell;
-        let end = ((-floors[j] - SLIVER) / cell).ceil().max(0.0) as usize;
-        for m in first..=last.max(end) {
-            let mut i = std::mem::replace(&mut head[m.min(layers)], none);
-            while i != none {
-                active.push(i);
-                i = next[i as usize];
-            }
-            if m >= end {
-                for i in active.drain(..) {
-                    row[i as usize] = row[i as usize].min(-2.0 * high as f32);
-                }
-                continue;
-            }
-            if active.is_empty() {
-                continue;
-            }
-            asked += active.len();
-            // The box, as each view sees it: the rows it stands over, and
-            // its lowest corner.
-            let v = high - (m as f64 + 0.5) * cell;
-            let mut asks: Vec<([&[f32]; 3], f32)> = Vec::with_capacity(views.len());
-            let mut beside = false;
-            for (view, &((c, s), top)) in views.iter().zip(&turned) {
-                let (uc, vc, r) = (u * c - v * s, u * s + v * c, reach(cell, (c, s)));
-                let Some((a, b)) = over(&view.map, uc - r, uc + r) else {
-                    beside = true;
-                    break;
-                };
-                let of = |k: usize| &view.map.z[k.min(b) * nx..(k.min(b) + 1) * nx];
-                asks.push(([of(a), of(a + 1), of(a + 2)], (vc - r - top + SLIVER) as f32));
-            }
-            if beside {
-                continue;
-            }
-            let upper = -(m as f64 * cell) as f32;
-            active.retain(|&i| {
-                let i = i as usize;
-                let gone = asks.iter().any(|([a, b, c], low)| a[i] <= *low && b[i] <= *low && c[i] <= *low);
-                if !gone {
-                    row[i] = row[i].min(upper);
-                }
-                gone
-            });
-        }
-    }
-    asked
 }
 
 /// The squares of one cross-section: `n[1]` rows up of `n[0]` squares, a bit
@@ -321,9 +172,9 @@ const AT_ONCE: usize = 16;
 /// of `views` and by the uncut bar, and lowers each of `reads` to what is
 /// left as it sees it. A read view that has cut is to be in `views` too.
 /// Returns the bytes held beside the views meanwhile.
-pub fn squares(bar: &Bar, views: &[View], frame: f64, reads: &mut [View]) -> usize {
+pub fn squares(bar: &Bar<Rectangle>, views: &[View], frame: f64, reads: &mut [View]) -> usize {
     let cell = bar.cell;
-    let n = bar.half(frame).map(|half| bar.across(half));
+    let n = bar.section.half(frame).map(|half| (2.0 * half / cell - 1e-6).ceil().max(1.0) as usize);
     let words = n[0].div_ceil(64);
     let mut whole = Squares { n, words, bits: vec![!0; words * n[1]] };
     for b in 0..n[1] {
@@ -332,11 +183,12 @@ pub fn squares(bar: &Bar, views: &[View], frame: f64, reads: &mut [View]) -> usi
         }
     }
     // The four faces of the bar.
-    for (angle, half) in [(0.0, bar.thick), (90.0, bar.deep), (180.0, bar.thick), (270.0, bar.deep)] {
-        let far = bar.deep + bar.thick;
+    let Rectangle { deep, thick } = bar.section;
+    for (angle, half) in [(0.0, thick), (90.0, deep), (180.0, thick), (270.0, deep)] {
+        let far = deep + thick;
         whole.clear_above(cell, turn(angle - frame), [-far, far, half / 2.0, far], [true, true]);
     }
-    let of = |view: &View| (turn(view.angle - frame), bar.half(view.angle)[1]);
+    let of = |view: &View| (turn(view.angle - frame), bar.section.half(view.angle)[1]);
     let fresh: Vec<Vec<f32>> = views.iter().map(|v| Bar { len: cell, ..*bar }.fresh(v.angle).map.z).collect();
     let mut columns: Vec<Vec<f32>> = views.iter().map(|v| vec![0.0; v.map.ny * AT_ONCE]).collect();
     let mut tops: Vec<Vec<f32>> = reads.iter().map(|v| vec![0.0; v.map.ny * AT_ONCE]).collect();
@@ -378,23 +230,4 @@ pub fn squares(bar: &Bar, views: &[View], frame: f64, reads: &mut [View]) -> usi
     }
     let floats: usize = columns.iter().chain(&tops).chain(&fresh).map(|c| c.len() * 4).sum();
     floats + (whole.bits.len() + drawn.bits.len()) * 8 + runs.capacity() * 24
-}
-
-/// Whether the material the views leave holds the point `u`, `v` as seen at
-/// `angle`, itself and what lies within two slivers of it: the cuts as each
-/// view holds them, with nothing rounded between views.
-pub fn stands(bar: &Bar, cuts: &[View], angle: f64, [u, v]: [f64; 2], x: usize) -> bool {
-    let near = 2.0 * SLIVER;
-    let (c, s) = turn(angle);
-    let (y, z) = (u * c + v * s, -u * s + v * c);
-    y.abs() + near <= bar.deep / 2.0
-        && z.abs() + near <= bar.thick / 2.0
-        && cuts.iter().all(|view| {
-            let (c, s) = turn(view.angle);
-            let (u, v) = (y * c - z * s, y * s + z * c + near - bar.half(view.angle)[1]);
-            [u - near, u + near].into_iter().all(|u| {
-                let j = ((u - view.map.start[1]) / view.map.cell).floor();
-                j < 0.0 || j >= view.map.ny as f64 || v <= f64::from(view.map.z[j as usize * view.map.nx + x])
-            })
-        })
 }
