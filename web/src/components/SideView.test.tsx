@@ -29,7 +29,7 @@ const step: Step = withTie(newStep("pocket", [1, 2, 3], [], newProject().setup),
 function source(more: Partial<SideSource> = {}): SideSource {
   const cuts = [1, 2, 3].map((id) => cut(id));
   const groups = groupsOf(membersOf(cuts, { step, design, thickness: 28, rest: false, wood: null }).members);
-  const line = lineFor(design, cutMember([], [groups[0].members[0]]), { width: 61.5, height: 106.5 });
+  const line = lineFor(design, cutMember([], [groups[0].members[0]]), { width: 61.5, height: 106.5 }, 10);
   return { stepId: step.id, groups, wood: null, line, waiting: false, bit: { diameter: 3, shank: 3.175, edge: 12 }, thickness: 28, fresh: true, ...more };
 }
 

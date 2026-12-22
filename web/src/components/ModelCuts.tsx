@@ -199,8 +199,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const line = useMemo(() => {
     if (!tie || type === "chamfer" || down || !cuts) return null;
     const row = pickedRow(groupsOf(membersOf(cuts, { step, design, thickness: thick, rest, wood: null }).members), pickedNow ?? []);
-    return lineFor(design, row?.members[0] ?? null, stock);
-  }, [tie, type, down, cuts, step, design, thick, rest, stock, pickedNow]);
+    return lineFor(design, row?.members[0] ?? null, stock, project.base.thickness);
+  }, [tie, type, down, cuts, step, design, thick, rest, stock, pickedNow, project.base.thickness]);
   // The wood is asked for once the cuts have come, and shown only while it is of the project as it is.
   const woodAnswer = useStepWood(step, tie !== undefined && type !== "chamfer" && !down && known.fresh, line);
   const wood = woodAnswer.fresh ? woodAnswer.wood : null;

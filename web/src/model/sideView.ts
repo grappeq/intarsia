@@ -7,6 +7,8 @@ import type { Design, Ring, ShapeCut, Side, StepWood, Tool } from "../core/types
 import { fmt, grooveWidth } from "../state/model";
 import { toThousandths, type Member } from "./depths";
 import { levelsOf } from "./levels";
+import { PAGE_LIE, sizeLying } from "./lie";
+import { faceOfShape } from "./shapeFaces";
 
 export type Pt = [number, number];
 
@@ -157,10 +159,17 @@ export function chooseLine(area: Rings, stock: { width: number; height: number }
   return tried.find((t) => t.inside >= best / 2)!.line;
 }
 
-/** The line for the member the side view cuts through, or null where it has no area. */
-export function lineFor(design: Design | null | undefined, member: Member | null, stock: { width: number; height: number }): Line | null {
+/**
+ * The line for the member the side view cuts through, or null where it has no area. `stock` is the drawing's width and height and
+ * `thickness` the material's, all as it first lay; the line runs across the page the member's shape is kept on, which for a shape of an
+ * edge is the material stood on that edge.
+ */
+export function lineFor(design: Design | null | undefined, member: Member | null, stock: { width: number; height: number }, thickness: number): Line | null {
   const rings = member && ringsOf(design, member);
-  return rings ? chooseLine(rings, stock) : null;
+  if (!rings) return null;
+  const face = faceOfShape(design!.regions.find((r) => r.id === member.shape)!.feature);
+  const [width, height] = sizeLying(PAGE_LIE[face], [stock.width, stock.height, thickness]);
+  return chooseLine(rings, { width, height });
 }
 
 /** The two points of a line, for the core to be asked of: the same numbers `stepWood` is given, the drawing's own. */

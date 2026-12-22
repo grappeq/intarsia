@@ -14,17 +14,20 @@ import { isFirstLie, lieOf } from "./lying";
 const made = new WeakMap<readonly Step[], { sides: readonly StepSide[]; out: StepSide[] }>();
 
 /**
- * The sides of the steps: `sides` itself where it names every step with the lie the turns of the list give it (and for a list with no
- * turn), else a side per step with its lie, face and number from the turns. A turn's own side is that after it, as the core has it.
+ * The sides of the steps: `sides` itself where it names the list's steps, no more and no fewer, each with the lie, the side number and
+ * the stretch the turns of the list give it (and for a list with no turn, where it says no side but the first), else a side per step
+ * with its lie, face and number from the turns. A turn counts as the core counts it, one of no change too, and its own side is that
+ * after it.
  */
 export function sidesNow(sides: readonly StepSide[], steps: readonly Step[] | undefined): StepSide[] {
-  if (!steps?.some((step) => step.task && isTurn(step.task))) return sides as StepSide[];
+  if (!steps || (!steps.some((step) => step.task && isTurn(step.task)) && sides.every((one) => one.side === 1))) return sides as StepSide[];
   const before = made.get(steps);
   if (before && before.sides === sides) return before.out;
   const known = new Map(sides.map((side) => [side.stepId, side]));
   let lie: Rot = FIRST_LIE;
   let turns = 0;
-  let fits = true;
+  // A step taken out, the last one too, leaves its side in the answer: the count of the steps tells.
+  let fits = sides.length === steps.length;
   const worked = steps.map((step): StepSide => {
     if (step.task && isTurn(step.task) && !step.suppressed) {
       lie = lieAfterStep(lie, step as Step & { task: typeof step.task });
@@ -33,8 +36,8 @@ export function sidesNow(sides: readonly StepSide[], steps: readonly Step[] | un
     const said = known.get(step.id);
     const saidLie = said ? (lieOf(said.rotation) ?? FIRST_LIE) : null;
     const same = saidLie !== null && sameLie(saidLie, lie);
-    fits &&= same;
     const side = { side: turns + 1, sideName: `side ${turns + 1}`, stretch: turns };
+    fits &&= same && said!.side === side.side && said!.stretch === side.stretch;
     if (said && same) return { ...said, ...side };
     return { stepId: step.id, ...side, face: upOf(lie), lie: null, rotation: (isFirstLie(lie) ? FIRST_LIE : lie) as number[][] };
   });

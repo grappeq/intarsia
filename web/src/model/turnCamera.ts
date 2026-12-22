@@ -63,6 +63,20 @@ export function swingCentreOffset(from: Rot, arrow: Arrow, t: number, stock: rea
   return [(c1[0] - c0[0]) * e, (c1[1] - c0[1]) * e, (c1[2] - c0[2]) * e];
 }
 
+/** Keeps where the camera is, and the lie it was placed for, which `cameraPlan` holds against the lie shown. */
+export function keepAt(kept: CameraKept | undefined, position: V3, target: V3, lie: string): void {
+  if (!kept) return;
+  kept.position = position;
+  kept.target = target;
+  kept.lie = lie;
+}
+
+/** The camera that has a block `size` large, its middle at `centre`, all in view from `direction` (a unit). */
+export function fittedCamera(direction: V3, centre: V3, size: V3, fov: number, aspect: number): CameraAt {
+  const distance = viewDistance(size, fov, aspect);
+  return { target: [...centre], position: [centre[0] + direction[0] * distance, centre[1] + direction[1] * distance, centre[2] + direction[2] * distance] };
+}
+
 /** What the view does with the camera as its scene is made with no turn open. */
 export type CameraPlan = { kind: "default" } | ({ kind: "keep" } & CameraAt) | { kind: "refit"; direction: V3 };
 

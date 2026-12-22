@@ -70,3 +70,25 @@ describe("the sides the page reads", () => {
     expect(sidesNow(core, steps)).toBe(now);
   });
 });
+
+describe("side numbers after a turn that changes nothing", () => {
+  const still = (id: string): Step => ({ id, name: id, material: "hardwood", regionIds: [], task: { type: "turn", moves: [{ about: "z", angle: 90 }, { about: "z", angle: 270 }] } as TurnStep });
+  const flat = (stepId: string, number: number) => side(stepId, FIRST_LIE, { side: number, sideName: `side ${number}`, stretch: number - 1 });
+  const numbers = (sides: StepSide[]) => sides.map((one) => [one.stepId, one.side, one.stretch, one.sideName]);
+
+  it("count it when it is added", () => {
+    const now = sidesNow([flat("a", 1), flat("b", 1)], [step("a"), still("n"), step("b")]);
+    expect(numbers(now)).toEqual([["a", 1, 0, "side 1"], ["n", 2, 1, "side 2"], ["b", 2, 1, "side 2"]]);
+  });
+
+  it("follow it when it is moved", () => {
+    const now = sidesNow([flat("n", 2), flat("a", 2)], [step("a"), still("n")]);
+    expect(numbers(now)).toEqual([["a", 1, 0, "side 1"], ["n", 2, 1, "side 2"]]);
+  });
+
+  it("drop it when it is taken out, the only turn or the last step", () => {
+    expect(numbers(sidesNow([flat("a", 1), flat("n", 2), flat("b", 2)], [step("a"), step("b")]))).toEqual([["a", 1, 0, "side 1"], ["b", 1, 0, "side 1"]]);
+    const two = [still("n"), step("a")];
+    expect(numbers(sidesNow([flat("n", 2), flat("a", 2), flat("m", 3)], two))).toEqual([["n", 2, 1, "side 2"], ["a", 2, 1, "side 2"]]);
+  });
+});

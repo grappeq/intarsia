@@ -10,6 +10,7 @@ import "./lookFaces.css";
 import type { LookChoice } from "../model/lookFaces";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
+import { cameraPlan, fittedCamera, keepAt, type V3 } from "../model/turnCamera";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
 import { rapidOf } from "../model/rapid";
@@ -75,6 +76,8 @@ interface Props {
   colors?: string[];
   /** Filled in as the camera is moved, and read when the view is set up again. */
   keepCamera?: KeptCamera;
+  /** The lie (`lieKey`) of the stock as drawn: the camera kept is put back while it is the same, and fitted anew from its side when it is another. */
+  lie?: string;
   /** The cell size the heights were simulated at, when they were thinned before they got here. */
   simulatedCell?: number;
   /**
@@ -117,7 +120,7 @@ interface Props {
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -233,19 +236,29 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // Until the user takes the camera, keep the whole board in view at any pane shape.
     let userMoved = false;
     controls.addEventListener("start", () => (userMoved = true));
-    if (keepCamera?.position && keepCamera.target) {
-      camera.position.set(...keepCamera.position);
-      controls.target.set(...keepCamera.target);
+    // The camera kept, while the stock lies as when it was placed; another lie is fitted anew, from the side the camera was on.
+    const plan = cameraPlan(keepCamera, lie);
+    const refit = plan.kind === "refit" ? plan.direction : null;
+    if (plan.kind === "keep") {
+      camera.position.set(...plan.position);
+      controls.target.set(...plan.target);
       controls.update();
       userMoved = true;
     }
+    const keep = () => keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
     controls.addEventListener("change", () => {
       setLookFrom(sideOfCamera(camera.position.z, thickness));
-      if (!keepCamera || !userMoved) return;
-      keepCamera.position = camera.position.toArray();
-      keepCamera.target = controls.target.toArray();
+      if (userMoved) keep();
     });
     const frame = () => {
+      if (refit) {
+        const to = fittedCamera(refit, [centre.x, centre.y, -thickness / 2], [width, depth, thickness], camera.fov, camera.aspect);
+        controls.target.set(...to.target);
+        camera.position.set(...(to.position as V3));
+        controls.update();
+        keep();
+        return;
+      }
       const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
       const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
       const distance = Math.max(width / 2 / Math.tan(horizontal), depth / 2 / Math.tan(vertical)) * 1.2;
@@ -260,20 +273,14 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       controls.target.set(...to.target);
       camera.position.set(...to.position);
       controls.update();
-      if (keepCamera) {
-        keepCamera.position = camera.position.toArray();
-        keepCamera.target = controls.target.toArray();
-      }
+      keep();
     };
     // To straight above the target, the target and the distance kept, so that the rings show: the view is made anew by this.
     lookDown.current = () => {
       userMoved = true;
       camera.position.set(...straightDownPosition(camera.position.toArray(), controls.target.toArray()));
       controls.update();
-      if (keepCamera) {
-        keepCamera.position = camera.position.toArray();
-        keepCamera.target = controls.target.toArray();
-      }
+      keep();
     };
     // Looks at a place, from the side the camera is on, no farther than the board's reach: the view then stays where it is put.
     aim.current = (place) => {
@@ -501,7 +508,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       stockGroup.current = null;
       modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot]);
+  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot]);
 
   useEffect(() => {
     modelOn.current = showModel;

@@ -3,6 +3,7 @@
 
 import type { Design, Step, StepSide } from "../core/types";
 import { insertionIndex, newStepSide } from "./pickingFace";
+import { sidesNow } from "./sidesNow";
 import { partShapesTaken, type Takes } from "./partShapeKinds";
 import type { StepType } from "../core/types";
 import { faceOfShape, isEdgeFace, isEdgeShape, isOtherFace, sidesWithFace } from "./shapeFaces";
@@ -33,7 +34,9 @@ export const partShapesPicked = (design: Pick<Design, "regions">, selection: rea
  * (`choice`), or, for shapes of an edge, to the first side that has that edge up: after that side's last step, which for the first side is before the turn. Otherwise at the end of the list, as it has
  * always gone, and the kinds that take a part's shapes are those of a list with no turn.
  */
-export function newStepPlace(sides: readonly StepSide[], choice: number | null, design: Pick<Design, "regions">, selection: readonly number[]): NewStepPlace {
+export function newStepPlace(said: readonly StepSide[], choice: number | null, design: Pick<Design, "regions">, selection: readonly number[], list?: readonly Step[]): NewStepPlace {
+  // With the list given, the sides of it as it is now: what the core said may be of the list before the last change.
+  const sides = sidesNow(said, list);
   // Shapes of an edge go to the side that has that edge up, whatever side the switch is on: the switch offers the sides a drawing is cut on.
   const edge = design.regions.find((region) => selection.includes(region.id) && isEdgeShape(region.feature));
   const edgeSide = edge ? (sidesWithFace(sides, faceOfShape(edge.feature))[0] ?? null) : null;

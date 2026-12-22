@@ -19,7 +19,7 @@ import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
-import { cameraPlan, copyCamera, directionOf, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
+import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
@@ -517,9 +517,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       onCamera();
       markCamera();
       if (keepCamera && userMoved && !turnOpen) {
-        keepCamera.position = camera.position.toArray();
-        keepCamera.target = controls.target.toArray();
-        keepCamera.lie = lie;
+        keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
       }
       render();
     });
@@ -907,11 +905,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance)).add(new THREE.Vector3(...carried));
       controls.update();
       markCamera();
-      if (refitKept && keepCamera) {
-        keepCamera.position = camera.position.toArray();
-        keepCamera.target = controls.target.toArray();
-        keepCamera.lie = lie;
-      }
+      if (refitKept) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
     };
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;

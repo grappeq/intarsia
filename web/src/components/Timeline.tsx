@@ -13,7 +13,7 @@ import { sidesNow } from "../model/sidesNow";
 import { lieOf, shownLying } from "../model/lying";
 import { lookChoices, seenFromNote } from "../model/lookFaces";
 import { useSeenFrom } from "../state/useSeenFrom";
-import { FIRST_LIE, sizeLying } from "../model/lie";
+import { FIRST_LIE, lieKey, sizeLying } from "../model/lie";
 import { snapshotGrid } from "../model/snapshotGrid";
 import { useSidesOf } from "../state/useStepSides";
 import { againstAt, againstBelowAt, hasAgainst } from "../model/againstSeen";
@@ -212,6 +212,8 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     const lie = faceView ? lieOf(faceView.seen.rotation) : null;
     return faceView && made.design && lie ? shownLying(firstParts, lie, sizeOfStock(made.design, result.thickness)) : partsHere;
   }, [faceView, firstParts, partsHere, made.design, result.thickness]);
+  // How the stock lies as it is drawn, by the point of the list or by the face it is looked at from: the camera is fitted anew where it changes.
+  const lieShown = lieKey(lieOf(faceView ? faceView.seen.rotation : sides.find((s) => s.stepId === result.steps[at - 1]?.stepId)?.rotation));
   const preview = useMemo<PocketPreview>(() => {
     const shown = at > 0 ? result.steps[at - 1] : null;
     // The file a step is part of gives the tools' names and the lines' numbers.
@@ -355,6 +357,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         underside={faceView ? undefined : result.snapshots[at].underside}
         colors={colors}
         keepCamera={camera.current}
+        lie={lieShown}
         simulatedCell={result.simulatedCell}
         origin={originOf(made.base.origin)}
         parts={parts}
