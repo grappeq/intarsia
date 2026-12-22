@@ -25,7 +25,8 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let Some((under, t)) = stock.underside() else {
         return;
     };
-    if crate::turn::unbuilt::on_edge(sides.lie(now)) {
+    // A round bar has its underside before any turn.
+    if now == 0 || crate::turn::unbuilt::on_edge(sides.lie(now)) {
         return;
     }
     let list = &sides.lists[now];

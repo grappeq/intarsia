@@ -25,6 +25,10 @@
 //!   the frame of the side up, is the underside: a height for each cell, `-t`
 //!   where that side is uncut. What is left at a cell is its top less its
 //!   underside.
+//! - **A round bar on the 4th axis** ([`round`]) is the arch of the bar where
+//!   another stock is flat: the view of a direction never cut, and the
+//!   underside where the direction opposite never was. It has its underside
+//!   from the first stock, before any turn.
 //! - **A cell is open** where the top has come down to the underside, to
 //!   within [`sim::THROUGH`]. An open cell is lowered to right through, `-t`
 //!   as the material lies: at the turn, and after each cut over the cells the
@@ -84,14 +88,18 @@ use crate::timeline::{Body, Timeline, Workpiece};
 use crate::tools::Tool;
 use crate::turn::{side_name, Face, Lie};
 
+mod bar;
 mod cubes;
 mod own;
+mod round;
 pub(crate) mod runs;
 // Slice 6f calls it, where a list turns to a slant; until then only the tests.
 #[cfg_attr(not(test), expect(dead_code))]
 mod walk;
 
+pub use bar::Shape;
 pub use cubes::Side;
+pub(crate) use round::Fresh;
 
 /// Material standing less than this above the face a turn puts down, mm,
 /// lets the stock lie flat: what the heights of a glue-up round off.
@@ -116,7 +124,8 @@ pub(crate) struct View {
     own: Vec<(u32, f32)>,
 }
 
-/// What the stock holds beside the view up, after a turn.
+/// What the stock holds beside the view up, after a turn; of a round bar
+/// from the first stock, with no view in it yet.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Aside {
     /// How the material lies for the view up: the frame of what follows.
@@ -159,6 +168,8 @@ pub(crate) struct Aside {
     runs: Option<Rc<runs::Runs>>,
     /// The cells of the view up this turn lowered (`own`).
     lowered: Rc<own::Lowered>,
+    /// The bar, where the stock is a round one on the 4th axis.
+    round: Option<round::Round>,
 }
 
 impl Aside {
@@ -346,6 +357,7 @@ impl Workpiece {
         let from = self.lie();
         // The side the turn ends; the pieces glued in on it are of it.
         let ending = self.side();
+        let round = self.aside.as_ref().and_then(|aside| aside.round);
         let mut glued_on = self.aside.as_ref().map(|aside| aside.glued_on.clone()).unwrap_or_default();
         glued_on.resize(self.bodies.len(), ending);
         let thick = to.size(size)[2];
@@ -395,6 +407,9 @@ impl Workpiece {
             }
             None => {
                 self.map = HeightMap { start, ..HeightMap::on(cell, nx, ny) };
+                if let Some(round) = round {
+                    self.map.z = round::laid(&round.arch(&block, to), nx);
+                }
                 self.owner = vec![0; n];
             }
         }
@@ -403,7 +418,7 @@ impl Workpiece {
         }
 
         // The underside: the face underneath, mirrored into this frame, `-t`
-        // where it was never cut. One pass over the cells gives it, how high
+        // where it was never cut (of a round bar, its arch from below). One pass over the cells gives it, how high
         // material stands on that face, and where a piece glued in from it
         // is reached; then, where a view at right angles has cut, the face
         // up is lowered and the underside raised by the cubes (`cubes`); a
@@ -414,7 +429,10 @@ impl Workpiece {
         debug_assert!(below.as_ref().is_none_or(|(_, flip)| flip.over));
         let glued_down = below.is_some() && self.bodies.iter().any(|body| body.face == down);
         let (dx, dy) = (nx.div_ceil(stride), ny.div_ceil(stride));
-        let mut under = vec![-t; n];
+        let mut under = match round.filter(|_| below.is_none()) {
+            Some(round) => round::laid(&round.under(&block, to), nx),
+            None => vec![-t; n],
+        };
         let mut shown = vec![f32::NEG_INFINITY; dx * dy];
         let mut glued = if glued_down { vec![f32::NAN; n] } else { Vec::new() };
         let mut glued_by = if glued_down { vec![0; n] } else { Vec::new() };
@@ -439,15 +457,19 @@ impl Workpiece {
         let mut runs = None;
         let sides = if views.iter().any(|view| cubes::axis_of(view.face) != axis) {
             own.get_or_insert_with(|| self.map.z.clone());
-            let all = views.iter().map(|view| (view.lie, view.map.z.as_slice())).chain([(to, self.map.z.as_slice())]);
-            let cubes = cubes::Cubes::of(block, size, all);
+            let cubes = {
+                let all = views.iter().map(|view| (view.lie, Cow::Borrowed(view.map.z.as_slice()))).chain([(to, Cow::Borrowed(self.map.z.as_slice()))]);
+                let all = round::for_cubes(round, &block, all.collect(), round::Uncut::Beside);
+                cubes::Cubes::of(block, size, all.iter().map(|(lie, z)| (*lie, z.as_ref())))
+            };
             cubes.lower(to, &mut self.map.z, Some(&mut under));
             // What they leave of each column, by their own cuts alone.
             let across = || views.iter().filter(|view| cubes::axis_of(view.face) != axis);
-            runs = if across().all(|view| view.own.is_empty()) {
+            runs = if round.is_none() && across().all(|view| view.own.is_empty()) {
                 runs::Runs::of(&cubes, to)
             } else {
                 let own: Vec<(Lie, Cow<[f32]>)> = across().map(|view| (view.lie, own::heights(&view.map.z, &view.own))).collect();
+                let own = round::for_cubes(round, &block, own, round::Uncut::Nothing);
                 runs::Runs::of(&cubes::Cubes::of(block, size, own.iter().map(|(lie, z)| (*lie, z.as_ref()))), to)
             };
             let aside = views.iter().filter(|view| view.face != down);
@@ -491,7 +513,7 @@ impl Workpiece {
         let sides = (!sides.is_empty()).then(|| Rc::new(sides));
         let lowered = Rc::new(own.map(|own| own::Lowered::of(&own, &self.map.z)).unwrap_or_default());
         let runs = runs.map(Rc::new);
-        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, size, views, under, glued, glued_by, shown, sides, runs, lowered }));
+        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, size, views, under, glued, glued_by, shown, sides, runs, lowered, round }));
         if in_glued {
             self.settle();
         }
@@ -628,7 +650,8 @@ impl Workpiece {
     }
 
     /// After a turn, the underside per cell of the view up, as the side up
-    /// sees it, and how thick the material is as it lies. None before.
+    /// sees it, and how thick the material is as it lies. None before, but
+    /// of a round bar, which has it from the first stock.
     pub(crate) fn underside(&self) -> Option<(&[f32], f32)> {
         self.aside.as_ref().map(|aside| (aside.under.as_slice(), aside.thickness))
     }
@@ -649,7 +672,7 @@ impl Workpiece {
     /// up as it first lay, the face underneath turned over about Y, an edge
     /// by the one quarter turn about X or Y that brings it up). With it the
     /// byte of who cut into a part there, empty for a face never cut. Before
-    /// the first turn, the face first up alone.
+    /// the first turn, the face first up alone; of a round bar any.
     pub(crate) fn seen_from(&self, face: Face) -> Option<(Lie, HeightMap, Vec<u8>)> {
         if face == self.up() {
             return Some((self.lie(), self.map.clone(), self.cut_by.clone()));
@@ -660,9 +683,16 @@ impl Workpiece {
         let Some(view) = view.filter(|view| !across && view.face == opposite(self.up())) else {
             // Read cube by cube, every view counted.
             let block = crate::sheet::Block::of(aside.size, self.map.cell);
-            let all = aside.views.iter().map(|view| (view.lie, view.map.z.as_slice())).chain([(self.lie(), self.map.z.as_slice())]);
-            let cubes = cubes::Cubes::of(block, aside.size, all);
-            let (lie, z) = cubes.seen(face, view.map(|view| (view.lie, view.map.z.as_slice())));
+            let all = aside.views.iter().map(|view| (view.lie, Cow::Borrowed(view.map.z.as_slice()))).chain([(self.lie(), Cow::Borrowed(self.map.z.as_slice()))]);
+            let all = round::for_cubes(aside.round, &block, all.collect(), round::Uncut::Beside);
+            let cubes = cubes::Cubes::of(block, aside.size, all.iter().map(|(lie, z)| (*lie, z.as_ref())));
+            // Never cut, a round bar is seen as its arch, but from its ends.
+            let arch = aside.round.filter(|_| view.is_none() && cubes::axis_of(face) != 0).map(|round| {
+                let lie = cubes::page_lie(face);
+                (lie, round::laid(&round.arch(&block, lie), block.lying(lie).n[0]))
+            });
+            let own = view.map(|view| (view.lie, view.map.z.as_slice())).or(arch.as_ref().map(|(lie, z)| (*lie, z.as_slice())));
+            let (lie, z) = cubes.seen(face, own);
             let lying = block.lying(lie);
             let map = HeightMap { z, cell: self.map.cell, nx: lying.n[0], ny: lying.n[1], start: lying.start };
             return Some((lie, map, view.map_or_else(Vec::new, |view| view.cut_by.clone())));

@@ -17,6 +17,7 @@
 
 mod angle;
 mod angles;
+mod crown;
 mod held;
 mod lock;
 mod module;
@@ -24,6 +25,8 @@ mod refused;
 
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
+pub(crate) use crown::crown_said;
+pub use crown::FROM_THE_CROWN;
 pub use held::{Bar, BarShape, Held};
 pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module};

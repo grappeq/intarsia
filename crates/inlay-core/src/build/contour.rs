@@ -874,6 +874,7 @@ pub(super) fn contour(
     }
     let held = bands.iter().any(|b| tabbed(b) && !b.regions.is_empty());
     said.say(&mut ctx.warnings);
+    ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
     if tabs && left > 0 {
         thick.sort_by(f64::total_cmp);
         let (width, thick) = (

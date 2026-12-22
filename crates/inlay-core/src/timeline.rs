@@ -78,26 +78,12 @@ pub struct Workpiece {
     /// kept with the view it was glued in on.
     pub(crate) bodies: Vec<Body>,
     /// After a turn: the views that are not up, and the underside as the side
-    /// up sees it. None before the first turn.
+    /// up sees it. None before the first turn, but of a round bar, which has
+    /// its underside from the first stock.
     pub(crate) aside: Option<Rc<crate::views::Aside>>,
 }
 
 impl Workpiece {
-    /// The fresh stock on its grid, with the byte of who cut into a part
-    /// where `parts` are checked.
-    fn on(grid: Grid, parts: bool) -> Self {
-        let map = grid.block();
-        let owner = vec![0; map.z.len()];
-        let cut_by = if parts { vec![0; map.z.len()] } else { Vec::new() };
-        Self {
-            map,
-            owner,
-            cut_by,
-            bodies: Vec::new(),
-            aside: None,
-        }
-    }
-
     /// Puts material on the stock: `under` and `top` per cell of the window
     /// from cell (`x0`, `y0`), `w` cells wide; NaN in `under` where there is
     /// none.
@@ -1000,7 +986,7 @@ fn taken_through(
     // again only for another stock or another check.
     let first_key = hash_of(base, &[&format!("{check_key:?}")]);
     if cache.first.as_ref().is_none_or(|(key, ..)| *key != first_key) {
-        let fresh = Workpiece::on(grid, false);
+        let fresh = Workpiece::first(project, grid, false, stride);
         let mut first = fresh.snapshot(stride, thickness);
         if !parts_checked.is_empty() {
             (first.against, first.against_kinds) = against::thinned(&fresh.map, &parts_checked, &[], &[], smallest, stride);
@@ -1013,7 +999,7 @@ fn taken_through(
     }
     let (_, first, fresh_held) = cache.first.clone().unwrap();
     let stock = if resume == 0 {
-        Workpiece::on(grid, !checked.is_empty())
+        Workpiece::first(project, grid, !checked.is_empty(), stride)
     } else {
         let mut kept = (**cache.outcomes[&keys[resume - 1]].after.as_ref().unwrap()).clone();
         // Taken through without the check, it has no byte of who cut.
@@ -2412,7 +2398,7 @@ pub fn wood_before(
     let grid = Grid::of(project)?;
     let keys = keys_of(project, parts).keys;
     let stock = match index.checked_sub(1) {
-        None => Rc::new(Workpiece::on(grid, false)),
+        None => Rc::new(Workpiece::first(project, grid, false, 1)),
         Some(last) => {
             let kept = |cache: &Cache| cache.outcomes.get(&keys[last]).and_then(|outcome| outcome.after.clone());
             match kept(cache) {

@@ -75,6 +75,7 @@ pub(super) fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String
         .iter()
         .map(|b| b.depth)
         .fold(f64::NEG_INFINITY, f64::max);
+    ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
     // As deep as the stock or deeper, the pocket's shapes come out as holes.
     let past = (deepest - thickness).max(0.0);
     if deepest >= thickness {
