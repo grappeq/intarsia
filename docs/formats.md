@@ -1325,9 +1325,21 @@ for a part turned in its place by a whole number of quarter turns and standing i
 material; any other is refused in words. With an edge up the cuts are held against the
 part as that edge sees it, each place (`at`) on that edge's page, and material left is said
 from an edge only where more than a cell of it stands. Where the part's map for that edge is
-not at hand, the side is named to the end of the list, in words and in `notCheckedOn`. What is left between the sides and what still joins are not said, in words; once
-a step has cut the material standing on an edge, the last two go unsaid to the end of the
-list. A glue-up, a sawing off and an inlay's steps are refused with an edge up, and after a
+not at hand, the side is named to the end of the list, in words and in `notCheckedOn`. With an
+edge up at the end of the list, what is left between the sides, what still joins and the tabs
+held are not said, in words and as `betweenUnsaid` (`endsOnEdge`). With a face up they are said,
+also after a cut on an edge: a thickness with an end that such a cut made is known to a cell, and
+is given with what it is said to (`saidTo`; `thickestSaidTo` for a joint's thickest, `leftSaidTo`
+for what is left of a tab) and, where it is no more than that, as `perhapsCutThrough`. A place
+left between with such an end gives its least as `thinnest`, the one to read there, and beside it
+`thickestAt` and `thickestSaidTo`, where its thickest stands and what that is said to. Of the part,
+`thickest`, `thickestSaidTo`, `at`, `between` and `lastCut` are of the thickest place, and
+`thinnest`, `thinnestAt` and `saidTo` of the least at such places. At one, `shortBy` is the least
+that stands and `meets` the depth that first meets the edge's cut, not one that clears it
+everywhere. `brokenIntoBeside` says the face's cut has already broken into the edge's beside the
+place: all that stands there is said, often only the wall of a round hole, and it has no `lastCut`,
+no step being told it stops short of it. A glue-up, a sawing off and an
+inlay's steps are refused with an edge up, and after a
 step that cut the material standing on an edge. Locating holes, and the files of a side
 measured from a locator hole, are refused where a quarter turn (by 90 or 270) counts above
 them, a turn that only turns the material over or spins it half round not counting as one;

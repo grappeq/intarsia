@@ -16,10 +16,13 @@ mod edge_list;
 mod edge_time;
 mod freed;
 mod glued;
+mod runs;
+mod runs_time;
 mod sheet;
 mod sides;
 mod slant_measure;
 mod spun;
+pub(crate) mod stood;
 mod turns;
 
 /// The plate: 60.03 wide and 40 deep, so neither square nor a whole number

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRinged, placeThickness, ringsOf, sideUpLie, straightDown, thicknessLabel, type JoinedModel } from "./joinedRings";
+import { isRinged, placeThickness, ringsOf, sideUpLie, straightDown, thicknessLabel, type JoinedModel, placeLabel } from "./joinedRings";
 
 const board = { width: 120, height: 60 };
 const Y = [[-1, 0, 0], [0, 1, 0], [0, 0, -1]];
@@ -144,5 +144,17 @@ describe("which rings are drawn", () => {
   it("is only the ringed one while it is not, and none where no place is ringed", () => {
     expect(rings.filter((r) => ringVisible(r, { model: 0, place: 1 }, false)).map((r) => r.place)).toEqual([1]);
     expect(rings.filter((r) => ringVisible(r, null, false))).toEqual([]);
+  });
+});
+
+describe("a ring of a place read from a cut on an edge", () => {
+  it("says how far it is said to and that it is perhaps cut through", () => {
+    expect(placeLabel({ at: [1, 1], thickest: 0.4 })).toBe("0.4 mm");
+    expect(placeLabel({ at: [1, 1], thickest: 0.4, thickestSaidTo: 0.1 })).toBe("0.4 mm, to 0.1 mm");
+    expect(placeLabel({ at: [1, 1], thickest: 0.4, thinnest: 0.4, saidTo: 0.1 })).toBe("0.4 mm, to 0.1 mm");
+    expect(placeLabel({ at: [1, 1], thickest: 0.4, thinnest: 0.1, saidTo: 0.1 })).toBe("0.4 mm");
+    expect(placeLabel({ at: [1, 1], thickest: 0.1, thickestSaidTo: 0.1, perhapsCutThrough: true })).toBe("0.1 mm, to 0.1 mm, perhaps cut through");
+    expect(placeLabel({ at: [1, 1], kind: "tab", thickest: 1, left: 0.08, leftSaidTo: 0.1, cutIntoFrom: 2 })).toBe("0.08 mm, to 0.1 mm, perhaps cut through");
+    expect(placeLabel({ at: [1, 1] })).toBe("");
   });
 });

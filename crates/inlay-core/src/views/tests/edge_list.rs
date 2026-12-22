@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::against::{Grid, Maps, ModelMap};
-use crate::between::end::{NOT_CHECKED_ON_EDGE, NOT_SAID_AFTER_EDGE};
+use crate::between::end::NOT_CHECKED_ON_EDGE;
 use crate::project::{Layer, PlacedModel, Task, Up};
 use crate::turn::tests::step;
 use crate::turn::unbuilt::{AFTER_EDGE, ON_EDGE};
@@ -103,11 +103,11 @@ fn checked() -> (Project, Maps) {
 }
 
 /// Laid down again after a step on an edge, the part is checked from each
-/// face as before, but what is left between the sides and what still joins
-/// it are not said, in a line; on the side on the edge it is not checked,
-/// in a line. Without the step on the edge both are said.
+/// face as before, and what is left between the sides and what still joins it
+/// are said, as without the step on the edge; on the side on the edge it is
+/// not checked, in a line.
 #[test]
-fn after_a_cut_on_an_edge_what_is_left_between_is_not_said() {
+fn after_a_cut_on_an_edge_what_is_left_between_is_said() {
     let (p, maps) = checked();
     let run = |steps: Vec<Step>| timeline_with(&Project { steps, ..p.clone() }, &mut Cache::default(), Some(&maps)).unwrap();
     let head = vec![pocket("a", 1, 4.0), turn("t", Axis::Y), pocket("b", 1, 4.0)];
@@ -115,8 +115,8 @@ fn after_a_cut_on_an_edge_what_is_left_between_is_not_said() {
     steps.extend([by("q", Axis::X, 90), pocket("c", 0, 1.0), by("back", Axis::X, 270), pocket("d", 0, 1.0)]);
     let t = run(steps.clone());
     let part = &t.models[0].turned;
-    assert_eq!(part.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 3."), NOT_SAID_AFTER_EDGE.to_string()]);
-    assert!(part.left_between.is_none() && part.still_joined.is_none());
+    assert_eq!(part.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 3.")]);
+    assert!(part.still_joined.is_some());
     assert_eq!(part.sides.len(), 4);
     assert_eq!(part.sides[3].face, Face::Bottom);
     assert!(part.sides[2].tied.is_none() && part.sides[2].drawn.is_none() && part.sides[2].end.is_none());

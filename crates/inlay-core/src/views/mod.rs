@@ -18,7 +18,9 @@
 //!   view took (`cubes`): up to a cell more material than stands, never
 //!   less. A hole into an edge that breaks out of no face up is not seen
 //!   from above: the edge's view keeps it, and shows it again when that edge
-//!   comes up. Where no view at right angles has cut, no cell changes.
+//!   comes up. Where no view at right angles has cut, no cell changes. What
+//!   those views leave of each column is kept beside the views ([`runs`]):
+//!   what stands in it, at any step of the stretch, is read from that.
 //! - **Two opposite sides**: the view of the face underneath, mirrored into
 //!   the frame of the side up, is the underside: a height for each cell, `-t`
 //!   where that side is uncut. What is left at a cell is its top less its
@@ -67,6 +69,7 @@
 //! kept by the face, so that after a second turn over side 3 finds side 1's
 //! cuts.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -82,6 +85,8 @@ use crate::tools::Tool;
 use crate::turn::{side_name, Face, Lie};
 
 mod cubes;
+mod own;
+pub(crate) mod runs;
 
 pub use cubes::Side;
 
@@ -103,6 +108,9 @@ pub(crate) struct View {
     map: HeightMap,
     owner: Vec<u8>,
     cut_by: Vec<u8>,
+    /// The cells of the map a turn lowered by other views' cuts and no cut
+    /// from this face has lowered since, each with its own height (`own`).
+    own: Vec<(u32, f32)>,
 }
 
 /// What the stock holds beside the view up, after a turn.
@@ -143,6 +151,11 @@ pub(crate) struct Aside {
     /// Each view that is neither up nor underneath, thinned for drawing as
     /// it stood at the turn ([`Side`]). None where there is none.
     sides: Option<Rc<Vec<Side>>>,
+    /// What the views at right angles to the one up leave of its columns,
+    /// once for every stock of the stretch. None where none has cut.
+    runs: Option<Rc<runs::Runs>>,
+    /// The cells of the view up this turn lowered (`own`).
+    lowered: Rc<own::Lowered>,
 }
 
 impl Aside {
@@ -340,6 +353,7 @@ impl Workpiece {
         let block = crate::sheet::Block::seen(size, cell, from, [self.map.nx, self.map.ny]);
         let crate::sheet::Lying { n: [nx, ny], start, .. } = block.lying(to);
         let parts = !self.cut_by.is_empty();
+        let own = self.aside.as_ref().map(|aside| aside.lowered.still(&self.map.z)).unwrap_or_default();
         let mut views: Vec<Rc<View>> = self.aside.take().map(|aside| aside.views.clone()).unwrap_or_default();
         views.retain(|view| view.face != from.up());
         views.push(Rc::new(View {
@@ -348,15 +362,22 @@ impl Workpiece {
             map: std::mem::replace(&mut self.map, HeightMap::on(cell, 0, 0)),
             owner: std::mem::take(&mut self.owner),
             cut_by: std::mem::take(&mut self.cut_by),
+            own,
         }));
 
         // The face that comes up: as it was last cut, in the frame as the
         // material now lies; else a fresh face.
         let up = to.up();
         let n = nx * ny;
+        // Its own heights, where a turn before lowered it.
+        let mut own: Option<Vec<f32>> = None;
         match views.iter().position(|view| view.face == up) {
             Some(k) => {
                 let view = Rc::try_unwrap(views.remove(k)).unwrap_or_else(|kept| (*kept).clone());
+                if !view.own.is_empty() {
+                    let heights = own::heights(&view.map.z, &view.own);
+                    own = Some(Flip::between(view.lie, to, &view.map).cells(&heights));
+                }
                 if view.lie == to {
                     (self.map, self.owner, self.cut_by) = (view.map, view.owner, view.cut_by);
                 } else {
@@ -412,10 +433,20 @@ impl Workpiece {
             }
         }
         let axis = cubes::axis_of(up);
+        let mut runs = None;
         let sides = if views.iter().any(|view| cubes::axis_of(view.face) != axis) {
+            own.get_or_insert_with(|| self.map.z.clone());
             let all = views.iter().map(|view| (view.lie, view.map.z.as_slice())).chain([(to, self.map.z.as_slice())]);
             let cubes = cubes::Cubes::of(block, size, all);
             cubes.lower(to, &mut self.map.z, Some(&mut under));
+            // What they leave of each column, by their own cuts alone.
+            let across = || views.iter().filter(|view| cubes::axis_of(view.face) != axis);
+            runs = if across().all(|view| view.own.is_empty()) {
+                runs::Runs::of(&cubes, to)
+            } else {
+                let own: Vec<(Lie, Cow<[f32]>)> = across().map(|view| (view.lie, own::heights(&view.map.z, &view.own))).collect();
+                runs::Runs::of(&cubes::Cubes::of(block, size, own.iter().map(|(lie, z)| (*lie, z.as_ref()))), to)
+            };
             let aside = views.iter().filter(|view| view.face != down);
             aside.map(|view| cubes.side(view.face, Some((view.lie, &view.map.z)), stride)).collect()
         } else {
@@ -455,7 +486,9 @@ impl Workpiece {
         let shown = Rc::new(shown);
         let side = ending + 1;
         let sides = (!sides.is_empty()).then(|| Rc::new(sides));
-        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, size, views, under, glued, glued_by, shown, sides }));
+        let lowered = Rc::new(own.map(|own| own::Lowered::of(&own, &self.map.z)).unwrap_or_default());
+        let runs = runs.map(Rc::new);
+        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, size, views, under, glued, glued_by, shown, sides, runs, lowered }));
         if in_glued {
             self.settle();
         }
@@ -595,6 +628,12 @@ impl Workpiece {
     /// sees it, and how thick the material is as it lies. None before.
     pub(crate) fn underside(&self) -> Option<(&[f32], f32)> {
         self.aside.as_ref().map(|aside| (aside.under.as_slice(), aside.thickness))
+    }
+
+    /// What the views at right angles to the one up leave of its columns,
+    /// made at the turn. None before a turn, and where none has cut.
+    pub(crate) fn runs(&self) -> Option<&runs::Runs> {
+        self.aside.as_ref()?.runs.as_deref()
     }
 
     /// The stock seen from any of the six faces, and the frame it is given
@@ -780,4 +819,4 @@ fn num(v: f64) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

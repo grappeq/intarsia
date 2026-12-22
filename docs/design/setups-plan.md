@@ -520,7 +520,7 @@ plate thinner than it is wide and deep, it is the cell it was.
 | A part's shapes | built, from the part as that side sees it | built, for a part turned by quarter turns in its place; another angle is refused in words |
 | Cut below the bottom, stick-out, heights | read the thickness as it lies | the same |
 | Check against the part | made | made from the edge the cut was made on, since slice 5b, against the part's map for that edge. Where that map is not at hand it is not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) to the end of the list |
-| Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words and as a fact (`betweenUnsaid`: `cutOnEdge`) | not said, in words and as a fact (`endsOnEdge`) |
+| Left between two sides, what still joins | said; after a cut on an edge, a thickness with an end that cut made is said to a cell (slice 5c) | not said, in words and as a fact (`endsOnEdge`) |
 | Glue-up, sawing off, inlay steps | built, unless an edge has been cut before: then refused | refused |
 | Locating holes, a file measured from a locator hole | after turns over only, as before | refused |
 
@@ -813,6 +813,112 @@ and the tabs held, once an edge has been cut, through the cubes.
 - *Done when* a plate with a pocket from above and a hole from an edge that leave 0.4 mm
   between them says that web, and a hole that breaks into the pocket says it open.
 
+**Slice 5c, as designed** (2026-12-22, before building; the owner chose the wording
+"0.4 mm, to 0.1 mm" and "perhaps cut through" as planned).
+
+*What a column holds.* With a face up, a column of the view up is a top and an
+underside, as before, and beside them **what the views at right angles leave of it**:
+the runs of its cubes that hold material by every view along the two other axes
+(`Cubes::holds`, the view's own axis left out). A run is kept as the heights of its
+first cube's upper face and its last cube's lower face, as the material lies.
+
+- **Made at the turn**, where the cubes are made already, and kept with the views
+  aside, once for every stock of the stretch: no view at right angles changes while a
+  face is up. Only a column of which such a view took a cube has runs; every other
+  column has none and is read as it was, to the bit. A list with no cut on an edge
+  makes none.
+- **The stretches of material in a column**, at any step of the stretch, are its runs
+  cut down to what lies between its top and its underside as they are then. A column
+  with no runs kept is one stretch, top to underside. A column with no stretch is open.
+- **Each end of a stretch is exact or to a cell.** Exact where it is the column's own
+  top or underside: a cut from the face up or underneath, or that face uncut. To a
+  cell where it is the end of a run: there a view at right angles took the next cube.
+  A top that the turn lowered to a run's end, and no cut from above has lowered since,
+  is to a cell.
+- **Which edge took the cube past an end** is read from the cubes: the first or the
+  last of the block along that view's axis. The side said for it is the last side with
+  that edge up that a step cut on. The step is not named.
+
+*What reads the stretches* (`between/stands.rs`, in the place of its top less its
+underside):
+
+| | Reads | Says |
+|---|---|---|
+| Open | no stretch | as before |
+| Thickness of a column, for what still joins and for a tab | the stretches added up: the material in the column | with its cell where an end of any is to a cell |
+| Left between | each stretch whose two ends are both cuts (below the face up, above the face underneath, or a run's end), off every part and every tab; of a column, the thinnest such | its least, with its cell where an end is to a cell; the two sides, an edge's among them |
+| The step told it stops short | only a step from the face up or underneath that cut last there, and not beside a break into the edge's cut | "Stops 0.4 mm, to 0.1 mm, short of the cut from side 2", and the depth that meets the run's end |
+| A tab | thinner than as cut by the column's thickness; cut into from an edge where a run's end lies in its column and no step from a face is found | the edge's side, no step |
+| Perhaps cut through | a thickness said to a cell that is no more than a cell | a fact on the joint, the tab and the place; in words on the step that made the tab |
+
+- **How far a thickness is said to**: one cell for each end to a cell that it is read
+  from. A stretch between a pocket's floor and a hole from an edge is said to a cell;
+  one between two holes from edges, or a column's stretches added up over a hole, to
+  two or more. It is perhaps cut through where it is no more than what it is said to.
+  Found in building part A: an end to a cell can lie half a cell either way, since a
+  hole's wall is where the simulation's cells put it, so "never less than stands"
+  holds along a view's depth only.
+- **A place with an edge's cut at an end is said by its least** (`thinnest`), over a
+  round hole's axis: `saidTo`, `at`, the two sides and the last cut are of the cell it
+  stands at. Every step that is the later at some of its cells is told
+  by the least there, with the depth that first meets the edge's cut. `thickest` is given
+  beside it as a fact, with where it stands and what it is said to (`thickestAt`,
+  `thickestSaidTo`): over a round hole it is the hole's wall falling away. A place
+  between two faces is said by its thickest, as before.
+- **Broken into**: where a face's cut has reached the edge's in a column beside the place,
+  all that stands beside the break is said on the part as any place is, by its least, with
+  the fact that it stands beside an opening (`brokenIntoBeside`, `between/broken.rs`): a
+  web, and a round hole's own wall falling away from the break. The step is not told it
+  stops short of such a place (no warning, no `shortOf`, no `lastCut`): there its cut has met
+  the edge's, and what stands beside is said on the part. A place against an edge's cut
+  with no break beside it is told as before.
+  The reason: a rule that guesses which material is only a hole's wall was built three
+  times, and each time hid a web that stands (over the narrower section of a stepped hole,
+  past a drill's cone, over the level end of a roof that slopes first). So nothing that
+  stands between two cuts is left out. What it costs: beside a round hole broken into the
+  least is the first cube of its wall, a cell, and a web that hangs together with that
+  wall has no figure of its own; and the step of a shallower pocket beside the break is not
+  told either.
+- **A step short of both kinds**, a web between two faces and one against an edge's cut, is
+  warned of both; `shortOf` holds the one whose depth that meets is the greater.
+- **A part with both kinds** gives its thickest over all its places, with `at`, `between`,
+  `lastCut` and `thickestSaidTo` of where that stands; and beside it `thinnest`, the least
+  against an edge's cut, with its `saidTo` and `thinnestAt`.
+  `perhapsCutThrough` is of any of its places, and of a place
+  where any of its cells is no thicker than that cell is said to.
+- **A part the cuts from an edge free** is warned of on the last step that cut on an edge,
+  where nothing joins it at the end and no step was found to cut it loose
+  (`between/freed.rs`): the simulation sees no step reach through. It is freed where the
+  board, with what those cuts alone opened put back, still held it; so a part that is all
+  there is of the material is not.
+- **Tabs cut standing on an edge** are also said not to be held on the step that made them.
+- **What still joins** gives the thickest and the thinnest each its own `saidTo`
+  (`thickestSaidTo`): perhaps cut through is judged by the thickest's.
+- **A view keeps its own heights** beside what a turn lowered it to (part A), so that
+  another face's cut running out over an edge is not read as that edge's cut.
+- **Said again after an edge cut**, with a face up at the end: what is left between,
+  what still joins, the tabs held, and the places in the 3D view's difference.
+  `betweenUnsaid` no longer says `cutOnEdge`, and its line is gone.
+- **With an edge up at the end** it all stays unsaid, as `endsOnEdge` and in its
+  words: the part as the edge underneath sees it is not at hand.
+
+The limits kept:
+
+- Material hangs together by columns side by side, as before this slice: two columns
+  whose stretches lie at different heights are still taken as joined.
+- A wall thin sideways, between a pocket's wall and a hole from an edge beside it, is
+  not said: nor was a wall between two pockets from above.
+- An edge's step is not named: only its side.
+- A glue-up, a sawing off and an inlay's steps stay refused once an edge has been cut.
+
+**Slice 5c is built** (2026-12-22, core, wasm, the agent's words; of the page only the text
+of existing lines). Its done-tests are in the core (`build/tests/turned/edge_web.rs`,
+`edge_round.rs`, `edge_break.rs`, `edge_kinds.rs`, `edge_tabs.rs`,
+`between/tests/edge_webs.rs`, `edge_breaks.rs`, `stretches*.rs`, `views/tests/runs*.rs`).
+Left for a page slice, for the owner to see first: the `notSaid` line of tabs cut on an edge
+has no row on the card (it is a step's warning); the 3D view's difference picture after an
+edge cut was not looked at.
+
 **What waits for slice 6**: a lie at an angle beside the 24; the bar's shape, and the
 fresh view of a bar seen at a slant; the walk, timed first; the cell sized by the widest
 view; the views kept by direction; the stock given to the page by angle. At a slant,
@@ -831,7 +937,7 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
 | The turn in the file | A turn to an angle, `to`, is refused on reading in version 24 | Slice 6, a new version |
 | The cell's size | By the widest view, not the largest face | Slice 6 |
 | The check's sides: `Kept`, `SideCheck.face`, `Asked`, the two faces `between/end.rs` reads | In 5b they take the four edges, which `Face` names already. By direction, a face or an angle, in slice 6 | Twice, each time a small change. Only the part's map is made free of the six faces in 5b |
-| What the page is given: `face`, `notCheckedOn`, `betweenUnsaid` | The same names. After 5b `notCheckedOn` is empty where it named an edge | Nothing now. An angle is given beside `face` in slice 6 |
+| What the page is given: `face`, `notCheckedOn`, `betweenUnsaid` | The same names. After 5b `notCheckedOn` is empty where it named an edge; after 5c `betweenUnsaid` says only `endsOnEdge` | Nothing now. An angle is given beside `face` in slice 6 |
 
 ### For the owner
 

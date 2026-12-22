@@ -235,11 +235,11 @@ describe("a step on an edge's shapes, as the page's control does it", () => {
 });
 
 describe("the check's facts of what it did not look at", () => {
-  const part = { notCheckedOn: [2], betweenUnsaid: "cutOnEdge", sides: [{ side: 1, face: "top" }, { side: 2, face: "front", notChecked: true }] } as unknown as PartChecked;
+  const part = { notCheckedOn: [2], betweenUnsaid: "endsOnEdge", sides: [{ side: 1, face: "top" }, { side: 2, face: "front", notChecked: true }] } as unknown as PartChecked;
 
   it("says the sides and why what lies between the sides is not said, as facts", () => {
     const said = notCheckedAs(part).notChecked!;
-    expect(said).toMatchObject({ onSides: [2], sideNames: ["Side 2"], betweenSidesUnsaid: "cutOnEdge" });
+    expect(said).toMatchObject({ onSides: [2], sideNames: ["Side 2"], betweenSidesUnsaid: "endsOnEdge" });
     expect(said.says).toContain("The part as the edge sees it was not at hand");
     expect(notCheckedAs({ sides: [] } as unknown as PartChecked)).toEqual({});
   });

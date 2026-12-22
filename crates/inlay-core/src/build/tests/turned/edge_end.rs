@@ -6,7 +6,7 @@
 
 use super::through_a_list::{cuts, drilling, placing, plate, taken, taken_on_edges, turn, ACROSS, AT, LIFT, OFF, OVER, UP, WHOLE};
 use crate::against::{Grid, Maps, ModelMap};
-use crate::between::end::{NOT_CHECKED_ON_EDGE, NOT_SAID_AFTER_EDGE};
+use crate::between::end::NOT_CHECKED_ON_EDGE;
 use crate::between::SideCheck;
 use crate::parts::Parts;
 use crate::project::{PlacedModel, Project};
@@ -62,7 +62,7 @@ fn the_end_reads_the_lie_cut_in(size: [f64; 3], spin: Spin) {
         }
         let turned = &t.models[0].turned;
         assert!(turned.not_checked_on.is_empty() && turned.sides.iter().all(|s| !s.not_checked), "{why}: {:?}", turned.not_checked_on);
-        assert_eq!(turned.not_said, [NOT_SAID_AFTER_EDGE.to_string()], "{why}");
+        assert!(turned.not_said.is_empty(), "{why}: {:?}", turned.not_said);
         let front = last_of(&t, Face::Front);
         let end = front.end.unwrap_or_else(|| panic!("{why}: the end says nothing of the front edge, side {}", front.side));
         let places = front.places.clone().unwrap_or_else(|| panic!("{why}: no places of the front edge"));

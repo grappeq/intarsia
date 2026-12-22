@@ -146,8 +146,9 @@ impl Cubes {
                         last[za][at] = last[za][at].min(n[za] as i32 - 1 - k);
                     }
                     // Two opposite faces cut to meet: nothing is left between.
+                    // Each keeps the cubes it took: see `taker`.
                     if second && f64::from(h) + f64::from(met[za][at]) + t <= THROUGH {
-                        (first[za][at], last[za][at]) = (n[za] as i32, -1);
+                        first[za][at] = first[za][at].max(last[za][at] + 1);
                     } else if !second {
                         met[za][at] = h;
                     }
@@ -166,6 +167,10 @@ impl Cubes {
         Cubes { block, size, first, last }
     }
 
+    pub(super) fn block(&self) -> Block {
+        self.block
+    }
+
     /// Whether any view along `axis` of the block has cut a cube.
     pub(crate) fn cut(&self, axis: usize) -> bool {
         !self.first[axis].is_empty()
@@ -173,7 +178,7 @@ impl Cubes {
 
     /// The first and the last cube along `axis` of the column through cube
     /// `c` that hold material by the views along it.
-    fn range(&self, axis: usize, c: [usize; 3]) -> (i32, i32) {
+    pub(super) fn range(&self, axis: usize, c: [usize; 3]) -> (i32, i32) {
         if self.first[axis].is_empty() {
             return (0, self.block.n[axis] as i32 - 1);
         }
@@ -188,6 +193,27 @@ impl Cubes {
         (0..3).filter(|&axis| axis != skip).all(|axis| {
             let (first, last) = self.range(axis, c);
             (first..=last).contains(&(c[axis] as i32))
+        })
+    }
+
+    /// The face, as the material first lay, of a view along an axis other
+    /// than `skip` that took cube `c`; None where none did. Where views along
+    /// both other axes took it, the one along the lower axis; where two
+    /// opposite faces did, the one that did not take the whole column, since
+    /// a cell cut to meet the other face's cut is lowered to right through,
+    /// and of two that did, the left or the front.
+    pub(super) fn taker(&self, c: [usize; 3], skip: usize) -> Option<Face> {
+        const ENDS: [[Face; 2]; 3] = [[Face::Left, Face::Right], [Face::Front, Face::Back], [Face::Top, Face::Bottom]];
+        (0..3).filter(|&axis| axis != skip).find_map(|axis| {
+            let (first, last) = self.range(axis, c);
+            let at = c[axis] as i32;
+            let whole = first >= self.block.n[axis] as i32;
+            match (at < first, at > last) {
+                (false, false) => None,
+                (true, true) if whole && last >= 0 => Some(ENDS[axis][1]),
+                (true, _) => Some(ENDS[axis][0]),
+                (false, true) => Some(ENDS[axis][1]),
+            }
         })
     }
 

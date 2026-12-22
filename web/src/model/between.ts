@@ -48,6 +48,20 @@ export function mmOne(n: number): string {
   return text.includes(".") ? text : `${text}.0`;
 }
 
+/** How far a thickness is said to, to go after it: ", to 0.1 mm". Rounded up to a hundredth, as the core's words round it. Nothing where it is exact. */
+export function toWords(saidTo: number | undefined): string {
+  return usable(saidTo) && saidTo > 0 ? `, to ${mmShort(Math.ceil(saidTo * 100 - 0.01) / 100)} mm` : "";
+}
+
+/** The words for a thickness that is no more than what it is said to. */
+export const PERHAPS = ", perhaps cut through";
+const perhapsWords = (perhaps: boolean | undefined) => (perhaps ? PERHAPS : "");
+
+/** The further of two "said to": undefined where both are exact. */
+export function furthest(a: number | undefined, b: number | undefined): number | undefined {
+  return usable(a) && usable(b) ? Math.max(a, b) : (a ?? b);
+}
+
 /** A side as the screen names it, from its number: "Side 2". */
 export function sideLabel(side: number): string {
   return `Side ${side}`;
@@ -65,19 +79,29 @@ function sidesWords(sides: number[]): string {
   return `sides ${sorted.slice(0, -1).join(", ")} and ${sorted[sorted.length - 1]}`;
 }
 
+/** The words after the thinnest where a face's cut has broken into the edge's cut beside the place it stands at. */
+export const BESIDE_BREAK = ", beside a break into the cut from an edge";
+
+/** Whether the place the thinnest stands at is beside such a break, as far as the places listed tell: not said where it is not among them. */
+export function thinnestBesideBreak({ thinnest, thinnestAt, largest }: LeftBetween): boolean {
+  return usable(thinnest) && largest.some((p) => p.brokenIntoBeside === true && p.thinnest === thinnest && p.at[0] === thinnestAt?.[0] && p.at[1] === thinnestAt?.[1]);
+}
+
 /** The row of what stands between two sides at a part, a fault: the file is still given. Null where nothing does. */
 export function leftBetweenRow(between: LeftBetween | undefined, say: Say): CardLine | null {
   if (!between || between.places < 1 || !usable(between.thickest)) return null;
+  // Beside the thickest, the least where a cut from an edge made an end: neither figure hides the other.
+  const thinnest = usable(between.thinnest) ? `, the thinnest ${mmShort(between.thinnest)} mm${toWords(between.saidTo)}${thinnestBesideBreak(between) ? BESIDE_BREAK : ""}` : "";
   const last = between.lastCut;
   const name = last ? say.names.get(last.stepId) : undefined;
   const lastWords = last
-    ? ` The last step to cut there, ${name !== undefined ? say.quoted(name, false) : "a later step"}, stops ${mmShort(last.shortBy)} mm short of the cut from side ${between.between[0] === last.side ? between.between[1] : between.between[0]}: a depth of ${mmShort(last.meets)} mm meets it.`
+    ? ` The last step to cut there, ${name !== undefined ? say.quoted(name, false) : "a later step"}, stops ${mmShort(last.shortBy)} mm${last.saidTo !== undefined ? `${toWords(last.saidTo)},` : ""} short of the cut from side ${between.between[0] === last.side ? between.between[1] : between.between[0]}: a depth of ${mmShort(last.meets)} mm meets it.`
     : "";
   return {
     key: "between",
     tone: "check",
-    text: `Left between the sides: up to ${mmShort(between.thickest)} mm in ${plural(between.places, "place", "places")}`,
-    title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, the thickest ${mmShort(between.thickest)} mm at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
+    text: `Left between the sides: up to ${mmShort(between.thickest)} mm${toWords(between.thickestSaidTo)} in ${plural(between.places, "place", "places")}${thinnest}${perhapsWords(between.perhapsCutThrough)}`,
+    title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, the thickest ${mmShort(between.thickest)} mm${between.thickestSaidTo !== undefined ? `${toWords(between.thickestSaidTo)},` : ""} at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
     go: say.toEnd,
   };
 }
@@ -194,21 +218,23 @@ function placeShort(at: [number, number]): string {
 export function joinedRow(joint: Joint): JoinedRow {
   const at = placeShort(joint.at);
   if (joint.kind === "tab") {
+    const holds = perhapsWords(joint.perhapsCutThrough);
     // The core gives `left` for every tab (what stands of it, 0 where nothing), but says it was cut into only with `cutIntoFrom`: a tab
     // that stands as cut reads as its thickness, whatever `thinnest` says of the cells round it.
     const asCut = joint.asCut ?? joint.thickest;
     const cut = joint.cutIntoFrom !== undefined;
     const left = joint.left ?? 0;
-    return {
-      what: cut ? `Tab, cut into from side ${joint.cutIntoFrom}` : "Tab",
-      at,
-      thick: !cut ? `${mmOne(asCut)} mm` : left > 0 ? `${mmOne(left)} of ${mmOne(asCut)} mm` : `nothing left of ${mmOne(asCut)} mm`,
-    };
+    // What is left of a tab cut into is said to a figure of its own, and held to the same rule.
+    const perhaps = cut && left > 0 ? perhapsWords(joint.perhapsCutThrough || (usable(joint.leftSaidTo) && left <= joint.leftSaidTo)) : holds;
+    const thick = !cut ? `${mmOne(asCut)} mm` : left > 0 ? `${mmOne(left)} of ${mmOne(asCut)} mm${toWords(joint.leftSaidTo)}` : `nothing left of ${mmOne(asCut)} mm`;
+    return { what: cut ? `Tab, cut into from side ${joint.cutIntoFrom}` : "Tab", at, thick: `${thick}${perhaps}` };
   }
+  // Two thicknesses in one figure are said to the further of the two.
+  const thick = Math.abs(joint.thickest - joint.thinnest) < 0.005 ? `${mmShort(joint.thickest)} mm` : `${mmShort(joint.thinnest)} to ${mmShort(joint.thickest)} mm`;
   return {
     what: `Other material, ${lengthShort(joint.length)} mm long`,
     at,
-    thick: Math.abs(joint.thickest - joint.thinnest) < 0.005 ? `${mmShort(joint.thickest)} mm` : `${mmShort(joint.thinnest)} to ${mmShort(joint.thickest)} mm`,
+    thick: `${thick}${toWords(furthest(joint.saidTo, joint.thickestSaidTo))}${perhapsWords(joint.perhapsCutThrough)}`,
   };
 }
 
@@ -219,13 +245,17 @@ export function joinedRow(joint: Joint): JoinedRow {
 export function stillJoinedRow(joined: StillJoined | undefined, say: Say, model = 0): (CardLine & { table: JoinedTable }) | null {
   if (!joined || joined.places < 1) return null;
   const kinds = [joined.tabs > 0 ? plural(joined.tabs, "tab", "tabs") : "", joined.others > 0 ? plural(joined.others, "other", "others") : ""].filter(Boolean).join(", ");
-  const text = `Still joined in ${plural(joined.places, "place", "places")}${kinds ? `: ${kinds}` : ""}`;
-  const thinnest = usable(joined.thinnest) ? `, the thinnest ${mmShort(joined.thinnest)} mm` : "";
+  // A listed place perhaps cut through may join nothing: the line says so, and warns.
+  const doubted = joined.list.some((j) => j.perhapsCutThrough);
+  const perhaps = !doubted ? "" : joined.places === 1 ? PERHAPS : ", some perhaps cut through";
+  const counted = `Still joined in ${plural(joined.places, "place", "places")}${kinds ? `: ${kinds}` : ""}`;
+  const thinnest = usable(joined.thinnest) ? `, the thinnest ${mmShort(joined.thinnest)} mm${toWords(joined.saidTo)}` : "";
+  const text = `${counted}${perhaps}`;
   return {
     key: "joined",
-    tone: "plain",
+    tone: doubted ? "check" : "plain",
     text,
-    lineText: `${text}${thinnest}`,
+    lineText: `${counted}${thinnest}${perhaps}`,
     title: `After the last step, material still runs from the part to the rest of the stock in ${plural(joined.places, "place", "places")}. Tabs are as meant; other material is left beside the part and holds it too.`,
     go: say.toEnd,
     table: { rows: joined.list.map(joinedRow), more: joined.more, model },
@@ -235,7 +265,7 @@ export function stillJoinedRow(joined: StillJoined | undefined, say: Say, model 
 /** What a step that stops short of another side's cut says in its panel, under Depth. */
 export function shortOfWords(short: ShortOf | undefined): string | null {
   if (!short || !usable(short.shortBy) || !usable(short.meets)) return null;
-  return `${mmShort(short.shortBy)} mm short of the cut from side ${short.fromSide}. ${mmShort(short.meets)} mm meets it.`;
+  return `${mmShort(short.shortBy)} mm${short.saidTo !== undefined ? `${toWords(short.saidTo)},` : ""} short of the cut from side ${short.fromSide}. ${mmShort(short.meets)} mm meets it.`;
 }
 
 /**
@@ -251,17 +281,22 @@ export function tabsHeldWords(held: TabsHeld | undefined): { text: string; warn:
   const listed = held.more === 0;
   const sides = !listed ? [] : held.cutInto.flatMap((t) => (t.side !== undefined ? [t.side] : []));
   const from = sides.length > 0 ? ` from ${sidesWords(sides)}` : "";
-  const lefts = !listed ? [] : held.cutInto.flatMap((t) => (t.left !== null && usable(t.left) ? [t.left] : []));
-  const least = lefts.length > 0 ? Math.min(...lefts) : null;
+  const lefts = !listed ? [] : held.cutInto.flatMap((t) => (t.left !== null && usable(t.left) ? [{ left: t.left, saidTo: t.saidTo }] : []));
+  // The least left, of those as little the one said to the furthest.
+  const least = lefts.length > 0 ? lefts.reduce((m, t) => (t.left < m.left || (t.left === m.left && (t.saidTo ?? 0) > (m.saidTo ?? 0)) ? t : m)) : null;
+  const to = toWords(least?.saidTo);
+  // A tab perhaps cut through is a fault whether or not all are listed; how many only where all are.
+  const doubted = held.cutInto.filter((t) => t.perhapsCutThrough).length;
+  const perhaps = doubted === 0 ? "" : cut === 1 ? PERHAPS : listed ? `, ${doubted} perhaps cut through` : ", some perhaps cut through";
   const tail =
     held.gone > 0
       ? `, nothing left of ${held.gone === cut ? (cut === 1 ? "it" : "them") : `${held.gone} of them`}`
       : least !== null
         ? cut === 1
-          ? `, ${mmShort(least)} mm left`
-          : `, the least left ${mmShort(least)} mm`
+          ? `, ${mmShort(least.left)} mm${to ? `${to},` : ""} left`
+          : `, the least left ${mmShort(least.left)} mm${to}`
         : "";
-  return { text: `After the last step: ${cut} of ${plural(held.tabs, "tab", "tabs")} cut into${from}${tail}.`, warn: held.gone > 0 };
+  return { text: `After the last step: ${cut} of ${plural(held.tabs, "tab", "tabs")} cut into${from}${tail}${perhaps}.`, warn: held.gone > 0 || doubted > 0 };
 }
 
 /**

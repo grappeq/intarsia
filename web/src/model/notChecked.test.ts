@@ -12,7 +12,7 @@ import { pocket, project, topShapes, turn } from "./testParts";
 
 describe("what the check did not say", () => {
   it("says a side cut standing on an edge was not checked, and what is left between the sides is not worked out", () => {
-    const rows = unsaidRows({ notCheckedOn: [2], betweenUnsaid: "cutOnEdge" });
+    const rows = unsaidRows({ notCheckedOn: [2], betweenUnsaid: "endsOnEdge" });
     expect(rows.map((row) => row.text)).toEqual(["Side 2 · Not checked: the part from this edge was not at hand", "Left between the sides: not worked out across an edge"]);
     expect(rows.map((row) => row.key)).toEqual([NOT_CHECKED_KEY, "between-unsaid"]);
   });
@@ -36,9 +36,8 @@ describe("what the check did not say", () => {
     expect(several).not.toMatch(/standing on an edge/);
   });
 
-  it("gives each its reason on hover, the list's end and the cut being different", () => {
+  it("gives its reason on hover: the list's end", () => {
     expect(unsaidRows({ betweenUnsaid: "endsOnEdge" })[0].title).toMatch(/ends with the material standing on an edge/);
-    expect(unsaidRows({ betweenUnsaid: "cutOnEdge" })[0].title).toMatch(/was cut standing on an edge/);
   });
 });
 
@@ -46,16 +45,16 @@ describe("how such a line looks", () => {
   it("is quiet by the owner's pick, for each fact: never a ▲", () => {
     expect(toneOf("notChecked")).toBe("quiet");
     expect(toneOf("between")).toBe("quiet");
-    expect(unsaidRows({ notCheckedOn: [2], betweenUnsaid: "cutOnEdge" }).map((row) => row.tone)).toEqual(["quiet", "quiet"]);
+    expect(unsaidRows({ notCheckedOn: [2], betweenUnsaid: "endsOnEdge" }).map((row) => row.tone)).toEqual(["quiet", "quiet"]);
     expect(Object.values(TONES)).not.toContain("check");
   });
 
   it("is a warning, with the ▲, where the pick is changed in the one place that holds it", () => {
     const warn = { notChecked: "check", between: "check" } as const;
     expect(toneOf("notChecked", warn)).toBe("check");
-    expect(unsaidRows({ notCheckedOn: [2], betweenUnsaid: "cutOnEdge" }, warn).map((row) => row.tone)).toEqual(["check", "check"]);
+    expect(unsaidRows({ notCheckedOn: [2], betweenUnsaid: "endsOnEdge" }, warn).map((row) => row.tone)).toEqual(["check", "check"]);
     // Each fact on its own.
-    expect(unsaidRows({ notCheckedOn: [2], betweenUnsaid: "cutOnEdge" }, { notChecked: "check", between: "quiet" }).map((row) => row.tone)).toEqual(["check", "quiet"]);
+    expect(unsaidRows({ notCheckedOn: [2], betweenUnsaid: "endsOnEdge" }, { notChecked: "check", between: "quiet" }).map((row) => row.tone)).toEqual(["check", "quiet"]);
   });
 });
 
@@ -68,7 +67,7 @@ describe("in a card and in the stock view's line", () => {
   it("is a muted line in the card, and not 'every side is as the part has it'", async () => {
     sidesCache.ask(p.id, sidesKey(p.steps), async () => []);
     await Promise.resolve();
-    const part = checked({ sides: [{ side: 1, sideName: "side 1", face: "top", tied: null, drawn: null }, { side: 2, sideName: "side 2", face: "front", tied: null, drawn: null, notChecked: true }], notCheckedOn: [2], betweenUnsaid: "cutOnEdge" });
+    const part = checked({ sides: [{ side: 1, sideName: "side 1", face: "top", tied: null, drawn: null }, { side: 2, sideName: "side 2", face: "front", tied: null, drawn: null, notChecked: true }], notCheckedOn: [2], betweenUnsaid: "endsOnEdge" });
     const card = cardOf(timeline(part), p, p.design!.models![0]);
     if (card.state !== "checked") throw new Error(card.state);
     const said = card.lines.map((l) => l.text);

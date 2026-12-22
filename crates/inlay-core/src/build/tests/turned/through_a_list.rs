@@ -19,7 +19,7 @@ use std::rc::Rc;
 use super::super::tied_drill_chamfer::{tied_drilling, with_holes_and_edges};
 use super::super::tied_pocket_contour::tied_pocket;
 use crate::against::{Grid, Maps, ModelMap};
-use crate::between::end::{NOT_CHECKED_ON_EDGE, NOT_SAID_AFTER_EDGE, NOT_SAID_ON_EDGE};
+use crate::between::end::{NOT_CHECKED_ON_EDGE, NOT_SAID_ON_EDGE};
 use crate::between::Unsaid;
 use crate::parts::Parts;
 use crate::project::{DesignRegion, FeatureKind, Layer, PlacedModel, Project, Step, Task, Up};
@@ -307,8 +307,8 @@ fn a_hole_into_the_front_edge_breaking_out_of_the_face_off_whole_cells() {
 /// What an edge refuses or leaves unsaid, through the same list: a step on
 /// drawn shapes with the edge up is refused in the plan's words and cuts
 /// nothing; the part is not checked with the edge up, said in words; ending
-/// laid down after the drilling, what is left between the sides is not
-/// said, in words; ending stood on the edge, the same, for that.
+/// laid down after the drilling, what is left between the sides is said;
+/// ending stood on the edge, it is not, in words.
 fn what_an_edge_leaves_unsaid(size: [f64; 3]) {
     let why = format!("{size:?}");
     let placed = placing(AT, LIFT);
@@ -326,21 +326,20 @@ fn what_an_edge_leaves_unsaid(size: [f64; 3]) {
     let (t, _) = taken(&p, &placed, true);
     let check = &t.models[0];
     assert!(check.unchecked.is_none(), "{why}: {:?}", check.unchecked);
-    assert_eq!(check.turned.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 2."), NOT_SAID_AFTER_EDGE.to_string()], "{why}");
-    assert!(check.turned.left_between.is_none() && check.turned.still_joined.is_none(), "{why}");
+    assert_eq!(check.turned.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 2.")], "{why}");
+    assert!(check.turned.left_between.is_none() && check.turned.still_joined.is_some(), "{why}");
     assert!(t.steps[1].against.is_empty(), "{why}: the drilling on the edge is not checked");
     // The same as facts beside the lines: not checked on side 2, whose
-    // check finds nothing because nothing was looked for; what is left
-    // between not said, as the material was cut on an edge. None of it a
-    // problem of a file.
+    // check finds nothing because nothing was looked for. No problem of a
+    // file.
     assert_eq!(check.turned.not_checked_on, [2], "{why}");
-    assert_eq!(check.turned.between_unsaid, Some(Unsaid::CutOnEdge), "{why}");
+    assert_eq!(check.turned.between_unsaid, None, "{why}");
     let checked: Vec<(usize, bool)> = check.turned.sides.iter().map(|s| (s.side, s.not_checked)).collect();
     assert_eq!(checked, [(1, false), (2, true), (3, false)], "{why}");
     assert!(check.turned.sides[1].tied.is_none() && check.turned.sides[1].end.is_none(), "{why}");
     let json = serde_json::to_value(check).unwrap();
     assert_eq!(json["notCheckedOn"], serde_json::json!([2]), "{why}");
-    assert_eq!(json["betweenUnsaid"], "cutOnEdge", "{why}");
+    assert!(json.get("betweenUnsaid").is_none(), "{why}");
     assert_eq!((json["sides"][1]["notChecked"].as_bool(), json["sides"][0].get("notChecked")), (Some(true), None), "{why}");
     assert!(t.files.iter().all(|f| f.problems.is_empty()), "{why}");
     // Ending stood on the edge.
@@ -394,7 +393,7 @@ enum EdgeMap {
 /// part, on the drilling, at its place on the front edge's page, and at the
 /// end on side 2 and the part; 0.03 mm, less than the smallest difference
 /// said (0.05), is not. Either way side 2 is checked, and is not named as
-/// not checked; what is left between the sides stays unsaid.
+/// not checked; what is left between the sides is said.
 ///
 /// With that map not at hand, as before slice 5b: the part's check names
 /// side 2 as not checked, as a fact and in a line saying what was cut there
@@ -420,7 +419,7 @@ fn a_cut_into_the_part_from_an_edge(past: f64, ends: Ends, map: EdgeMap) {
     assert!((deepest + HOLE[3] + past).abs() < 1e-3, "{why}: {deepest}");
     let check = &t.models[0];
     let turned = &check.turned;
-    assert_eq!(turned.between_unsaid, Some(Unsaid::CutOnEdge), "{why}");
+    assert_eq!(turned.between_unsaid, None, "{why}");
     let side_2 = turned.sides.iter().find(|s| s.side == 2).unwrap_or_else(|| panic!("{why}: no side 2"));
     let json = serde_json::to_value(check).unwrap();
     if map == EdgeMap::NotAtHand {
@@ -434,7 +433,7 @@ fn a_cut_into_the_part_from_an_edge(past: f64, ends: Ends, map: EdgeMap) {
     }
     // Checked on side 2: named as not checked nowhere.
     assert!(turned.not_checked_on.is_empty() && !side_2.not_checked, "{why}: {side_2:?}");
-    assert_eq!(turned.not_said, [NOT_SAID_AFTER_EDGE.to_string()], "{why}");
+    assert!(turned.not_said.is_empty(), "{why}: {:?}", turned.not_said);
     assert!(json.get("notCheckedOn").is_none() && json["sides"][1].get("notChecked").is_none(), "{why}");
     let drilled = &t.steps[1];
     assert_eq!(drilled.against.len(), 1, "{why}: the drilling on the edge is checked");

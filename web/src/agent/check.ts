@@ -10,7 +10,7 @@ import { isEdgeFace, isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
-import { BETWEEN_MEANING, betweenAs, listTurns } from "./between";
+import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns } from "./between";
 import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -170,7 +170,7 @@ function said(part: PartChecked, project: Project, smallest: number): string {
   if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
   const standing = unaccountedCut(part, smallest);
   if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
-  if (part.leftBetween && usable(part.leftBetween.thickest)) bits.push(`FAULT: up to ${r3(part.leftBetween.thickest)} mm of material is left between the sides in ${part.leftBetween.places} place${part.leftBetween.places === 1 ? "" : "s"}, joining the part to the stock (the file is still given)`);
+  if (part.leftBetween && usable(part.leftBetween.thickest)) bits.push(`FAULT: ${leftBetweenSays(part.leftBetween)}, joining the part to the stock (the file is still given)`);
   if (part.end?.left && usable(part.end.left.most)) bits.push(`material left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}${usable(part.places.area) ? `, ${r3(part.places.area)} mm² in all` : ""}` : ""}`);
   if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
   const loose = (part.shapes ?? []).filter((s) => s.verdict === "notCut" || s.verdict === "inPart").length;
