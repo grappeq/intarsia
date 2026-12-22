@@ -1056,7 +1056,7 @@ the tries on the machine.
   not centred is not modelled: what the chuck really does is the fifth try's to say.
 - **As it first lay** is the bar at A0. For a rectangular bar the operator brings the
   face first up level before A is set to 0; for a round bar A0 is wherever the chuck
-  stands. How A0 is set at the machine is the operator's, and the first try looks at it.
+  stands. How A0 is set at the machine is the operator's, and the tries look at it.
 - **Held along X**: a stretch at one end is in the chuck's jaws (`base.inChuck`, mm of
   the bar), and the other end is free or on the tailstock (`base.tailstock`). Which end
   the chuck is at is the machine's.
@@ -1079,7 +1079,7 @@ the tries on the machine.
   (`triangles_turned`) takes already.
 - **Which way the machine's A turns** is not the file's matter: the project's angle is
   the material's. The post writes the A that brings it there, by a sign kept with the
-  machine, which the second try settles.
+  machine, which the third try settles.
 - **A side** is counted as before: each turn that counts begins one. "Side 3, at 30°."
   A turn to the angle the bar lies at already is still a turn and a side, as a turn of
   no change is by hand.
@@ -1122,6 +1122,12 @@ This settles what "Not settled by reading" left open for a round bar.
   rim top and underside come close and do not meet, since each is taken at its widest
   over the cell: a fresh bar has no open cell. Reasoned; it is the first done-test of
   the round bar.
+- **Cut is counted from the fresh bar, not from 0 and `-t`.** What is left between the
+  sides takes a cell as cut from above where its top is below 0, and from underneath
+  where its underside is above `-t` (`between/web.rs`, `places`; `between/stands.rs`). A
+  fresh arch meets both everywhere. On a round bar they are held against the fresh view
+  and the fresh underside of that cell, so that a fresh bar says nothing left between
+  and no tab thinned. Found by the reviewer.
 - **What a step meets on a roof or an arch**: a pass at a depth typed from height 0 cuts
   air until it meets the material, and the simulation, the rapid moves, the holder and
   the stick-out read the map as it stands. A step that takes its start from the stock
@@ -1195,7 +1201,8 @@ itself holds as cut, so the stock is still never said less than stands.
    whole box is gone but one says a part of it is, that part is cut off along the view's
    rows, and what is left of the box is asked of each other view in turn, each cutting
    off its part, until nothing is left or no view takes more. Nothing left: the box is
-   gone. This takes away the skins where the cuts of two directions that are not
+   gone. What is left is cut exactly, as a shape with corners, and not rounded to a box:
+   rounded, the stock is still never said less, but skins can stay. This takes away the skins where the cuts of two directions that are not
    opposite, 0° and 90°, overlap by less than a box.
 3. **It is asked only of the box the walk would stop at.** A box some view says is gone
    whole is passed as now.
@@ -1235,8 +1242,9 @@ refuses `to`.
 
 - **`machine.axis`**: the height of the axis above the bed; which end the chuck is at;
   the radius the chuck and its jaws sweep; the radius of the tailstock's body and of its
-  point; the sign of A; how fast A turns, for the time of a file. The first four are
-  learned or measured at the machine and have no default that is trusted: see the tries.
+  point; the sign of A; how fast A turns, for the time of a file. All but the last are
+  learned or measured at the machine and have no default: see the tries. A project keeps
+  none of them until they are typed.
 - **Refused on reading, in words**: `to` on the bed; `about`, `angle` or `moves` on the
   axis; `to` beside any of them; an angle that is no number; a round bar whose page is
   not as deep as its diameter; `bar`, `inChuck` or `tailstock` on the bed; a stretch in
@@ -1253,6 +1261,19 @@ Where it meets the code: `project.rs` (`PROJECT_FORMAT_VERSION`, `MIGRATIONS`,
 - **A turn on the axis is not by hand and ends no file**: `Task::is_by_hand` says so by
   the turn it holds, and `file_numbers` (`timeline.rs`) reads it with no change. One
   file holds every side.
+- **It is still no step that cuts.** Today the list turns the stock only where it takes
+  a step by hand (`timeline.rs`, `Pass::by_hand`), and takes every other step as one of a
+  run that cuts. A turn on the axis stands inside a run: the run turns the stock where it
+  comes to one, and what asks whether a step cuts (`between/end.rs`, `between/edge_maps.rs`,
+  `turn/unbuilt.rs` `edge_cut`) is asked "does it write moves", not "is it by hand". Found
+  by the reviewer.
+- **Each step of a file is in the frame of its own lying.** Today the steps of a file
+  are joined with one offset and one thickness, those of the file's first step
+  (`build/output.rs`, `join`), since a file never held two sides. On the axis each step's
+  moves are brought to the file's frame, Y0 and Z0 on the axis, by its own lying, before
+  they are joined; the travel between two steps is at the one height of travel; and the
+  list simulates each step of the file on the view of its own lying. Left as it is, the
+  second side of a bar 40 by 20 would be cut 10 mm off. Found by the reviewer.
 - **Every step on the axis says its own angle.** The step's moves begin, after its tool
   is in and before the tool comes down, with one new move: turn to an angle
   (`Move::Turn`, `toolpath.rs`). The turn step itself writes nothing. So a step exported
@@ -1265,23 +1286,34 @@ Where it meets the code: `project.rs` (`PROJECT_FORMAT_VERSION`, `MIGRATIONS`,
   axis the height the tool travels at is the safe height above that circle, the same at
   every angle, not above the face that is up. So a turn is always made at a height the
   tool is at already, and no rapid crosses material that has turned. The circle is half
-  the section's diagonal for a rectangular bar and the radius for a round one. It costs
-  travel in the air at the angles where the bar lies flat.
+  the section's diagonal for a rectangular bar and the radius for a round one. **The
+  height of travel is the safe height above the widest of that circle, the chuck and the
+  tailstock**, so that at that height the tool is clear of the module wherever it stands
+  along the bar. It costs travel in the air at the angles where the bar lies flat.
+- **An A is written only after the file has itself said the height of travel**: after
+  each change of tool the file first goes to that height by a line of its own, then
+  turns, then moves across, then comes down. The height a change of tool leaves the tool
+  at is not trusted for it (`gcode.rs` takes it as `TOOL_CHANGE_Z`, a guess). Whether
+  the tool may go to the height of travel from where a change leaves it, and where `G28`
+  at the file's end takes the spindle with the module on, are looked at in the first two tries.
 - **Y0 and Z0 are on the axis** in every file on the axis, whatever the stock's origin
-  says: the file's zero (`FileSide::offset`, `build/mod.rs` `measured_from`) lies half
+  says: the file's zero (`FileSide::offset`, `toolpath.rs` `measured_from`) lies half
   the width seen across, and half the height seen down, from where the builders count.
-  X0 is where the stock's origin puts it along the bar, until the first try says where
-  the Controller puts it.
+  X0 is where the stock's origin puts it along the bar, until the second try says where
+  the Controller puts it. The lines a file says before it is run of Z0 on the bed and of
+  the automatic probe (`build/mod.rs`, `origin_before`, `origin_probe_before`, and their
+  like in `build/output.rs`) are not said on the axis: the axis has its own.
 - **A never winds up**: every A written lies within one turn of 0, and the machine goes
   there straight. From 350° to 10° it turns back 340°, about 9 s at the module's
   2400° a minute. `G92.4` is not written.
 - **No A on a cutting line.** `F` on a line without A is taken to be mm a minute as
   always; the firmware's speed at the surface is of a move with A. Read, not tried: the
-  second try looks at it.
+  third try looks at it.
 - **The reader** (`gcode.rs`) takes `A` on a `G0` line that holds nothing else, and
   gives the angle with the place among the segments where it falls. Refused: an A beside
-  X, Y or Z; on a cut or an arc; with the tool below the height of the circle swept, which
-  the reader is told; and any A where it is told none. A file on the bed is read as it
+  X, Y or Z; on a cut or an arc; with the tool below the height of travel, which the reader is told, or
+  where the file has not said that height since the last change of tool; and any A where
+  the reader is told none. A file on the bed is read as it
   was, an A refused.
 - **The lint** (`post/carvera.rs`, `lint`) holds the same: an A only as `G0 A` and a
   number of three places, alone on its line.
@@ -1303,11 +1335,19 @@ Where it meets the code: `project.rs` (`PROJECT_FORMAT_VERSION`, `MIGRATIONS`,
   the jaws, as wide as the jaws sweep; the tailstock from the bar's other end outward,
   as wide as its body, with its point reaching into the end face. With no tailstock
   there is none at that end.
-- **Checked on every move, rapids too**: the tool, its holder and the spindle
-  (`sim/holder.rs`, `Holder`) are kept a clearance off both. A move that comes nearer is
-  an error of its step, in words that name the chuck or the tailstock, how near, and
-  where along the bar: no file is given, as for a move past the machine's travel
-  (`build/mod.rs`).
+- **Checked on every move, rapids too.** The tool itself, tip to holder, is kept a
+  clearance off both: a move that comes nearer is an error of its step, in words that
+  name the chuck or the tailstock, how near, and where along the bar. No file is given,
+  as for a move past the machine's travel (`build/mod.rs`).
+- **The holder and the spindle** (`sim/holder.rs`, `Holder`) stand where the bit's
+  stick-out puts them, which the app does not set: it says the least a bit must stick
+  out (`stick_out.rs`). The chuck and the tailstock count there as the material does: the
+  least stick-out said is enough to keep the holder off them too. Where no stick-out a
+  tool allows is enough, that is the step's error.
+- **Nothing on the axis is built with a size missing**: the holder's size
+  (`stick_out.rs`, `holder_of`, which gives none without it) and every value of
+  `machine.axis`. The step says in one line which is missing. Today a machine with no
+  holder's size is checked for nothing, which will not do beside a chuck.
 - **The stretch in the chuck is material no step may cut**: a cut there is the same
   error. The 3D view shows it under the jaws.
 - **Reach**: the checks that read how high the holder stands over the bed
@@ -1328,9 +1368,14 @@ Where it meets the code: a new file beside `sim/holder.rs` for the two cylinders
 | Drawn shapes | cut at their place in the material | refused until slice 7, as an edge is | refused until slice 7 |
 | A part's shapes | built | built, as an edge's are | built for the direction, from the part as it sees it |
 | Check against the part | made | made, as slice 5b has it | made, from the direction of the cut |
-| Left between, what still joins, tabs held | said, as slices 2 and 5c have them | said as 5c has them | not said, in words and as a fact, once a slant has cut or with a slant up at the end |
+| Left between, what still joins, tabs held | said, as slices 2 and 5c have them, in a list of quarter angles alone | said as 5c has them, in such a list | not said |
 | Glue-up, sawing off, inlay steps, locating holes | refused on the axis | refused | refused |
 
+- **In a list with a slant among its directions, what is left between, what still joins
+  and the tabs held are not said at all**, at its quarter angles either, in words and as
+  a fact. Such a list is read by the walk, which makes none of slice 5c's runs
+  (`views/runs.rs` on its branch): a column would be read as solid from its top to its
+  underside, and a hole from 90° between two faces missed. Found by the reviewer.
 - **A round bar at 90° or 270°** has no edge's page: its shapes there are those of a
   direction, as at a slant, though its stock is read by the cubes.
 - **A part's shapes of a direction** lie on that direction's page: the bar seen from
@@ -1364,14 +1409,16 @@ adds:
 - **The end reads each direction as it stood when it was last up**
   (`Workpiece::as_last_up`), as 5b has it for an edge.
 - **Material left, seen from a direction at a slant**, is said only where more than two
-  cells of it stand: `least_said_on_edge` has one cell for an edge. Two, since the
-  furthest the stock is said past what stands is to come to a cell and a half; the
-  number is set once the walk is measured.
+  cells of it stand: `least_said_on_edge` has one cell for an edge. **Two is a start
+  and follows from nothing measured**: a cell and a half is how far the stock is said
+  past what stands across a surface, not a height down a column, and beside a steep wall
+  more than two cells can be said. The number is set from a measurement of heights in
+  6g, and written here.
 - **A place is said on the page of the direction it was cut from.**
 - **The limits 5b kept hold at a slant**: the step named may be the wrong one; the depth
   counts a hollow under the part's top; a cut sideways into an upright wall is not said.
-- **Not said at a slant, as facts** (`between/mod.rs`, `Unsaid`): a slant has cut, or
-  the list ends at a slant. In words, one short line on the part.
+- **Not said, as a fact** (`between/mod.rs`, `Unsaid`): the list has a slant among its
+  directions. In words, one short line on the part.
 
 ### What the page and an agent are given
 
@@ -1406,6 +1453,11 @@ one, the first side's too, since each begins by saying its angle.
 - With it at no: the export, the download and `gcode_export` refuse a project on the
   axis, in one line: "Not given out: the 4th axis has not been tried on this machine."
   The list, the simulation, the check, the pictures and the times work.
+- **Every way a file's text leaves the core is behind it**, not the export alone: a
+  step's preview and the list's files carry their text to the page today (`Built.gcode`),
+  and the page can save it. For a project on the axis each of those calls of `inlay-wasm`
+  gives the text empty with the reason beside it. A test names every such call and holds
+  each one. Found by the reviewer.
 - It is turned by the last sub-slice alone, after the tries, with what they found.
 
 ### The sub-slices
@@ -1424,7 +1476,7 @@ what cannot live elsewhere.
 | 6e | The round bar at quarter angles | builder-core | 6a; beside 6c or 6d |
 | 6f | A list turns to a slant: the lying, the cells laid from the axis, the stock | builder-core | 6a, 6b, 6e |
 | 6g | The check against the part by direction | builder-core | 6f |
-| 6h | A part's shapes of a direction, and the face brought up | builder-core | 6f; beside 6g |
+| 6h | A part's shapes of a direction, and the face brought up | builder-core | 6f; beside 6g, which it shares no file with |
 | 6i | The page and the agent's commands at quarter angles | builder | 6a, 6c, 6d, 6e, and the owner's word on the mockup |
 | 6j | The page and the agent's commands at a slant | builder | 6g, 6h, 6i |
 | 6k | The lock turned | builder-core | the tries, and all above |
@@ -1433,27 +1485,47 @@ At most two `builder-core` at once, counted over every session: 6a with 6b; then
 6c, 6d, 6e; then 6f; then 6g with 6h. 6a to 6j can be built and merged before the tries.
 6k cannot.
 
+- **Each core sub-slice hands to the page what the page will need of it**, through
+  `inlay-wasm`, since 6i and 6j touch nothing in `crates/`: 6a how the material is held
+  and each step's angle (`sides.rs`), 6d the two places no tool goes as sizes to draw, 6e
+  the bar's shape, the circle swept and the underside from the first stock, 6f the stock
+  seen from an angle.
+- **6c, 6d and 6e meet in `build/mod.rs` and `timeline.rs`**, in different functions. Two
+  of them may be built side by side, and they are merged one at a time, the second onto
+  the first.
+
 **6a. The bar on the axis at quarter angles.** `base.held`, `base.bar` (read, a round one
 refused as not built yet), `inChuck`, `tailstock`, `machine.axis`, the turn `to` of 0, 90,
 180 or 270 (another angle refused as not built yet), version 25, the refusals of the
 axis, the lock. A turn on the axis is one of the four lies about X; the stock is slice
-5's. It writes no A yet: until 6c a project on the axis builds its steps and gives no
-file, by the lock.
+5's. The run turns the stock at a turn inside it, a turn on the axis is no step that
+cuts, and each step of a file is joined and simulated in the frame of its own lying. It
+writes no A yet: until 6c a project on the axis builds its steps and gives no file, by
+the lock.
 *Done when*: a rectangular bar pocketed at 0°, 90°, 180° and 270° gives, cell for cell,
-the stock of the same list turned by hand about X by 90 three times; one list with a turn
-by hand and a turn `to` is refused on reading and by the step, in words; the export of a
-project on the axis is refused in the lock's line; a version 24 file reads as it is and
+the stock of the same list turned by hand about X by 90 three times, on a bar that is
+not square, so that a step joined in another side's frame would show; a turn on the axis
+is counted as a cut by nothing that says where a list was cut; one list with a turn by
+hand and a turn `to` is refused on reading and by the step, in words; every call that
+gives a file's text to the page gives none for a project on the axis, with the lock's
+line, each named in a test; a step on the axis with a size of the machine missing is
+refused in a line that names it; a version 24 file reads as it is and
 each of its files is the file it was.
 *May touch*: `project.rs` (the version, the migration, `is_by_hand`, the fields' hooks),
 new files for the fields and the lock, `turn/lie.rs`, `turn/mod.rs`, `turn/unbuilt.rs`,
-`inlay-wasm` where the export is handed out, `docs/formats.md`.
+`timeline.rs` where a run is taken through, `build/output.rs` (`join`), `between/end.rs`
+and `between/edge_maps.rs` for what counts as a cut, `inlay-wasm` wherever a file's text
+or a step's side is handed out, `docs/formats.md`.
 *Leaves alone*: `views/`, `sim/`, `post/`, `gcode.rs`, `web/`, `mcp/`.
 
 **6b. The walk as a reader.** The prototype's walk into `views/`, with the three rules,
 called by no list.
 *Done when*: the measurement of "Measured" run on it says, for every row of its table of
 distances, 99 of 100 places within 1.4 cells and the furthest within 2, the rows with 0°
-and 90° cut and with 90° and 270° cut among them; never less than stands in all of them;
+and 90° cut among them; the same where the height is the view's own, which that table
+leaves out and where "Measured" found skins up to 5 cells with 0°, 90° and 270° cut: the
+furthest within 2 there too, which is what holds the rule for opposite views; never less
+than stands in all of them;
 the times of the table of times, measured anew, are written here, with a bar with most of
 it cut away; if the view up alone takes more than twice what "Measured" has, the builder
 stops and reports.
@@ -1463,24 +1535,29 @@ that times, this plan's "Measured".
 
 **6c. The A word.** `Move::Turn`, the post's line and what it leaves out, the reader and
 its refusals, the lint, the height of travel over the circle swept, Y0 and Z0 on the
-axis, the time of a turn, the header. Still behind the lock: the text is built, read back
+axis, the lines before a run, the time of a turn, the header. Still behind the lock: the text is built, read back
 and simulated inside the core, and not given out.
 *Done when*: the file of a bar cut at 0° and 90°, read inside the core by a test, has
 `G0 A0.000` before its first cut and `G0 A90.000` between the sides, each alone on its
-line with the tool at the height of travel or above; a step built alone begins with its
+line, after a line that takes the tool to the height of travel and with no change of
+tool between the two; on a bar that is not square, each side's cuts lie in the file where
+that side's simulation has them, counted from the axis; a step built alone begins with its
 own; the reader gives the angles back and refuses an A beside X, on a cut, and below the
 circle; a file on the bed with an A is refused as it was; every file of a project on the
 bed is the file it was.
-*May touch*: `toolpath.rs`, `post/carvera.rs`, `gcode.rs`, `build/mod.rs` and
-`build/context.rs` for the move and the height, `turn/mod.rs` (`FileSide`), `timeline.rs`
+*May touch*: `toolpath.rs`, `post/carvera.rs`, `gcode.rs`, `build/mod.rs`,
+`build/output.rs` and `build/context.rs` for the move, the height and the lines before a
+run, `turn/mod.rs` (`FileSide`), `timeline.rs`
 only for the angle held against the lying.
 *Leaves alone*: `views/`, `against.rs`, `between/`, `web/`, `mcp/`.
 
 **6d. The chuck and the tailstock, and the reach.**
-*Done when*: a pocket that reaches into the stretch in the chuck, a rapid that passes
-over the chuck lower than its radius and the clearance, and a holder that would touch the
-tailstock are each an error of their step, in words, at every one of the four angles; the
-same pocket 1 mm clear of each is built; with no tailstock a cut to the bar's free end is
+*Done when*: a pocket that reaches into the stretch in the chuck and a rapid that passes
+over the chuck lower than its radius and the clearance are each an error of their step,
+in words; a cut beside the tailstock asks for a stick-out that keeps the holder off it,
+and is an error where the tool allows none; each at 0° and 180° by a drawn step and at
+90° and 270° by a step on a part's shapes of that edge; the same pocket 1 mm clear of
+each is built; with no tailstock a cut to the bar's free end is
 built; a bar too tall for the travel in Z over its swept circle is refused in words.
 *May touch*: a new file beside `sim/holder.rs`, `build/mod.rs` for the call,
 `stick_out.rs`.
@@ -1490,10 +1567,14 @@ built; a bar too tall for the travel in Z over its swept circle is refused in wo
 view and the underside from it, the first stock.
 *Done when*: a fresh round bar has no open cell and no cell above 0; a pass 1 mm below
 the crown along the bar leaves a flat as wide as the circle gives, to a cell; a hole
-drilled across at 0° and one at 90° meet and are open where they cross; a rectangular
-bar's stocks are the stocks they were, to the bit.
+drilled across at 0° and one cut at 90° meet and are open where they cross, the one at
+90° by moves given to the simulation, since no step is built there on a round bar before
+6h; a fresh round bar says nothing left between its sides, and one pocketed from 0° and
+from 180° to within 0.4 mm says that web; a rectangular bar's stocks are the stocks they
+were, to the bit.
 *May touch*: a new file for the bar's shape, `views/mod.rs` (the fresh map and `under`),
-`timeline.rs` where the first stock is made, `inlay-wasm`'s `views.rs`.
+`timeline.rs` where the first stock is made, `between/web.rs` and `between/stands.rs` for
+what counts as cut, `inlay-wasm`'s `views.rs`.
 *Leaves alone*: `views/cubes.rs`, `sheet.rs`, `post/`, `web/`.
 
 **6f. A list turns to a slant.** The slant and the lying, the views kept by direction,
@@ -1508,14 +1589,22 @@ with no cut is the bar it was, to the bit; a list at 0°, 90° and 30° never sa
 a cross-section drawn fine holds; a list of quarter angles alone gives the stocks it gave
 before this sub-slice, to the bit; the time of a turn to 30° in the page, on the lying
 bar after four directions cut, is written here.
-*May touch*: new files in `turn/` and `views/`, `views/mod.rs`, `against.rs` (`Grid`),
-`timeline.rs` at the turn, `inlay-wasm` (`sides.rs`, `seen.rs`).
-*Leaves alone*: `views/cubes.rs`, `sheet.rs`, `between/`, `post/`, `gcode.rs`, `web/`.
+*May touch*: new files in `turn/` and `views/`, `turn/lie.rs` (the refusal of a slant
+goes), `turn/mod.rs` (`lies`, `step_sides`), `views/mod.rs`, `views/cubes.rs` only for
+what a view is kept by (`Side.face`, `axis_of`), `against.rs` (`Grid`), `timeline.rs` at
+the turn, `between/` only where it takes a `Lie` and to say nothing in a list with a
+slant, `inlay-wasm` (`sides.rs`, `seen.rs`).
+*Leaves alone*: `sheet.rs`, what the cubes read and how, `post/`, `gcode.rs`, `web/`.
 
 **6g. The check against the part by direction.**
 *Done when*: a hole cut 0.3 mm too deep into a part's face that stands at 30° to the bar,
 with the bar turned to bring it up, is said as a cut into the part on that step and at
-the end, and one cut to its depth says nothing; the same at a quarter angle says what it
+the end, and one cut to its depth says nothing, the cuts made by a step that takes
+neither drawn shapes nor a part's, or by moves given to the simulation, as slice 5b's
+test at 30° was; once 6h is in as well, the same through a step tied to the part, by
+whichever of the two is merged second; how much material is said left beside a steep
+wall seen at a slant is measured, and the number of cells it is said from is written
+here; the same at a quarter angle says what it
 said; a part cut at a slant says in one line that what is left between is not worked out,
 and gives the fact; a side whose map is not at hand is named as not checked.
 *May touch*: `between/` (`mod.rs`, `end.rs`, `edge_maps.rs`), `asked.rs`, `against.rs`
@@ -1549,7 +1638,10 @@ and the two cuts lie where the stock said.
 
 ### The tries on the machine, made ready
 
-The five of "To learn on the machine", in the order to do them. Each can be done with
+The five of "To learn on the machine", **in the order to do them: the change of tool
+first**, since the others load or lower a tool with the module on. Until it is done no
+tool is changed with the module mounted: the tool for the other tries is put in before
+the module is. Each can be done with
 the Controller's own jogging and a line typed at its console, or with a short file. **No
 file is written here.** Where lines of G-code are meant, what they would have to do is
 said, and whether the owner wants such files written and checked is asked in
@@ -1557,27 +1649,27 @@ said, and whether the owner wants such files written and checked is asked in
 
 | | At the machine | Look at | What it changes here |
 |---|---|---|---|
-| 1. The Controller and a file with an A | Mount the module, a scrap bar in it. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Where X0 is taken along the bar. If the Controller forces the module's own point, the stock's origin along X is not offered on the axis and the bar's end is said as a distance from that point. If Z0 is not on the axis, the offset of every file changes. If levelling stays on, the header and the page warn of it |
-| 2. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
-| 3. The height of the axis, and the Z that is left | With the longest tool in, touch the bed, then the top of a round bar of known diameter in the chuck, and read Z at both. Raise Z to its end | The axis's height over the bed: the bar's top less its radius. The Z left above the bar | `machine.axis`'s height. The largest bar and the longest tool the reach check lets through; whether travel above the swept circle fits, or the height of travel must be lower at the angles where the bar lies flat |
-| 4. A tool change with the module on | The module mounted, a bar in it, the spindle well clear. Ask for a change between two tools from the console | The way the spindle goes to the tools and to the tool setter: over the module or past it, and how near | If it does not pass: on the axis a change of tool ends a file, as a step by hand does, and one file for every side holds only for one tool |
+| 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop | The way the spindle goes to the tools and to the tool setter: over the module or past it, and how near. Where it stands, and how high, when the change is done | If it does not pass: on the axis a change of tool ends a file, as a step by hand does, and one file for every side holds only for one tool. Where it stands after a change sets whether the file may go to the height of travel from there |
+| 2. The Controller and a file with an A | Mount the module, a scrap bar in it. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Where X0 is taken along the bar. If the Controller forces the module's own point, the stock's origin along X is not offered on the axis and the bar's end is said as a distance from that point. If Z0 is not on the axis, the offset of every file changes. If levelling stays on, the header and the page warn of it |
+| 3. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
+| 4. The height of the axis, and the Z that is left | With the longest tool in, touch the bed, then the top of a round bar of known diameter in the chuck, and read Z at both. Raise Z to its end | The axis's height over the bed: the bar's top less its radius. The Z left above the bar | `machine.axis`'s height. The largest bar and the longest tool the reach check lets through; whether travel above the swept circle fits, or the height of travel must be lower at the angles where the bar lies flat |
 | 5. Runout | A ground rod or a drill's shank in the chuck, a dial gauge on it near the chuck and near the free end, then with the tailstock on. Turn A through a full turn | The gauge's swing at each place | A number the app says, not a change of design: how far two sides may be off where they meet. Past about 0.1 mm the page says to turn the bar round before cutting faces on it, or to use the tailstock |
 
 - **Beside the five**, while the module is on: how A0 is set (whether A is homed, and how
   a rectangular bar's face is brought level: by the probe's `M465`, or by a gauge); which
   end the chuck is at; what the chuck and its jaws sweep, and the tailstock's body, as
   measured sizes for the two places no tool goes.
-- **What a try file would hold**: for 1, a comment, the units and the plane as every
-  file has them, a lift to the machine's top, one `G0 A90`, one `G0 A0`, the end; no
-  tool, no spindle. For 2, the same with a cut 0.2 mm deep and 10 mm long across the top
+- **What a try file would hold**: for 2, a comment, the units and the plane as every
+  file has them, a lift to the machine's top, one `G0 A90`, one `G0 A0`, the end as every
+  file has it; no change of tool, no spindle. For 3, the same with a cut 0.2 mm deep and 10 mm long across the top
   of a scrap bar at A0 and again at A90, at a feed typed, the tool lifted well above the
-  bar between them. Nothing for 3 to 5: they are done by hand.
+  bar between them. Nothing for 1, 4 and 5: they are done by hand.
 
 ### Open, for the owner
 
 Each with what is recommended. None is decided here.
 
-1. **Try files**: are the two short files of tries 1 and 2 to be written and checked by a
+1. **Try files**: are the two short files of tries 2 and 3 to be written and checked by a
    session, or will the owner type the lines at the console? Recommended: written, read
    by a reviewer line by line, and run first with no bar in the chuck.
 2. **A0 on a rectangular bar**: the operator brings the face first up level, and the app
@@ -1586,8 +1678,9 @@ Each with what is recommended. None is decided here.
 3. **A round bar's page**: as deep as the diameter, drawn shapes cut from the crown down.
    Recommended. The other way is to refuse drawn shapes on a round bar until slice 7.
 4. **The height of travel**: above the circle swept at every angle. Recommended: it is
-   the simple rule and the safe one. It costs time in the air, and the third try may
-   show there is no room for it over the largest bar.
+   the simple rule and the safe one. It costs time in the air, and the fourth try may
+   show there is no room for it over the largest bar. It is above the chuck and the
+   tailstock too, not the bar alone.
 5. **A move near the chuck or the tailstock**: an error, with no file. Recommended, since
    the firmware has no guard. The other way is a warning.
 6. **The chuck's and the tailstock's sizes**: typed by the owner in the machine's
@@ -1598,9 +1691,9 @@ Each with what is recommended. None is decided here.
 8. **A turn to where the bar lies already**: a new side, as by hand. Recommended.
 9. **The file's name on the axis**: `Bar-01-stock.cnc`, the sides said in the header.
    Recommended, since one file holds them all.
-10. **Material left seen at a slant**: said only where more than two cells stand.
-    Recommended, as the owner chose one cell for an edge.
-11. **A change of tool on the axis**, if the fourth try shows it cannot be made with the
+10. **Material left seen at a slant**: said only where more than two cells stand, until
+    6g has measured what the number should be. Recommended as a start.
+11. **A change of tool on the axis**, if the first try shows it cannot be made with the
     module on: a file a tool. Recommended then.
 12. **Tabs on a bar**: a step with tabs is built on the axis as any step; whether they
     hold is not said at a slant. Recommended: build them, and say in the step's detail
