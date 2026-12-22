@@ -27,15 +27,6 @@ Within a section the order is the order to take things in, where there is one.
   with what is left between and what still joins after a cut on an edge. It
   also covers an indexed 4th axis. The plan holds what is built, what the owner decided
   and the points still to decide. What waits for the owner's word:
-  - **Slice 6, the 4th axis locked at any angle, is the priority by the owner's word of
-    2026-12-22.** The owner gave their word on its mockup that day. Still open, each
-    with a recommendation in the design under "Open, for the owner": whether the try
-    files are written by a session; A0 on a rectangular bar; a round bar's page; the
-    height of travel; whether a tool that would hit the chuck or the tailstock is an
-    error or a warning; how many directions a list may cut from; a turn to where the bar
-    lies already; the file's name; material left at a slant; a change of tool on the
-    axis; tabs on a bar. Read at the second try, not asked: whether the module has a home
-    switch, and which version of the firmware runs. See "To build".
   - **Finding the origin again (slice 4) was set aside by the owner on 2026-12-20**, and
     left for later again on 2026-12-22, and
     slice 5 (any quarter turn by hand) taken up first. Until it is built the origin after
@@ -250,31 +241,27 @@ In the order proposed:
 The plan is [design/setups-plan.md](design/setups-plan.md), which holds the detail.
 
 - **Slice 6, the 4th axis locked at any angle: the priority** (the owner, 2026-12-22).
-  - Decided on 2026-12-22: one list does not mix turns by hand with turns on the axis;
-    a stock said about a cell and a half fuller at a slant is close enough, the reader
-    gets a rule for where two cuts meet, and what is left between and what still joins
-    stay unsaid at a slant; the walk first, the cubes kept for right angles; a
-    rectangular bar centred on the axis and a round bar, not one held off the axis.
-  - Its three measurements are in the plan, under "Measured". Left of them: the time in
-    the page, a bar with most of it cut away, a turn as the list makes it (the prototype
-    only reads), and how thick a skin that is not there can be.
-  - Also decided that day, after the community firmware and Controller were read in
-    their code: X0 is the Controller's own point by the headstock, with 0 and 0 typed
-    there; where the bar lies is said by how far it sticks out of the jaws; the machine
-    is a Carvera Air on the community firmware and Controller; the module's sizes have
-    defaults for the Air, from the Controller's drawing and Makera's limits and not
-    measured; the page says a tool would hit the chuck or the tailstock, not that a move
-    is near.
-  - Two sizes have no default: how far the axis lies below the top of Z, and what the
-    jaws sweep. The owner measures them later, and a step on the axis stops until they
-    are typed.
-  - Its design ("Slice 6, as designed", sub-slices 6a to 6k, the tries made ready, what
-    the firmware and the Controller do with the axis) is on the local branch
-    `claude/setups-slice6-design-92b135`, not on main; its mockup is an Artifact. What is
-    still the owner's to choose is under "To decide". No core of it is built, and
-    nothing of it is tried on the machine.
-  - No file with an A is given out before the tries on the machine that the plan names
-    under "To learn on the machine".
+  Designed that day in the plan's "Slice 6, as designed", which begins with a brief for
+  a builder; every choice of the owner's is made and is there, and the page's mockup is
+  approved and kept as `design/mockups/slice6-axis.html`.
+  - To build, in the plan's order: sub-slices 6a to 6j, the two try files (6t), and 6k,
+    which turns the lock. At most two builders of the core at once: 6a with 6b, then two
+    of 6c, 6d and 6e, then 6f, then 6g with 6h. None is built yet.
+  - **No file with an A is given out before the tries on the machine**, listed in the
+    plan as a checklist. 6a to 6j can be built and merged before them; 6k cannot.
+  - What the firmware and the Controller do with the axis is read in the community's
+    code and tried on no machine. Read at the second try: whether the module has a home
+    switch, and which version of the firmware runs.
+  - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
+    and Makera's limits, not measured. How far the axis lies below the top of Z has no
+    default, and a step on the axis is refused until it is typed; the owner measures it
+    and what the jaws sweep later.
+  - Left of the three measurements ("Measured" in the plan): the time in the page, a bar
+    with most of it cut away, a turn as the list makes it (the prototype only reads),
+    and how thick a skin that is not there can be.
+  - Taken by the design's session while mending, for the owner to overrule: the try
+    files are a piece of work of their own, never committed; the tailstock is one
+    cylinder from the bar's free end; the jaws' sweep is taken as 50 mm until measured.
 - **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
   it was looked at in the page, and its last two commits had the suites only:
   - It says what is left between and what still joins only where the list ends with a
