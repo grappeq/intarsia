@@ -23,10 +23,21 @@ Within a section the order is the order to take things in, where there is one.
   [design/setups-plan.md](design/setups-plan.md). In a job in brass each setup's check
   was clean, and together they left a web 0.36 mm thick along both ends of a plate. A
   first part of it, built: the turn by hand, with what is left between the sides, what
-  still joins, and any quarter turn with the check from the side a cut was made on. It
+  still joins, and any quarter turn with the check from the side a cut was made on, and
+  with what is left between and what still joins after a cut on an edge. It
   also covers an indexed 4th axis. The plan holds what is built, what the owner decided
   and the points still to decide. What waits for the owner's word:
+  - **Slice 6, the 4th axis locked at any angle, is the priority by the owner's word of
+    2026-12-22.** The owner gave their word on its mockup that day. Still open, each
+    with a recommendation in the design under "Open, for the owner": whether the try
+    files are written by a session; A0 on a rectangular bar; a round bar's page; the
+    height of travel; whether a tool that would hit the chuck or the tailstock is an
+    error or a warning; how many directions a list may cut from; a turn to where the bar
+    lies already; the file's name; material left at a slant; a change of tool on the
+    axis; tabs on a bar. Read at the second try, not asked: whether the module has a home
+    switch, and which version of the firmware runs. See "To build".
   - **Finding the origin again (slice 4) was set aside by the owner on 2026-12-20**, and
+    left for later again on 2026-12-22, and
     slice 5 (any quarter turn by hand) taken up first. Until it is built the origin after
     a turn is the stock's corner at the L-bracket, and an error in the stock's size lies
     whole across the line of the turn, which the page does not say. An early core of it
@@ -40,10 +51,15 @@ Within a section the order is the order to take things in, where there is one.
   - **Tabs after a turn about X then about Y** stand where side 1's stood; the suggestion
     is to keep it.
   - **A turn that changes nothing** is written as spin left then spin right: the wording.
-  - **From the plan's section "Any angle"**: whether one list may mix turns by hand and
-    turns of the axis (suggestion: no, settle in slice 6); whether a cell and a half
-    fuller at a slant is close enough, with what still joins unsaid there (suggestion:
-    yes, once measured); and when to build slice 5c, under "To build".
+  - **A thickness against an edge's cut is said by its least**, and the depth told is
+    the one that first meets the cut; between two faces it stays the thickest and the
+    depth that meets everywhere. Built so in slice 5c, and asked of the owner: keep?
+  - **The longer words of slice 5c on the page** ("0.4 mm, to 0.1 mm", "perhaps cut
+    through", "beside a break into the cut from an edge") fill existing lines with no
+    mockup, and how they fit on the screen was not looked at. Leave them, or a mockup?
+  - **The side view under a drawing shown as it lies** does not flip: against a mirrored
+    drawing it reads the other way round, and its label marks the true end. Flip it too,
+    or leave it?
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
@@ -233,23 +249,97 @@ In the order proposed:
 
 The plan is [design/setups-plan.md](design/setups-plan.md), which holds the detail.
 
-- **Slice 5c: what is left between, what still joins and whether tabs hold after a cut
-  on an edge**, read through the block of cubes, at right angles only. The first work is
-  the design of how stretches of material in a column are read. Suggested after an edge
-  cut has been tried on the machine; when to build it waits for the owner.
-- **A page slice for how the check from an edge reads on the card**, which needs a
-  mockup and the owner's word first:
-  - Uncut stock over a part seen from an edge reads loud ("up to 20 mm in 1 place").
-  - 1.47 mm is said at a drilled hole's corner, from the drill's point.
-  - The card does not say that an edge's X and Y are on the edge's page.
-  - `tied` and `drawn` mix frames across sides.
-  - The page's tooltip for a side not checked (`web/src/model/notChecked.ts`) and a
-    comment in `web/src/core/types.ts` still give the old reason.
+- **Slice 6, the 4th axis locked at any angle: the priority** (the owner, 2026-12-22).
+  - Decided on 2026-12-22: one list does not mix turns by hand with turns on the axis;
+    a stock said about a cell and a half fuller at a slant is close enough, the reader
+    gets a rule for where two cuts meet, and what is left between and what still joins
+    stay unsaid at a slant; the walk first, the cubes kept for right angles; a
+    rectangular bar centred on the axis and a round bar, not one held off the axis.
+  - Its three measurements are in the plan, under "Measured". Left of them: the time in
+    the page, a bar with most of it cut away, a turn as the list makes it (the prototype
+    only reads), and how thick a skin that is not there can be.
+  - Also decided that day, after the community firmware and Controller were read in
+    their code: X0 is the Controller's own point by the headstock, with 0 and 0 typed
+    there; where the bar lies is said by how far it sticks out of the jaws; the machine
+    is a Carvera Air on the community firmware and Controller; the module's sizes have
+    defaults for the Air, from the Controller's drawing and Makera's limits and not
+    measured; the page says a tool would hit the chuck or the tailstock, not that a move
+    is near.
+  - Two sizes have no default: how far the axis lies below the top of Z, and what the
+    jaws sweep. The owner measures them later, and a step on the axis stops until they
+    are typed.
+  - Its design ("Slice 6, as designed", sub-slices 6a to 6k, the tries made ready, what
+    the firmware and the Controller do with the axis) is on the local branch
+    `claude/setups-slice6-design-92b135`, not on main; its mockup is an Artifact. What is
+    still the owner's to choose is under "To decide". No core of it is built, and
+    nothing of it is tried on the machine.
+  - No file with an A is given out before the tries on the machine that the plan names
+    under "To learn on the machine".
+- **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
+  it was looked at in the page, and its last two commits had the suites only:
+  - It says what is left between and what still joins only where the list ends with a
+    face up. With an edge up at the end they stay unsaid, in words.
+  - Material hangs together by columns side by side: two columns whose stretches lie at
+    different heights are taken as joined.
+  - A wall thin sideways, between a pocket's wall and a hole from an edge, is not said.
+  - An edge's step is not named, only its side.
+  - Two parts freed together, or a freed part larger than the waste, may not be warned
+    of.
+  - A step of a cell or less in an edge's cut is not seen.
+  - The "stops short" warning is withheld by whole place: a shallower pocket joined to
+    another's break is not told of its own web, though the part says it.
+  - The words for a place beside a break show on the page's line only when the thinnest
+    place is among the largest listed.
+  - The line's hover and a step's "Depth" words say "a depth of Y mm meets it" also
+    where it only first meets an edge's cut.
+  - Tabs cut standing on an edge have no row on the part's card, only the step's
+    warning: a page slice, for the owner to see first.
+  - The 3D view's difference picture after an edge cut was not looked at.
+  - A V-bit or a ball end mill breaking into an edge's hole is not tested.
+  - 30 steps after an edge cut with a part checked took 4.7 to 5.8 s, against 1.46 to
+    2.0 s before, by the tester's run.
+- **The edge check on the card, what is left**, from the session that built it on
+  2026-12-22:
+  - While the outline is not cut, a hole drilled short shows only in the grey "Uncut
+    over the edge" line: nothing points at the short hole.
+  - A drill's point is not set apart in a hole no deeper than the point is long, nor in
+    one drilled with a narrower drill: what is left there reads as material left.
+  - The drill row's hover gives no place.
+  - With the edge up and then spun on the bed, the place is on the edge's page before
+    the spin, and the words still say "as it stands".
+  - The "not checked" row was not produced in the page, and what an agent reads was
+    tested on made-up results, not through a paired page.
+  - That the core's places line up with the page's hole shapes is checked for the front
+    edge only.
+  - For an edge drilling, the step's File box says "The simulation found no problems"
+    while "Stock, step by step" says "Do not run this file". The second is right.
+- **The drawing shown as it lies, what is left**, from the session that built it on
+  2026-12-22:
+  - A list whose turns only spin the material has the switch only with a step open.
+  - In a small window with a quarter spin the tall picture runs under the bar and the
+    notes at the foot, which cover the origin marker.
+  - Not seen in the page: the "Side view cuts here" label as it lies, the right-click
+    menu, a suppressed turn, undo and redo, several level letters.
+  - Older, and not of that slice: after a pocket is generated and its turn is then
+    changed, the stale dashed cut outline is drawn in the wrong place until generated
+    again.
+- **The mends of 2026-12-22, what is left**:
+  - With the camera never moved, the 3D view's first framing ignores the block's height:
+    a block stood on an edge runs off the bottom of a short canvas.
+  - While a face's view is asked for in "Stock, step by step", the picture flips to the
+    view from above for a moment; only the camera is held.
+  - After one refit the camera counts as kept, and no longer fits itself to a resized
+    pane. A plain turn over refits it too, and drops zoom and pan.
+  - "Picking for" offers sides from the core's earlier answer for a moment.
+  - `wood_before` after a turn is tested with the front edge up only, and the test that
+    compares a whole list's G-code after asking covers a turn over about Y only. With an
+    edge up its line was not seen in the page.
+  - A line that ends on the material's far edge reads full thickness at its last
+    sample, before any turn too.
+  - A waiting underside step (its first turn suppressed) still gets a `stepWood` answer.
+  - `modelMapsLacking` tries maps that found no room again at every call, though its
+    doc says otherwise.
 - **Judging underside shapes shape by shape at the end of a list**: not built.
-- **`wood_before` after a turn gives nothing.**
-- **Left to mend**: `project_get` still reads shape depths against the first lie's
-  thickness; for a moment after a change the page reads the first lie; the 3D camera is
-  not refitted on switching to an edge's view outside a turn step.
 - **Slice 5's page against its mockup**: "Look from" offers above, below and each face
   the list cut from, not six fixed views; there is no warning about standing height
   against the room under the spindle; a suppressed turn's panel shows only "Done"; the
@@ -259,10 +349,10 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   underside shapes with no undo step.
 - **Slice 4, finding the origin again**: the core built early is unreachable and to be
   reworked, then its page. Deferred (see "To decide").
-- **Tests owed**: where the page's core asks for the edges' maps beside the parts' own
-  (`want_beside`, as `crates/inlay-wasm` calls it) no test runs that call itself, though
-  each half is tested; an edge up on two sides with both
-  maps missing is not tested. An MCP test was seen unsteady once and not found again.
+- **`mcp/tests/relay.test.js`** still has a 300 ms and a 600 ms wait that look
+  timing-sensitive; neither was seen failing. Its fixed ports, which made two runs at
+  once fail, are mended: that may be the test seen unsteady once before, which was
+  not found again then.
 
 ### Thread milling
 
@@ -350,6 +440,9 @@ An agent drives the page open in a browser through `intarsia-mcp`
     the page by CI, by the pages workflow and by the image on a push to main.
   - A guard that fails on CI skips the other jobs, so their failures are not listed on
     that run.
+- **A page test that asserts a time fails on a busy machine.** "is quick to make the
+  table of" in `web/src/model/pickFace.test.ts` allows 3 s and took 3.5 s on 2026-12-22
+  in a full check run while other sessions built; alone it passes.
 - **CI's image job on main was red on 2026-12-18** at `8d9e9c0`: it could not download
   binaryen. Not a test, and not looked into.
 
@@ -511,10 +604,9 @@ From the original requirements' list of what version 1 would not do.
 
 **More than one setup**
 
-- **Slices 6 to 8** of [design/setups-plan.md](design/setups-plan.md): the 4th axis
-  locked at any angle, a drawing on a side, carving all round. They wait for tries on the
-  machine. Slice 6 starts with three measurements named in the plan, and needs a second
-  reader of the stock for a slant ("the walk").
+- **Slices 7 and 8** of [design/setups-plan.md](design/setups-plan.md): a drawing on a
+  side, carving all round. They come after slice 6, which is under "To build", and wait
+  for tries on the machine.
 
 **Inlays**
 
