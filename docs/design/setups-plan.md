@@ -1025,8 +1025,10 @@ tuned, so it is the walk first, not the squares ruled out.
 
 Designed on 2026-12-22, before building, from the code as it is on main at `6e5a297` and
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
-**Nothing here is built or tried**; what is reasoned and not measured says so. The page
-waits for the owner's word on its mockup. What is the owner's to choose and not yet chosen
+**Nothing here is built or tried**; what is reasoned and not measured says so. **The
+owner gave their word on the page's mockup on 2026-12-22**, after four comments that
+were taken into it: the page is built from it as it stands, in 6i and 6j, once the core
+those lean on is there. What is the owner's to choose and not yet chosen
 is in "Open, for the owner" at its end.
 
 ### Decided by the owner on 2026-12-22
@@ -1665,7 +1667,7 @@ what cannot live elsewhere.
 | 6f | A list turns to a slant: the lying, the cells laid from the axis, the stock | builder-core | 6a, 6b, 6e |
 | 6g | The check against the part by direction | builder-core | 6f |
 | 6h | A part's shapes of a direction, and the face brought up | builder-core | 6f; beside 6g, which it shares no file with |
-| 6i | The page and the agent's commands at quarter angles | builder | 6a, 6c, 6d, 6e, and the owner's word on the mockup |
+| 6i | The page and the agent's commands at quarter angles | builder | 6a, 6c, 6d, 6e; the owner's word on the mockup is given |
 | 6j | The page and the agent's commands at a slant | builder | 6g, 6h, 6i |
 | 6k | The lock turned | builder-core | the tries, and all above |
 
@@ -1810,8 +1812,9 @@ refused in words.
 `build/tied.rs`, `inlay-wasm`'s `nearest.rs` and `pages.rs`.
 *Leaves alone*: `views/`, `between/`, `post/`, `gcode.rs`.
 
-**6i and 6j. The page and the agent's commands.** After the owner's word on the mockup,
-and built as the mockup then stands. 6i: the stock's settings on the axis, the turn's
+**6i and 6j. The page and the agent's commands.** The owner's word on the mockup was
+given on 2026-12-22 ("Slice 6 mockup, the bar on the 4th axis", an Artifact of the
+owner's): built as it stands, its pick on each screen taken as the owner's. 6i: the stock's settings on the axis, the turn's
 panel at quarter angles, the list's headings, the bar with the chuck and the tailstock in
 the 3D view, the module in the machine's settings, the export's refusal, and the
 commands of an agent for all of it. 6j: an angle typed or taken from a face, the slant's
