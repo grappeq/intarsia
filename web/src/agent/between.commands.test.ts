@@ -205,24 +205,24 @@ describe("thicknesses read from a cut on an edge", () => {
     const edge = part({
       sides: [side(1), side(2)],
       leftBetween: {
-        places: 2, thickest: 2, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true, thinnestAt: [50.0004, 3], at: [5, 30], area: 4, between: [1, 2], lastCut: null,
+        places: 2, thickest: 2, thickestSaidTo: 0.1, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true, thinnestAt: [50.0004, 3], at: [5, 30], area: 4, between: [1, 2], lastCut: null,
         largest: [
           { thickest: 2, at: [5, 30], area: 4, cells: 4, between: [1, 2], lastCut: null },
-          { thickest: 1.5, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true, brokenIntoBeside: true, at: [50, 3], area: 4, cells: 4, between: [2, 2], lastCut: null },
+          { thickest: 1.5, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true, brokenIntoBeside: true, thickestAt: [52.0004, 3], thickestSaidTo: 0.1, at: [50.0004, 3], area: 4, cells: 4, between: [2, 2], lastCut: null },
         ],
       },
       stillJoined: { places: 2, tabs: 0, others: 2, thinnest: 0.1, saidTo: 0.1, more: 0, list: [{ kind: "other", at: [5, 30], length: 8, thickest: 1, thinnest: 0.1, saidTo: 0.1 }, { kind: "other", at: [9, 30], length: 8, thickest: 0.4, thinnest: 0.2, thickestSaidTo: 0.2 }] },
     });
     const said = await build([edge], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
     const one = said.againstModels[0];
-    expect(one.leftBetweenSides).toMatchObject({ thickest: 2, at: [5, 30], thinnest: 0.1, thinnestAt: [50, 3], saidTo: 0.1, perhapsCutThrough: true });
-    expect(one.leftBetweenSides.largest[1]).toMatchObject({ thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true, brokenIntoBeside: true });
-    for (const name of ["thinnest", "saidTo", "perhapsCutThrough", "brokenIntoBeside"]) expect(one.leftBetweenSides.largest[0]).not.toHaveProperty(name);
-    expect(one.says).toContain("FAULT: up to 2 mm of material is left between the sides in 2 places, the thinnest 0.1 mm, to 0.1 mm, perhaps cut through, joining the part");
+    expect(one.leftBetweenSides).toMatchObject({ thickest: 2, thickestSaidTo: 0.1, at: [5, 30], thinnest: 0.1, thinnestAt: [50, 3], saidTo: 0.1, perhapsCutThrough: true });
+    expect(one.leftBetweenSides.largest[1]).toMatchObject({ thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true, brokenIntoBeside: true, thickestAt: [52, 3], thickestSaidTo: 0.1 });
+    for (const name of ["thickestAt", "thickestSaidTo", "thinnest", "saidTo", "perhapsCutThrough", "brokenIntoBeside"]) expect(one.leftBetweenSides.largest[0]).not.toHaveProperty(name);
+    expect(one.says).toContain("FAULT: up to 2 mm, to 0.1 mm, of material is left between the sides in 2 places, the thinnest 0.1 mm, to 0.1 mm, beside a break into the cut from an edge, perhaps cut through, joining the part");
     // An exact thickest beside a thinnest read to a cell: each with its own.
     expect(one.stillJoined.list[0]).toEqual({ kind: "other", at: [5, 30], length: 8, thickness: 1, thinnest: 0.1, thinnestSaidTo: 0.1 });
     expect(one.stillJoined.list[1]).toEqual({ kind: "other", at: [9, 30], length: 8, thickness: 0.4, saidTo: 0.2, thinnest: 0.2 });
-    for (const words of ["at thinnestAt", "that is the one to read", "least that stands and meetsAtDepth the depth that first meets", "not one that clears it everywhere", "brokenIntoBeside: the cut has already broken"]) expect(said.againstMeaning).toContain(words);
+    for (const words of ["at thinnestAt", "that is the one to read", "least that stands and meetsAtDepth the depth that first meets", "not one that clears it everywhere", "brokenIntoBeside: the cut has already broken", "its step is not warned", "thickestSaidTo"]) expect(said.againstMeaning).toContain(words);
   });
 
   it("leaves both out where the thickness is exact", async () => {
@@ -232,7 +232,7 @@ describe("thicknesses read from a cut on an edge", () => {
       stillJoined: { places: 1, tabs: 0, others: 1, thinnest: 0.36, list: [{ kind: "other", at: [5, 30], length: 8, thickest: 0.36, thinnest: 0.36 }], more: 0 },
     });
     const said = await build([exact], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
-    expect(JSON.stringify([said.againstModels, said.steps])).not.toMatch(/saidTo|perhapsCutThrough|thinnestAt|brokenIntoBeside/);
+    expect(JSON.stringify([said.againstModels, said.steps])).not.toMatch(/saidTo|SaidTo|perhapsCutThrough|thinnestAt|thickestAt|brokenIntoBeside/);
     expect(said.againstModels[0].says).toContain("FAULT: up to 0.36 mm of material is left between the sides in 1 place, joining the part");
   });
 

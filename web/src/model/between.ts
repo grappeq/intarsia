@@ -76,11 +76,19 @@ function sidesWords(sides: number[]): string {
   return `sides ${sorted.slice(0, -1).join(", ")} and ${sorted[sorted.length - 1]}`;
 }
 
+/** The words after the thinnest where a face's cut has broken into the edge's cut beside the place it stands at. */
+export const BESIDE_BREAK = ", beside a break into the cut from an edge";
+
+/** Whether the place the thinnest stands at is beside such a break, as far as the places listed tell: not said where it is not among them. */
+export function thinnestBesideBreak({ thinnest, thinnestAt, largest }: LeftBetween): boolean {
+  return usable(thinnest) && largest.some((p) => p.brokenIntoBeside === true && p.thinnest === thinnest && p.at[0] === thinnestAt?.[0] && p.at[1] === thinnestAt?.[1]);
+}
+
 /** The row of what stands between two sides at a part, a fault: the file is still given. Null where nothing does. */
 export function leftBetweenRow(between: LeftBetween | undefined, say: Say): CardLine | null {
   if (!between || between.places < 1 || !usable(between.thickest)) return null;
   // Beside the thickest, the least where a cut from an edge made an end: neither figure hides the other.
-  const thinnest = usable(between.thinnest) ? `, the thinnest ${mmShort(between.thinnest)} mm${toWords(between.saidTo)}` : "";
+  const thinnest = usable(between.thinnest) ? `, the thinnest ${mmShort(between.thinnest)} mm${toWords(between.saidTo)}${thinnestBesideBreak(between) ? BESIDE_BREAK : ""}` : "";
   const last = between.lastCut;
   const name = last ? say.names.get(last.stepId) : undefined;
   const lastWords = last
@@ -89,8 +97,8 @@ export function leftBetweenRow(between: LeftBetween | undefined, say: Say): Card
   return {
     key: "between",
     tone: "check",
-    text: `Left between the sides: up to ${mmShort(between.thickest)} mm in ${plural(between.places, "place", "places")}${thinnest}${perhapsWords(between.perhapsCutThrough)}`,
-    title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, the thickest ${mmShort(between.thickest)} mm at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
+    text: `Left between the sides: up to ${mmShort(between.thickest)} mm${toWords(between.thickestSaidTo)} in ${plural(between.places, "place", "places")}${thinnest}${perhapsWords(between.perhapsCutThrough)}`,
+    title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, the thickest ${mmShort(between.thickest)} mm${between.thickestSaidTo !== undefined ? `${toWords(between.thickestSaidTo)},` : ""} at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
     go: say.toEnd,
   };
 }

@@ -1670,8 +1670,12 @@ sides, what still joins the part and the tabs held are said. Where a cut from an
 a thickness, it is known only to a cell of the material, and is said so: "0.4 mm, to 0.1 mm". One
 that is no more than that is "perhaps cut through": do not rely on it to hold. Of what is left
 between, the line keeps "up to" the thickest and adds the least at those places: "up to 2 mm in
-2 places, the thinnest 0.4 mm, to 0.1 mm". The depth said to meet a cut made on an edge only
-first meets it, and may not clear it everywhere.
+2 places, the thinnest 0.4 mm, to 0.1 mm". Where the thickest is itself read from such a cut, it
+says so too: "up to 2 mm, to 0.1 mm". The depth said to meet a cut made on an edge only
+first meets it, and may not clear it everywhere. Where a cut from a face has already broken into
+the cut from an edge, what stands beside the break is still said, often only the wall of a round
+hole, and the step is not told it stops short there; the line says "beside a break into the cut
+from an edge" after the thinnest where it knows that the thinnest stands there.
 
 **The files.** The lines from one turn to the next are one file, and none goes across a
 turn. In a list with a turn each file says its side in its name (`Plate-01-side-2-stock.cnc`)

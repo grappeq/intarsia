@@ -314,6 +314,29 @@ describe("thicknesses read from a cut on an edge, on the lines there are", () =>
     expect(thin).toMatchObject({ tone: "check", text: "Left between the sides: up to 2 mm in 2 places, the thinnest 0.1 mm, to 0.1 mm, perhaps cut through" });
   });
 
+  it("says how far up to is said to where an edge's cut made an end of the thickest", () => {
+    const two = { ...between, places: 2, thickest: 2 };
+    const exact = leftBetweenRow(two, say)!;
+    const row = leftBetweenRow({ ...two, thickestSaidTo: 0.1, thinnest: 0.4, saidTo: 0.1 }, say)!;
+    expect(row.text).toBe("Left between the sides: up to 2 mm, to 0.1 mm in 2 places, the thinnest 0.4 mm, to 0.1 mm");
+    expect(row.title).toContain("the thickest 2 mm, to 0.1 mm, at X 5.0 Y 30.0");
+    expect(exact.text).toBe("Left between the sides: up to 2 mm in 2 places");
+    expect(exact.title).toContain("the thickest 2 mm at X 5.0 Y 30.0");
+  });
+
+  it("says the thinnest stands beside a break only where the place it stands at is listed and says so", () => {
+    const at: [number, number] = [50, 3];
+    const place = { thickest: 1.5, thinnest: 0.1, saidTo: 0.1, at, area: 4, cells: 4, between: [2, 2] as [number, number], lastCut: null };
+    const edge = { ...between, places: 2, thickest: 2, thinnest: 0.1, saidTo: 0.1, thinnestAt: at, perhapsCutThrough: true };
+    const text = (largest: unknown[]) => leftBetweenRow({ ...edge, largest } as never, say)!.text;
+    const plain = "Left between the sides: up to 2 mm in 2 places, the thinnest 0.1 mm, to 0.1 mm, perhaps cut through";
+    expect(text([{ ...place, brokenIntoBeside: true }])).toBe("Left between the sides: up to 2 mm in 2 places, the thinnest 0.1 mm, to 0.1 mm, beside a break into the cut from an edge, perhaps cut through");
+    expect(text([place])).toBe(plain);
+    expect(text([])).toBe(plain);
+    // A break beside another place says nothing of the thinnest.
+    expect(text([place, { ...place, thinnest: 0.3, at: [9, 9], brokenIntoBeside: true }])).toBe(plain);
+  });
+
   it("says how far the last cut's figure is said to where the thickest place is against an edge's cut", () => {
     const lastCut = { stepId: "two", side: 2, shortBy: 0.4, saidTo: 0.1, meets: 3 };
     const row = leftBetweenRow({ ...between, thickest: 2, thinnest: 0.4, saidTo: 0.1, lastCut }, say)!;
