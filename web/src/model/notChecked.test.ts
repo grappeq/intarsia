@@ -27,6 +27,15 @@ describe("what the check did not say", () => {
     for (const row of unsaidRows({ notCheckedOn: [2], betweenUnsaid: "endsOnEdge" })) expect(row.text).not.toMatch(/none|nothing|as the part has/i);
   });
 
+  it("says on hover that the part as the edge sees it was not at hand, not that a cut on an edge goes unchecked", () => {
+    expect(unsaidRows({ notCheckedOn: [2] })[0].title).toBe(
+      "The part as the edge sees it was not at hand, so what side 2 cut is not held against the part: nothing was looked for there, so it is not a finding of none. The files are still given.",
+    );
+    const several = unsaidRows({ notCheckedOn: [4, 2] })[0].title;
+    expect(several).toMatch(/so what sides 2 and 4 cut is not held against the part/);
+    expect(several).not.toMatch(/standing on an edge/);
+  });
+
   it("gives each its reason on hover, the list's end and the cut being different", () => {
     expect(unsaidRows({ betweenUnsaid: "endsOnEdge" })[0].title).toMatch(/ends with the material standing on an edge/);
     expect(unsaidRows({ betweenUnsaid: "cutOnEdge" })[0].title).toMatch(/was cut standing on an edge/);
