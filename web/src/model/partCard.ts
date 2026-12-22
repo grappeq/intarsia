@@ -209,7 +209,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const first = toCutLine(part.shapes, project);
   const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
   const otherSides = twoFaced && project.design ? [...sideToCutLines(project.design, model.id, stepSides, project.steps, first), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
-  // What the check did not say of a side cut standing on an edge: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
+  // What the check did not say of a side where the part as its edge sees it was not at hand: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
   const unsaid = unsaidRows(part);
   faults.push(...unsaid.filter((line) => line.tone === "check"));
   // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
