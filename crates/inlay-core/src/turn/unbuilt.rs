@@ -9,6 +9,9 @@
 //! any of them ([`super::as_it_lies`]): nothing is refused for the lie
 //! alone.
 //!
+//! What the stock takes as it is held, on the bed or as a bar on the 4th
+//! axis, is refused first, in the axis's own words ([`crate::axis::refusal`]).
+//!
 //! A glue-up, a sawing off and an inlay's steps work on the view up and keep
 //! the piece glued in with it: they are refused with an edge up, and once a
 //! step has cut the material standing on an edge ([`edge_cut`]).
@@ -45,10 +48,15 @@ pub fn edge_cut(project: &Project, index: usize) -> bool {
 
 /// What keeps step `index` from being built, of the stock as it lies, in
 /// words: a glue-up, a sawing off or an inlay's step with an edge up, or
-/// after a step that cut the material standing on an edge ([`edge_cut`]).
-/// None for every other step: every other step is built on any lie.
+/// after a step that cut the material standing on an edge ([`edge_cut`]);
+/// before those, what is refused of any step as the stock is held
+/// ([`crate::axis::refusal`]). None for every other step: every other step
+/// is built on any lie.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
+    if let Some(refused) = crate::axis::refusal(project, index) {
+        return Some(refused);
+    }
     let inlay = matches!(step.task, Task::Glue { .. } | Task::Saw { .. }) || step.task.is_inlay();
     if !inlay {
         return None;

@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 24;
+pub const PROJECT_FORMAT_VERSION: u32 = 25;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -41,7 +41,19 @@ const MIGRATIONS: &[Migration] = &[
     locating_holes,
     bottom_shapes,
     quarter_turns,
+    fourth_axis,
 ];
+
+/// Version 24 to 25. The stock may be a bar on the 4th axis (`base.held`,
+/// `bar`, `inChuck`, `tailstock`), turned to an angle (a turn's `to`), and
+/// the machine say its module's sizes (`axis`): see [`crate::axis`]. Nothing
+/// in an older file changes: its stock is held on the bed. The version is
+/// raised so that an older app does not take a bar on the axis for a stock
+/// on the bed.
+fn fourth_axis(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 25.into();
+    Ok(file)
+}
 
 /// Version 23 to 24. A turn by hand may be about `z`, and by 90 or 270
 /// degrees: the material stood on an edge or spun on the bed. Nothing in an
@@ -835,6 +847,10 @@ pub struct Machine {
     /// The least of a bit that must be inside the collet, mm.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_grip: Option<f64>,
+    /// The 4th-axis module's sizes, as far as they are typed. Read them by
+    /// [`crate::axis::module_of`], which has the defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub axis: Option<crate::axis::MachineAxis>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -868,6 +884,7 @@ impl Default for Machine {
             holder_height: None,
             spindle_diameter: None,
             min_grip: None,
+            axis: None,
         }
     }
 }
@@ -1256,6 +1273,10 @@ pub struct BaseStock {
     /// on the top face.
     #[serde(default, skip_serializing_if = "WorkOrigin::is_default")]
     pub origin: WorkOrigin,
+    /// How it is held: on the bed, which is left out of the file, or as a
+    /// bar on the 4th axis (`held`, `bar`, `inChuck`, `tailstock`).
+    #[serde(flatten)]
+    pub held: crate::axis::Held,
 }
 
 impl Default for BaseStock {
@@ -1265,6 +1286,7 @@ impl Default for BaseStock {
             material: Material::HARDWOOD,
             color: None,
             origin: WorkOrigin::default(),
+            held: crate::axis::Held::Bed,
         }
     }
 }
@@ -4218,7 +4240,7 @@ impl Project {
                 )));
             }
         }
-        Ok(())
+        crate::axis::validate(self)
     }
 }
 
@@ -8639,6 +8661,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-quarter-turns.json"),
             project_to_file_json(&crate::turn::tests::quarter_file::sample_with_quarter_turns()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-axis.json"),
+            project_to_file_json(&crate::axis::tests::file::sample_on_the_axis()),
         )
         .unwrap();
         std::fs::write(

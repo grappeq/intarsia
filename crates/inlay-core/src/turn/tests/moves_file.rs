@@ -1,4 +1,4 @@
-//! A turn of more than one move in the project file, still version 24:
+//! A turn of more than one move in the project file, since version 24:
 //! `{ "type": "turn", "moves": [...] }`, written as its fewest moves; a turn
 //! of one move as it always was.
 
@@ -108,7 +108,7 @@ fn a_turn_of_moves_of_another_form_is_refused_in_words() {
             serde_json::json!({ "type": "turn", "moves": [move_("x".into(), 270.into()), move_("z".into(), 90.into())], "origin": { "hole": 0 } }),
             "only a turn over, about X or Y by 180 degrees, takes its origin on a locator hole",
         ),
-        (serde_json::json!({ "type": "turn", "moves": [move_("y".into(), 180.into())], "to": 90 }), "a turn of the 4th axis to an angle is not built yet"),
+        (serde_json::json!({ "type": "turn", "moves": [move_("y".into(), 180.into())], "to": 90 }), "a turn has \"to\", an angle on the 4th axis, or \"about\" and \"angle\" or \"moves\", by hand, not both"),
     ] {
         match project_from_file_json(&with_turn(task.clone())) {
             Err(FileError::Invalid(said)) => assert!(said.contains(words), "{task}: {said}"),
@@ -127,10 +127,10 @@ fn a_turn_of_moves_of_another_form_is_refused_in_words() {
 #[test]
 fn every_fixture_with_a_turn_is_written_back_to_the_byte() {
     for text in [
-        include_str!("../../../tests/fixtures/project-v24-turns.json"),
-        include_str!("../../../tests/fixtures/project-v24-quarter-turns.json"),
-        include_str!("../../../tests/fixtures/project-v24-locate.json"),
-        include_str!("../../../tests/fixtures/project-v24-bottom-shapes.json"),
+        include_str!("../../../tests/fixtures/project-v25-turns.json"),
+        include_str!("../../../tests/fixtures/project-v25-quarter-turns.json"),
+        include_str!("../../../tests/fixtures/project-v25-locate.json"),
+        include_str!("../../../tests/fixtures/project-v25-bottom-shapes.json"),
     ] {
         let read = project_from_file_json(text).unwrap();
         assert!(read.steps.iter().any(|s| matches!(s.task, Task::Turn(_))));

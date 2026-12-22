@@ -55,10 +55,11 @@ pub fn side_numbers(project: &Project) -> Vec<usize> {
 }
 
 /// The turn a step makes, where it is one that counts: a turn that is not
-/// suppressed.
+/// suppressed, of the kind the stock takes as it is held. One it does not
+/// take is refused and not made ([`crate::axis::refusal`]).
 fn turn_of(project: &Project, step: &Step) -> Option<Turn> {
     match step.task {
-        Task::Turn(turn) if !project.is_suppressed(step) => Some(turn),
+        Task::Turn(turn) if !project.is_suppressed(step) && crate::axis::takes(project, turn) => Some(turn),
         _ => None,
     }
 }
@@ -115,6 +116,10 @@ pub fn key(project: &Project, index: usize) -> String {
         Some(&stretch) if stretch > 0 => format!("|turned {stretch} {:?}", lies(project)[index].rotation()),
         _ => String::new(),
     };
+    // A step refused as the stock is held is not one that is built.
+    if let Some(refused) = crate::axis::refusal(project, index) {
+        return format!("{turned}|{refused}");
+    }
     // And where its file is measured from, and what pin holes mirror about:
     // nothing for a step the lie refuses, where no file is made.
     if unbuilt::refusal(project, index).is_some() {

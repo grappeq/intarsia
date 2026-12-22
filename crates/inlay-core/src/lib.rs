@@ -4,6 +4,7 @@
 
 pub mod against;
 pub mod asked;
+pub mod axis;
 pub mod between;
 pub mod analysis;
 pub mod build;

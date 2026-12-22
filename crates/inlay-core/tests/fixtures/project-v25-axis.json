@@ -1,0 +1,230 @@
+{
+  "app": "wooden-inlays",
+  "formatVersion": 25,
+  "kind": "project",
+  "project": {
+    "base": {
+      "held": "axis",
+      "inChuck": 15.0,
+      "material": "hardwood",
+      "tailstock": true,
+      "thickness": 6.0
+    },
+    "design": {
+      "height": 40.0,
+      "mirror": false,
+      "regions": [
+        {
+          "holes": [],
+          "id": 0,
+          "outer": [
+            [
+              5.0,
+              5.0
+            ],
+            [
+              35.0,
+              5.0
+            ],
+            [
+              35.0,
+              25.0
+            ],
+            [
+              5.0,
+              25.0
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 1,
+          "outer": [
+            [
+              40.0,
+              5.0
+            ],
+            [
+              55.0,
+              5.0
+            ],
+            [
+              55.0,
+              12.0
+            ],
+            [
+              47.0,
+              12.0
+            ],
+            [
+              47.0,
+              35.0
+            ],
+            [
+              40.0,
+              35.0
+            ]
+          ]
+        }
+      ],
+      "scale": 1.0,
+      "sourceName": "t.svg",
+      "width": 60.0
+    },
+    "id": "p",
+    "machine": {
+      "axis": {
+        "axisBelowTop": 81.0,
+        "jawsFace": 43.5
+      },
+      "firstTool": 1,
+      "maxRpm": 13000,
+      "minRpm": 5000,
+      "name": "Carvera Air",
+      "rapidRate": 2000.0,
+      "travel": [
+        300.0,
+        200.0
+      ]
+    },
+    "name": "Test board",
+    "setup": {
+      "cutOutBorder": 5.0,
+      "finishAllowance": 0.1,
+      "insertFitExtra": 0.5,
+      "plungeClearance": 1.0,
+      "rampAngle": 5.0,
+      "rampByMaterial": true,
+      "safeHeight": 5.0,
+      "tabSpacing": 40.0,
+      "tabThickness": 1.0,
+      "tabWidth": 4.0,
+      "throughCut": 0.2
+    },
+    "steps": [
+      {
+        "id": "a",
+        "material": "hardwood",
+        "name": "a",
+        "regionIds": [
+          0
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 1.0,
+          "pattern": "offset",
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "t-90",
+        "material": "hardwood",
+        "name": "t-90",
+        "regionIds": [],
+        "task": {
+          "to": 90,
+          "type": "turn"
+        }
+      },
+      {
+        "id": "b",
+        "material": "hardwood",
+        "name": "b",
+        "regionIds": [
+          0
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 1.0,
+          "pattern": "offset",
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "t-180",
+        "material": "hardwood",
+        "name": "t-180",
+        "regionIds": [],
+        "task": {
+          "to": 180,
+          "type": "turn"
+        }
+      },
+      {
+        "id": "c",
+        "material": "hardwood",
+        "name": "c",
+        "regionIds": [
+          1
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 1.0,
+          "pattern": "offset",
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "t-270",
+        "material": "hardwood",
+        "name": "t-270",
+        "regionIds": [],
+        "task": {
+          "to": 270,
+          "type": "turn"
+        }
+      },
+      {
+        "id": "t-0",
+        "material": "hardwood",
+        "name": "t-0",
+        "regionIds": [],
+        "task": {
+          "to": 0,
+          "type": "turn"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "cutting": [
+          {
+            "feed": 600.0,
+            "material": "hardwood",
+            "plunge": 90.0,
+            "rpm": 12000,
+            "stepdown": 0.62,
+            "stepover": 1.27
+          }
+        ],
+        "diameter": 3.175,
+        "fluteLength": 22.0,
+        "flutes": 1,
+        "id": "t-endmill",
+        "kind": "flat_end",
+        "length": 45.0,
+        "name": "Ø3.175×22 1F Downcut",
+        "shankDiameter": 3.175
+      },
+      {
+        "cutting": [],
+        "diameter": 12.0,
+        "fluteLength": 15.5,
+        "flutes": 2,
+        "id": "t-vbit",
+        "kind": "v_bit",
+        "length": 46.5,
+        "name": "60° V-groove Ø12 S6",
+        "shankDiameter": 6.0,
+        "tipAngle": 60.0,
+        "tipDiameter": 0.1
+      }
+    ]
+  }
+}

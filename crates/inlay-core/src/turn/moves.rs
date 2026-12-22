@@ -195,7 +195,7 @@ pub struct TurnSaid {
 impl TurnSaid {
     /// The turn `turn`, made from the material lying as `before`.
     pub fn of(before: Lie, turn: super::Turn) -> TurnSaid {
-        let moves = said(before, &turn.moves());
+        let moves = said(before, &turn.moves_from(before));
         let after = before.turned(turn);
         let ends = if moves.is_empty() { format!("The material lies as it lay. {}", ends(after)) } else { ends(after) };
         TurnSaid { moves, ends }

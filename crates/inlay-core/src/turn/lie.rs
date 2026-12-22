@@ -7,6 +7,7 @@ use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::moves::Move;
+use crate::axis::Angle;
 use crate::geom::Point;
 
 /// The machine's axis a turn goes about: X to the right, Y to the back, Z
@@ -19,7 +20,13 @@ pub enum Axis {
     Z,
 }
 
-/// A turn of the material by hand: the change of lie it comes to, one of the
+/// A turn of the material, by hand or on the 4th axis.
+///
+/// On the axis ([`Turn::to`]) it says the angle the bar is turned to,
+/// counted from how it first lay, whatever the turns above it: in the file
+/// `{ "to": 90 }`. [`Turn::on_axis`] tells it from a turn by hand.
+///
+/// By hand it is the change of lie it comes to, one of the
 /// 24, made by moves about the machine's axes, each as the material lies
 /// when that move is made, by 90, 180 or 270 degrees, right-handed: about X
 /// by 90 the edge at the back comes up, about Y by 90 the edge on the left,
@@ -34,13 +41,22 @@ pub enum Axis {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(try_from = "TurnInFile")]
 pub struct Turn {
-    /// The change of lie: the rotation, in the machine's axes, of the
-    /// material as it lies before the turn into how it lies after it.
-    pub(crate) change: Lie,
+    pub(crate) way: Way,
     /// Where the files of the stock after the turn, up to the next, are
     /// measured from in X and Y: the centre of a locator hole. None for the
     /// origin the stock has ([`crate::locate`]).
     pub origin: Option<crate::locate::TurnOrigin>,
+}
+
+/// How a turn turns the material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Way {
+    /// By hand, by a change of lie: the rotation, in the machine's axes, of
+    /// the material as it lies before the turn into how it lies after it.
+    ByHand(Lie),
+    /// On the 4th axis, to an angle: one that is a lie ([`Angle::lie`]),
+    /// since a slant is not built yet.
+    To(Angle, Lie),
 }
 
 /// How a turn of no change is written, since a turn has one move or more:
@@ -49,6 +65,11 @@ const NO_CHANGE: [Move; 2] = [Move { about: Axis::Z, angle: 90 }, Move { about: 
 
 impl Serialize for Turn {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if let Some(to) = self.on_axis() {
+            let mut out = serializer.serialize_struct("Turn", 1)?;
+            out.serialize_field("to", &to)?;
+            return out.end();
+        }
         let fewest = self.moves();
         let moves: &[Move] = if fewest.is_empty() { &NO_CHANGE } else { &fewest };
         let mut out = serializer.serialize_struct("Turn", 3)?;
@@ -83,7 +104,7 @@ struct TurnInFile {
     #[serde(default)]
     moves: Option<serde_json::Value>,
     /// The 4th axis's form: to an angle counted from how the bar first lay.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "written")]
     to: Option<serde_json::Value>,
     #[serde(default)]
     origin: Option<serde_json::Value>,
@@ -158,12 +179,37 @@ fn read_moves(moves: &serde_json::Value) -> Result<Vec<Move>, String> {
         .collect()
 }
 
+/// A turn on the 4th axis as the file writes it, refused in words where
+/// anything stands beside its angle, or the angle is not one that is built.
+fn read_to(to: &serde_json::Value, file: &TurnInFile) -> Result<Turn, String> {
+    if file.about.is_some() || file.angle.is_some() || file.moves.is_some() {
+        return Err("a turn has \"to\", an angle on the 4th axis, or \"about\" and \"angle\" or \"moves\", by hand, not both".into());
+    }
+    let Some(degrees) = to.as_f64() else {
+        return Err("a turn's \"to\" is a number of degrees, as 90, not text or anything else".into());
+    };
+    if file.origin.as_ref().is_some_and(|origin| !origin.is_null()) {
+        return Err("a turn on the 4th axis takes no origin on a locator hole: files there are measured from the axis".into());
+    }
+    let others: Vec<String> = file.others.keys().filter(|k| *k != "type").map(|k| format!("\"{k}\"")).collect();
+    if !others.is_empty() {
+        return Err(format!(
+            "a turn on the 4th axis has \"to\" alone, not {}: a turn of a form this app does not know is not read",
+            others.join(" or ")
+        ));
+    }
+    Turn::to(degrees)
+}
+
 impl TryFrom<TurnInFile> for Turn {
     type Error = String;
 
     fn try_from(file: TurnInFile) -> Result<Self, String> {
-        if file.to.is_some() {
-            return Err("a turn of the 4th axis to an angle is not built yet: only a turn by hand, about X, Y or Z, is".into());
+        // Written as null beside a turn by hand it says nothing, as it
+        // always did.
+        let by_hand = file.about.is_some() || file.angle.is_some() || file.moves.is_some();
+        if let Some(to) = file.to.as_ref().filter(|to| !(by_hand && to.is_null())) {
+            return read_to(to, &file);
         }
         let turn = match &file.moves {
             Some(moves) => {
@@ -219,31 +265,66 @@ impl Turn {
     /// The turn that `moves` make, done in order, each about the machine's
     /// axis as the material lies when that move is made.
     pub fn of_moves(moves: &[Move]) -> Turn {
-        Turn { change: moves.iter().fold(Lie::FIRST, |lie, m| lie.moved(*m)), origin: None }
+        Turn { way: Way::ByHand(moves.iter().fold(Lie::FIRST, |lie, m| lie.moved(*m))), origin: None }
     }
 
     /// The turn that takes the material from lying as `from` to lying as
     /// `to`.
     pub fn between(from: Lie, to: Lie) -> Turn {
-        Turn { change: from.change_to(to), origin: None }
+        Turn { way: Way::ByHand(from.change_to(to)), origin: None }
+    }
+
+    /// The turn on the 4th axis to `degrees`, counted from how the bar first
+    /// lay, right-handed about X. Refused in words where it is no number, or
+    /// comes to none of 0, 90, 180 and 270 within one turn.
+    pub fn to(degrees: f64) -> Result<Turn, String> {
+        let angle = Angle::of(degrees).ok_or("a turn's \"to\" is a number of degrees")?;
+        let lie = angle.lie().ok_or_else(|| {
+            format!("a turn of the 4th axis to {angle} is not built yet: a bar is turned to 0, 90, 180 or 270 degrees")
+        })?;
+        Ok(Turn { way: Way::To(angle, lie), origin: None })
+    }
+
+    /// The angle a turn on the 4th axis goes to; None for a turn by hand.
+    pub fn on_axis(self) -> Option<Angle> {
+        match self.way {
+            Way::ByHand(_) => None,
+            Way::To(angle, _) => Some(angle),
+        }
     }
 
     /// The change of lie the turn comes to: the material as it lies before
-    /// it turned into how it lies after, as a lie of the first.
+    /// it turned into how it lies after, as a lie of the first. A turn on
+    /// the axis comes to another from each lie ([`Turn::moves_from`]): its
+    /// change here is from how the bar first lay.
     pub fn change(self) -> Lie {
-        self.change
+        match self.way {
+            Way::ByHand(change) => change,
+            Way::To(_, lie) => lie,
+        }
     }
 
     /// The fewest moves that make the turn, in order ([`super::moves::fewest`]):
-    /// none for a turn of no change, never more than two.
+    /// none for a turn of no change, never more than two. Of a turn on the
+    /// axis, from how the bar first lay.
     pub fn moves(self) -> Vec<Move> {
-        super::moves::fewest(self.change)
+        super::moves::fewest(self.change())
+    }
+
+    /// The fewest moves that make the turn from the material lying as
+    /// `before`.
+    pub fn moves_from(self, before: Lie) -> Vec<Move> {
+        super::moves::fewest(before.change_to(before.turned(self)))
     }
 
     /// For one turn over, about X or Y by 180 degrees, the axis it goes
     /// about; None for every other turn. Pin holes are mirrored about its
-    /// line, and only it takes its origin on a locator hole.
+    /// line, and only it takes its origin on a locator hole. None for a turn
+    /// on the 4th axis.
     pub fn over_about(self) -> Option<Axis> {
+        if self.on_axis().is_some() {
+            return None;
+        }
         match self.moves().as_slice() {
             [Move { about: about @ (Axis::X | Axis::Y), angle: 180 }] => Some(*about),
             _ => None,
@@ -259,9 +340,10 @@ impl Turn {
 
     /// Whether it keeps every edge along X and Y where it lay or turns it
     /// end for end: a turn over, a spin half round, or no change. Not a
-    /// quarter turn, onto an edge or spun a quarter on the bed.
+    /// quarter turn, onto an edge or spun a quarter on the bed. Never said of
+    /// a turn on the 4th axis, which hangs on how the bar lay before.
     pub fn keeps_the_axes(self) -> bool {
-        self.change.plan_flips().is_some()
+        self.on_axis().is_none() && self.change().plan_flips().is_some()
     }
 
     /// The turn in words, as its step says it, of the material as it lies
@@ -269,8 +351,11 @@ impl Turn {
     /// edge at the back comes up", "spun a quarter on the bed: the edge on the
     /// right goes to the back"; of two moves, each, the second after "then".
     /// Never the angle alone. Of a turn of no change, that the material lies
-    /// as it lay.
+    /// as it lay. Of a turn on the 4th axis, the angle: "turned to 90°".
     pub fn words(self) -> String {
+        if let Some(to) = self.on_axis() {
+            return format!("turned to {to}");
+        }
         let moves = self.moves();
         if moves.is_empty() {
             return "turned by hand and back: the material lies as it lay".to_string();
@@ -357,7 +442,12 @@ impl Lie {
 
     /// The material as it lies once `turn` is done to it as it lies now.
     pub fn turned(self, turn: Turn) -> Lie {
-        self.then(turn.change)
+        match turn.way {
+            Way::ByHand(change) => self.then(change),
+            // To an angle, however it lay: a bar on the axis is turned about
+            // X alone, from how it first lay.
+            Way::To(_, lie) => lie,
+        }
     }
 
     /// The material as it lies once the move `m` is made as it lies now.
