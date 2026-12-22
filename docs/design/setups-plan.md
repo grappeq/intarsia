@@ -1045,8 +1045,12 @@ is in "Open, for the owner" at its end.
 6. **Where the bar lies is said by one number a user can measure**: how far it sticks
    out of the jaws. Said on the mockup: a distance from X0 typed in the stock's settings
    was not to be understood, and the length must be seen to start inside the chuck.
-7. **The module's sizes have defaults for the Carvera Air.** Which values is still to
-   settle.
+7. **The module's sizes have defaults for the Carvera Air**: the chuck 50 mm across and
+   from 4 to 44 mm past X0, the tailstock 70 mm across, a bar up to 200 mm long and 92
+   across, 3 mm over the bar between cuts, A at 1800 degrees a minute. They are the
+   Controller's drawing and Makera's own limits, not measured. How far the axis lies
+   below the top of Z and what the jaws really sweep have no default: the owner measures
+   them later, and may hold some of the others against a 3D probe.
 8. **What the page says of the chuck and the tailstock is that the tool would hit
    them**, not that a move is near.
 
@@ -1910,11 +1914,10 @@ Each with what is recommended. None is decided here.
     though Makera's own CAM puts it at an end of the bar. It is the Controller's own
     default for the 4th axis, it stays set between bars, and the tailstock hides the
     bar's free end from the tool.
-17. **The defaults for the Air's module**: which values. To hand: the Controller's
-    drawing (chuck 50 across, 4 to 44 mm past X0, tailstock 70 across), Makera's largest
-    bar (200 by 92), 3 mm over the bar between cuts, 1800 degrees a minute. Not to hand:
-    how far the axis lies below the top of Z, and the jaws' real sweep. Recommended:
-    take those to hand as defaults, and measure the two missing at the tries.
+17. **The defaults for the Air's module**: decided 2026-12-22, the values to hand
+    (decision 7). The two with no default stop a step on the axis until they are typed;
+    the owner measures them later and may check others with a 3D probe. Until a default
+    is measured the machine's settings say of it that it is not.
 
 ## To decide
 
