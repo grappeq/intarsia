@@ -552,7 +552,8 @@ Reasoned on 2026-12-21 from this plan and from the code as slice 5's core left i
 answers one question: from slice 6 a turn is to any angle about X, so how is the stock
 held then, and how is it checked against the part, so that what is built next for quarter
 turns is not built twice. **Nothing here is built, timed or tried**, but for the lines
-that say "as built" or "measured". What is the owner's to choose is at its end.
+that say "as built" or "measured", and "Measured" near its end. What is the owner's to
+choose is at its end.
 
 ### What holds the stock today
 
@@ -596,14 +597,15 @@ grid: a cell of about 0.1 mm, 2,000 cells along X, 920 across and 920 down.
 
 | Way | Less than stands, ever | More than stands, at most | Memory | A turn | Of slice 5's code |
 |---|---|---|---|---|---|
-| Views at any angle, each on its own grid, read by walking columns; no cubes | No | About a cell and a half at a slant. At right angles a cell, but only if that case is written apart | 8 MB a view, with its two bytes a cell beside | Not timed. At right angles slower than measured, unless written apart | The cubes and their tests go |
-| **The cubes for right angles, the walk beside them for a slant** | No | A cell at right angles (as built). About a cell and a half at a slant | The same | 32 to 144 ms at right angles (measured). At a slant not timed: the guess is tenths of a second to seconds | All of it stays |
+| Views at any angle, each on its own grid, read by walking columns; no cubes | No | About a cell and a half at a slant. At right angles a cell, but only if that case is written apart | 8 MB a view, with its two bytes a cell beside | The guess was: at right angles slower than measured, unless written apart. Since timed: see [Measured](#measured) | The cubes and their tests go |
+| **The cubes for right angles, the walk beside them for a slant** | No | A cell at right angles (as built). About a cell and a half at a slant | The same | 32 to 144 ms at right angles (measured). At a slant the guess was tenths of a second to seconds; [measured](#measured), native, with up to six directions cut: 0.05 to 0.5 s on a bar lying along the axis, to 1 s on one standing across it | All of it stays |
 | One block kept for both: a bit for each cube, written by every cut | No | Two to three cells at a slant: rounded once into the block and once out of it | 212 MB for the bar, 26 MB for the plate | Every cut is written twice, or the block is made anew at each turn | The cubes are written anew, their tests with them |
 | The round view under everything | No | No limit: see below | About 33 MB for the bar | Every locked cut is brought into it at each turn | The reader goes. A locked cut is still simulated on a flat view |
 
-- **A cell and a half** is a guess, not worked through: a cell times the sine and the
-  cosine of the angle between two views, added, 1.41 at 45°, in cells as that list has
-  them. It is how far what is said to stand reaches past what does,
+- **A cell and a half** was a guess, since [measured](#measured): it holds against one
+  other direction, and not where the cuts of two only just meet. The guess was a cell
+  times the sine and the cosine of the angle between two views, added, 1.41 at 45°, in
+  cells as that list has them. It is how far what is said to stand reaches past what does,
   across a surface. It is not a height down a column: at a wall a height map jumps from
   top to floor in one cell, at any angle.
 - **The round view cannot be what slice 6 stands on.** It holds one depth along each line
@@ -612,7 +614,8 @@ grid: a cell of about 0.1 mm, 2,000 cells along X, 920 across and 920 down.
   beside the axis is not in it at all. It is right for slice 8, where the tool points at
   the axis, and then it is one more view that answers the question above.
 - **Memory grows with each direction cut**: a bar cut from six directions holds six
-  views, about 60 MB beside the undersides. Not measured.
+  views, about 60 MB beside the undersides. That was the guess; [measured](#measured),
+  52 MB at the cell a slant has, 75 MB at 0.1 mm.
 - **The cell at a slant** is sized by the widest the material is seen: a square bar seen
   at 45° is 1.41 times as wide, so its cell is about 1.19 times the cell it has at right
   angles, in every view of that list.
@@ -831,10 +834,18 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
    What is left between sides is what this plan began with, and by hand it is never
    built twice.
 4. **May one list mix turns by hand with turns on the axis?** Recommended: no, in slice
-   6. Then every view of a bar shares its cells along X.
+   6. Then every view of a bar shares its cells along X. Nothing measured bears on
+   it either way: no list that mixes them was timed. The walk as measured asks a whole
+   row along X at once, which only holds while the cells are shared, so its times are
+   times of a list that does not mix.
 5. **At a slant, is a stock said up to a cell and a half fuller close enough?** And may
    what still joins go unsaid there in slice 6? Recommended: yes to both, with the
-   numbers below measured first.
+   numbers below measured first. **Measured since, and a question is left.** Against one
+   other direction the numbers support it: 99 of 100 places within 1.4 cells, the furthest
+   1.7, which is 0.2 mm on the bar. But where the cuts of two directions overlap by less
+   than about a cell and a half, a thin skin is said that is not there. That supports
+   leaving what still joins unsaid. Is the stock close enough with such skins in it, or is
+   the list to say, at a slant, that a thin skin may be gone?
 
 ### To measure, first thing in slice 6
 
@@ -843,6 +854,150 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
   slab's cross-section is first drawn on squares and read from those.
 - How far the stock read at a slant stands past a cross-section drawn fine.
 - The memory of a bar cut from six directions.
+
+### Measured
+
+On 2026-12-22, by the ignored tests of `views/tests/slant_measure.rs`, with the two
+readers written as prototypes beside it (`slant_measure/reader.rs`). No list calls them.
+Native, release, one thread, on a Ryzen 9 5900X. Not timed as the page runs it.
+
+**The bar.** `edge_time.rs` stands its bar upright: 92 along X, and the turn goes round a
+section of 92 x 200. A bar on the axis lies with its 200 along X, as "The ways weighed"
+has it. Both are measured. The cuts are those of `edge_time.rs`: pockets from the first
+direction, holes from the second, and so on in turn.
+
+**The cell.** The lying bar has 0.1 mm at right angles and 0.12 at a slant, by the rule of
+the widest view (at 30° as at 45°, since the cell is rounded up to a hundredth). The
+upright one has 0.1 at both.
+
+**The time of a turn to 30°**, best / median / worst of 9 runs, ms. "All" is all that a
+turn reads today: the view up, the underside, and each other view for the drawing.
+
+| Cut from | The walk: the view up | The walk: all | The squares: the view up | The squares: all |
+|---|---|---|---|---|
+| **Lying, cell 0.12.** A quarter turn as built: 66 / 66 / 67 onto the edge | | | | |
+| 0° | 28 / 28 / 29 | 49 / 49 / 50 | 107 / 108 / 119 | 293 / 298 / 305 |
+| 0°, 270° | 30 / 30 / 34 | 59 / 60 / 62 | 123 / 124 / 133 | 406 / 409 / 418 |
+| 0°, 270°, 45° | 61 / 62 / 64 | 120 / 120 / 124 | 204 / 208 / 224 | 611 / 620 / 634 |
+| The four quarter turns | 40 / 41 / 44 | 125 / 126 / 129 | 163 / 165 / 172 | 670 / 680 / 749 |
+| Those, 45° and 120° | 116 / 119 / 131 | 319 / 320 / 328 | 507 / 528 / 632 | 1293 / 1323 / 2886 |
+| **Lying, cell 0.1.** A quarter turn as built: 95 / 102 / 109 | | | | |
+| 0° | 46 / 47 / 50 | 77 / 81 / 89 | 166 / 167 / 205 | 497 / 502 / 507 |
+| 0°, 270° | 48 / 48 / 49 | 91 / 92 / 94 | 188 / 189 / 198 | 619 / 625 / 649 |
+| 0°, 270°, 45° | 101 / 102 / 105 | 190 / 191 / 195 | 315 / 318 / 325 | 931 / 940 / 952 |
+| The four quarter turns | 63 / 63 / 67 | 193 / 194 / 196 | 241 / 243 / 247 | 1007 / 1014 / 1021 |
+| Those, 45° and 120° | 189 / 190 / 193 | 512 / 516 / 522 | 794 / 797 / 808 | 1962 / 1975 / 1995 |
+| **Upright, cell 0.1.** A quarter turn as built, the 144 ms: 119 / 120 / 126 | | | | |
+| 0° | 52 / 54 / 58 | 97 / 98 / 101 | 159 / 159 / 163 | 432 / 438 / 472 |
+| 0°, 270° | 56 / 56 / 83 | 114 / 118 / 128 | 184 / 187 / 192 | 607 / 651 / 1066 |
+| 0°, 270°, 45° | 237 / 285 / 357 | 466 / 488 / 498 | 250 / 253 / 264 | 826 / 838 / 917 |
+| The four quarter turns | 108 / 109 / 112 | 271 / 273 / 281 | 244 / 248 / 261 | 1036 / 1050 / 1068 |
+| Those, 45° and 120° | 399 / 402 / 416 | 1030 / 1037 / 1051 | 1698 / 1721 / 2052 | 2814 / 4103 / 5851 |
+
+- **The machine was not quiet throughout.** The lying bar's numbers are of one pass
+  with little else running until near its end; a later pass gave the same where nothing
+  was building. Builds of other sessions came and went over the upright one: each number
+  is of the pass, of four, with the lowest median. In the
+  other passes the same case took up to twice as long, in a few three times. The 144 ms of
+  2026-12-20 came out at 119 to 126 over 14 runs of `edge_time.rs` on the quiet machine,
+  and at 176 in one run of it with other sessions building.
+- **Run a second time the same day**, whole, by the session that ordered it: the lying
+  bar at 0.1 and the upright one came out within a twentieth of the table (but the last
+  cell, 4430 for 4103), the lying bar at 0.12 up to twice as long in a stretch where
+  another build ran. The distances and the memory below came out the same to the digit.
+- **The quarter turn as built is timed after one direction's cuts**, as `edge_time.rs`
+  times it, and does all a turn does. The rows beside it are after up to six directions,
+  and the readers only read: they open no cells, thin no view for drawing and move none.
+  The nearest like for like is the walk for that same quarter turn, the view up alone:
+  45 ms lying at 0.1, 26 at 0.12, 85 upright, median.
+- **The walk** goes down each column of the view that comes up, a row along X at a time.
+  **The squares** are one drawing a cross-section, a bit a square, laid as the bar lies.
+  Laid as the view that comes up they took longer in every case, lying and upright: for
+  the view up, 1.2 to 1.6 times as long as laid as the bar.
+- **Both are prototypes, written once and not tuned.** The squares draw and read every
+  section anew, though with these cuts most sections along X are the same as the one
+  before: a reader that kept a section unchanged was not tried, and might close some of
+  the gap.
+- The time grows with the boxes asked in a column more than with the views: from 8 with
+  one direction cut to 21 with six on the lying bar at 0.12, from 18 to 86 on the upright
+  one. A box took about 2 to 4 ns. A bar with most of it cut away is not measured: by
+  that number, 300 boxes a column would be 2 to 3 s at 0.1 mm for the view up alone, and
+  more for all a turn reads.
+
+**How far what is said reaches past what stands.** From points along the top the reader
+says, 16 to a cell, the distance across the section to the nearest material, in cells.
+What stands is each view's own cuts, cell for cell, nothing rounded between views, drawn
+on squares 16 times finer: so what the simulation itself rounds is not in it, and a
+distance may be said up to about 0.05 too far. 100 random sections of 60 x 48 cells a case,
+pockets with flat and sloped floors. Only where the height is read from another view:
+
+| Cut from, read at | The walk: middle / 95 of 100 / 99 of 100 / furthest | Squares laid as the bar |
+|---|---|---|
+| 0°, read at 30° | 0.70 / 1.20 / 1.34 / 1.68 | 0.70 / 1.25 / 1.54 / 1.95 |
+| 0°, read at 45° | 0.75 / 1.24 / 1.37 / 1.52 | 0.62 / 1.15 / 1.55 / 2.08 |
+| 0°, read at 60° | 0.70 / 1.17 / 1.29 / 1.51 | 0.50 / 1.02 / 1.51 / 2.11 |
+| 0°, read at 90° | 0.00 / 0.06 / 0.62 / 1.00 | The same |
+| 0°, 30° and 330°, read at 0° | 0.70 / 1.18 / 1.33 / 1.72 | The same |
+| 0°, 45° and 315°, read at 0° | 0.75 / 1.19 / 1.37 / 2.10 | The same |
+| 0°, 60° and 300°, read at 0° | 0.68 / 1.16 / 1.29 / 3.68 | The same |
+| 0° and 90°, read at 30° | 0.70 / 1.20 / 1.34 / 4.59 | 0.59 / 1.23 / 1.54 / 2.17 |
+| 0° and 90°, read at 45° | 0.75 / 1.24 / 1.37 / 7.51 | 0.62 / 1.19 / 1.64 / 2.17 |
+| 0° and 90°, read at 60° | 0.70 / 1.18 / 1.31 / 7.97 | 0.59 / 1.20 / 1.54 / 2.07 |
+| 0°, 90° and 270°, read at 0° | 0.00 / 0.06 / 0.62 / 1.00 | The same |
+
+- **"The same"** is where the view read lies as the bar does, so the squares are the
+  walk's own boxes: it says nothing of squares at a slant.
+- **Squares laid as the view that comes up** are not in the table. They came out as the
+  walk does: 99 of 100 within 1.30 to 1.38, the furthest 1.5 to 1.6 against one
+  direction, and 7.7 to 8.0 with 0° and 90° cut, the skins below among them.
+- **Never less than stands**: 0 of 52 to 66 million points a case, for either reader.
+  Two quick tests hold it in the normal suite. What lies within two ten-thousandths of a
+  mm of a surface counts as none.
+- **The far ones are skins that are not there.** Where the cuts of two directions overlap
+  by less than a box is wide between them, neither says the box is gone, and it is said to
+  stand with no material near it. Up to 1.5 points in 1,000 lie past 2 cells. Such a skin
+  is thinner than about a cell and a half (reasoned, not measured); its top may be any
+  distance from real material, and the search stopped at 8 cells.
+- **They come at right angles too**, where a height is the view's own and so not in the
+  table: up to 5 cells with 0°, 90° and 270° cut. As reasoned, that is where 90° and 270°
+  meet within a box. `cubes.rs` has a rule for it: a column where two opposite views meet
+  holds nothing. The walk of the prototype has none, and slice 6 is to give it one.
+
+**The memory of six directions**, the lying bar cut from 0°, 270°, 45°, 180°, 90° and
+120°:
+
+| | Cell 0.12 | Cell 0.1 |
+|---|---|---|
+| Six views: heights | 35 MB | 50 MB |
+| With whose material each cell is | 43 MB | 62 MB |
+| With who cut into a part, once one is checked | 52 MB | 75 MB |
+| The underside of the view up, one a stock | 7 MB | 10 MB |
+| At a turn, beside them: the view that comes up and its underside | 17 MB | 25 MB |
+| The walk's own | 0.03 MB | 0.03 MB |
+| The squares' own, laid as the view that comes up | 0.7 MB | 0.9 MB |
+
+- The buffers are counted, for the slants as for the rest; a stock of the list itself,
+  cut from the four quarter turns, holds 31 MB in its views at 0.12 and 44 at 0.1.
+- Not counted: the views thinned for drawing, and the view up of each stock the list keeps.
+
+**What it settles**: as the two were written, the numbers are for the walk. Neither was
+tuned, so it is the walk first, not the squares ruled out.
+
+- On the lying bar the walk is 3 to 7 times quicker than the squares. On the upright one
+  it is 1.7 to 5.5 times quicker for all a turn reads; for the view up alone 2 to 4
+  times, but for one case, 0°, 270° and 45° cut, where the squares were the quicker (253
+  against 285 ms).
+- It needs next to no memory.
+- 99 of 100 places lie within 1.4 cells. Squares laid as the bar round twice, and need 1.5
+  to 1.6; laid as the view that comes up they need what the walk does.
+- One thing the squares did better: laid as the bar, along the cuts from 0° and 90°, they
+  said none of the skins between those. Laid as the view that comes up they said them.
+- The squares' one gain, many views read from one drawing, did not pay for the drawing
+  with six directions cut.
+- The cubes stay for right angles, but not for speed: for the quarter turn itself the
+  walk took 45 ms for the view up on the lying bar at 0.1, beside 102 for the whole turn
+  as built, which does more. They stay since
+  they are built, are held by tests, and know where two opposite views meet.
 
 ### Not settled by reading
 
@@ -853,7 +1008,10 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
   `Unlaid::Turned`), since no placing holds it; whether they can follow is not read.
 - **A round bar, and a bar held off the axis**: what the fresh view and the underside
   are then.
-- **Every number said of a slant**: the cell and a half, the time, the memory.
+- **Every number said of a slant**: the time native, the reach past what stands and the
+  memory are answered in "Measured". Still open: the time in the page, a bar with most of
+  it cut away, a turn as the list makes it (the prototype only reads), and how thick a
+  skin that is not there can be.
 
 ## To decide
 
