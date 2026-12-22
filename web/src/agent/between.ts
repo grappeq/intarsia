@@ -2,18 +2,30 @@
 // sides' cuts, what still joins it, and for a step that stops short of another side's cut or has tabs, what became of them. Free of the
 // window and of the core. A list with no turn gives the core none of it, and none of these names are in its answers.
 
-import type { Found, Joint, LastCut, PartChecked, Project, StockTimeline, TimelineStep } from "../core/types";
+import type { Found, Joint, LastCut, LeftBetween, PartChecked, Project, StockTimeline, TimelineStep } from "../core/types";
+import { furthest, leftPerhaps } from "../model/between";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
 /** What the words of the sides, of what stands between them and of what joins mean, said once with the answer of a list with a turn. */
 export const BETWEEN_MEANING =
-  " The list turns the material over, so each part is also told side by side (sides: what each side's own steps took out of it, and on the last side of each face what stands over it seen from that face; a side's number is its place in the list, side 1 first). leftBetweenSides is material that stands between the cuts of two sides where both have cut over one another and the part has nothing between: it joins the part to the rest of the stock, and is a FAULT to report (places, the thickest in mm and where, its area; lastCutBy is the later step that cut there, shortBy how far it stops short of the other side's cut and meetsAtDepth the depth from its own face that would meet it). The file is still given. stillJoined is what holds the part to the stock after the last step, place by place: a tab (with the step that made it, asCut its thickness as cut, and where a later side cut into it cutIntoFrom the side and cutIntoBy the step; thickness is what is left) or other material beside the part; list holds at most 12 and more says how many it left out. A tab cut into is a plain fact, a FAULT only where nothing is left of it. Every `at` is in the drawing's frame, except those of a side on an edge: they are on that edge's page (the material seen from above with that edge up). In steps, shortOf says a step stops short of another side's cut and tabsHeld how many of a step's tabs stand whole after the last step. A thickness or shortBy with saidTo beside it is known only to that many mm of material, because an end of it was cut standing on an edge: it can be thinner. With perhapsCutThrough it may be cut through: report it to the user as not safe to rely on. A side named with no step is an edge's, and between can name one side twice (two cuts from one edge).";
+  " The list turns the material over, so each part is also told side by side (sides: what each side's own steps took out of it, and on the last side of each face what stands over it seen from that face; a side's number is its place in the list, side 1 first). leftBetweenSides is material that stands between the cuts of two sides where both have cut over one another and the part has nothing between: it joins the part to the rest of the stock, and is a FAULT to report (places, the thickest in mm and where, its area; lastCutBy is the later step that cut there, shortBy how far it stops short of the other side's cut and meetsAtDepth the depth from its own face that would meet it). The file is still given. stillJoined is what holds the part to the stock after the last step, place by place: a tab (with the step that made it, asCut its thickness as cut, and where a later side cut into it cutIntoFrom the side and cutIntoBy the step; thickness is what is left) or other material beside the part; list holds at most 12 and more says how many it left out. A tab cut into is a plain fact, a FAULT only where nothing is left of it. Every `at` is in the drawing's frame, except those of a side on an edge: they are on that edge's page (the material seen from above with that edge up). In steps, shortOf says a step stops short of another side's cut and tabsHeld how many of a step's tabs stand whole after the last step. A thickness or shortBy with saidTo beside it is known only to that many mm of material, because an end of it was cut standing on an edge: it can be thinner. With perhapsCutThrough it may be cut through: report it to the user as not safe to rely on. A side named with no step is an edge's, and between can name one side twice (two cuts from one edge). Where leftBetweenSides or one of its largest gives thinnest, an end of it was cut standing on an edge and thinnest is the one to read, with its saidTo, at, between and lastCutBy; thickest there is what stands beside a round hole's axis and does not say how near the cuts come. In stillJoined a place's saidTo is of its thickness, and thinnest, where given, is the least that stands at it, to thinnestSaidTo.";
 
 /** Beside a thickness, how far it is said to and that it is perhaps cut through: nothing where it is exact. */
 function knownTo(saidTo: number | undefined, perhapsCutThrough?: boolean) {
   return { ...(usable(saidTo) ? { saidTo: r3(saidTo) } : {}), ...(perhapsCutThrough ? { perhapsCutThrough: true } : {}) };
+}
+
+/** What stands between the sides in a part's line: the thickest, or where an edge's cut is at an end the least there, with how far it is said to. */
+export function leftBetweenSays(web: LeftBetween): string {
+  const least = usable(web.thinnest) ? web.thinnest : null;
+  const read = least ?? web.thickest;
+  const to = usable(web.saidTo) ? `, to ${r3(web.saidTo)} mm,` : "";
+  const perhaps = leftPerhaps(web);
+  const places = `${web.places} place${web.places === 1 ? "" : "s"}`;
+  const what = least === null ? `up to ${r3(read)} mm${to} of material is left between the sides in ${places}` : `material is left between the sides in ${places}, the least where an edge cut it ${r3(read)} mm${to.replace(/,$/, "")}`;
+  return `${what}${perhaps}`;
 }
 
 /** The name of a step, or its id where the project has none such. */
@@ -57,7 +69,11 @@ function jointIn(joint: Joint, project: Project) {
   // What it holds by: of a tab cut into, what is left of it, said to a figure of its own.
   const left = tab && joint.cutIntoFrom !== undefined && usable(joint.left) ? joint.left : null;
   const thickness = left ?? joint.thickest;
-  const saidTo = left === null ? joint.saidTo : joint.leftSaidTo;
+  // A thinnest as thick as the thickest is the same figure, said to the further of the two.
+  const same = Math.abs(joint.thickest - joint.thinnest) < 0.0005;
+  const saidTo = left !== null ? joint.leftSaidTo : same ? furthest(joint.thickestSaidTo, joint.saidTo) : joint.thickestSaidTo;
+  // The thinnest beside it only where either is read to a cell.
+  const thinnest = left === null && !same && (usable(joint.thickestSaidTo) || usable(joint.saidTo));
   // The core marks the joint by its thickest; what is left of a tab is held to the same rule.
   const perhaps = joint.perhapsCutThrough || (left !== null && usable(saidTo) && left <= saidTo);
   return {
@@ -67,6 +83,7 @@ function jointIn(joint: Joint, project: Project) {
     length: r3(joint.length),
     thickness: r3(thickness),
     ...knownTo(saidTo, perhaps),
+    ...(thinnest ? { thinnest: r3(joint.thinnest), ...(usable(joint.saidTo) ? { thinnestSaidTo: r3(joint.saidTo) } : {}) } : {}),
     ...(tab ? { ...(usable(joint.asCut) ? { asCut: r3(joint.asCut) } : {}), ...(joint.cutIntoFrom !== undefined ? { cutIntoFrom: joint.cutIntoFrom } : {}), ...(joint.cutIntoBy !== undefined ? { cutIntoBy: stepName(project, joint.cutIntoBy), cutIntoByStepId: joint.cutIntoBy } : {}) } : {}),
   };
 }
@@ -94,12 +111,13 @@ export function betweenAs(part: PartChecked, project: Project) {
           leftBetweenSides: {
             places: web.places,
             thickest: r3(web.thickest),
-            ...knownTo(web.saidTo),
+            ...(usable(web.thinnest) ? { thinnest: r3(web.thinnest) } : {}),
+            ...knownTo(web.saidTo, usable(web.saidTo) && (web.thinnest ?? web.thickest) <= web.saidTo),
             at: [r3(web.at[0]), r3(web.at[1])],
             area: r3(web.area),
             between: web.between,
             lastCutBy: lastCutIn(web.lastCut, project),
-            largest: web.largest.map((p) => ({ thickest: r3(p.thickest), ...knownTo(p.saidTo, p.perhapsCutThrough), at: [r3(p.at[0]), r3(p.at[1])], area: r3(p.area), between: p.between, lastCutBy: lastCutIn(p.lastCut, project) })),
+            largest: web.largest.map((p) => ({ thickest: r3(p.thickest), ...(usable(p.thinnest) ? { thinnest: r3(p.thinnest) } : {}), ...knownTo(p.saidTo, p.perhapsCutThrough), at: [r3(p.at[0]), r3(p.at[1])], area: r3(p.area), between: p.between, lastCutBy: lastCutIn(p.lastCut, project) })),
           },
         }
       : {}),

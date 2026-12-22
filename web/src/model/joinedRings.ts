@@ -5,6 +5,7 @@
 // Free of the window, so that it can be tried. The shapes below are read from the core's answer through a structure of their own.
 
 import { NO_FLIPS, drawnLie, type Board } from "../state/lieFrame";
+import { PERHAPS, furthest, toWords } from "./between";
 import { pointLying, type Rot } from "./lie";
 
 /** One place that joins a part, as the core's `stillJoined.list` gives it; only what the ring needs. */
@@ -18,6 +19,12 @@ export interface JoinPlace {
   left?: number | null;
   /** Of a tab cut into: the side that cut into it; missing where it stands as cut. */
   cutIntoFrom?: number;
+  /** How far the thickest, the thinnest and what is left of a tab are said to, mm; missing where exact. */
+  thickestSaidTo?: number;
+  saidTo?: number;
+  thinnest?: number;
+  leftSaidTo?: number;
+  perhapsCutThrough?: boolean;
 }
 
 /** A part as the core's timeline says it, as far as the rings go. */
@@ -55,6 +62,18 @@ export function placeThickness(place: JoinPlace): number | null {
   return typeof place.thickest === "number" && Number.isFinite(place.thickest) ? place.thickest : null;
 }
 
+/** What a ring says of a place: its thickness, how far that is said to, and that it is perhaps cut through. */
+export function placeLabel(place: JoinPlace): string {
+  const thickness = placeThickness(place);
+  if (thickness === null) return "";
+  const left = place.kind === "tab" && place.cutIntoFrom !== undefined && thickness === place.left;
+  // A thickest no thicker than the thinnest is the same figure, said to the further of the two.
+  const same = place.thinnest !== undefined && Math.abs(thickness - place.thinnest) < 0.005;
+  const saidTo = left ? place.leftSaidTo : same ? furthest(place.thickestSaidTo, place.saidTo) : place.thickestSaidTo;
+  const perhaps = place.perhapsCutThrough || (left && saidTo !== undefined && thickness > 0 && thickness <= saidTo);
+  return `${thicknessLabel(thickness)}${toWords(saidTo)}${perhaps ? PERHAPS : ""}`;
+}
+
 /** A place of the first lie as the material lies: the core's `point_as_lying`. `board` is the drawing placed on the stock, as it first lay. */
 function placeLying(lie: Rot, board: Board, at: [number, number]): [number, number] {
   const [x, y] = pointLying(lie, [board.width, board.height, 0], [at[0], at[1], 0]);
@@ -71,8 +90,7 @@ export function ringsOf(models: JoinedModel[] | undefined | null, lie: Rot | nul
   models.forEach((model, m) => {
     (model.stillJoined?.list ?? []).forEach((place, p) => {
       if (!place || !Array.isArray(place.at) || !Number.isFinite(place.at[0]) || !Number.isFinite(place.at[1])) return;
-      const thickness = placeThickness(place);
-      rings.push({ model: m, place: p, at: placeLying(lie, board, place.at), label: thickness === null ? "" : thicknessLabel(thickness) });
+      rings.push({ model: m, place: p, at: placeLying(lie, board, place.at), label: placeLabel(place) });
     });
   });
   return rings;

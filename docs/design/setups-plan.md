@@ -516,7 +516,7 @@ plate thinner than it is wide and deep, it is the cell it was.
 | A part's shapes | built, from the part as that side sees it | built, for a part turned by quarter turns in its place; another angle is refused in words |
 | Cut below the bottom, stick-out, heights | read the thickness as it lies | the same |
 | Check against the part | made | made from the edge the cut was made on, since slice 5b, against the part's map for that edge. Where that map is not at hand it is not made, said in words and as a fact (`notCheckedOn`, a side's `notChecked`) to the end of the list |
-| Left between two sides, what still joins | said, unless an edge has been cut before: then not said, in words and as a fact (`betweenUnsaid`: `cutOnEdge`) | not said, in words and as a fact (`endsOnEdge`) |
+| Left between two sides, what still joins | said; after a cut on an edge, a thickness with an end that cut made is said to a cell (slice 5c) | not said, in words and as a fact (`endsOnEdge`) |
 | Glue-up, sawing off, inlay steps | built, unless an edge has been cut before: then refused | refused |
 | Locating holes, a file measured from a locator hole | after turns over only, as before | refused |
 
@@ -879,6 +879,13 @@ The limits kept:
 - An edge's step is not named: only its side.
 - A glue-up, a sawing off and an inlay's steps stay refused once an edge has been cut.
 
+**Slice 5c is built** (2026-12-22, core, wasm, the agent's words; of the page only the text
+of existing lines). Its done-tests are in the core (`build/tests/turned/edge_web.rs`,
+`edge_tabs.rs`, `between/tests/edge_webs.rs`, `stretches*.rs`, `views/tests/runs*.rs`).
+Left for a page slice, for the owner to see first: the `notSaid` line of tabs cut on an edge
+has no row on the card (it is a step's warning); the 3D view's difference picture after an
+edge cut was not looked at.
+
 **What waits for slice 6**: a lie at an angle beside the 24; the bar's shape, and the
 fresh view of a bar seen at a slant; the walk, timed first; the cell sized by the widest
 view; the views kept by direction; the stock given to the page by angle. At a slant,
@@ -897,7 +904,7 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
 | The turn in the file | A turn to an angle, `to`, is refused on reading in version 24 | Slice 6, a new version |
 | The cell's size | By the widest view, not the largest face | Slice 6 |
 | The check's sides: `Kept`, `SideCheck.face`, `Asked`, the two faces `between/end.rs` reads | In 5b they take the four edges, which `Face` names already. By direction, a face or an angle, in slice 6 | Twice, each time a small change. Only the part's map is made free of the six faces in 5b |
-| What the page is given: `face`, `notCheckedOn`, `betweenUnsaid` | The same names. After 5b `notCheckedOn` is empty where it named an edge | Nothing now. An angle is given beside `face` in slice 6 |
+| What the page is given: `face`, `notCheckedOn`, `betweenUnsaid` | The same names. After 5b `notCheckedOn` is empty where it named an edge; after 5c `betweenUnsaid` says only `endsOnEdge` | Nothing now. An angle is given beside `face` in slice 6 |
 
 ### For the owner
 

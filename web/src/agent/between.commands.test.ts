@@ -171,7 +171,7 @@ describe("thicknesses read from a cut on an edge", () => {
     stillJoined: {
       places: 3, tabs: 2, others: 1, thinnest: 0.1, saidTo: 0.1, more: 0,
       list: [
-        { kind: "other", at: [5, 30], length: 8, thickest: 0.1, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true },
+        { kind: "other", at: [5, 30], length: 8, thickest: 0.1, thinnest: 0.1, saidTo: 0.1, thickestSaidTo: 0.1, perhapsCutThrough: true },
         { kind: "tab", stepId: "long", at: [30, 10], length: 4, thickest: 1, thinnest: 0.08, saidTo: 0.2, asCut: 1, left: 0.08, leftSaidTo: 0.1, cutIntoFrom: 3 },
         { kind: "tab", stepId: "long", at: [60, 10], length: 4, thickest: 1, thinnest: 1, asCut: 1, left: 1 },
       ],
@@ -199,6 +199,23 @@ describe("thicknesses read from a cut on an edge", () => {
     expect(said.steps[2].shortOf).toMatchObject({ shortBy: 0.4, saidTo: 0.1 });
     expect(said.againstMeaning).toContain("known only to that many mm");
     expect(said.againstMeaning).toContain("perhapsCutThrough it may be cut through");
+  });
+
+  it("gives the thinnest left between as the one to read, and says it in the part's line", async () => {
+    const edge = part({
+      sides: [side(1), side(2)],
+      leftBetween: { places: 1, thickest: 2, thinnest: 0.1, saidTo: 0.1, at: [5, 30], area: 4, between: [2, 2], lastCut: null, largest: [{ thickest: 2, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true, at: [5, 30], area: 4, cells: 4, between: [2, 2], lastCut: null }] },
+      stillJoined: { places: 2, tabs: 0, others: 2, thinnest: 0.1, saidTo: 0.1, more: 0, list: [{ kind: "other", at: [5, 30], length: 8, thickest: 1, thinnest: 0.1, saidTo: 0.1 }, { kind: "other", at: [9, 30], length: 8, thickest: 0.4, thinnest: 0.2, thickestSaidTo: 0.2 }] },
+    });
+    const said = await build([edge], [{ stepId: "one" }, { stepId: "long" }, { stepId: "two" }]);
+    const one = said.againstModels[0];
+    expect(one.leftBetweenSides).toMatchObject({ thickest: 2, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true });
+    expect(one.leftBetweenSides.largest[0]).toMatchObject({ thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true });
+    expect(one.says).toContain("FAULT: material is left between the sides in 1 place, the least where an edge cut it 0.1 mm, to 0.1 mm, perhaps cut through, joining the part");
+    // An exact thickest beside a thinnest read to a cell: each with its own.
+    expect(one.stillJoined.list[0]).toEqual({ kind: "other", at: [5, 30], length: 8, thickness: 1, thinnest: 0.1, thinnestSaidTo: 0.1 });
+    expect(one.stillJoined.list[1]).toEqual({ kind: "other", at: [9, 30], length: 8, thickness: 0.4, saidTo: 0.2, thinnest: 0.2 });
+    expect(said.againstMeaning).toContain("thinnest is the one to read");
   });
 
   it("leaves both out where the thickness is exact", async () => {

@@ -8,7 +8,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 
 import type { Joint, PartChecked, PlacedModel, Project, StockTimeline, TimelineStep } from "../core/types";
 import { cardOf, lineOf, partLines, type Card, type CardLine } from "./partCard";
-import { joinedRow, mmOne, mmShort, shortOfWords, stepAfterWords, tabsHeldWords } from "./between";
+import { joinedRow, leftBetweenRow, mmOne, mmShort, shortOfWords, stepAfterWords, stillJoinedRow, tabsHeldWords, toWords, type Say } from "./between";
 
 const model = { id: 1, name: "plate.step" } as unknown as PlacedModel;
 const project = {
@@ -288,5 +288,59 @@ describe("a list of tabs cut into that is cut short", () => {
 
   it("still says how many are gone, which is of all of them", () => {
     expect(tabsHeldWords({ tabs: 20, whole: 5, gone: 3, cutInto: [{ at: [1, 1], asCut: 1, left: null, side: 2 }], more: 14 })?.warn).toBe(true);
+  });
+});
+
+describe("thicknesses read from a cut on an edge, on the lines there are", () => {
+  const say = { names: new Map([["two", "Ends, back half"]]), quoted: (n: string) => `"${n}"`, toEnd: { to: "stock", at: 3 } } as unknown as Say;
+  const between = { places: 1, thickest: 0.36, at: [5, 30] as [number, number], area: 4, between: [1, 2] as [number, number], lastCut: null, largest: [] };
+
+  it("rounds how far it is said to up, as the core's words do, and says nothing where exact", () => {
+    expect([toWords(0.1), toWords(0.1234), toWords(0.2), toWords(undefined)]).toEqual([", to 0.1 mm", ", to 0.13 mm", ", to 0.2 mm", ""]);
+  });
+
+  it("says the thinnest left between, not up to the thickest, and that it is perhaps cut through", () => {
+    expect(leftBetweenRow(between, say)!.text).toBe("Left between the sides: up to 0.36 mm in 1 place");
+    const last = { stepId: "two", side: 2, shortBy: 0.4, saidTo: 0.1, meets: 3 };
+    const edge = leftBetweenRow({ ...between, thickest: 2, thinnest: 0.4, saidTo: 0.1, lastCut: last }, say)!;
+    expect(edge.text).toBe("Left between the sides: 0.4 mm, to 0.1 mm, in 1 place");
+    expect(edge.title).toContain("one place, 0.4 mm, to 0.1 mm at X 5.0 Y 30.0");
+    expect(edge.title).toContain("stops 0.4 mm, to 0.1 mm, short of the cut from side 1");
+    expect(edge.title).not.toContain("thickest");
+    const thin = leftBetweenRow({ ...between, thickest: 2, thinnest: 0.1, saidTo: 0.1 }, say)!;
+    expect(thin).toMatchObject({ tone: "check", text: "Left between the sides: 0.1 mm, to 0.1 mm, in 1 place, perhaps cut through" });
+    const marked = { thickest: 0.1, perhapsCutThrough: true, at: [1, 1] as [number, number], area: 1, cells: 1, between: [1, 2] as [number, number] };
+    expect(leftBetweenRow({ ...between, places: 2, largest: [marked] }, say)!.text).toBe("Left between the sides: up to 0.36 mm in 2 places, some perhaps cut through");
+  });
+
+  it("says a joint's thickness with how far it is said to, and a tab's left", () => {
+    expect(joinedRow(other([5, 30])).thick).toBe("0.36 mm");
+    expect(joinedRow({ ...other([5, 30]), saidTo: 0.1, thickestSaidTo: 0.1 }).thick).toBe("0.36 mm, to 0.1 mm");
+    expect(joinedRow({ ...other([5, 30]), thinnest: 0.1, saidTo: 0.2, perhapsCutThrough: true }).thick).toBe("0.1 to 0.36 mm, to 0.2 mm, perhaps cut through");
+    expect(joinedRow(tab([30, 10], { left: 0.4, cutIntoFrom: 2, leftSaidTo: 0.1 })).thick).toBe("0.4 of 1.0 mm, to 0.1 mm");
+    expect(joinedRow(tab([30, 10], { left: 0.08, cutIntoFrom: 2, leftSaidTo: 0.1 })).thick).toBe("0.08 of 1.0 mm, to 0.1 mm, perhaps cut through");
+  });
+
+  it("warns on the still joined line where a place is perhaps cut through", () => {
+    const joined = { places: 2, tabs: 0, others: 2, thinnest: 0.36, list: [other([5, 30])], more: 0 };
+    expect(stillJoinedRow(joined, say)).toMatchObject({ tone: "plain", text: "Still joined in 2 places: 2 others", lineText: "Still joined in 2 places: 2 others, the thinnest 0.36 mm" });
+    expect(stillJoinedRow({ ...joined, thinnest: 0.1, saidTo: 0.1, list: [{ ...other([5, 30]), perhapsCutThrough: true }] }, say)).toMatchObject({
+      tone: "check",
+      text: "Still joined in 2 places: 2 others, some perhaps cut through",
+      lineText: "Still joined in 2 places: 2 others, the thinnest 0.1 mm, to 0.1 mm, some perhaps cut through",
+    });
+  });
+
+  it("says how far short with what it is said to", () => {
+    expect(shortOfWords({ fromSide: 3, places: 1, shortBy: 0.4, saidTo: 0.1, meets: 3, at: [5, 30] })).toBe("0.4 mm, to 0.1 mm, short of the cut from side 3. 3 mm meets it.");
+  });
+
+  it("says what is left of a tab with how far, and warns where it is perhaps cut through", () => {
+    const one = (more: object) => ({ tabs: 4, whole: 3, gone: 0, cutInto: [{ at: [30, 10] as [number, number], asCut: 1, left: 0.4, side: 3, ...more }], more: 0 });
+    expect(tabsHeldWords(one({ saidTo: 0.1 }))).toEqual({ text: "After the last step: 1 of 4 tabs cut into from side 3, 0.4 mm, to 0.1 mm, left.", warn: false });
+    expect(tabsHeldWords(one({ left: 0.08, saidTo: 0.1, perhapsCutThrough: true }))).toEqual({ text: "After the last step: 1 of 4 tabs cut into from side 3, 0.08 mm, to 0.1 mm, left, perhaps cut through.", warn: true });
+    const two = { tabs: 4, whole: 2, gone: 0, more: 0, cutInto: [{ at: [1, 1] as [number, number], asCut: 1, left: 0.08, saidTo: 0.1, perhapsCutThrough: true, side: 3 }, { at: [2, 1] as [number, number], asCut: 1, left: 0.6, side: 3 }] };
+    expect(tabsHeldWords(two)).toEqual({ text: "After the last step: 2 of 4 tabs cut into from side 3, the least left 0.08 mm, to 0.1 mm, 1 perhaps cut through.", warn: true });
+    expect(tabsHeldWords({ ...two, tabs: 20, more: 5, whole: 13 })).toEqual({ text: "After the last step: 7 of 20 tabs cut into, some perhaps cut through.", warn: true });
   });
 });

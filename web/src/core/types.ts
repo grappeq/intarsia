@@ -1521,7 +1521,9 @@ export interface LastCut {
 /** One place left between two sides. */
 export interface WebPlace {
   thickest: number;
-  /** How far that thickness is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
+  /** Where an end of it is a cut from an edge, the least of what is left at it: the one to read there. Left out of a place between two faces, where `thickest` is read. */
+  thinnest?: number;
+  /** How far the one to read is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
   saidTo?: number;
   /** The thickness is no more than what it is said to: perhaps cut through. Left out where it is not. */
   perhapsCutThrough?: boolean;
@@ -1536,7 +1538,9 @@ export interface WebPlace {
 export interface LeftBetween {
   places: number;
   thickest: number;
-  /** How far that thickness is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
+  /** The least of what stands at the places an end of which is a cut from an edge: the one to read where it is there, and what `saidTo`, `at`, `between` and `lastCut` are of. Left out where every place is between two faces. */
+  thinnest?: number;
+  /** How far the one to read is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
   saidTo?: number;
   at: [number, number];
   area: number;
@@ -1552,9 +1556,11 @@ export interface Joint {
   length: number;
   thickest: number;
   thinnest: number;
-  /** How far `thickest` and `thinnest` are said to, the further of the two, mm. Left out where they are exact. */
+  /** How far `thinnest` is said to, mm. Left out where it is exact. */
   saidTo?: number;
-  /** The thickness is no more than what it is said to: perhaps cut through. Left out where it is not. */
+  /** How far `thickest` is said to, mm. Left out where it is exact. */
+  thickestSaidTo?: number;
+  /** The thickness it holds by (`thickest`) is no more than what that is said to: perhaps cut through. Left out where it is not. */
   perhapsCutThrough?: boolean;
   stepId?: string;
   asCut?: number;
