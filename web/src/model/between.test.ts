@@ -8,7 +8,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 
 import type { Joint, PartChecked, PlacedModel, Project, StockTimeline, TimelineStep } from "../core/types";
 import { cardOf, lineOf, partLines, type Card, type CardLine } from "./partCard";
-import { joinedRow, leftBetweenRow, mmOne, mmShort, shortOfWords, stepAfterWords, stillJoinedRow, tabsHeldWords, toWords, type Say } from "./between";
+import { joinedRow, leftBetweenRow, mmOne, mmShort, shortOfWords, sideRows, stepAfterWords, stillJoinedRow, tabsHeldWords, toWords, type Say } from "./between";
 
 const model = { id: 1, name: "plate.step" } as unknown as PlacedModel;
 const project = {
@@ -299,18 +299,32 @@ describe("thicknesses read from a cut on an edge, on the lines there are", () =>
     expect([toWords(0.1), toWords(0.1234), toWords(0.2), toWords(undefined)]).toEqual([", to 0.1 mm", ", to 0.13 mm", ", to 0.2 mm", ""]);
   });
 
-  it("says the thinnest left between, not up to the thickest, and that it is perhaps cut through", () => {
-    expect(leftBetweenRow(between, say)!.text).toBe("Left between the sides: up to 0.36 mm in 1 place");
-    const last = { stepId: "two", side: 2, shortBy: 0.4, saidTo: 0.1, meets: 3 };
-    const edge = leftBetweenRow({ ...between, thickest: 2, thinnest: 0.4, saidTo: 0.1, lastCut: last }, say)!;
-    expect(edge.text).toBe("Left between the sides: 0.4 mm, to 0.1 mm, in 1 place");
-    expect(edge.title).toContain("one place, 0.4 mm, to 0.1 mm at X 5.0 Y 30.0");
-    expect(edge.title).toContain("stops 0.4 mm, to 0.1 mm, short of the cut from side 1");
-    expect(edge.title).not.toContain("thickest");
-    const thin = leftBetweenRow({ ...between, thickest: 2, thinnest: 0.1, saidTo: 0.1 }, say)!;
-    expect(thin).toMatchObject({ tone: "check", text: "Left between the sides: 0.1 mm, to 0.1 mm, in 1 place, perhaps cut through" });
-    const marked = { thickest: 0.1, perhapsCutThrough: true, at: [1, 1] as [number, number], area: 1, cells: 1, between: [1, 2] as [number, number] };
-    expect(leftBetweenRow({ ...between, places: 2, largest: [marked] }, say)!.text).toBe("Left between the sides: up to 0.36 mm in 2 places, some perhaps cut through");
+  it("adds the thinnest left between to the line and keeps up to the thickest, with its title", () => {
+    const plain = leftBetweenRow(between, say)!;
+    expect(plain).toMatchObject({ tone: "check", text: "Left between the sides: up to 0.36 mm in 1 place" });
+    const two = { ...between, places: 2, thickest: 2, lastCut: { stepId: "two", side: 2, shortBy: 2, meets: 3 } };
+    const exact = leftBetweenRow(two, say)!;
+    const edge = leftBetweenRow({ ...two, thinnest: 0.4, saidTo: 0.1, thinnestAt: [50, 3] }, say)!;
+    expect(edge.text).toBe("Left between the sides: up to 2 mm in 2 places, the thinnest 0.4 mm, to 0.1 mm");
+    // The title, the place and the last cut are the thickest's.
+    expect(edge.title).toBe(exact.title);
+    expect(edge.title).toContain("2 places, the thickest 2 mm at X 5.0 Y 30.0");
+    expect(edge.title).toContain("stops 2 mm short of the cut from side 1");
+    const thin = leftBetweenRow({ ...two, thinnest: 0.1, saidTo: 0.1, perhapsCutThrough: true }, say)!;
+    expect(thin).toMatchObject({ tone: "check", text: "Left between the sides: up to 2 mm in 2 places, the thinnest 0.1 mm, to 0.1 mm, perhaps cut through" });
+  });
+
+  it("says how far the last cut's figure is said to where the thickest place is against an edge's cut", () => {
+    const lastCut = { stepId: "two", side: 2, shortBy: 0.4, saidTo: 0.1, meets: 3 };
+    const row = leftBetweenRow({ ...between, thickest: 2, thinnest: 0.4, saidTo: 0.1, lastCut }, say)!;
+    expect(row.title).toContain("stops 0.4 mm, to 0.1 mm, short of the cut from side 1");
+  });
+
+  it("does not say a side's material left again where it is the thickest, whatever the thinnest is", () => {
+    const sides = [{ side: 1, sideName: "side 1", face: "top", tied: null, drawn: null, end: { left: { most: 0.36, at: [5, 30], area: 4 }, leftSloped: null, cutInto: null } }] as never;
+    const full = { ...say, unaccounted: () => null } as Say;
+    expect(sideRows(sides, full, { ...between, thinnest: 0.1, saidTo: 0.1 }).facts).toEqual([]);
+    expect(sideRows(sides, full, { ...between, thickest: 2, thinnest: 0.36 }).facts).toHaveLength(1);
   });
 
   it("says a joint's thickness with how far it is said to, and a tab's left", () => {

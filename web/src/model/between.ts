@@ -76,26 +76,11 @@ function sidesWords(sides: number[]): string {
   return `sides ${sorted.slice(0, -1).join(", ")} and ${sorted[sorted.length - 1]}`;
 }
 
-/**
- * Whether what is left between is perhaps cut through, in words: the one read, by the core's rule for a place (the answer for all of
- * them holds no such flag), or else some other place listed that the core marked.
- */
-export function leftPerhaps(between: LeftBetween): string {
-  const read = usable(between.thinnest) ? between.thinnest : between.thickest;
-  if (usable(between.saidTo) && read <= between.saidTo) return PERHAPS;
-  return !between.largest.some((p) => p.perhapsCutThrough) ? "" : between.places === 1 ? PERHAPS : ", some perhaps cut through";
-}
-
 /** The row of what stands between two sides at a part, a fault: the file is still given. Null where nothing does. */
 export function leftBetweenRow(between: LeftBetween | undefined, say: Say): CardLine | null {
   if (!between || between.places < 1 || !usable(between.thickest)) return null;
-  // Where an end of a place is a cut from an edge, its least is the thickness to read, not the thickest (a round hole's wall falls away).
-  const least = usable(between.thinnest) ? between.thinnest : null;
-  const read = least ?? between.thickest;
-  const to = toWords(between.saidTo);
-  const perhaps = leftPerhaps(between);
-  const thickness = `${mmShort(read)} mm${to}`;
-  const count = plural(between.places, "place", "places");
+  // Beside the thickest, the least where a cut from an edge made an end: neither figure hides the other.
+  const thinnest = usable(between.thinnest) ? `, the thinnest ${mmShort(between.thinnest)} mm${toWords(between.saidTo)}` : "";
   const last = between.lastCut;
   const name = last ? say.names.get(last.stepId) : undefined;
   const lastWords = last
@@ -104,8 +89,8 @@ export function leftBetweenRow(between: LeftBetween | undefined, say: Say): Card
   return {
     key: "between",
     tone: "check",
-    text: `Left between the sides: ${least === null ? `up to ${thickness}` : thickness}${to ? "," : ""} in ${count}${perhaps}`,
-    title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, ${least === null ? "the thickest " : ""}${thickness}${perhaps} at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
+    text: `Left between the sides: up to ${mmShort(between.thickest)} mm in ${plural(between.places, "place", "places")}${thinnest}${perhapsWords(between.perhapsCutThrough)}`,
+    title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, the thickest ${mmShort(between.thickest)} mm at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
     go: say.toEnd,
   };
 }

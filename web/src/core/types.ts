@@ -1525,8 +1525,10 @@ export interface WebPlace {
   thinnest?: number;
   /** How far the one to read is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
   saidTo?: number;
-  /** The thickness is no more than what it is said to: perhaps cut through. Left out where it is not. */
+  /** At a cell of it what is left is no more than what that cell is said to: perhaps cut through. Left out where it is not. */
   perhapsCutThrough?: boolean;
+  /** The face's cut has broken into the edge's cut beside it: what is left here stands beside an opening. Left out where it has not. */
+  brokenIntoBeside?: boolean;
   at: [number, number];
   area: number;
   cells: number;
@@ -1537,11 +1539,16 @@ export interface WebPlace {
 /** What stands between two sides' cuts at a part, joining it to the stock. */
 export interface LeftBetween {
   places: number;
+  /** The thickest over all the places; `at`, `between` and `lastCut` are of the place it stands at. */
   thickest: number;
-  /** The least of what stands at the places an end of which is a cut from an edge: the one to read where it is there, and what `saidTo`, `at`, `between` and `lastCut` are of. Left out where every place is between two faces. */
+  /** The least of what stands at the places an end of which is a cut from an edge, said beside `thickest`. Left out where every place is between two faces. */
   thinnest?: number;
-  /** How far the one to read is said to, mm: a cell for each end of it read from a cut on an edge. Left out where it is exact. */
+  /** How far `thinnest` is said to, mm. Left out where it is exact. */
   saidTo?: number;
+  /** Any of its places is perhaps cut through. Left out where none is. */
+  perhapsCutThrough?: boolean;
+  /** Where `thinnest` stands. */
+  thinnestAt?: [number, number];
   at: [number, number];
   area: number;
   between: [number, number];

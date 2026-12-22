@@ -1669,7 +1669,9 @@ of something to mend, and it is never read as "nothing found": it is what the ch
 sides, what still joins the part and the tabs held are said. Where a cut from an edge made an end of
 a thickness, it is known only to a cell of the material, and is said so: "0.4 mm, to 0.1 mm". One
 that is no more than that is "perhaps cut through": do not rely on it to hold. Of what is left
-between, the line then gives the least there, not "up to" the thickest.
+between, the line keeps "up to" the thickest and adds the least at those places: "up to 2 mm in
+2 places, the thinnest 0.4 mm, to 0.1 mm". The depth said to meet a cut made on an edge only
+first meets it, and may not clear it everywhere.
 
 **The files.** The lines from one turn to the next are one file, and none goes across a
 turn. In a list with a turn each file says its side in its name (`Plate-01-side-2-stock.cnc`)
