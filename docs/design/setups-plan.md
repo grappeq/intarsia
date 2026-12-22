@@ -1028,8 +1028,82 @@ from "Measured". Where this part and the parts above differ, this one holds for 
 **Nothing here is built or tried**; what is reasoned and not measured says so. **The
 owner gave their word on the page's mockup on 2026-12-22**, after four comments that
 were taken into it: the page is built from it as it stands, in 6i and 6j, once the core
-those lean on is there. What is the owner's to choose and not yet chosen
-is in "Open, for the owner" at its end.
+those lean on is there. Every choice of the owner's is made: they are in "Decided by the
+owner" and "Open, for the owner", and gathered in the brief that follows.
+
+### For a builder: what holds, in short
+
+Read this, then your sub-slice under "The sub-slices", then the parts it names. This
+part grew over a day, so where an older sentence and a line here differ, the line here
+holds: build by it and say in the report which sentence was stale.
+
+**The machine and the bar**
+
+- The machine is a Carvera Air with its 4th-axis module, on the community firmware and
+  Controller. What those do is in "What the firmware and the Controller do, as read":
+  read in their code, tried on no machine.
+- A project is held on the bed or on the axis (`base.held`). One list never mixes turns
+  by hand with turns on the axis.
+- The bar lies along X, centred on the axis, rectangular or round, its low end in the
+  chuck. The core keeps how much is in the jaws (`base.inChuck`); the page asks how far
+  the bar sticks out of them.
+- `machine.axis` has defaults for the Air's module: the jaws' face 44 mm past X0, the
+  chuck and jaws 50 mm across, the tailstock 70 mm across, a bar up to 200 by 92 mm,
+  2 mm kept off the chuck and the tailstock, A at 1800 degrees a minute, plus at 90
+  bringing the back face up. None is measured, and the settings say so of each. One has
+  no default, how far the axis lies below the top of Z: without it a step on the axis
+  is refused in a line that names it.
+
+**Where the numbers of a file are counted from**
+
+- Y0 and Z0 are on the axis. X0 is the Controller's own point by the headstock. An X of
+  a file is the place along the bar, plus the jaws' face from X0, less the stretch in
+  the jaws.
+- A turn is `G0 A` and a number of three places, alone on its line, within one turn of
+  0. A step says its own angle before it cuts; the first of a file is always written,
+  and the first after every change of tool. An A is written only after the file itself
+  has gone to the height of travel.
+- The height of travel is the safe height above the widest of the circle the bar
+  sweeps, the chuck and the tailstock, the same at every angle.
+- No A on a cut, no `G54` in a file on the axis, no `G92.4`, no line past 128
+  characters. Every file on the axis has an A.
+- One file holds every side and every tool. A change of tool is by hand and the file
+  waits. A file is named by the steps it holds, and says a side only where all of them
+  are cut from one.
+- Before a run the file's header and the page say, in this order: tick the Z probe;
+  the origin for the 4th axis with 0 and 0 typed; levelling cleared; A0 set. A file that
+  does not begin at the list's first step adds that A0 must be where it was.
+- **The lock**: until 6k no call gives the text of a file of a project on the axis.
+
+**The stock and the list**
+
+- An angle is counted from how the bar first lay, right-handed about X: at 90 the back
+  face is up. 0, 90, 180 and 270 are four of the 24 lies; any other is a slant.
+- A list of quarter angles alone is read by the cubes, as slice 5 reads. A list with
+  any slant is laid from the axis and read by the walk throughout; it says nothing of
+  what is left between, of what joins, or of whether tabs hold, and says material left
+  only from two cells up, until 6g has measured that number.
+- A side is a stretch of steps cut from one direction. A turn to the angle the bar is
+  at is allowed and begins none.
+- No bound on the directions a list cuts from: past about 36 it warns and still builds.
+- A round bar's fresh view is the arch of the bar; drawn shapes on it are cut from the
+  crown down.
+- A tool or holder that would hit the chuck or the tailstock is an error of its step,
+  said in those words, and no file is given.
+- Tabs are built on the axis as on any step.
+- Version 25 of the project file is taken once, by 6a.
+
+**The page**
+
+- Built from the mockup the owner approved on 2026-12-22, kept as
+  [mockups/slice6-axis.html](mockups/slice6-axis.html): open it in a browser. Its pick
+  on each screen is the owner's.
+
+**At the machine**
+
+- Nothing with an A is given out before the tries of "The tries on the machine, made
+  ready". The two try files are written by a session and read by a reviewer line by
+  line; the owner runs them first with no bar in the chuck.
 
 ### Decided by the owner on 2026-12-22
 
@@ -1051,8 +1125,9 @@ is in "Open, for the owner" at its end.
    from 4 to 44 mm past X0, the tailstock 70 mm across, a bar up to 200 mm long and 92
    across, 3 mm over the bar between cuts, A at 1800 degrees a minute. They are the
    Controller's drawing and Makera's own limits, not measured. How far the axis lies
-   below the top of Z and what the jaws really sweep have no default: the owner measures
-   them later, and may hold some of the others against a 3D probe.
+   below the top of Z has no default. What the jaws really sweep is taken as the chuck's
+   50 mm until measured. The owner measures both later, and may hold some of the others
+   against a 3D probe.
 8. **What the page says of the chuck and the tailstock is that the tool would hit
    them**, not that a move is near.
 
@@ -1696,9 +1771,10 @@ At most two `builder-core` at once, counted over every session: 6a with 6b; then
   the first.
 
 **6a. The bar on the axis at quarter angles.** `base.held`, `base.bar` (read, a round one
-refused as not built yet), `inChuck`, `tailstock`, `machine.axis`, the turn `to` of 0, 90,
+refused as not built yet), `inChuck`, `tailstock`, `machine.axis` with its defaults for
+the Air's module, the turn `to` of 0, 90,
 180 or 270 (another angle refused as not built yet), version 25, the refusals of the
-axis, the lock. A turn on the axis is one of the four lies about X; the stock is slice
+axis, the lock. A turn to the angle the bar is at begins no side. A turn on the axis is one of the four lies about X; the stock is slice
 5's. The run turns the stock at a turn inside it, a turn on the axis is no step that
 cuts, and each step of a file is joined and simulated in the frame of its own lying. It
 writes no A yet: until 6c a project on the axis builds its steps and gives no file, by
@@ -1706,7 +1782,9 @@ the lock.
 *Done when*: a rectangular bar pocketed at 0°, 90°, 180° and 270° gives, cell for cell,
 the stock of the same list turned by hand about X by 90 three times, on a bar that is
 not square, so that a step joined in another side's frame would show; a turn on the axis
-is counted as a cut by nothing that says where a list was cut; one list with a turn by
+is counted as a cut by nothing that says where a list was cut; a turn to 90 with the
+bar at 90 leaves the steps after it on the side of those before it; a project on the
+axis with no `machine.axis` written has the Air's defaults; one list with a turn by
 hand and a turn `to` is refused on reading and by the step, in words; every call that
 gives a file's text to the page gives none for a project on the axis, with the lock's
 line, each named in a test; a step on the axis with a size of the machine missing is
@@ -1737,14 +1815,19 @@ that times, this plan's "Measured".
 **6c. The A word.** `Move::Turn`, the post's line and what it leaves out, the reader and
 its refusals, the lint (an A in every file on the axis, no `G54` there), the
 height of travel over the circle swept, Y0 and Z0 on the axis and X0 at the headstock,
-the longest tool clear at the top of Z, the lines before a run with the Z probe first, the time of a turn, the header. Still behind the lock: the text is built, read back
+the longest tool clear at the top of Z, the lines before a run with the Z probe first,
+the file's name, the time of a turn, the header. Still behind the lock: the text is built, read back
 and simulated inside the core, and not given out.
 *Done when*: the file of a bar cut at 0° and 90°, read inside the core by a test, has
 `G0 A0.000` before its first cut and `G0 A90.000` between the sides, each alone on its
 line, after a line that takes the tool to the height of travel and with no change of
 tool between the two; on a bar that is not square, each side's cuts lie in the file where
-that side's simulation has them, counted from the axis; a step built alone begins with its
-own; the reader gives the angles back and refuses an A beside X, on a cut, and below the
+that side's simulation has them, counted from the axis; a cut 10 mm out from the jaws'
+face lies at an X of the jaws' face from X0 and 10; a step built alone begins with its
+own, and its lines before a run say that A0 must be where it was; the file of two tools
+says its angle again after the change; no file on the axis holds `G54`, and one built
+with no A is refused by the lint; the file of steps all cut from side 2 says that side
+in its name, and the file of the whole list says none; the reader gives the angles back and refuses an A beside X, on a cut, and below the
 circle; a file on the bed with an A is refused as it was; every file of a project on the
 bed is the file it was.
 *May touch*: `toolpath.rs`, `post/carvera.rs`, `gcode.rs`, `build/mod.rs`,
@@ -1753,8 +1836,11 @@ run, `turn/mod.rs` (`FileSide`), `timeline.rs`
 only for the angle held against the lying.
 *Leaves alone*: `views/`, `against.rs`, `between/`, `web/`, `mcp/`.
 
-**6d. The chuck and the tailstock, and the reach.**
-*Done when*: a pocket that reaches into the stretch in the chuck and a rapid that passes
+**6d. The chuck and the tailstock, and the reach.** Their sizes and the 2 mm kept off
+them are `machine.axis`'s, by its defaults where none is typed. The error says that the
+tool, or its holder, would hit the chuck's jaws or the tailstock.
+*Done when*: a list whose longest tool, at the top of Z, would not clear the chuck, the
+tailstock or the circle swept is refused at the step that asks for the change; a pocket that reaches into the stretch in the chuck and a rapid that passes
 over the chuck lower than its radius and the clearance are each an error of their step,
 in words; a cut beside the tailstock asks for a stick-out that keeps the holder off it,
 and is an error where the tool allows none; each at 0° and 180° by a drawn step and at
@@ -1787,7 +1873,9 @@ slant until 6h: a slant can be cut in tests through the simulation, and by a ste
 takes neither.
 *Done when*: a hole cut at 30° into a rectangular bar shows in the stock at 0°, and one
 at 0° shows at 30°, each within two cells of where it is; the bar turned to 30° and back
-with no cut is the bar it was, to the bit; a list at 0°, 90° and 30° never says less than
+with no cut is the bar it was, to the bit; a list cut from 37 directions builds and
+warns in one line, and how much memory a list of 12, 24 and 36 directions holds in the
+page is written here; a list at 0°, 90° and 30° never says less than
 a cross-section drawn fine holds; a list of quarter angles alone gives the stocks it gave
 before this sub-slice, to the bit; the time of a turn to 30° in the page, on the lying
 bar after four directions cut, is written here.
@@ -1825,7 +1913,11 @@ refused in words.
 
 **6i and 6j. The page and the agent's commands.** The owner's word on the mockup was
 given on 2026-12-22 ("Slice 6 mockup, the bar on the 4th axis", an Artifact of the
-owner's): built as it stands, its pick on each screen taken as the owner's. 6i: the stock's settings on the axis, the turn's
+owner's, kept here as [mockups/slice6-axis.html](mockups/slice6-axis.html)): built as
+it stands, its pick on each screen taken as the owner's. The stock's settings ask how
+far the bar sticks out of the jaws and draw the length from inside the chuck; the
+export says the four lines before a run; the machine's settings come filled for the
+Air's module and say of each value that it is not measured. 6i: the stock's settings on the axis, the turn's
 panel at quarter angles, the list's headings, the bar with the chuck and the tailstock in
 the 3D view, the module in the machine's settings, the export's refusal, and the
 commands of an agent for all of it. 6j: an angle typed or taken from a face, the slant's
@@ -1874,6 +1966,30 @@ said, and whether the owner wants such files written and checked is asked in
   a rectangular bar's face is brought level: by the probe's `M465`, or by a gauge); which
   end the chuck is at; what the chuck and its jaws sweep, and the tailstock's body, as
   measured sizes for the two places no tool goes.
+- **The checklist, to take to the machine**, in this order. Write each answer down;
+  where one differs from what is expected, stop and say so before the next.
+  1. The firmware's and the Controller's version. Expected: the community's, of late
+     2026.
+  2. What the machine answers to `model`: the last but one number. Odd means the module
+     has a home switch.
+  3. With the module on and no bar: a change of tool by hand, the longest tool in.
+     Watch the way to the place of change and to the tool setter. Expected: all of it
+     at the top of Z, A not turned.
+  4. The origin dialog for a file with an A: type 0 and 0, confirm, tick the Z probe,
+     run the first try file with no bar. Expected: the probe touches the module, not
+     the bar; the tool is then left at the clearance place; at the end `G28` goes to
+     the top, then across.
+  5. Jog to X0 Y0. Where is the tool against the headstock and the jaws' face? Measure
+     the jaws' face from X0. Expected: 44 mm.
+  6. A round bar of known diameter in the chuck: lower the tool onto its top and read
+     Z. Expected: its radius.
+  7. With Z at the top of its travel, read Z: the room above the axis, the one size
+     with no default.
+  8. The second try file, the scratch at A0 and at A90, on scrap. Expected: at A90 the
+     first scratch has gone to the front; each scratch 10 mm long at the feed typed.
+  9. Open the jaws as wide as the bar needs and measure across them. Expected: no more
+     than 50 mm.
+  10. Runout, with a dial gauge, near the chuck and at the free end.
 - **What a try file would hold**: for 2, a comment, the units and the plane as every
   file has them, a lift to the machine's top, one `G0 A90`, one `G0 A0`, the end as every
   file has it; no change of tool, no spindle. For 3, the same with a cut 0.2 mm deep and 10 mm long across the top

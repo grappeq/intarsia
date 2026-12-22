@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slice 6 mockup, the bar on the 4th axis</title>
+<meta name="claude:search" content="A mockup of Intarsia's screens for a bar of material held on the 4th axis and turned to any angle. It shows the stock's settings, the turn's panel, the list, the 3D view with the chuck and the tailstock, what a part's card says at a slant, the export and the machine's settings. A slider turns the bar and a switch makes it rectangular or round. Each screen ends with short questions for the owner, each with a pick.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  /* Intarsia's own tokens (web/src/app.css). Layout: one column of screens, each a
+     frame of the app beside its questions; a sticky bar turns the bar everywhere. */
+  --bg: #e9ecef; --surface: #ffffff; --surface-2: #f4f6f8;
+  --text: #1a1f25; --muted: #5a6470; --line: #d0d6dc; --line-strong: #9aa4af;
+  --accent: #2447b8; --accent-soft: #e6ebfa; --accent-text: #ffffff;
+  --danger: #b3261e; --danger-soft: #fbeceb; --warn: #8a5300; --warn-soft: #fbf1dd;
+  --check: #b4440c; --ok: #1e6b3c;
+  --stock: #dcbd8e; --stock-dark: #b8935c; --stock-light: #ecd7b3; --metal: #b4b9c1; --metal-dark: #8b929c;
+  --font: "IBM Plex Sans", system-ui, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #14171b; --surface: #1e2227; --surface-2: #181b20;
+    --text: #e6e9ed; --muted: #9aa4af; --line: #333a43; --line-strong: #5a6470;
+    --accent: #8aa4f5; --accent-soft: #232c47; --accent-text: #10162b;
+    --danger: #f2998f; --danger-soft: #3a2220; --warn: #e5b45c; --warn-soft: #35290f;
+    --check: #f0915f; --ok: #7fc894;
+    --stock: #a88a5c; --stock-dark: #7d6a4b; --stock-light: #c4a878; --metal: #6b727d; --metal-dark: #4d535c;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14171b; --surface: #1e2227; --surface-2: #181b20;
+  --text: #e6e9ed; --muted: #9aa4af; --line: #333a43; --line-strong: #5a6470;
+  --accent: #8aa4f5; --accent-soft: #232c47; --accent-text: #10162b;
+  --danger: #f2998f; --danger-soft: #3a2220; --warn: #e5b45c; --warn-soft: #35290f;
+  --check: #f0915f; --ok: #7fc894;
+  --stock: #a88a5c; --stock-dark: #7d6a4b; --stock-light: #c4a878; --metal: #6b727d; --metal-dark: #4d535c;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+main { max-width: 980px; margin: 0 auto; padding: 16px 16px 64px; display: flex; flex-direction: column; gap: 28px; }
+h1 { font-size: 22px; font-weight: 600; margin: 8px 0 4px; text-wrap: balance; }
+h2 { font-size: 16px; font-weight: 600; margin: 0; text-wrap: balance; }
+h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.lede { color: var(--muted); max-width: 62ch; }
+
+.try { position: sticky; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.try label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.try input[type=range] { width: min(46vw, 260px); accent-color: var(--accent); }
+.try output { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; min-width: 4ch; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; border: 0; background: var(--surface); color: var(--text); padding: 4px 10px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-text); }
+button:focus-visible, input:focus-visible { outline: 2px solid #e08a00; outline-offset: 2px; }
+
+section.screen { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+section.screen > header { grid-column: 1 / -1; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.num { font-size: 12px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 8px; }
+@media (max-width: 760px) { section.screen { grid-template-columns: minmax(0, 1fr); } }
+
+.frame { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.frame.panel { max-width: 372px; }
+.where { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.field { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 90px; }
+.frame > .field, .frame > .row { flex: none; }
+.field > .seg, .field > .chips { align-self: flex-start; }
+.field > span:first-child { font-size: 12px; color: var(--muted); }
+.val { border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px 8px; background: var(--surface); font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; gap: 6px; }
+.val i { font-style: normal; color: var(--muted); }
+.tag { align-self: flex-start; font-size: 12px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 10px; }
+:root[data-theme="dark"] .tag { color: var(--text); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 9px; background: var(--surface); font: inherit; color: var(--text); cursor: pointer; }
+.chip[aria-pressed=true], .chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.note { font-size: 12px; color: var(--muted); }
+.quiet { color: var(--muted); }
+.warnline { background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 5px 9px; }
+.errline { background: var(--danger-soft); color: var(--danger); border-radius: 6px; padding: 5px 9px; }
+.checkline { color: var(--check); }
+svg { max-width: 100%; height: auto; display: block; }
+svg text { font: 11px var(--font); fill: var(--muted); }
+
+.ops { display: flex; flex-direction: column; }
+.side { font-size: 11px; color: var(--muted); padding: 9px 0 3px; border-top: 1px solid var(--line); margin-top: 4px; }
+.side:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.side b { color: var(--text); font-weight: 600; }
+.op { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 6px; }
+.op .ic { width: 16px; text-align: center; color: var(--muted); flex: none; }
+.op .name { font-weight: 500; }
+.op .sub { color: var(--muted); font-size: 12px; }
+.op.turn { background: var(--surface-2); }
+.op.sel { outline: 1px solid var(--accent); }
+.op .bad { color: var(--warn); font-size: 12px; }
+
+.qs { display: flex; flex-direction: column; gap: 8px; }
+.q { background: var(--surface-2); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.q .ask { font-weight: 500; }
+.q .pick { font-size: 12px; }
+.q .pick b { color: var(--accent); font-weight: 600; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.card { border: 1px solid var(--line); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 5px; }
+.card h3 { margin: 0; }
+.btn { font: inherit; border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 12px; background: var(--surface-2); color: var(--muted); align-self: flex-start; }
+.look { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Slice 6: the bar on the 4th axis</h1>
+    <p class="lede">A mockup, not the app. Seven screens, each with its questions and a pick. Nothing is built until you say so.</p>
+  </div>
+
+  <div class="try" role="group" aria-label="Try the bar">
+    <label>Bar
+      <span class="seg" id="shape">
+        <button type="button" data-shape="rect" aria-pressed="true">Rectangular</button>
+        <button type="button" data-shape="round" aria-pressed="false">Round</button>
+      </span>
+    </label>
+    <label for="angle">Turned to
+      <input id="angle" type="range" min="0" max="359" step="1" value="30">
+      <output id="angleOut" for="angle">30°</output>
+    </label>
+    <span class="chips" id="quick">
+      <button type="button" class="chip" data-a="0">0°</button>
+      <button type="button" class="chip" data-a="90">90°</button>
+      <button type="button" class="chip" data-a="180">180°</button>
+      <button type="button" class="chip" data-a="270">270°</button>
+    </span>
+  </div>
+
+  <section class="screen" id="stock">
+    <header><span class="num">1</span><h2>The stock's settings</h2><span class="muted">Right panel, under the operations</span></header>
+    <div class="frame panel">
+      <span class="where">Stock and drawings</span>
+      <div class="field"><span>Held</span>
+        <span class="seg"><button type="button" aria-pressed="false">On the bed</button><button type="button" aria-pressed="true">On the 4th axis</button></span>
+      </div>
+      <div class="field"><span>Bar</span>
+        <span class="seg" id="shape2"><button type="button" data-shape="rect" aria-pressed="true">Rectangular</button><button type="button" data-shape="round" aria-pressed="false">Round</button></span>
+      </div>
+      <div class="row" id="sizes"></div>
+      <svg id="held" viewBox="0 0 340 124" role="img" aria-label="The bar from the side, between the chuck and the tailstock"></svg>
+      <div class="row">
+        <div class="field"><span>Sticks out of the jaws</span><span class="val">185 <i>mm</i></span></div>
+        <div class="field"><span>Free end</span><span class="seg"><button type="button" aria-pressed="true">On the tailstock</button><button type="button" aria-pressed="false">Free</button></span></div>
+      </div>
+      <p class="note">The other 15 mm are in the jaws. Y0 and Z0 are on the axis.</p>
+      <div class="row">
+        <div class="field"><span>Material</span><span class="val">Brass <i>▾</i></span></div>
+        <div class="field"><span>Colour</span><span class="val">#dcbd8e</span></div>
+      </div>
+    </div>
+    <div class="qs">
+      <div class="q"><span class="ask">Where is "Held" chosen?</span><span class="pick">Pick: <b>here, in the stock's settings</b>. Other: when the project is made.</span></div>
+      <div class="q"><span class="ask">Is Z0's picture hidden on the axis?</span><span class="pick">Pick: <b>yes</b>, one line says where Z0 is.</span></div>
+      <div class="q"><span class="ask">How is the bar's place along the module said?</span><span class="pick">Pick: <b>one number, measured with a rule</b>: how far the bar sticks out of the jaws. Its length starts at the end inside the jaws. Where the jaws stand is the machine's, set once.</span></div>
+      <div class="q"><span class="ask">A round bar's page: as deep as its diameter?</span><span class="pick">Pick: <b>yes</b>. Drawn shapes are cut from the crown down.</span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="turn">
+    <header><span class="num">2</span><h2>The turn's panel</h2><span class="muted">Right panel, a turn open</span></header>
+    <div class="frame panel">
+      <span class="muted">‹ All operations</span>
+      <span class="tag">Turn, on the 4th axis</span>
+      <div class="field"><span>Name</span><span class="val">Turn 2</span></div>
+      <svg id="section" viewBox="0 0 300 220" role="img" aria-label="The bar's section, seen from the free end, turned to the angle"></svg>
+      <div class="row">
+        <div class="field" style="flex:0 1 110px"><span>Turn to</span><span class="val"><span class="aTxt">30</span> <i>°</i></span></div>
+        <div class="field"><span>Or</span><span class="chips"><span class="chip qa" data-a="0">0°</span><span class="chip qa" data-a="90">90°</span><span class="chip qa" data-a="180">180°</span><span class="chip qa" data-a="270">270°</span></span></div>
+      </div>
+      <div class="field"><span>Bring a face up</span><span class="val">Pick a face of the part in 3D <i>◎</i></span></div>
+      <p class="warnline" id="refused">This face leans along the bar: no turn brings it up. Nearest 42°, then 12° off level.</p>
+      <dl class="facts">
+        <dt>Done</dt><dd>by the machine, in the file</dd>
+        <dt>Up</dt><dd id="upWords"></dd>
+        <dt>As it lies</dt><dd id="lies"></dd>
+        <dt>Tool travels</dt><dd id="travel"></dd>
+      </dl>
+    </div>
+    <div class="qs">
+      <div class="q"><span class="ask">How is the angle chosen?</span><span class="pick">Pick: <b>all three</b>: typed, four quarter buttons, a face of the part.</span></div>
+      <div class="q"><span class="ask">The picture: seen from which end?</span><span class="pick">Pick: <b>from the free end</b>, the chuck behind, the front of the machine on the left.</span></div>
+      <div class="q"><span class="ask">A face no turn brings up?</span><span class="pick">Pick: <b>refused in one line</b>, with the nearest angle. The warning above is that line.</span></div>
+      <div class="q"><span class="ask">A turn to where the bar lies already?</span><span class="pick">Pick: <b>allowed, a new side</b>, as by hand.</span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="list">
+    <header><span class="num">3</span><h2>The list</h2><span class="muted">Right panel, "Operations"</span></header>
+    <div class="frame panel">
+      <span class="where">Operations</span>
+      <div class="ops">
+        <div class="side"><b>Side 1</b> · as it first lay · origin chuck end, on the axis</div>
+        <div class="op"><span class="ic">▭</span><span><span class="name">Pocket 1</span> <span class="sub">3 mm end mill</span></span></div>
+        <div class="op turn"><span class="ic">↻</span><span><span class="name">Turn 1</span> <span class="sub">On the axis, to 90°</span></span></div>
+        <div class="side"><b>Side 2</b> · <span class="q90"></span></div>
+        <div class="op"><span class="ic">◦</span><span><span class="name">Drill 1</span> <span class="sub">4 mm drill</span></span></div>
+        <div class="op turn sel"><span class="ic">↻</span><span><span class="name">Turn 2</span> <span class="sub">On the axis, to <span class="aTxt">30</span>°</span></span></div>
+        <div class="side"><b>Side 3</b> · <span id="sideHead"></span></div>
+        <div class="op"><span class="ic">◦</span><span><span class="name">Drill 2</span> <span class="sub">4 mm drill · the part's holes</span></span></div>
+        <div class="op"><span class="ic">✎</span><span><span class="name">Engrave name</span> <span class="bad" id="drawn"></span></span></div>
+      </div>
+      <p class="note">One file for all three sides: Bar-01-stock.cnc</p>
+    </div>
+    <div class="qs">
+      <div class="q"><span class="ask">What does a heading say at a slant?</span><span class="pick">Pick: <b>"at 30°" and the size</b>. The faces it lies between go to the turn's detail.</span></div>
+      <div class="q"><span class="ask">The turn's row?</span><span class="pick">Pick: <b>"On the axis, to 30°"</b>, beside "By hand, about Y".</span></div>
+      <div class="q"><span class="ask">Does the list say it is one file?</span><span class="pick">Pick: <b>one quiet line under it</b>.</span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="view">
+    <header><span class="num">4</span><h2>The 3D view</h2><span class="muted">"Stock, step by step"</span></header>
+    <div class="frame">
+      <div class="look"><span class="muted">Look from</span>
+        <span class="chip on">Above</span><span class="chip">Below</span><span class="chip">0°</span><span class="chip">90°</span><span class="chip"><span class="aTxt">30</span>°</span>
+      </div>
+      <svg id="iso" viewBox="0 0 560 300" role="img" aria-label="The bar in the chuck and on the tailstock, turned to the angle"></svg>
+      <p class="note" id="isoNote"></p>
+    </div>
+    <div class="qs">
+      <div class="q"><span class="ask">The chuck and the tailstock in the view?</span><span class="pick">Pick: <b>always drawn on the axis</b>, grey, with the stretch in the chuck marked.</span></div>
+      <div class="q"><span class="ask">The circle the bar sweeps?</span><span class="pick">Pick: <b>drawn only while a turn is open</b>.</span></div>
+      <div class="q"><span class="ask">"Look from" at a slant?</span><span class="pick">Pick: <b>a chip for each angle that was cut</b>, beside Above and Below.</span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="card">
+    <header><span class="num">5</span><h2>What the part's card says</h2><span class="muted">Less at a slant than at quarter angles</span></header>
+    <div class="frame">
+      <div class="two">
+        <div class="card">
+          <h3>Quarter angles only</h3>
+          <span>Side 2 · Material left: up to 0.6 mm</span>
+          <span>Left between the sides: 0.4 mm, to 0.1 mm, in 2 places</span>
+          <span>Still joined in 4 places: tabs, 1.0 mm</span>
+        </div>
+        <div class="card">
+          <h3>With a slant in the list</h3>
+          <span class="checkline">Side 3 · Cut into the part: 0.3 mm · Drill 2</span>
+          <span>Side 3 · Material left: up to 0.6 mm</span>
+          <span class="quiet">Left between the sides: not worked out at a slant</span>
+          <span class="quiet">Still joined: not worked out at a slant</span>
+        </div>
+      </div>
+      <p class="note">At a slant the stock may be said up to 0.2 mm fuller than it is. This line is in the stock's detail, not on the card.</p>
+    </div>
+    <div class="qs">
+      <div class="q"><span class="ask">Where is "not worked out at a slant" said?</span><span class="pick">Pick: <b>two quiet lines on the card</b>, as an edge has them today.</span></div>
+      <div class="q"><span class="ask">Is "up to 0.2 mm fuller" shown?</span><span class="pick">Pick: <b>in the stock's detail only</b>.</span></div>
+      <div class="q"><span class="ask">Material left at a slant: from how much?</span><span class="pick">Pick: <b>more than two cells</b> (an edge has one).</span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="export">
+    <header><span class="num">6</span><h2>The export, and a move near the chuck</h2><span class="muted">Right panel, "Export"</span></header>
+    <div class="frame panel">
+      <span class="where">Export</span>
+      <div class="card">
+        <span><b>Bar-01-stock.cnc</b></span>
+        <span class="muted">Sides 1 to 3 · turns to 90° and <span class="aTxt">30</span>° · 2 tools</span>
+        <span class="btn" aria-disabled="true">Download</span>
+        <span class="warnline">Not given out: the 4th axis has not been tried on this machine.</span>
+      </div>
+      <span class="where">Before the run, at the Controller</span>
+      <div class="card">
+        <span>1 · <b>Z probe ticked</b>: it touches the module</span>
+        <span>2 · Origin: 4th axis, <b>0 and 0 typed</b></span>
+        <span>3 · Levelling cleared</span>
+        <span>4 · A0 set: the face first up level</span>
+        <span class="muted">The bar sticks 185 mm out of the jaws</span>
+      </div>
+      <span class="where">On a step</span>
+      <p class="errline">Pocket 3: the tool would pass 0.4 mm from the chuck's jaws. 2 mm is kept. No file.</p>
+      <p class="errline">Drill 4: the tool's holder would hit the tailstock. No file.</p>
+    </div>
+    <div class="qs">
+      <div class="q"><span class="ask">Before the tries: is the file shown at all?</span><span class="pick">Pick: <b>named, not given out</b>, with the one line why.</span></div>
+      <div class="q"><span class="ask">A tool that would hit the chuck or the tailstock?</span><span class="pick">Pick: <b>an error, no file</b>. The app knows where both stand and keeps the tool and its holder 2 mm off them. The machine itself checks nothing and would drive into them.</span></div>
+      <div class="q"><span class="ask">What is said before a run?</span><span class="pick">Pick: <b>four short lines, the Z probe first</b>. Unticked, the file cuts at the last job's height; the origin's dialog opens with the last job's place. The same lines are in the file's header.</span></div>
+      <div class="q"><span class="ask">The file's name?</span><span class="pick">Decided 22 Dec: <b>named by its steps</b>, as any file. A side is in the name only where every step in the file is cut from that side.</span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="machine">
+    <header><span class="num">7</span><h2>The machine's settings</h2><span class="muted">Settings, "Machine"</span></header>
+    <div class="frame panel">
+      <span class="where">4th axis</span>
+      <div class="field" style="flex:0 1 auto"><span>Module</span><span class="val">Carvera Air 4th axis <i>▾</i></span></div>
+      <div class="row">
+        <div class="field"><span>Jaws' face from X0</span><span class="val">44 <i>mm</i></span></div>
+        <div class="field"><span>Chuck and jaws sweep</span><span class="val">50 <i>mm across</i></span></div>
+      </div>
+      <div class="row">
+        <div class="field"><span>Tailstock's body</span><span class="val">70 <i>mm across</i></span></div>
+        <div class="field"><span>Axis below the top of Z</span><span class="val">— <i>mm</i></span></div>
+      </div>
+      <div class="field"><span>At A90</span><span class="seg"><button type="button" aria-pressed="true">The back comes up</button><button type="button" aria-pressed="false">The front comes up</button></span></div>
+      <div class="field" style="flex:0 1 auto"><span>A turns at</span><span class="val">1800 <i>° a minute</i></span></div>
+      <p class="note">Filled for the Carvera Air, not measured. Change one if your module differs.</p>
+    </div>
+    <div class="qs">
+      <div class="q"><span class="ask">The module's sizes: typed, or given?</span><span class="pick">Decided 22 Dec: <b>defaults for the Carvera Air's module</b>, these values. They are the Controller's drawing, not measured. The empty one you measure later.</span></div>
+      <div class="q"><span class="ask">A size with no default yet?</span><span class="pick">Pick: <b>steps on the axis are refused</b> until it is typed, in one line that names it.</span></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const D = 60, T = 40, DIA = 50, LEN = 200, GRIP = 15;
+const $ = (id) => document.getElementById(id);
+const css = (name) => `var(--${name})`;
+let state = { shape: "rect", angle: 30 };
+
+const rad = (a) => a * Math.PI / 180;
+const n1 = (v) => (Math.round(v * 10) / 10).toString();
+function seen(a) {
+  if (state.shape === "round") return [DIA, DIA];
+  const c = Math.abs(Math.cos(rad(a))), s = Math.abs(Math.sin(rad(a)));
+  return [D * c + T * s, D * s + T * c];
+}
+const swept = () => state.shape === "round" ? DIA / 2 : Math.hypot(D, T) / 2;
+function upWords(a) {
+  if (state.shape === "round") return a === 0 ? "as it first lay" : `turned to ${a}°`;
+  const q = { 0: "the face first up, as it first lay", 90: "the back face", 180: "the face first underneath", 270: "the front face" };
+  if (a in q) return q[a];
+  const names = ["the face first up", "the back face", "the face first underneath", "the front face", "the face first up"];
+  const k = Math.floor(a / 90);
+  return `between ${names[k]} and ${names[k + 1]}`;
+}
+function headWords(a) {
+  const [w, h] = seen(a);
+  const size = `${LEN} × ${n1(w)}, ${n1(h)} tall`;
+  if (state.shape === "round") return `at ${a}° · ${size}`;
+  const q = { 0: "as it first lay", 90: "back face up", 180: "face first underneath up", 270: "front face up" };
+  return `${a in q ? q[a] : "at " + a + "°"} · ${size}`;
+}
+
+function sizes() {
+  const f = (label, v, unit = "mm") => `<div class="field"><span>${label}</span><span class="val">${v} <i>${unit}</i></span></div>`;
+  $("sizes").innerHTML = state.shape === "round"
+    ? f("Length (X)", LEN) + f("Diameter", DIA)
+    : f("Length (X)", LEN) + f("Width (Y)", D) + f("Thickness", T);
+}
+
+function dim(a, b, y, label) {
+  const c = css("accent");
+  return `<line x1="${a}" y1="${y}" x2="${b}" y2="${y}" stroke="${c}"/>
+    <line x1="${a}" y1="${y - 4}" x2="${a}" y2="${y + 4}" stroke="${c}"/>
+    <line x1="${b}" y1="${y - 4}" x2="${b}" y2="${y + 4}" stroke="${c}"/>
+    <text x="${(a + b) / 2}" y="${y - 3}" text-anchor="middle" style="fill:${c}">${label}</text>`;
+}
+
+function held() {
+  const h = (state.shape === "round" ? DIA : T) * 0.9, y = 46 - h / 2, x0 = 70, k = 1.0;
+  $("held").innerHTML = `
+    <rect x="18" y="8" width="52" height="76" rx="3" fill="${css("metal")}" stroke="${css("metal-dark")}"/>
+    <rect x="${x0}" y="${y - 5}" width="${GRIP * k}" height="${h + 10}" fill="${css("metal")}" stroke="${css("metal-dark")}"/>
+    <rect x="${x0}" y="${y}" width="${LEN * k}" height="${h}" fill="${css("stock")}" stroke="${css("stock-dark")}"/>
+    <rect x="${x0}" y="${y}" width="${GRIP * k}" height="${h}" fill="${css("stock-dark")}" opacity=".7"/>
+    <path d="M${x0 + LEN} 46 l14 -9 v18 z" fill="${css("metal")}" stroke="${css("metal-dark")}"/>
+    <rect x="${x0 + LEN + 14}" y="30" width="36" height="32" rx="3" fill="${css("metal")}" stroke="${css("metal-dark")}"/>
+    <line x1="10" y1="46" x2="330" y2="46" stroke="${css("line-strong")}" stroke-dasharray="6 3 1 3"/>
+    <text x="44" y="22" text-anchor="middle">chuck</text>
+    <text x="${x0 + GRIP / 2}" y="${y - 9}" text-anchor="middle">jaws</text>
+    <text x="${x0 + LEN + 32}" y="76" text-anchor="middle">tailstock</text>
+    ${dim(x0, x0 + GRIP, 96, "15")}
+    ${dim(x0 + GRIP, x0 + LEN, 96, (LEN - GRIP) + " sticks out")}
+    ${dim(x0, x0 + LEN, 114, "Length " + LEN)}`;
+}
+
+function section() {
+  const a = state.angle, cx = 150, cy = 122, k = 1.9, R = swept() * k;
+  let bar;
+  if (state.shape === "round") {
+    const r = DIA / 2 * k;
+    const px = cx - r * Math.sin(rad(a)), py = cy - r * Math.cos(rad(a));
+    bar = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${css("stock")}" stroke="${css("stock-dark")}"/>
+           <circle cx="${px}" cy="${py}" r="4" fill="${css("accent")}"/>`;
+  } else {
+    bar = `<g transform="rotate(${-a} ${cx} ${cy})">
+      <rect x="${cx - D * k / 2}" y="${cy - T * k / 2}" width="${D * k}" height="${T * k}" fill="${css("stock")}" stroke="${css("stock-dark")}"/>
+      <line x1="${cx - D * k / 2}" y1="${cy - T * k / 2}" x2="${cx + D * k / 2}" y2="${cy - T * k / 2}" stroke="${css("accent")}" stroke-width="4"/>
+    </g>`;
+  }
+  $("section").innerHTML = `
+    <circle cx="${cx}" cy="${cy}" r="92" fill="${css("surface-2")}" stroke="${css("line")}"/>
+    <text x="${cx}" y="${cy + 86}" text-anchor="middle">chuck, behind</text>
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${css("line-strong")}" stroke-dasharray="4 4"/>
+    ${bar}
+    <circle cx="${cx}" cy="${cy}" r="2.5" fill="${css("text")}"/>
+    <rect x="${cx - 4}" y="2" width="8" height="${Math.max(6, cy - R - 12)}" fill="${css("metal")}" stroke="${css("metal-dark")}"/>
+    <path d="M${cx + 104} ${cy + 20} a106 106 0 0 0 -22 -78" fill="none" stroke="${css("accent")}" stroke-width="1.5"/>
+    <path d="M${cx + 82} ${cy - 58} l10 1 l-5 8 z" fill="${css("accent")}"/>
+    <text x="8" y="${cy + 4}">front</text>
+    <text x="292" y="${cy + 4}" text-anchor="end">back</text>
+    <text x="${cx + 12}" y="12">tool</text>`;
+}
+
+// Isometric: x along the bar towards the viewer's right, z up.
+const P = ([x, y, z]) => [280 + (x - 100 + y) * 0.82 * 1.05, 150 + (x - 100 - y) * 0.42 - z * 0.95];
+const pts = (list) => list.map((p) => P(p).map((v) => v.toFixed(1)).join(",")).join(" ");
+function hull(points) {
+  const p = points.map(P).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => { const h = []; for (const q of list) { while (h.length > 1 && cross(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); } h.pop(); return h; };
+  return half(p).concat(half(p.slice().reverse())).map((q) => q.map((v) => v.toFixed(1)).join(",")).join(" ");
+}
+const ring = (x, r, n = 40) => Array.from({ length: n }, (_, i) => [x, r * Math.cos(2 * Math.PI * i / n), r * Math.sin(2 * Math.PI * i / n)]);
+function cylinder(x0, x1, r0, r1, fill) {
+  const a = ring(x0, r0), b = ring(x1, r1);
+  return `<polygon points="${hull(a.concat(b))}" fill="${css(fill)}" stroke="${css("metal-dark")}"/>
+          <polygon points="${pts(b)}" fill="${css(fill)}" stroke="${css("metal-dark")}"/>`;
+}
+function iso() {
+  const a = rad(state.angle), ca = Math.cos(a), sa = Math.sin(a);
+  const turn = ([x, y, z]) => [x, y * ca - z * sa, y * sa + z * ca];
+  let bar = "";
+  if (state.shape === "round") {
+    const r = DIA / 2;
+    bar += `<polygon points="${hull(ring(0, r).concat(ring(LEN, r)))}" fill="${css("stock")}" stroke="${css("stock-dark")}"/>`;
+    bar += `<polygon points="${hull(ring(0, r).concat(ring(GRIP, r)))}" fill="${css("stock-dark")}" opacity=".6"/>`;
+    bar += `<polygon points="${pts(ring(LEN, r))}" fill="${css("stock-light")}" stroke="${css("stock-dark")}"/>`;
+    const m0 = turn([GRIP, 0, r]), m1 = turn([LEN, 0, r]);
+    if (-m0[1] + m0[2] > -r * 0.2) bar += `<polyline points="${pts([m0, m1])}" fill="none" stroke="${css("accent")}" stroke-width="3"/>`;
+  } else {
+    const hy = D / 2, hz = T / 2;
+    const faces = [
+      { n: [0, 0, 1], c: [[-hy, hz], [hy, hz]], first: true },
+      { n: [0, 1, 0], c: [[hy, hz], [hy, -hz]] },
+      { n: [0, 0, -1], c: [[hy, -hz], [-hy, -hz]] },
+      { n: [0, -1, 0], c: [[-hy, -hz], [-hy, hz]] },
+    ];
+    for (const f of faces) {
+      const n = turn(f.n);
+      if (-n[1] + n[2] * 1.2 <= 0.02) continue;
+      const quad = (x0, x1) => pts([[x0, ...f.c[0]], [x1, ...f.c[0]], [x1, ...f.c[1]], [x0, ...f.c[1]]].map(turn));
+      const fill = n[2] > 0.5 ? "stock-light" : "stock";
+      bar += `<polygon points="${quad(0, LEN)}" fill="${css(fill)}" stroke="${css("stock-dark")}"/>`;
+      bar += `<polygon points="${quad(0, GRIP)}" fill="${css("stock-dark")}" opacity=".6"/>`;
+      if (f.first) {
+        bar += `<polygon points="${pts([[70, -14, hz], [140, -14, hz], [140, 14, hz], [70, 14, hz]].map(turn))}" fill="${css("stock-dark")}" stroke="${css("stock-dark")}"/>`;
+        bar += `<polyline points="${pts([[GRIP, -hy, hz], [LEN, -hy, hz]].map(turn))}" fill="none" stroke="${css("accent")}" stroke-width="3"/>`;
+      }
+    }
+    bar += `<polygon points="${pts([[LEN, -hy, hz], [LEN, hy, hz], [LEN, hy, -hz], [LEN, -hy, -hz]].map(turn))}" fill="${css("stock-light")}" stroke="${css("stock-dark")}"/>`;
+  }
+  const R = swept();
+  $("iso").innerHTML = `
+    ${cylinder(-46, -6, 48, 48, "metal")}
+    ${cylinder(-6, GRIP, R * 0.9, R * 0.9, "metal")}
+    ${bar}
+    <polygon points="${pts(ring(LEN + 0.5, R, 60))}" fill="none" stroke="${css("line-strong")}" stroke-dasharray="4 4"/>
+    ${cylinder(LEN, LEN + 14, 1, 11, "metal")}
+    ${cylinder(LEN + 14, LEN + 52, 15, 15, "metal")}
+    <polygon points="${pts([[100, -3, R + 8], [100, 3, R + 8], [100, 3, R + 60], [100, -3, R + 60]])}" fill="${css("metal")}" stroke="${css("metal-dark")}"/>
+    <text x="${P([-30, 0, 62])[0]}" y="${P([-30, 0, 62])[1]}" text-anchor="middle">chuck</text>
+    <text x="${P([LEN + 40, 0, 30])[0]}" y="${P([LEN + 40, 0, 30])[1]}" text-anchor="middle">tailstock</text>
+    <text x="${P([104, 0, R + 62])[0] + 8}" y="${P([104, 0, R + 62])[1] + 6}">tool, above the circle swept</text>`;
+  $("isoNote").textContent = state.shape === "round"
+    ? "Blue line: where the top was as the bar first lay. Dark band: the stretch in the chuck. Dotted: the circle the bar sweeps."
+    : "Blue edge: the face first up, with its pocket. Dark band: the stretch in the chuck. Dotted: the circle the bar sweeps.";
+}
+
+function draw() {
+  const a = state.angle, slant = a % 90 !== 0, [w, h] = seen(a);
+  $("angle").value = a; $("angleOut").textContent = a + "°";
+  document.querySelectorAll(".aTxt").forEach((e) => e.textContent = a);
+  document.querySelectorAll("[data-shape]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.shape === state.shape));
+  document.querySelectorAll("[data-a]").forEach((b) => b.classList.toggle("on", +b.dataset.a === a));
+  $("upWords").textContent = upWords(a);
+  $("lies").textContent = `${LEN} long, ${n1(w)} wide, ${n1(h)} tall`;
+  $("travel").textContent = `above the bar's circle, the chuck and the tailstock`;
+  $("sideHead").textContent = headWords(a);
+  document.querySelector(".q90").textContent = (state.shape === "round" ? "at 90° · " : "back face up · ") + `${LEN} × ${state.shape === "round" ? DIA : T}, ${state.shape === "round" ? DIA : D} tall`;
+  const noDraw = state.shape === "round" ? (a !== 0 && a !== 180) : (a !== 0 && a !== 180);
+  $("drawn").textContent = noDraw ? (slant || state.shape === "round" ? "Drawn shapes are not cut at a slant yet" : "Drawn shapes are not cut on this face yet") : "";
+  $("refused").hidden = !slant;
+  sizes(); held(); section(); iso();
+}
+
+function start(saved) {
+  if (saved && typeof saved.angle === "number") state = { shape: saved.shape === "round" ? "round" : "rect", angle: saved.angle };
+  $("angle").addEventListener("input", (e) => { state.angle = +e.target.value; draw(); });
+  document.addEventListener("click", (e) => {
+    const s = e.target.closest("[data-shape]"), q = e.target.closest("[data-a]");
+    if (s) { state.shape = s.dataset.shape; draw(); }
+    if (q) { state.angle = +q.dataset.a; draw(); }
+  });
+  window.claude?.hot?.snapshot?.(() => state);
+  draw();
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
