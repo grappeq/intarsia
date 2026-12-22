@@ -1056,15 +1056,17 @@ the tries on the machine.
   not centred is not modelled: what the chuck really does is the fifth try's to say.
 - **As it first lay** is the bar at A0. For a rectangular bar the operator brings the
   face first up level before A is set to 0; for a round bar A0 is wherever the chuck
-  stands. How A0 is set at the machine is the operator's, and the tries look at it. From
+  stands when the operator sets A to 0, which is done for a round bar too: the machine
+  keeps an older A0. How A0 is set at the machine is the operator's, and the tries look at it. From
   the reading: the Controller has both ways ready, "A = 0" and a probing that brings a
   face level, so the app writes none.
 - **Held along X**: a stretch at one end is in the chuck's jaws (`base.inChuck`, mm of
   the bar), and the other end is free or on the tailstock (`base.tailstock`). From the
   reading: the chuck is at the bar's low end in X, and **the bar's place along the
-  module is a number too**: how far its end in the chuck lies from the headstock, where
-  the Controller puts X0 (`base.fromHeadstock`, mm). It is what the operator measures
-  when the bar is put in, and the header says it.
+  module is a number too**: how far its end in the chuck lies from X0, the point by the
+  headstock the Controller's origin gives with both offsets 0 (`base.fromX0`, mm). The
+  operator reads it at the machine, the tool jogged to the bar's end, and the header
+  says it. How far the chuck reaches past X0 is the machine's (`machine.axis`).
 - **What is refused on the axis, in words**, in slice 6: a turn by hand (decision 1); a
   glue-up, a sawing off and an inlay's steps; locating holes and pin holes; a file
   measured from a locator hole. On the bed a turn to an angle is refused the same way.
@@ -1264,9 +1266,11 @@ Where it meets the code: `project.rs` (`PROJECT_FORMAT_VERSION`, `MIGRATIONS`,
 ### What the firmware and the Controller do, as read
 
 Read on 2026-12-22 in the community firmware (commit `22de9d9`) and the community
-Controller (commit `88734e3`), by two readers, the lines named here looked at again by
-the session. **Read, not tried**: the tries stay, and now have something to hold the
-machine against. The values are those of the repositories' own config files; the machine
+Controller (commit `88734e3`), by two readers, then held against the code once more by a
+reviewer, whose findings are mended here. The session itself looked at the Z probe, the
+origin's sum, the A word, the feed, the config's values and the line's length; the change
+of tool, `G28` and the homing of A are the readers' and the reviewer's word. **Read, not
+tried**: the tries stay, and now have something to hold the machine against. The values are those of the repositories' own config files; the machine
 holds its own, which a calibration changes.
 
 - **Z0 is on the axis, set from the module, not from the bar.** With a file for the 4th
@@ -1275,15 +1279,28 @@ holds its own, which a calibration changes.
   itself, 3 mm (7 on a module with a home switch) before the point the config names,
   touches down, and the firmware says that this surface is Z
   `coordinate.rotation_offset_z` (23 mm, "relative to chuck center"). The bar is never
-  touched. A change of tool with its length measured keeps Z0 there.
+  touched. A change of tool with its length measured keeps Z0 there. The touch is made
+  with the machine's probe, not with a cutter.
 - **Only where the operator asks for it.** The Z probe is off until ticked in the
   Controller. Unticked, Z0 stays what the last job left: the bed or a top of material.
-- **Y0 on the axis and X0 at the headstock** are set by the Controller's origin dialog
+- **Y0 on the axis and X0 by the headstock** are set by the Controller's origin dialog
   and only when the operator confirms it (`main.py`, `set_work_origin`): machine X and Y
-  of the first anchor plus `rotation_offset_x` and `_y`, plus what the operator types as
-  an offset, "from Headstock". With an A in the file the dialog offers no other origin.
-  The Controller's drawing has the chuck from 4 to 44 mm past that point and the bar
-  toward +X: the chuck is at the bar's low end.
+  of the first anchor plus `rotation_offset_x` and `_y`, plus the two offsets in the
+  dialog, "from Headstock". With an A in the file the dialog's offsets are counted from
+  no other point; setting the origin by a probing stays beside it.
+- **The dialog opens with the origin as it is, not with 0 and 0** (`OriginPopup.on_open`):
+  its two fields hold where the work origin now lies from that point. Confirmed as it
+  opens after a flat job, X0 and Y0 stay where that job had them. **The operator types 0
+  and 0.** Found by the reviewer.
+- **Where that point is on the module differs by module.** The Controller draws the
+  chuck from 4 to 44 mm past it, the bar toward +X, on an Air and on a Carvera module
+  with a home switch. On a Carvera module without one, with the firmware's own value, its
+  drawing has the chuck from 7.5 mm before the point to 32.5 past it. So X0 is by the
+  headstock, the chuck is at the bar's low end, and how far the chuck reaches past X0 is
+  measured on the owner's module, not taken from here. Found by the reviewer.
+- **The origin and the Z probe are written into the work coordinates then in use**, and
+  a file's `G54` then changes to the first set. With another set in use at the machine,
+  what was just set is not what the file cuts by. The first is in use after power on.
 - **A file is for the 4th axis when it has an A word** outside a comment
   (`CNC.py`, `has_4axis`), and by nothing else. Without one the Controller runs it as a
   flat job: origin at an anchor, Z probed on the material, levelling offered.
@@ -1303,22 +1320,29 @@ holds its own, which a calibration changes.
   right-handed about +X ("looking at rotary jaws is CCW"), which is the way this plan
   counts: at 90 the back face is up. A drawing's word, so the try stays.
 - **A0**: at power on A is 0 wherever the chuck stands. A module with a home switch homes
-  A; the first Carvera module has none. The work coordinates hold an offset of A: the
-  Controller's "A = 0" sets it, and its probing `M465.1` brings a rectangular bar's
-  face level and keeps the offset.
+  A; the first Carvera module has none. The work coordinates hold an offset of A, kept
+  through a power off: the Controller's "A = 0" sets it, and its probing `M465.1` brings
+  a rectangular bar's face level and keeps the offset. A file's `G0 A0` goes to the A0
+  of the work coordinates, the kept offset in it, so A0 is set for a round bar too.
 - **A change of tool** (`M6`) never turns A and has no branch for the module. The spindle
   goes to machine Z -3, the top, then across to the tools in one slanting move, and comes
-  back the same way to where it was. Nothing checks the module or the bar.
+  back across at the top to where it was in X and Y. Among the tools and the tool setter
+  it goes lower, to machine Z -20 and -50. Nothing checks the module or the bar. Not
+  looked at by the session; the first try is for it.
 - **`G28`** at a file's end: Z to the top, then X and Y in one move to the clearance
-  place. A is left where it is.
-- **Before the first cut** the Controller takes the tool to the least X and Y of the
-  file's cutting moves, as written, no A applied; after the Z probe it goes there by the
-  top, then Y, then X, "to avoid the chuck". It sends nothing where those are past the
-  machine's size.
-- **A line longer than 128 characters is dropped** by the firmware, with a warning.
+  place. A is left where it is. Not looked at by the session; the second try watches it.
+- **Before the first cut**: with the Z probe, the firmware leaves the tool at the
+  machine's clearance place, gone to by the top, then Y, then X ("avoid the position of
+  the chuck"), and the file's first move starts from there. Without the Z probe it takes
+  the tool, at the top, in one slanting move to the least X and Y of the file's cutting
+  moves, as written, no A applied. **Where those are past the machine's size the
+  Controller sends nothing at all, the Z probe neither.**
+- **A line longer than 128 characters is dropped** by the firmware, with a warning. The
+  lint holds 128 already (`post/carvera.rs`).
 - **The Controller's preview** turns the path about X through Y0 Z0. Under `G20` it
-  scales A as well, wrongly; files here are in mm. A stopped job that is taken up again
-  goes back in one slanting move and A is not set again.
+  scales A as well, wrongly; files here are in mm. A job stopped and started again at a
+  line is taken there by the Controller with A set again; a job paused and gone on with
+  is taken back by the firmware in one slanting move, A as it was left.
 - **Sizes the Controller draws**, not measured: chuck 50 across and 40 long, tailstock 70
   by 30, at the end of a base 330 long (300 on the Air).
 
@@ -1349,7 +1373,8 @@ What it changes here is written into the parts below, each marked "from the read
   cannot take the turn with it.
 - **The post** (`post/carvera.rs`) writes it as a line of its own, `G0 A30.000`, and
   leaves out one that says the angle the file last said. The first of a file is always
-  written, A0 too.
+  written, A0 too, and so is the first after every change of tool: that a change never
+  turns A is read, not tried.
 - **The tool is above the circle the bar sweeps whenever it is not cutting.** On the
   axis the height the tool travels at is the safe height above that circle, the same at
   every angle, not above the face that is up. So a turn is always made at a height the
@@ -1367,24 +1392,31 @@ What it changes here is written into the parts below, each marked "from the read
 - **Y0 and Z0 are on the axis** in every file on the axis, whatever the stock's origin
   says: the file's zero (`FileSide::offset`, `toolpath.rs` `measured_from`) lies half
   the width seen across, and half the height seen down, from where the builders count.
-  **X0 is the headstock**, from the reading: the point the Controller's origin for the
-  4th axis gives with no offset typed. The stock's origin along X is not offered on the
-  axis, and every X of a file is the place along the bar plus `base.fromHeadstock`. So
-  the chuck and the tailstock stand at places the file knows, and the operator types
-  nothing at the Controller. The other way, X0 at the bar's end and an offset typed in
-  the Controller's dialog, is open for the owner. The lines a file says before it is run of Z0 on the bed and of
+  **X0 is the Controller's own point by the headstock**, from the reading: what its
+  origin for the 4th axis gives with 0 and 0 typed. The stock's origin along X is not
+  offered on the axis, and every X of a file is the place along the bar plus
+  `base.fromX0`. So the chuck stands at a place the file knows, and what the operator
+  types at the Controller is the same for every bar: 0 and 0. The other way, X0 at the
+  bar's end and the distance typed in the Controller's dialog, is open for the owner. The lines a file says before it is run of Z0 on the bed and of
   the automatic probe (`build/mod.rs`, `origin_before`, `origin_probe_before`, and their
   like in `build/output.rs`) are not said on the axis: the axis has its own.
 - **What the file says before it is run, on the axis**, from the reading, as short
-  lines of the header and of the page's export: set the Controller's origin for the 4th
-  axis with no offset; **tick its Z probe**, which touches the module and puts Z0 on the
-  axis; clear any levelling kept in the machine; set A0. A file run with the Z probe
+  lines of the header and of the page's export: **tick the Controller's Z probe**, which
+  touches the module and puts Z0 on the axis; set its origin for the 4th axis with **0
+  and 0 typed**, since the dialog opens with the last job's; the first work coordinates
+  (`G54`) in use; clear any levelling kept in the machine; set A0. A file run with the Z probe
   unticked cuts at whatever height the last job left, and nothing in the file can tell:
   this line is the only guard, so it is the first.
 - **Every file on the axis has an A word**, its first turn, A0 too: without one the
   Controller runs the file as a flat job and probes Z on the bar. The lint refuses a
   file on the axis with none, and a comment on the axis never holds what could be read
   as one outside its brackets.
+- **`G54` is the first line that bears on a place**, before the first turn and the first
+  move, in a file on the axis: today the post writes it after the spindle starts
+  (`post/carvera.rs`), which on the axis would be after an A already turned by another
+  set's offset.
+- **A file on the axis has a cut inside the machine's size**, as any file that cuts has:
+  held by the lint, since the Controller otherwise sends no Z probe.
 - **A never winds up**: every A written lies within one turn of 0, and the machine goes
   there straight. From 350° to 10° it turns back 340°, about 11 s at the 1800° a minute
   the firmware's config holds. `G92.4` is not written.
@@ -1392,8 +1424,7 @@ What it changes here is written into the parts below, each marked "from the read
   the firmware, where the speed at the surface is reckoned only for a move of A. The
   third try still looks at it.
 - **No line is longer than 128 characters**, comments of the header too: the firmware
-  drops a longer one. The lint holds it for every file, on the bed as well, if it does
-  not already.
+  drops a longer one. The lint holds it already, for every file.
 - **The reader** (`gcode.rs`) takes `A` on a `G0` line that holds nothing else, and
   gives the angle with the place among the segments where it falls. Refused: an A beside
   X, Y or Z; on a cut or an arc; with the tool below the height of travel, which the reader is told, or
@@ -1444,7 +1475,8 @@ What it changes here is written into the parts below, each marked "from the read
   below the top of Z's travel, which the fourth try reads off the machine after a Z
   probe on the module.
 - **A change of tool goes across at the top of Z**, in a slanting line, with whatever
-  tool is in (from the reading). So the longest tool of a list, at the top of Z, must
+  tool is in (from the reading, not looked at by the session, and the first try's to
+  show: until it has, this check is a guess at the way the spindle goes). So the longest tool of a list, at the top of Z, must
   clear the chuck, the tailstock and the circle the bar sweeps, or the step that asks
   for the change says so and no file is given.
 - **The firmware checks none of this** ("The machine"), so the check is the only guard.
@@ -1588,7 +1620,7 @@ At most two `builder-core` at once, counted over every session: 6a with 6b; then
   the first.
 
 **6a. The bar on the axis at quarter angles.** `base.held`, `base.bar` (read, a round one
-refused as not built yet), `inChuck`, `fromHeadstock`, `tailstock`, `machine.axis`, the turn `to` of 0, 90,
+refused as not built yet), `inChuck`, `fromX0`, `tailstock`, `machine.axis`, the turn `to` of 0, 90,
 180 or 270 (another angle refused as not built yet), version 25, the refusals of the
 axis, the lock. A turn on the axis is one of the four lies about X; the stock is slice
 5's. The run turns the stock at a turn inside it, a turn on the axis is no step that
@@ -1627,7 +1659,7 @@ that times, this plan's "Measured".
 *Leaves alone*: `views/mod.rs`, `views/cubes.rs`, `sheet.rs`, everything outside `views/`.
 
 **6c. The A word.** `Move::Turn`, the post's line and what it leaves out, the reader and
-its refusals, the lint (an A in every file on the axis, no line past 128 characters), the
+its refusals, the lint (an A in every file on the axis, `G54` before the first turn), the
 height of travel over the circle swept, Y0 and Z0 on the axis and X0 at the headstock,
 the longest tool clear at the top of Z, the lines before a run with the Z probe first, the time of a turn, the header. Still behind the lock: the text is built, read back
 and simulated inside the core, and not given out.
@@ -1752,7 +1784,7 @@ said, and whether the owner wants such files written and checked is asked in
 - **What the reading says each will show**, to hold the machine against, not in place
   of the try. 1: the spindle crosses at the top of Z in a slanting line and A stays; what
   is left to see is whether the longest tool clears the module there. 2: levelling off,
-  the origin at the headstock and on the axis once the dialog is confirmed, Z probed on
+  the origin by the headstock and on the axis once 0 and 0 are typed and confirmed, Z probed on
   the module only if ticked, `G28` to the top and then across; lowered onto a round bar
   the tool reads its radius. 3: at A90 the mark goes to the front, and a cut with no A
   runs at the feed typed. 4: after a Z probe on the module, Z at the top of travel is
@@ -1788,8 +1820,8 @@ Each with what is recommended. None is decided here.
    the firmware has no guard. The other way is a warning.
 6. **The chuck's and the tailstock's sizes**: typed by the owner in the machine's
    settings, with no default trusted. Recommended. The sizes the Controller draws
-   (chuck 50 across, 40 long, from 4 mm past the headstock) could be shown beside the
-   fields as what to expect, never filled in.
+   (chuck 50 across, 40 long) could be shown beside the fields as what to expect, never
+   filled in. Where the chuck lies from X0 differs by module and is measured.
 7. **How many directions one list may cut from**: 12. Recommended as a start; about
    100 MB at the slant's cell.
 8. **A turn to where the bar lies already**: a new side, as by hand. Recommended.
@@ -1802,13 +1834,15 @@ Each with what is recommended. None is decided here.
 12. **Tabs on a bar**: a step with tabs is built on the axis as any step; whether they
     hold is not said at a slant. Recommended: build them, and say in the step's detail
     that they are not checked there.
-13. **X0 along the bar** (from the reading): at the headstock, where the Controller puts
-    it, with the bar's distance from the headstock typed in the app. Recommended: the
-    operator types nothing at the Controller and the chuck stands where the file thinks.
-    The other way is X0 at the bar's end and that distance typed in the Controller.
+13. **X0 along the bar** (from the reading): at the Controller's own point by the
+    headstock, with the bar's distance from it typed in the app. Recommended: what is
+    typed at the Controller is then 0 and 0 for every bar, and the chuck stands where
+    the file thinks. Either way something is typed at the Controller, whose dialog opens
+    with the last job's origin. The other way is X0 at the bar's end and the distance
+    typed there.
 14. **Which machine and module**: Carvera or Air, and whether the module has a home
-    switch. The spot the Z probe touches, the steps a degree and the base's length differ
-    by it. Asked, not guessed.
+    switch. The spot the Z probe touches, where the chuck lies from X0, the steps a
+    degree and the base's length differ by it. Asked, not guessed.
 15. **Which firmware and Controller the machine runs**: the community's, as read, or
     Makera's own, which was not read. Asked.
 
