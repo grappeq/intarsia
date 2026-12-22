@@ -6,6 +6,7 @@ use crate::project::{Project, Step, Task};
 use crate::turn::tests::{board, pocket, step};
 use crate::turn::Turn;
 
+mod a_word;
 pub(crate) mod file;
 mod joined;
 mod lock;

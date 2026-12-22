@@ -307,7 +307,9 @@ pub(super) fn facing(
         for m in &mut moves {
             match m {
                 Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => to[2] += above,
+                Move::RapidZ { z } => *z += above,
                 Move::RapidXy { .. }
+                | Move::Turn { .. }
                 | Move::ToolChange { .. }
                 | Move::SpindleOn { .. }
                 | Move::SpindleOff

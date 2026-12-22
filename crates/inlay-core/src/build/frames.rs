@@ -97,6 +97,7 @@ pub(super) fn highest_travel(parts: &[(&str, &Built)], origins: &[[f64; 3]]) -> 
     let rapids = parts.iter().zip(origins).flat_map(|((_, built), origin)| {
         built.program.moves.iter().filter_map(|m| match m {
             Move::Rapid { to } => Some(to[2] - origin[2]),
+            Move::RapidZ { z } => Some(z - origin[2]),
             _ => None,
         })
     });
