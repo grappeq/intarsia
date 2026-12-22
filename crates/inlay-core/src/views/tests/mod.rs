@@ -18,6 +18,7 @@ mod freed;
 mod glued;
 mod sheet;
 mod sides;
+mod slant_measure;
 mod spun;
 mod turns;
 
