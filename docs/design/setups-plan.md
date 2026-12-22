@@ -1865,8 +1865,10 @@ Each with what is recommended. None is decided here.
     open: whether its module has a home switch, which the machine itself reports and the
     second try reads. The spot the Z probe touches, where the chuck lies from X0, the steps a
     degree and the base's length differ by it. Asked, not guessed.
-15. **Which firmware and Controller the machine runs**: the community's, as read, or
-    Makera's own, which was not read. Asked.
+15. **Which firmware and Controller the machine runs**: the community's, said by the
+    owner on 2026-12-22, so what was read is of the machine's own kind. Which version it
+    runs is noted at the second try: what was read is the newest of that day, and an
+    older one may do otherwise.
 
 ## To decide
 
