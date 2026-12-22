@@ -25,7 +25,7 @@
 //!   that still stands but is perhaps cut through: what is left is no more
 //!   than what it is said to. Any other tab thinned is a fact.
 //! - **A tab made standing on an edge** is not held: it is no column of a
-//!   face's view. Its step is told of nothing, and the parts say so
+//!   face's view. The parts say so, and its step is warned of it
 //!   (`super::end`).
 
 use serde::Serialize;

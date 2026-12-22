@@ -34,6 +34,11 @@ impl EdgeCuts {
         self.0.iter().find(|(f, _)| *f == face).map(|(_, index)| *index)
     }
 
+    /// The last step that cut on any edge.
+    pub(crate) fn latest(&self) -> Option<usize> {
+        self.0.iter().map(|(_, index)| *index).max()
+    }
+
     /// The last step that cut on an edge, where one edge alone was cut on.
     pub(crate) fn only(&self) -> Option<usize> {
         match self.0[..] {

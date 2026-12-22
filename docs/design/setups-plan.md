@@ -831,7 +831,7 @@ underside):
 |---|---|---|
 | Open | no stretch | as before |
 | Thickness of a column, for what still joins and for a tab | the stretches added up: the material in the column | with its cell where an end of any is to a cell |
-| Left between | each stretch whose two ends are both cuts (below the face up, above the face underneath, or a run's end), off every part and every tab; of a column, the thinnest such | its thickness, with its cell where an end is to a cell; the two sides, an edge's among them |
+| Left between | each stretch whose two ends are both cuts (below the face up, above the face underneath, or a run's end), off every part and every tab; of a column, the thinnest such | its least, with its cell where an end is to a cell; the two sides, an edge's among them |
 | The step told it stops short | only a step from the face up or underneath that cut last there | "Stops 0.4 mm, to 0.1 mm, short of the cut from side 2", and the depth that meets the run's end |
 | A tab | thinner than as cut by the column's thickness; cut into from an edge where a run's end lies in its column and no step from a face is found | the edge's side, no step |
 | Perhaps cut through | a thickness said to a cell that is no more than a cell | a fact on the joint, the tab and the place; in words on the step that made the tab |
@@ -843,6 +843,25 @@ underside):
   Found in building part A: an end to a cell can lie half a cell either way, since a
   hole's wall is where the simulation's cells put it, so "never less than stands"
   holds along a view's depth only.
+- **A place with an edge's cut at an end is said by its least** (`thinnest`), over a
+  round hole's axis: `saidTo`, `perhapsCutThrough`, `at`, the two sides and the last cut
+  are of the cell it stands at. Every step that is the later at some of its cells is told
+  by the least there, with the depth that first meets the edge's cut. `thickest` is given
+  beside it as a fact: over a round hole it is the hole's wall falling away. A place
+  between two faces is said by its thickest, as before.
+- **Broken into**: where a face's cut has reached the edge's in a column beside the place,
+  what stands there is that wall, not a web, and is not said nor told
+  (`between/broken.rs`). It is the floor that broke in that counts, on over the same
+  edge's cut: a shallower pocket beside it, or a pocket round a hole from above that goes
+  right through the edge's hole, still says the web it leaves.
+- **A part the cuts from an edge free** is warned of on the last step that cut on an edge,
+  where nothing joins it at the end and no step was found to cut it loose
+  (`between/freed.rs`): the simulation sees no step reach through. It is freed where the
+  board, with what those cuts alone opened put back, still held it; so a part that is all
+  there is of the material is not.
+- **Tabs cut standing on an edge** are also said not to be held on the step that made them.
+- **What still joins** gives the thickest and the thinnest each its own `saidTo`
+  (`thickestSaidTo`): perhaps cut through is judged by the thickest's.
 - **A view keeps its own heights** beside what a turn lowered it to (part A), so that
   another face's cut running out over an edge is not read as that edge's cut.
 - **Said again after an edge cut**, with a face up at the end: what is left between,

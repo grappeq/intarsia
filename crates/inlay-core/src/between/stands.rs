@@ -156,22 +156,32 @@ impl<'a> Stands<'a> {
         self.stretches(c).fold(0.0, |sum, s| sum + s.said_to(self.cell))
     }
 
+    /// Whether a view at right angles took any cube of the column of cell `c`.
+    pub(crate) fn taken(&self, c: usize) -> bool {
+        self.runs(c).is_some()
+    }
+
+    /// The gaps between the runs of the column of cell `c`, before the first
+    /// and after the last: from, to, and the face that took the cube at
+    /// either end. Infinite, and of no face, where a gap goes on to the
+    /// material's own face. None of a column the views at right angles took
+    /// nothing of, nor of one they left no cube of ([`Stands::taken_whole`]).
+    pub(crate) fn gaps(&self, c: usize) -> impl Iterator<Item = (f32, f32, [Option<Face>; 2])> + 'a {
+        let runs = self.runs(c).unwrap_or_default();
+        (0..if runs.is_empty() { 0 } else { runs.len() + 1 }).map(move |k| {
+            let (above, below) = (k.checked_sub(1).map(|k| &runs[k]), runs.get(k));
+            let (from, to) = (above.map_or(f32::INFINITY, |r| r.bottom), below.map_or(f32::NEG_INFINITY, |r| r.top));
+            (from, to, [above.and_then(|r| r.beneath), below.and_then(|r| r.over)])
+        })
+    }
+
     /// The faces from which the views at right angles took what is gone of
     /// the column of cell `c` between the heights `low` and `high`: of each
     /// gap between its runs that reaches in there, the face at each end of
     /// it. None of a column they took nothing of there, nor of one they left
     /// no cube of ([`Stands::taken_whole`]).
     pub(crate) fn takers(&self, c: usize, [low, high]: [f32; 2]) -> impl Iterator<Item = Face> + 'a {
-        let runs = self.runs(c).unwrap_or_default();
-        // A gap, before each run and after the last: from, to, and the face
-        // at either end. None there where a run goes on to the material's
-        // own face.
-        let gaps = (0..if runs.is_empty() { 0 } else { runs.len() + 1 }).map(move |k| {
-            let (above, below) = (k.checked_sub(1).map(|k| &runs[k]), runs.get(k));
-            let (from, to) = (above.map_or(f32::INFINITY, |r| r.bottom), below.map_or(f32::NEG_INFINITY, |r| r.top));
-            (from, to, [above.and_then(|r| r.beneath), below.and_then(|r| r.over)])
-        });
-        gaps.filter(move |&(from, to, _)| from > low + SLIVER && to < high - SLIVER).flat_map(|(_, _, faces)| faces.into_iter().flatten())
+        self.gaps(c).filter(move |&(from, to, _)| from > low + SLIVER && to < high - SLIVER).flat_map(|(_, _, faces)| faces.into_iter().flatten())
     }
 
     /// Whether the views at right angles left no cube of the column of cell

@@ -25,7 +25,7 @@
 //!   cell a cut from an edge passes through is as thick as what stands above
 //!   and below that cut added up; how far that is said to goes with it.
 //! - **Perhaps cut through** is a place that holds by no more than its
-//!   thickness is said to. It joins the part as it is read, and may not.
+//!   thickest is itself said to. It joins the part as it is read, and may not.
 //! - **A part cut loose** by a step, as `cut_loose` says, is joined nowhere.
 
 use std::collections::HashMap;
@@ -77,12 +77,15 @@ pub struct Joint {
     /// The thickest it holds by, and the thinnest of what stands at it.
     pub thickest: f64,
     pub thinnest: f64,
-    /// How far the two are said to, the further of them
-    /// ([`super::WebPlace::said_to`]).
+    /// How far the thinnest is said to ([`super::WebPlace::said_to`]); and
+    /// the thickest, under a name of its own: an exact one beside a column a
+    /// hole from an edge passes through has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said_to: Option<f64>,
-    /// The thickest it holds by is no more than that: it is perhaps cut
-    /// through, and may join nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thickest_said_to: Option<f64>,
+    /// The thickest it holds by is no more than what that is said to: it is
+    /// perhaps cut through, and may join nothing.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub perhaps_cut_through: bool,
     /// Of a tab: the step that made it, and what became of it.
@@ -216,7 +219,7 @@ fn joint(group: &[usize], touching: &[bool], holds: &[usize], ww: usize, wh: usi
     let thickest = group.iter().map(|&l| read(global(holds[l]))).reduce(|m, r| if r.0 > m.0 || (r.0 == m.0 && r.1 > m.1) { r } else { m }).expect("a cell at least");
     let of_tab = tab.into_iter().flat_map(|tab| tab.cells.iter().copied()).filter(|&c| stock.stands(c));
     let thinnest = group.iter().map(|&l| global(l)).chain(of_tab).map(read).fold(thickest, |m, r| if r.0 < m.0 || (r.0 == m.0 && r.1 > m.1) { r } else { m });
-    let said_to = some_to(thickest.1.max(thinnest.1));
+    let thickest_said_to = some_to(thickest.1);
     // Along the edge: a cell on a staircase is the diagonal it follows.
     let is = |l: Option<usize>| l.is_some_and(|l| touching[l]);
     let length: f64 = group
@@ -241,8 +244,9 @@ fn joint(group: &[usize], touching: &[bool], holds: &[usize], ww: usize, wh: usi
         length: rounded(length, 2),
         thickest: rounded(f64::from(thickest.0), 4),
         thinnest: rounded(f64::from(thinnest.0), 4),
-        said_to,
-        perhaps_cut_through: perhaps(rounded(f64::from(thickest.0), 4), said_to),
+        said_to: some_to(thinnest.1),
+        thickest_said_to,
+        perhaps_cut_through: perhaps(rounded(f64::from(thickest.0), 4), thickest_said_to),
         tab: tab.map(|tab| TabOf {
             step_id: at.ids.get(tab.step).cloned().unwrap_or_default(),
             as_cut: tab.as_cut,

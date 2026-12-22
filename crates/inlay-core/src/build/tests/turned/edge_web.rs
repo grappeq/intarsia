@@ -5,15 +5,15 @@
 //! into. The stock's cells are 0.05, so a thickness read from an edge's cut
 //! is said to 0.05, one between two such cuts to 0.1.
 //!
-//! The tabs and what still joins, through the same lists, are in
-//! [`super::edge_tabs`].
+//! A round hole, drilled, is in [`super::edge_round`]; the tabs and what still
+//! joins, through the same lists, in [`super::edge_tabs`].
 
 use super::super::tied_drill_chamfer::tied_drilling;
 use super::super::tied_pocket_contour::tied_pocket;
 use super::through_a_list::{placing, plate, turn, OFF, WHOLE};
 use crate::against::{Grid, Maps, ModelMap};
 use crate::between::{LeftBetween, THIN_BETWEEN};
-use crate::geom::fixtures::{circle, rect};
+use crate::geom::fixtures::rect;
 use crate::model::fixtures::{band, cap, cap_down};
 use crate::parts::Parts;
 use crate::project::{DesignRegion, Layer, PlacedModel, Project, Step};
@@ -94,17 +94,22 @@ pub(super) fn on_front(steps: Vec<Step>) -> Vec<Step> {
 /// The list taken through, the plate alone checked, twice: the same files,
 /// the same steps and the same said of the plate.
 pub(super) fn run(p: &Project) -> Timeline {
-    p.validate().unwrap();
-    let design = p.design.as_ref().unwrap();
-    let parts = Parts::none().with(1, std::rc::Rc::new(crate::parts::placed(&block(), &design.models[0])));
     let [_, _, w, h] = PLATE;
     let ring = rect(0.0, 0.0, w, h);
     let mut solid = band(&ring, p.base.thickness, &ring, 0.0);
     solid.extend(cap(&ring, p.base.thickness));
     solid.extend(cap_down(&ring, 0.0));
+    run_with(p, &solid)
+}
+
+/// As [`run`], with `solid` checked in the plate's place, in its frame.
+pub(super) fn run_with(p: &Project, solid: &[crate::model::Triangle]) -> Timeline {
+    p.validate().unwrap();
+    let design = p.design.as_ref().unwrap();
+    let parts = Parts::none().with(1, std::rc::Rc::new(crate::parts::placed(&block(), &design.models[0])));
     let mut maps = Maps::default();
-    maps.keep(ModelMap::new(&solid, &design.models[1], Grid::of(p).unwrap(), p.base.thickness).unwrap()).unwrap();
-    crate::between::edge_maps::give(&mut maps, p, &solid, &design.models[1]);
+    maps.keep(ModelMap::new(solid, &design.models[1], Grid::of(p).unwrap(), p.base.thickness).unwrap()).unwrap();
+    crate::between::edge_maps::give(&mut maps, p, solid, &design.models[1]);
     let once = || timeline_given(p, &mut Cache::default(), Some(&maps), &parts).unwrap_or_else(|e| panic!("{e:?}"));
     let (t, again) = (once(), once());
     let files = |t: &Timeline| t.files.iter().map(|f| f.built.as_ref().map(|b| b.gcode.clone())).collect::<Vec<_>>();
@@ -125,20 +130,20 @@ pub(super) fn said(t: &Timeline) -> &crate::between::TurnedCheck {
     &check.turned
 }
 
-fn left(t: &Timeline) -> &LeftBetween {
+pub(super) fn left(t: &Timeline) -> &LeftBetween {
     said(t).left_between.as_ref().expect("left between the sides")
 }
 
-fn stops(t: &Timeline, id: &str) -> Vec<String> {
+pub(super) fn stops(t: &Timeline, id: &str) -> Vec<String> {
     t.steps.iter().find(|s| s.step_id == id).unwrap().warnings.iter().filter(|w| w.starts_with("Stops")).cloned().collect()
 }
 
-fn told_nothing(t: &Timeline) {
+pub(super) fn told_nothing(t: &Timeline) {
     assert!(t.steps.iter().all(|s| s.short_of.is_none() && !s.warnings.iter().any(|w| w.starts_with("Stops"))), "{:?}", t.steps.iter().map(|s| &s.warnings).collect::<Vec<_>>());
 }
 
 /// The most the picture after the last step shows as left between.
-fn shown(t: &Timeline) -> Option<f32> {
+pub(super) fn shown(t: &Timeline) -> Option<f32> {
     let shot = t.snapshots.last().unwrap();
     let below = shot.below.as_ref().unwrap();
     let most = |v: &[f32], k: &[u8]| v.iter().zip(k).filter(|(_, k)| *k & THIN_BETWEEN != 0).map(|(v, _)| *v).reduce(f32::max);
@@ -238,37 +243,6 @@ fn a_pocket_over_a_hole_with_the_face_underneath_up_or_spun() {
     assert_eq!((web.places, web.thickest, web.said_to, web.between), (1, 0.4, Some(0.05), [2, 4]));
     assert!(web.at[0] > 20.4 && web.at[0] < 26.6 && web.at[1] > 1.2 && web.at[1] < 6.05, "{web:?}");
     assert_eq!(stops(&t, "above").len(), 1);
-}
-
-/// A hole drilled round into the front edge, 5 across, its top 5.9 down,
-/// under a pocket 5.5 deep and 6 wide: 0.4 stands over its axis, and more
-/// beside it, up to 2.9 where the hole is widest. The place is said as thick
-/// as it is there, and the depth that meets it everywhere is the axis's.
-/// So a pocket 7 deep, which breaks into the hole over its axis, is still
-/// said short by what stands beside it, up to 1.4; one down past the axis
-/// leaves nothing over the hole.
-#[test]
-fn a_pocket_over_a_round_hole_is_said_by_the_thickest_beside_its_axis() {
-    let mut p = board(WHOLE, pentagon(), &[circle(23.5, 7.6, 2.5, 64)], &[]);
-    p.steps = on_front(vec![drilled("drill", FRONT, TO_PLATE)]);
-    p.steps.push(pocket("above", 5.5));
-    let t = run(&p);
-    let web = left(&t);
-    assert_eq!((web.places, web.said_to, web.between), (1, Some(0.05), [2, 3]));
-    assert!(web.thickest > 2.0 && web.thickest <= 2.9 + 0.05, "{web:?}");
-    assert!((web.at[0] - 23.5).abs() <= 2.55, "{web:?}");
-    let short = t.steps.last().unwrap().short_of.as_ref().unwrap();
-    assert!((short.meets - 5.5 - short.short_by).abs() < 1e-3 && short.meets <= 8.45, "{short:?}");
-    assert_eq!(stops(&t, "above").len(), 1);
-    *p.steps.last_mut().unwrap() = pocket("above", 7.0);
-    let t = run(&p);
-    let web = left(&t);
-    assert!(web.thickest > 0.8 && web.thickest <= 1.4 + 0.05, "{web:?}");
-    assert_eq!(stops(&t, "above").len(), 1);
-    *p.steps.last_mut().unwrap() = pocket("above", 8.5);
-    let t = run(&p);
-    assert_eq!(said(&t).left_between, None);
-    told_nothing(&t);
 }
 
 /// Two holes with material between them: from the front edge, one above the

@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use super::edge_cuts::EdgeCuts;
+use super::freed::Freed;
 use super::joins::{still_joined, Joins};
 use super::stands::{EndAt, Stands, Stretch};
 use super::tabs::{self, TabsHeld};
@@ -34,6 +35,10 @@ pub(crate) struct Ends {
     /// The steps with tabs, by their places in the list: what is held of
     /// them, and what each is warned of.
     tabs: Vec<(usize, TabsHeld, Vec<String>)>,
+    /// What else a step is warned of, by its place in the list: that its
+    /// tabs, cut standing on an edge, are not held, and that the cuts on an
+    /// edge left a part joined nowhere.
+    warned: Vec<(usize, String)>,
 }
 
 impl Ends {
@@ -62,6 +67,11 @@ impl Ends {
             if let Some(went) = steps.get_mut(*index) {
                 went.warnings.extend(said.iter().cloned());
                 went.tabs_held = Some(held.clone());
+            }
+        }
+        for (index, said) in &self.warned {
+            if let Some(went) = steps.get_mut(*index) {
+                went.warnings.push(said.clone());
             }
         }
     }
@@ -97,16 +107,31 @@ pub(crate) fn ends(cache: &mut Seen, key: u64, sides: &Sides, at: End) -> Rc<End
 }
 
 /// A place left between the sides as it is said, with what is found of the
-/// later step that cut there.
+/// later steps that cut there: of a place between two faces the one said on
+/// it, or none; where an end is an edge's, each that is the later at any of
+/// its cells, in the order of the list.
 struct Found {
     place: Place,
     out: WebPlace,
-    later: Option<Later>,
+    laters: Vec<Later>,
+}
+
+impl Found {
+    /// Whether an end of it is an edge's: it is said by its least.
+    fn on_edge(&self) -> bool {
+        self.out.thinnest.is_some()
+    }
+
+    /// What is found of step `index` there.
+    fn later(&self, index: usize) -> Option<Later> {
+        self.laters.iter().copied().find(|l| l.index == index)
+    }
 }
 
 /// The later step that cut at a place, from the face up or the one
 /// underneath, by its index: the side of the other cut, how far it stops
-/// short of it and how far that is said to, and the depth that meets.
+/// short of it and how far that is said to, the depth that meets, and where
+/// that is.
 #[derive(Clone, Copy)]
 struct Later {
     index: usize,
@@ -114,6 +139,7 @@ struct Later {
     short_by: f64,
     said_to: Option<f64>,
     meets: f64,
+    at: [f64; 2],
 }
 
 fn made(sides: &Sides, at: &End) -> Ends {
@@ -134,10 +160,12 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let list = List { lies: &step_lies, steps: at.steps, files: at.files, size };
     let tabs = if quiet { Vec::new() } else { tabs::tabs(&list, &stands, sides.lie(now)) };
     let held = tabs::of_steps(&tabs, project, at.steps);
-    let on_edge: Vec<&str> = if quiet { Vec::new() } else { tabs_on_edge(project, &list) };
+    let tabbed = tabs_on_edge(&list);
+    let mut warned: Vec<(usize, String)> = tabbed.iter().map(|&index| (index, OWN_TABS_ON_EDGE.to_string())).collect();
     if sides.lists[0].is_empty() {
-        return Ends { tabs: held, ..Ends::default() };
+        return Ends { tabs: held, warned, ..Ends::default() };
     }
+    let on_edge: Vec<&str> = if quiet { Vec::new() } else { tabbed.iter().map(|&index| project.steps[index].name.as_str()).collect() };
     // The stock seen from the face first up and the one underneath, as it
     // was last cut from there, every view counted; and from each edge a step
     // cut on, as it stood when that edge was last up: what each edge's cuts
@@ -161,9 +189,13 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let ids: Vec<String> = at.steps.iter().map(|went| went.step_id.clone()).collect();
     let numbers = crate::turn::side_numbers(project);
     let joins = Joins { stock: &stands, sides, now, tabs: &tabs, tab_of: &tab_of, ids: &ids, numbers: &numbers };
+    // What the cuts on an edge freed, looked for once, where a part is joined
+    // nowhere; and the step it is said on, the last that cut on an edge.
+    let last_on_edge = EdgeCuts::of(&list).latest();
+    let mut freed: Option<Freed> = None;
     let mut parts = Vec::new();
     let mut end = Vec::new();
-    for (k, &(model, _, own)) in sides.lists[0].iter().enumerate() {
+    for (k, &(model, name, own)) in sides.lists[0].iter().enumerate() {
         let floors = at.asked.of(model);
         end.push(against::check_part(at.first, own, at.smallest, floors, None, None, |_, _, _| {}).0);
         let mut side_checks = Vec::new();
@@ -260,6 +292,12 @@ fn made(sides: &Sides, at: &End) -> Ends {
         }
         let loose = at.steps.iter().any(|went| went.cut_loose.iter().any(|l| l.model == model));
         let joined = (!quiet).then(|| still_joined(sides.lists[now][k].2, loose, &joins));
+        if let Some(index) = last_on_edge.filter(|_| !loose && joined.as_ref().is_some_and(|j| j.places == 0)) {
+            let freed = freed.get_or_insert_with(|| Freed::of(&list, &stands, sides.lie(now)));
+            if freed.holds(sides.lists[now][k].2, stands.nx) {
+                warned.push((index, joined_nowhere(name)));
+            }
+        }
         parts.push(TurnedCheck {
             sides: side_checks,
             left_between: of_part(&found, k),
@@ -270,7 +308,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
         });
     }
     let short = told(&found, at.steps);
-    Ends { parts, end, short, tabs: held }
+    Ends { parts, end, short, tabs: held, warned }
 }
 
 /// What an edge's end comes to and its places, or Err where it could not be
@@ -330,6 +368,15 @@ pub const NOT_SAID_ON_EDGE: &str = "What is left between the sides, what still j
 /// once a face is up: they are no columns of a face's view.
 pub const TABS_ON_EDGE: &str = "The tabs cut standing on an edge are not held against the stock";
 
+/// The same, as the step that made them is warned: whatever the list ends on.
+pub const OWN_TABS_ON_EDGE: &str = "Its tabs are not held against the stock: they are cut standing on an edge.";
+
+/// What the last step that cut on an edge is warned of where a part is joined
+/// nowhere after such cuts, and no step was found to cut it loose.
+fn joined_nowhere(name: &str) -> String {
+    format!("Nothing joins the part \"{name}\" to the rest of the material after the cuts made standing on an edge: it is free, or held by less than a cell.")
+}
+
 /// Of a list as the end sees it: the sides the material stood on an edge on
 /// and a step cut on, and whether what is left between the sides, what
 /// still joins and the tabs held go unsaid: with an edge up at the end. Of
@@ -353,14 +400,12 @@ fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
     Unsaid { stood, why: on_edge(sides.lie(now)).then_some(super::Unsaid::EndsOnEdge) }
 }
 
-/// The names of the steps that cut tabs standing on an edge, in the order
-/// of the list.
-fn tabs_on_edge<'a>(project: &'a Project, list: &List) -> Vec<&'a str> {
-    let steps = project.steps.iter().zip(list.steps).zip(list.lies);
-    let tabbed = steps.filter(|((_, went), &lie)| {
+/// The steps that cut tabs standing on an edge, by their places in the list.
+fn tabs_on_edge(list: &List) -> Vec<usize> {
+    let tabbed = list.steps.iter().zip(list.lies).enumerate().filter(|(_, (went, &lie))| {
         crate::turn::unbuilt::on_edge(lie) && !went.by_hand && !went.suppressed && went.part.as_deref().and_then(|part| part.as_ref().ok()).is_some_and(|built| !built.tabs.is_empty())
     });
-    tabbed.map(|((step, _), _)| step.name.as_str()).collect()
+    tabbed.map(|(index, _)| index).collect()
 }
 
 /// What [`not_said`] finds: the sides the material stood on an edge on and
@@ -403,17 +448,23 @@ impl Unsaid {
 /// that edge was last cut ([`EdgeCuts`]). Where the edge was cut later the
 /// place is said with no step.
 ///
-/// How far the later step stops short is the thickest that stands where it
-/// cut last, and the depth that meets is the other side's cut from its own
+/// **Between two faces**, how far the later step stops short is the thickest
+/// that stands where it cut last, and the depth that meets is the other side's cut from its own
 /// face, the deepest over those cells: the depth a flat end mill's floor
 /// must reach. A V-bit or a ball end cuts less with its flank than with its
 /// tip, so where one is the later step, the cells its flank grazes at the
 /// groove's edge count: it is said short by up to the other side's floor
 /// beside the groove, never more, and by at least what stands under its
 /// tip. Cut to the depth said, its tip meets the other side, and its flank
-/// still leaves material either side of the groove. A round hole from an edge is
-/// the same the other way up: a pocket's floor over it is said short by what
-/// stands beside the hole's axis, down to where its wall is widest.
+/// still leaves material either side of the groove.
+///
+/// **Where an end is an edge's** the place is said by its least, and so is how
+/// far a step stops short: over a round hole what stands beside the hole's
+/// axis is its wall falling away, and says nothing of how near the two cuts
+/// come. The depth that meets is the one that first does. The two sides and
+/// the step said on the place are those of the cell its least is said at;
+/// every other step that is the later at some of its cells is told by the
+/// least there.
 fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stands, not: &[bool]) -> Vec<Found> {
     let stock = at.stock;
     let ups: Vec<&crate::against::ModelMap> = sides.lists[now].iter().map(|(_, _, part)| *part).collect();
@@ -448,20 +499,31 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
         // each face that cut it.
         let left = &place.left;
         let last = |k: usize, face: usize| lasts[face][range.start + k];
+        // Whether an end of it is an edge's, and of the cells it is said by,
+        // the thickest, or the thinnest then, the one nearest their middle.
+        let on_edge = left.iter().any(|s| s.over != EndAt::Exact || s.beneath != EndAt::Exact);
+        let to = |k: usize| left[k].said_to(map.cell);
         let thickest = left.iter().map(Stretch::thick).fold(f32::NEG_INFINITY, f32::max);
-        let most: Vec<usize> = (0..n).filter(|&k| left[k].thick() >= thickest - MOST_HAIR).collect();
-        let place_to = some_to(most.iter().map(|&k| left[k].said_to(map.cell)).fold(0.0, f64::max));
+        let thinnest = left.iter().map(Stretch::thick).fold(f32::INFINITY, f32::min);
+        let read = if on_edge { thinnest } else { thickest };
+        let most: Vec<usize> = (0..n).filter(|&k| (left[k].thick() - read).abs() <= MOST_HAIR).collect();
+        let place_to = some_to(most.iter().map(|&k| to(k)).fold(0.0, f64::max));
         let at_cell = middle(&most.iter().map(|&k| place.cells[k]).collect::<Vec<_>>(), map.nx);
-        let centre = map.centre(at_cell % map.nx, at_cell / map.nx);
-        let here = place.cells.binary_search(&at_cell).map_or(left[0], |k| left[k]);
+        let here = place.cells.binary_search(&at_cell).unwrap_or(0);
+        let point = |k: usize| {
+            let centre = map.centre(place.cells[k] % map.nx, place.cells[k] / map.nx);
+            sides.point(now, [rounded(centre[0], 2), rounded(centre[1], 2)])
+        };
         // The last step from each face, over the cells that face cut.
         let whole = [0, 1].map(|face| (0..n).filter(|&k| end(&left[k], face) == EndAt::Exact).filter_map(|k| last(k, face)).max());
-        // The step that made an end, and the side it is said to be of.
-        let side_at = |s: &Stretch, face: usize| match end(s, face) {
+        // The side the end at cell `k` towards a face is said to be of: where
+        // an end of the place is an edge's, by that cell alone.
+        let side_at = |k: usize, face: usize| match end(&left[k], face) {
+            EndAt::Exact if on_edge => side_of(last(k, face), faces[face]),
             EndAt::Exact => side_of(whole[face], faces[face]),
             EndAt::Cell(edge) => side_of(edges.last(edge), edge),
         };
-        let mut between = [side_at(&here, 0), side_at(&here, 1)];
+        let mut between = [side_at(here, 0), side_at(here, 1)];
         between.sort_unstable();
         // The step of `face` that is the later of the two that cut cell `k`:
         // None where the other end was cut later, or by no step found.
@@ -473,44 +535,63 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
             };
             after.then_some(index)
         };
-        let told = [0, 1].map(|face| (0..n).filter_map(|k| later_at(k, face)).max());
-        let later = told[0].max(told[1]).map(|index| {
-            let face = usize::from(told[0] != Some(index));
-            let mine: Vec<usize> = (0..n).filter(|&k| later_at(k, face) == Some(index)).collect();
-            // Of those as thick, the one said to the furthest.
-            let to = |k: usize| left[k].said_to(map.cell);
-            let worst = mine.iter().copied().reduce(|m, k| {
-                let (a, b) = (left[m].thick(), left[k].thick());
-                if b > a || (b == a && to(k) > to(m)) { k } else { m }
+        // The other cut at cell `k`, from the step's own face.
+        let meets_at = |k: usize, face: usize| if face == 0 { -left[k].bottom } else { t + left[k].top };
+        let later_of = |index: usize, face: usize, k: usize, meets: f32, at: [f64; 2]| Later {
+            index,
+            other: side_at(k, 1 - face),
+            short_by: rounded(f64::from(left[k].thick()), 4),
+            said_to: some_to(to(k)),
+            meets: rounded(f64::from(meets), 4),
+            at,
+        };
+        // Of a step and its face, the cells it is the later at.
+        let cells_of = |index: usize, face: usize| (0..n).filter(move |&k| later_at(k, face) == Some(index));
+        let (laters, said): (Vec<Later>, Option<usize>) = if on_edge {
+            let mut told: Vec<(usize, usize)> = (0..n).flat_map(|k| [0, 1].map(|face| later_at(k, face).map(|index| (index, face)))).flatten().collect();
+            told.sort_unstable();
+            told.dedup();
+            let laters = told.into_iter().map(|(index, face)| {
+                // Its least, of those as thin the one said to the furthest;
+                // the cell the place is said at where it is as thin there.
+                let least = cells_of(index, face).reduce(|m, k| {
+                    let (a, b) = (left[m].thick(), left[k].thick());
+                    if b < a || (b == a && to(k) > to(m)) { k } else { m }
+                });
+                let least = least.unwrap_or(here);
+                let k = if later_at(here, face) == Some(index) && left[here].thick() <= left[least].thick() + MOST_HAIR { here } else { least };
+                later_of(index, face, k, meets_at(k, face), point(k))
             });
-            let worst = worst.unwrap_or(0);
-            // The other cut, from the step's own face.
-            let meets = mine.iter().map(|&k| if face == 0 { -left[k].bottom } else { t + left[k].top }).fold(0.0f32, f32::max);
-            Later {
-                index,
-                other: side_at(&left[worst], 1 - face),
-                short_by: rounded(f64::from(left[worst].thick()), 4),
-                said_to: some_to(to(worst)),
-                meets: rounded(f64::from(meets), 4),
-            }
+            (laters.collect(), later_at(here, 0).max(later_at(here, 1)))
+        } else {
+            let told = [0, 1].map(|face| (0..n).filter_map(|k| later_at(k, face)).max());
+            let later = told[0].max(told[1]).map(|index| {
+                let face = usize::from(told[0] != Some(index));
+                let worst = cells_of(index, face).reduce(|m, k| if left[k].thick() > left[m].thick() { k } else { m });
+                let meets = cells_of(index, face).map(|k| meets_at(k, face)).fold(0.0f32, f32::max);
+                later_of(index, face, worst.unwrap_or(0), meets, point(here))
+            });
+            (later.into_iter().collect(), later.map(|l| l.index))
+        };
+        let last_cut = said.and_then(|index| laters.iter().find(|l| l.index == index)).map(|l| LastCut {
+            step_id: at.steps[l.index].step_id.clone(),
+            side: numbers.get(l.index).copied().unwrap_or(1),
+            short_by: l.short_by,
+            said_to: l.said_to,
+            meets: l.meets,
         });
         let out_place = WebPlace {
             thickest: rounded(f64::from(thickest), 4),
+            thinnest: on_edge.then(|| rounded(f64::from(thinnest), 4)),
             said_to: place_to,
-            perhaps_cut_through: perhaps(rounded(f64::from(thickest), 4), place_to),
-            at: sides.point(now, [rounded(centre[0], 2), rounded(centre[1], 2)]),
+            perhaps_cut_through: perhaps(rounded(f64::from(read), 4), place_to),
+            at: point(here),
             area: rounded(n as f64 * map.cell * map.cell, 2),
             cells: n,
             between,
-            last_cut: later.map(|l| LastCut {
-                step_id: at.steps[l.index].step_id.clone(),
-                side: numbers.get(l.index).copied().unwrap_or(1),
-                short_by: l.short_by,
-                said_to: l.said_to,
-                meets: l.meets,
-            }),
+            last_cut,
         };
-        out.push(Found { place, out: out_place, later });
+        out.push(Found { place, out: out_place, laters });
     }
     out
 }
@@ -523,27 +604,35 @@ fn middle(cells: &[usize], nx: usize) -> usize {
     cells.iter().copied().min_by(|a, b| d(a).total_cmp(&d(b))).unwrap_or(0)
 }
 
-/// What is left between the sides at part `k`: None where nothing is.
+/// What is left between the sides at part `k`: None where nothing is. Read
+/// from its thickest place; where an end of any is an edge's, from the
+/// thinnest of those.
 fn of_part(found: &[Found], k: usize) -> Option<LeftBetween> {
     let mut mine: Vec<&Found> = found.iter().filter(|f| f.place.parts.contains(&k)).collect();
     mine.sort_by(|a, b| b.out.cells.cmp(&a.out.cells).then(b.out.thickest.total_cmp(&a.out.thickest)));
     let thickest = mine.iter().copied().reduce(|m, f| if f.out.thickest > m.out.thickest { f } else { m })?;
-    // The later step at the thickest place, over every place of the part it cut last at.
-    let last_cut = thickest.later.map(|later| {
-        let of_it: Vec<Later> = mine.iter().filter_map(|f| f.later.filter(|l| l.index == later.index)).collect();
-        let worst = of_it.iter().copied().reduce(further_short).unwrap_or(later);
-        let meets = of_it.iter().map(|l| l.meets).fold(0.0, f64::max);
-        LastCut { short_by: worst.short_by, said_to: worst.said_to, meets, ..thickest.out.last_cut.clone().expect("found with the later step") }
-    });
+    let thinnest = mine.iter().copied().filter(|f| f.on_edge()).reduce(|m, f| if f.out.thinnest < m.out.thinnest { f } else { m });
+    let read = thinnest.unwrap_or(thickest);
+    let last_cut = match thinnest {
+        Some(place) => place.out.last_cut.clone(),
+        // The later step at the thickest place, over every place of the part it cut last at.
+        None => thickest.laters.first().map(|later| {
+            let of_it: Vec<Later> = mine.iter().filter_map(|f| f.later(later.index)).collect();
+            let worst = of_it.iter().copied().reduce(further_short).unwrap_or(*later);
+            let meets = of_it.iter().map(|l| l.meets).fold(0.0, f64::max);
+            LastCut { short_by: worst.short_by, said_to: worst.said_to, meets, ..thickest.out.last_cut.clone().expect("found with the later step") }
+        }),
+    };
     let cells: usize = mine.iter().map(|f| f.out.cells).sum();
     let cell_area = thickest.out.area / thickest.out.cells.max(1) as f64;
     Some(LeftBetween {
         places: mine.len(),
         thickest: thickest.out.thickest,
-        said_to: thickest.out.said_to,
-        at: thickest.out.at,
+        thinnest: read.out.thinnest,
+        said_to: read.out.said_to,
+        at: read.out.at,
         area: rounded(cells as f64 * cell_area, 2),
-        between: thickest.out.between,
+        between: read.out.between,
         last_cut,
         largest: mine.iter().take(MOST_PLACES).map(|f| f.out.clone()).collect(),
     })
@@ -555,21 +644,27 @@ fn further_short(a: Later, b: Later) -> Later {
 }
 
 /// What each step that stops short of another side's cut is told, by its
-/// place in the list: over every place it cut last at, how many, how far
-/// short at most, the depth that meets everywhere, and the other side and
-/// the place of the thickest.
+/// place in the list: over every place between two faces it cut last at, how
+/// many, how far short at most, the depth that meets everywhere, and the
+/// other side and the place of the thickest; and over every place with an end
+/// that is an edge's, how far short at least, the depth that first meets, and
+/// the other side and the place there. A step told of both is told of the
+/// edge's last, and keeps it as its data: the one that is nearer to a break.
 fn told(found: &[Found], steps: &[StepRun]) -> Vec<(usize, ShortOf, String)> {
-    let mut indexes: Vec<usize> = found.iter().filter_map(|f| f.later.map(|l| l.index)).collect();
-    indexes.sort_unstable();
-    indexes.dedup();
-    indexes
-        .into_iter()
-        .filter(|&index| index < steps.len())
-        .filter_map(|index| {
-            let of_it: Vec<(&Found, Later)> = found.iter().filter_map(|f| Some((f, f.later.filter(|l| l.index == index)?))).collect();
-            let (worst, l) = of_it.iter().copied().reduce(|m, f| if f.1.short_by > m.1.short_by { f } else { m })?;
-            let meets = of_it.iter().map(|(_, l)| l.meets).fold(0.0, f64::max);
-            let short = ShortOf { from_side: l.other, places: of_it.len(), short_by: l.short_by, said_to: l.said_to, meets, at: worst.out.at };
+    let mut told: Vec<(usize, bool)> = found.iter().flat_map(|f| f.laters.iter().map(|l| (l.index, f.on_edge()))).collect();
+    told.sort_unstable();
+    told.dedup();
+    told.into_iter()
+        .filter(|&(index, _)| index < steps.len())
+        .filter_map(|(index, on_edge)| {
+            let of_it: Vec<Later> = found.iter().filter(|f| f.on_edge() == on_edge).filter_map(|f| f.later(index)).collect();
+            let l = if on_edge {
+                of_it.iter().copied().reduce(|m, l| if l.short_by < m.short_by { l } else { m })?
+            } else {
+                of_it.iter().copied().reduce(further_short)?
+            };
+            let meets = if on_edge { l.meets } else { of_it.iter().map(|l| l.meets).fold(0.0, f64::max) };
+            let short = ShortOf { from_side: l.other, places: of_it.len(), short_by: l.short_by, said_to: l.said_to, meets, at: l.at };
             let places = if short.places == 1 { "1 place".to_string() } else { format!("{} places", short.places) };
             let to = short.said_to.map_or(String::new(), |to| format!(", {}", said_to(Some(to))));
             let said = format!(

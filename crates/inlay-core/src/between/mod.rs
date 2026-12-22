@@ -26,7 +26,11 @@
 //!   thickness read from one is given with what it is said to
 //!   ([`WebPlace::said_to`]), and is perhaps cut through where it is no more
 //!   than that. The side of an edge's cut is said, not its step
-//!   ([`edge_cuts`]).
+//!   ([`edge_cuts`]). A place left between with such an end is said by its
+//!   least ([`WebPlace::thinnest`]), and not at all where a face's cut has
+//!   broken into the edge's there ([`broken`]). A part those cuts leave
+//!   joined nowhere is said to be free on the last step that cut on an edge
+//!   ([`freed`]).
 //! - **Left between two sides** (`web`): a cell counts where a stretch of it
 //!   is cut at both ends, from both faces or from an edge, material still
 //!   stands, and no part checked holds material. Cells that count make places, a place a part's where it lies
@@ -51,9 +55,11 @@ use crate::turn::{Face, Lie};
 use crate::views::Flip;
 
 pub(crate) mod asked;
+mod broken;
 mod edge_cuts;
 pub mod edge_maps;
 pub(crate) mod end;
+mod freed;
 pub(crate) mod joins;
 pub(crate) mod shot;
 mod stands;
@@ -150,21 +156,28 @@ pub struct SideCheck {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeftBetween {
-    /// How many places, the thickest of what stands, where that is, and the
-    /// area of all of them.
+    /// How many places, the thickest of what stands, and the area of all of
+    /// them.
     pub places: usize,
     pub thickest: f64,
-    /// How far the thickest is said to ([`WebPlace::said_to`]).
+    /// The least of what stands at the places an end of which is a cut from
+    /// an edge ([`WebPlace::thinnest`]): the one to read where it is there,
+    /// and what `said_to`, `at`, `between` and `last_cut` are of. None, and
+    /// left out, where every place is between two faces: they are then of the
+    /// thickest, the one to read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinnest: Option<f64>,
+    /// How far the one to read is said to ([`WebPlace::said_to`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said_to: Option<f64>,
     pub at: [f64; 2],
     pub area: f64,
-    /// The two sides that cut over one another at the thickest place, by
+    /// The two sides that cut over one another at the place it is of, by
     /// their numbers, the lower first: the same twice between two holes from
     /// one edge.
     pub between: [usize; 2],
-    /// The later step of the list that cut at the thickest place, with how
-    /// far it stops short over every place of the part it cut last at.
+    /// The later step of the list that cut there; at the thickest place with
+    /// how far it stops short over every place of the part it cut last at.
     pub last_cut: Option<LastCut>,
     /// The largest places, at most [`crate::against::MOST_PLACES`].
     pub largest: Vec<WebPlace>,
@@ -174,21 +187,29 @@ pub struct LeftBetween {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebPlace {
-    /// The thickest of what is left at it: over a round hole from an edge,
-    /// what stands beside the hole's axis, where its wall falls away, not
-    /// the least, over the axis.
+    /// The thickest of what is left at it: the one to read between two faces.
+    /// Where an end is a cut from an edge it is what stands beside a round
+    /// hole's axis, where the hole's wall falls away, and says nothing of
+    /// how near the two cuts come.
     pub thickest: f64,
-    /// How far that thickness is said to, mm: what stands may be thicker or
+    /// Where an end of it is a cut from an edge, the least of what is left
+    /// at it, over a round hole's axis: the one to read there. None, and left
+    /// out, of a place between two faces.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinnest: Option<f64>,
+    /// How far the one to read is said to, mm: what stands may be thicker or
     /// thinner by as much. A cell of the stock for each end of it that a cut
     /// from an edge made, known to a cell only. None, and left out, where
     /// both ends are exact. The same beside every thickness said so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said_to: Option<f64>,
-    /// The thickness is no more than what it is said to: the place is perhaps
-    /// cut through. Left out where it is not.
+    /// The one to read is no more than what it is said to: the place is
+    /// perhaps cut through. Left out where it is not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub perhaps_cut_through: bool,
-    /// Of the cells where it is thickest, the one nearest their middle.
+    /// Of the cells where it is as thick as the one to read, the one nearest
+    /// their middle; `between` and `last_cut` of a place with an edge's cut
+    /// at an end are read there.
     pub at: [f64; 2],
     pub area: f64,
     pub cells: usize,
@@ -204,8 +225,9 @@ pub struct LastCut {
     pub side: usize,
     /// How far it stops short: the thickest of what stands where it cut
     /// last. And the depth from its own face that would meet the other
-    /// side's cut everywhere there. Of a cut from an edge, that is where the
-    /// cells of that edge's view have it.
+    /// side's cut everywhere there. At a place with an edge's cut at an end,
+    /// the least of what stands where it cut last, and the depth that first
+    /// meets the other side's cut there, as the cells have it.
     pub short_by: f64,
     /// How far that is said to ([`WebPlace::said_to`]).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -215,7 +237,9 @@ pub struct LastCut {
 
 /// Of a step that stops short of another side's cut, what it is told: the
 /// other side, in how many places, how far short at most, the depth that
-/// would meet it everywhere, and where the thickest is.
+/// would meet it everywhere, and where the thickest is. Of the places with an
+/// edge's cut at an end, where it cut last at any: how far short at least, the
+/// depth that first meets it, and where that is.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortOf {

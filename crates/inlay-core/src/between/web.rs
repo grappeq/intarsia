@@ -4,7 +4,10 @@
 //! What counts of a cell is a stretch of its column ([`super::stands`]) cut at
 //! both ends: from a face, or by a view at right angles, a cut from an edge.
 //! A round hole from an edge leaves such a stretch over its whole width, thin
-//! over its axis and as much thicker beside it as the hole's wall falls away.
+//! over its axis and as much thicker beside it as the hole's wall falls away:
+//! what counts of it is the least. Where a face's cut has broken into the
+//! hole, what stands beside the break is no web, and does not count
+//! ([`super::broken`]).
 
 use std::collections::HashMap;
 
@@ -42,7 +45,7 @@ pub(crate) struct Place {
 /// end being a cut where a view at right angles took what lies past it, or
 /// where the column's own top stands below the face up, or its underside
 /// above the face underneath. None where no stretch is.
-fn left_at(stands: &Stands, c: usize, t: f32) -> Option<Stretch> {
+pub(super) fn left_at(stands: &Stands, c: usize, t: f32) -> Option<Stretch> {
     let cut = |s: &Stretch| (s.over != EndAt::Exact || s.top < -HAIR) && (s.beneath != EndAt::Exact || s.bottom > -t + HAIR);
     stands.stretches(c).filter(cut).reduce(|thinnest, s| if s.thick() < thinnest.thick() { s } else { thinnest })
 }
@@ -54,7 +57,8 @@ fn left_at(stands: &Stands, c: usize, t: f32) -> Option<Stretch> {
 /// passes under or over a face's or another edge's, and material still
 /// stands; and no part holds material: it is off every part or in a way
 /// through of one. The stock is read cell by cell ([`Stands`]). A cell
-/// of `not`, a mask over the map (empty for none), does not count: a tab's.
+/// of `not`, a mask over the map (empty for none), does not count: a tab's;
+/// nor one beside a break into an edge's cut ([`super::broken`]).
 /// Nothing before a turn.
 pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], not: &[bool]) -> Vec<Place> {
     let Some((_, t)) = stock.underside() else {
@@ -63,7 +67,8 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
     debug_assert!(parts.iter().all(|part| stands.fits(part)), "a part not on the grid of the side up");
     let (nx, ny) = (stands.nx, stands.ny);
     let held = |at: usize| parts.iter().any(|part| part.at(at % nx, at / nx).top.is_some());
-    let counts: Vec<bool> = (0..nx * ny).map(|at| left_at(stands, at, t).is_some() && !held(at) && !not.get(at).copied().unwrap_or(false)).collect();
+    let mut counts: Vec<bool> = (0..nx * ny).map(|at| left_at(stands, at, t).is_some() && !held(at) && !not.get(at).copied().unwrap_or(false)).collect();
+    super::broken::strike(stands, t, &mut counts);
     let mut seen = vec![false; counts.len()];
     let mut out = Vec::new();
     let mut stack = Vec::new();
@@ -97,7 +102,7 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
 }
 
 /// The eight cells round cell `k` of a grid `nx` by `ny`, those on it.
-fn around(k: usize, nx: usize, ny: usize) -> impl Iterator<Item = usize> {
+pub(super) fn around(k: usize, nx: usize, ny: usize) -> impl Iterator<Item = usize> {
     let (i, j) = ((k % nx) as isize, (k / nx) as isize);
     (-1..=1isize)
         .flat_map(move |dj| (-1..=1isize).map(move |di| (i + di, j + dj)))
@@ -148,6 +153,18 @@ pub(crate) struct List<'a> {
 /// it, by its index in the list: from each step's own moves, cut over the
 /// cell as the simulation cuts them, tool by tool. None where no step did.
 pub(crate) fn last_lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize)) -> Vec<Option<usize>> {
+    lowered(list, cells, end, face, grid).1
+}
+
+/// Of each of `cells`, as [`last_lowered`] has them, how low the steps cut
+/// with `face` up took it by their own moves, from that face: 0 where none
+/// did.
+pub(super) fn lowest(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize)) -> Vec<f32> {
+    lowered(list, cells, end, face, grid).0
+}
+
+/// What [`lowest`] and [`last_lowered`] give.
+fn lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize)) -> (Vec<f32>, Vec<Option<usize>>) {
     let (cell, nx, ny) = grid;
     let mut low = vec![0.0f32; cells.len()];
     let mut last = vec![None; cells.len()];
@@ -174,7 +191,7 @@ pub(crate) fn last_lowered(list: &List, cells: &[usize], end: Lie, face: Face, g
             }
         }
     }
-    last
+    (low, last)
 }
 
 /// The tools of a step's moves, by the numbers its moves call them by: its
