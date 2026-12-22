@@ -1649,6 +1649,15 @@ An agent is told the same places in the same frame, as its own shapes are: the t
 `step_build` and in `project_get` (`tabsLeft`). A problem's place and a line number are of
 the file, as the material lies when it is cut.
 
+**Shown as it lies.** For a side with a flat face up that does not lie as the material first
+lay, turned over, spun on the bed or both, the flat drawing has a switch, **Shown**, with "As
+drawn" and "As it lies". As it lies, everything on the drawing is where it lies on the machine
+seen from above, texts stay upright, the origin mark is at the corner the files count from, and
+a click does what it does as drawn. A line at the foot says what is swapped or turned, and while
+shapes are picked the line under the drawing gives their place from the left and the bottom as
+they lie. The choice is kept in the browser. Edit shows the drawing as drawn, and so does an
+agent's picture of it.
+
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
 the size of the material as it lies, and the file's header says the edge too, but the file's name
 carries only the side. **Export** says it under the file ("side 2 · front edge up"). Only the
