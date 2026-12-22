@@ -193,8 +193,9 @@ fn no_text_of_a_file_on_the_axis_is_handed_out() {
 }
 
 /// A file made to be saved is refused on the axis, with the lock's line and
-/// nothing else, whatever is picked: a page that knows nothing of the lock
-/// then saves no empty file in the place of a good one.
+/// nothing else, whatever is picked. A page that knows nothing of the lock
+/// then saves no empty file by this call; it still can from the text, left
+/// empty, of a `Built` the list or a preview gave it.
 #[test]
 fn an_export_on_the_axis_is_refused_in_the_locks_line() {
     let project = on_axis();
