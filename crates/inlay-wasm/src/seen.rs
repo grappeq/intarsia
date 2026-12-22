@@ -51,8 +51,9 @@ impl StockTimeline {
     ///   `underside` gives it: per cell the highest of its block, `-thickness`
     ///   where the face underneath is uncut.
     ///
-    /// Before the first turn only the top is seen; after turns over alone,
-    /// the face up and the one underneath.
+    /// Before the first turn only the top is seen, and of a round bar on the
+    /// 4th axis the bottom too, `below`; after turns over alone, the face up
+    /// and the one underneath.
     #[wasm_bindgen(js_name = seenFrom)]
     pub fn seen_from(&self, at: usize, face: &str) -> Option<String> {
         let seen = self.seen(at, face)?;
