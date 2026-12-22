@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use super::{Pass, Snapshot, StepRun, Window, Workpiece};
+use super::{Pass, Snapshot, StepRun, Stretch, Window, Workpiece};
+use crate::build::Built;
 use crate::progress::{self, Stage};
-use crate::project::Task;
+use crate::project::{Project, Task};
 
 impl StepRun {
     /// Whether the step is of a kind that cuts ([`crate::project::Task::cuts`]):
@@ -26,6 +27,13 @@ impl Pass<'_> {
             progress::report(Stage::Step, index, self.project.steps.len());
         }
         self.by_hand(index, &self.project.steps[index], &[], &HashMap::new())
+    }
+
+    /// What step `index` cuts the stock with, `stretch`, a stretch of `file`:
+    /// where the file says another angle there than the step lies at, or
+    /// none, it cuts nothing, and the step says so. On the bed it is as given.
+    pub(super) fn at_its_angle(&self, index: usize, stretch: Option<Stretch>, file: Option<&Built>, went: &mut StepRun) -> Option<Stretch> {
+        at_its_angle(self.project, index, stretch, file, went)
     }
 
     /// What of the stock a step that cuts nothing changed, for the parts
@@ -56,5 +64,48 @@ impl Pass<'_> {
             stock.turn(crate::turn::lies(self.project)[index], crate::views::size_of(self.project), self.stride);
             shots.push((index, Rc::new(stock.snapshot(self.stride, self.project.base.thickness))));
         }
+    }
+}
+
+/// As [`Pass::at_its_angle`], of the steps of `project`.
+fn at_its_angle(project: &Project, index: usize, stretch: Option<Stretch>, file: Option<&Built>, went: &mut StepRun) -> Option<Stretch> {
+    let (segments, ..) = stretch.as_ref()?;
+    let wrong = file.and_then(|file| crate::axis::misturned_at(project, index, &file.gcode, &file.interpreted, segments));
+    let Some(wrong) = wrong else { return stretch };
+    went.errors.push(wrong);
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::axis::{Bar, Held, MachineAxis};
+    use crate::build::{build, Part};
+    use crate::turn::tests::{board, pocket, step};
+    use crate::turn::Turn;
+
+    /// The bar turned to `degrees` and pocketed there.
+    fn turned_to(degrees: f64) -> Project {
+        let turn = step("t", Vec::new(), Task::Turn(Turn::to(degrees).unwrap()));
+        let mut p = board(vec![turn, pocket("a", 0, 1.0)]);
+        p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
+        p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+        p
+    }
+
+    /// A step whose file turns the bar to another side cuts nothing, and
+    /// says an internal error; at its own angle it cuts with what it was
+    /// given.
+    #[test]
+    fn a_step_whose_file_says_another_angle_cuts_nothing() {
+        let (p, over) = (turned_to(0.0), turned_to(180.0));
+        let file = build(&p, "a", Part::Pocket).unwrap();
+        let stretch = || Some((file.interpreted.segments.clone(), HashMap::new(), 6.0, 1));
+        let mut went = StepRun::of(&p.steps[1], None);
+        let given = at_its_angle(&p, 1, stretch(), Some(&file), &mut went).unwrap();
+        assert!(given.0.len() > 10 && went.errors.is_empty());
+        assert!(at_its_angle(&over, 1, stretch(), Some(&file), &mut went).is_none());
+        assert_eq!(went.errors.len(), 1);
+        assert!(went.errors[0].starts_with("Internal error: ") && went.errors[0].contains("A180.000"), "{:?}", went.errors);
     }
 }

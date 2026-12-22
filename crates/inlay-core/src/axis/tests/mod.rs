@@ -8,11 +8,13 @@ use crate::turn::Turn;
 
 mod a_word;
 pub(crate) mod file;
+mod from_the_axis;
 mod joined;
 mod lock;
 mod module;
 mod part_way;
 mod run;
+mod says_its_angle;
 mod steps;
 mod stick_out;
 

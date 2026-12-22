@@ -384,26 +384,30 @@ pub struct FileSide {
     lines: Vec<String>,
     name: Option<String>,
     origin: Option<crate::locate::SideOrigin>,
+    /// Of a file on the 4th axis whose steps are all cut from one side: the
+    /// angle the bar is at.
+    angle: Option<crate::axis::Angle>,
 }
 
 impl FileSide {
     /// Of the file whose first step stands at `index`.
     pub fn of(project: &Project, index: usize) -> FileSide {
         let stretches = stretches(project);
+        let angle = crate::axis::step_angles(project).and_then(|steps| steps.get(index).map(|step| step.angle));
         if stretches.last().is_none_or(|last| *last == 0) {
-            return FileSide::default();
+            return FileSide { angle, ..FileSide::default() };
         }
         let stretch = stretches.get(index).copied().unwrap_or(0);
         let side = side_name(stretch + 1);
         // On the 4th axis a file is named by its side; nothing of a turn by
         // hand, nor of an origin taken anew, is true of it.
         if project.base.held.on_axis() {
-            return FileSide { name: Some(side), ..FileSide::default() };
+            return FileSide { name: Some(side), angle, ..FileSide::default() };
         }
         let up = format!("{} up", crate::heights::capital(&side));
         // Nothing of a turn is true of the first side.
         if stretch == 0 {
-            return FileSide { lines: vec![up], name: Some(side), origin: None };
+            return FileSide { lines: vec![up], name: Some(side), ..FileSide::default() };
         }
         let lies = lies(project);
         let lie = lies[index];
@@ -438,7 +442,7 @@ impl FileSide {
             });
         }
         lines.extend(crate::locate::on_pins(project, index));
-        FileSide { lines, name: Some(side), origin }
+        FileSide { lines, name: Some(side), origin, angle }
     }
 
     /// Of the file that holds the steps at `places` in the list: that of its
@@ -457,7 +461,13 @@ impl FileSide {
     /// The file of a board of its own that is measured as the stock's files
     /// are: with these lines in its header and no side, its origin `origin`.
     pub(crate) fn of_board(lines: Vec<String>, origin: crate::locate::SideOrigin) -> FileSide {
-        FileSide { lines, name: None, origin: Some(origin) }
+        FileSide { lines, name: None, origin: Some(origin), angle: None }
+    }
+
+    /// The angle the bar is at as the file's steps are cut, on the 4th axis:
+    /// None on the bed, and for a file with steps of several sides.
+    pub fn angle(&self) -> Option<crate::axis::Angle> {
+        self.angle
     }
 
     /// The origin's own line of the header, `Z0 = ..., X0 Y0 = ...`, of a
@@ -472,7 +482,8 @@ impl FileSide {
 
     /// Where the file's zero lies on a board `size` large, in the board's
     /// frame, as [`crate::project::WorkOrigin::offset`] has it: in X and Y
-    /// at the place the origin is moved to, where it is.
+    /// at the place the origin is moved to, where it is. Of a file on the bed:
+    /// one on the 4th axis is measured from the axis ([`crate::axis::InFile::zero`]).
     pub fn offset(&self, origin: &crate::project::WorkOrigin, [w, h, t]: [f64; 3], blank: bool) -> [f64; 3] {
         let mut at = origin.offset(w, h, t);
         if let Some(place) = self.origin.as_ref().filter(|_| !blank).and_then(|moved| moved.at) {

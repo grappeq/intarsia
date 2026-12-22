@@ -8,6 +8,10 @@ pub(super) struct Context<'a> {
     /// What the part is cut in: the stock's material, or the material of a plug.
     pub(super) material: &'a Material,
     pub(super) machine: &'a Machine,
+    /// On the 4th axis, the height the tool travels at, over the top of the
+    /// bar as it lies at the step, mm: the safe height over the bar's circle,
+    /// the chuck and the tailstock. None on the bed, where it is the setup's.
+    pub(super) travel: Option<f64>,
     /// Depth of the pocket floor, mm.
     pub(super) depth: f64,
     /// How deep an end mill starts clearing, where the material above is gone
@@ -312,9 +316,11 @@ pub(super) fn extent(regions: &[Region]) -> Option<[f64; 4]> {
 }
 
 impl<'a> Context<'a> {
-    /// The inlay's clearances and tabs.
+    /// The inlay's clearances and tabs, its safe height the one the tool
+    /// travels at as the material is held.
     pub(super) fn setup(&self) -> Setup {
-        Setup::of(self.project, self.step)
+        let setup = Setup::of(self.project, self.step);
+        Setup { safe_height: self.travel.unwrap_or(setup.safe_height), ..setup }
     }
 
     /// Depth gained per mm of travel as an end mill ramps down into what

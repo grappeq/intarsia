@@ -102,7 +102,7 @@ pub fn join(
 /// axis a file holds steps of several sides. Each part is then in the frame
 /// of its own side, in the file and as it is read back
 /// ([`super::frames`]), and the tool goes to the highest any part travels
-/// at before the material is turned under it.
+/// at before the bar is turned under it, by the part's own turn.
 pub fn join_at(
     project: &Project,
     parts: &[(&str, &Built)],
@@ -123,10 +123,22 @@ pub fn join_at(
     // it.
     let lies = crate::turn::lies(project);
     let size_at = |place: usize| lies.get(place).copied().unwrap_or(crate::turn::Lie::FIRST).size(crate::views::size_of(project));
-    let origins: Vec<[f64; 3]> = places.iter().map(|&place| side.offset(&project.base.origin, size_at(place), false)).collect();
+    let axis = crate::axis::InFile::of(project).map_err(|why| vec![why])?;
+    let origins: Vec<[f64; 3]> = places
+        .iter()
+        .map(|&place| match &axis {
+            Some(axis) => axis.zero(size_at(place)),
+            None => side.offset(&project.base.origin, size_at(place), false),
+        })
+        .collect();
     let stretches = crate::turn::stretches(project);
     let stretch_of = |k: usize| stretches.get(places[k]).copied().unwrap_or(0);
-    let travel = frames::highest_travel(parts, &origins);
+    // On the 4th axis, the height the tool is at before the bar is turned:
+    // the highest of the heights its steps travel at.
+    let turning = axis.map(|axis| {
+        let of_steps = places.iter().filter_map(|&place| project.steps.get(place)).map(|step| axis.travel(Setup::of(project, step).safe_height));
+        frames::Turning { travel: of_steps.fold(frames::highest_travel(parts, &origins), f64::max), rate: axis.turn_rate() }
+    });
 
     let mut tools: Vec<ProgramTool> = Vec::new();
     let mut moves: Vec<Move> = Vec::new();
@@ -134,12 +146,12 @@ pub fn join_at(
     let mut loaded: Option<(u32, u32)> = None;
     let mut at: Option<[f64; 3]> = None;
     for (index, (name, built)) in parts.iter().enumerate() {
-        // Cut from another side than the part before: the tool goes up
-        // first, and where it stands is then said in this side's frame.
-        if index > 0 && stretch_of(index) != stretch_of(index - 1) {
+        // On the 4th axis each part turns the bar for itself: the tool goes
+        // up first, and where it stands is then said in this side's frame.
+        if let Some(turning) = turning.filter(|_| index > 0) {
             at = at.map(|from| {
                 let (was, now) = (origins[index - 1], origins[index]);
-                let up = frames::raised(&mut moves, from, travel + was[2]);
+                let up = frames::raised(&mut moves, from, turning.travel + was[2]);
                 [0, 1, 2].map(|k| up[k] - was[k] + now[k])
             });
         }
@@ -191,6 +203,13 @@ pub fn join_at(
                             }
                             loaded = Some((number, rpm));
                             i += 2;
+                            // On the 4th axis the tool is up already: the part
+                            // turns the bar from there, and its own rise, which
+                            // may be to less, is left out.
+                            while let Some(m @ (Move::RapidZ { .. } | Move::Turn { .. })) = part.get(i) {
+                                moves.extend(matches!(m, Move::Turn { .. }).then(|| m.clone()));
+                                i += 1;
+                            }
                             // It is not parked high above the work this time: travel at
                             // the higher of the two parts' travel heights.
                             if let Some(Move::RapidXy { to }) = part.get(i) {
@@ -218,6 +237,11 @@ pub fn join_at(
                         }
                     }
                 }
+                Move::RapidZ { z } => {
+                    // After a change of tool, to the one height of the file.
+                    moves.extend(marker.take());
+                    moves.push(Move::RapidZ { z: turning.map_or(*z, |turning| turning.travel + origins[index][2]) });
+                }
                 m @ (Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. }) => {
                     at = Some(*to);
                     moves.extend(marker.take());
@@ -238,7 +262,8 @@ pub fn join_at(
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
     let mut program = Program {
         name: format!("{} - {label} - {}", project.name, names.join(", ")),
-        origin: Some(side.origin(&project.base.origin, false)),
+        // On the 4th axis none of the stock's origin is true.
+        origin: axis.is_none().then(|| side.origin(&project.base.origin, false)),
         side: side.header(true),
         tools,
         safe_z: parts
@@ -253,7 +278,7 @@ pub fn join_at(
     // on, and what is said of it and of the work origin, read it.
     let [width, height, thickness] = size_at(places.first().copied().unwrap_or(first));
     let markers: Vec<String> = parts.iter().enumerate().map(|(index, (name, _))| marker_text(index, name)).collect();
-    let frames = Frames::of_parts(&program.moves, &markers, &origins);
+    let frames = Frames::of_parts(&program.moves, &markers, &origins, turning);
     let (mut gcode, interpreted, stats) = written(&program, &project.machine, "file", &frames)?;
 
     // Where each part's comment came to stand.
@@ -269,7 +294,15 @@ pub fn join_at(
             })?;
         starts.push(line);
     }
-    let interpreted = frames::read_by_part(&gcode, interpreted, &starts, &origins)?;
+    let interpreted = frames::read_by_part(&frames, &gcode, interpreted, &starts, &origins)?;
+    // Each part is cut with the bar as its step has it.
+    for ((k, &from), &place) in starts.iter().enumerate().zip(places) {
+        let to = starts.get(k + 1).copied().unwrap_or(u32::MAX);
+        let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
+        if let Some(why) = crate::axis::misturned_at(project, place, &gcode, &interpreted, own) {
+            return Err(vec![why]);
+        }
+    }
     // How far the bits stick out, each part on the material as it lies there.
     let thick_from: Vec<(u32, f64)> = starts.iter().zip(places).map(|(&start, &place)| (start, size_at(place)[2])).collect();
     let thick = crate::stick_out::Thick { whole: thickness, from: &thick_from };

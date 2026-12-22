@@ -587,7 +587,7 @@ pub fn build_listed(
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the
 /// stock: the part built from `project` as it is, on its own.
 pub(crate) fn laid_tabs(project: &Project, step_id: &str, part: Part) -> Result<Vec<LaidRing>, Vec<String>> {
-    let side = crate::turn::FileSide::default();
+    let side = crate::turn::FileSide::of(project, place_of(project, step_id));
     build_lying(project, step_id, part, None, None, &Parts::none(), &side, None).map(|(_, laid)| laid)
 }
 
@@ -654,6 +654,8 @@ pub(crate) fn build_lying(
         Task::Pocket { .. } => step.from_model.as_ref().and_then(|tie| tie.to_model.clone()),
         _ => None,
     };
+    // On the 4th axis, where the file is measured from, and the angle.
+    let axis = frames::OnAxis::of(project, step, side)?;
     let through_cut = Setup::of(project, step).through_cut;
     let design = project
         .design
@@ -918,6 +920,7 @@ pub(crate) fn build_lying(
         step,
         material: project.cut_material(step, part == Part::Plug),
         machine,
+        travel: axis.as_ref().map(|on| on.travel),
         depth,
         start: match &step.task {
             _ if tied => bands
@@ -1352,17 +1355,23 @@ pub(crate) fn build_lying(
     };
     let mut program = Program {
         name: title.clone(),
-        origin: Some(side.origin(&project.base.origin, part == Part::Plug)),
+        // On the 4th axis none of the stock's origin is true.
+        origin: axis.is_none().then(|| side.origin(&project.base.origin, part == Part::Plug)),
         side: side.header(part == Part::Pocket),
         tools: cut.tools,
-        safe_z: Setup::of(project, step).safe_height,
-        moves: cut.moves,
+        safe_z: axis.as_ref().map_or_else(|| Setup::of(project, step).safe_height, |on| on.travel),
+        moves: match &axis {
+            Some(on) => on.turned(cut.moves),
+            None => cut.moves,
+        },
     };
     project_numbers(project, &mut program);
     let blank = part == Part::Plug;
-    let origin_at = side.offset(&project.base.origin, [width, height, thickness], blank);
-    let (gcode, interpreted, stats, stick_out) =
-        finish(&program, machine, name, &Frames::one(origin_at), thickness, blank)?;
+    let frames = match &axis {
+        Some(on) => on.frames(&program.moves),
+        None => Frames::one(side.offset(&project.base.origin, [width, height, thickness], blank)),
+    };
+    let (gcode, interpreted, stats, stick_out) = finish(&program, machine, name, &frames, thickness, blank)?;
     before.extend(origin_before(project, thickness, blank));
     before.extend(origin_probe_before(project, blank));
     before.extend(side.before(blank));
@@ -1481,9 +1490,10 @@ pub(crate) fn blank_word(blank: bool) -> &'static str {
 /// What to do before a file is run on a stock (or, with `blank`, a plug's or
 /// insert's board) `thickness` thick, for where the project's work origin
 /// is: with Z0 on the bed, every depth counts on it being as thick as the
-/// project says.
+/// project says. Nothing of it is true of a file on the 4th axis, here or in
+/// the two below.
 fn origin_before(project: &Project, thickness: f64, blank: bool) -> Option<String> {
-    (project.base.origin.z == OriginZ::Bed).then(|| {
+    (project.base.origin.z == OriginZ::Bed && !project.base.held.on_axis()).then(|| {
         format!(
             "Check that the {} is {} mm thick, as Z0 is on the bed under it and every depth counts on that thickness.",
             blank_word(blank),
@@ -1496,7 +1506,7 @@ fn origin_before(project: &Project, thickness: f64, blank: bool) -> Option<Strin
 /// automatic Z probe sets Z0 on the top of the stock (or the board of a
 /// plug or an insert, with `blank`), where the file does not count from.
 fn origin_probe_before(project: &Project, blank: bool) -> Option<String> {
-    (project.base.origin.z == OriginZ::Bed).then(|| {
+    (project.base.origin.z == OriginZ::Bed && !project.base.held.on_axis()).then(|| {
         let what = blank_word(blank);
         format!("Set Z0 on the bed by hand, or turn the automatic Z probe off: the Carvera's probe sets Z0 on the top of the {what}, and every cut would be made the {what}'s thickness too high.")
     })
@@ -1509,7 +1519,7 @@ fn origin_probe_before(project: &Project, blank: bool) -> Option<String> {
 /// is measured from is where the board ends, so the board must be that size.
 fn exact_board_before(project: &Project, width: f64, height: f64, blank: bool) -> Option<String> {
     let origin = project.base.origin;
-    if origin.x == OriginX::Left && origin.y == OriginY::Bottom {
+    if origin.x == OriginX::Left && origin.y == OriginY::Bottom || project.base.held.on_axis() {
         return None;
     }
     let x = match origin.x {
@@ -1576,18 +1586,14 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
 
     // The file must satisfy the firmware's rules and read back cleanly. A
     // failure here is a bug in this app, never the user's doing.
-    let lint = carvera::lint(&gcode);
+    let lint = frames.lint(&gcode);
     if !lint.is_empty() {
         return Err(vec![format!(
             "Internal error: the G-code breaks a firmware rule ({}).",
             lint[0]
         )]);
     }
-    let interpreted = gcode::interpret_at(&gcode, frames.first()).map_err(|e| {
-        vec![format!(
-            "Internal error: the G-code does not read back ({e})."
-        )]
-    })?;
+    let interpreted = frames.read(&gcode, frames.first())?;
 
     // Everything the tool does, from the first move to the last, has to fit
     // within the machine's travel wherever the board is clamped.
@@ -1613,7 +1619,7 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
     let stats = Stats {
         lines: interpreted.lines,
         cutting_length: interpreted.cutting_length(),
-        minutes: interpreted.minutes(machine.rapid_rate),
+        minutes: interpreted.minutes(machine.rapid_rate) + frames.turn_minutes(&interpreted, None),
         tool_change_minutes: interpreted.tool_changes.len() as f64 * machine.tool_change_seconds
             / 60.0,
         tools: program.tools.iter().map(|t| t.tool.name.clone()).collect(),
@@ -1631,7 +1637,8 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
                     minutes: mine()
                         .map(|s| s.length() / if s.rapid { machine.rapid_rate } else { s.feed })
                         .sum::<f64>()
-                        + interpreted.dwell_minutes(Some(t.number)),
+                        + interpreted.dwell_minutes(Some(t.number))
+                        + frames.turn_minutes(&interpreted, Some(t.number)),
                     profile: crate::sim::ToolProfile::of(&t.tool),
                 }
             })

@@ -9,6 +9,9 @@
 //! machine's module measures is kept with the machine ([`MachineAxis`]) and
 //! answered with its defaults by [`module_of`].
 //!
+//! What its files are measured from, how high the tool travels and the
+//! angles they say are worked out in one place ([`InFile`]).
+//!
 //! What a project may not hold is refused as it is read ([`validate`]); what
 //! a step may not do on the axis, or on the bed, is refused of the step
 //! ([`refusal`]). Which goes where follows the lies of slice 5
@@ -18,6 +21,7 @@
 mod angle;
 mod angles;
 mod held;
+mod in_file;
 mod lock;
 mod module;
 mod refused;
@@ -25,10 +29,12 @@ mod refused;
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
 pub use held::{Bar, BarShape, Held};
+pub use in_file::InFile;
+pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
 pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module};
 pub use refused::{refusal, takes, validate};
-pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 
 /// How a length or an angle is said: to a thousandth, without zeros that
 /// say nothing.

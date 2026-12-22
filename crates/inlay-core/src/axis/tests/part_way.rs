@@ -106,11 +106,10 @@ fn a_file_whose_first_step_fails_is_of_the_stock_as_the_first_one_cut_has_it() {
         let own = build(&axis, "back", Part::Pocket).unwrap();
         assert_eq!(file.stock, Stock { through: file.stock.through, ..own.stock });
         assert_eq!((file.stock.width, file.stock.height, file.stock.thickness), (SIZE[0], SIZE[2], SIZE[1]));
-        // What the whole file says of the thickness is of that side's, as by
-        // hand; a step on another side says its own, by its name.
-        let by_hand = h.files.iter().find(|f| f.step_ids == ["back"]).unwrap().built.as_ref().unwrap();
-        let thick = |lines: &[String]| lines.iter().filter(|l| l.starts_with("Check") && l.contains(" thick")).cloned().collect::<Vec<_>>();
-        assert_eq!(thick(&file.before), thick(&by_hand.before));
-        assert_eq!(thick(&file.before).is_empty(), z == OriginZ::Top, "{:?}", file.before);
+        // Nothing is said of Z0 on the bed, wherever the stock's origin is:
+        // by hand the files say to check the thickness then.
+        let checked = |file: &crate::build::Built| file.before.iter().any(|l| l.starts_with("Check") && l.contains(" thick"));
+        assert!(!checked(file), "{:?}", file.before);
+        assert_eq!(h.files.iter().all(|f| f.built.as_ref().is_none_or(checked)), z == OriginZ::Bed);
     }
 }
