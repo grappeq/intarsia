@@ -16,12 +16,16 @@
 //! read, and refused where it stands.
 
 mod angle;
+mod angles;
 mod held;
+mod lock;
 mod module;
 mod refused;
 
 pub use angle::Angle;
+pub use angles::{step_angles, StepAngle};
 pub use held::{Bar, BarShape, Held};
+pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module};
 pub use refused::{refusal, takes, validate};
 pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};

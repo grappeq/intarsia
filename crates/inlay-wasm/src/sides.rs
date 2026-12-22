@@ -2,7 +2,9 @@
 //! lies, for the list's headings: worked out in `inlay_core::turn`; this only
 //! says it in JSON.
 
+use inlay_core::axis::StepAngle;
 use inlay_core::project::Project;
+use inlay_core::turn::StepSide;
 use wasm_bindgen::prelude::*;
 
 /// Each step of the project's list, in its order, as `StepSide` JSON:
@@ -28,6 +30,13 @@ use wasm_bindgen::prelude::*;
 /// ends up ("Up: the front edge. At the front: the face first
 /// underneath."), after "The material lies as it lay." for a turn of no
 /// change. A turn's side, face, lie and size are those once it is done.
+///
+/// On the 4th axis alone, three more, left out on the bed: `angle`, the
+/// angle the bar is at as the step is cut, degrees from how it first lay, 0
+/// up to 360 (of a turn, once it is done; a suppressed turn leaves it);
+/// `turnsOnAxis`, true for a turn on the axis, which the machine makes
+/// inside a file: it is not done by hand and cuts nothing; and of such a
+/// turn `turnsTo`, the angle it turns to, suppressed or not.
 #[wasm_bindgen(js_name = stepSides)]
 pub fn step_sides(project_json: &str) -> Result<String, JsError> {
     sides(project_json).map_err(|e| JsError::new(&e))
@@ -37,7 +46,26 @@ pub fn step_sides(project_json: &str) -> Result<String, JsError> {
 pub(crate) fn sides(project_json: &str) -> Result<String, String> {
     let project: Project =
         serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
-    Ok(serde_json::to_string(&inlay_core::turn::step_sides(&project)).expect("sides always serialize"))
+    Ok(serde_json::to_string(&sides_of(&project)).expect("sides always serialize"))
+}
+
+/// A step's side, and on the 4th axis its angle, as one object.
+#[derive(serde::Serialize)]
+pub(crate) struct SideOfStep {
+    #[serde(flatten)]
+    pub(crate) side: StepSide,
+    #[serde(flatten)]
+    angle: Option<StepAngle>,
+}
+
+/// Each step's, in the order of the list.
+pub(crate) fn sides_of(project: &Project) -> Vec<SideOfStep> {
+    let angles = inlay_core::axis::step_angles(project);
+    inlay_core::turn::step_sides(project)
+        .into_iter()
+        .enumerate()
+        .map(|(at, side)| SideOfStep { side, angle: angles.as_ref().and_then(|angles| angles.get(at).copied()) })
+        .collect()
 }
 
 /// Each step of the project's list, in its order, as `FoundAgain` JSON:

@@ -88,7 +88,7 @@ impl StockTimeline {
             return Some((Face::Top, Lie::FIRST.rotation()));
         }
         let side = self.sides.get(at - 1)?;
-        Some((side.face, side.rotation))
+        Some((side.side.face, side.side.rotation))
     }
 
     fn seen(&self, at: usize, face: &str) -> Option<Seen<'_>> {
@@ -144,7 +144,7 @@ mod tests {
         let turn = |id: &str, angle: u16| serde_json::json!({"id": id, "name": id, "material": "hardwood", "regionIds": [], "task": {"type": "turn", "about": "x", "angle": angle}});
         project["steps"] = serde_json::json!([pocket, turn("up", 270), turn("down", 90)]);
         let project: inlay_core::project::Project = serde_json::from_value(project).unwrap();
-        let timeline = StockTimeline { timeline: inlay_core::timeline::timeline(&project).unwrap(), sides: inlay_core::turn::step_sides(&project) };
+        let timeline = StockTimeline::of(inlay_core::timeline::timeline(&project).unwrap(), &project);
         (project, timeline)
     }
 

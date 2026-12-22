@@ -8,6 +8,7 @@ use crate::turn::Turn;
 
 pub(crate) mod file;
 mod joined;
+mod lock;
 mod module;
 mod run;
 mod steps;

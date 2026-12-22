@@ -1,0 +1,87 @@
+//! How the material is held, and the sizes of the machine's 4th-axis module,
+//! for the stock's and the machine's settings: worked out in
+//! `inlay_core::axis`; this only says it in JSON.
+
+use inlay_core::axis::{module_of, BarShape, Module};
+use inlay_core::project::Project;
+use serde_json::{json, Value};
+use wasm_bindgen::prelude::*;
+
+/// How the project's material is held, as `MaterialHeld` JSON:
+/// `{ held, bar?, length?, inChuck?, sticksOut?, tailstock?, module }`.
+/// `held` is `bed` or `axis`, and what is optional is there on the axis
+/// alone: `bar` the bar's shape, `rectangular` or `round`; `length` how long
+/// it is, mm, null for a project with no drawing; `inChuck` how much of it
+/// is in the chuck's jaws, mm, null where the project does not say it, which
+/// is not 0; `sticksOut` how far it sticks out of them, the length less
+/// `inChuck`, null where either is; `tailstock` whether its free end is on
+/// the tailstock.
+///
+/// `module` is there on the bed too, being the machine's: `{ jawsFace,
+/// chuckDiameter, tailstockDiameter, longestBar, widestBar, clearance, aSign,
+/// turnRate, axisBelowTop }`, each `{ value, typed }`. `typed` is false for
+/// the default of the Carvera Air's module, which nobody has measured.
+/// `axisBelowTop` has no default: its `value` is null until it is typed.
+/// Lengths are mm, `turnRate` degrees a minute, `aSign` 1 or -1.
+#[wasm_bindgen(js_name = materialHeld)]
+pub fn material_held(project_json: &str) -> Result<String, JsError> {
+    held(project_json).map_err(|e| JsError::new(&e))
+}
+
+/// [`material_held`], its error in words.
+pub(crate) fn held(project_json: &str) -> Result<String, String> {
+    let project: Project =
+        serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    let mut said = match project.base.held.bar() {
+        None => json!({ "held": "bed" }),
+        Some(bar) => {
+            let length = project.design.as_ref().map(|d| d.placed_size().0);
+            // To the thousandth, as lengths are said.
+            let sticks_out = length.zip(bar.in_chuck).map(|(long, held)| ((long - held) * 1000.0).round() / 1000.0);
+            json!({
+                "held": "axis",
+                "bar": match bar.shape {
+                    BarShape::Rectangular => "rectangular",
+                    BarShape::Round => "round",
+                },
+                "length": length,
+                "inChuck": bar.in_chuck,
+                "sticksOut": sticks_out,
+                "tailstock": bar.tailstock,
+            })
+        }
+    };
+    said["module"] = module(&project);
+    Ok(said.to_string())
+}
+
+/// The module's sizes, each with whether it was typed.
+fn module(project: &Project) -> Value {
+    let typed = project.machine.axis.unwrap_or_default();
+    // Each by name: a size added to the module is not left out here.
+    let Module {
+        jaws_face,
+        chuck_diameter,
+        tailstock_diameter,
+        longest_bar,
+        widest_bar,
+        clearance,
+        a_sign,
+        turn_rate,
+        axis_below_top,
+    } = module_of(project);
+    json!({
+        "jawsFace": { "value": jaws_face, "typed": typed.jaws_face.is_some() },
+        "chuckDiameter": { "value": chuck_diameter, "typed": typed.chuck_diameter.is_some() },
+        "tailstockDiameter": { "value": tailstock_diameter, "typed": typed.tailstock_diameter.is_some() },
+        "longestBar": { "value": longest_bar, "typed": typed.longest_bar.is_some() },
+        "widestBar": { "value": widest_bar, "typed": typed.widest_bar.is_some() },
+        "clearance": { "value": clearance, "typed": typed.clearance.is_some() },
+        "aSign": { "value": a_sign, "typed": typed.a_sign.is_some() },
+        "turnRate": { "value": turn_rate, "typed": typed.turn_rate.is_some() },
+        "axisBelowTop": { "value": axis_below_top, "typed": typed.axis_below_top.is_some() },
+    })
+}
+
+#[cfg(test)]
+mod tests;
