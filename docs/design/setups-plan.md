@@ -798,6 +798,59 @@ and the tabs held, once an edge has been cut, through the cubes.
 - *Done when* a plate with a pocket from above and a hole from an edge that leave 0.4 mm
   between them says that web, and a hole that breaks into the pocket says it open.
 
+**Slice 5c, as designed** (2026-12-22, before building; the owner chose the wording
+"0.4 mm, to 0.1 mm" and "perhaps cut through" as planned).
+
+*What a column holds.* With a face up, a column of the view up is a top and an
+underside, as before, and beside them **what the views at right angles leave of it**:
+the runs of its cubes that hold material by every view along the two other axes
+(`Cubes::holds`, the view's own axis left out). A run is kept as the heights of its
+first cube's upper face and its last cube's lower face, as the material lies.
+
+- **Made at the turn**, where the cubes are made already, and kept with the views
+  aside, once for every stock of the stretch: no view at right angles changes while a
+  face is up. Only a column of which such a view took a cube has runs; every other
+  column has none and is read as it was, to the bit. A list with no cut on an edge
+  makes none.
+- **The stretches of material in a column**, at any step of the stretch, are its runs
+  cut down to what lies between its top and its underside as they are then. A column
+  with no runs kept is one stretch, top to underside. A column with no stretch is open.
+- **Each end of a stretch is exact or to a cell.** Exact where it is the column's own
+  top or underside: a cut from the face up or underneath, or that face uncut. To a
+  cell where it is the end of a run: there a view at right angles took the next cube.
+  A top that the turn lowered to a run's end, and no cut from above has lowered since,
+  is to a cell.
+- **Which edge took the cube past an end** is read from the cubes: the first or the
+  last of the block along that view's axis. The side said for it is the last side with
+  that edge up that a step cut on. The step is not named.
+
+*What reads the stretches* (`between/stands.rs`, in the place of its top less its
+underside):
+
+| | Reads | Says |
+|---|---|---|
+| Open | no stretch | as before |
+| Thickness of a column, for what still joins and for a tab | the stretches added up: the material in the column | with its cell where an end of any is to a cell |
+| Left between | each stretch whose two ends are both cuts (below the face up, above the face underneath, or a run's end), off every part and every tab; of a column, the thinnest such | its thickness, with its cell where an end is to a cell; the two sides, an edge's among them |
+| The step told it stops short | only a step from the face up or underneath that cut last there | "Stops 0.4 mm, to 0.1 mm, short of the cut from side 2", and the depth that meets the run's end |
+| A tab | thinner than as cut by the column's thickness; cut into from an edge where a run's end lies in its column and no step from a face is found | the edge's side, no step |
+| Perhaps cut through | a thickness said to a cell that is no more than a cell | a fact on the joint, the tab and the place; in words on the step that made the tab |
+
+- **Said again after an edge cut**, with a face up at the end: what is left between,
+  what still joins, the tabs held, and the places in the 3D view's difference.
+  `betweenUnsaid` no longer says `cutOnEdge`, and its line is gone.
+- **With an edge up at the end** it all stays unsaid, as `endsOnEdge` and in its
+  words: the part as the edge underneath sees it is not at hand.
+
+The limits kept:
+
+- Material hangs together by columns side by side, as before this slice: two columns
+  whose stretches lie at different heights are still taken as joined.
+- A wall thin sideways, between a pocket's wall and a hole from an edge beside it, is
+  not said: nor was a wall between two pockets from above.
+- An edge's step is not named: only its side.
+- A glue-up, a sawing off and an inlay's steps stay refused once an edge has been cut.
+
 **What waits for slice 6**: a lie at an angle beside the 24; the bar's shape, and the
 fresh view of a bar seen at a slant; the walk, timed first; the cell sized by the widest
 view; the views kept by direction; the stock given to the page by angle. At a slant,
