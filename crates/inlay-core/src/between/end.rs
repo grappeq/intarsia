@@ -56,11 +56,18 @@ impl Ends {
     /// Tells each step that stops short of another side's cut so, at the
     /// end of the list: not kept with what the step came to, since a later
     /// step can cut what stands away.
+    ///
+    /// A step short of another face's cut and of an edge's is warned of both,
+    /// and keeps as its data the one whose depth that meets is the greater:
+    /// cut to it, the step meets the other too.
     pub(crate) fn tell(&self, steps: &mut [StepRun]) {
         for (index, short, said) in &self.short {
+            let deepest = self.short.iter().filter(|(of, ..)| of == index).all(|(_, other, _)| other.meets <= short.meets);
             if let Some(went) = steps.get_mut(*index) {
                 went.warnings.push(said.clone());
-                went.short_of = Some(short.clone());
+                if deepest {
+                    went.short_of = Some(short.clone());
+                }
             }
         }
         for (index, held, said) in &self.tabs {
@@ -507,6 +514,9 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
         let thinnest = left.iter().map(Stretch::thick).fold(f32::INFINITY, f32::min);
         let read = if on_edge { thinnest } else { thickest };
         let most: Vec<usize> = (0..n).filter(|&k| (left[k].thick() - read).abs() <= MOST_HAIR).collect();
+        // Any of its cells no thicker than that cell is itself said to: one
+        // a little thicker than the least can be known to two ends.
+        let through = left.iter().any(|s| perhaps(rounded(f64::from(s.thick()), 4), some_to(s.said_to(map.cell))));
         let place_to = some_to(most.iter().map(|&k| to(k)).fold(0.0, f64::max));
         let at_cell = middle(&most.iter().map(|&k| place.cells[k]).collect::<Vec<_>>(), map.nx);
         let here = place.cells.binary_search(&at_cell).unwrap_or(0);
@@ -584,7 +594,8 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
             thickest: rounded(f64::from(thickest), 4),
             thinnest: on_edge.then(|| rounded(f64::from(thinnest), 4)),
             said_to: place_to,
-            perhaps_cut_through: perhaps(rounded(f64::from(read), 4), place_to),
+            perhaps_cut_through: through,
+            broken_into_beside: place.broken_into_beside,
             at: point(here),
             area: rounded(n as f64 * map.cell * map.cell, 2),
             cells: n,
@@ -605,34 +616,37 @@ fn middle(cells: &[usize], nx: usize) -> usize {
 }
 
 /// What is left between the sides at part `k`: None where nothing is. Read
-/// from its thickest place; where an end of any is an edge's, from the
-/// thinnest of those.
+/// from its thickest place, of whichever kind; and beside it the least of its
+/// places with an end that is an edge's, with a place of its own.
 fn of_part(found: &[Found], k: usize) -> Option<LeftBetween> {
     let mut mine: Vec<&Found> = found.iter().filter(|f| f.place.parts.contains(&k)).collect();
     mine.sort_by(|a, b| b.out.cells.cmp(&a.out.cells).then(b.out.thickest.total_cmp(&a.out.thickest)));
     let thickest = mine.iter().copied().reduce(|m, f| if f.out.thickest > m.out.thickest { f } else { m })?;
     let thinnest = mine.iter().copied().filter(|f| f.on_edge()).reduce(|m, f| if f.out.thinnest < m.out.thinnest { f } else { m });
-    let read = thinnest.unwrap_or(thickest);
-    let last_cut = match thinnest {
-        Some(place) => place.out.last_cut.clone(),
-        // The later step at the thickest place, over every place of the part it cut last at.
-        None => thickest.laters.first().map(|later| {
-            let of_it: Vec<Later> = mine.iter().filter_map(|f| f.later(later.index)).collect();
+    let last_cut = if thickest.on_edge() {
+        thickest.out.last_cut.clone()
+    } else {
+        // The later step at the thickest place, over every place of the part
+        // between two faces it cut last at.
+        thickest.laters.first().map(|later| {
+            let of_it: Vec<Later> = mine.iter().filter(|f| !f.on_edge()).filter_map(|f| f.later(later.index)).collect();
             let worst = of_it.iter().copied().reduce(further_short).unwrap_or(*later);
             let meets = of_it.iter().map(|l| l.meets).fold(0.0, f64::max);
             LastCut { short_by: worst.short_by, said_to: worst.said_to, meets, ..thickest.out.last_cut.clone().expect("found with the later step") }
-        }),
+        })
     };
     let cells: usize = mine.iter().map(|f| f.out.cells).sum();
     let cell_area = thickest.out.area / thickest.out.cells.max(1) as f64;
     Some(LeftBetween {
         places: mine.len(),
         thickest: thickest.out.thickest,
-        thinnest: read.out.thinnest,
-        said_to: read.out.said_to,
-        at: read.out.at,
+        thinnest: thinnest.and_then(|f| f.out.thinnest),
+        said_to: thinnest.and_then(|f| f.out.said_to),
+        perhaps_cut_through: mine.iter().any(|f| f.out.perhaps_cut_through),
+        thinnest_at: thinnest.map(|f| f.out.at),
+        at: thickest.out.at,
         area: rounded(cells as f64 * cell_area, 2),
-        between: read.out.between,
+        between: thickest.out.between,
         last_cut,
         largest: mine.iter().take(MOST_PLACES).map(|f| f.out.clone()).collect(),
     })
@@ -649,7 +663,7 @@ fn further_short(a: Later, b: Later) -> Later {
 /// other side and the place of the thickest; and over every place with an end
 /// that is an edge's, how far short at least, the depth that first meets, and
 /// the other side and the place there. A step told of both is told of the
-/// edge's last, and keeps it as its data: the one that is nearer to a break.
+/// edge's last ([`Ends::tell`] says which it keeps as its data).
 fn told(found: &[Found], steps: &[StepRun]) -> Vec<(usize, ShortOf, String)> {
     let mut told: Vec<(usize, bool)> = found.iter().flat_map(|f| f.laters.iter().map(|l| (l.index, f.on_edge()))).collect();
     told.sort_unstable();

@@ -844,16 +844,28 @@ underside):
   hole's wall is where the simulation's cells put it, so "never less than stands"
   holds along a view's depth only.
 - **A place with an edge's cut at an end is said by its least** (`thinnest`), over a
-  round hole's axis: `saidTo`, `perhapsCutThrough`, `at`, the two sides and the last cut
-  are of the cell it stands at. Every step that is the later at some of its cells is told
+  round hole's axis: `saidTo`, `at`, the two sides and the last cut are of the cell it
+  stands at. Every step that is the later at some of its cells is told
   by the least there, with the depth that first meets the edge's cut. `thickest` is given
   beside it as a fact: over a round hole it is the hole's wall falling away. A place
   between two faces is said by its thickest, as before.
 - **Broken into**: where a face's cut has reached the edge's in a column beside the place,
-  what stands there is that wall, not a web, and is not said nor told
-  (`between/broken.rs`). It is the floor that broke in that counts, on over the same
-  edge's cut: a shallower pocket beside it, or a pocket round a hole from above that goes
-  right through the edge's hole, still says the web it leaves.
+  what stands beside the break is said and told as any place is, by its least, with the fact
+  that it stands beside an opening (`brokenIntoBeside`). Only the wall of the edge's cut
+  falling away from the break, cube by cube, is no web, and is not said
+  (`between/broken.rs`): under the one level floor that broke in, no more than a cell
+  further from it a column, and only ever steeper. So a round hole's wall is not said, nor a
+  sloped roof's; the web over a narrower section of a stepped hole is, milled or drilled,
+  and so is that of a shallower pocket beside the break.
+  It errs to saying too much: past 45 degrees from its crown a round hole's wall falls by
+  more than a cell a column, and the strip there is said where it lies against the part; and
+  what stands beside a groove cut by a V-bit or a ball end that broke in is said.
+- **A step short of both kinds**, a web between two faces and one against an edge's cut, is
+  warned of both; `shortOf` holds the one whose depth that meets is the greater.
+- **A part with both kinds** gives its thickest over all its places, with that place's `at`,
+  `between` and `lastCut`; and beside it `thinnest`, the least against an edge's cut, with
+  its `saidTo` and `thinnestAt`. `perhapsCutThrough` is of any of its places, and of a place
+  where any of its cells is no thicker than that cell is said to.
 - **A part the cuts from an edge free** is warned of on the last step that cut on an edge,
   where nothing joins it at the end and no step was found to cut it loose
   (`between/freed.rs`): the simulation sees no step reach through. It is freed where the
@@ -881,7 +893,8 @@ The limits kept:
 
 **Slice 5c is built** (2026-12-22, core, wasm, the agent's words; of the page only the text
 of existing lines). Its done-tests are in the core (`build/tests/turned/edge_web.rs`,
-`edge_tabs.rs`, `between/tests/edge_webs.rs`, `stretches*.rs`, `views/tests/runs*.rs`).
+`edge_round.rs`, `edge_break.rs`, `edge_kinds.rs`, `edge_tabs.rs`,
+`between/tests/edge_webs.rs`, `edge_breaks.rs`, `stretches*.rs`, `views/tests/runs*.rs`).
 Left for a page slice, for the owner to see first: the `notSaid` line of tabs cut on an edge
 has no row on the card (it is a step's warning); the 3D view's difference picture after an
 edge cut was not looked at.

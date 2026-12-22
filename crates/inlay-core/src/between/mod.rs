@@ -27,8 +27,10 @@
 //!   ([`WebPlace::said_to`]), and is perhaps cut through where it is no more
 //!   than that. The side of an edge's cut is said, not its step
 //!   ([`edge_cuts`]). A place left between with such an end is said by its
-//!   least ([`WebPlace::thinnest`]), and not at all where a face's cut has
-//!   broken into the edge's there ([`broken`]). A part those cuts leave
+//!   least ([`WebPlace::thinnest`]). Where a face's cut has broken into the
+//!   edge's, the wall of the edge's cut falling away from the break cell by
+//!   cell is no web and is not said; a web that stands beside the break is, with
+//!   that fact ([`broken`]). A part those cuts leave
 //!   joined nowhere is said to be free on the last step that cut on an edge
 //!   ([`freed`]).
 //! - **Left between two sides** (`web`): a cell counts where a stretch of it
@@ -156,28 +158,37 @@ pub struct SideCheck {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeftBetween {
-    /// How many places, the thickest of what stands, and the area of all of
-    /// them.
+    /// How many places, the thickest of what stands over all of them, of
+    /// either kind, and the area of all. `at`, `between` and `last_cut` are of
+    /// the place it stands at, as that place has them ([`WebPlace`]).
     pub places: usize,
     pub thickest: f64,
     /// The least of what stands at the places an end of which is a cut from
-    /// an edge ([`WebPlace::thinnest`]): the one to read where it is there,
-    /// and what `said_to`, `at`, `between` and `last_cut` are of. None, and
-    /// left out, where every place is between two faces: they are then of the
-    /// thickest, the one to read.
+    /// an edge ([`WebPlace::thinnest`]): the one to read of those, beside
+    /// `thickest`, the one to read of places between two faces. `said_to` and
+    /// `thinnest_at` are of it. None, and left out with them, where every place
+    /// is between two faces.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinnest: Option<f64>,
-    /// How far the one to read is said to ([`WebPlace::said_to`]).
+    /// How far `thinnest` is said to ([`WebPlace::said_to`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said_to: Option<f64>,
+    /// Any of its places is perhaps cut through
+    /// ([`WebPlace::perhaps_cut_through`]). Left out where none is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub perhaps_cut_through: bool,
+    /// Where `thinnest` stands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinnest_at: Option<[f64; 2]>,
+    /// Of the thickest place, as are the two below.
     pub at: [f64; 2],
     pub area: f64,
-    /// The two sides that cut over one another at the place it is of, by
-    /// their numbers, the lower first: the same twice between two holes from
-    /// one edge.
+    /// The two sides that cut over one another there, by their numbers, the
+    /// lower first: the same twice between two holes from one edge.
     pub between: [usize; 2],
-    /// The later step of the list that cut there; at the thickest place with
-    /// how far it stops short over every place of the part it cut last at.
+    /// The later step of the list that cut there. Where that place is between
+    /// two faces, with how far it stops short over every such place of the
+    /// part it cut last at.
     pub last_cut: Option<LastCut>,
     /// The largest places, at most [`crate::against::MOST_PLACES`].
     pub largest: Vec<WebPlace>,
@@ -203,10 +214,15 @@ pub struct WebPlace {
     /// both ends are exact. The same beside every thickness said so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said_to: Option<f64>,
-    /// The one to read is no more than what it is said to: the place is
-    /// perhaps cut through. Left out where it is not.
+    /// The place is perhaps cut through: at a cell of it, not only where the
+    /// one to read is, what is left is no more than what that cell is said to.
+    /// Left out where it is not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub perhaps_cut_through: bool,
+    /// The face's cut has broken into the edge's cut beside it: what is left
+    /// here stands beside an opening ([`broken`]). Left out where it has not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub broken_into_beside: bool,
     /// Of the cells where it is as thick as the one to read, the one nearest
     /// their middle; `between` and `last_cut` of a place with an edge's cut
     /// at an end are read there.
@@ -239,7 +255,8 @@ pub struct LastCut {
 /// other side, in how many places, how far short at most, the depth that
 /// would meet it everywhere, and where the thickest is. Of the places with an
 /// edge's cut at an end, where it cut last at any: how far short at least, the
-/// depth that first meets it, and where that is.
+/// depth that first meets it, and where that is. Of a step short of both,
+/// the one whose `meets` is the greater; its warnings say both.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortOf {

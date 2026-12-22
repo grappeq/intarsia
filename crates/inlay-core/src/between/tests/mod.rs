@@ -13,6 +13,7 @@ use crate::turn::Axis;
 mod brass;
 mod cells;
 mod coarse;
+mod edge_breaks;
 mod edge_maps;
 mod edge_picture;
 mod edge_room;
