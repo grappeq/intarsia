@@ -87,6 +87,9 @@ use crate::turn::{side_name, Face, Lie};
 mod cubes;
 mod own;
 pub(crate) mod runs;
+// Slice 6f calls it, where a list turns to a slant; until then only the tests.
+#[cfg_attr(not(test), expect(dead_code))]
+mod walk;
 
 pub use cubes::Side;
 

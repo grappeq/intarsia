@@ -1,0 +1,321 @@
+//! The walk of `views/walk.rs` held to what it promises: that it never says
+//! less than stands, and that what it says reaches no further past it than a
+//! box seen across, with none of the skins two cuts leave between them. The
+//! cross-sections are drawn fine in `drawn`.
+
+use super::*;
+use crate::views::walk::{underside, walk, Bar, Rectangle, Section, View, SLIVER};
+
+pub(super) mod drawn;
+
+use drawn::{bar, cases, coming, cut_from, hold, pocketed, sections, seen, within, Dice, Material};
+
+/// The view at `angle` before and after the walk.
+fn walked(bar: &Bar<impl Section>, views: &[View], angle: f64) -> (View, View) {
+    let before = coming(bar, views, angle);
+    let mut up = before.clone();
+    walk(bar, views, &mut up);
+    (before, up)
+}
+
+/// The directions the sweeps read at, besides the quarter turns.
+fn round() -> impl Iterator<Item = f64> {
+    (0..360).step_by(7).chain([90, 180, 270]).map(f64::from)
+}
+
+/// Nothing less than stands, and enough was looked at to say so.
+fn holds(bar: &Bar<Rectangle>, held: &[View], own: &[View], up: f64) {
+    let (before, said) = walked(bar, held, up);
+    let seen = hold(bar, own, &before, &said, 4, false);
+    assert!(seen.points > 100_000, "{} points", seen.points);
+    assert_eq!(seen.less, 0, "read at {up}");
+    let lowered = said.map.z.iter().zip(&before.map.z).filter(|(z, was)| z < was).count();
+    assert!(lowered > 50, "read at {up}: {lowered} cells lowered");
+    // The check sees a view that says too little.
+    let mut low = said.clone();
+    low.map.z.iter_mut().for_each(|z| *z -= bar.cell as f32 / 2.0);
+    assert!(hold(bar, own, &before, &low, 4, false).less > 0, "read at {up}");
+}
+
+/// Over sections drawn finer, at angles that are quarter turns and that are
+/// not.
+#[test]
+fn the_walk_never_says_less_than_stands() {
+    for (angles, up) in [(vec![0.0], 30.0), (vec![0.0, 90.0], 45.0), (vec![0.0, 270.0], 90.0), (vec![0.0, 107.0, 211.0], 322.0), (vec![0.0, 60.0, 300.0], 0.0)] {
+        let (bar, views) = sections(12, &angles);
+        holds(&bar, &views, &views, up);
+    }
+}
+
+/// The same of a bar cut by the simulation from six directions as a list
+/// would cut it, each view lowered by the ones before: against each view's
+/// own cuts, nothing rounded.
+#[test]
+fn a_bar_cut_from_six_directions_is_never_said_less_than_stands() {
+    let bar = bar([30.0, 23.3, 17.1], 0.5);
+    let (held, own) = cut_from(&bar, &[0.0, 270.0, 45.0, 180.0, 90.0, 120.0]);
+    for up in [30.0, 210.0, 45.0, 0.0] {
+        holds(&bar, &held, &own, up);
+    }
+}
+
+/// How far what is said reaches past what stands, for every case of the
+/// plan's table, slab by slab: the ignored
+/// `measure_how_far_a_slant_reaches_past` on fewer sections, drawn half as
+/// fine. There are enough that skins come up where the walk has no rules.
+#[test]
+fn what_is_said_reaches_no_further_than_a_box_seen_across() {
+    for (name, angles, up) in cases() {
+        let (bar, views) = sections(40, &angles);
+        let (before, said) = walked(&bar, &views, up);
+        let held = hold(&bar, &views, &before, &said, 8, true);
+        assert_eq!(held.less, 0, "{name}");
+        for (which, off) in [("read", &held.read), ("own", &held.own)] {
+            assert!(off.len() > 100, "{name}, {which}: {} places", off.len());
+            let (nearly, all) = (within(off, 0.99), within(off, 1.0));
+            assert!(nearly <= 1.4 && all <= 2.0, "{name}, {which}: 99 of 100 within {nearly:.2} cells, the furthest {all:.2}");
+        }
+    }
+}
+
+/// Points just under the surfaces and just inside the corners two cuts leave,
+/// where a wrong rounding would show first and points on a grid do not come:
+/// said to stand from every side and from below.
+#[test]
+fn material_just_under_a_surface_is_said_to_stand() {
+    let mut dice = Dice(0x5DEE_CE66_D1CE_B00C);
+    for angles in [vec![0.0, 90.0], vec![0.0, 180.0, 90.0, 270.0], vec![0.0, 30.0, 210.0], vec![10.0, 107.0, 211.0, 287.0, 301.5]] {
+        let bar = bar([6.0 * 0.37, 41.3 * 0.37, 33.8 * 0.37], 0.37);
+        let views = pocketed(&bar, &angles, &mut dice);
+        let material = Material::of(&bar, &views);
+        let mut points = Vec::new();
+        while points.len() < 4000 {
+            let view = &views[dice.throw(0.0, views.len() as f64) as usize];
+            let map = &view.map;
+            let (x, j) = (dice.throw(0.0, map.nx as f64) as usize, dice.throw(0.0, map.ny as f64) as usize);
+            // Near an end of the cell as often as within it.
+            let end = [2.5 * SLIVER, map.cell - 2.5 * SLIVER, dice.throw(0.0, map.cell)][dice.throw(0.0, 3.0) as usize];
+            let u = map.start[1] + j as f64 * map.cell + end;
+            let v = f64::from(map.z[j * map.nx + x]) + bar.section.half(view.angle)[1] - 2.5 * SLIVER;
+            let at = seen(-view.angle, [u, v]);
+            if material.stands(at, x) {
+                points.push((at, x));
+            }
+        }
+        for up in round() {
+            covers(&bar, &views, up, &points);
+        }
+    }
+}
+
+/// That the view read at `up`, and the underside there, leave every one of
+/// `points` standing.
+fn covers(bar: &Bar<impl Section>, views: &[View], up: f64, points: &[([f64; 2], usize)]) {
+    let (_, said) = walked(bar, views, up);
+    let mut below = coming(bar, views, (up + 180.0) % 360.0);
+    let under = underside(bar, views, &mut below);
+    let high = bar.section.half(up)[1];
+    for &(at, x) in points {
+        let [u, v] = seen(up, at);
+        let j = ((u - said.map.start[1]) / said.map.cell) as usize;
+        let k = j * said.map.nx + x;
+        let (top, low) = (f64::from(said.map.z[k]) + high, f64::from(under[k]) + high);
+        assert!(low <= v && v <= top, "read at {up}: {at:?} of slab {x} stands at {v}, said from {low} to {top}");
+    }
+}
+
+const CELL: f64 = 0.5;
+
+/// A bar 20 by 20 cells and one long, not cut.
+fn small() -> Bar<Rectangle> {
+    bar([CELL, 20.0 * CELL, 20.0 * CELL], CELL)
+}
+
+/// The view of `bar` from `angle` cut down to `v` above the middle over the
+/// cells from `u0` to `u1`.
+fn dug(bar: &Bar<impl Section>, angle: f64, [u0, u1]: [f64; 2], v: f64) -> View {
+    let mut view = bar.fresh(angle);
+    let high = bar.section.half(angle)[1];
+    let map = &mut view.map;
+    for j in 0..map.ny {
+        let u = map.start[1] + (j as f64 + 0.5) * map.cell;
+        if (u0..u1).contains(&u) {
+            map.z[j * map.nx] = map.z[j * map.nx].min((v - high) as f32);
+        }
+    }
+    view
+}
+
+/// That what is said of `views`, read at any angle, reaches no more than two
+/// cells past what stands.
+fn no_skin(bar: &Bar<Rectangle>, views: &[View]) {
+    for up in round() {
+        let (before, said) = walked(bar, views, up);
+        let held = hold(bar, views, &before, &said, 16, true);
+        assert_eq!(held.less, 0, "read at {up}");
+        for off in [&held.read, &held.own] {
+            assert!(within(off, 1.0) <= 2.0, "read at {up}: {:.2} cells", within(off, 1.0));
+        }
+    }
+}
+
+/// Cuts from 90 and 270 that meet inside a box leave nothing between them,
+/// though neither takes the box; nor do they where they leave less than is
+/// taken as cut through.
+#[test]
+fn a_skin_between_two_opposite_cuts_is_gone() {
+    let bar = small();
+    for apart in [0.0, 0.9e-4] {
+        // The upper quarter of the bar, from the back to 0.8 past the middle
+        // and from the front to the same place.
+        let views = [dug(&bar, 90.0, [-5.0, -2.5], 0.8), dug(&bar, 270.0, [2.5, 5.0], -0.8 + apart)];
+        let (_, said) = walked(&bar, &views, 0.0);
+        assert!(said.map.z.iter().all(|&z| z == -2.5), "{:?}", said.map.z);
+        let under = underside(&bar, &views, &mut bar.fresh(180.0));
+        assert!(under.iter().all(|&z| z == -10.0), "{under:?}");
+        no_skin(&bar, &views);
+    }
+}
+
+/// A wall left between the same cuts, however thin, stands over its cell and
+/// no other.
+#[test]
+fn a_thin_wall_between_two_opposite_cuts_stands() {
+    let bar = small();
+    for apart in [5e-4, 0.05] {
+        let views = [dug(&bar, 90.0, [-5.0, -2.5], 0.8), dug(&bar, 270.0, [2.5, 5.0], -0.8 + apart)];
+        let (_, said) = walked(&bar, &views, 0.0);
+        for (j, &z) in said.map.z.iter().enumerate() {
+            assert_eq!(z, if j == 11 { 0.0 } else { -2.5 }, "column {j}");
+        }
+        for up in round() {
+            covers(&bar, &views, up, &[([0.8 - apart / 2.0, 3.7], 0), ([0.8 - apart / 2.0, 4.99], 0)]);
+        }
+    }
+}
+
+/// A ledge from above, down to 0.1 over the middle, and a slot from the back
+/// under it, up to 0.5: they overlap by less than a box is wide at a slant.
+#[test]
+fn a_skin_between_cuts_at_right_angles_is_gone() {
+    let bar = small();
+    let views = [dug(&bar, 0.0, [0.0, 5.0], 0.1), dug(&bar, 90.0, [-0.5, 0.5], 0.0)];
+    // Turned up by 30, 45 and 60, a column through both sees down past where
+    // they overlap, to the floor of the slot.
+    for (up, at) in [(30.0, [1.5, 0.3]), (45.0, [1.5, 0.3]), (60.0, [2.5, 0.3])] {
+        let (_, said) = walked(&bar, &views, up);
+        let [u, v] = seen(up, at);
+        let j = ((u - said.map.start[1]) / CELL) as usize;
+        let top = f64::from(said.map.z[j]) + bar.section.half(up)[1];
+        assert!(top < v - 0.5 * CELL, "read at {up}: said {top}, the skin at {v}");
+    }
+    no_skin(&bar, &views);
+}
+
+/// The same two pockets short of one another leave a web between them, which
+/// stands however thin it is; and so does what three cuts leave of a box in a
+/// corner none of them reaches.
+#[test]
+fn what_cuts_at_a_slant_leave_of_a_box_stands() {
+    let bar = small();
+    for thick in [6e-4, 0.03] {
+        let views = [dug(&bar, 0.0, [0.0, 3.0], 0.5 + thick), dug(&bar, 90.0, [-0.5, 2.0], 0.0)];
+        let web = 0.5 + thick / 2.0;
+        for up in round() {
+            covers(&bar, &views, up, &[([0.3, web], 0), ([1.5, web], 0), ([2.9, web], 0)]);
+        }
+    }
+    // From 0, 120 and 240 to the same small way past the middle, over all of
+    // the bar: a triangle about the middle is left, less than a box large.
+    for left in [4e-4, 0.05] {
+        let views = [0.0, 120.0, 240.0].map(|angle| dug(&bar, angle, [-9.0, 9.0], left));
+        for up in round() {
+            covers(&bar, &views, up, &[([0.0, 0.0], 0)]);
+        }
+        no_skin(&bar, &views[..2]);
+    }
+    // To short of the middle, nothing is.
+    let views = [0.0, 120.0, 240.0].map(|angle| dug(&bar, angle, [-9.0, 9.0], -0.05));
+    for up in round() {
+        let (_, said) = walked(&bar, &views, up);
+        let through = (-2.0 * bar.section.half(up)[1]) as f32;
+        assert!(said.map.z.iter().all(|&z| z == through), "read at {up}: {:?}", said.map.z);
+    }
+}
+
+/// A box a view takes whole is passed without the others, and the view's own
+/// height is kept where it lies within the box that stands.
+#[test]
+fn an_uncut_bar_and_a_views_own_heights_are_kept() {
+    let bar = small();
+    for up in round() {
+        let (before, said) = walked(&bar, &[], up);
+        assert_eq!(before.map, said.map, "read at {up}");
+        let (before, said) = walked(&bar, &[bar.fresh(0.0), bar.fresh(40.0)], up);
+        assert_eq!(before.map, said.map, "read at {up}");
+    }
+    let views = [dug(&bar, 40.0, [-3.0, 3.0], 1.234)];
+    let (before, said) = walked(&bar, &views, 40.0);
+    assert_eq!(before.map, said.map);
+}
+
+/// The underside is the view from below in the cells of the one up.
+#[test]
+fn the_underside_is_read_from_below() {
+    let bar = bar([4.0 * 0.37, 41.3 * 0.37, 33.8 * 0.37], 0.37);
+    let views = pocketed(&bar, &[0.0, 75.0, 200.0], &mut Dice(77));
+    for up in [20.0, 33.0, 90.0, 255.0] {
+        let (_, top) = walked(&bar, &views, up);
+        let (_, below) = walked(&bar, &views, (up + 180.0) % 360.0);
+        let under = underside(&bar, &views, &mut coming(&bar, &views, (up + 180.0) % 360.0));
+        let (nx, ny) = (top.map.nx, top.map.ny);
+        let t = 2.0 * bar.section.half(up)[1];
+        for j in 0..ny {
+            for i in 0..nx {
+                let (z, low) = (f64::from(top.map.z[j * nx + i]), f64::from(under[j * nx + i]));
+                close(low, -t - f64::from(below.map.z[(ny - 1 - j) * nx + i]), "the underside");
+                // Open from above and from below in the same cells.
+                assert_eq!(z <= -t + 1e-3, low >= -1e-3, "read at {up}, cell {i}, {j}: {z} over {low}");
+                assert!(low <= z || low >= -1e-3, "read at {up}, cell {i}, {j}: {z} over {low}");
+            }
+        }
+    }
+}
+
+/// A round section, as a later slice brings one: the walk asks no more of a
+/// bar's shape than its trait gives.
+#[derive(Clone, Copy)]
+struct Round(f64);
+
+impl Section for Round {
+    fn half(&self, _: f64) -> [f64; 2] {
+        [self.0; 2]
+    }
+
+    fn roof(&self, _: f64, u0: f64, u1: f64) -> f64 {
+        let u = 0f64.clamp(u0.min(self.0), u1.max(-self.0)).clamp(-self.0, self.0);
+        (self.0 * self.0 - u * u).sqrt()
+    }
+}
+
+#[test]
+fn a_round_bar_is_read_by_the_same_walk() {
+    let bar = Bar { len: 4.0 * 0.37, cell: 0.37, section: Round(7.7) };
+    let mut dice = Dice(4711);
+    let views = pocketed(&bar, &[0.0, 140.0, 251.0], &mut dice);
+    let material = Material::of(&bar, &views);
+    let mut points = Vec::new();
+    for _ in 0..20_000 {
+        let (at, x) = ([dice.throw(-7.7, 7.7), dice.throw(-7.7, 7.7)], dice.throw(0.0, 4.0) as usize);
+        if material.stands(at, x) {
+            points.push((at, x));
+        }
+    }
+    assert!(points.len() > 5000, "{}", points.len());
+    for up in round() {
+        covers(&bar, &views, up, &points);
+    }
+    // Uncut, its boxes at the rim keep the height of the rim.
+    let (before, said) = walked(&bar, &[bar.fresh(0.0)], 31.0);
+    assert_eq!(before.map, said.map);
+}
