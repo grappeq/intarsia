@@ -16,6 +16,7 @@ mod coarse;
 mod edge_maps;
 mod edge_picture;
 mod edge_room;
+mod edge_unchecked;
 mod edges;
 mod joins;
 mod mirror;

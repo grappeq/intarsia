@@ -13,14 +13,32 @@ import { Mcp, safeName } from "../src/mcp.js";
 const TOKEN = "test-token-0123456789";
 const APP = "https://grappeq.github.io";
 // Below every system's range for outgoing connections (Linux from 32768, Windows and macOS from 49152): a port in that range can be taken, for a moment, by a request another test makes, and the relay then does not listen.
-let nextPort = 23910;
+// A block of ports for each run, by its process: two runs at once would else meet on the same ones, and a port one run closes to have it taken over could be taken by the other.
+let nextPort = 20000 + (process.pid % 300) * 40;
 const open = [];
 after(() => open.forEach((link) => link.close()));
 
-async function relay({ port = nextPort++, remembered = [], out = null, goneMs = 300, config = mkdtempSync(join(tmpdir(), "intarsia-mcp-config-")) } = {}) {
-  const link = new SharedLink({ port, token: TOKEN, origins: [APP], version: "9.9.9", retryMs: 100, goneMs, pollMs: 200 });
+/** A link that holds a port no one else does: another run of these tests on this computer has the same ports and token, and a link that joined its relay would see its page. */
+async function ownLink(goneMs) {
+  for (;;) {
+    const port = nextPort++;
+    const link = new SharedLink({ port, token: TOKEN, origins: [APP], version: "9.9.9", retryMs: 100, goneMs, pollMs: 200 });
+    await link.start();
+    if (link.role === "holder") return { link, port };
+    link.close();
+  }
+}
+
+/** A relay on a port of its own, or, given a port, beside whatever holds it. */
+async function relay({ port: given, remembered = [], out = null, goneMs = 300, config = mkdtempSync(join(tmpdir(), "intarsia-mcp-config-")) } = {}) {
+  let link, port;
+  if (given === undefined) ({ link, port } = await ownLink(goneMs));
+  else {
+    port = given;
+    link = new SharedLink({ port, token: TOKEN, origins: [APP], version: "9.9.9", retryMs: 100, goneMs, pollMs: 200 });
+    await link.start();
+  }
   open.push(link);
-  await link.start();
   const sent = [];
   const dir = mkdtempSync(join(tmpdir(), "inlay-mcp-"));
   const mcp = new Mcp({ link, options: { app: `${APP}/intarsia/`, port, out }, token: TOKEN, version: "9.9.9", send: (m) => sent.push(m), cwd: dir, remembered, config });
@@ -611,11 +629,15 @@ test("a bad token is reported under the name of the variable that was read", () 
 
 /** A server on `port` standing for what holds it. */
 async function holder(handler) {
-  const server = createServer(handler);
-  const port = nextPort++;
-  await new Promise((r) => server.listen(port, "127.0.0.1", r));
-  after(() => server.close());
-  return port;
+  for (;;) {
+    const server = createServer(handler);
+    const port = nextPort++;
+    // Taken by another run of these tests: the next one.
+    const got = await new Promise((r) => server.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
+    if (!got) continue;
+    after(() => server.close());
+    return port;
+  }
 }
 
 test("a port held by an old copy, or by another program, is said so", async () => {
