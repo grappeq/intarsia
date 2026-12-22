@@ -1039,6 +1039,10 @@ is in "Open, for the owner" at its end.
 3. **The walk first, the cubes kept for right angles**, as "Measured" settles.
 4. **The material on the axis is a rectangular bar centred on the axis, or a round bar**,
    both from the start. A bar held off the axis is not asked for.
+5. **X0 is the Controller's own point by the headstock**, with 0 and 0 typed in its
+   origin dialog; the bar's distance from it is typed in the app. Decided later that day,
+   after the firmware and the Controller were read. The machine is a Carvera Air on the
+   community firmware and Controller.
 
 Also of that day: slice 6 comes before slice 4, and no file with an A is given out before
 the tries on the machine.
@@ -1416,8 +1420,8 @@ What it changes here is written into the parts below, each marked "from the read
   origin for the 4th axis gives with 0 and 0 typed. The stock's origin along X is not
   offered on the axis, and every X of a file is the place along the bar plus
   `base.fromX0`. So the chuck stands at a place the file knows, and what the operator
-  types at the Controller is the same for every bar: 0 and 0. The other way, X0 at the
-  bar's end and the distance typed in the Controller's dialog, is open for the owner. The lines a file says before it is run of Z0 on the bed and of
+  types at the Controller is the same for every bar: 0 and 0. Decided by the owner on
+  2026-12-22, over X0 at the bar's end with the distance typed in the Controller. The lines a file says before it is run of Z0 on the bed and of
   the automatic probe (`build/mod.rs`, `origin_before`, `origin_probe_before`, and their
   like in `build/output.rs`) are not said on the axis: the axis has its own.
 - **What the file says before it is run, on the axis**, from the reading, as short
@@ -1855,12 +1859,9 @@ Each with what is recommended. None is decided here.
 12. **Tabs on a bar**: a step with tabs is built on the axis as any step; whether they
     hold is not said at a slant. Recommended: build them, and say in the step's detail
     that they are not checked there.
-13. **X0 along the bar** (from the reading): at the Controller's own point by the
-    headstock, with the bar's distance from it typed in the app. Recommended: what is
-    typed at the Controller is then 0 and 0 for every bar, and the chuck stands where
-    the file thinks. Either way something is typed at the Controller, whose dialog opens
-    with the last job's origin. The other way is X0 at the bar's end and the distance
-    typed there.
+13. **X0 along the bar**: decided 2026-12-22. At the Controller's own point by the
+    headstock, 0 and 0 typed there for every bar, and the bar's distance from it typed in
+    the app.
 14. **Which machine and module**: a Carvera Air, said by the owner on 2026-12-22. Still
     open: whether its module has a home switch, which the machine itself reports and the
     second try reads. The spot the Z probe touches, where the chuck lies from X0, the steps a
