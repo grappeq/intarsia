@@ -1123,6 +1123,96 @@ tuned, so it is the walk first, not the squares ruled out.
   as built, which does more. They stay since
   they are built, are held by tests, and know where two opposite views meet.
 
+**The core's walk with its rules, measured the same day** (2026-12-22, sub-slice 6b).
+The walk is in the core (`views/walk.rs`, its rules in `views/walk/rules.rs`), still
+called by no list. Everything above is of the prototypes and stands as it was taken. The
+same tests, bars, cuts, sections and seed; native, release, one thread, the same machine.
+
+**The time of a turn to 30°**, best / median / worst of 9 runs, ms, beside the prototype's
+numbers from above:
+
+| Cut from | The core's walk: the view up | The prototype's | The core's walk: all | The prototype's |
+|---|---|---|---|---|
+| **Lying, cell 0.12.** A quarter turn as built: 92 / 93 / 97 onto the edge | | | | |
+| 0° | 33 / 34 / 35 | 28 / 28 / 29 | 61 / 65 / 77 | 49 / 49 / 50 |
+| 0°, 270° | 35 / 36 / 37 | 30 / 30 / 34 | 86 / 87 / 101 | 59 / 60 / 62 |
+| 0°, 270°, 45° | 70 / 79 / 88 | 61 / 62 / 64 | 165 / 169 / 183 | 120 / 120 / 124 |
+| The four quarter turns | 49 / 50 / 55 | 40 / 41 / 44 | 173 / 181 / 193 | 125 / 126 / 129 |
+| Those, 45° and 120° | 136 / 137 / 155 | 116 / 119 / 131 | 445 / 460 / 474 | 319 / 320 / 328 |
+| **Lying, cell 0.1.** A quarter turn as built: 180 / 218 / 234 onto the edge | | | | |
+| 0° | 52 / 55 / 113 | 46 / 47 / 50 | 107 / 125 / 173 | 77 / 81 / 89 |
+| 0°, 270° | 60 / 62 / 68 | 48 / 48 / 49 | 125 / 132 / 170 | 91 / 92 / 94 |
+| 0°, 270°, 45° | 117 / 157 / 172 | 101 / 102 / 105 | 249 / 252 / 274 | 190 / 191 / 195 |
+| The four quarter turns | 75 / 76 / 79 | 63 / 63 / 67 | 260 / 268 / 294 | 193 / 194 / 196 |
+| Those, 45° and 120° | 219 / 219 / 271 | 189 / 190 / 193 | 677 / 686 / 705 | 512 / 516 / 522 |
+| **Upright, cell 0.1.** A quarter turn as built: 169 / 171 / 294 onto the edge | | | | |
+| 0° | 56 / 57 / 59 | 52 / 54 / 58 | 106 / 108 / 113 | 97 / 98 / 101 |
+| 0°, 270° | 59 / 61 / 74 | 56 / 56 / 83 | 135 / 138 / 149 | 114 / 118 / 128 |
+| 0°, 270°, 45° | 226 / 232 / 240 | 237 / 285 / 357 | 470 / 482 / 492 | 466 / 488 / 498 |
+| The four quarter turns | 115 / 118 / 130 | 108 / 109 / 112 | 324 / 329 / 338 | 271 / 273 / 281 |
+| Those, 45° and 120° | 417 / 426 / 454 | 399 / 402 / 416 | 1162 / 1183 / 1188 | 1030 / 1037 / 1051 |
+
+- **The view up alone takes 0.8 to 1.5 times what the prototype took**, by the medians,
+  and all a turn reads 1.0 to 1.5 times. The 1.5 of the view up is one case, 0°, 270° and
+  45° cut at 0.1, whose best run is 1.2 times the prototype's best; the others are within
+  1.3. So rule 2 asks all the views, and the way back to two at a time is not needed.
+- **The machine was not quiet**: another session built on it. Each number is of the pass,
+  of four at different moments, with the lowest median. In the other passes the same case
+  took mostly up to 2.5 times as long, and up to 3.7 times.
+- The view up for the quarter turn itself takes 30 ms lying at 0.12, 50 at 0.1 and 83
+  upright, median.
+- What keeps the rules cheap: nine points of the box are asked first, and one that no view
+  holds as cut settles that it stands; and a column cut to the same heights as the one
+  before it takes that one's answer. How many boxes come past both is not counted.
+
+**A bar with most of it cut away**: the lying bar carved from the four quarter turns to
+about two thirds of the way to the axis, in waves both ways, so that no two columns are
+the same. Best / median / worst of 5 runs, of the best of four passes:
+
+| Cell | Boxes a column | The view up | All a turn reads |
+|---|---|---|---|
+| 0.12 | 360 | 966 / 983 / 1003 ms | 4.6 / 6.0 / 13.1 s |
+| 0.1 | 432 | 1672 / 1690 / 1812 ms | 6.6 / 6.8 / 10.2 s |
+
+- That is 1.6 ns a box, so most of it is the going down through the air and not the rules
+  (reasoned from the count, not timed apart). With the
+  other session building, the medians of the other passes were 1.8 to 4.4 s for the view
+  up and 6.7 to 24 s for all.
+- So a turn of such a bar takes seconds. Nothing was done about it: a walk that passes
+  several boxes of air at once was not tried.
+
+**How far what is said reaches past what stands**, in cells, middle / 95 of 100 / 99 of
+100 / furthest, where the height is read from another view and where it is the view's own:
+
+| Cut from, read at | Read from another view | The view's own |
+|---|---|---|
+| 0°, read at 30° | 0.64 / 1.13 / 1.26 / 1.37 | 0.31 / 0.76 / 0.85 / 1.15 |
+| 0°, read at 45° | 0.71 / 1.19 / 1.33 / 1.41 | 0.35 / 0.71 / 0.71 / 1.02 |
+| 0°, read at 60° | 0.66 / 1.15 / 1.27 / 1.37 | 0.31 / 0.75 / 0.85 / 1.32 |
+| 0°, read at 90° | 0.00 / 0.06 / 0.62 / 1.00 | 0.06 / 0.06 / 0.06 / 0.94 |
+| 0°, 30° and 330°, read at 0° | 0.64 / 1.12 / 1.25 / 1.39 | 0.06 / 0.06 / 0.73 / 1.34 |
+| 0°, 45° and 315°, read at 0° | 0.71 / 1.19 / 1.33 / 1.41 | 0.06 / 0.06 / 0.75 / 1.41 |
+| 0°, 60° and 300°, read at 0° | 0.67 / 1.15 / 1.26 / 1.37 | 0.06 / 0.06 / 0.59 / 1.34 |
+| 0° and 90°, read at 30° | 0.66 / 1.13 / 1.26 / 1.37 | 0.31 / 0.75 / 0.85 / 1.27 |
+| 0° and 90°, read at 45° | 0.73 / 1.19 / 1.33 / 1.42 | 0.35 / 0.71 / 0.71 / 1.02 |
+| 0° and 90°, read at 60° | 0.66 / 1.15 / 1.27 / 1.41 | 0.31 / 0.78 / 0.85 / 1.32 |
+| 0°, 90° and 270°, read at 0° | 0.00 / 0.06 / 0.62 / 1.00 | 0.06 / 0.06 / 0.06 / 1.00 |
+
+- **99 of 100 places lie within 1.33 cells and the furthest within 1.42**, a box seen
+  across, in every case and for both kinds of height. No skin is left. The prototype, run
+  again beside it, had them up to 7.97 where read, and up to 8.18 where a view's own.
+- **Never less than stands**: 0 of 52 to 66 million points a case.
+- **The 5 cells found above with 0°, 90° and 270° cut were no skin.** They are one column,
+  16 of 81,632 places, over a wall that does stand between the cut from 270° and a pocket
+  from 0°, 0.0033 mm thick: less than the points the section is drawn on lie apart, so the
+  drawing did not have it. The measurement now looks closer, up to 1024 points a cell,
+  wherever it finds nothing within two cells, and says at how many places a wall too thin
+  to be drawn was found: 16 in that case, none in the others. The walk says the wall
+  stands, as it is to. So these sections had no skin between 90° and 270° at all: that
+  one is held by a test of its own, `a_skin_between_two_opposite_cuts_is_gone`.
+- **In the normal suite** `what_is_said_reaches_no_further_than_a_box_seen_across` holds
+  1.4, 2 and never less for every row, read and own, on 40 sections drawn 8 times finer.
+
 ### Not settled by reading
 
 - **Who makes a part's map for an edge**: settled in slice 5b, see "Slice 5b is built"
@@ -1429,14 +1519,15 @@ Where it meets the code: `against.rs` (`Grid::of_lies`, `Grid::as_lying`, `Grid:
 
 ### The walk, and where two cuts meet
 
-The walk of the prototype (`slant_measure/reader.rs`, `walk`) moves into the core as the
-reader of a list with a slant. Down each column of the view that comes up, a row along X
-at a time, box by box: every other view is asked whether the box lies wholly above its
-surface, to the first box of which none says so. The view's own height stands where that
-is lower. The underside is found the same way from below.
+The walk is in the core (`views/walk.rs`) as the reader of a list with a slant, built in
+6b from the prototype's; 6f calls it. Down each column of the view that comes up, a row
+along X at a time, box by box: every other view is asked whether the box lies wholly
+above its surface, to the first box of which none says so. The view's own height stands
+where that is lower. The underside is found the same way from below.
 
-It gets three rules the prototype has not. Each only ever takes away what some view
-itself holds as cut, so the stock is still never said less than stands.
+It has three rules the prototype had not (`views/walk/rules.rs`). Each only ever takes
+away what some view itself holds as cut, so the stock is still never said less than
+stands.
 
 1. **Two opposite views are asked together.** Half a turn apart they meet cell for cell,
    so over each row the pair leaves one stretch of material between a top and an
@@ -1454,22 +1545,26 @@ itself holds as cut, so the stock is still never said less than stands.
 3. **It is asked only of the box the walk would stop at.** A box some view says is gone
    whole is passed as now.
 
-- **What it is to come to**: with rule 2 a box stands only where it holds a point no view
-  holds as cut. Then what is said reaches past what stands by a box seen across, about a
-  cell and a half at the worst angle, with no skins. **Reasoned, not measured.** The
-  measurement of "Measured" is run again on the walk with its rules as the sub-slice's
-  first work, and its done-test names the numbers.
-- **What it costs is not known.** The stopping box is asked once more in every column, so
-  the time of a turn may come to about half as much again. If it more than doubles the
-  times of "Measured", rule 2 is kept to two views at a time and the furthest distance it
-  then leaves is written here.
-- **A bar with most of it cut away** is still not timed: by the count of "Measured", 300
-  boxes a column would be seconds. The sub-slice times one and writes it here.
-- **Never less than stands** is held by the two quick tests there are, and by a test of
-  the walk against a cross-section drawn fine, a slab at a time.
+- **As built, rules 1 and 2 are one.** What is left of the box is cut exactly along each
+  view's rows, so asking two opposite views one after the other is asking them together,
+  and each view needs asking only once, in any order. Each surface is taken half of
+  `sim::THROUGH` lower than it is, so that a row two opposite views have opened, by that
+  measure, leaves nothing. The box is first cut to the bar's own section and to its own
+  column's height.
+- **What it came to**: a box stands only where it holds a point no view holds as cut, but
+  for that half of `THROUGH`. What is said reaches past what stands by a box seen across,
+  1.42 cells at the furthest and 1.33 at 99 of 100 places, with no skins: measured, in
+  "Measured", "The core's walk with its rules".
+- **What it costs**: the view up alone takes 0.8 to 1.5 times what the prototype took, so
+  rule 2 asks every view and is not kept to two at a time.
+- **A bar with most of it cut away** takes 1.0 s at 0.12 mm and 1.7 s at 0.1 for the view
+  up alone, at 360 and 432 boxes a column, and 6 to 7 s for all a turn reads.
+- **Never less than stands** is held by the two quick tests of the prototype, moved to the
+  walk (`views/tests/walk.rs`), by the walk against a cross-section drawn fine, a slab at
+  a time, and by points just under the surfaces, read from every side and from below.
 
-Where it meets the code: a new file in `views/` for the walk and one for its rules, with
-the prototype's tests moved to hold them; `views/tests/slant_measure/reader.rs` keeps the
+Where it meets the code: `views/walk.rs` for the walk and `views/walk/rules.rs` for its
+rules, held by `views/tests/walk.rs`; `views/tests/slant_measure/reader.rs` keeps the
 squares for measuring only. `views/cubes.rs` is not touched.
 
 ### The turn in the project file (version 25)
