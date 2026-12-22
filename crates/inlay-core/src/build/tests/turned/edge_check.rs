@@ -7,7 +7,7 @@
 //! Each case at a size of whole cells and at one that is not, a test a case.
 
 use super::through_a_list::{cuts, drilling, placing, plate, taken, taken_on_edges, turn, ACROSS, AT, LIFT, OFF, OVER, UP, WHOLE};
-use crate::between::end::{NOT_SAID_AFTER_EDGE, NOT_SAID_ON_EDGE};
+use crate::between::end::NOT_SAID_ON_EDGE;
 use crate::timeline::Timeline;
 use crate::turn::tests::edges::HOLE;
 use crate::turn::{Axis, Face};
@@ -68,8 +68,8 @@ fn too_deep_into_an_edge(size: [f64; 3], ends: Ends) {
         let on_edge = turned.sides.iter().find(|s| s.side == side).unwrap_or_else(|| panic!("{why}: no side {side}"));
         assert_eq!(on_edge.face, Face::Front, "{why}");
         assert!(turned.not_checked_on.is_empty() && !on_edge.not_checked, "{why}: {:?}", turned.not_checked_on);
-        let unsaid = if ends == Ends::Laid { NOT_SAID_AFTER_EDGE } else { NOT_SAID_ON_EDGE };
-        assert_eq!(turned.not_said, [unsaid.to_string()], "{why}");
+        let unsaid = if ends == Ends::Laid { vec![] } else { vec![NOT_SAID_ON_EDGE.to_string()] };
+        assert_eq!(turned.not_said, unsaid, "{why}");
         let end = on_edge.end.unwrap_or_else(|| panic!("{why}: no end said of the front edge"));        if past == 0.0 {
             assert!(went.against[0].cut_into.is_none(), "{why}: {:?}", went.against[0]);
             assert!(on_edge.tied.is_none() && check.tied.is_none() && end.cut_into.is_none(), "{why}: {on_edge:?}");

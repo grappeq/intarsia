@@ -1,13 +1,18 @@
 //! What is left between two sides: the cells that count, the places they
 //! make, and the step of each face that last cut each cell.
+//!
+//! What counts of a cell is a stretch of its column ([`super::stands`]) cut at
+//! both ends: from a face, or by a view at right angles, a cut from an edge.
+//! A round hole from an edge leaves such a stretch over its whole width, thin
+//! over its axis and as much thicker beside it as the hole's wall falls away.
 
 use std::collections::HashMap;
 
-use super::stands::Stands;
+use super::stands::{EndAt, Stands, Stretch};
 use crate::against::{ModelMap, Window};
 use crate::gcode::Segment;
 use crate::sheet::{cells_from, middle};
-use crate::sim::{ToolProfile, THROUGH};
+use crate::sim::ToolProfile;
 use crate::timeline::{StepRun, StockFile, Workpiece};
 use crate::tools::Tool;
 use crate::turn::{Face, Lie};
@@ -24,18 +29,31 @@ pub(crate) struct Place {
     /// Its cells, by their places in the stock's map as the side up sees
     /// it, in the order of the map.
     pub cells: Vec<usize>,
+    /// Of each of them, what is left between the sides there ([`left_at`]).
+    pub left: Vec<Stretch>,
     /// The parts it is of, by their places in the list of parts given: it
     /// lies in a way through of each, touches it, or reaches it through one
     /// cell that stands.
     pub parts: Vec<usize>,
 }
 
+/// What is left between two sides in the column of cell `c`, on a material
+/// `t` thick as it lies: the thinnest of its stretches cut at both ends, an
+/// end being a cut where a view at right angles took what lies past it, or
+/// where the column's own top stands below the face up, or its underside
+/// above the face underneath. None where no stretch is.
+fn left_at(stands: &Stands, c: usize, t: f32) -> Option<Stretch> {
+    let cut = |s: &Stretch| (s.over != EndAt::Exact || s.top < -HAIR) && (s.beneath != EndAt::Exact || s.bottom > -t + HAIR);
+    stands.stretches(c).filter(cut).reduce(|thinnest, s| if s.thick() < thinnest.thick() { s } else { thinnest })
+}
+
 /// The places left between two sides on the stock, each of a part of
 /// `parts`, seen as the side up sees them: those of no part are left out.
-/// A cell counts where both faces have cut over one another (the view up
-/// stands below its face, and the underside above the other face), material
-/// still stands, and no part holds material: it is off every part or in a
-/// way through of one. The stock is read cell by cell ([`Stands`]). A cell
+/// A cell counts where a stretch of its column is cut at both ends
+/// ([`left_at`]): both faces have cut over one another, or an edge's cut
+/// passes under or over a face's or another edge's, and material still
+/// stands; and no part holds material: it is off every part or in a way
+/// through of one. The stock is read cell by cell ([`Stands`]). A cell
 /// of `not`, a mask over the map (empty for none), does not count: a tab's.
 /// Nothing before a turn.
 pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], not: &[bool]) -> Vec<Place> {
@@ -45,12 +63,7 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
     debug_assert!(parts.iter().all(|part| stands.fits(part)), "a part not on the grid of the side up");
     let (nx, ny) = (stands.nx, stands.ny);
     let held = |at: usize| parts.iter().any(|part| part.at(at % nx, at / nx).top.is_some());
-    let counts: Vec<bool> = (0..nx * ny)
-        .map(|at| {
-            let (z, u) = stands.faces(at);
-            z < -HAIR && u > -t + HAIR && z - u > THROUGH as f32 && !held(at) && !not.get(at).copied().unwrap_or(false)
-        })
-        .collect();
+    let counts: Vec<bool> = (0..nx * ny).map(|at| left_at(stands, at, t).is_some() && !held(at) && !not.get(at).copied().unwrap_or(false)).collect();
     let mut seen = vec![false; counts.len()];
     let mut out = Vec::new();
     let mut stack = Vec::new();
@@ -76,7 +89,8 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
         let standing = |at: usize| stands.stands(at) && !not.get(at).copied().unwrap_or(false) && !held(at);
         let of: Vec<usize> = (0..parts.len()).filter(|&k| of_part(&cells, parts[k], nx, ny, &standing)).collect();
         if !of.is_empty() {
-            out.push(Place { cells, parts: of });
+            let left = cells.iter().map(|&c| left_at(stands, c, t).expect("a cell that counts")).collect();
+            out.push(Place { cells, left, parts: of });
         }
     }
     out

@@ -18,13 +18,10 @@ use crate::views::opposite;
 /// the sides that are a part's, as material left, their thickness, with
 /// [`THIN_BETWEEN`]; and the difference of the face underneath ([`Below`]),
 /// with them too. `stock` is the stock after the step, of stretch `now`,
-/// `asked` the floors the steps asked of the parts. `quiet` once the material
-/// has been cut standing on an edge: no place left between is said
-/// ([`super::end`]).
+/// `asked` the floors the steps asked of the parts.
 /// Nothing before a turn, nor with an edge up: the part is not seen from
 /// the edge underneath ([`super::Kept`]), and nothing is left between.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize, quiet: bool) {
+pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize) {
     let Some((under, t)) = stock.underside() else {
         return;
     };
@@ -55,12 +52,10 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let Some(stands) = Stands::of(stock) else {
         return;
     };
-    // Quiet, the places are not looked for at all.
-    let places = if quiet { Vec::new() } else { web::places(stock, &stands, &ups, &[]) };
-    for place in places {
-        for &at in &place.cells {
+    for place in web::places(stock, &stands, &ups, &[]) {
+        for (&at, left) in place.cells.iter().zip(&place.left) {
             let block = (at / map.nx / stride) * dx + (at % map.nx) / stride;
-            let left = stands.thick(at);
+            let left = left.thick();
             between(&mut snapshot.against, &mut snapshot.against_kinds, block, left);
             between(&mut worst, &mut kinds, block, left);
         }

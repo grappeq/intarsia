@@ -18,12 +18,18 @@
 //!   lie, made from its triangles and given with the maps
 //!   ([`edge_maps`]), with its limits said there. Where that map is not at
 //!   hand, the part is not checked on that side, and names it as not checked
-//!   to the end of the list ([`end`]). What is left between the sides and
-//!   what still joins are not said with an edge up, nor after a cut on one,
-//!   since a hole from an edge between the sides is not seen by either face.
-//! - **Left between two sides** (`web`): a cell counts where both faces have
-//!   cut over one another, material still stands, and no part checked holds
-//!   material. Cells that count make places, a place a part's where it lies
+//!   to the end of the list ([`end`]). What is left between the sides, what
+//!   still joins and the tabs held are not said with an edge up at the end.
+//! - **After a cut on an edge** they are said once a face is up again, from
+//!   the stretches of material that cut leaves of each column ([`stands`]).
+//!   An end of a stretch that an edge's cut made is known to a cell, so a
+//!   thickness read from one is given with what it is said to
+//!   ([`WebPlace::said_to`]), and is perhaps cut through where it is no more
+//!   than that. The side of an edge's cut is said, not its step
+//!   ([`edge_cuts`]).
+//! - **Left between two sides** (`web`): a cell counts where a stretch of it
+//!   is cut at both ends, from both faces or from an edge, material still
+//!   stands, and no part checked holds material. Cells that count make places, a place a part's where it lies
 //!   in a way through of the part, touches it, or reaches it through one cell
 //!   that stands, not a tab's (a ledge a cell wide). The stock is read cell by
 //!   cell ([`stands`]). Of each place, the later
@@ -45,6 +51,7 @@ use crate::turn::{Face, Lie};
 use crate::views::Flip;
 
 pub(crate) mod asked;
+mod edge_cuts;
 pub mod edge_maps;
 pub(crate) mod end;
 pub(crate) mod joins;
@@ -103,9 +110,6 @@ pub struct TurnedCheck {
 pub enum Unsaid {
     /// The material ends standing on an edge.
     EndsOnEdge,
-    /// The material was cut standing on an edge, and neither face sees a
-    /// hole from an edge.
-    CutOnEdge,
 }
 
 /// A part as one side of the list cuts it.
@@ -150,10 +154,14 @@ pub struct LeftBetween {
     /// area of all of them.
     pub places: usize,
     pub thickest: f64,
+    /// How far the thickest is said to ([`WebPlace::said_to`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<f64>,
     pub at: [f64; 2],
     pub area: f64,
     /// The two sides that cut over one another at the thickest place, by
-    /// their numbers, the lower first.
+    /// their numbers, the lower first: the same twice between two holes from
+    /// one edge.
     pub between: [usize; 2],
     /// The later step of the list that cut at the thickest place, with how
     /// far it stops short over every place of the part it cut last at.
@@ -166,7 +174,20 @@ pub struct LeftBetween {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebPlace {
+    /// The thickest of what is left at it: over a round hole from an edge,
+    /// what stands beside the hole's axis, where its wall falls away, not
+    /// the least, over the axis.
     pub thickest: f64,
+    /// How far that thickness is said to, mm: what stands may be thicker or
+    /// thinner by as much. A cell of the stock for each end of it that a cut
+    /// from an edge made, known to a cell only. None, and left out, where
+    /// both ends are exact. The same beside every thickness said so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<f64>,
+    /// The thickness is no more than what it is said to: the place is perhaps
+    /// cut through. Left out where it is not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub perhaps_cut_through: bool,
     /// Of the cells where it is thickest, the one nearest their middle.
     pub at: [f64; 2],
     pub area: f64,
@@ -183,8 +204,12 @@ pub struct LastCut {
     pub side: usize,
     /// How far it stops short: the thickest of what stands where it cut
     /// last. And the depth from its own face that would meet the other
-    /// side's cut everywhere there.
+    /// side's cut everywhere there. Of a cut from an edge, that is where the
+    /// cells of that edge's view have it.
     pub short_by: f64,
+    /// How far that is said to ([`WebPlace::said_to`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<f64>,
     pub meets: f64,
 }
 
@@ -197,6 +222,9 @@ pub struct ShortOf {
     pub from_side: usize,
     pub places: usize,
     pub short_by: f64,
+    /// How far that is said to ([`WebPlace::said_to`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<f64>,
     pub meets: f64,
     pub at: [f64; 2],
 }
@@ -515,6 +543,36 @@ fn first_frame(lie: Lie, size: [f64; 3], at: [f64; 2]) -> [f64; 2] {
 fn rounded(v: f64, decimals: i32) -> f64 {
     let scale = 10f64.powi(decimals);
     (v * scale).round() / scale + 0.0
+}
+
+/// How far a thickness is said to, as it is given: None where it is exact.
+fn some_to(to: f64) -> Option<f64> {
+    (to > 0.0).then(|| rounded(to, 4))
+}
+
+/// Whether a thickness, as it is given, is no more than what it is said to:
+/// what has it is perhaps cut through. Never of an exact one.
+fn perhaps(thick: f64, said_to: Option<f64>) -> bool {
+    said_to.is_some_and(|to| thick <= to)
+}
+
+/// A length in words: to a hundredth, or to a ten-thousandth where it
+/// is less than a hundredth, without zeros that say nothing.
+fn said(v: f64) -> String {
+    let text = if v < 0.01 { format!("{v:.4}") } else { format!("{v:.2}") };
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// A length in words, rounded up to a hundredth: a depth cut to it meets;
+/// what lies within a ten-thousandth of a hundredth is that hundredth.
+fn said_up(v: f64) -> String {
+    said((v * 100.0 - 0.01).ceil() / 100.0)
+}
+
+/// How far a thickness is said to in words, to go after it and a comma:
+/// "to 0.05 mm,". Nothing where it is exact.
+fn said_to(to: Option<f64>) -> String {
+    to.map_or(String::new(), |to| format!("to {} mm,", said_up(to)))
 }
 
 /// The stock at the end of the list as the face first up sees it, in the

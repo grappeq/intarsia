@@ -64,10 +64,11 @@
 //!   spun ([`page_point`]). Of the face first up and the one underneath, in
 //!   the drawing's frame, as before.
 //!
-//! What is left between the sides, what still joins and the tabs held stay
-//! unsaid after a cut on an edge (`crate::between::end`); a glue-up, a sawing
-//! off and an inlay's steps stay refused with an edge up and once an edge has
-//! been cut (`crate::turn::unbuilt`).
+//! What is left between the sides, what still joins and the tabs held are
+//! said after a cut on an edge once a face is up again, and are not with an
+//! edge up at the end (`crate::between::end`); a glue-up, a sawing off and an
+//! inlay's steps stay refused with an edge up and once an edge has been cut
+//! (`crate::turn::unbuilt`).
 
 use crate::against::{self, map_key, valid_key, Compared, Grid, Maps, ModelMap, Window};
 use crate::model::Triangle;

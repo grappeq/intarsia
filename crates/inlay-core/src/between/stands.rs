@@ -54,8 +54,16 @@ impl Stretch {
     }
 
     /// Whether an end of it is to a cell.
+    #[cfg(test)]
     pub(crate) fn to_cell(&self) -> bool {
         self.over != EndAt::Exact || self.beneath != EndAt::Exact
+    }
+
+    /// How far its thickness is said to, mm, of cells of `cell`: a cell for
+    /// each end of it that is to a cell; 0 where both are exact.
+    pub(crate) fn said_to(&self, cell: f64) -> f64 {
+        let ends = [self.over, self.beneath].into_iter().filter(|end| *end != EndAt::Exact).count();
+        ends as f64 * cell
     }
 
     /// What of `run` lies between the top `z` and the underside `under` of
@@ -137,9 +145,39 @@ impl<'a> Stands<'a> {
 
     /// Whether that thickness is to a cell, an end of any of its stretches
     /// being so: then the cell's size, mm.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the check of what is left between, once it reads the stretches"))]
+    #[cfg(test)]
     pub(crate) fn to_cell(&self, c: usize) -> Option<f64> {
         self.stretches(c).any(|s| s.to_cell()).then_some(self.cell)
+    }
+
+    /// How far that thickness is said to, mm: a cell for each end to a cell
+    /// of any of its stretches; 0 where every end is exact.
+    pub(crate) fn said_to(&self, c: usize) -> f64 {
+        self.stretches(c).fold(0.0, |sum, s| sum + s.said_to(self.cell))
+    }
+
+    /// The faces from which the views at right angles took what is gone of
+    /// the column of cell `c` between the heights `low` and `high`: of each
+    /// gap between its runs that reaches in there, the face at each end of
+    /// it. None of a column they took nothing of there, nor of one they left
+    /// no cube of ([`Stands::taken_whole`]).
+    pub(crate) fn takers(&self, c: usize, [low, high]: [f32; 2]) -> impl Iterator<Item = Face> + 'a {
+        let runs = self.runs(c).unwrap_or_default();
+        // A gap, before each run and after the last: from, to, and the face
+        // at either end. None there where a run goes on to the material's
+        // own face.
+        let gaps = (0..if runs.is_empty() { 0 } else { runs.len() + 1 }).map(move |k| {
+            let (above, below) = (k.checked_sub(1).map(|k| &runs[k]), runs.get(k));
+            let (from, to) = (above.map_or(f32::INFINITY, |r| r.bottom), below.map_or(f32::NEG_INFINITY, |r| r.top));
+            (from, to, [above.and_then(|r| r.beneath), below.and_then(|r| r.over)])
+        });
+        gaps.filter(move |&(from, to, _)| from > low + SLIVER && to < high - SLIVER).flat_map(|(_, _, faces)| faces.into_iter().flatten())
+    }
+
+    /// Whether the views at right angles left no cube of the column of cell
+    /// `c`: which of them took it is then not known.
+    pub(crate) fn taken_whole(&self, c: usize) -> bool {
+        self.runs(c).is_some_and(<[Run]>::is_empty)
     }
 
     /// Whether cell `c` is open by every view: no stretch of material.

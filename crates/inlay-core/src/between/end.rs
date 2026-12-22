@@ -3,11 +3,12 @@
 
 use std::rc::Rc;
 
+use super::edge_cuts::EdgeCuts;
 use super::joins::{still_joined, Joins};
-use super::stands::Stands;
+use super::stands::{EndAt, Stands, Stretch};
 use super::tabs::{self, TabsHeld};
 use super::web::{self, List, Place};
-use super::{asked_as, first_frame, rounded, LastCut, LeftBetween, Seen, ShortOf, SideCheck, Sides, TurnedCheck, WebPlace};
+use super::{asked_as, first_frame, perhaps, rounded, said, said_to, said_up, some_to, LastCut, LeftBetween, Seen, ShortOf, SideCheck, Sides, TurnedCheck, WebPlace};
 use crate::against::{self, Compared, Place as LeftPlace, Places, MOST_PLACES};
 use crate::asked::Asked;
 use crate::project::Project;
@@ -96,12 +97,23 @@ pub(crate) fn ends(cache: &mut Seen, key: u64, sides: &Sides, at: End) -> Rc<End
 }
 
 /// A place left between the sides as it is said, with what is found of the
-/// later step that cut there: its index, the side of the other step, how
-/// far it stops short and the depth that meets.
+/// later step that cut there.
 struct Found {
     place: Place,
     out: WebPlace,
-    later: Option<(usize, usize, f64, f64)>,
+    later: Option<Later>,
+}
+
+/// The later step that cut at a place, from the face up or the one
+/// underneath, by its index: the side of the other cut, how far it stops
+/// short of it and how far that is said to, and the depth that meets.
+#[derive(Clone, Copy)]
+struct Later {
+    index: usize,
+    other: usize,
+    short_by: f64,
+    said_to: Option<f64>,
+    meets: f64,
 }
 
 fn made(sides: &Sides, at: &End) -> Ends {
@@ -113,14 +125,16 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let Some(stands) = Stands::of(stock) else {
         return Ends::default();
     };
-    // Where the material stood on an edge: what is not said, in words.
+    // Where the material stood on an edge: what is not said.
     let unsaid = not_said(sides, at, now);
     let quiet = unsaid.why.is_some();
-    // The tabs of the steps, held against the stock: not left between the sides.
+    // The tabs of the steps, held against the stock: not left between the
+    // sides. Those of a step cut standing on an edge are not held.
     let step_lies = crate::turn::lies(project);
     let list = List { lies: &step_lies, steps: at.steps, files: at.files, size };
     let tabs = if quiet { Vec::new() } else { tabs::tabs(&list, &stands, sides.lie(now)) };
     let held = tabs::of_steps(&tabs, project, at.steps);
+    let on_edge: Vec<&str> = if quiet { Vec::new() } else { tabs_on_edge(project, &list) };
     if sides.lists[0].is_empty() {
         return Ends { tabs: held, ..Ends::default() };
     }
@@ -250,7 +264,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
             sides: side_checks,
             left_between: of_part(&found, k),
             still_joined: joined,
-            not_said: unsaid.lines(&not_checked_on),
+            not_said: unsaid.lines(&not_checked_on, &on_edge),
             not_checked_on,
             between_unsaid: unsaid.why,
         });
@@ -312,16 +326,14 @@ pub const NOT_CHECKED_ON_EDGE: &str = "What was cut standing on an edge is not c
 /// are not said with an edge up at the end of the list.
 pub const NOT_SAID_ON_EDGE: &str = "What is left between the sides, what still joins and the tabs held are not said: the material ends standing on an edge.";
 
-/// Nor once the material has been cut standing on an edge: a hole from an
-/// edge between the sides is seen by neither face.
-pub const NOT_SAID_AFTER_EDGE: &str =
-    "What is left between the sides, what still joins and the tabs held are not said: the material was cut standing on an edge, and neither face sees a hole from an edge.";
+/// The tabs a step cut standing on an edge are not held against the stock
+/// once a face is up: they are no columns of a face's view.
+pub const TABS_ON_EDGE: &str = "The tabs cut standing on an edge are not held against the stock";
 
 /// Of a list as the end sees it: the sides the material stood on an edge on
 /// and a step cut on, and whether what is left between the sides, what
-/// still joins and the tabs held go unsaid: with an edge up at the end, and
-/// once a step has cut the material standing on an edge
-/// ([`crate::turn::unbuilt::edge_cut`]). Of those sides, each part names as
+/// still joins and the tabs held go unsaid: with an edge up at the end. Of
+/// those sides, each part names as
 /// not checked, to the end of the list whatever lie it ends on, those where
 /// its map for that lie was not at hand: the check against the part, made
 /// on the face first up or underneath after a cut from an edge, reads a
@@ -330,22 +342,25 @@ pub const NOT_SAID_AFTER_EDGE: &str =
 /// edge where no step cuts (none but turns, or every step suppressed) took
 /// nothing, and is not named.
 fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
-    use crate::turn::unbuilt::{edge_cut, on_edge};
+    use crate::turn::unbuilt::on_edge;
     let project = at.project;
     let stretches = crate::turn::stretches(project);
-    // A step that cuts on side `s`, counted as `edge_cut` counts it.
+    // A step that cuts on side `s`, counted as `unbuilt::edge_cut` counts it.
     let cut_on = |s: usize| {
         project.steps.iter().zip(&stretches).any(|(step, &of)| of == s && !step.task.is_by_hand() && !project.is_suppressed(step))
     };
     let stood: Vec<usize> = (0..=now).filter(|&s| on_edge(sides.lie(s)) && cut_on(s)).map(|s| s + 1).collect();
-    let why = if on_edge(sides.lie(now)) {
-        Some(super::Unsaid::EndsOnEdge)
-    } else if edge_cut(at.project, at.steps.len()) {
-        Some(super::Unsaid::CutOnEdge)
-    } else {
-        None
-    };
-    Unsaid { stood, why }
+    Unsaid { stood, why: on_edge(sides.lie(now)).then_some(super::Unsaid::EndsOnEdge) }
+}
+
+/// The names of the steps that cut tabs standing on an edge, in the order
+/// of the list.
+fn tabs_on_edge<'a>(project: &'a Project, list: &List) -> Vec<&'a str> {
+    let steps = project.steps.iter().zip(list.steps).zip(list.lies);
+    let tabbed = steps.filter(|((_, went), &lie)| {
+        crate::turn::unbuilt::on_edge(lie) && !went.by_hand && !went.suppressed && went.part.as_deref().and_then(|part| part.as_ref().ok()).is_some_and(|built| !built.tabs.is_empty())
+    });
+    tabbed.map(|((step, _), _)| step.name.as_str()).collect()
 }
 
 /// What [`not_said`] finds: the sides the material stood on an edge on and
@@ -358,18 +373,21 @@ struct Unsaid {
 
 impl Unsaid {
     /// What a part says is not said, a line each: the sides of `not_checked`
-    /// it was not checked on, by number, and why what is left between the
-    /// sides is not said.
-    fn lines(&self, not_checked: &[usize]) -> Vec<String> {
+    /// it was not checked on, by number, why what is left between the sides
+    /// is not said, and the steps of `tabs_on_edge` whose tabs are not held,
+    /// by name.
+    fn lines(&self, not_checked: &[usize], tabs_on_edge: &[&str]) -> Vec<String> {
         let mut lines = Vec::new();
         if !not_checked.is_empty() {
             let names: Vec<String> = not_checked.iter().map(|&s| side_name(s)).collect();
             lines.push(format!("{NOT_CHECKED_ON_EDGE}: {}.", names.join(", ")));
         }
-        match self.why {
-            Some(super::Unsaid::EndsOnEdge) => lines.push(NOT_SAID_ON_EDGE.to_string()),
-            Some(super::Unsaid::CutOnEdge) => lines.push(NOT_SAID_AFTER_EDGE.to_string()),
-            None => {}
+        if let Some(super::Unsaid::EndsOnEdge) = self.why {
+            lines.push(NOT_SAID_ON_EDGE.to_string());
+        }
+        if !tabs_on_edge.is_empty() {
+            let names: Vec<String> = tabs_on_edge.iter().map(|name| format!("\"{name}\"")).collect();
+            lines.push(format!("{TABS_ON_EDGE}: {}.", names.join(", ")));
         }
         lines
     }
@@ -380,6 +398,11 @@ impl Unsaid {
 /// there, the stock read cell by cell (`stands`); the cells of `not`, the
 /// tabs', are not left between.
 ///
+/// Only a step cut from the face up or the one underneath is told, and at a
+/// cell whose other end a cut from an edge made, only where it was cut after
+/// that edge was last cut ([`EdgeCuts`]). Where the edge was cut later the
+/// place is said with no step.
+///
 /// How far the later step stops short is the thickest that stands where it
 /// cut last, and the depth that meets is the other side's cut from its own
 /// face, the deepest over those cells: the depth a flat end mill's floor
@@ -388,7 +411,9 @@ impl Unsaid {
 /// groove's edge count: it is said short by up to the other side's floor
 /// beside the groove, never more, and by at least what stands under its
 /// tip. Cut to the depth said, its tip meets the other side, and its flank
-/// still leaves material either side of the groove.
+/// still leaves material either side of the groove. A round hole from an edge is
+/// the same the other way up: a pocket's floor over it is said short by what
+/// stands beside the hole's axis, down to where its wall is widest.
 fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stands, not: &[bool]) -> Vec<Found> {
     let stock = at.stock;
     let ups: Vec<&crate::against::ModelMap> = sides.lists[now].iter().map(|(_, _, part)| *part).collect();
@@ -409,49 +434,80 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
     // The last side of a face, where no step of it is found.
     let last_side = |face: Face| (0..=now).rev().find(|&s| sides.lie(s).up() == face).map_or(1, |s| s + 1);
     let side_of = |index: Option<usize>, face: Face| index.and_then(|i| numbers.get(i).copied()).unwrap_or_else(|| last_side(face));
+    let edges = EdgeCuts::of(list);
+    let faces = [up, opposite(up)];
+    // How the end of a stretch towards a face is known: 0 the face up.
+    let end = |s: &Stretch, face: usize| if face == 0 { s.over } else { s.beneath };
     let mut out = Vec::new();
     let mut from = 0;
     for place in places {
         let n = place.cells.len();
         let range = from..from + n;
         from += n;
-        let thick = |c: usize| stands.thick(c);
-        let thickest = place.cells.iter().map(|&c| thick(c)).fold(f32::NEG_INFINITY, f32::max);
-        let most: Vec<usize> = place.cells.iter().copied().filter(|&c| thick(c) >= thickest - MOST_HAIR).collect();
-        let at_cell = middle(&most, map.nx);
+        // Of each of its cells, what is left there, and the last step from
+        // each face that cut it.
+        let left = &place.left;
+        let last = |k: usize, face: usize| lasts[face][range.start + k];
+        let thickest = left.iter().map(Stretch::thick).fold(f32::NEG_INFINITY, f32::max);
+        let most: Vec<usize> = (0..n).filter(|&k| left[k].thick() >= thickest - MOST_HAIR).collect();
+        let place_to = some_to(most.iter().map(|&k| left[k].said_to(map.cell)).fold(0.0, f64::max));
+        let at_cell = middle(&most.iter().map(|&k| place.cells[k]).collect::<Vec<_>>(), map.nx);
         let centre = map.centre(at_cell % map.nx, at_cell / map.nx);
-        let last = |face: usize| lasts[face][range.clone()].iter().copied().max().flatten();
-        let (a, b) = (last(0), last(1));
-        let mut between = [side_of(a, up), side_of(b, opposite(up))];
-        between.sort_unstable();
-        let later = match (a, b) {
-            (Some(a), Some(b)) => {
-                let (index, face, other) = if a >= b { (a, 0, b) } else { (b, 1, a) };
-                let mine: Vec<usize> = range.clone().filter(|&i| lasts[face][i] == Some(index)).map(|i| cells[i]).collect();
-                let short = mine.iter().map(|&c| thick(c)).fold(0.0f32, f32::max);
-                // The other side's cut, from the step's own face.
-                let meets = mine
-                    .iter()
-                    .map(|&c| {
-                        let (z, u) = stands.faces(c);
-                        if face == 0 { -u } else { t + z }
-                    })
-                    .fold(0.0f32, f32::max);
-                Some((index, numbers.get(other).copied().unwrap_or(1), rounded(f64::from(short), 4), rounded(f64::from(meets), 4)))
-            }
-            _ => None,
+        let here = place.cells.binary_search(&at_cell).map_or(left[0], |k| left[k]);
+        // The last step from each face, over the cells that face cut.
+        let whole = [0, 1].map(|face| (0..n).filter(|&k| end(&left[k], face) == EndAt::Exact).filter_map(|k| last(k, face)).max());
+        // The step that made an end, and the side it is said to be of.
+        let side_at = |s: &Stretch, face: usize| match end(s, face) {
+            EndAt::Exact => side_of(whole[face], faces[face]),
+            EndAt::Cell(edge) => side_of(edges.last(edge), edge),
         };
+        let mut between = [side_at(&here, 0), side_at(&here, 1)];
+        between.sort_unstable();
+        // The step of `face` that is the later of the two that cut cell `k`:
+        // None where the other end was cut later, or by no step found.
+        let later_at = |k: usize, face: usize| {
+            let index = last(k, face).filter(|_| end(&left[k], face) == EndAt::Exact)?;
+            let after = match end(&left[k], 1 - face) {
+                EndAt::Exact => whole[1 - face].is_some() && last(k, 1 - face).is_none_or(|other| index > other),
+                EndAt::Cell(edge) => edges.last(edge).is_some_and(|other| index > other),
+            };
+            after.then_some(index)
+        };
+        let told = [0, 1].map(|face| (0..n).filter_map(|k| later_at(k, face)).max());
+        let later = told[0].max(told[1]).map(|index| {
+            let face = usize::from(told[0] != Some(index));
+            let mine: Vec<usize> = (0..n).filter(|&k| later_at(k, face) == Some(index)).collect();
+            // Of those as thick, the one said to the furthest.
+            let to = |k: usize| left[k].said_to(map.cell);
+            let worst = mine.iter().copied().reduce(|m, k| {
+                let (a, b) = (left[m].thick(), left[k].thick());
+                if b > a || (b == a && to(k) > to(m)) { k } else { m }
+            });
+            let worst = worst.unwrap_or(0);
+            // The other cut, from the step's own face.
+            let meets = mine.iter().map(|&k| if face == 0 { -left[k].bottom } else { t + left[k].top }).fold(0.0f32, f32::max);
+            Later {
+                index,
+                other: side_at(&left[worst], 1 - face),
+                short_by: rounded(f64::from(left[worst].thick()), 4),
+                said_to: some_to(to(worst)),
+                meets: rounded(f64::from(meets), 4),
+            }
+        });
         let out_place = WebPlace {
             thickest: rounded(f64::from(thickest), 4),
+            said_to: place_to,
+            perhaps_cut_through: perhaps(rounded(f64::from(thickest), 4), place_to),
             at: sides.point(now, [rounded(centre[0], 2), rounded(centre[1], 2)]),
             area: rounded(n as f64 * map.cell * map.cell, 2),
             cells: n,
             between,
-            last_cut: later.map(|(index, _, short_by, meets)| LastCut {
-                step_id: at.steps[index].step_id.clone(),
-                side: numbers.get(index).copied().unwrap_or(1),
-                short_by,
-                meets,
+            last_cut: later.map(|l| LastCut {
+                step_id: at.steps[l.index].step_id.clone(),
+                side: numbers.get(l.index).copied().unwrap_or(1),
+                short_by: l.short_by,
+                said_to: l.said_to,
+                meets: l.meets,
             }),
         };
         out.push(Found { place, out: out_place, later });
@@ -473,16 +529,18 @@ fn of_part(found: &[Found], k: usize) -> Option<LeftBetween> {
     mine.sort_by(|a, b| b.out.cells.cmp(&a.out.cells).then(b.out.thickest.total_cmp(&a.out.thickest)));
     let thickest = mine.iter().copied().reduce(|m, f| if f.out.thickest > m.out.thickest { f } else { m })?;
     // The later step at the thickest place, over every place of the part it cut last at.
-    let last_cut = thickest.later.map(|(index, ..)| {
-        let of_it = mine.iter().filter_map(|f| f.later.filter(|l| l.0 == index));
-        let (short_by, meets) = of_it.fold((0.0f64, 0.0f64), |(s, m), l| (s.max(l.2), m.max(l.3)));
-        LastCut { short_by, meets, ..thickest.out.last_cut.clone().expect("found with the later step") }
+    let last_cut = thickest.later.map(|later| {
+        let of_it: Vec<Later> = mine.iter().filter_map(|f| f.later.filter(|l| l.index == later.index)).collect();
+        let worst = of_it.iter().copied().reduce(further_short).unwrap_or(later);
+        let meets = of_it.iter().map(|l| l.meets).fold(0.0, f64::max);
+        LastCut { short_by: worst.short_by, said_to: worst.said_to, meets, ..thickest.out.last_cut.clone().expect("found with the later step") }
     });
     let cells: usize = mine.iter().map(|f| f.out.cells).sum();
     let cell_area = thickest.out.area / thickest.out.cells.max(1) as f64;
     Some(LeftBetween {
         places: mine.len(),
         thickest: thickest.out.thickest,
+        said_to: thickest.out.said_to,
         at: thickest.out.at,
         area: rounded(cells as f64 * cell_area, 2),
         between: thickest.out.between,
@@ -491,25 +549,31 @@ fn of_part(found: &[Found], k: usize) -> Option<LeftBetween> {
     })
 }
 
+/// Of two, the one further short; of two as far, the first.
+fn further_short(a: Later, b: Later) -> Later {
+    if b.short_by > a.short_by { b } else { a }
+}
+
 /// What each step that stops short of another side's cut is told, by its
 /// place in the list: over every place it cut last at, how many, how far
 /// short at most, the depth that meets everywhere, and the other side and
 /// the place of the thickest.
 fn told(found: &[Found], steps: &[StepRun]) -> Vec<(usize, ShortOf, String)> {
-    let mut indexes: Vec<usize> = found.iter().filter_map(|f| f.later.map(|l| l.0)).collect();
+    let mut indexes: Vec<usize> = found.iter().filter_map(|f| f.later.map(|l| l.index)).collect();
     indexes.sort_unstable();
     indexes.dedup();
     indexes
         .into_iter()
         .filter(|&index| index < steps.len())
         .filter_map(|index| {
-            let of_it: Vec<(&Found, (usize, usize, f64, f64))> = found.iter().filter_map(|f| Some((f, f.later.filter(|l| l.0 == index)?))).collect();
-            let (worst, l) = of_it.iter().copied().reduce(|m, f| if f.1 .2 > m.1 .2 { f } else { m })?;
-            let meets = of_it.iter().map(|(_, l)| l.3).fold(0.0, f64::max);
-            let short = ShortOf { from_side: l.1, places: of_it.len(), short_by: l.2, meets, at: worst.out.at };
+            let of_it: Vec<(&Found, Later)> = found.iter().filter_map(|f| Some((f, f.later.filter(|l| l.index == index)?))).collect();
+            let (worst, l) = of_it.iter().copied().reduce(|m, f| if f.1.short_by > m.1.short_by { f } else { m })?;
+            let meets = of_it.iter().map(|(_, l)| l.meets).fold(0.0, f64::max);
+            let short = ShortOf { from_side: l.other, places: of_it.len(), short_by: l.short_by, said_to: l.said_to, meets, at: worst.out.at };
             let places = if short.places == 1 { "1 place".to_string() } else { format!("{} places", short.places) };
+            let to = short.said_to.map_or(String::new(), |to| format!(", {}", said_to(Some(to))));
             let said = format!(
-                "Stops {} mm short of the cut from {}, in {places}: a depth of {} mm meets it.",
+                "Stops {} mm{to} short of the cut from {}, in {places}: a depth of {} mm meets it.",
                 said(short.short_by),
                 side_name(short.from_side),
                 said_up(short.meets)
@@ -517,18 +581,4 @@ fn told(found: &[Found], steps: &[StepRun]) -> Vec<(usize, ShortOf, String)> {
             Some((index, short, said))
         })
         .collect()
-}
-
-/// A length as it is said: to a hundredth, or to a ten-thousandth where it
-/// is less than a hundredth, without zeros that say nothing.
-fn said(v: f64) -> String {
-    let text = if v < 0.01 { format!("{v:.4}") } else { format!("{v:.2}") };
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-/// A depth as it is said: to a hundredth, rounded up, so that cut to it the
-/// step meets; what lies within a ten-thousandth of a hundredth is that
-/// hundredth.
-fn said_up(v: f64) -> String {
-    said((v * 100.0 - 0.01).ceil() / 100.0)
 }

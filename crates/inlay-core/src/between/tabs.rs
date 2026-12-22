@@ -15,16 +15,25 @@
 //!   moves cut (`super::web::last_lowered`), with its side; where none is
 //!   found (a step by hand, or one whose moves or tools are not known), the
 //!   tab is still said cut into, with no step.
+//!   A cut from an edge is seen by neither face: where no step from a face
+//!   is found, and a view at right angles took some of the tab in one of its
+//!   columns, the side said is the last that edge was cut on, with no step
+//!   (`super::edge_cuts`).
 //! - **What is left**: the least thickness over its cells that still stand
-//!   (`super::stands`); nothing where none does. Only a tab cut into of
-//!   which nothing is left is a warning on the step that made it: a tab
-//!   thinned is a fact.
+//!   (`super::stands`); nothing where none does. A tab cut into of which
+//!   nothing is left is a warning on the step that made it, and so is one
+//!   that still stands but is perhaps cut through: what is left is no more
+//!   than what it is said to. Any other tab thinned is a fact.
+//! - **A tab made standing on an edge** is not held: it is no column of a
+//!   face's view. Its step is told of nothing, and the parts say so
+//!   (`super::end`).
 
 use serde::Serialize;
 
+use super::edge_cuts::EdgeCuts;
 use super::stands::Stands;
 use super::web::{self, List};
-use super::{first_frame, rounded};
+use super::{first_frame, perhaps, rounded, said, said_to, some_to};
 use crate::against::{Window, MOST_HELD};
 use crate::geom::Region;
 use crate::project::Project;
@@ -64,8 +73,14 @@ pub struct TabCut {
     /// Its thickness as cut, and what is left: None where nothing is.
     pub as_cut: f64,
     pub left: Option<f64>,
+    /// How far what is left is said to ([`super::WebPlace::said_to`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<f64>,
+    /// What is left is no more than that: the tab is perhaps cut through.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub perhaps_cut_through: bool,
     /// The side and the step that cut into it last: None where no step is
-    /// found to have.
+    /// found to have. The side alone where it was cut into from an edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub side: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,16 +98,24 @@ pub(crate) struct Tab {
     /// end sees it.
     pub cells: Vec<usize>,
     pub as_cut: f64,
+    /// The heights it lies between as cut, as the side up at the end sees it.
+    pub between: [f32; 2],
     pub left: Option<f64>,
+    /// How far what is left is said to.
+    pub said_to: Option<f64>,
     /// Whether it is cut into, and the step found to have cut into it last,
-    /// by its place in the list.
+    /// from a face, by its place in the list; where none is found and it was
+    /// cut into from an edge, the last step cut with that edge up, for its
+    /// side alone.
     pub cut: bool,
     pub cut_by: Option<usize>,
+    pub cut_on_edge: Option<usize>,
 }
 
 /// Every tab of the list's steps on the stock, held against the stock at
 /// the end, with the material lying as `end`: those of a step not cut, and
-/// those with no cell on the stock, are left out.
+/// those with no cell on the stock, are left out, and those made standing on
+/// an edge.
 pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
     let (cell, nx, ny) = (stock.cell, stock.nx, stock.ny);
     let mut out = Vec::new();
@@ -107,6 +130,9 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
             continue;
         }
         let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
+        if lie.up() != end.up() && lie.up() != opposite(end.up()) {
+            continue;
+        }
         let t = lie.size(list.size)[2];
         let tools = web::tools_of(went, list.files);
         // The step's own grid, as its frame has it: on the one sheet.
@@ -143,7 +169,19 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
                 continue;
             }
             let as_cut = (top + t).clamp(0.0, t);
-            out.push(Tab { step: index, at: first_frame(lie, list.size, tab.at), cells, as_cut: rounded(as_cut, 4), left: None, cut: false, cut_by: None });
+            let between = if lie.up() == end.up() { [-t, as_cut - t] } else { [-as_cut, 0.0] }.map(|h| h as f32);
+            out.push(Tab {
+                step: index,
+                at: first_frame(lie, list.size, tab.at),
+                cells,
+                as_cut: rounded(as_cut, 4),
+                between,
+                left: None,
+                said_to: None,
+                cut: false,
+                cut_by: None,
+                cut_on_edge: None,
+            });
         }
     }
     held(&mut out, list, stock, end);
@@ -165,7 +203,8 @@ fn window_of(ring: &[[f64; 2]], cell: f64, start: [f64; 2], nx: usize, ny: usize
 }
 
 /// What is left of each tab at the end, whether it is cut into, and the
-/// step found to have cut into it, where one is.
+/// step found to have cut into it, where one is, or the edge it was cut into
+/// from.
 fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
     let cells: Vec<usize> = tabs.iter().flat_map(|tab| tab.cells.iter().copied()).collect();
     if cells.is_empty() {
@@ -174,6 +213,7 @@ fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
     let grid = (stock.cell, stock.nx, stock.ny);
     let up = end.up();
     let lasts = [web::last_lowered(list, &cells, end, up, grid), web::last_lowered(list, &cells, end, opposite(up), grid)];
+    let edges = EdgeCuts::of(list);
     let mut from = 0;
     for tab in tabs.iter_mut() {
         let range = from..from + tab.cells.len();
@@ -182,15 +222,26 @@ fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
         // Open, or thinner, as the stock is read (`super::stands`).
         let thinner = |c: usize| stock.open(c) || stock.thick(c) < as_cut - THINNER;
         let other = |k: usize| lasts.iter().filter_map(|last| last[k]).filter(|&index| index != step).max();
-        let cut: Vec<usize> = range.zip(&tab.cells).filter(|(_, &c)| thinner(c)).map(|(k, _)| k).collect();
-        let cut_by = cut.iter().filter_map(|&k| other(k)).max();
-        let left = tab.cells.iter().filter(|&&c| stock.stands(c)).map(|&c| stock.thick(c)).reduce(f32::min);
-        (tab.cut, tab.cut_by, tab.left) = (!cut.is_empty(), cut_by, left.map(|v| rounded(f64::from(v), 4)));
+        let cut: Vec<(usize, usize)> = range.zip(tab.cells.iter().copied()).filter(|&(_, c)| thinner(c)).collect();
+        let cut_by = cut.iter().filter_map(|&(k, _)| other(k)).max();
+        // From an edge: what took some of the tab in a column of it; where
+        // a column was taken whole, the one edge cut, if there is one.
+        let from_edge = || {
+            let named = cut.iter().flat_map(|&(_, c)| stock.takers(c, tab.between)).filter_map(|face| edges.last(face)).max();
+            named.or_else(|| edges.only().filter(|_| cut.iter().any(|&(_, c)| stock.taken_whole(c))))
+        };
+        tab.cut_on_edge = if cut_by.is_none() { from_edge() } else { None };
+        // The least, of those as thin the one said to the furthest.
+        let read = tab.cells.iter().filter(|&&c| stock.stands(c)).map(|&c| (stock.thick(c), stock.said_to(c)));
+        let left = read.reduce(|m, r| if r.0 < m.0 || (r.0 == m.0 && r.1 > m.1) { r } else { m });
+        (tab.cut, tab.cut_by) = (!cut.is_empty(), cut_by);
+        (tab.left, tab.said_to) = (left.map(|(v, _)| rounded(f64::from(v), 4)), left.and_then(|(_, to)| some_to(to)));
     }
 }
 
 /// Of each step with tabs, by its place in the list, what is held of them,
-/// and the warning where nothing is left of any: in the order of the list.
+/// and the warnings where nothing is left of any or one is perhaps cut
+/// through: in the order of the list.
 pub(crate) fn of_steps(tabs: &[Tab], project: &Project, steps: &[StepRun]) -> Vec<(usize, TabsHeld, Vec<String>)> {
     let numbers = crate::turn::side_numbers(project);
     let side = |index: usize| numbers.get(index).copied().unwrap_or(1);
@@ -208,26 +259,38 @@ pub(crate) fn of_steps(tabs: &[Tab], project: &Project, steps: &[StepRun]) -> Ve
                     at: tab.at,
                     as_cut: tab.as_cut,
                     left: tab.left,
-                    side: tab.cut_by.map(side),
+                    said_to: tab.said_to,
+                    perhaps_cut_through: perhaps_cut(tab),
+                    side: tab.cut_by.or(tab.cut_on_edge).map(side),
                     step_id: tab.cut_by.map(|by| steps.get(by).map_or(String::new(), |w| w.step_id.clone())),
                 })
                 .collect();
             let gone: Vec<&Tab> = mine.iter().copied().filter(|tab| tab.cut && tab.left.is_none()).collect();
-            // One warning for each step that cut tabs away, and one for
-            // those cut away by no step found, last.
-            let mut said = Vec::new();
-            let mut cutters: Vec<Option<usize>> = gone.iter().map(|tab| tab.cut_by).collect();
-            cutters.sort_unstable_by_key(|by| (by.is_none(), *by));
+            // One warning for each step that cut tabs away, then one for each
+            // side on an edge that did, and one for those cut away by no step
+            // found, last.
+            let mut warned = Vec::new();
+            let mut cutters: Vec<(Option<usize>, Option<usize>)> = gone.iter().map(|tab| (tab.cut_by, tab.cut_on_edge)).collect();
+            cutters.sort_unstable_by_key(|by| (by.0.is_none(), by.1.is_none() && by.0.is_none(), *by));
             cutters.dedup();
-            for by in cutters {
-                let of: Vec<&&Tab> = gone.iter().filter(|tab| tab.cut_by == by).collect();
+            for (by, on_edge) in cutters {
+                let of: Vec<&&Tab> = gone.iter().filter(|tab| (tab.cut_by, tab.cut_on_edge) == (by, on_edge)).collect();
                 let [x, y] = of[0].at;
+                let was = if of.len() == 1 { "was" } else { "were" };
                 let (which, them) = if of.len() == 1 { ("1 of its tabs, at".to_string(), "it") } else { (format!("{} of its tabs, the first at", of.len()), "them") };
-                let how = match by {
-                    Some(by) => format!("\"{}\" cut {them} away from {}", name(by), side_name(side(by))),
-                    None => format!("{them} {} cut away, by no step that can be named", if of.len() == 1 { "was" } else { "were" }),
+                let how = match (by, on_edge) {
+                    (Some(by), _) => format!("\"{}\" cut {them} away from {}", name(by), side_name(side(by))),
+                    (None, Some(on_edge)) => format!("{them} {was} cut away from {}", side_name(side(on_edge))),
+                    (None, None) => format!("{them} {was} cut away, by no step that can be named"),
                 };
-                said.push(format!("Nothing is left of {which} X {} Y {} mm: {how}.", said_mm(x), said_mm(y)));
+                warned.push(format!("Nothing is left of {which} X {} Y {} mm: {how}.", said_mm(x), said_mm(y)));
+            }
+            // One for each tab that stands but may not.
+            for tab in mine.iter().filter(|tab| perhaps_cut(tab)) {
+                let [x, y] = tab.at;
+                let from = tab.cut_by.or(tab.cut_on_edge).map_or(String::new(), |by| format!(" by the cut from {}", side_name(side(by))));
+                let left = format!("{} mm, {}", said(tab.left.unwrap_or(0.0)), said_to(tab.said_to));
+                warned.push(format!("Perhaps cut through{from}: 1 of its tabs, at X {} Y {} mm. {left} is left of it.", said_mm(x), said_mm(y)));
             }
             let more = cut.len().saturating_sub(MOST_HELD);
             let held = TabsHeld {
@@ -237,9 +300,14 @@ pub(crate) fn of_steps(tabs: &[Tab], project: &Project, steps: &[StepRun]) -> Ve
                 cut_into: cut.into_iter().take(MOST_HELD).collect(),
                 more,
             };
-            (index, held, said)
+            (index, held, warned)
         })
         .collect()
+}
+
+/// Whether a tab that was cut into still stands, but is perhaps cut through.
+fn perhaps_cut(tab: &Tab) -> bool {
+    tab.cut && tab.left.is_some_and(|left| perhaps(left, tab.said_to))
 }
 
 /// A place as it is said: to a hundredth, without zeros that say nothing.

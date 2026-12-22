@@ -2,8 +2,8 @@
 //! that turns the material.
 //!
 //! - **What stands** is read cell by cell with every view counted: the top
-//!   less the underside, a cell open where every view has it open
-//!   ([`super::stands`]). A cell is the part's where the part's map holds it.
+//!   less the underside, a cell open where every view has it open,
+//!   and no cut from an edge between them ([`super::stands`]). A cell is the part's where the part's map holds it.
 //! - **What runs from the part to the rest**: standing material off the
 //!   part, beside a cell of the part that stands, that hangs together, side
 //!   to side, out past the box round the part by more than [`RIM`], or to
@@ -21,7 +21,11 @@
 //!   thinnest cell on the way out past whose thinnest cell is thickest, so
 //!   that the corner a round bit leaves at the end of a web, as thick as the
 //!   material, is not what the web holds by; and the thinnest of what stands
-//!   at it, of a tab over the tab's own cells too, no thicker than that.
+//!   at it, of a tab over the tab's own cells too, no thicker than that. A
+//!   cell a cut from an edge passes through is as thick as what stands above
+//!   and below that cut added up; how far that is said to goes with it.
+//! - **Perhaps cut through** is a place that holds by no more than its
+//!   thickness is said to. It joins the part as it is read, and may not.
 //! - **A part cut loose** by a step, as `cut_loose` says, is joined nowhere.
 
 use std::collections::HashMap;
@@ -30,7 +34,7 @@ use serde::Serialize;
 
 use super::stands::{beside, Stands};
 use super::tabs::Tab;
-use super::{rounded, Sides};
+use super::{perhaps, rounded, some_to, Sides};
 use crate::against::{ModelMap, Window, MOST_HELD, RIM};
 
 /// What still joins a part to the rest of the stock at the end of the list:
@@ -46,6 +50,9 @@ pub struct StillJoined {
     pub tabs: usize,
     pub others: usize,
     pub thinnest: Option<f64>,
+    /// How far that thinnest is said to ([`super::WebPlace::said_to`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<f64>,
     pub list: Vec<Joint>,
     pub more: usize,
 }
@@ -70,6 +77,14 @@ pub struct Joint {
     /// The thickest it holds by, and the thinnest of what stands at it.
     pub thickest: f64,
     pub thinnest: f64,
+    /// How far the two are said to, the further of them
+    /// ([`super::WebPlace::said_to`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<f64>,
+    /// The thickest it holds by is no more than that: it is perhaps cut
+    /// through, and may join nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub perhaps_cut_through: bool,
     /// Of a tab: the step that made it, and what became of it.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub tab: Option<TabOf>,
@@ -77,13 +92,17 @@ pub struct Joint {
 
 /// A tab that joins a part: the step that made it, its thickness as cut and
 /// what is left of it; where a later step cut into it, that step's side and
-/// the step.
+/// the step, the side alone where it was cut into from an edge.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabOf {
     pub step_id: String,
     pub as_cut: f64,
     pub left: f64,
+    /// How far what is left is said to ([`super::WebPlace::said_to`]): under
+    /// a name of its own, since the page reads this beside the joint's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_said_to: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cut_into_from: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,9 +158,9 @@ pub(crate) fn still_joined(part: &ModelMap, loose: bool, at: &Joins) -> StillJoi
     };
     // Of the material off the part, what each cell holds by: the thickest
     // that material at least as thick runs from it, side to side, out past;
-    // NaN where none goes on past.
+    // the cell whose thickness that is; NONE where none goes on past.
     let holds = held_by(&off, ww, wh, |l| stock.thick(global(l)), out_past);
-    let touching: Vec<bool> = (0..ww * wh).map(|l| !holds[l].is_nan() && beside(l, ww, wh).any(part_stands)).collect();
+    let touching: Vec<bool> = (0..ww * wh).map(|l| holds[l] != NONE && beside(l, ww, wh).any(part_stands)).collect();
     // The places: cells beside the edge that hang together.
     let mut taken = vec![false; ww * wh];
     let mut stack = Vec::new();
@@ -164,21 +183,23 @@ pub(crate) fn still_joined(part: &ModelMap, loose: bool, at: &Joins) -> StillJoi
         }
         joints.push(joint(&group, &touching, &holds, ww, wh, &global, at));
     }
-    joints.sort_by(|a, b| a.thinnest.total_cmp(&b.thinnest).then(a.at[0].total_cmp(&b.at[0])).then(a.at[1].total_cmp(&b.at[1])));
-    let tabs = joints.iter().filter(|j| j.kind == JointKind::Tab).count();
+    joints.sort_by(|(a, _), (b, _)| a.thinnest.total_cmp(&b.thinnest).then(a.at[0].total_cmp(&b.at[0])).then(a.at[1].total_cmp(&b.at[1])));
+    let tabs = joints.iter().filter(|(j, _)| j.kind == JointKind::Tab).count();
+    let thinnest = joints.first().map(|(j, _)| j.thinnest);
     StillJoined {
         places: joints.len(),
         tabs,
         others: joints.len() - tabs,
-        thinnest: joints.iter().map(|j| j.thinnest).reduce(f64::min),
+        thinnest,
+        said_to: some_to(joints.iter().filter(|(j, _)| Some(j.thinnest) == thinnest).fold(0.0, |most, (_, to)| most.max(*to))),
         more: joints.len().saturating_sub(MOST_HELD),
-        list: joints.into_iter().take(MOST_HELD).collect(),
+        list: joints.into_iter().take(MOST_HELD).map(|(j, _)| j).collect(),
     }
 }
 
 /// One place, of the cells `group` of the window `ww` by `wh`, those
-/// beside the edge being `touching`.
-fn joint(group: &[usize], touching: &[bool], holds: &[f32], ww: usize, wh: usize, global: &dyn Fn(usize) -> usize, at: &Joins) -> Joint {
+/// beside the edge being `touching`, and how far its thinnest is said to.
+fn joint(group: &[usize], touching: &[bool], holds: &[usize], ww: usize, wh: usize, global: &dyn Fn(usize) -> usize, at: &Joins) -> (Joint, f64) {
     let stock = at.stock;
     // The tab most of its cells are of, where any is.
     let mut counts: HashMap<usize, usize> = HashMap::new();
@@ -189,13 +210,13 @@ fn joint(group: &[usize], touching: &[bool], holds: &[f32], ww: usize, wh: usize
     }
     let tab = counts.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(k, _)| &at.tabs[k]);
     // What it holds by, and the thinnest of what stands at it, its cells and
-    // a tab's own, no thicker than that.
-    let thickest = group.iter().map(|&l| holds[l]).fold(f32::NEG_INFINITY, f32::max);
-    let mut thick: Vec<f32> = group.iter().map(|&l| stock.thick(global(l))).collect();
-    if let Some(tab) = tab {
-        thick.extend(tab.cells.iter().filter(|&&c| stock.stands(c)).map(|&c| stock.thick(c)));
-    }
-    let thinnest = thick.iter().copied().fold(thickest, f32::min);
+    // a tab's own, no thicker than that; each with how far it is said to, of
+    // those as thick the furthest.
+    let read = |c: usize| (stock.thick(c), stock.said_to(c));
+    let thickest = group.iter().map(|&l| read(global(holds[l]))).reduce(|m, r| if r.0 > m.0 || (r.0 == m.0 && r.1 > m.1) { r } else { m }).expect("a cell at least");
+    let of_tab = tab.into_iter().flat_map(|tab| tab.cells.iter().copied()).filter(|&c| stock.stands(c));
+    let thinnest = group.iter().map(|&l| global(l)).chain(of_tab).map(read).fold(thickest, |m, r| if r.0 < m.0 || (r.0 == m.0 && r.1 > m.1) { r } else { m });
+    let said_to = some_to(thickest.1.max(thinnest.1));
     // Along the edge: a cell on a staircase is the diagonal it follows.
     let is = |l: Option<usize>| l.is_some_and(|l| touching[l]);
     let length: f64 = group
@@ -214,34 +235,41 @@ fn joint(group: &[usize], touching: &[bool], holds: &[f32], ww: usize, wh: usize
         * stock.cell;
     let middle = middle(group, ww);
     let [x, y] = stock.centre(global(middle));
-    Joint {
+    let joint = Joint {
         kind: if tab.is_some() { JointKind::Tab } else { JointKind::Other },
         at: at.sides.point(at.now, [rounded(x, 2), rounded(y, 2)]),
         length: rounded(length, 2),
-        thickest: rounded(f64::from(thickest), 4),
-        thinnest: rounded(f64::from(thinnest), 4),
+        thickest: rounded(f64::from(thickest.0), 4),
+        thinnest: rounded(f64::from(thinnest.0), 4),
+        said_to,
+        perhaps_cut_through: perhaps(rounded(f64::from(thickest.0), 4), said_to),
         tab: tab.map(|tab| TabOf {
             step_id: at.ids.get(tab.step).cloned().unwrap_or_default(),
             as_cut: tab.as_cut,
             left: tab.left.unwrap_or(0.0),
-            cut_into_from: tab.cut_by.map(|by| at.numbers.get(by).copied().unwrap_or(1)),
+            left_said_to: tab.said_to,
+            cut_into_from: tab.cut_by.or(tab.cut_on_edge).map(|by| at.numbers.get(by).copied().unwrap_or(1)),
             cut_into_by: tab.cut_by.and_then(|by| at.ids.get(by).cloned()),
         }),
-    }
+    };
+    (joint, thinnest.1)
 }
 
+/// No cell: of [`held_by`].
+const NONE: usize = usize::MAX;
+
 /// Of each cell of a grid `ww` by `wh` where `off` (material off the part),
-/// the thickness it holds by: of the ways side to side from it to a cell
+/// the cell it holds by: of the ways side to side from it to a cell
 /// `out_past`, over cells off the part, the one whose thinnest cell is
-/// thickest, and that cell's thickness (`thick`). NaN where no way goes out
-/// past, and off `off`. Cells are taken thickest first and joined to those
-/// beside them taken already; a cell's is the thickness at which what it
-/// hangs together with first reaches out past.
-fn held_by(off: &[bool], ww: usize, wh: usize, thick: impl Fn(usize) -> f32, out_past: impl Fn(usize) -> bool) -> Vec<f32> {
+/// thickest, and that cell, whose thickness (`thick`) it is. [`NONE`] where
+/// no way goes out past, and off `off`. Cells are taken thickest first and
+/// joined to those beside them taken already; a cell's is the one at which
+/// what it hangs together with first reaches out past.
+fn held_by(off: &[bool], ww: usize, wh: usize, thick: impl Fn(usize) -> f32, out_past: impl Fn(usize) -> bool) -> Vec<usize> {
     let n = ww * wh;
     let mut order: Vec<usize> = (0..n).filter(|&l| off[l]).collect();
     order.sort_by(|&a, &b| thick(b).total_cmp(&thick(a)).then(a.cmp(&b)));
-    let mut out = vec![f32::NAN; n];
+    let mut out = vec![NONE; n];
     let mut parent: Vec<usize> = (0..n).collect();
     let mut taken = vec![false; n];
     let mut past = vec![false; n];
@@ -255,7 +283,6 @@ fn held_by(off: &[bool], ww: usize, wh: usize, thick: impl Fn(usize) -> f32, out
         l
     }
     for l in order {
-        let h = thick(l);
         taken[l] = true;
         past[l] = out_past(l);
         waiting[l].push(l);
@@ -276,7 +303,7 @@ fn held_by(off: &[bool], ww: usize, wh: usize, thick: impl Fn(usize) -> f32, out
         let r = root(&mut parent, l);
         if past[r] {
             for k in std::mem::take(&mut waiting[r]) {
-                out[k] = h;
+                out[k] = l;
             }
         }
     }

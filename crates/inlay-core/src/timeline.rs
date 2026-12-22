@@ -1533,8 +1533,7 @@ impl Pass<'_> {
                 let last = (&self.last_snapshot.against[..], &self.last_snapshot.against_kinds[..]);
                 let again = self.touched.filter(|_| !self.turned).map(|region| (last, region));
                 (snapshot.against, snapshot.against_kinds) = self.sides.thinned(self.now, &self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride, again);
-                let quiet = crate::turn::unbuilt::edge_cut(self.project, index + 1);
-                crate::between::shot::shot(&mut snapshot, &self.stock, self.sides, self.now, &self.asked, self.smallest, self.stride, quiet);
+                crate::between::shot::shot(&mut snapshot, &self.stock, self.sides, self.now, &self.asked, self.smallest, self.stride);
             } else {
                 snapshot.against = self.last_snapshot.against.clone();
                 snapshot.against_kinds = self.last_snapshot.against_kinds.clone();
