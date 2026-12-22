@@ -598,7 +598,7 @@ grid: a cell of about 0.1 mm, 2,000 cells along X, 920 across and 920 down.
 | Way | Less than stands, ever | More than stands, at most | Memory | A turn | Of slice 5's code |
 |---|---|---|---|---|---|
 | Views at any angle, each on its own grid, read by walking columns; no cubes | No | About a cell and a half at a slant. At right angles a cell, but only if that case is written apart | 8 MB a view, with its two bytes a cell beside | The guess was: at right angles slower than measured, unless written apart. Since timed: see [Measured](#measured) | The cubes and their tests go |
-| **The cubes for right angles, the walk beside them for a slant** | No | A cell at right angles (as built). About a cell and a half at a slant | The same | 32 to 144 ms at right angles (measured). At a slant the guess was tenths of a second to seconds; [measured](#measured): 0.05 to 0.3 s on a bar lying along the axis | All of it stays |
+| **The cubes for right angles, the walk beside them for a slant** | No | A cell at right angles (as built). About a cell and a half at a slant | The same | 32 to 144 ms at right angles (measured). At a slant the guess was tenths of a second to seconds; [measured](#measured), native, with up to six directions cut: 0.05 to 0.5 s on a bar lying along the axis, to 1 s on one standing across it | All of it stays |
 | One block kept for both: a bit for each cube, written by every cut | No | Two to three cells at a slant: rounded once into the block and once out of it | 212 MB for the bar, 26 MB for the plate | Every cut is written twice, or the block is made anew at each turn | The cubes are written anew, their tests with them |
 | The round view under everything | No | No limit: see below | About 33 MB for the bar | Every locked cut is brought into it at each turn | The reader goes. A locked cut is still simulated on a flat view |
 
@@ -834,8 +834,10 @@ Nothing built in slice 5 is thrown away. What changes is added to, or keyed othe
    What is left between sides is what this plan began with, and by hand it is never
    built twice.
 4. **May one list mix turns by hand with turns on the axis?** Recommended: no, in slice
-   6. Then every view of a bar shares its cells along X. The numbers support it: the walk
-   measured asks a whole row along X at once, which only holds while they are shared.
+   6. Then every view of a bar shares its cells along X. Nothing measured bears on
+   it either way: no list that mixes them was timed. The walk as measured asks a whole
+   row along X at once, which only holds while the cells are shared, so its times are
+   times of a list that does not mix.
 5. **At a slant, is a stock said up to a cell and a half fuller close enough?** And may
    what still joins go unsaid there in slice 6? Recommended: yes to both, with the
    numbers below measured first. **Measured since, and a question is left.** Against one
@@ -897,14 +899,30 @@ turn reads today: the view up, the underside, and each other view for the drawin
   was building. Builds of other sessions came and went over the upright one: each number
   is of the pass, of four, with the lowest median. In the
   other passes the same case took up to twice as long, in a few three times. The 144 ms of
-  2026-12-20 came out at 119 to 126 over 14 runs of `edge_time.rs` on the quiet machine.
+  2026-12-20 came out at 119 to 126 over 14 runs of `edge_time.rs` on the quiet machine,
+  and at 176 in one run of it with other sessions building.
+- **Run a second time the same day**, whole, by the session that ordered it: the lying
+  bar at 0.1 and the upright one came out within a twentieth of the table (but the last
+  cell, 4430 for 4103), the lying bar at 0.12 up to twice as long in a stretch where
+  another build ran. The distances and the memory below came out the same to the digit.
+- **The quarter turn as built is timed after one direction's cuts**, as `edge_time.rs`
+  times it, and does all a turn does. The rows beside it are after up to six directions,
+  and the readers only read: they open no cells, thin no view for drawing and move none.
+  The nearest like for like is the walk for that same quarter turn, the view up alone:
+  45 ms lying at 0.1, 26 at 0.12, 85 upright, median.
 - **The walk** goes down each column of the view that comes up, a row along X at a time.
   **The squares** are one drawing a cross-section, a bit a square, laid as the bar lies.
-  Laid as the view that comes up they took longer still on the lying bar.
+  Laid as the view that comes up they took longer in every case, lying and upright: for
+  the view up, 1.2 to 1.6 times as long as laid as the bar.
+- **Both are prototypes, written once and not tuned.** The squares draw and read every
+  section anew, though with these cuts most sections along X are the same as the one
+  before: a reader that kept a section unchanged was not tried, and might close some of
+  the gap.
 - The time grows with the boxes asked in a column more than with the views: from 8 with
   one direction cut to 21 with six on the lying bar at 0.12, from 18 to 86 on the upright
-  one. A box took about 2 to 4 ns. A bar with most of it cut away is not measured: by that number, 300
-  boxes a column would be 2 to 3 s at 0.1 mm.
+  one. A box took about 2 to 4 ns. A bar with most of it cut away is not measured: by
+  that number, 300 boxes a column would be 2 to 3 s at 0.1 mm for the view up alone, and
+  more for all a turn reads.
 
 **How far what is said reaches past what stands.** From points along the top the reader
 says, 16 to a cell, the distance across the section to the nearest material, in cells.
@@ -925,10 +943,16 @@ pockets with flat and sloped floors. Only where the height is read from another 
 | 0° and 90°, read at 30° | 0.70 / 1.20 / 1.34 / 4.59 | 0.59 / 1.23 / 1.54 / 2.17 |
 | 0° and 90°, read at 45° | 0.75 / 1.24 / 1.37 / 7.51 | 0.62 / 1.19 / 1.64 / 2.17 |
 | 0° and 90°, read at 60° | 0.70 / 1.18 / 1.31 / 7.97 | 0.59 / 1.20 / 1.54 / 2.07 |
+| 0°, 90° and 270°, read at 0° | 0.00 / 0.06 / 0.62 / 1.00 | The same |
 
+- **"The same"** is where the view read lies as the bar does, so the squares are the
+  walk's own boxes: it says nothing of squares at a slant.
+- **Squares laid as the view that comes up** are not in the table. They came out as the
+  walk does: 99 of 100 within 1.30 to 1.38, the furthest 1.5 to 1.6 against one
+  direction, and 7.7 to 8.0 with 0° and 90° cut, the skins below among them.
 - **Never less than stands**: 0 of 52 to 66 million points a case, for either reader.
-  Two quick tests hold it in the normal suite. What lies within a ten-thousandth of a mm
-  of a surface counts as none, as in the code.
+  Two quick tests hold it in the normal suite. What lies within two ten-thousandths of a
+  mm of a surface counts as none.
 - **The far ones are skins that are not there.** Where the cuts of two directions overlap
   by less than a box is wide between them, neither says the box is gone, and it is said to
   stand with no material near it. Up to 1.5 points in 1,000 lie past 2 cells. Such a skin
@@ -950,25 +974,29 @@ pockets with flat and sloped floors. Only where the height is read from another 
 | The underside of the view up, one a stock | 7 MB | 10 MB |
 | At a turn, beside them: the view that comes up and its underside | 17 MB | 25 MB |
 | The walk's own | 0.03 MB | 0.03 MB |
-| The squares' own | 0.7 MB | 0.9 MB |
+| The squares' own, laid as the view that comes up | 0.7 MB | 0.9 MB |
 
 - The buffers are counted, for the slants as for the rest; a stock of the list itself,
   cut from the four quarter turns, holds 31 MB in its views at 0.12 and 44 at 0.1.
 - Not counted: the views thinned for drawing, and the view up of each stock the list keeps.
 
-**What it settles**: the walk is the one for slice 6 to build.
+**What it settles**: as the two were written, the numbers are for the walk. Neither was
+tuned, so it is the walk first, not the squares ruled out.
 
-- It is 3 to 7 times quicker than the squares on the lying bar, and 2 to 5 times on the
-  upright one, but for one case where reading the view up alone is level (0°, 270° and 45°
-  cut).
+- On the lying bar the walk is 3 to 7 times quicker than the squares. On the upright one
+  it is 1.7 to 5.5 times quicker for all a turn reads; for the view up alone 2 to 4
+  times, but for one case, 0°, 270° and 45° cut, where the squares were the quicker (253
+  against 285 ms).
 - It needs next to no memory.
-- 99 of 100 places lie within 1.4 cells. The squares round twice, and need 1.5 to 1.6.
-- One thing the squares did better: laid along the cuts from 0° and 90°, they said none of
-  the skins between those.
+- 99 of 100 places lie within 1.4 cells. Squares laid as the bar round twice, and need 1.5
+  to 1.6; laid as the view that comes up they need what the walk does.
+- One thing the squares did better: laid as the bar, along the cuts from 0° and 90°, they
+  said none of the skins between those. Laid as the view that comes up they said them.
 - The squares' one gain, many views read from one drawing, did not pay for the drawing
   with six directions cut.
-- The cubes stay for right angles, but not for speed: the walk took 46 ms there for the
-  view up at 0.1, beside 102 for the whole turn as built, which does more. They stay since
+- The cubes stay for right angles, but not for speed: for the quarter turn itself the
+  walk took 45 ms for the view up on the lying bar at 0.1, beside 102 for the whole turn
+  as built, which does more. They stay since
   they are built, are held by tests, and know where two opposite views meet.
 
 ### Not settled by reading

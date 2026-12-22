@@ -412,7 +412,15 @@ fn a_bar_cut_from_six_directions_is_never_said_less_than_stands() {
     for up in [30.0, 210.0, 45.0, 0.0] {
         let (before, each) = by_each(&bar, &held, up);
         for (reader, said) in each {
-            assert_eq!(hold(&bar, &own, &before, &said, 4, false).less, 0, "{reader}, read at {up}");
+            let held = hold(&bar, &own, &before, &said, 4, false);
+            assert!(held.points > 100_000, "{} points", held.points);
+            assert_eq!(held.less, 0, "{reader}, read at {up}");
+            let lowered = said.map.z.iter().zip(&before.map.z).filter(|(z, was)| z < was).count();
+            assert!(lowered > 50, "{reader}, read at {up}: {lowered} cells lowered");
+            // The check sees a view that says too little.
+            let mut low = said.clone();
+            low.map.z.iter_mut().for_each(|z| *z -= bar.cell as f32 / 2.0);
+            assert!(hold(&bar, &own, &before, &low, 4, false).less > 0, "{reader}, read at {up}");
         }
     }
 }
