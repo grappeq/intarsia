@@ -245,8 +245,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - `tied` and `drawn` mix frames across sides.
   - The page's tooltip for a side not checked (`web/src/model/notChecked.ts`) and a
     comment in `web/src/core/types.ts` still give the old reason.
-- **The mirrored drawing for the underside** ("B later" in the plan): a slice of its own,
-  ready to build.
 - **Judging underside shapes shape by shape at the end of a list**: not built.
 - **`wood_before` after a turn gives nothing.**
 - **Left to mend**: `project_get` still reads shape depths against the first lie's

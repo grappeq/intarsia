@@ -29,7 +29,7 @@ import { drawnArea, edgeLineStyle, givesWay, HATCH_PIXELS, hatchSpacing, pickedC
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
-import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
+import { markerSizes, originOf, originShort } from "../state/origin";
 import { drawnFromNote, sideOf } from "../state/turn";
 import { isEdgeFace, isUnderside } from "../model/shapeFaces";
 import { pageNote } from "../model/edgeView";
@@ -41,6 +41,9 @@ import { thicknessLying } from "../model/lyingAt";
 import { useSelectionOfFace } from "../state/useSelectionOfFace";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { PickingFor } from "./PickingFor";
+import { ShownAs } from "./ShownAs";
+import { useShownAs } from "../state/shownAs";
+import { asLiesMatrix, asLiesNote, cutLabel, drawnSide, laidPlace, laidRect, offersAsLies, originMark, pickedPlace, svgMatrix, unlaid, upright, zoomIn, type KeptZoom } from "../model/asLies";
 import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
@@ -186,7 +189,7 @@ const mm = (v: number) => fmt(Math.round(v * 100) / 100);
 export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const { project, selection, selectedLevels, hovered, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer, tabMode, lists, pickedGroup } = useApp();
   const dispatch = useDispatch();
-  // The drawing is as seen from side 1: a step that cuts from another side says so while it is open.
+  // The drawing as drawn is as seen from side 1: a step that cuts from another side says so while it is open.
   const sides = useStepSides();
   const sideStep = arranging ? undefined : project.steps.find((j) => j.id === activeStepId);
   const sideNote = sideStep && !isByHand(sideStep.task) ? drawnFromNote(sideOf(sides, sideStep.id)) : null;
@@ -206,7 +209,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // A box was dragged while shapes are picked: the click that comes of letting go of it, on the shape it began and ended on, is none.
   const boxed = useRef(false);
   const [gesture, setGesture] = useState<Gesture | null>(null);
-  const [zoomed, setZoomed] = useState<View | null>(null);
+  const [keptZoom, setZoomed] = useState<KeptZoom<View> | null>(null);
   // How many millimetres of the picture one pixel of the screen shows.
   const [pixel, setPixel] = useState(0);
   // The menu a right click opened: where in the window, and on which shape.
@@ -309,26 +312,6 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
 
   const width = design.width * design.scale;
   const height = design.height * design.scale;
-  // The stock and every shape, on it or beside it, in the picture's own millimetres (Y down).
-  const whole: View = useMemo(() => {
-    const s = design.scale;
-    const box = boxOf(design.regions);
-    const xs = box ? [box[0], box[2]].map((x) => (design.mirror ? design.width - x : x) * s) : [];
-    const ys = box ? [box[1], box[3]].map((y) => height - y * s) : [];
-    // And every part, which lies in the stock's millimetres as they are.
-    for (const model of design.models ?? []) {
-      const [x0, y0, x1, y1] = modelBox(model);
-      xs.push(x0, x1);
-      ys.push(height - y0, height - y1);
-    }
-    const [left, right] = [Math.min(0, ...xs), Math.max(width, ...xs)];
-    const [top, bottom] = [Math.min(0, ...ys), Math.max(height, ...ys)];
-    // More room where the work origin's arrows and their labels reach beyond the board.
-    const o = originOf(project.base.origin);
-    const pad = Math.max(right - left, bottom - top) * (o.x === "right" || o.y === "top" ? 0.1 : 0.04);
-    return { x: left - pad, y: top - pad, w: right - left + 2 * pad, h: bottom - top + 2 * pad };
-  }, [design, width, height, project.base.origin]);
-  const view = zoomed ?? whole;
   const outlines = useOutlines(design.models);
   // Whether the stock is looked at in 3D, with the parts in it, in place of the drawing: while editing when asked for; while
   // picking shapes unless the drawing was chosen in this browser.
@@ -362,6 +345,36 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       // Not kept: picking opens in 3D next time.
     }
   };
+  // The flat drawing of a side after a turn can be shown as the material lies: one transform of what is drawn, `laid`, null as drawn.
+  // Not while the drawing is edited, so that moving, resizing and drawing are of the drawing as drawn.
+  const choiceShown = useShownAs();
+  // The lie is the open step's own where one is open, so that a list whose turns only spin the material has it too.
+  const drawnAt = drawnSide(sides, project.steps, activeStepId, { side: pickedSide, lie: pickedLie });
+  const asLiesOffered = !arranging && !(solid && hasModels) && !onEdgePage && offersAsLies(drawnAt.lie);
+  const lies = asLiesOffered && choiceShown === "lies" ? drawnAt.lie : null;
+  const laid = lies && asLiesMatrix(lies, [width, height]);
+  const laidKey = laid ? laid.join(" ") : "";
+  // A zoom holds for the frame it was made in: the 3D view and Edit, which show the drawing as drawn, do not throw it away.
+  const zoomed = zoomIn(keptZoom, laidKey);
+  // The stock and every shape, on it or beside it, in the picture's own millimetres (Y down).
+  const whole: View = useMemo(() => {
+    const s = design.scale;
+    const box = boxOf(design.regions);
+    const xs = box ? [box[0], box[2]].map((x) => (design.mirror ? design.width - x : x) * s) : [];
+    const ys = box ? [box[1], box[3]].map((y) => height - y * s) : [];
+    // And every part, which lies in the stock's millimetres as they are.
+    for (const model of design.models ?? []) {
+      const [x0, y0, x1, y1] = modelBox(model);
+      xs.push(x0, x1);
+      ys.push(height - y0, height - y1);
+    }
+    const [left, top, right, bottom] = laidRect(laid, [Math.min(0, ...xs), Math.min(0, ...ys), Math.max(width, ...xs), Math.max(height, ...ys)]);
+    // More room where the work origin's arrows and their labels reach beyond the board.
+    const o = originOf(project.base.origin);
+    const pad = Math.max(right - left, bottom - top) * (o.x === "right" || o.y === "top" ? 0.1 : 0.04);
+    return { x: left - pad, y: top - pad, w: right - left + 2 * pad, h: bottom - top + 2 * pad };
+  }, [design, width, height, project.base.origin, laidKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const view = zoomed ?? whole;
   // A part is taken hold of only while the drawing is edited and nothing is being drawn.
   const gripping = arranging && !drawTool;
   // The parts selected that are in the drawing: only while it is edited.
@@ -398,8 +411,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
 
   /** A point of the screen in the design's own millimetres. */
   const toDesign = (clientX: number, clientY: number): [number, number] | null => {
-    const p = toPicture(clientX, clientY);
-    if (!p) return null;
+    const seen = toPicture(clientX, clientY);
+    if (!seen) return null;
+    const p = unlaid(laid, seen);
     const s = design.scale;
     return [design.mirror ? design.width - p[0] / s : p[0] / s, (height - p[1]) / s];
   };
@@ -410,7 +424,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (w >= whole.w) return setZoomed(null);
     const k = w / now.w;
     const [cx, cy] = about ?? [now.x + now.w / 2, now.y + now.h / 2];
-    setZoomed({ x: cx - (cx - now.x) * k, y: cy - (cy - now.y) * k, w, h: now.h * k });
+    setZoomed({ view: { x: cx - (cx - now.x) * k, y: cy - (cy - now.y) * k, w, h: now.h * k }, frame: laidKey });
   };
 
   // The wheel zooms about the pointer. Registered by hand: React's own wheel
@@ -614,7 +628,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     }
     if (from.kind === "pan" || (from.kind === "tabs" && (from.moved || Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4))) {
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4) from.moved = true;
-      setZoomed({ ...from.view, x: from.view.x - (e.clientX - from.x) / matrix.a, y: from.view.y - (e.clientY - from.y) / matrix.d });
+      setZoomed({ view: { ...from.view, x: from.view.x - (e.clientX - from.x) / matrix.a, y: from.view.y - (e.clientY - from.y) / matrix.d }, frame: laidKey });
       return;
     }
     if (from.kind === "tabs") return;
@@ -683,8 +697,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       return;
     }
     if (from.kind === "tabs") {
-      const at = toPicture(e.clientX, e.clientY);
-      if (from.moved || !at || !active || !placing) return;
+      const seen = toPicture(e.clientX, e.clientY);
+      if (from.moved || !seen || !active || !placing) return;
+      const at = unlaid(laid, seen);
       // On the board, Y up, in millimetres; how near is a few pixels of the screen, at any zoom.
       const p: [number, number] = [at[0], height - at[1]];
       const px = pixel > 0 ? pixel : 0.2;
@@ -738,7 +753,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       return;
     }
     if (from.kind === "box") {
-      if (from.moved && done?.kind === "band") dispatch({ type: "boxShapes", ids: bandShapes(design, [done.x0, done.y0, done.x1, done.y1]) });
+      // The box is dragged over the picture as it is seen; its corners are taken back into the drawing's.
+      if (from.moved && done?.kind === "band") dispatch({ type: "boxShapes", ids: bandShapes(design, [...unlaid(laid, [done.x0, done.y0]), ...unlaid(laid, [done.x1, done.y1])]) });
       return;
     }
     if (from.moved && done?.kind === "band") {
@@ -801,7 +817,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const words = selectionWords(design, selection, [...chosenParts]);
   /** How a shape or a part's shape goes along with a drag: a shape selected, or one of a part selected. */
   const along = (id: number, part: number | undefined) => (chosen.has(id) || (part !== undefined && chosenParts.has(part)) ? shift : undefined);
-  const readout = sketched
+  // Shown as it lies, the line says where the picked shapes are on the machine.
+  const picks = lies ? pickedPlace(design, picked.ids) : null;
+  const lyingPicks = lies && picks ? laidPlace(lies, [width, height], picks) : null;
+  const readout = lyingPicks
+    ? `${selectionWords(design, picked.ids, [])}, ${mm(lyingPicks.width)} × ${mm(lyingPicks.height)} mm, its bottom-left corner ${mm(lyingPicks.x)} mm from the left and ${mm(lyingPicks.y)} mm from the bottom`
+    : sketched
     ? sketched.length < 2
       ? "1 point"
       : `${sketched.length} points, ${mm(sketchedLength)} mm${sketched.length > 2 ? `, the last stretch ${mm(stretch(sketched[sketched.length - 2], sketched[sketched.length - 1]))} mm` : ""}`
@@ -811,6 +832,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       `${words}${where}, ${mm(shown.width)} × ${mm(shown.height)} mm, its bottom-left corner ${mm(shown.x)} mm from the left and ${mm(
       shown.y,
     )} mm from the bottom`;
+
+  const footNote = onEdgePage ? pageNote(pickedSide, face) : lies ? asLiesNote(drawnAt.side, lies) : sideNote;
 
   return (
     <div className="canvas-column">
@@ -876,6 +899,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             <line className="slope-hatch-line" x1={0} y1={0} x2={0} y2={hatchSpacing(pixel)} strokeWidth={hatchSpacing(pixel) / HATCH_PIXELS} />
           </pattern>
         </defs>
+        <g transform={laid ? svgMatrix(laid) : undefined}>
         <rect className="page" x={0} y={0} width={width} height={height} style={{ fill: stock }} />
         {/* A line is thin: what is clicked is a wider stroke that is not seen, under the shapes, so that a click on a shape beside the line is the shape's. */}
         <g className="line-hits" aria-hidden="true">
@@ -944,7 +968,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${isUnderside(feature) ? " underside" : face === "bottom" && onOtherFace(feature, face) ? " other-side" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}${slopeClass(feature)}`}
+              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${isUnderside(feature) && !(lies && face === "bottom") ? " underside" : face === "bottom" && onOtherFace(feature, face) ? " other-side" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}${slopeClass(feature)}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}), ...tiedStyle(id, feature, marked) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
@@ -1035,7 +1059,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               const r = 8.5 * pixel;
               const spot = tagSpot({ x: tag.x, y: height - tag.y, room: tag.room }, r, tag.x < width / 2 ? 1 : -1);
               return (
-                <g key={tag.id} className={`shape-tag${tagHot(hovered, tag.id) ? " hot" : ""}${spot.beside ? " beside" : ""}`}>
+                <g key={tag.id} className={`shape-tag${tagHot(hovered, tag.id) ? " hot" : ""}${spot.beside ? " beside" : ""}`} transform={upright(laid, [spot.x, spot.y])}>
                   <circle cx={spot.x} cy={spot.y} r={r} />
                   <text x={spot.x} y={spot.y} style={{ fontSize: 10.5 * pixel }}>
                     {tag.label}
@@ -1049,17 +1073,22 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           // Where the side view cuts: dashed across the stock, and what is cut along it lettered where it lies.
           <g className="side-cut-line" aria-hidden="true" pointerEvents="none">
             <line x1={side.line.from[0]} y1={height - side.line.from[1]} x2={side.line.to[0]} y2={height - side.line.to[1]} style={{ strokeWidth: 2 * pixel, strokeDasharray: `${8 * pixel} ${5 * pixel}` }} />
-            {pixel > 0 && (
-              <text x={side.line.from[0] + 4 * pixel} y={height - side.line.from[1] + 14 * pixel} style={{ fontSize: 10.5 * pixel }}>
-                Side view cuts here
-              </text>
-            )}
+            {pixel > 0 &&
+              (() => {
+                const label = cutLabel(laid, [side.line.from[0], height - side.line.from[1]], [side.line.to[0], height - side.line.to[1]], pixel);
+                const [x, y] = label.at;
+                return (
+                  <text x={x} y={y} textAnchor={label.anchor} transform={upright(laid, [x, y])} style={{ fontSize: 10.5 * pixel }}>
+                    Side view cuts here
+                  </text>
+                );
+              })()}
           </g>
         )}
         {side && pixel > 0 && levelLetters.length > 0 && (
           <g className="shape-tags level-marks" aria-hidden="true" pointerEvents="none">
             {levelLetters.map((mark) => (
-              <g key={mark.id} className={`shape-tag level-mark${mark.picked ? " hot" : ""}`}>
+              <g key={mark.id} className={`shape-tag level-mark${mark.picked ? " hot" : ""}`} transform={upright(laid, [mark.x, height - mark.y])}>
                 <rect x={mark.x - markHalf(mark.text, pixel)} y={height - mark.y - 8.5 * pixel} width={2 * markHalf(mark.text, pixel)} height={17 * pixel} rx={8.5 * pixel} />
                 <text x={mark.x} y={height - mark.y} style={{ fontSize: 10.5 * pixel }}>
                   {mark.text}
@@ -1137,6 +1166,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               // A part whose layer is hidden is not taken hold of: a press there is on what lies under it.
               const grip = gripping && pixel > 0 && partPickable(design, model.id);
               const picked = chosenParts.has(model.id);
+              // The name stands under the part's left end, as the part is seen.
+              const [left, , , foot] = laidRect(laid, [box[0], height - box[3], box[2], height - box[1]]);
+              const [nameX, nameY] = unlaid(laid, [left, foot + 15 * pixel]);
               return (
                 <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={picked && moving ? shift : undefined}>
                   <path d={outline} fillRule="evenodd" />
@@ -1144,8 +1176,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                   {grip && <path className="model-grip" data-part={model.id} d={outline} pointerEvents="stroke" />}
                   {pixel > 0 && (
                     <text
-                      x={box[0]}
-                      y={height - box[1] + 15 * pixel}
+                      x={nameX}
+                      y={nameY}
+                      transform={upright(laid, [nameX, nameY])}
                       fontSize={12 * pixel}
                       pointerEvents={grip ? "auto" : undefined}
                       data-part={grip ? model.id : undefined}
@@ -1173,12 +1206,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             })}
           </g>
         )}
+        </g>
         {pixel > 0 && (
           // Where the files count from: X and Y always run the same way, only the point moves.
           <g className="origin-marker" aria-hidden="true" pointerEvents="none">
             {(() => {
-              const [ox, oy] = originPoint(originOf(project.base.origin), width, height, 0);
-              const cy = height - oy;
+              const [ox, cy] = originMark(originOf(project.base.origin), lies, [width, height]);
               const o = originOf(project.base.origin);
               const size = markerSizes(pixel);
               const len = size.arrow;
@@ -1262,6 +1295,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       <div className="canvas-bar">
         <LayersPanel design={design} />
         <PickingFor />
+        {asLiesOffered && <ShownAs />}
       </div>
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
@@ -1286,9 +1320,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </p>
       )}
       {/* Over the foot of the drawing, so that the drawing does not move when a step on another side is opened. */}
-      {(onEdgePage ? pageNote(pickedSide, face) : sideNote) && !(solid && hasModels) && (
+      {footNote && !(solid && hasModels) && (
         <p className="canvas-side-note" role="status">
-          {onEdgePage ? pageNote(pickedSide, face) : sideNote}
+          {footNote}
         </p>
       )}
     </div>

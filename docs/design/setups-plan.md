@@ -255,6 +255,10 @@ reasoning and is not tried.
 - **Seen from the back, writing reads mirrored.** The drawing can be shown as seen from
   the side now up, and a shape meant to be read from the back is mirrored by the user, with
   the mirror there is.
+- **The flat drawing can be shown as it lies.** For a side with a flat face up and another
+  lie than the first, a switch "Shown" ("As drawn", "As it lies"), kept in the browser, puts
+  everything on the drawing where it lies on the machine seen from above; a click does what
+  it does as drawn. Edit and an agent's picture of the drawing stay as drawn.
 - **Other sides have pages of their own** (an edge, a face of a bar), from slice 5. A
   part's shapes lie on them. Drawing on them, or bringing a drawing onto one, is slice 7:
   the owner's case is an engraving on one side of a bar.
