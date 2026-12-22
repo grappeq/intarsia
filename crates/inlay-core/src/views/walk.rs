@@ -28,7 +28,7 @@
 
 use crate::sim::{cells_along, HeightMap};
 
-mod rules;
+pub(in crate::views) mod rules;
 
 use rules::Rules;
 
@@ -94,12 +94,26 @@ fn turn(angle: f64) -> (f64, f64) {
 }
 
 impl<S: Section> Bar<S> {
+    /// How a view at an angle is laid across: how many rows, and where the
+    /// first begins, as many to each side of the axis.
+    fn rows(&self, angle: f64) -> (usize, f64) {
+        let ny = (2.0 * self.section.half(angle)[0] / self.cell - 1e-6).ceil().max(1.0) as usize;
+        (ny, -(ny as f64) * self.cell / 2.0)
+    }
+
+    /// Panics where a view is not laid as [`Bar::fresh`] lays it: read a row
+    /// off, material that stands would be said gone.
+    fn hold_laid(&self, View { angle, map }: &View) {
+        let (ny, start) = self.rows(*angle);
+        assert!(map.nx == cells_along(self.len, self.cell) && map.cell == self.cell, "a view not on the cells of the bar");
+        assert!(map.ny == ny && map.start == [0.0, start], "a view not laid from the axis: {} rows from {:?}, not {ny} from {start}", map.ny, map.start);
+    }
+
     /// The uncut bar seen at an angle: over each cell the highest it reaches.
     pub(crate) fn fresh(&self, angle: f64) -> View {
-        let [wide, high] = self.section.half(angle);
+        let high = self.section.half(angle)[1];
         let nx = cells_along(self.len, self.cell);
-        let ny = (2.0 * wide / self.cell - 1e-6).ceil().max(1.0) as usize;
-        let start = -(ny as f64) * self.cell / 2.0;
+        let (ny, start) = self.rows(angle);
         let mut map = HeightMap::on(self.cell, nx, ny);
         map.start = [0.0, start];
         for (j, row) in map.z.chunks_mut(nx).enumerate() {
@@ -144,14 +158,12 @@ fn over(map: &HeightMap, u0: f64, u1: f64) -> Option<(usize, usize)> {
 /// view of `views`; a column with none left to right through, twice half the
 /// bar's height below its highest. `up` is the view as it was last cut, or
 /// [`Bar::fresh`] where its direction never was; that it is in `views` too
-/// changes nothing. Every view is to be laid as [`Bar::fresh`] lays it.
-/// Returns how many boxes were asked, for measuring.
+/// changes nothing. Panics where a view, `up` too, is not laid as
+/// [`Bar::fresh`] lays it. Returns how many boxes were asked, for measuring.
 pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[View], up: &mut View) -> usize {
     let (nx, ny, cell) = (up.map.nx, up.map.ny, bar.cell);
     let high = bar.section.half(up.angle)[1];
-    for map in views.iter().map(|v| &v.map).chain([&up.map]) {
-        assert!(map.nx == nx && map.cell == cell, "a view not on the cells of the bar");
-    }
+    views.iter().chain([&*up]).for_each(|view| bar.hold_laid(view));
     let turned: Vec<Turned> = views
         .iter()
         .map(|v| {
@@ -229,7 +241,7 @@ pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[View], up: &mut View) -> u
             rules.at([u, v]);
             for i in stopped.drain(..) {
                 let z = &mut row[i as usize];
-                if rules.gone(i as usize, *z, &asks) {
+                if rules.gone(i as usize, *z) {
                     active.push(i);
                 } else {
                     *z = z.min(upper);
@@ -244,9 +256,12 @@ pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[View], up: &mut View) -> u
 /// below the highest of the bar, where `below` is the view half a turn round
 /// from the one up: as it was last cut, or fresh, not yet lowered. Lowers it
 /// as [`walk`] does and gives its heights in the cells of the view up. A cell
-/// with no material left has its underside at 0, the highest of the bar.
+/// with no material left has its underside at 0, the highest of the bar,
+/// exactly, and no other cell has.
 pub(crate) fn underside<S: Section>(bar: &Bar<S>, views: &[View], below: &mut View) -> Vec<f32> {
     walk(bar, views, below);
     let t = 2.0 * bar.section.half(below.angle)[1];
-    below.map.z.chunks(below.map.nx).rev().flatten().map(|z| (-t - f64::from(*z)) as f32).collect()
+    let through = -t as f32;
+    let under = |z: &f32| if *z <= through { 0.0 } else { (-t - f64::from(*z)) as f32 };
+    below.map.z.chunks(below.map.nx).rev().flatten().map(under).collect()
 }

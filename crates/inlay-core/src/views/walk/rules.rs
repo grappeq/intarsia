@@ -22,8 +22,8 @@
 //!
 //! Most boxes the walk stops at hold plain material. So a few points of the
 //! box are asked first: one that no view holds as cut, and the box stands. And
-//! a column cut to the same heights as the one asked before it has the same
-//! answer.
+//! a column cut to the same heights as the one asked before it, in every row
+//! the shape can reach into however little, has the same answer.
 
 use super::{turn, Bar, Section, Turned, View};
 use crate::sim::THROUGH;
@@ -36,31 +36,32 @@ const NEAR: f64 = THROUGH / 2.0;
 const TOUCH: f64 = 1e-9;
 
 /// The corners there is room for: a box has 4, and each line adds one at most.
-const ROOM: usize = 24;
+pub(in crate::views) const ROOM: usize = 24;
 
 /// A convex shape by its corners, in turn.
 #[derive(Clone, Copy)]
-pub(super) struct Shape {
+pub(in crate::views) struct Shape {
     n: usize,
     at: [[f64; 2]; ROOM],
 }
 
 impl Shape {
     /// The box `cell` wide and high about `[u, v]`.
-    pub(super) fn square([u, v]: [f64; 2], cell: f64) -> Shape {
+    pub(in crate::views) fn square([u, v]: [f64; 2], cell: f64) -> Shape {
         let r = cell / 2.0;
         let mut at = [[0.0; 2]; ROOM];
         at[..4].copy_from_slice(&[[u - r, v - r], [u + r, v - r], [u + r, v + r], [u - r, v + r]]);
         Shape { n: 4, at }
     }
 
-    fn corners(&self) -> &[[f64; 2]] {
+    pub(in crate::views) fn corners(&self) -> &[[f64; 2]] {
         &self.at[..self.n]
     }
 
     /// What of the shape lies no further than `d` along `[a, b]`; None where
-    /// nothing does.
-    pub(super) fn within(&self, [a, b]: [f64; 2], d: f64) -> Option<Shape> {
+    /// nothing does. The shape as it was where what lies there has more corners
+    /// than there is room for.
+    pub(in crate::views) fn within(&self, [a, b]: [f64; 2], d: f64) -> Option<Shape> {
         let mut past = [0.0; ROOM];
         let (mut least, mut most) = (f64::INFINITY, f64::NEG_INFINITY);
         for (past, [u, v]) in past.iter_mut().zip(self.corners()) {
@@ -125,6 +126,10 @@ pub(super) struct Rules<'a, S> {
     asks: Vec<(&'a [f32], f32)>,
     /// The point that was left the last time one was.
     lucky: usize,
+    /// Every row of a view that the box, or a rounding beside it, lies over:
+    /// all the heights its shape is cut by but the column's own. Empty until
+    /// a shape is asked for.
+    rows: Vec<&'a [f32]>,
     /// The heights the last column whose shape was worked out has under the
     /// box, its own first, and whether nothing was left of it.
     under: Vec<f32>,
@@ -147,6 +152,7 @@ impl<'a, S: Section> Rules<'a, S> {
             own: Vec::new(),
             asks: Vec::new(),
             lucky: 0,
+            rows: Vec::new(),
             under: Vec::new(),
             last: None,
         }
@@ -160,6 +166,7 @@ impl<'a, S: Section> Rules<'a, S> {
         self.inside = None;
         self.last = None;
         self.lucky = 0;
+        self.rows.clear();
         self.own.clear();
         self.asks.clear();
         // The lower ones first: material is mostly there.
@@ -189,9 +196,8 @@ impl<'a, S: Section> Rules<'a, S> {
     }
 
     /// Whether nothing is left of the box in column `i`, whose own height is
-    /// `z`. `asks` has, of each view, the rows the box stands over but for one
-    /// it lies less than a sliver over.
-    pub(super) fn gone(&mut self, i: usize, z: f32, asks: &[([&[f32]; 3], f32)]) -> bool {
+    /// `z`.
+    pub(super) fn gone(&mut self, i: usize, z: f32) -> bool {
         let n = self.views.len();
         let (own, points) = (&self.own, &self.asks);
         let left = |k: usize| z >= own[k] && points[k * n..(k + 1) * n].iter().all(|(row, least)| row[i] >= *least);
@@ -202,7 +208,10 @@ impl<'a, S: Section> Rules<'a, S> {
             self.lucky = k;
             return false;
         }
-        let heights = || std::iter::once(z).chain(asks.iter().flat_map(|(rows, _)| rows.iter().map(|row| row[i])));
+        if self.rows.is_empty() {
+            self.reach();
+        }
+        let heights = || std::iter::once(z).chain(self.rows.iter().map(|row| row[i]));
         if let Some(gone) = self.last {
             if heights().eq(self.under.iter().copied()) {
                 return gone;
@@ -216,6 +225,20 @@ impl<'a, S: Section> Rules<'a, S> {
         self.under.extend(heights());
         self.last = Some(gone);
         gone
+    }
+
+    /// Finds the rows the box lies over in each view. [`Rules::left`] reads no
+    /// other: what it asks about is never larger than the box.
+    fn reach(&mut self) {
+        for (View { map, .. }, turned) in self.views.iter().zip(self.turned) {
+            let u = turned.at(self.middle)[0];
+            let r = self.bar.cell / 2.0 * (turned.c.abs() + turned.s.abs()) + TOUCH;
+            let at = |u: f64| ((u - map.start[1]) / map.cell).floor();
+            let (a, b) = (at(u - r).max(0.0), at(u + r).min(map.ny as f64 - 1.0));
+            if a <= b {
+                self.rows.extend((a as usize..=b as usize).map(|j| &map.z[j * map.nx..(j + 1) * map.nx]));
+            }
+        }
     }
 
     /// Whether the views from the `k`th on leave anything of `shape` in

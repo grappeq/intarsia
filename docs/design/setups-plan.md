@@ -1441,7 +1441,7 @@ This settles what "Not settled by reading" left open for a round bar.
   roof, with a corner of the bar as its ridge. A round bar: an arch, the same at every
   angle.
 - **The highest over the cell, not the height at its middle**: so the fresh view is
-  never lower than the bar. This is the prototype's (`slant_measure/reader.rs`, `roof`,
+  never lower than the bar. Built in 6b, from the prototype's (`views/walk.rs`, `roof`,
   `fresh`).
 - **The underside where the opposite direction was never cut is that direction's fresh
   view, seen from below**: the lowest the bar reaches over each cell. Today it is `-t`
