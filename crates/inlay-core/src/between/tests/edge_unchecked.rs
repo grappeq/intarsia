@@ -5,8 +5,8 @@
 
 use super::*;
 use crate::between::edge_maps::give;
-use crate::between::end::{NOT_CHECKED_ON_EDGE, NOT_SAID_AFTER_EDGE};
-use crate::between::{SideCheck, TurnedCheck, Unsaid};
+use crate::between::end::NOT_CHECKED_ON_EDGE;
+use crate::between::{SideCheck, TurnedCheck};
 use crate::project::{FacingStop, Step};
 use crate::turn::{Face, Turn};
 
@@ -95,7 +95,8 @@ fn neither_map(back: f64, first: f64, second: f64, held: Option<f64>) {
     let none = &without.models[0].turned;
     assert_eq!(none.not_checked_on, [a, b], "{why}");
     let names = format!("{NOT_CHECKED_ON_EDGE}: side {a}, side {b}.");
-    assert_eq!(none.not_said, [names, NOT_SAID_AFTER_EDGE.to_string()], "{why}");
+    // Beside whatever the end leaves unsaid with the maps too.
+    assert_eq!(none.not_said, [vec![names], full.not_said.clone()].concat(), "{why}");
     for k in [2, 4] {
         let side = side_of(&p, none, k);
         assert_eq!(side.face, Face::Front, "{why}");
@@ -104,16 +105,17 @@ fn neither_map(back: f64, first: f64, second: f64, held: Option<f64>) {
     }
 
     // The rest of the end is as with the maps: the faces' own checks, the
-    // end seen from the face first up, what goes unsaid and why.
+    // end seen from the face first up, and what stands between the sides and
+    // what still joins, which are said again once a face is up.
     let others = |t: &TurnedCheck| t.sides.iter().filter(|s| s.face != Face::Front).cloned().collect::<Vec<_>>();
     assert_eq!(others(none), others(full), "{why}");
     assert_eq!(none.sides.len(), full.sides.len(), "{why}");
     let faces = others(none);
     let cut = |s: &SideCheck| s.end.and_then(|end| end.cut_into).is_some();
     assert!(faces.iter().filter(|s| cut(s)).count() > 0, "{why}: the pockets cut into the plate: {faces:?}");
-    assert_eq!((&none.left_between, &full.left_between), (&None, &None), "{why}");
-    assert_eq!((&none.still_joined, &full.still_joined), (&None, &None), "{why}");
-    assert_eq!((none.between_unsaid, full.between_unsaid), (Some(Unsaid::CutOnEdge), Some(Unsaid::CutOnEdge)), "{why}");
+    assert_eq!(none.left_between, full.left_between, "{why}");
+    assert_eq!(none.still_joined, full.still_joined, "{why}");
+    assert_eq!((none.between_unsaid, full.between_unsaid), (None, None), "{why}");
     assert_eq!(without.models[0].end, with.models[0].end, "{why}");
     assert_eq!(without.models[0].cut_loose, with.models[0].cut_loose, "{why}");
     for k in [0, 6] {
