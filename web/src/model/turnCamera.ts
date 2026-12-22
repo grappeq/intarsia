@@ -63,6 +63,24 @@ export function swingCentreOffset(from: Rot, arrow: Arrow, t: number, stock: rea
   return [(c1[0] - c0[0]) * e, (c1[1] - c0[1]) * e, (c1[2] - c0[2]) * e];
 }
 
+/** The lie (`lieKey`) the view of a list's result was last given, with the result it was of. */
+export interface LieShown {
+  of: object;
+  lie: string;
+}
+
+/**
+ * The lie to give the view of the result `of`. With a face chosen to look from, `face` is the lie of its view: undefined while the
+ * view is asked for, and null where none is kept. While it is asked for, the lie stays what it was `before`, so that the camera is not
+ * fitted to the step's lie and back again; a lie of another result is never held. With no face chosen, or no view kept, it is `step`,
+ * the lie of the step at the point shown.
+ */
+export function lieToShow(before: LieShown | null, of: object, chosen: boolean, face: string | null | undefined, step: string): LieShown {
+  if (!chosen || face === null) return { of, lie: step };
+  if (face !== undefined) return { of, lie: face };
+  return { of, lie: before?.of === of ? before.lie : step };
+}
+
 /** Keeps where the camera is, and the lie it was placed for, which `cameraPlan` holds against the lie shown. */
 export function keepAt(kept: CameraKept | undefined, position: V3, target: V3, lie: string): void {
   if (!kept) return;

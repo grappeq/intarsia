@@ -15,6 +15,7 @@ import { lookChoices, seenFromNote } from "../model/lookFaces";
 import { useSeenFrom } from "../state/useSeenFrom";
 import { FIRST_LIE, lieKey, sizeLying } from "../model/lie";
 import { snapshotGrid } from "../model/snapshotGrid";
+import { lieToShow, type LieShown } from "../model/turnCamera";
 import { useSidesOf } from "../state/useStepSides";
 import { againstAt, againstBelowAt, hasAgainst } from "../model/againstSeen";
 import { ringsAtPoint, type JoinedModel } from "../model/joinedRings";
@@ -212,8 +213,17 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     const lie = faceView ? lieOf(faceView.seen.rotation) : null;
     return faceView && made.design && lie ? shownLying(firstParts, lie, sizeOfStock(made.design, result.thickness)) : partsHere;
   }, [faceView, firstParts, partsHere, made.design, result.thickness]);
-  // How the stock lies as it is drawn, by the point of the list or by the face it is looked at from: the camera is fitted anew where it changes.
-  const lieShown = lieKey(lieOf(faceView ? faceView.seen.rotation : sides.find((s) => s.stepId === result.steps[at - 1]?.stepId)?.rotation));
+  // How the stock lies as it is drawn, by the point of the list or by the face it is looked at from: the camera is fitted anew where it
+  // changes. While a face's view is asked for, it stays as it was.
+  const lieHeld = useRef<LieShown | null>(null);
+  lieHeld.current = lieToShow(
+    lieHeld.current,
+    result,
+    chosen !== null,
+    seenFace && lieKey(lieOf(seenFace.seen.rotation)),
+    lieKey(lieOf(sides.find((s) => s.stepId === result.steps[at - 1]?.stepId)?.rotation)),
+  );
+  const lieShown = lieHeld.current.lie;
   const preview = useMemo<PocketPreview>(() => {
     const shown = at > 0 ? result.steps[at - 1] : null;
     // The file a step is part of gives the tools' names and the lines' numbers.
