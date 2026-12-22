@@ -61,6 +61,46 @@ fn the_modules_sizes_are_kept_as_they_are_typed() {
     }
 }
 
+/// What is no number for a size, no sign for the sign and no fields for the
+/// module is refused in the module's own words, not the reader's.
+#[test]
+fn a_size_of_the_module_of_another_kind_is_refused_in_words() {
+    let read = |axis: serde_json::Value| {
+        let mut file: serde_json::Value = serde_json::from_str(&project_to_file_json(&bar(Vec::new()))).unwrap();
+        file["project"]["machine"]["axis"] = axis;
+        project_from_file_json(&file.to_string())
+    };
+    let sign = "the 4th axis: the sign of the A that brings the back face up is 1 or -1";
+    let mut cases = vec![(json!("module"), "the 4th axis: the sizes of its module are fields by their names, as \"jawsFace\", not one value".to_string())];
+    for wrong in [json!("1"), json!("minus"), json!(0.5), json!(-1.5), json!(0), json!(300), json!(true), json!([1])] {
+        cases.push((json!({ "aSign": wrong }), sign.to_string()));
+    }
+    for (key, words) in [
+        ("jawsFace", "how far the jaws' face stands from X0 must be a number of mm"),
+        ("chuckDiameter", "how wide the chuck and its jaws sweep must be a number of mm"),
+        ("tailstockDiameter", "how wide the tailstock is must be a number of mm"),
+        ("longestBar", "the longest bar must be a number of mm"),
+        ("widestBar", "the largest bar across must be a number of mm"),
+        ("clearance", "how much is kept off the chuck and the tailstock must be a number of mm"),
+        ("turnRate", "how fast A turns must be a number of degrees a minute"),
+        ("axisBelowTop", "how far the axis lies below the top of Z must be a number of mm"),
+    ] {
+        for wrong in [json!("44"), json!(false), json!([44])] {
+            let mut axis = json!({});
+            axis[key] = wrong;
+            cases.push((axis, format!("the 4th axis: {words}")));
+        }
+    }
+    for (axis, words) in cases {
+        let said = read(axis.clone()).unwrap_err().to_string();
+        assert!(said.contains(&words), "{axis}: {said}");
+        assert!(!said.contains("invalid type") && !said.contains("expected"), "{axis}: {said}");
+    }
+    // Left out as `null`, and a sign written with a point.
+    assert_eq!(read(json!({ "jawsFace": null, "aSign": null })).unwrap().machine.axis, Some(MachineAxis::default()));
+    assert_eq!(read(json!({ "aSign": -1.0 })).unwrap().machine.axis.unwrap().a_sign, Some(-1));
+}
+
 #[test]
 fn a_size_of_the_module_out_of_range_is_refused_in_words() {
     let sizes: [(fn(&mut MachineAxis, f64), &str); 8] = [

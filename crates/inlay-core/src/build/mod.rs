@@ -210,6 +210,12 @@ pub struct Built {
     /// simulation found as well.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stick_out: Vec<crate::stick_out::StickOut>,
+    /// Of a file joined from parts: the line each part begins on, and how
+    /// thick the material is as it lies there, mm. On the 4th axis a file
+    /// holds parts of several sides, and `stock` is as the first of them
+    /// has it. Empty for a file of one part, all of it on `stock`.
+    #[serde(skip)]
+    pub thick_from: Vec<(u32, f64)>,
     /// The machine the file is for: what it is simulated with.
     #[serde(skip)]
     pub machine: Machine,
@@ -1420,6 +1426,7 @@ pub(crate) fn build_lying(
         pocket,
         gone,
         stick_out,
+        thick_from: Vec::new(),
         machine: machine.clone(),
     };
     Ok((built, tabs_laid))
@@ -1548,6 +1555,15 @@ fn finish(
     thickness: f64,
     blank: bool,
 ) -> Result<(String, Interpreted, Stats, Vec<crate::stick_out::StickOut>), Vec<String>> {
+    let (mut gcode, interpreted, stats) = written(program, machine, name, frames)?;
+    let thick = crate::stick_out::Thick { whole: thickness, from: &[] };
+    let stick_out = crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thick, blank)?;
+    Ok((gcode, interpreted, stats, stick_out))
+}
+
+/// [`finish`] up to how far the bits must stick out, whose lines in the
+/// header are there and say nothing yet.
+fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) -> Result<(String, Interpreted, Stats), Vec<String>> {
     progress::report(Stage::Write, 0, 0);
     let gcode = carvera::write(&Program {
         moves: frames.as_written(&program.moves),
@@ -1556,7 +1572,7 @@ fn finish(
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
     let header = 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
-    let mut gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
+    let gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A
     // failure here is a bug in this app, never the user's doing.
@@ -1593,8 +1609,6 @@ fn finish(
             )]);
         }
     }
-    let stick_out =
-        crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thickness, blank)?;
 
     let stats = Stats {
         lines: interpreted.lines,
@@ -1623,7 +1637,7 @@ fn finish(
             })
             .collect(),
     };
-    Ok((gcode, interpreted, stats, stick_out))
+    Ok((gcode, interpreted, stats))
 }
 
 #[cfg(test)]

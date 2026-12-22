@@ -16,7 +16,9 @@
 //!
 //! Heights are as the simulation sees them: from the top of the board the
 //! file is cut on, which lies on the bed and is `thickness` thick, whatever
-//! the work origin.
+//! the work origin. A file on the 4th axis holds steps of several sides, and
+//! each of its lines is then of a board as thick as the bar is as it lies
+//! there ([`Thick`]).
 
 use std::collections::HashMap;
 
@@ -114,30 +116,57 @@ struct Bounds {
     most: Option<(f64, Cap)>,
 }
 
-/// The lowest and the highest a file sends the tip of tool `number`, mm
-/// from the board's top: the heights its moves go to. The height a tool
-/// change parks the tool at, which no move of the file names, is not one.
-fn heights(interpreted: &Interpreted, number: u32) -> Option<(f64, f64)> {
+/// How thick the board is under each line of a file: `whole`, but for the
+/// lines from each of `from` on, up to the next of them.
+pub(crate) struct Thick<'a> {
+    pub whole: f64,
+    pub from: &'a [(u32, f64)],
+}
+
+impl Thick<'_> {
+    fn at(&self, line: u32) -> f64 {
+        self.from.iter().rev().find(|(from, _)| *from <= line).map_or(self.whole, |(_, thick)| *thick)
+    }
+}
+
+/// A height a file sends a tip to: `z`, mm from the top of the board, which
+/// is `thick` thick there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Tip {
+    z: f64,
+    thick: f64,
+}
+
+impl Tip {
+    fn over_the_bed(self) -> f64 {
+        self.thick + self.z
+    }
+
+    fn is_under(self, other: Tip) -> bool {
+        (self.over_the_bed(), self.z) < (other.over_the_bed(), other.z)
+    }
+}
+
+/// The lowest and the highest over the bed that a file sends the tip of tool
+/// `number`: of the heights its moves go to. The height a tool change parks
+/// the tool at, which no move of the file names, is not one.
+fn heights(interpreted: &Interpreted, number: u32, thick: &Thick) -> Option<(Tip, Tip)> {
     interpreted
         .segments
         .iter()
         .filter(|s| s.tool == number)
-        .map(|s| s.to[2])
-        .fold(None, |range: Option<(f64, f64)>, z| {
-            Some(range.map_or((z, z), |(low, high)| (low.min(z), high.max(z))))
+        .map(|s| Tip { z: s.to[2], thick: thick.at(s.line) })
+        .fold(None, |range: Option<(Tip, Tip)>, tip| {
+            Some(range.map_or((tip, tip), |(low, high)| {
+                (if tip.is_under(low) { tip } else { low }, if high.is_under(tip) { tip } else { high })
+            }))
         })
 }
 
-/// The bounds of a bit cut on a board `thickness` thick, with its moves at
-/// `heights` and, where the simulation has worked it out, the least it
-/// needs to keep the holder off the wood, `holder`.
-fn bounds(
-    machine: &Machine,
-    tool: &Tool,
-    thickness: f64,
-    heights: Option<(f64, f64)>,
-    holder: Option<f64>,
-) -> Bounds {
+/// The bounds of a bit with its moves at `heights` and, where the simulation
+/// has worked it out, the least it needs to keep the holder off the wood,
+/// `holder`.
+fn bounds(machine: &Machine, tool: &Tool, heights: Option<(Tip, Tip)>, holder: Option<f64>) -> Bounds {
     if !machine.holding_known() {
         return Bounds {
             least: None,
@@ -147,7 +176,7 @@ fn bounds(
     let reach = machine
         .holder_above_bed
         .zip(heights)
-        .map(|(above, (low, _))| (above - machine.travel_z - (thickness + low), Why::Reach { low }));
+        .map(|(above, (low, _))| (above - machine.travel_z - low.over_the_bed(), Why::Reach { low: low.z }));
     let least = [holder.map(|l| (l, Why::Holder)), reach, edges(tool)]
         .into_iter()
         .flatten()
@@ -160,7 +189,7 @@ fn bounds(
     let room = machine
         .holder_above_bed
         .zip(heights)
-        .map(|(above, (_, high))| (above - (thickness + high), Cap::Room { high }));
+        .map(|(above, (_, high))| (above - high.over_the_bed(), Cap::Room { high: high.z }));
     let grip = tool.length.map(|length| {
         (
             length - machine.min_grip.unwrap_or(0.0),
@@ -296,7 +325,8 @@ fn height_words(z: f64, word: &str) -> String {
     }
 }
 
-/// Why no seating of the bit works, where none does.
+/// Why no seating of the bit works, where none does. `thickness`: the
+/// board's, where the file lifts the bit the highest.
 fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: &str) -> Option<String> {
     let (most, cap) = bounds.most?;
     let (least, why) = bounds.least.unwrap_or((0.0, Why::Holder));
@@ -455,13 +485,15 @@ fn put_header(gcode: &mut String, lines: &[(u32, String)]) {
 
 /// The range of each bit of a file just read back, from its heights alone,
 /// and its header lines put in; or why no seating of some bit works, which
-/// the heights alone show. `blank`: the file is cut on a board of its own.
+/// the heights alone show. The board is as thick as `thick` has it, and
+/// `interpreted` in the frame of the board as it lies at each line. `blank`:
+/// the file is cut on a board of its own.
 pub(crate) fn of_heights(
     gcode: &mut String,
     machine: &Machine,
     tools: &[ProgramTool],
     interpreted: &Interpreted,
-    thickness: f64,
+    thick: Thick,
     blank: bool,
 ) -> Result<Vec<StickOut>, Vec<String>> {
     if !machine.holding_known() {
@@ -472,8 +504,9 @@ pub(crate) fn of_heights(
     let mut list = Vec::new();
     let mut lines = Vec::new();
     for t in tools {
-        let b = bounds(machine, &t.tool, thickness, heights(interpreted, t.number), None);
-        faults.extend(fault(&b, &t.tool, machine, thickness, word));
+        let heights = heights(interpreted, t.number, &thick);
+        let b = bounds(machine, &t.tool, heights, None);
+        faults.extend(fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word));
         lines.push((t.number, header_line(t.number, Some((&b, &t.tool)))));
         list.push(stick_out(t.number, &t.tool, &b));
     }
@@ -498,7 +531,7 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
         return Vec::new();
     }
     let word = blank_word(built.part == crate::build::Part::Plug);
-    let thickness = built.stock.thickness;
+    let thick = Thick { whole: built.stock.thickness, from: &built.thick_from };
     let mut problems = Vec::new();
     let mut lines = Vec::new();
     let (mut olds, mut news) = (Vec::new(), Vec::new());
@@ -525,8 +558,9 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
         };
         let found = greatest.iter().find(|(n, ..)| *n == t.number);
         let holder = found.map_or(0.0, |g| g.1);
-        let b = bounds(machine, &t.tool, thickness, heights(&built.interpreted, t.number), Some(holder));
-        if let Some(message) = fault(&b, &t.tool, machine, thickness, word) {
+        let heights = heights(&built.interpreted, t.number, &thick);
+        let b = bounds(machine, &t.tool, heights, Some(holder));
+        if let Some(message) = fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word) {
             problems.push(SimProblem::new(ProblemKind::StickOut, found.map_or(1, |g| g.2), message));
         }
         let new = stick_out(t.number, &t.tool, &b);

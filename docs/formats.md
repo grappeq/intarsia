@@ -494,9 +494,9 @@ Its length is the design's page's width.
 | `tailstock` | `true`: the bar's free end is on the tailstock. Missing means `false`, and `false` is not written. |
 
 Refused as the file is read, in words: `bar`, `inChuck` or `tailstock` on the bed; a stretch
-in the chuck as long as the bar or longer; a bar longer than the module takes (the machine's
-`axis`, below); a round bar whose page is not as deep as its diameter, and any round bar as
-not built yet; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
+in the chuck as long as the bar or longer; a bar longer than the module takes, or with a side
+wider than it takes (the machine's `axis`, below; the diagonal is not looked at yet); a round
+bar whose page is not as deep as its diameter, and any round bar as not built yet; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
 `task`), a suppressed one too. A glue-up, a sawing off, an inlay and locating holes are read
 on the axis, and refused, in words, where they are built.
 
@@ -579,7 +579,7 @@ are the Controller's drawing and the maker's own limits.
 | `chuckDiameter` | How wide the chuck and its jaws sweep as they turn, mm. Default 50, not measured: the chuck's own width. |
 | `tailstockDiameter` | How wide the tailstock's body is, mm. Default 70, not measured. |
 | `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
-| `widestBar` | The largest bar across that it takes, mm. Default 92, not measured. Kept, and no bar is held against it yet. |
+| `widestBar` | The largest bar across that it takes, mm. Default 92, not measured. Each side of a bar, its page's depth and its `thickness`, is held against it; a rectangular bar's diagonal is not yet. |
 | `clearance` | How much is kept between the tool and the chuck or the tailstock, mm. Default 2, a choice and not measured. |
 | `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |

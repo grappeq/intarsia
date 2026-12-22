@@ -248,13 +248,13 @@ pub fn join_at(
         moves,
     };
     project_numbers(project, &mut program);
-    // The material as it lies where the file begins: the thickness the
-    // depths count on, and what is said of it and of the work origin, read it.
-    let [width, height, thickness] = size_at(first);
+    // The material as it lies where the first part is cut, which is not
+    // `first` where that entry gave no part: the thickness the depths count
+    // on, and what is said of it and of the work origin, read it.
+    let [width, height, thickness] = size_at(places.first().copied().unwrap_or(first));
     let markers: Vec<String> = parts.iter().enumerate().map(|(index, (name, _))| marker_text(index, name)).collect();
     let frames = Frames::of_parts(&program.moves, &markers, &origins);
-    let (gcode, interpreted, stats, stick_out) =
-        finish(&program, &project.machine, "file", &frames, thickness, false)?;
+    let (mut gcode, interpreted, stats) = written(&program, &project.machine, "file", &frames)?;
 
     // Where each part's comment came to stand.
     let mut starts: Vec<u32> = Vec::with_capacity(parts.len());
@@ -270,6 +270,10 @@ pub fn join_at(
         starts.push(line);
     }
     let interpreted = frames::read_by_part(&gcode, interpreted, &starts, &origins)?;
+    // How far the bits stick out, each part on the material as it lies there.
+    let thick_from: Vec<(u32, f64)> = starts.iter().zip(places).map(|(&start, &place)| (start, size_at(place)[2])).collect();
+    let thick = crate::stick_out::Thick { whole: thickness, from: &thick_from };
+    let stick_out = crate::stick_out::of_heights(&mut gcode, &project.machine, &program.tools, &interpreted, thick, false)?;
     let through_of = |stretch: usize| {
         let of_side = parts.iter().enumerate().filter(|(k, _)| stretch_of(*k) == stretch);
         of_side.map(|(_, (_, b))| b.stock.through).fold(0.0, f64::max)
@@ -347,6 +351,7 @@ pub fn join_at(
         // The steps before it in the file are to have cut what one needs gone.
         gone: None,
         stick_out,
+        thick_from,
         machine: project.machine.clone(),
     };
     Ok(Joined { built, starts, deep })

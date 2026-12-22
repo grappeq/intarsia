@@ -17,11 +17,11 @@ use crate::turn::{lies, refusals, side_numbers, stretches, Axis, Face};
 
 /// The shapes: drawn, and of the back and the front edge, each on the page
 /// of its face as `turn::page` has it.
-const DRAWN: u32 = 0;
-const UNDER: u32 = 1;
-const WIDE: u32 = 2;
-const BACK: u32 = 200;
-const FRONT: u32 = 201;
+pub(super) const DRAWN: u32 = 0;
+pub(super) const UNDER: u32 = 1;
+pub(super) const WIDE: u32 = 2;
+pub(super) const BACK: u32 = 200;
+pub(super) const FRONT: u32 = 201;
 
 /// The bar on the axis with the shapes and the steps `steps`: each shape off
 /// the middle of the bar both ways, none its own mirror.
@@ -97,7 +97,11 @@ pub(super) fn cuts(segments: &[crate::gcode::Segment]) -> Vec<[u64; 6]> {
 /// and every picture of it. Taken through a step longer each time with one
 /// cache, and whole with none.
 fn as_by_hand(steps: Vec<Step>) -> (Project, Timeline) {
-    let axis = turned_bar(steps);
+    held_to_hand(turned_bar(steps))
+}
+
+/// As [`as_by_hand`], of a list made up already.
+pub(super) fn held_to_hand(axis: Project) -> (Project, Timeline) {
     let hand = by_hand(&axis);
     assert_eq!(lies(&axis), lies(&hand));
     let (mut on_axis, mut on_bed) = (Cache::default(), Cache::default());

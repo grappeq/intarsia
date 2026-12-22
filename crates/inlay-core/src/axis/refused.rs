@@ -73,9 +73,10 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
 
 /// What a project cannot hold of the 4th axis, refused as it is read: the
 /// module's sizes out of range, a turn of the kind the stock does not take,
-/// and a bar that cannot be held so. How wide a rectangular bar may be is
-/// not held against the module's `widest_bar`: whether that counts its
-/// sides or its diagonal is not settled.
+/// and a bar that cannot be held so. A side of the bar, its page's depth or
+/// its thickness, is held against the module's `widest_bar`; a rectangular
+/// bar's diagonal is not yet, and nothing is said of it: whether the
+/// module's size counts it is not settled.
 pub fn validate(project: &Project) -> Result<(), String> {
     if let Some(axis) = &project.machine.axis {
         axis.validate()?;
@@ -113,6 +114,12 @@ pub fn validate(project: &Project) -> Result<(), String> {
                 said(deep),
                 said(across)
             ));
+        }
+        let widest = module_of(project).widest_bar;
+        for (side, how) in [(deep, "deep"), (across, "thick")] {
+            if side > widest + SAME {
+                return Err(format!("the bar is {} mm {how}, and the 4th axis takes one of {} mm across at most", said(side), said(widest)));
+            }
         }
     }
     if bar.shape == BarShape::Round {

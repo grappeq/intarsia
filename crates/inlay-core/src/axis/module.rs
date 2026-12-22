@@ -3,6 +3,7 @@
 //! Carvera Air's module where the file says none.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::project::Project;
 
@@ -10,7 +11,7 @@ use crate::project::Project;
 /// back left out: it has the default of [`Module`], which nobody has
 /// measured, and a size that was typed is told from it.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", try_from = "Value")]
 pub struct MachineAxis {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jaws_face: Option<f64>,
@@ -93,6 +94,50 @@ pub fn module_of(project: &Project) -> Module {
     }
 }
 
+const JAWS_FACE: &str = "how far the jaws' face stands from X0";
+const CHUCK_DIAMETER: &str = "how wide the chuck and its jaws sweep";
+const TAILSTOCK_DIAMETER: &str = "how wide the tailstock is";
+const LONGEST_BAR: &str = "the longest bar";
+const WIDEST_BAR: &str = "the largest bar across";
+const CLEARANCE: &str = "how much is kept off the chuck and the tailstock";
+const TURN_RATE: &str = "how fast A turns";
+const BELOW_TOP: &str = "how far the axis lies below the top of Z";
+const A_SIGN: &str = "the 4th axis: the sign of the A that brings the back face up is 1 or -1";
+
+/// The sizes as a file or the page may give them, what they cannot be
+/// refused in words. `null` is a size left out.
+impl TryFrom<Value> for MachineAxis {
+    type Error = String;
+
+    fn try_from(file: Value) -> Result<MachineAxis, String> {
+        let Value::Object(file) = file else {
+            return Err("the 4th axis: the sizes of its module are fields by their names, as \"jawsFace\", not one value".into());
+        };
+        let given = |key: &str| file.get(key).filter(|value| !value.is_null());
+        let number = |key: &str, unit: &str, what: &str| match given(key) {
+            None => Ok(None),
+            Some(value) => value.as_f64().map(Some).ok_or(format!("the 4th axis: {what} must be a number of {unit}")),
+        };
+        let a_sign = match given("aSign") {
+            None => None,
+            Some(sign) if sign.as_f64() == Some(1.0) => Some(1),
+            Some(sign) if sign.as_f64() == Some(-1.0) => Some(-1),
+            Some(_) => return Err(A_SIGN.into()),
+        };
+        Ok(MachineAxis {
+            jaws_face: number("jawsFace", "mm", JAWS_FACE)?,
+            chuck_diameter: number("chuckDiameter", "mm", CHUCK_DIAMETER)?,
+            tailstock_diameter: number("tailstockDiameter", "mm", TAILSTOCK_DIAMETER)?,
+            longest_bar: number("longestBar", "mm", LONGEST_BAR)?,
+            widest_bar: number("widestBar", "mm", WIDEST_BAR)?,
+            clearance: number("clearance", "mm", CLEARANCE)?,
+            a_sign,
+            turn_rate: number("turnRate", "degrees a minute", TURN_RATE)?,
+            axis_below_top: number("axisBelowTop", "mm", BELOW_TOP)?,
+        })
+    }
+}
+
 impl MachineAxis {
     /// The most a length of the module may be, mm: far past any desktop
     /// machine.
@@ -103,21 +148,21 @@ impl MachineAxis {
     pub(super) fn validate(&self) -> Result<(), String> {
         let (length, rate) = (MachineAxis::MOST_LENGTH, MachineAxis::MOST_TURN_RATE);
         for (value, most, unit, what) in [
-            (self.jaws_face, length, "mm", "how far the jaws' face stands from X0"),
-            (self.chuck_diameter, length, "mm", "how wide the chuck and its jaws sweep"),
-            (self.tailstock_diameter, length, "mm", "how wide the tailstock is"),
-            (self.longest_bar, length, "mm", "the longest bar"),
-            (self.widest_bar, length, "mm", "the largest bar across"),
-            (self.clearance, length, "mm", "how much is kept off the chuck and the tailstock"),
-            (self.turn_rate, rate, "degrees a minute", "how fast A turns"),
-            (self.axis_below_top, length, "mm", "how far the axis lies below the top of Z"),
+            (self.jaws_face, length, "mm", JAWS_FACE),
+            (self.chuck_diameter, length, "mm", CHUCK_DIAMETER),
+            (self.tailstock_diameter, length, "mm", TAILSTOCK_DIAMETER),
+            (self.longest_bar, length, "mm", LONGEST_BAR),
+            (self.widest_bar, length, "mm", WIDEST_BAR),
+            (self.clearance, length, "mm", CLEARANCE),
+            (self.turn_rate, rate, "degrees a minute", TURN_RATE),
+            (self.axis_below_top, length, "mm", BELOW_TOP),
         ] {
             if value.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= most)) {
                 return Err(format!("the 4th axis: {what} must be greater than 0 and at most {most} {unit}"));
             }
         }
         if self.a_sign.is_some_and(|sign| sign != 1 && sign != -1) {
-            return Err("the 4th axis: the sign of the A that brings the back face up is 1 or -1".into());
+            return Err(A_SIGN.into());
         }
         Ok(())
     }

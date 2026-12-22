@@ -10,8 +10,10 @@ pub(crate) mod file;
 mod joined;
 mod lock;
 mod module;
+mod part_way;
 mod run;
 mod steps;
+mod stick_out;
 
 /// A turn to an angle, as a step.
 fn to(id: &str, degrees: f64) -> Step {

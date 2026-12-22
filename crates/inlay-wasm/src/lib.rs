@@ -1026,23 +1026,26 @@ fn stock_timeline_now(project_json: &str) -> Result<StockTimeline, JsError> {
 /// One file for the picked entries of the list, as `Built` JSON: what the
 /// timeline joins from one step done by hand to the next, of these entries
 /// only, as [`Gate::built`] gives it. `step_ids_json` is a JSON list of ids.
-/// Fails with every reason, one per line.
+/// Fails with every reason, one per line; for a project whose files are not
+/// given out, with that line alone ([`Gate::passed`]).
 #[wasm_bindgen(js_name = exportSteps)]
 pub fn export_steps(project_json: &str, step_ids_json: &str) -> Result<String, JsError> {
-    watched(|| export_steps_now(project_json, step_ids_json))
+    watched(|| export_steps_now(project_json, step_ids_json).map_err(|e| JsError::new(&e)))
 }
 
-fn export_steps_now(project_json: &str, step_ids_json: &str) -> Result<String, JsError> {
-    let project: Project = from_json(project_json, "project")?;
-    let step_ids: Vec<String> = from_json(step_ids_json, "steps")?;
-    project.validate().map_err(err)?;
+fn export_steps_now(project_json: &str, step_ids_json: &str) -> Result<String, String> {
+    let project: Project = serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    let step_ids: Vec<String> = serde_json::from_str(step_ids_json).map_err(|e| format!("Internal error: bad steps data ({e})"))?;
+    project.validate().map_err(|e| e.to_string())?;
+    let gate = Gate::of(&project);
+    gate.passed()?;
     // The list is taken through from what is kept: for a project that has
     // just been worked out, nothing is built or cut again.
     let parts = parts_for(&project);
     let built = TIMELINE
         .with(|kept| inlay_core::timeline::export_given(&project, &step_ids, &mut kept.borrow_mut(), &parts))
-        .map_err(reasons)?;
-    Ok(Gate::of(&project).built(&built).to_string())
+        .map_err(|reasons| reasons.join("\n"))?;
+    Ok(gate.built(&built).to_string())
 }
 
 /// Builds the G-code for one part of a step ("pocket" or "plug") and

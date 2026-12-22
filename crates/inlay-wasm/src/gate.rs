@@ -1,8 +1,9 @@
 //! The one way a built file is handed to the page. A file of a project on
 //! the 4th axis is handed over with its text empty and why beside it, while
-//! `inlay_core::axis::not_given_out` says it is not given out: no call of
-//! this crate puts a file's text, or a `Built`, in its answer but through
-//! [`Gate`]. The tests hold every call to it, and a call added later is
+//! `inlay_core::axis::not_given_out` says it is not given out, and a call
+//! that makes a file only to be saved is refused with that line
+//! ([`Gate::passed`]). No call of this crate puts a file's text, or a
+//! `Built`, in its answer but through [`Gate`]. The tests hold every call to it, and a call added later is
 //! refused by them until it is said to carry a file's text or not.
 
 use inlay_core::build::Built;
@@ -20,6 +21,12 @@ pub(crate) struct Gate {
 impl Gate {
     pub(crate) fn of(project: &Project) -> Gate {
         Gate { shut: inlay_core::axis::not_given_out(project) }
+    }
+
+    /// Refuses, with why in one line, where the text is not given out: asked
+    /// first by a call whose file is made to be saved.
+    pub(crate) fn passed(self) -> Result<(), String> {
+        self.shut.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
     /// `Built` as JSON. Where the text is not given out `gcode` is empty and
