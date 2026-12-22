@@ -145,7 +145,8 @@ import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf }
 import { letterWords } from "../model/groups";
 import { depthsHeld, depthsOf, withStaleLevelCutsDropped, depthsProblem, endTyped, isShapeKey, levelCutsOf, levelCutsProblem, MOST_PAST, notAShapeKey, startsOf, startsProblem, toThousandths, withOwnDepthsDropped } from "../model/depths";
 import { withDepthFollowing, withDepthToPart } from "../model/facingDepth";
-import { thicknessAtStep } from "../model/lyingAt";
+import { thicknessAtStep, thicknessLying } from "../model/lyingAt";
+import { PAGE_LIE } from "../model/lie";
 import { stepWhereBy, stepWhereNew } from "../state/stepWhere";
 import { MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withToModelNumber, type ToModelKey } from "../model/downToPart";
 import { MOST_WIDTH, stepWidth, widthsAfter, widthsHeld, widthsOf, widthsProblem } from "../model/widths";
@@ -153,7 +154,7 @@ import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { isTurn } from "../state/turn";
-import { isEdgeShape } from "../model/shapeFaces";
+import { faceOfShape, isEdgeShape } from "../model/shapeFaces";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
@@ -679,7 +680,9 @@ function describeProject(state: AppState, said: SidesSaid = UNASKED) {
           .slice(0, SHAPES_MOST)
           .map((r) => {
             const alike = alikes.get(r.id) ?? [];
-            return { ...describeShape(r, owners, project.base.thickness, said.sides), ...(alike.length > 0 ? { alike } : {}) };
+            // A shape's heights are measured with its own face up: an edge's, against the stock's size that way.
+            const thickness = thicknessLying(PAGE_LIE[faceOfShape(r.feature)], design, project.base.thickness);
+            return { ...describeShape(r, owners, thickness, said.sides), ...(alike.length > 0 ? { alike } : {}) };
           })
       : [],
     ...(design && design.regions.length > SHAPES_MOST

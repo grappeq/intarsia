@@ -179,10 +179,10 @@ describe("the line chosen through an area", () => {
     expect(chooseLine({ outer: rect(5, 5, 10, 10), holes: [rect(5, 5, 10, 10)] }, STOCK)).toBeNull();
   });
   it("is made for a level of an outline, by its key", () => {
-    const line = lineFor(design, { shape: 13, key: "B" }, STOCK)!;
+    const line = lineFor(design, { shape: 13, key: "B" }, STOCK, 10)!;
     expect(line.from).toEqual([15, 40]);
-    expect(lineFor(design, { shape: 13, key: "nowhere" }, STOCK)).toBeNull();
-    expect(lineFor(design, null, STOCK)).toBeNull();
+    expect(lineFor(design, { shape: 13, key: "nowhere" }, STOCK, 10)).toBeNull();
+    expect(lineFor(design, null, STOCK, 10)).toBeNull();
   });
   it("has a key that tells one line from another", () => {
     expect(lineKey(through)).not.toBe(lineKey(across(11)));

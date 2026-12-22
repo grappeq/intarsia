@@ -92,6 +92,16 @@ fn each_point(region: &mut DesignRegion, to: &dyn Fn(Point) -> Point) {
     }
 }
 
+/// Where a point of the page of the face up in `lie` lies on the material
+/// lying so, seen from above, the material `size` large as it first lay. The
+/// page is the drawing's own with the face first up or underneath up, and the
+/// edge's with an edge up ([`lie_of`]).
+pub(crate) fn from_page(lie: Lie, size: [f64; 3]) -> impl Fn(Point) -> Point {
+    let page = if is_edge(lie.up()) { lie_of(lie.up()).unwrap_or(Lie::FIRST) } else { Lie::FIRST };
+    let [w, h, _] = page.size(size);
+    on_page(times(lie.rotation(), transposed(page.rotation())), w, h)
+}
+
 /// Turns a drawing into the frame of the material lying as `lie`, a lie
 /// that does not keep the edges along X and Y as a turn over does (those
 /// are `super::lay`'s, unchanged): the material `size` large as it first
@@ -113,9 +123,7 @@ pub(crate) fn lay(design: &mut Design, lie: Lie, size: [f64; 3]) {
     let up = lie.up();
     let m = lie.rotation();
     if is_edge(up) {
-        let page = lie_of(up).unwrap_or(Lie::FIRST);
-        let [w, h, _] = page.size(size);
-        let to = on_page(times(m, transposed(page.rotation())), w, h);
+        let to = from_page(lie, size);
         design.regions.retain(|r| r.feature.as_ref().is_some_and(|f| face_of(&f.key) == up));
         for region in &mut design.regions {
             each_point(region, &to);

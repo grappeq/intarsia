@@ -28,6 +28,8 @@ use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
+mod lying;
+
 /// Most cells per side of the stock as it is handed out for drawing. The
 /// steps are simulated on the finer grid a single file is simulated on.
 pub const DISPLAY_CELLS: usize = 600;
@@ -2370,9 +2372,9 @@ const MOST_ALONG: usize = 600;
 
 /// The wood as it stands before step `step_id`, a pocket, a contour or a
 /// drilling tied to the model: over and beside its shapes and levels
-/// ([`build::Wood`]), and along `line` where one is given. None for any other
-/// step, for one after a turn over, and where the stock cannot be worked
-/// out.
+/// ([`build::Wood`]), and along `line` where one is given. After a turn, of
+/// the material as it lies at the step. None for any other step, for one the
+/// lie refuses, and where the stock cannot be worked out.
 ///
 /// Where `cache` holds the stock before the step, as it does of the last steps
 /// of a list that was taken through and of the step asked of last, nothing is
@@ -2389,12 +2391,10 @@ pub fn wood_before(
     let index = project.steps.iter().position(|s| s.id == step_id)?;
     let step = &project.steps[index];
     step.from_model.as_ref()?;
-    // Not after a turn yet: the step is built from the project as the
-    // material lies at it, and the wood over its shapes would have to be
-    // read from the stock in that lie, which is not done here.
-    if !matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. }) || crate::turn::stretches(project)[index] > 0 {
+    if !matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. }) {
         return None;
     }
+    let lying = lying::Lying::of(project, index)?;
     let grid = Grid::of(project)?;
     let keys = keys_of(project, parts).keys;
     let stock = match index.checked_sub(1) {
@@ -2415,12 +2415,16 @@ pub fn wood_before(
         }
     };
     let whole = index == 0 || cache.outcomes.get(&keys[index - 1]).is_some_and(|last| last.whole);
-    let found = build::wood_over(project, step, &stock.map, whole)?;
+    if !lying.is_of(&stock) {
+        return None;
+    }
+    let found = build::wood_over(&lying.project, &lying.project.steps[index], &stock.map, whole)?;
+    // The list's, whatever the lie: what its snapshots are thinned by.
     let stride = grid.nx.max(grid.ny).div_ceil(DISPLAY_CELLS).max(1);
-    let shots: Vec<(usize, Rc<Snapshot>)> = keys[..index]
-        .iter()
-        .enumerate()
-        .filter_map(|(i, key)| Some((i, cache.outcomes.get(key)?.snapshot.clone())))
+    // Of this side's steps alone, from the turn that began it: what stood
+    // lowered then is the turn's, which took nothing and is not named.
+    let shots: Vec<(usize, Rc<Snapshot>)> = (lying.start..index)
+        .filter_map(|i| Some((i, cache.outcomes.get(&keys[i])?.snapshot.clone())))
         .collect();
     let least = crate::ops::rest::ON_THE_FLOOR as f32;
     let after = lowered(&shots, grid.cell * stride as f64, &found.regions, |before, after| {
@@ -2429,8 +2433,12 @@ pub fn wood_before(
     Some(WoodBefore {
         shapes: found.shapes,
         levels: found.levels,
-        line: line.map(|ends| wood_along(&stock.map, ends, stock.thickness(project.base.thickness))),
-        after: after.into_iter().map(|i| project.steps[i].name.clone()).collect(),
+        line: line.map(|ends| wood_along(&stock.map, lying.line(ends), stock.thickness(project.base.thickness))),
+        after: after
+            .into_iter()
+            .filter(|&i| !matches!(project.steps[i].task, Task::Turn(_)))
+            .map(|i| project.steps[i].name.clone())
+            .collect(),
     })
 }
 

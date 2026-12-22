@@ -73,7 +73,7 @@ describe("the step it makes", () => {
   const steps = [other("a"), turnAt("t1", "z", 90), other("b")];
 
   it("is a new turn in its place, named by the next number, opened", () => {
-    const place = placeFor(steps, [], null, 1);
+    const place = placeFor(steps, [], null, 2);
     const made = bringUp(steps, place, nearest("front", 0, [{ about: "x", angle: 270 }]), "hardwood");
     if (!("steps" in made)) throw new Error("a turn was to be made");
     expect(made.steps.map((s) => s.name)).toEqual(["a", "t1", "b", "Turn 1"]);

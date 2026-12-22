@@ -37,7 +37,7 @@ const facing = (regionIds: number[], depth = 0.5): Step =>
   ({ id: "f", name: "Facing 1", material: "hardwood", regionIds, task: { type: "facing", above: 0, depth, margin: 0, pattern: "raster", toolId: null } }) as Step;
 const contour = (depth: number): Step =>
   ({ id: "c", name: "Contour 1", material: "hardwood", regionIds: [7], task: { type: "contour", toolId: "v", fromModel: { depths: { "7": depth } } } }) as unknown as Step;
-const turn = (): Step => ({ id: "t", name: "Turn 1", material: "hardwood", regionIds: [], task: { type: "turn", about: "x", angle: 90 } as TurnStep });
+const turn = (): Step => ({ id: "t", name: "Turn 1", material: "hardwood", regionIds: [], task: { type: "turn", about: "x", angle: 270 } as TurnStep });
 const vbit = { id: "v", name: "V", kind: "v_bit", cutting: [] } as unknown as Tool;
 const project = (steps: Step[]): Project =>
   ({ id: "p", name: "p", design: design(), steps, tools: [], base: { thickness: 10, material: "hardwood" } }) as unknown as Project;

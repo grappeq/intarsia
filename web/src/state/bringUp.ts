@@ -5,6 +5,7 @@
 import type { Face, Nearest, Step, StepSide } from "../core/types";
 import { faceShort, FIRST_LIE, moved, turnFields, type Move, type Rot } from "../model/lie";
 import { insertionIndex } from "../model/pickingFace";
+import { sidesNow } from "../model/sidesNow";
 import { fmt } from "./model";
 import { isTurn } from "./turn";
 import { asItLayFields, lieAtIndex, lieBefore, newTurn, withFields } from "./turnPanel";
@@ -56,7 +57,7 @@ export type Place = { kind: "edit"; stepId: string; before: Rot } | { kind: "new
 export function placeFor(steps: readonly Step[], sides: readonly StepSide[], openId: string | null, side: number): Place {
   const open = steps.find((step) => step.id === openId);
   if (open && isTurn(open.task)) return { kind: "edit", stepId: open.id, before: lieBefore(steps, open.id) };
-  const index = insertionIndex(steps, sides, side);
+  const index = insertionIndex(steps, sidesNow(sides, steps), side);
   return { kind: "new", index, before: lieAtIndex(steps, index) };
 }
 

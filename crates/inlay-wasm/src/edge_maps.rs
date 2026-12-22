@@ -39,6 +39,9 @@ pub(crate) fn lacking(maps: &Maps, keys: &[(u32, Vec<String>)], id: u32, own: &s
 }
 
 #[cfg(test)]
+mod room;
+
+#[cfg(test)]
 mod tests {
     use crate::{model_map_of, model_maps_lacking_of, MODEL_MAPS};
 

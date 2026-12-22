@@ -374,7 +374,7 @@ function StepsSection({ design }: { design: Design }) {
   // Where a new step on a part's shapes goes, and what it can take there.
   const pickChoice = usePickSide(project.id);
   const stepSides = useStepSides();
-  const place = newStepPlace(stepSides, pickChoice, design, selection);
+  const place = newStepPlace(stepSides, pickChoice, design, selection, project.steps);
   const facingTaken = place.takes("facing");
   const create = (type: StepType) => {
     // Open lines go into a contour only.
