@@ -29,7 +29,7 @@ import { drawnArea, edgeLineStyle, givesWay, HATCH_PIXELS, hatchSpacing, pickedC
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
-import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
+import { markerSizes, originOf, originShort } from "../state/origin";
 import { drawnFromNote, sideOf } from "../state/turn";
 import { isEdgeFace, isUnderside } from "../model/shapeFaces";
 import { pageNote } from "../model/edgeView";
@@ -43,7 +43,7 @@ import { useUnreachedMark } from "../state/unreachedMark";
 import { PickingFor } from "./PickingFor";
 import { ShownAs } from "./ShownAs";
 import { useShownAs } from "../state/shownAs";
-import { applied, asLiesMatrix, asLiesNote, labelledEnd, laidPlace, laidRect, lyingPlan, offersAsLies, svgMatrix, unlaid, upright } from "../model/asLies";
+import { asLiesMatrix, asLiesNote, cutLabel, drawnSide, laidPlace, laidRect, offersAsLies, originMark, pickedPlace, svgMatrix, unlaid, upright, zoomIn, type KeptZoom } from "../model/asLies";
 import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
@@ -209,7 +209,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // A box was dragged while shapes are picked: the click that comes of letting go of it, on the shape it began and ended on, is none.
   const boxed = useRef(false);
   const [gesture, setGesture] = useState<Gesture | null>(null);
-  const [zoomed, setZoomed] = useState<View | null>(null);
+  const [keptZoom, setZoomed] = useState<KeptZoom<View> | null>(null);
   // How many millimetres of the picture one pixel of the screen shows.
   const [pixel, setPixel] = useState(0);
   // The menu a right click opened: where in the window, and on which shape.
@@ -348,11 +348,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // The flat drawing of a side after a turn can be shown as the material lies: one transform of what is drawn, `laid`, null as drawn.
   // Not while the drawing is edited, so that moving, resizing and drawing are of the drawing as drawn.
   const choiceShown = useShownAs();
-  const asLiesOffered = !arranging && !(solid && hasModels) && !onEdgePage && offersAsLies(pickedLie);
-  const lies = asLiesOffered && choiceShown === "lies" ? pickedLie : null;
+  // The lie is the open step's own where one is open, so that a list whose turns only spin the material has it too.
+  const drawnAt = drawnSide(sides, project.steps, activeStepId, { side: pickedSide, lie: pickedLie });
+  const asLiesOffered = !arranging && !(solid && hasModels) && !onEdgePage && offersAsLies(drawnAt.lie);
+  const lies = asLiesOffered && choiceShown === "lies" ? drawnAt.lie : null;
   const laid = lies && asLiesMatrix(lies, [width, height]);
   const laidKey = laid ? laid.join(" ") : "";
-  const [lyingWidth, lyingHeight] = lies ? lyingPlan(lies, [width, height]) : [width, height];
+  // A zoom holds for the frame it was made in: the 3D view and Edit, which show the drawing as drawn, do not throw it away.
+  const zoomed = zoomIn(keptZoom, laidKey);
   // The stock and every shape, on it or beside it, in the picture's own millimetres (Y down).
   const whole: View = useMemo(() => {
     const s = design.scale;
@@ -383,8 +386,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const viewNow = useRef(view);
   viewNow.current = view;
 
-  // A board of another size, or one that comes to lie otherwise, is shown whole again.
-  useEffect(() => setZoomed(null), [width, height, laidKey]);
+  // A board of another size is shown whole again.
+  useEffect(() => setZoomed(null), [width, height]);
 
   // Handles keep their size on the screen at any zoom and window size.
   const measure = () => {
@@ -421,7 +424,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (w >= whole.w) return setZoomed(null);
     const k = w / now.w;
     const [cx, cy] = about ?? [now.x + now.w / 2, now.y + now.h / 2];
-    setZoomed({ x: cx - (cx - now.x) * k, y: cy - (cy - now.y) * k, w, h: now.h * k });
+    setZoomed({ view: { x: cx - (cx - now.x) * k, y: cy - (cy - now.y) * k, w, h: now.h * k }, frame: laidKey });
   };
 
   // The wheel zooms about the pointer. Registered by hand: React's own wheel
@@ -625,7 +628,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     }
     if (from.kind === "pan" || (from.kind === "tabs" && (from.moved || Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4))) {
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4) from.moved = true;
-      setZoomed({ ...from.view, x: from.view.x - (e.clientX - from.x) / matrix.a, y: from.view.y - (e.clientY - from.y) / matrix.d });
+      setZoomed({ view: { ...from.view, x: from.view.x - (e.clientX - from.x) / matrix.a, y: from.view.y - (e.clientY - from.y) / matrix.d }, frame: laidKey });
       return;
     }
     if (from.kind === "tabs") return;
@@ -815,7 +818,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   /** How a shape or a part's shape goes along with a drag: a shape selected, or one of a part selected. */
   const along = (id: number, part: number | undefined) => (chosen.has(id) || (part !== undefined && chosenParts.has(part)) ? shift : undefined);
   // Shown as it lies, the line says where the picked shapes are on the machine.
-  const picks = lies && picked.ids.length > 0 ? selectionBox(design, picked.ids, []) : null;
+  const picks = lies ? pickedPlace(design, picked.ids) : null;
   const lyingPicks = lies && picks ? laidPlace(lies, [width, height], picks) : null;
   const readout = lyingPicks
     ? `${selectionWords(design, picked.ids, [])}, ${mm(lyingPicks.width)} × ${mm(lyingPicks.height)} mm, its bottom-left corner ${mm(lyingPicks.x)} mm from the left and ${mm(lyingPicks.y)} mm from the bottom`
@@ -830,7 +833,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       shown.y,
     )} mm from the bottom`;
 
-  const footNote = onEdgePage ? pageNote(pickedSide, face) : lies ? asLiesNote(pickedSide, lies) : sideNote;
+  const footNote = onEdgePage ? pageNote(pickedSide, face) : lies ? asLiesNote(drawnAt.side, lies) : sideNote;
 
   return (
     <div className="canvas-column">
@@ -965,7 +968,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${isUnderside(feature) ? " underside" : face === "bottom" && onOtherFace(feature, face) ? " other-side" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}${slopeClass(feature)}`}
+              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${isUnderside(feature) && !(lies && face === "bottom") ? " underside" : face === "bottom" && onOtherFace(feature, face) ? " other-side" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}${slopeClass(feature)}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}), ...tiedStyle(id, feature, marked) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
@@ -1072,12 +1075,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             <line x1={side.line.from[0]} y1={height - side.line.from[1]} x2={side.line.to[0]} y2={height - side.line.to[1]} style={{ strokeWidth: 2 * pixel, strokeDasharray: `${8 * pixel} ${5 * pixel}` }} />
             {pixel > 0 &&
               (() => {
-                // As it lies, the label stands by the end of the line that is then on the left, and runs from there as it does as drawn.
-                const [ex, ey] = labelledEnd(laid, [side.line.from[0], height - side.line.from[1]], [side.line.to[0], height - side.line.to[1]]);
-                const [sx, sy] = applied(laid, [ex, ey]);
-                const [x, y] = unlaid(laid, [sx + 4 * pixel, sy + 14 * pixel]);
+                const label = cutLabel(laid, [side.line.from[0], height - side.line.from[1]], [side.line.to[0], height - side.line.to[1]], pixel);
+                const [x, y] = label.at;
                 return (
-                  <text x={x} y={y} transform={upright(laid, [x, y])} style={{ fontSize: 10.5 * pixel }}>
+                  <text x={x} y={y} textAnchor={label.anchor} transform={upright(laid, [x, y])} style={{ fontSize: 10.5 * pixel }}>
                     Side view cuts here
                   </text>
                 );
@@ -1210,8 +1211,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           // Where the files count from: X and Y always run the same way, only the point moves.
           <g className="origin-marker" aria-hidden="true" pointerEvents="none">
             {(() => {
-              const [ox, oy] = originPoint(originOf(project.base.origin), lyingWidth, lyingHeight, 0);
-              const cy = lyingHeight - oy;
+              const [ox, cy] = originMark(originOf(project.base.origin), lies, [width, height]);
               const o = originOf(project.base.origin);
               const size = markerSizes(pixel);
               const len = size.arrow;

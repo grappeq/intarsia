@@ -3,7 +3,13 @@
 // frame, and a place pointed at is taken back through the inverse. The picture's frame is millimetres with Y down from the material's
 // back edge as it first lay, the same as the drawing's viewBox. Free of the window, so that it can be tested.
 
-import { FIRST_LIE, mirrorsPlan, pointLying, sameLie, sizeLying, standing, swapsAxes, type Rot } from "./lie";
+import type { Design, Step, StepSide } from "../core/types";
+import { isByHand } from "../state/model";
+import { originPoint, type Origin } from "../state/origin";
+import { onBoard } from "../state/tabPlaces";
+import { FIRST_LIE, mirrorsPlan, pointLying, sameLie, sizeLying, standing, swapsAxes, upOf, type Rot } from "./lie";
+import { lieOf } from "./lying";
+import { alongOf, stretchPoints } from "./stretch";
 
 /** An SVG matrix: x' = a x + c y + e, y' = b x + d y + f. */
 export type Matrix = readonly [a: number, b: number, c: number, d: number, e: number, f: number];
@@ -73,12 +79,74 @@ export function upright(m: Matrix | null, p: readonly [number, number]): string 
   return svgMatrix([a, c, b, d, p[0] - (a * p[0] + b * p[1]) + 0, p[1] - (c * p[0] + d * p[1]) + 0]);
 }
 
-/** The end of a line of the picture a label stands at: as drawn the first; as it lies the one further left, of two as far the lower. */
-export function labelledEnd(m: Matrix | null, from: Point, to: Point): Point {
-  if (!m) return from;
-  const [p, q] = [applied(m, from), applied(m, to)];
-  return q[0] < p[0] || (q[0] === p[0] && q[1] > p[1]) ? to : from;
+/** Which side's lie the flat drawing is of, and can be shown by. */
+export interface DrawnSide {
+  side: number;
+  lie: Rot | null;
 }
+
+/**
+ * The side and lie the flat drawing is shown by. A step open that is not done by hand says it by its own side, as the sides have it:
+ * also in a list whose turns only spin the material, where no side brings another face up and `fallback`, what is picked for, stays the
+ * first view. With no such step, or one the sides do not know yet, `fallback`.
+ */
+export function drawnSide(sides: readonly StepSide[], steps: readonly Step[], activeStepId: string | null, fallback: DrawnSide): DrawnSide {
+  const open = steps.find((step) => step.id === activeStepId);
+  if (!open || isByHand(open.task)) return fallback;
+  const known = sides.find((side) => side.stepId === open.id);
+  if (!known) return fallback;
+  const lie = lieOf(known.rotation);
+  // As the view reads a side (`pickView`): a rotation that does not have the face up that the side says is not shown.
+  const fits = lie !== null && (known.face === "top" || known.face === "bottom" ? standing(lie) : upOf(lie) === known.face);
+  return fits ? { side: known.side, lie } : { side: 1, lie: null };
+}
+
+/** The box round every shape of `ids`, a part's among them, as drawn: x and y from the material's lower left corner, Y up, mm. */
+export function pickedPlace(design: Design, ids: readonly number[]): { x: number; y: number; width: number; height: number } | null {
+  const chosen = new Set(ids);
+  const points = design.regions
+    .filter((region) => chosen.has(region.id))
+    .flatMap((region) => {
+      // A bevel along part of its rim is its stretch only, as it is drawn.
+      const along = alongOf(region.feature);
+      return (along ? stretchPoints(region.outer, along) : region.outer).map((point) => onBoard(design, region, point));
+    });
+  if (points.length === 0) return null;
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/** Where the work origin is in the picture: the files count from the corner of the material as it lies (`lie` null: as drawn). */
+export function originMark(origin: Origin, lie: Rot | null, size: PlanSize): Point {
+  const [width, depth] = lie ? lyingPlan(lie, size) : size;
+  const [x, y] = originPoint(origin, width, depth, 0);
+  return [x, depth - y];
+}
+
+/**
+ * Where the side view's label stands: always at `from`, the end the side view starts from, beside the line and over it towards `to`,
+ * so that it is on the material however the line comes to lie. `at` is in the drawing's own picture, the offset in pixels as seen.
+ */
+export function cutLabel(m: Matrix | null, from: Point, to: Point, pixel: number): { at: Point; anchor: "start" | "end" } {
+  const [s, t] = [applied(m, from), applied(m, to)];
+  const leftward = t[0] < s[0];
+  const upward = t[1] < s[1];
+  return { at: unlaid(m, [s[0] + (leftward ? -4 : 4) * pixel, s[1] + (upward ? -4 : 14) * pixel]), anchor: leftward ? "end" : "start" };
+}
+
+/** A zoom and the frame of the picture it was made in: as drawn "", as it lies the transform. */
+export interface KeptZoom<V> {
+  view: V;
+  frame: string;
+}
+
+/**
+ * The zoom that holds for the frame the picture is in now. One made in another frame is not shown there, and is still kept for the way
+ * back, as from the 3D view or from Edit.
+ */
+export const zoomIn = <V>(kept: KeptZoom<V> | null, frame: string): V | null => (kept && kept.frame === frame ? kept.view : null);
 
 /** A box of the material, x and y from its lower left corner, Y up, as it lies as `lie`. */
 export function laidPlace(lie: Rot, size: PlanSize, box: { x: number; y: number; width: number; height: number }) {

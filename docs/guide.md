@@ -1651,9 +1651,10 @@ the file, as the material lies when it is cut.
 
 **Shown as it lies.** For a side with a flat face up that does not lie as the material first
 lay, turned over, spun on the bed or both, the flat drawing has a switch, **Shown**, with "As
-drawn" and "As it lies". As it lies, everything on the drawing is where it lies on the machine
+drawn" and "As it lies". Where no turn brings another face up, as with turns that only spin, the
+switch shows while a step of that side is open. As it lies, everything on the drawing is where it lies on the machine
 seen from above, texts stay upright, the origin mark is at the corner the files count from, and
-a click does what it does as drawn. A line at the foot says what is swapped or turned, and while
+a click does what it does as drawn. With the face first underneath up, its shapes are solid. A line at the foot says what is swapped or turned, and while
 shapes are picked the line under the drawing gives their place from the left and the bottom as
 they lie. The choice is kept in the browser. Edit shows the drawing as drawn, and so does an
 agent's picture of it.
