@@ -836,6 +836,15 @@ underside):
 | A tab | thinner than as cut by the column's thickness; cut into from an edge where a run's end lies in its column and no step from a face is found | the edge's side, no step |
 | Perhaps cut through | a thickness said to a cell that is no more than a cell | a fact on the joint, the tab and the place; in words on the step that made the tab |
 
+- **How far a thickness is said to**: one cell for each end to a cell that it is read
+  from. A stretch between a pocket's floor and a hole from an edge is said to a cell;
+  one between two holes from edges, or a column's stretches added up over a hole, to
+  two or more. It is perhaps cut through where it is no more than what it is said to.
+  Found in building part A: an end to a cell can lie half a cell either way, since a
+  hole's wall is where the simulation's cells put it, so "never less than stands"
+  holds along a view's depth only.
+- **A view keeps its own heights** beside what a turn lowered it to (part A), so that
+  another face's cut running out over an edge is not read as that edge's cut.
 - **Said again after an edge cut**, with a face up at the end: what is left between,
   what still joins, the tabs held, and the places in the 3D view's difference.
   `betweenUnsaid` no longer says `cutOnEdge`, and its line is gone.
