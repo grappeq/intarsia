@@ -1178,10 +1178,15 @@ the bar's work starts from main with 5c merged.
   thousandth.
 - **A view at a slant that no step cut on is not kept**: it is made anew if the bar
   comes there again. So a turn passed through costs no memory.
-- **At most 12 directions cut in one list**, refused in words on the turn that would
-  begin a thirteenth. Six hold 52 MB at the slant's cell and 75 MB at 0.1 mm
-  ("Measured"); twelve are about twice that. The number is a guess at what a page may
-  hold, and is the owner's to change.
+- **No bound on the directions cut in one list** (decided 2026-12-22). Six hold 52 MB at
+  the slant's cell and 75 MB at 0.1 mm ("Measured"), so each costs about 8 to 12 MB and
+  its share of the time. Past about 36 directions the list warns, in one line, that it
+  will be slow and heavy, and still builds. Where the page's memory gives out is not
+  measured: 6f measures it and sets the number the warning begins at.
+- **A turn to the angle the bar is at begins no side** (decided 2026-12-22): it is
+  allowed, stays in the list as a step that says the bar is there already, and the steps
+  after it are on the side they were on. A side is a stretch of steps cut from one
+  direction with no turn that moves the bar between them.
 
 ### One list, one way of laying the cells
 
@@ -1505,7 +1510,13 @@ habits, not slice 6's own case.
 - **The header** says, after the origin: that the file is for the 4th axis, that Y0 and
   Z0 are on the axis, where A0 is ("A0: the bar as it first lay, the face first up
   level"), the bar and how much of it is in the chuck, and each side with its angle.
-  The file's name says no side: `Bar-01-stock.cnc`.
+  The file's name is made as any file's is, by the steps it holds; it says a side where
+  every step in it is cut from one side, and none where it holds steps of several
+  (`Bar-01-stock.cnc`, `Bar-03-side-2-pocket.cnc`). Decided 2026-12-22.
+- **A file of some steps turns the bar itself**: each step says its own angle, so a
+  step run alone brings its side up. It meets the earlier cuts only if A0 is where it
+  was, the bar not taken out and A0 not set again: the lines before a run say so for a
+  file that does not begin at the list's first step.
 - **A move stays three numbers** (`toolpath::P3`). A fourth in a move is slice 8.
 
 ### The chuck and the tailstock: places no tool goes
@@ -1770,7 +1781,7 @@ what counts as cut, `inlay-wasm`'s `views.rs`.
 
 **6f. A list turns to a slant.** The slant and the lying, the views kept by direction,
 the cells laid from the axis and sized by the widest view, the walk of 6b at every turn
-of such a list, the fresh view and the underside at a slant, the bound of 12 directions,
+of such a list, the fresh view and the underside at a slant, the warning past many directions,
 the stock given by angle. Steps on drawn shapes and on a part's shapes are refused at a
 slant until 6h: a slant can be cut in tests through the simulation, and by a step that
 takes neither.
@@ -1856,6 +1867,9 @@ said, and whether the owner wants such files written and checked is asked in
   runs at the feed typed. 4: after a Z probe on the module, Z at the top of travel is
   the room above the axis. Where the machine does otherwise, the reading was wrong or
   the machine's firmware is another: stop and say so before anything is built on it.
+- **Of the first try the owner knows the half already** (said 2026-12-22): a tool is
+  changed with the module on, the collet reached. What is left of it is to watch the
+  way the spindle goes with the longest tool in.
 - **Beside the five**, while the module is on: how A0 is set (whether A is homed, and how
   a rectangular bar's face is brought level: by the probe's `M465`, or by a gauge); which
   end the chuck is at; what the chuck and its jaws sweep, and the tailstock's body, as
@@ -1868,40 +1882,38 @@ said, and whether the owner wants such files written and checked is asked in
 
 ### Open, for the owner
 
-Each with what is recommended. None is decided here.
+Gone through with the owner on 2026-12-22, each beside a picture. All are decided;
+what is left for the machine is in the tries.
 
-1. **Try files**: are the two short files of tries 2 and 3 to be written and checked by a
-   session, or will the owner type the lines at the console? Recommended: written, read
-   by a reviewer line by line, and run first with no bar in the chuck.
-2. **A0 on a rectangular bar**: the operator brings the face first up level, and the app
-   only says so in the header. Recommended. The other way is a probing the app writes,
-   which this plan leaves out. From the reading the Controller has a probing for it.
-3. **A round bar's page**: as deep as the diameter, drawn shapes cut from the crown down.
-   Recommended. The other way is to refuse drawn shapes on a round bar until slice 7.
-4. **The height of travel**: above the circle swept at every angle. Recommended: it is
-   the simple rule and the safe one. It costs time in the air, and the fourth try may
-   show there is no room for it over the largest bar. It is above the chuck and the
-   tailstock too, not the bar alone.
-5. **A tool that would hit the chuck or the tailstock**: an error, with no file.
-   Recommended, since the firmware has no guard. The other way is a warning.
-6. **The chuck's and the tailstock's sizes**: decided 2026-12-22, defaults for the
-   Carvera Air's module, changed by the owner where the module differs. Open: which
-   values. The Controller's drawing gives a chuck 50 across from 4 to 44 mm past X0 and
-   a tailstock 70 across; Makera's own files hold no size of the module. A size with no
-   default yet, the axis's depth below the top of Z among them, still stops a step.
-7. **How many directions one list may cut from**: 12. Recommended as a start; about
-   100 MB at the slant's cell.
-8. **A turn to where the bar lies already**: a new side, as by hand. Recommended.
-9. **The file's name on the axis**: `Bar-01-stock.cnc`, the sides said in the header.
-   Recommended, since one file holds them all.
-10. **Material left seen at a slant**: said only where more than two cells stand, until
-    6g has measured what the number should be. Recommended as a start.
-11. **A change of tool on the axis**, if the first try shows it cannot be made with the
-    module on: a file a tool. Recommended then. On the Air a change is by hand and the
-    file waits for it, so the try is of the way there and of reaching the collet.
-12. **Tabs on a bar**: a step with tabs is built on the axis as any step; whether they
-    hold is not said at a slant. Recommended: build them, and say in the step's detail
-    that they are not checked there.
+1. **Try files**: decided. The two short files of tries 2 and 3 are written by a
+   session, read by a reviewer line by line, and run first with no bar in the chuck.
+2. **A0**: decided. The operator sets it at the Controller, by its "A = 0" or its
+   probing, and the app only says so before a run. The app writes no probing.
+3. **A round bar's page**: decided. As deep as the diameter, drawn shapes cut from the
+   crown down.
+4. **The height of travel**: decided. Above the circle swept, the chuck and the
+   tailstock, at every angle.
+5. **A tool that would hit the chuck or the tailstock**: decided. An error, with no
+   file.
+6. **The chuck's and the tailstock's sizes**: decided, defaults for the Carvera Air's
+   module (decision 7 above).
+7. **How many directions one list may cut from**: decided, on the owner's question
+   whether a bound is needed at all. No bound: past about 36 directions the list warns
+   that it will be slow and heavy, and still builds.
+8. **A turn to where the bar lies already**: decided, on the owner's question why it
+   should begin a side. It is allowed and begins none: the turn stays in the list as a
+   step that says the bar is there already, and the steps after it stay on the side
+   they were on.
+9. **The file's name on the axis**: decided. Named as any file is, by the steps it
+   holds; it says a side where every step in it is cut from one side, as a file turned
+   by hand does, and none where it holds steps of several. The sides are in the header.
+10. **Material left seen at a slant**: decided. Said only where more than two cells
+    stand, until 6g has measured what the number should be.
+11. **A change of tool on the axis**: closed. The owner knows the collet is reached
+    with the module on, so one file holds every tool and waits at each change. A file a
+    tool is not built.
+12. **Tabs on a bar**: decided. Built as on any step; at a slant the step's detail says
+    they are not checked there.
 13. **X0 along the bar**: decided 2026-12-22. At the Controller's own point by the
     headstock, 0 and 0 typed there for every bar, and the bar's distance from it typed in
     the app.
