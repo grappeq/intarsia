@@ -1346,6 +1346,26 @@ holds its own, which a calibration changes.
 - **Sizes the Controller draws**, not measured: chuck 50 across and 40 long, tailstock 70
   by 30, at the end of a base 330 long (300 on the Air).
 
+**The owner's machine is a Carvera Air** (said on 2026-12-22). For it the code holds:
+
+- **X0 and Y0**, with 0 and 0 typed, at machine X -249.5 and Y -120.5: the first anchor
+  at -291 and -203, the module's offsets 41.5 and 82.5 (`config2.default`). Z of the
+  touched surface 23. The Controller draws the chuck from 4 to 44 mm past X0 and a base
+  300 long. Values of the repository; the machine's own are read at the second try.
+- **A change of tool is by hand** (`ATCHandler.cpp`, `fill_manual_drop_scripts`,
+  `fill_manual_pickup_scripts`, `fill_cali_scripts`): Z to the top, across to the place
+  of change (machine X -33, Y -7), a stop for the operator to take the tool out and put
+  the next in, then across to the tool setter, the tool measured, and Z to the top. On
+  an Air every crossing is at the top of Z. A is not turned. So one file still holds
+  every side and every tool: it stops at each change and waits.
+- **The Z probe on the module is made with the probe**, which on an Air is put in by
+  hand as a tool is: a run begins with the probe in, the touch on the module, then the
+  change to the first cutter.
+- **Whether its module has a home switch** is a flag the machine reports
+  (`model = ...`), not read from here. It sets whether the touch is 3 or 7 mm before the
+  point, and whether A is homed. Read off the machine at the second try.
+- **A turns 888.9 steps a degree** at up to 1800° a minute.
+
 What it changes here is written into the parts below, each marked "from the reading".
 
 ### A turn the machine makes, and the A word
@@ -1775,7 +1795,7 @@ said, and whether the owner wants such files written and checked is asked in
 
 | | At the machine | Look at | What it changes here |
 |---|---|---|---|
-| 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop | The way the spindle goes to the tools and to the tool setter: over the module or past it, and how near. Where it stands, and how high, when the change is done | If it does not pass: on the axis a change of tool ends a file, as a step by hand does, and one file for every side holds only for one tool. Where it stands after a change sets whether the file may go to the height of travel from there |
+| 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop. On the Air the change is by hand: the machine goes to its place of change and waits | The way the spindle goes to the place of change and to the tool setter: over the module or past it, and how near. Whether the collet can be reached with the module on. Where it stands, and how high, when the change is done | If it does not pass: on the axis a change of tool ends a file, as a step by hand does, and one file for every side holds only for one tool. Where it stands after a change sets whether the file may go to the height of travel from there |
 | 2. The Controller and a file with an A | Mount the module, a scrap bar in it. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Where X0 is taken along the bar. If the Controller forces the module's own point, the stock's origin along X is not offered on the axis and the bar's end is said as a distance from that point. If Z0 is not on the axis, the offset of every file changes. If levelling stays on, the header and the page warn of it |
 | 3. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
 | 4. The height of the axis, and the Z that is left | With the longest tool in, touch the bed, then the top of a round bar of known diameter in the chuck, and read Z at both. Raise Z to its end | The axis's height over the bed: the bar's top less its radius. The Z left above the bar | `machine.axis`'s height. The largest bar and the longest tool the reach check lets through; whether travel above the swept circle fits, or the height of travel must be lower at the angles where the bar lies flat |
@@ -1830,7 +1850,8 @@ Each with what is recommended. None is decided here.
 10. **Material left seen at a slant**: said only where more than two cells stand, until
     6g has measured what the number should be. Recommended as a start.
 11. **A change of tool on the axis**, if the first try shows it cannot be made with the
-    module on: a file a tool. Recommended then.
+    module on: a file a tool. Recommended then. On the Air a change is by hand and the
+    file waits for it, so the try is of the way there and of reaching the collet.
 12. **Tabs on a bar**: a step with tabs is built on the axis as any step; whether they
     hold is not said at a slant. Recommended: build them, and say in the step's detail
     that they are not checked there.
@@ -1840,8 +1861,9 @@ Each with what is recommended. None is decided here.
     the file thinks. Either way something is typed at the Controller, whose dialog opens
     with the last job's origin. The other way is X0 at the bar's end and the distance
     typed there.
-14. **Which machine and module**: Carvera or Air, and whether the module has a home
-    switch. The spot the Z probe touches, where the chuck lies from X0, the steps a
+14. **Which machine and module**: a Carvera Air, said by the owner on 2026-12-22. Still
+    open: whether its module has a home switch, which the machine itself reports and the
+    second try reads. The spot the Z probe touches, where the chuck lies from X0, the steps a
     degree and the base's length differ by it. Asked, not guessed.
 15. **Which firmware and Controller the machine runs**: the community's, as read, or
     Makera's own, which was not read. Asked.
