@@ -120,7 +120,7 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
     let (cell, nx, ny) = (stock.cell, stock.nx, stock.ny);
     let mut out = Vec::new();
     for (index, went) in list.steps.iter().enumerate() {
-        if went.by_hand || went.suppressed || went.segments.is_empty() {
+        if !went.cuts() || went.suppressed || went.segments.is_empty() {
             continue;
         }
         let Some(built) = went.part.as_deref().and_then(|part| part.as_ref().ok()) else {

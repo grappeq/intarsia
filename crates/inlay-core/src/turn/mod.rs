@@ -1,8 +1,10 @@
 //! The material turned over by hand, as a step of the list, and how it lies
 //! for every other step.
 //!
-//! A turn is a step done by hand with no file, as a glue-up is: it ends the
-//! file before it. How the material lies at a step is worked out by taking
+//! A turn by hand is a step with no file, as a glue-up is: it ends the file
+//! before it. A turn on the 4th axis ([`Turn::to`]) is made by the machine
+//! inside a file, which then holds steps of several sides
+//! ([`FileSide::of_steps`]). How the material lies at a step is worked out by taking
 //! the turns above it in order from the first lie ([`lies`]); a turn that is
 //! suppressed does nothing, as any suppressed step does. The steps between
 //! two turns are a stretch ([`stretches`]), and a side by its number
@@ -64,15 +66,41 @@ fn turn_of(project: &Project, step: &Step) -> Option<Turn> {
     }
 }
 
-/// For each step of the list, how many turns that count stand at or above
-/// it: 0 before the first. A turn is the first step of the stretch it begins.
-pub fn stretches(project: &Project) -> Vec<usize> {
-    let mut turns = 0;
+/// For each step of the list, whether it is a turn that begins a side, and
+/// how the material lies as it is cut. Every turn by hand that counts begins
+/// one, a turn of no change too: the operator took the material off. On the
+/// 4th axis only a turn that moves the bar does: one to the angle the bar is
+/// at stays in the list and changes nothing.
+fn walked(project: &Project) -> Vec<(bool, Lie)> {
+    let mut lie = Lie::FIRST;
     project
         .steps
         .iter()
         .map(|step| {
-            turns += usize::from(turn_of(project, step).is_some());
+            let Some(turn) = turn_of(project, step) else {
+                return (false, lie);
+            };
+            let before = lie;
+            lie = lie.turned(turn);
+            (turn.on_axis().is_none() || lie != before, lie)
+        })
+        .collect()
+}
+
+/// Whether step `index` is a turn that begins a side.
+pub fn begins_side(project: &Project, index: usize) -> bool {
+    walked(project).get(index).is_some_and(|(begins, _)| *begins)
+}
+
+/// For each step of the list, how many turns that begin a side stand at or
+/// above it: 0 before the first. Such a turn is the first step of the
+/// stretch it begins.
+pub fn stretches(project: &Project) -> Vec<usize> {
+    let mut turns = 0;
+    walked(project)
+        .into_iter()
+        .map(|(begins, _)| {
+            turns += usize::from(begins);
             turns
         })
         .collect()
@@ -82,31 +110,18 @@ pub fn stretches(project: &Project) -> Vec<usize> {
 /// that count above it taken in order from the first lie. A turn's own is
 /// how the material lies once it is done.
 pub fn lies(project: &Project) -> Vec<Lie> {
-    let mut lie = Lie::FIRST;
-    project
-        .steps
-        .iter()
-        .map(|step| {
-            if let Some(turn) = turn_of(project, step) {
-                lie = lie.turned(turn);
-            }
-            lie
-        })
-        .collect()
+    walked(project).into_iter().map(|(_, lie)| lie).collect()
 }
 
-/// The place of the first turn that counts, if any.
+/// The place of the first turn that begins a side, if any.
 pub fn first_turn(project: &Project) -> Option<usize> {
-    project.steps.iter().position(|step| turn_of(project, step).is_some())
+    walked(project).iter().position(|(begins, _)| *begins)
 }
 
-/// Where the stretch of step `index` begins: the place of the last turn that
-/// counts at or above it, or 0.
+/// Where the stretch of step `index` begins: the place of the last turn at
+/// or above it that begins a side, or 0.
 pub fn stretch_start(project: &Project, index: usize) -> usize {
-    project.steps[..=index.min(project.steps.len().saturating_sub(1))]
-        .iter()
-        .rposition(|step| turn_of(project, step).is_some())
-        .unwrap_or(0)
+    walked(project).iter().take(index + 1).rposition(|(begins, _)| *begins).unwrap_or(0)
 }
 
 /// What the cuts of step `index` hang on of the turns above it, for keeping
@@ -380,6 +395,11 @@ impl FileSide {
         }
         let stretch = stretches.get(index).copied().unwrap_or(0);
         let side = side_name(stretch + 1);
+        // On the 4th axis a file is named by its side; nothing of a turn by
+        // hand, nor of an origin taken anew, is true of it.
+        if project.base.held.on_axis() {
+            return FileSide { name: Some(side), ..FileSide::default() };
+        }
         let up = format!("{} up", crate::heights::capital(&side));
         // Nothing of a turn is true of the first side.
         if stretch == 0 {
@@ -419,6 +439,19 @@ impl FileSide {
         }
         lines.extend(crate::locate::on_pins(project, index));
         FileSide { lines, name: Some(side), origin }
+    }
+
+    /// Of the file that holds the steps at `places` in the list: that of its
+    /// first ([`FileSide::of`]) where all are cut from one side. A file on
+    /// the 4th axis with steps of several says none.
+    pub fn of_steps(project: &Project, places: &[usize]) -> FileSide {
+        let stretches = stretches(project);
+        let mut sides = places.iter().filter_map(|&at| stretches.get(at));
+        let first = sides.next();
+        if sides.any(|side| Some(side) != first) {
+            return FileSide::default();
+        }
+        FileSide::of(project, places.first().copied().unwrap_or(0))
     }
 
     /// The file of a board of its own that is measured as the stock's files
@@ -505,7 +538,8 @@ pub struct StepSide {
     /// front as the step is cut.
     pub up: Face,
     pub front: Face,
-    /// How many turns that count stand at or above it: 0 before the first.
+    /// How many turns that begin a side stand at or above it: 0 before the
+    /// first.
     pub stretch: usize,
     /// How the material lies, in words, against how it first lay. None for
     /// the first lie.

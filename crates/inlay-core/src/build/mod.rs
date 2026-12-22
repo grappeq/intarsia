@@ -38,6 +38,8 @@ use crate::toolpath::{
 };
 use crate::tools::{CuttingSettings, Material, Profile, Tool, ToolKind};
 
+mod frames;
+use self::frames::Frames;
 mod output;
 pub use self::output::*;
 mod thread;
@@ -555,7 +557,7 @@ pub fn build_listed(
         .iter()
         .position(|j| j.id == step_id)
         .ok_or_else(|| vec!["This inlay no longer exists.".to_string()])?;
-    if !project.steps[index].task.is_by_hand() {
+    if project.steps[index].task.cuts() {
         let refused = crate::turn::refusals(project, index);
         if !refused.is_empty() {
             return Err(refused);
@@ -605,11 +607,8 @@ pub(crate) fn build_lying(
         .iter()
         .find(|j| j.id == step_id)
         .ok_or_else(|| vec!["This inlay no longer exists.".to_string()])?;
-    if step.task.is_by_hand() {
-        return Err(vec![format!(
-            "\"{}\" is done by hand: it has no file.",
-            step.name
-        )]);
+    if let Some(why) = crate::axis::no_file(step) {
+        return Err(vec![why]);
     }
     // What of a model's shapes keeps the step from being cut. A pocket, a
     // contour, a chamfer, a drilling or a thread that takes its heights from the model
@@ -1357,7 +1356,7 @@ pub(crate) fn build_lying(
     let blank = part == Part::Plug;
     let origin_at = side.offset(&project.base.origin, [width, height, thickness], blank);
     let (gcode, interpreted, stats, stick_out) =
-        finish(&program, machine, name, origin_at, thickness, blank)?;
+        finish(&program, machine, name, &Frames::one(origin_at), thickness, blank)?;
     before.extend(origin_before(project, thickness, blank));
     before.extend(origin_probe_before(project, blank));
     before.extend(side.before(blank));
@@ -1533,8 +1532,9 @@ fn exact_board_before(project: &Project, width: f64, height: f64, blank: bool) -
 
 /// Writes a program as G-code, checks the text and reads it back. `name` is
 /// what the file cuts, for messages. The program is in its board's frame;
-/// the file is measured from `origin`, where the project's work origin lies
-/// in that frame, and what is read back is in the board's frame again.
+/// the file is measured from where the project's work origin lies in that
+/// frame ([`Frames`]), and what is read back is in the board's frame again,
+/// of a file with several sides in that of its first.
 ///
 /// The file is cut on a board `thickness` thick (`blank`: a board of its
 /// own, not the stock): with the machine's holder known, how far each bit
@@ -1544,16 +1544,13 @@ fn finish(
     program: &Program,
     machine: &Machine,
     name: &str,
-    origin: [f64; 3],
+    frames: &Frames,
     thickness: f64,
     blank: bool,
 ) -> Result<(String, Interpreted, Stats, Vec<crate::stick_out::StickOut>), Vec<String>> {
     progress::report(Stage::Write, 0, 0);
-    // Curves are worked out as short straight cuts; they are written as arcs,
-    // and what is left without the points that add nothing to its shape.
-    let moves = thin(&fit_arcs(&program.moves, ARC_FIT_TOLERANCE), THIN_TOLERANCE);
     let gcode = carvera::write(&Program {
-        moves: measured_from(&moves, origin),
+        moves: frames.as_written(&program.moves),
         ..program.clone()
     });
     // A line for each bit's stick-out after the program's name, its tools
@@ -1570,7 +1567,7 @@ fn finish(
             lint[0]
         )]);
     }
-    let interpreted = gcode::interpret_at(&gcode, origin).map_err(|e| {
+    let interpreted = gcode::interpret_at(&gcode, frames.first()).map_err(|e| {
         vec![format!(
             "Internal error: the G-code does not read back ({e})."
         )]

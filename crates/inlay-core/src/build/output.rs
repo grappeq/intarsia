@@ -76,6 +76,9 @@ pub struct Joined {
     /// For each part, the line of the file its comment stands on: the part
     /// is every line from there to the next part's.
     pub starts: Vec<u32>,
+    /// For each part, how deep the stock goes as it lies there, mm: its
+    /// thickness, and how far under it a cut of that side may go.
+    pub deep: Vec<f64>,
 }
 
 /// Joins the files of several parts cut from the stock into one, in the
@@ -83,20 +86,47 @@ pub struct Joined {
 /// part also starts with stays in the spindle, and tools keep one number
 /// each through the whole file. The file is named by [`project_file_name`]
 /// from `first`, the place in the list of the first entry it cuts, and
-/// `what` it cuts: "stock", or the entries picked.
+/// `what` it cuts: "stock", or the entries picked. Every part is cut from
+/// the side of that entry.
 pub fn join(
     project: &Project,
     parts: &[(&str, &Built)],
     first: usize,
     what: &str,
 ) -> Result<Joined, Vec<String>> {
-    // Every step of a file stands in one stretch between two turns.
-    let side = crate::turn::FileSide::of(project, first);
+    join_at(project, parts, &vec![first; parts.len()], first, what)
+}
+
+/// As [`join`], with the place in the list of each part's step, `places`:
+/// held on the bed they stand in one stretch between two turns, on the 4th
+/// axis a file holds steps of several sides. Each part is then in the frame
+/// of its own side, in the file and as it is read back
+/// ([`super::frames`]), and the tool goes to the highest any part travels
+/// at before the material is turned under it.
+pub fn join_at(
+    project: &Project,
+    parts: &[(&str, &Built)],
+    places: &[usize],
+    first: usize,
+    what: &str,
+) -> Result<Joined, Vec<String>> {
+    let side = if places.is_empty() { crate::turn::FileSide::of(project, first) } else { crate::turn::FileSide::of_steps(project, places) };
     let label = format!("{:02} {}", first + 1, side.label(what, true));
     project
         .design
         .as_ref()
         .ok_or_else(|| vec!["The project has no design.".to_string()])?;
+
+    // The material as it lies where each part is cut, as the part was built
+    // from it: stood on an edge as thick as it was wide or deep, spun a
+    // quarter round as wide as it was deep; and where the work origin lies on
+    // it.
+    let lies = crate::turn::lies(project);
+    let size_at = |place: usize| lies.get(place).copied().unwrap_or(crate::turn::Lie::FIRST).size(crate::views::size_of(project));
+    let origins: Vec<[f64; 3]> = places.iter().map(|&place| side.offset(&project.base.origin, size_at(place), false)).collect();
+    let stretches = crate::turn::stretches(project);
+    let stretch_of = |k: usize| stretches.get(places[k]).copied().unwrap_or(0);
+    let travel = frames::highest_travel(parts, &origins);
 
     let mut tools: Vec<ProgramTool> = Vec::new();
     let mut moves: Vec<Move> = Vec::new();
@@ -104,6 +134,15 @@ pub fn join(
     let mut loaded: Option<(u32, u32)> = None;
     let mut at: Option<[f64; 3]> = None;
     for (index, (name, built)) in parts.iter().enumerate() {
+        // Cut from another side than the part before: the tool goes up
+        // first, and where it stands is then said in this side's frame.
+        if index > 0 && stretch_of(index) != stretch_of(index - 1) {
+            at = at.map(|from| {
+                let (was, now) = (origins[index - 1], origins[index]);
+                let up = frames::raised(&mut moves, from, travel + was[2]);
+                [0, 1, 2].map(|k| up[k] - was[k] + now[k])
+            });
+        }
         // Says where the part begins, for whoever reads the file and for
         // finding the part's lines again.
         let mut marker = Some(Move::Comment {
@@ -209,21 +248,19 @@ pub fn join(
         moves,
     };
     project_numbers(project, &mut program);
-    // The material as it lies where the file is cut, as each part was built
-    // from it: stood on an edge as thick as it was wide or deep, spun a
-    // quarter round as wide as it was deep. Where the work origin is, the
-    // thickness the depths count on, and what is said of both, read it.
-    let lie = crate::turn::lies(project).get(first).copied().unwrap_or(crate::turn::Lie::FIRST);
-    let [width, height, thickness] = lie.size(crate::views::size_of(project));
-    let origin_at = side.offset(&project.base.origin, [width, height, thickness], false);
+    // The material as it lies where the file begins: the thickness the
+    // depths count on, and what is said of it and of the work origin, read it.
+    let [width, height, thickness] = size_at(first);
+    let markers: Vec<String> = parts.iter().enumerate().map(|(index, (name, _))| marker_text(index, name)).collect();
+    let frames = Frames::of_parts(&program.moves, &markers, &origins);
     let (gcode, interpreted, stats, stick_out) =
-        finish(&program, &project.machine, "file", origin_at, thickness, false)?;
+        finish(&program, &project.machine, "file", &frames, thickness, false)?;
 
     // Where each part's comment came to stand.
     let mut starts: Vec<u32> = Vec::with_capacity(parts.len());
     let mut lines = gcode.lines().enumerate();
-    for (index, (name, _)) in parts.iter().enumerate() {
-        let wanted = carvera::comment_line(&marker_text(index, name));
+    for marker in &markers {
+        let wanted = carvera::comment_line(marker);
         let line = lines
             .find(|(_, text)| *text == wanted)
             .map(|(at, _)| at as u32 + 1)
@@ -232,6 +269,12 @@ pub fn join(
             })?;
         starts.push(line);
     }
+    let interpreted = frames::read_by_part(&gcode, interpreted, &starts, &origins)?;
+    let through_of = |stretch: usize| {
+        let of_side = parts.iter().enumerate().filter(|(k, _)| stretch_of(*k) == stretch);
+        of_side.map(|(_, (_, b))| b.stock.through).fold(0.0, f64::max)
+    };
+    let deep: Vec<f64> = places.iter().enumerate().map(|(k, &place)| size_at(place)[2] + through_of(stretch_of(k))).collect();
 
     let mut before: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
@@ -306,7 +349,7 @@ pub fn join(
         stick_out,
         machine: project.machine.clone(),
     };
-    Ok(Joined { built, starts })
+    Ok(Joined { built, starts, deep })
 }
 
 #[derive(Debug, Clone, PartialEq)]

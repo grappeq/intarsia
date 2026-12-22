@@ -7,7 +7,9 @@ use crate::turn::tests::{board, pocket, step};
 use crate::turn::Turn;
 
 pub(crate) mod file;
+mod joined;
 mod module;
+mod run;
 mod steps;
 
 /// A turn to an angle, as a step.
@@ -20,5 +22,12 @@ fn to(id: &str, degrees: f64) -> Step {
 fn bar(steps: Vec<Step>) -> Project {
     let mut p = board(steps);
     p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), ..Bar::default() });
+    p
+}
+
+/// `p` with the one size of the module that has no default typed: without
+/// it no step that cuts is built on the axis.
+fn sized(mut p: Project) -> Project {
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
     p
 }

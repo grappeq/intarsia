@@ -24,7 +24,7 @@ pub use angle::Angle;
 pub use held::{Bar, BarShape, Held};
 pub use module::{module_of, MachineAxis, Module};
 pub use refused::{refusal, takes, validate};
-pub use refused::{BY_HAND_ON_AXIS, INLAY, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 
 /// How a length or an angle is said: to a thousandth, without zeros that
 /// say nothing.
@@ -34,12 +34,45 @@ fn said(value: f64) -> String {
 }
 
 impl crate::project::Task {
-    /// Whether the step is a turn on the 4th axis, to an angle. It is a turn
-    /// as one by hand is: [`crate::project::Task::is_by_hand`] is true of
-    /// both, since the list does not make it inside a file yet.
+    /// Whether the step is a turn on the 4th axis, to an angle: the machine
+    /// makes it inside a file. It is neither done by hand
+    /// ([`crate::project::Task::is_by_hand`]) nor a step that cuts
+    /// ([`crate::project::Task::cuts`]).
     pub fn turns_on_axis(&self) -> bool {
         matches!(self, crate::project::Task::Turn(turn) if turn.on_axis().is_some())
     }
+
+    /// Whether the step cuts: it has moves of its own in a file. Neither a
+    /// step done by hand nor a turn on the 4th axis does.
+    pub fn cuts(&self) -> bool {
+        !self.is_by_hand() && !self.turns_on_axis()
+    }
+}
+
+/// Whether step `index` is a turn on the 4th axis to the angle the bar is at
+/// already: made, it turns nothing and begins no side.
+pub(crate) fn stays(project: &crate::project::Project, index: usize) -> bool {
+    project.steps.get(index).is_some_and(|step| match step.task {
+        crate::project::Task::Turn(turn) => {
+            turn.on_axis().is_some() && takes(project, turn) && !project.is_suppressed(step) && !crate::turn::begins_side(project, index)
+        }
+        _ => false,
+    })
+}
+
+/// Why there is no file of the steps `ids`, in words, where a turn on the
+/// 4th axis is among them and none of them cuts.
+pub(crate) fn only_turns(project: &crate::project::Project, ids: &[String]) -> Option<String> {
+    project.steps.iter().find(|step| ids.contains(&step.id) && step.task.turns_on_axis()).and_then(no_file)
+}
+
+/// Why a step that does not cut has no file of its own, in words; None for
+/// one that cuts.
+pub(crate) fn no_file(step: &crate::project::Step) -> Option<String> {
+    if step.task.turns_on_axis() {
+        return Some(format!("\"{}\" turns the bar on the 4th axis: it has no file of its own.", step.name));
+    }
+    step.task.is_by_hand().then(|| format!("\"{}\" is done by hand: it has no file.", step.name))
 }
 
 #[cfg(test)]

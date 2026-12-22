@@ -34,7 +34,7 @@ pub fn on_edge(lie: Lie) -> bool {
 }
 
 /// Whether a step above step `index` cuts the material standing on an edge:
-/// one that is not done by hand nor suppressed, on a lie with an edge up.
+/// one that cuts ([`Task::cuts`]) and is not suppressed, on a lie with an edge up.
 /// Every step of the list where `index` is past its end.
 pub fn edge_cut(project: &Project, index: usize) -> bool {
     let lies = lies(project);
@@ -43,7 +43,7 @@ pub fn edge_cut(project: &Project, index: usize) -> bool {
         .iter()
         .zip(&lies)
         .take(index)
-        .any(|(step, lie)| on_edge(*lie) && !step.task.is_by_hand() && !project.is_suppressed(step))
+        .any(|(step, lie)| on_edge(*lie) && step.task.cuts() && !project.is_suppressed(step))
 }
 
 /// What keeps step `index` from being built, of the stock as it lies, in
@@ -73,7 +73,8 @@ pub const ON_EDGE: &str = "The material stands on an edge here: a glue-up, a saw
 /// What refuses them once a step has cut the material standing on an edge.
 pub const AFTER_EDGE: &str = "Above this step the material has been cut standing on an edge: a glue-up, a sawing off and an inlay's steps are not made after that, since the faces do not see what a cut from an edge took.";
 
-/// What keeps a step done by hand at `index` (a turn, a glue-up, a sawing)
+/// What keeps a step that cuts nothing at `index` (a turn, by hand or on
+/// the 4th axis, a glue-up, a sawing)
 /// from being done, in words: a refusal of the lies ([`refusal`]), or a turn
 /// between an inlay's pocket and its glue-up or sawing
 /// ([`super::over_a_turn`]). None where it can be done.
@@ -118,7 +119,7 @@ pub fn step_refusal(project: &Project, index: usize) -> Option<String> {
 pub(crate) fn locating(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
     let quarter = project.steps[..=index].iter().filter_map(|s| turn_of(project, s)).any(|turn| !turn.keeps_the_axes());
-    if !quarter || step.task.is_by_hand() {
+    if !quarter || !step.task.cuts() {
         return None;
     }
     if matches!(step.task, Task::Locate(_)) {

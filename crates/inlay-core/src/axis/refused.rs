@@ -31,9 +31,14 @@ pub const LOCATING: &str = "The stock is a bar on the 4th axis: locating holes a
 /// What refuses a file measured from a locator hole on the axis.
 pub const MEASURED: &str = "This side's files are measured from a locator hole, and the stock is a bar on the 4th axis: files there are measured from the axis alone.";
 
+/// What refuses a step that cuts on the axis where the one size of the
+/// machine's module with no default is not typed.
+pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the top of Z is not known, and it has no default: type it in the machine's settings. No step is cut on the axis without it.";
+
 /// What keeps step `index` from being done as the stock is held, in words:
 /// a turn of the kind the stock does not take, a step under one, and on the
-/// axis a glue-up, a sawing off, an inlay's step and locating holes. None
+/// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
+/// step that cuts while a size of the module is missing. None
 /// for every step of a project on the bed with no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
@@ -55,13 +60,15 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let above = project.steps[..index].iter().rev().find_map(|s| match s.task {
         Task::Turn(turn) if !takes(project, turn) && !project.is_suppressed(s) => Some(turn),
         _ => None,
-    })?;
-    Some(match (on_axis, above.origin) {
-        (true, Some(_)) => MEASURED,
-        (true, None) => UNDER_BY_HAND,
-        (false, _) => UNDER_TO,
-    }
-    .to_string())
+    });
+    let why = match (on_axis, above) {
+        (true, Some(above)) if above.origin.is_some() => MEASURED,
+        (true, Some(_)) => UNDER_BY_HAND,
+        (false, Some(_)) => UNDER_TO,
+        (true, None) if step.task.cuts() && module_of(project).axis_below_top.is_none() => AXIS_BELOW_TOP,
+        (_, None) => return None,
+    };
+    Some(why.to_string())
 }
 
 /// What a project cannot hold of the 4th axis, refused as it is read: the

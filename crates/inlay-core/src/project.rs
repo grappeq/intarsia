@@ -3708,9 +3708,11 @@ impl Task {
         )
     }
 
-    /// True for a step done by hand, which has no file.
+    /// True for a step done by hand, which has no file and ends the one
+    /// before it. Not a turn on the 4th axis, which the machine makes inside
+    /// a file; whether a step cuts is [`Task::cuts`].
     pub fn is_by_hand(&self) -> bool {
-        matches!(self, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_))
+        matches!(self, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_)) && !self.turns_on_axis()
     }
 
     /// True for an inlay, which has a second part; false for a plain
@@ -4188,7 +4190,7 @@ impl Project {
         for (i, step) in self.steps.iter().enumerate() {
             let what = if step.task.is_inlay() {
                 "inlay"
-            } else if step.task.is_by_hand() {
+            } else if !step.task.cuts() {
                 "step"
             } else {
                 "operation"

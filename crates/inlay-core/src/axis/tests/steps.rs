@@ -47,7 +47,7 @@ fn an_inlays_steps_and_locating_holes_are_refused_on_the_axis() {
 #[test]
 fn a_list_with_both_kinds_of_turn_is_refused_by_the_step() {
     let steps = vec![pocket("a", 0, 1.0), to("t", 90.0), pocket("b", 0, 1.0), turn("h", Axis::X), pocket("c", 0, 1.0)];
-    let on_axis = bar(steps.clone());
+    let on_axis = sized(bar(steps.clone()));
     let on_bed = board(steps);
     for (p, bad, words, under) in [(&on_axis, 3, BY_HAND_ON_AXIS, UNDER_BY_HAND), (&on_bed, 1, TO_ON_BED, UNDER_TO)] {
         let ran = timeline(p).unwrap();
