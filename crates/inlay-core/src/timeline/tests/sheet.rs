@@ -1,7 +1,6 @@
 //! The wood along a line read on a grid that does not start at the stock's
 //! corner: as a side after a turn has it on the one sheet ([`crate::sheet`]).
-//! `wood_before` refuses a step after a turn, so nothing reaches this with
-//! such a grid yet; it is read in the grid's own cells all the same.
+//! `wood_before` reads it so for a step after a turn.
 
 use super::super::wood_along;
 use crate::sim::HeightMap;
