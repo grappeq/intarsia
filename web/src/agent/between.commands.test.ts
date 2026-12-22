@@ -197,3 +197,29 @@ describe("where a list with a turn says a part's worst cuts are", () => {
     expect(said.tookOutByStepTiedToTheModel).not.toHaveProperty("side");
   });
 });
+
+describe("stock_render at a point of a list that turns: the places of what a step holds and took", () => {
+  const found = { most: 1, at: [10, 20], area: 4, cells: 9 };
+  const against = [{ model: 1, held: { left: found, leftSloped: found, cutInto: found }, cutInto: found }];
+  const step = (stepId: string, n: number, face: string) => ({ stepId, side: { stepId, side: n, face }, against });
+  const steps = [step("one", 1, "top"), step("two", 2, "front")];
+  const render = async (at?: number) => {
+    mocks.result = stock([part({ sides: [side(1), side(2)] })], steps);
+    return (await runCommand("stock_render", at === undefined ? {} : { at }, app())) as Record<string, any>;
+  };
+
+  it("says a place of a step cut with an edge up is on that edge's page, with the side", async () => {
+    const last = (await render()).lastStepTook[0];
+    expect(last).toMatchObject({ side: 2, tookOutOfThePart: { at: [10, 20], atIsOn: "the front edge's page" } });
+    mocks.result = stock([part({ sides: [side(1), side(2)] })], [...steps, step("long", 2, "front")]);
+    const held = ((await runCommand("stock_render", { at: 2 }, app())) as Record<string, any>).heldAtThisPoint[0];
+    expect(held.side).toBe(2);
+    for (const name of ["left", "leftSloped", "cutInto", "cutIntoByThisStep"]) expect(held[name].atIsOn, name).toBe("the front edge's page");
+  });
+
+  it("gives none for a step from above", async () => {
+    const held = (await render(1)).heldAtThisPoint;
+    expect(held[0]).toMatchObject({ side: 1, left: { at: [10, 20] } });
+    expect(JSON.stringify(held)).not.toContain("atIsOn");
+  });
+});

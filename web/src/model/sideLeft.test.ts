@@ -13,12 +13,19 @@ const square = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y
 const model = { id: 1, name: "plate.step" } as unknown as PlacedModel;
 const drill = { id: "dr", kind: "drill", diameter: 5, tipAngle: 118 } as unknown as Tool;
 const mill = { id: "em", kind: "flat_end", diameter: 5 } as unknown as Tool;
-const hole = (id: number, face: Face, end: "flat" | "through" = "flat") => ({ id, outer: square(10, 2, 15, 7), holes: [], feature: { model: 1, key: `${face}:h${id}`, kind: "hole", floor: 0, hole: { diameter: 5, end } } });
+/** A hole `deep` mm from where it starts to its floor; with no `top` it starts at the material's surface as that edge has it. */
+const hole = (id: number, face: Face, end: "flat" | "through" = "flat", { deep = 4, diameter = 5, top = true } = {}) => ({
+  id,
+  outer: square(10, 2, 15, 7),
+  holes: [],
+  feature: { model: 1, key: `${face}:h${id}`, kind: "hole", floor: 20 - deep, ...(top ? { top: 20 } : {}), hole: { diameter, end } },
+});
 const project = (toolId = "dr", more: Partial<Project> = {}) =>
   ({
     id: "p",
     name: "P",
-    design: { models: [model], regions: [hole(3, "front")], layers: [] },
+    design: { models: [model], regions: [hole(3, "front")], layers: [], width: 110, height: 40, scale: 1 },
+    base: { thickness: 10 },
     steps: [{ id: "d", name: "Drill", regionIds: [3], task: { type: "drill", toolId } }],
     tools: [drill, mill],
     ...more,
@@ -120,6 +127,39 @@ describe("material left on a side with an edge up", () => {
     expect(drilledHoles(project(), 1, "back", () => true)).toEqual([]);
     // A hole the drill never cut stands as high as it is deep.
     expect(splitLeft(side(2, "front", [place(6, [12.5, 4.5])]), of(project())).drill).toBeNull();
+  });
+});
+
+describe("a hole where what stands does not tell the drill's point apart", () => {
+  const holed = (given: Parameters<typeof hole>[3], more: Partial<Project> = {}) => project("dr", { design: { models: [model], regions: [hole(3, "front", "flat", given)], layers: [], width: 110, height: 40, scale: 1 } as never, ...more });
+  const of = (p: Project) => drilledHoles(p, 1, "front", () => true);
+  const said = (p: Project, most: number) => rows([side(2, "front", [place(most, [12.5, 6.5])])], p).map((l) => l.text);
+
+  it("is left in the ordinary row where the hole is no deeper than the point is long: not drilled, or drilled to a typed short depth", () => {
+    // 8 across and 1 deep, never drilled: what stands is the whole hole.
+    expect(of(holed({ deep: 1, diameter: 8 }))).toEqual([]);
+    expect(said(holed({ deep: 1, diameter: 8 }), 1)).toEqual(["Side 2 · Material left: up to 1 mm in 1 place"]);
+    // 1.2 deep and drilled to 0.2: 1 mm stands, no higher than the point.
+    const short = holed({ deep: 1.2 }, { steps: [{ id: "d", name: "Drill", regionIds: [3], task: { type: "drill", toolId: "dr", depth: 0.2 } }] as never });
+    expect(said(short, 1)).toEqual(["Side 2 · Material left: up to 1 mm in 1 place"]);
+    // Just at the point's length and the slack, and just past it.
+    expect(of(holed({ deep: 1.55 }))).toEqual([]);
+    expect(of(holed({ deep: 1.6 }))).toHaveLength(1);
+  });
+
+  it("measures a hole with no top from the material's surface as its edge has it", () => {
+    // The front edge's surface is 40 up, the floor 19: 21 deep, though the stock is 10 thick.
+    expect(of(holed({ deep: 1, top: false }))).toHaveLength(1);
+    const shallow = holed({ deep: 1, top: false }, { design: { models: [model], regions: [hole(3, "front", "flat", { deep: 1, top: false })], layers: [], width: 110, height: 20, scale: 1 } as never });
+    expect(of(shallow)).toEqual([]);
+  });
+
+  it("is left in the ordinary row where the drill is narrower than the hole, and still split where it is as wide", () => {
+    const wide = holed({ deep: 4, diameter: 8 });
+    expect(of(wide)).toEqual([]);
+    expect(said(wide, 1.47)).toEqual(["Side 2 · Material left: up to 1.47 mm in 1 place"]);
+    expect(of(holed({ diameter: 5.04 }))).toHaveLength(1);
+    expect(said(holed({}), 1.47)).toEqual(["Side 2 · Left by a drill's point: up to 1.47 mm"]);
   });
 });
 

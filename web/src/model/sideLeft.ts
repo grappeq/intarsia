@@ -8,6 +8,7 @@ import type { Face, Project, Ring, SideChecked } from "../core/types";
 import { drillPoint } from "../state/model";
 import { faceShort } from "./lie";
 import { faceOfShape, isEdgeFace } from "./shapeFaces";
+import { stockOf } from "./undersideThickness";
 
 /** A hole with a flat floor that a drill cuts: its outline on the edge's page, and how long the drill's point is. */
 export interface DrilledHole {
@@ -25,11 +26,21 @@ export interface EdgeParts {
 /** Millimetres a place may stand over the drill's point and still be what the point left. */
 const SLACK = 0.05;
 
+/** How far the material, standing on `face`, reaches from the bottom it lies on: where a shape with no `top` begins. */
+function surfaceOf(project: Pick<Project, "design" | "base">, face: Face): number {
+  const [width, depth, thickness] = stockOf(project);
+  return face === "front" || face === "back" ? depth : face === "left" || face === "right" ? width : thickness;
+}
+
 /**
  * The flat-floored holes of the part `modelId` on `face`'s page that a drilling of the project holds with a drill, a pointed tool: not
  * an end mill, which leaves a flat floor. A step that is left out or did not come to a file (`ran` false) drills nothing.
+ *
+ * Only holes where the height of what stands tells the point's material from the rest. A hole no deeper than the point is long is none:
+ * a hole not drilled, or drilled short, stands no higher there either. Nor is a hole wider than the drill: the ring the drill never
+ * reaches is not the point's.
  */
-export function drilledHoles(project: Pick<Project, "design" | "steps" | "tools">, modelId: number, face: Face, ran: (stepId: string) => boolean): DrilledHole[] {
+export function drilledHoles(project: Pick<Project, "design" | "base" | "steps" | "tools">, modelId: number, face: Face, ran: (stepId: string) => boolean): DrilledHole[] {
   const out: DrilledHole[] = [];
   for (const step of project.steps) {
     const task = step.task;
@@ -39,7 +50,10 @@ export function drilledHoles(project: Pick<Project, "design" | "steps" | "tools"
     for (const region of project.design?.regions ?? []) {
       const feature = region.feature;
       if (!feature || feature.lost || feature.model !== modelId || feature.hole?.end !== "flat" || faceOfShape(feature) !== face || !step.regionIds.includes(region.id)) continue;
-      out.push({ outer: region.outer, holes: region.holes, point: drillPoint(tool) });
+      const point = drillPoint(tool);
+      const deep = (feature.top ?? surfaceOf(project, face)) - feature.floor;
+      if (deep <= point + SLACK || tool.diameter < feature.hole.diameter - SLACK) continue;
+      out.push({ outer: region.outer, holes: region.holes, point });
     }
   }
   return out;

@@ -1,7 +1,7 @@
 // What an agent is told of how the stock differs from the parts of the 3D models: the numbers the core found as the stock was worked
 // out, in words an agent cannot misread, and what the picture's colours mean. Free of the window and of the core.
 
-import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline } from "../core/types";
+import type { Compared, Found, PartChecked, Project, ShapeJudged, StepSide, StockTimeline } from "../core/types";
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
 import { isPlainEdge } from "../model/features";
@@ -135,10 +135,16 @@ export function shapesAs(all: ShapeJudged[], project: Pick<Project, "design">) {
   };
 }
 
-/** What the stock holds over a part at some point of the list. */
-function heldAs(held: Compared | undefined) {
+/** What the stock holds over a part at some point of the list; `side` the side of the step it is told after. */
+function heldAs(held: Compared | undefined, side: StepSide | null | undefined) {
   if (!held) return {};
-  return { left: foundAs(held.left), leftSloped: foundAs(held.leftSloped), cutInto: foundAs(held.cutInto) };
+  return { left: placeAs(held.left, side), leftSloped: placeAs(held.leftSloped, side), cutInto: placeAs(held.cutInto, side) };
+}
+
+/** A found place as `foundAs` says it, with `atIsOn` where its step is cut with an edge up: the place is then on that edge's page. */
+function placeAs(found: Found | null | undefined, side: StepSide | null | undefined) {
+  const said = foundAs(found);
+  return said && said.at && side && isEdgeFace(side.face) ? { ...said, atIsOn: `the ${faceShort(side.face)}'s page` } : said;
 }
 
 /** A line of what the stock holds over a part at a point of the list. */
@@ -233,13 +239,15 @@ export function describeAgainst(result: StockTimeline, project: Project) {
 export function describeHeldAt(result: StockTimeline, project: Project, at: number) {
   const step = at > 0 ? result.steps[at - 1] : undefined;
   if (!step?.against) return {};
+  const side = listTurns(result) ? step.side : undefined;
   return {
     heldAtThisPoint: step.against.map((a) => ({
       model: a.model,
       name: modelName(result, project, a.model),
       says: heldSays(a.held, a.cutInto),
-      ...heldAs(a.held),
-      cutIntoByThisStep: foundAs(a.cutInto),
+      ...(side ? { side: side.side } : {}),
+      ...heldAs(a.held, side),
+      cutIntoByThisStep: placeAs(a.cutInto, side),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };
@@ -252,12 +260,14 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
 export function describeLastStep(result: StockTimeline, project: Project, at: number) {
   const step = at > 0 ? result.steps[at - 1] : undefined;
   if (!step?.against) return {};
+  const side = listTurns(result) ? step.side : undefined;
   return {
     lastStepTook: step.against.map((a) => ({
       model: a.model,
       name: modelName(result, project, a.model),
       step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
-      tookOutOfThePart: foundAs(a.cutInto),
+      ...(side ? { side: side.side } : {}),
+      tookOutOfThePart: placeAs(a.cutInto, side),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };

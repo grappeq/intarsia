@@ -2,8 +2,9 @@
 // a click on each leads to. The sentences are on hover. Free of the window; the part's row in the layers, opened
 // (components/PartRow.tsx), draws it.
 //
-// The most a card says is eight lines: a cut by a tied step, a cut by a drawn step, a cut no step is known for, material left, material on
-// sloped or curved faces, the outline, the other shapes together, and the parts it overlaps together.
+// With no turn there is one line to a kind of fact: the part cut loose, a cut by a tied step, by a drawn step or by none known, the parts
+// it overlaps, what is to cut, the outline held, material left, and material left on slopes. After a turn each side says rows of its own,
+// so there is no fixed most.
 
 import type { Design, Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { changeLayer, layersOf, pickable, shapesOn } from "../state/layers";
@@ -128,7 +129,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     return usable(final.cutInto?.most) ? { to: "stock", at: end, colours } : undefined;
   };
   const toEnd: Go = { to: "stock", at: end, colours };
-  // The rows: faults first, then what is still to cut as one line, then the plain facts. One line to a row, eight at most.
+  // The rows: faults first, then what is still to cut as one line, then the plain facts. One line to a row.
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
   // In a list with a turn each side says its own; the rows of the list as a whole (what a step took, what is left) are not said twice.

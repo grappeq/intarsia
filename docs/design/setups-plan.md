@@ -780,9 +780,17 @@ checked; the words an agent reads (`mcp/src/mcp.js`, `timeline_build`,
 `web/src/agent/notChecked.ts`, `between.ts`) say that an edge's cuts are checked and that
 their places are on the edge's page.
 
-Left for a page slice, for the owner to see first: on the screen a place on an edge is
-shown as "X, Y" with no word that it is on the edge's page; uncut stock over a part seen
-from an edge reads loud ("Material left: up to 20 mm").
+What the page says of an edge's check (the owner's choices of 2026-12-22):
+
+- While the outline is not cut, uncut stock over an edge is a quiet row, "Uncut over the
+  edge".
+- What a drill's point leaves in a flat-floored hole is a quiet row of its own on an
+  edge's side. It is not set apart for a hole no deeper than the point is long, or wider
+  than the drill.
+- A place on an edge is followed by "on the front edge as it stands", in the card's hovers
+  and in the step's warning.
+- The row for a side not checked says that the part from that edge was not at hand.
+- An agent is given the side of each place's step and `atIsOn`.
 
 **Slice 5c: what stands, in three directions.** What is left between, what still joins
 and the tabs held, once an edge has been cut, through the cubes.
