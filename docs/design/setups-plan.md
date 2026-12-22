@@ -1100,6 +1100,21 @@ holds: build by it and say in the report which sentence was stale.
 - A bar longer or wider than the module takes, 200 by 92 mm by default, is refused.
 - Version 25 of the project file is taken once, by 6a.
 
+**The code since this was designed**
+
+- This part was designed on main at `6e5a297`. Slice 5c is on main since (`93d6428`),
+  and changed `between/`, `views/mod.rs`, `views/cubes.rs` and a few lines of
+  `timeline.rs`; `sheet.rs`, `project.rs` (version 24 still), `build/output.rs` and
+  `turn/unbuilt.rs` are as they were. A file or a line named here is checked against
+  main before it is leaned on.
+- For 6a: what asks "is it by hand" where it means "does it cut" is now in more places
+  than this part names: `between/end.rs` (three places), `between/edge_maps.rs`,
+  `between/edge_cuts.rs`, which is new, `turn/unbuilt.rs` and `timeline.rs`, all by
+  `Task::is_by_hand` or the `by_hand` a step went with. `between/edge_cuts.rs` is 6a's
+  to touch as well.
+- For 6b: `views/` has two new files, `runs.rs` and `own.rs`, the reading of what is
+  left between on the sheet. The walk makes none of those runs and calls neither.
+
 **The page**
 
 - Built from the mockup the owner approved on 2026-12-22, kept as
@@ -1806,8 +1821,8 @@ refused in a line that names it; a version 24 file reads as it is and
 each of its files is the file it was.
 *May touch*: `project.rs` (the version, the migration, `is_by_hand`, the fields' hooks),
 new files for the fields and the lock, `turn/lie.rs`, `turn/mod.rs`, `turn/unbuilt.rs`,
-`timeline.rs` where a run is taken through, `build/output.rs` (`join`), `between/end.rs`
-and `between/edge_maps.rs` for what counts as a cut, `inlay-wasm` wherever a file's text
+`timeline.rs` where a run is taken through, `build/output.rs` (`join`), `between/end.rs`,
+`between/edge_maps.rs` and `between/edge_cuts.rs` for what counts as a cut, `inlay-wasm` wherever a file's text
 or a step's side is handed out, `docs/formats.md`.
 *Leaves alone*: `views/`, `sim/`, `post/`, `gcode.rs`, `web/`, `mcp/`.
 
