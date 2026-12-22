@@ -374,7 +374,7 @@ pub fn is_model_shape(region: &DesignRegion) -> bool {
 /// the model, each shape the model gives no cut for.
 pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<String>> {
     let mut problems = refusals(project, step);
-    if step.task.is_by_hand() {
+    if !step.task.cuts() {
         return if problems.is_empty() {
             Ok(Vec::new())
         } else {

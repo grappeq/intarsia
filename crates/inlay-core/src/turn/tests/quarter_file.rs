@@ -23,8 +23,8 @@ pub(crate) fn sample_with_quarter_turns() -> Project {
 }
 
 /// Version 24 lets a turn be about `z` and by 90 or 270 degrees. The
-/// fixtures load as the samples and are written back as they were; a
-/// version 23 file becomes the same but for the version. The one test of
+/// fixtures load as the samples and are written back the same but for the
+/// version; a version 23 file becomes the same but for the version. The one test of
 /// this version's fixtures: to renumber it, rename the fixtures and the
 /// numbers here.
 #[test]
@@ -59,7 +59,9 @@ fn version_24_fixtures_load_and_are_what_version_23_becomes() {
         assert!(v24.contains("\"formatVersion\": 24"));
         let project = project_from_file_json(v24).unwrap();
         assert_eq!(project, sample);
-        assert_eq!(project_to_file_json(&project).trim(), v24.trim());
+        // Written back the same but for the version.
+        let now = v24.replace("\"formatVersion\": 24", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+        assert_eq!(project_to_file_json(&project).trim(), now.trim());
         if let Some(v23) = v23 {
             // A version 23 file has no turn about Z nor by a quarter, and
             // reads as it is.
@@ -76,7 +78,6 @@ fn version_24_fixtures_load_and_are_what_version_23_becomes() {
     assert_eq!(task("t-x90"), serde_json::json!({ "type": "turn", "about": "x", "angle": 90 }));
     assert_eq!(task("t-y270"), serde_json::json!({ "type": "turn", "about": "y", "angle": 270 }));
     assert_eq!(task("t-z180"), serde_json::json!({ "type": "turn", "about": "z", "angle": 180 }));
-    assert_eq!(PROJECT_FORMAT_VERSION, 24);
 }
 
 /// The text of the sample with quarter turns, with the task of step `id`
@@ -134,22 +135,22 @@ fn an_origin_on_a_turn_that_is_not_a_turn_over_is_refused_in_words() {
 }
 
 /// A file from a newer version of the app is refused in words, never read
-/// as far as this one understands it: a file at version 25 is said to be
+/// as far as this one understands it: a file at version 26 is said to be
 /// from a newer version, with the version this one reads up to. So an app
-/// at version 23 says the same of a file at 24, in place of refusing its
-/// quarter turns one by one.
+/// at version 24 says the same of a file at 25, in place of taking a bar on
+/// the 4th axis for a stock on the bed.
 #[test]
 fn a_file_from_a_newer_version_is_refused_in_words() {
-    let v24 = include_str!("../../../tests/fixtures/project-v24-quarter-turns.json");
-    let v25 = v24.replace("\"formatVersion\": 24", "\"formatVersion\": 25");
-    assert_ne!(v25, v24);
-    match project_from_file_json(&v25) {
-        Err(e @ FileError::NewerVersion { found: 25, supported: 24 }) => assert_eq!(
+    let v25 = include_str!("../../../tests/fixtures/project-v25-quarter-turns.json");
+    let v26 = v25.replace("\"formatVersion\": 25", "\"formatVersion\": 26");
+    assert_ne!(v26, v25);
+    match project_from_file_json(&v26) {
+        Err(e @ FileError::NewerVersion { found: 26, supported: 25 }) => assert_eq!(
             e.to_string(),
-            "This file was written by a newer version of the app (format 25; this version reads up to 24)."
+            "This file was written by a newer version of the app (format 26; this version reads up to 25)."
         ),
         other => panic!("{other:?}"),
     }
-    let plain = include_str!("../../../tests/fixtures/project-v24.json").replace("\"formatVersion\": 24", "\"formatVersion\": 25");
-    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 25, supported: 24 })));
+    let plain = include_str!("../../../tests/fixtures/project-v25.json").replace("\"formatVersion\": 25", "\"formatVersion\": 26");
+    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 26, supported: 25 })));
 }

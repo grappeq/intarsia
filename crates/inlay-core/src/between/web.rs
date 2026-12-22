@@ -172,7 +172,7 @@ fn lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize
     let mut last = vec![None; cells.len()];
     for (index, went) in list.steps.iter().enumerate() {
         let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
-        if went.by_hand || went.suppressed || went.segments.is_empty() || lie.up() != face {
+        if !went.cuts() || went.suppressed || went.segments.is_empty() || lie.up() != face {
             continue;
         }
         let tools = tools_of(went, list.files);

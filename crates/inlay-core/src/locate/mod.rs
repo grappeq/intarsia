@@ -225,7 +225,7 @@ pub(crate) fn centre(region: &Region) -> Point {
 fn turn_at(project: &Project, index: usize) -> Option<crate::turn::Turn> {
     let step = project.steps.get(index)?;
     match step.task {
-        Task::Turn(turn) if !project.is_suppressed(step) => Some(turn),
+        Task::Turn(turn) if !project.is_suppressed(step) && crate::axis::takes(project, turn) => Some(turn),
         _ => None,
     }
 }

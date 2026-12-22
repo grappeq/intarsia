@@ -1,0 +1,129 @@
+//! What is refused of the 4th axis, in words: of a project as it is read
+//! ([`validate`]), and of a step where it stands ([`refusal`]).
+
+use super::{module_of, said, BarShape};
+use crate::project::{Project, Task};
+use crate::turn::Turn;
+
+/// How far apart two lengths of the bar may be and still be one, mm: they
+/// are said to a thousandth.
+const SAME: f64 = 0.001;
+
+/// Whether a turn is of the kind the project's stock takes as it is held:
+/// one by hand on the bed, one to an angle on the axis. Any other turns
+/// nothing: it is refused, and the material lies as it lay.
+pub fn takes(project: &Project, turn: Turn) -> bool {
+    project.base.held.on_axis() == turn.on_axis().is_some()
+}
+
+/// What refuses a turn to an angle where the stock is held on the bed.
+pub const TO_ON_BED: &str = "A turn to an angle is of a bar on the 4th axis, and the stock is held on the bed: turn it by hand, or hold it on the axis.";
+/// What refuses a turn by hand where the stock is a bar on the 4th axis.
+pub const BY_HAND_ON_AXIS: &str = "The stock is a bar on the 4th axis: it is turned to an angle, never by hand. Say the angle it is turned to, or hold the stock on the bed.";
+/// What refuses a step under a turn that is refused by [`TO_ON_BED`].
+pub const UNDER_TO: &str = "A turn to an angle stands above this step, and the stock is held on the bed: the turn is not made, so this step has no side to cut from.";
+/// What refuses a step under a turn that is refused by [`BY_HAND_ON_AXIS`].
+pub const UNDER_BY_HAND: &str = "A turn by hand stands above this step, and the stock is a bar on the 4th axis: the turn is not made, so this step has no side to cut from.";
+/// What refuses a glue-up, a sawing off or an inlay's step on the axis.
+pub const INLAY: &str = "The stock is a bar on the 4th axis: a glue-up, a sawing off and an inlay's steps are made with the stock on the bed.";
+/// What refuses locating holes and pin holes on the axis.
+pub const LOCATING: &str = "The stock is a bar on the 4th axis: locating holes and pin holes are cut with the stock on the bed.";
+/// What refuses a file measured from a locator hole on the axis.
+pub const MEASURED: &str = "This side's files are measured from a locator hole, and the stock is a bar on the 4th axis: files there are measured from the axis alone.";
+
+/// What refuses a step that cuts on the axis where the one size of the
+/// machine's module with no default is not typed.
+pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the top of Z is not known, and it has no default: type it in the machine's settings. No step is cut on the axis without it.";
+
+/// What keeps step `index` from being done as the stock is held, in words:
+/// a turn of the kind the stock does not take, a step under one, and on the
+/// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
+/// step that cuts while a size of the module is missing. None
+/// for every step of a project on the bed with no turn to an angle.
+pub fn refusal(project: &Project, index: usize) -> Option<String> {
+    let step = project.steps.get(index)?;
+    let on_axis = project.base.held.on_axis();
+    if let Task::Turn(turn) = step.task {
+        if !takes(project, turn) {
+            return Some(if on_axis { BY_HAND_ON_AXIS } else { TO_ON_BED }.to_string());
+        }
+    }
+    if on_axis {
+        if step.task.is_inlay() || matches!(step.task, Task::Glue { .. } | Task::Saw { .. }) {
+            return Some(INLAY.to_string());
+        }
+        if matches!(step.task, Task::Locate(_)) {
+            return Some(LOCATING.to_string());
+        }
+    }
+    // The last turn above it that is not made.
+    let above = project.steps[..index].iter().rev().find_map(|s| match s.task {
+        Task::Turn(turn) if !takes(project, turn) && !project.is_suppressed(s) => Some(turn),
+        _ => None,
+    });
+    let why = match (on_axis, above) {
+        (true, Some(above)) if above.origin.is_some() => MEASURED,
+        (true, Some(_)) => UNDER_BY_HAND,
+        (false, Some(_)) => UNDER_TO,
+        (true, None) if step.task.cuts() && module_of(project).axis_below_top.is_none() => AXIS_BELOW_TOP,
+        (_, None) => return None,
+    };
+    Some(why.to_string())
+}
+
+/// What a project cannot hold of the 4th axis, refused as it is read: the
+/// module's sizes out of range, a turn of the kind the stock does not take,
+/// and a bar that cannot be held so. A side of the bar, its page's depth or
+/// its thickness, is held against the module's `widest_bar`; a rectangular
+/// bar's diagonal is not yet, and nothing is said of it: whether the
+/// module's size counts it is not settled.
+pub fn validate(project: &Project) -> Result<(), String> {
+    if let Some(axis) = &project.machine.axis {
+        axis.validate()?;
+    }
+    for step in &project.steps {
+        if let Task::Turn(turn) = step.task {
+            if !takes(project, turn) {
+                let why = if project.base.held.on_axis() { BY_HAND_ON_AXIS } else { TO_ON_BED };
+                return Err(format!("step \"{}\": {why}", step.name));
+            }
+        }
+    }
+    let Some(bar) = project.base.held.bar() else {
+        return Ok(());
+    };
+    if bar.in_chuck.is_some_and(|length| !(length.is_finite() && length >= 0.0)) {
+        return Err("how much of the bar is in the chuck must be 0 mm or more".into());
+    }
+    if let Some((long, deep)) = project.design.as_ref().map(|d| d.placed_size()) {
+        if let Some(held) = bar.in_chuck.filter(|held| *held >= long) {
+            return Err(format!(
+                "{} mm of the bar are in the chuck and the bar is {} mm long: nothing of it sticks out to be cut",
+                said(held),
+                said(long)
+            ));
+        }
+        let longest = module_of(project).longest_bar;
+        if long > longest + SAME {
+            return Err(format!("the bar is {} mm long, and the 4th axis takes one of {} mm at most", said(long), said(longest)));
+        }
+        let across = project.base.thickness;
+        if bar.shape == BarShape::Round && (deep - across).abs() > SAME {
+            return Err(format!(
+                "a round bar's page is as deep as its diameter: the page is {} mm deep and the bar {} mm across",
+                said(deep),
+                said(across)
+            ));
+        }
+        let widest = module_of(project).widest_bar;
+        for (side, how) in [(deep, "deep"), (across, "thick")] {
+            if side > widest + SAME {
+                return Err(format!("the bar is {} mm {how}, and the 4th axis takes one of {} mm across at most", said(side), said(widest)));
+            }
+        }
+    }
+    if bar.shape == BarShape::Round {
+        return Err("a round bar on the 4th axis is not built yet: only a rectangular one is".into());
+    }
+    Ok(())
+}

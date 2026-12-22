@@ -79,15 +79,15 @@ use crate::turn::unbuilt::on_edge;
 use crate::turn::Lie;
 
 /// The lies with an edge up the list of `project` cuts on, each once, in the
-/// order of the list: the lie of each step that cuts (not done by hand, not
-/// suppressed) with an edge up. A stretch on an edge where no step cuts took
+/// order of the list: the lie of each step that cuts (not done by hand, no turn
+/// on the 4th axis, not suppressed) with an edge up. A stretch on an edge where no step cuts took
 /// nothing of the part and wants no map. None in a list that never stands
 /// the material on an edge.
 pub fn edge_lies(project: &Project) -> Vec<Lie> {
     let lies = crate::turn::lies(project);
     let mut out: Vec<Lie> = Vec::new();
     for (step, lie) in project.steps.iter().zip(&lies) {
-        if on_edge(*lie) && !step.task.is_by_hand() && !project.is_suppressed(step) && !out.contains(lie) {
+        if on_edge(*lie) && step.task.cuts() && !project.is_suppressed(step) && !out.contains(lie) {
             out.push(*lie);
         }
     }

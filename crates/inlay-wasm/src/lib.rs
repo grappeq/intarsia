@@ -3,8 +3,10 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod axis;
 mod edge_maps;
 mod faces;
+mod gate;
 mod held;
 mod nearest;
 mod pages;
@@ -14,6 +16,7 @@ mod sides;
 mod thread_numbers;
 mod views;
 
+use gate::Gate;
 use problems::problems_json;
 
 use std::cell::RefCell;
@@ -626,6 +629,7 @@ fn stepover_for_scallop_of(tool_json: &str, height: f64) -> Result<Option<f64>, 
 #[wasm_bindgen]
 pub struct PocketPreview {
     preview: Rc<build::Preview>,
+    gate: Gate,
 }
 
 /// The last simulated pocket and plug, kept so that checking their fit does
@@ -720,15 +724,15 @@ fn reasons(reasons: Vec<String>) -> JsError {
 
 #[wasm_bindgen]
 impl PocketPreview {
-    /// `PreviewInfo` as JSON: the G-code, statistics, warnings, problems
-    /// (each as [`problems_json`] gives it), what the simulation found worth
+    /// `PreviewInfo` as JSON: the G-code (as [`Gate::built`] gives it),
+    /// statistics, warnings, problems (each as [`problems_json`] gives it), what the simulation found worth
     /// checking, and the height map's dimensions.
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let p = &self.preview;
         let problems = problems_json(&p.problems);
         serde_json::json!({
-            "built": p.built,
+            "built": self.gate.built(&p.built),
             "problems": problems,
             "checks": p.checks,
             "cell": p.map.cell,
@@ -775,8 +779,17 @@ fn path_of(segments: &[inlay_core::gcode::Segment]) -> Vec<f32> {
 #[wasm_bindgen]
 pub struct StockTimeline {
     timeline: inlay_core::timeline::Timeline,
-    /// Of each step, the side it is cut from and how the material lies.
-    sides: Vec<inlay_core::turn::StepSide>,
+    /// Of each step, the side it is cut from, how the material lies, and on
+    /// the 4th axis its angle.
+    sides: Vec<sides::SideOfStep>,
+    gate: Gate,
+}
+
+impl StockTimeline {
+    /// The timeline of `project`, as it is handed to the page.
+    fn of(timeline: inlay_core::timeline::Timeline, project: &Project) -> StockTimeline {
+        StockTimeline { timeline, sides: sides::sides_of(project), gate: Gate::of(project) }
+    }
 }
 
 #[wasm_bindgen]
@@ -788,8 +801,9 @@ impl StockTimeline {
     /// [`problems_json`] gives it, as are a file's and a part's), errors and seat, and
     /// what the stock holds over each part checked after it and what it cut
     /// into it (`against`), and the side it is cut from (`side`, as
-    /// `stepSides` gives it); the smallest difference said; and each of the
-    /// drawing's models as the list leaves it (`models`).
+    /// `stepSides` gives it), with `turnsOnAxis` beside `byHand` on a turn on
+    /// the 4th axis alone; the files as [`Gate::built`] gives them;
+    /// the smallest difference said; and each of the drawing's models as the list leaves it (`models`).
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let t = &self.timeline;
@@ -799,7 +813,7 @@ impl StockTimeline {
             .map(|file| {
                 serde_json::json!({
                     "stepIds": file.step_ids,
-                    "built": file.built,
+                    "built": file.built.as_ref().map(|built| self.gate.built(built)),
                     "complete": file.complete,
                     "errors": file.errors,
                     "problems": problems_json(&file.problems),
@@ -812,7 +826,7 @@ impl StockTimeline {
             .map(|part| {
                 serde_json::json!({
                     "stepId": part.step_id,
-                    "built": part.built,
+                    "built": part.built.as_ref().map(|built| self.gate.built(built)),
                     "errors": part.errors,
                     "problems": problems_json(&part.problems),
                     "checks": part.checks,
@@ -835,13 +849,16 @@ impl StockTimeline {
                     "suppressed": step.suppressed,
                     "tied": step.tied,
                     "against": step.against,
-                    "side": self.sides.iter().find(|s| s.step_id == step.step_id),
+                    "side": self.sides.iter().find(|s| s.side.step_id == step.step_id),
                     "stats": step
                         .part
                         .as_deref()
                         .and_then(|part| part.as_ref().ok())
                         .map(|built| &built.stats),
                 });
+                if step.turns_on_axis {
+                    went["turnsOnAxis"] = true.into();
+                }
                 // Only for a step whose stretch was run on the stock: not one
                 // done by hand, suppressed or not made.
                 if let (Some(feed), Some(air)) = (step.feed_minutes, step.air_minutes) {
@@ -1001,31 +1018,34 @@ fn stock_timeline_now(project_json: &str) -> Result<StockTimeline, JsError> {
     // first that changed are done again.
     TIMELINE.with(|kept| {
         MODEL_MAPS.with(|maps| inlay_core::timeline::timeline_given(&project, &mut kept.borrow_mut(), Some(&maps.borrow()), &parts))
-            .map(|timeline| StockTimeline { timeline, sides: inlay_core::turn::step_sides(&project) })
+            .map(|timeline| StockTimeline::of(timeline, &project))
             .map_err(reasons)
     })
 }
 
 /// One file for the picked entries of the list, as `Built` JSON: what the
 /// timeline joins from one step done by hand to the next, of these entries
-/// only. `step_ids_json` is a JSON list of ids. Fails with every reason, one
-/// per line.
+/// only, as [`Gate::built`] gives it. `step_ids_json` is a JSON list of ids.
+/// Fails with every reason, one per line; for a project whose files are not
+/// given out, with that line alone ([`Gate::passed`]).
 #[wasm_bindgen(js_name = exportSteps)]
 pub fn export_steps(project_json: &str, step_ids_json: &str) -> Result<String, JsError> {
-    watched(|| export_steps_now(project_json, step_ids_json))
+    watched(|| export_steps_now(project_json, step_ids_json).map_err(|e| JsError::new(&e)))
 }
 
-fn export_steps_now(project_json: &str, step_ids_json: &str) -> Result<String, JsError> {
-    let project: Project = from_json(project_json, "project")?;
-    let step_ids: Vec<String> = from_json(step_ids_json, "steps")?;
-    project.validate().map_err(err)?;
+fn export_steps_now(project_json: &str, step_ids_json: &str) -> Result<String, String> {
+    let project: Project = serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    let step_ids: Vec<String> = serde_json::from_str(step_ids_json).map_err(|e| format!("Internal error: bad steps data ({e})"))?;
+    project.validate().map_err(|e| e.to_string())?;
+    let gate = Gate::of(&project);
+    gate.passed()?;
     // The list is taken through from what is kept: for a project that has
     // just been worked out, nothing is built or cut again.
     let parts = parts_for(&project);
     let built = TIMELINE
         .with(|kept| inlay_core::timeline::export_given(&project, &step_ids, &mut kept.borrow_mut(), &parts))
-        .map_err(reasons)?;
-    serde_json::to_string(&built).map_err(err)
+        .map_err(|reasons| reasons.join("\n"))?;
+    Ok(gate.built(&built).to_string())
 }
 
 /// Builds the G-code for one part of a step ("pocket" or "plug") and
@@ -1052,6 +1072,7 @@ fn preview_part_now(
         other => return Err(JsError::new(&format!("Unknown part \"{other}\"."))),
     };
     let parts = parts_for(&project);
+    let gate = Gate::of(&project);
     // A pocket that clears only what is left, or a pocket or a contour that
     // stands on the stock by a start typed or a short bit, is the file the list made for it, on the
     // stock as it stands at its place: the stock is taken through
@@ -1063,6 +1084,7 @@ fn preview_part_now(
             return built
                 .map(|built| PocketPreview {
                     preview: Rc::new(build::preview_built(built)),
+                    gate,
                 })
                 .map_err(reasons);
         }
@@ -1081,11 +1103,12 @@ fn preview_part_now(
         return build::preview_with(&project, step_id, part, standing)
             .map(|preview| PocketPreview {
                 preview: Rc::new(preview),
+                gate,
             })
             .map_err(reasons);
     }
     preview_of(&project, step_id, part, &parts)
-        .map(|preview| PocketPreview { preview })
+        .map(|preview| PocketPreview { preview, gate })
         .map_err(reasons)
 }
 

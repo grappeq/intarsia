@@ -116,7 +116,7 @@ mod tests {
         project["steps"] = serde_json::json!([pocket("a", 2.0), turn, pocket("b", 1.64)]);
         project["base"]["thickness"] = serde_json::json!(4.0);
         let project: inlay_core::project::Project = serde_json::from_value(project).unwrap();
-        let timeline = StockTimeline { timeline: inlay_core::timeline::timeline(&project).unwrap(), sides: Vec::new() };
+        let timeline = StockTimeline::of(inlay_core::timeline::timeline(&project).unwrap(), &project);
         assert!(timeline.underside(0).is_empty() && timeline.underside(1).is_empty());
         let underside = timeline.underside(3);
         assert_eq!(underside.len(), timeline.heights(3).len());
@@ -150,7 +150,7 @@ mod tests {
         let width = project["design"]["width"].as_f64().unwrap();
         project["design"]["width"] = serde_json::json!(width + 0.02);
         let project: inlay_core::project::Project = serde_json::from_value(project).unwrap();
-        let timeline = StockTimeline { timeline: inlay_core::timeline::timeline(&project).unwrap(), sides: Vec::new() };
+        let timeline = StockTimeline::of(inlay_core::timeline::timeline(&project).unwrap(), &project);
         let cell = timeline.timeline.cell;
         assert!(cell >= 0.05, "{cell}");
         assert_eq!(timeline.grid_start(0), vec![0.0, 0.0]);
@@ -175,7 +175,7 @@ mod tests {
         project["design"]["width"] = serde_json::json!(80.03);
         let h = project["design"]["height"].as_f64().unwrap();
         let project: inlay_core::project::Project = serde_json::from_value(project).unwrap();
-        let timeline = StockTimeline { timeline: inlay_core::timeline::timeline(&project).unwrap(), sides: Vec::new() };
+        let timeline = StockTimeline::of(inlay_core::timeline::timeline(&project).unwrap(), &project);
         let (nx, ny) = (timeline.timeline.nx as u32, timeline.timeline.ny as u32);
         assert_ne!(nx, ny);
         assert_eq!((timeline.grid_size(0), timeline.grid_size(1)), (vec![nx, ny], vec![nx, ny]));

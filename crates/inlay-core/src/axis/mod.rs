@@ -1,0 +1,83 @@
+//! The 4th axis, held at an angle: a bar of material on a module that turns
+//! it about X, and what the project file holds of it (slice 6 of
+//! `docs/design/setups-plan.md`).
+//!
+//! The material is held on the bed or on the axis ([`Held`], `base.held`).
+//! On the axis it is a bar along X, its low end in the chuck
+//! ([`Bar`]), and a turn says the angle it is turned to
+//! ([`Angle`], [`crate::turn::Turn::to`]), not a turn by hand. What the
+//! machine's module measures is kept with the machine ([`MachineAxis`]) and
+//! answered with its defaults by [`module_of`].
+//!
+//! What a project may not hold is refused as it is read ([`validate`]); what
+//! a step may not do on the axis, or on the bed, is refused of the step
+//! ([`refusal`]). Which goes where follows the lies of slice 5
+//! ([`crate::turn::unbuilt`]): a kind of step the axis does not take is
+//! read, and refused where it stands.
+
+mod angle;
+mod angles;
+mod held;
+mod lock;
+mod module;
+mod refused;
+
+pub use angle::Angle;
+pub use angles::{step_angles, StepAngle};
+pub use held::{Bar, BarShape, Held};
+pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
+pub use module::{module_of, MachineAxis, Module};
+pub use refused::{refusal, takes, validate};
+pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+
+/// How a length or an angle is said: to a thousandth, without zeros that
+/// say nothing.
+fn said(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+impl crate::project::Task {
+    /// Whether the step is a turn on the 4th axis, to an angle: the machine
+    /// makes it inside a file. It is neither done by hand
+    /// ([`crate::project::Task::is_by_hand`]) nor a step that cuts
+    /// ([`crate::project::Task::cuts`]).
+    pub fn turns_on_axis(&self) -> bool {
+        matches!(self, crate::project::Task::Turn(turn) if turn.on_axis().is_some())
+    }
+
+    /// Whether the step cuts: it has moves of its own in a file. Neither a
+    /// step done by hand nor a turn on the 4th axis does.
+    pub fn cuts(&self) -> bool {
+        !self.is_by_hand() && !self.turns_on_axis()
+    }
+}
+
+/// Whether step `index` is a turn on the 4th axis to the angle the bar is at
+/// already: made, it turns nothing and begins no side.
+pub(crate) fn stays(project: &crate::project::Project, index: usize) -> bool {
+    project.steps.get(index).is_some_and(|step| match step.task {
+        crate::project::Task::Turn(turn) => {
+            turn.on_axis().is_some() && takes(project, turn) && !project.is_suppressed(step) && !crate::turn::begins_side(project, index)
+        }
+        _ => false,
+    })
+}
+
+/// Why there is no file of the steps `ids`, in words, where a turn on the
+/// 4th axis is among them and none of them cuts.
+pub(crate) fn only_turns(project: &crate::project::Project, ids: &[String]) -> Option<String> {
+    project.steps.iter().find(|step| ids.contains(&step.id) && step.task.turns_on_axis()).and_then(no_file)
+}
+
+/// Why a step that does not cut has no file of its own, in words; None for
+/// one that cuts.
+pub(crate) fn no_file(step: &crate::project::Step) -> Option<String> {
+    if step.task.turns_on_axis() {
+        return Some(format!("\"{}\" turns the bar on the 4th axis: it has no file of its own.", step.name));
+    }
+    step.task.is_by_hand().then(|| format!("\"{}\" is done by hand: it has no file.", step.name))
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

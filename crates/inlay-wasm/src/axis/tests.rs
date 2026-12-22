@@ -1,0 +1,112 @@
+//! How the material is held and the angle of each step, as the page reads
+//! them.
+
+use serde_json::{json, Value};
+
+use super::held;
+use crate::gate::scene::{on_axis, on_bed};
+
+fn said(project: &Value) -> Value {
+    serde_json::from_str(&held(&project.to_string()).unwrap()).unwrap()
+}
+
+#[test]
+fn how_a_bar_is_held_reaches_the_page() {
+    let mut project = on_axis();
+    project["design"]["width"] = json!(80.03);
+    project["base"]["inChuck"] = json!(15.01);
+    let bar = said(&project);
+    assert_eq!(
+        (&bar["held"], &bar["bar"], &bar["length"], &bar["inChuck"], &bar["sticksOut"], &bar["tailstock"]),
+        (&json!("axis"), &json!("rectangular"), &json!(80.03), &json!(15.01), &json!(65.02), &json!(false))
+    );
+    // Not said is not 0: neither is how far the bar sticks out.
+    project["base"].as_object_mut().unwrap().remove("inChuck");
+    project["base"]["tailstock"] = json!(true);
+    project["base"]["bar"] = json!("round");
+    let bar = said(&project);
+    assert_eq!((&bar["bar"], &bar["tailstock"]), (&json!("round"), &json!(true)));
+    assert_eq!((&bar["inChuck"], &bar["sticksOut"], &bar["length"]), (&Value::Null, &Value::Null, &json!(80.03)));
+    assert!(bar.as_object().unwrap().contains_key("inChuck"));
+    // On the bed nothing is said of a bar.
+    let bed = said(&on_bed());
+    let mut keys: Vec<_> = bed.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!((keys, &bed["held"]), (vec!["held".to_string(), "module".to_string()], &json!("bed")));
+    assert!(held("not json").unwrap_err().starts_with("Internal error"));
+}
+
+/// With no `machine.axis` written the sizes are the Air's, each said not to
+/// be typed, and the one with no default is null.
+#[test]
+fn the_modules_defaults_are_said_not_to_be_typed() {
+    let mut project = on_axis();
+    project["machine"].as_object_mut().unwrap().remove("axis");
+    let default = |value: Value| json!({ "value": value, "typed": false });
+    let air = json!({
+        "jawsFace": default(json!(44.0)),
+        "chuckDiameter": default(json!(50.0)),
+        "tailstockDiameter": default(json!(70.0)),
+        "longestBar": default(json!(200.0)),
+        "widestBar": default(json!(92.0)),
+        "clearance": default(json!(2.0)),
+        "aSign": default(json!(1)),
+        "turnRate": default(json!(1800.0)),
+        "axisBelowTop": default(Value::Null),
+    });
+    assert_eq!(said(&project)["module"], air);
+    assert_eq!(said(&on_bed())["module"], air);
+    // One typed as the default has it is typed all the same.
+    project["machine"]["axis"] = json!({ "jawsFace": 44.0, "aSign": -1, "axisBelowTop": 61.5 });
+    let mut typed = air;
+    typed["jawsFace"]["typed"] = json!(true);
+    typed["aSign"] = json!({ "value": -1, "typed": true });
+    typed["axisBelowTop"] = json!({ "value": 61.5, "typed": true });
+    assert_eq!(said(&project)["module"], typed);
+}
+
+/// On the axis each step says its angle, beside its side, in the list's
+/// sides and in the timeline alike, and a turn where it turns to.
+#[test]
+fn each_step_says_its_angle_on_the_axis() {
+    let project = on_axis();
+    let sides: Value = serde_json::from_str(&crate::sides::sides(&project.to_string()).unwrap()).unwrap();
+    let info: Value = serde_json::from_str(&crate::stock_timeline_now(&project.to_string()).ok().unwrap().info()).unwrap();
+    let angles = [
+        ("top", 1, 0, None),
+        ("left", 1, 0, None),
+        ("t90", 2, 90, Some(90)),
+        ("back", 2, 90, None),
+        ("t180", 3, 180, Some(180)),
+        ("under", 3, 180, None),
+        ("t270", 4, 270, Some(270)),
+        ("front", 4, 270, None),
+    ];
+    assert_eq!(sides.as_array().unwrap().len(), angles.len());
+    for (at, (id, side, angle, to)) in angles.into_iter().enumerate() {
+        let step = &sides[at];
+        assert_eq!((&step["stepId"], &step["side"], &step["angle"]), (&json!(id), &json!(side), &json!(angle)), "{step}");
+        assert_eq!(step["turnsOnAxis"], to.is_some(), "{step}");
+        assert_eq!(step.get("turnsTo"), to.map(|to| json!(to)).as_ref(), "{step}");
+        let went = &info["steps"][at];
+        assert_eq!(&went["side"], step);
+        // Not by hand, and told from a step that cuts.
+        assert_eq!(went["byHand"], false, "{went}");
+        assert_eq!(went.get("turnsOnAxis"), to.map(|_| json!(true)).as_ref(), "{went}");
+    }
+    assert_eq!(sides[3]["size"], json!([80.0, 20.0, 40.0]));
+}
+
+/// On the bed no step has any of it.
+#[test]
+fn no_step_has_an_angle_on_the_bed() {
+    let project = on_bed();
+    let sides: Value = serde_json::from_str(&crate::sides::sides(&project.to_string()).unwrap()).unwrap();
+    let info: Value = serde_json::from_str(&crate::stock_timeline_now(&project.to_string()).ok().unwrap().info()).unwrap();
+    for (step, went) in sides.as_array().unwrap().iter().zip(info["steps"].as_array().unwrap()) {
+        for name in ["angle", "turnsOnAxis", "turnsTo"] {
+            assert!(step.get(name).is_none() && went.get(name).is_none() && went["side"].get(name).is_none(), "{step}");
+        }
+        assert_eq!(went["byHand"], step.get("turn").is_some());
+    }
+}

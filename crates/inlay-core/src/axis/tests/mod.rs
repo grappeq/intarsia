@@ -1,0 +1,36 @@
+//! The bar on the 4th axis: what the project file holds of it, read and
+//! refused, and what is refused of a step.
+
+use super::*;
+use crate::project::{Project, Step, Task};
+use crate::turn::tests::{board, pocket, step};
+use crate::turn::Turn;
+
+pub(crate) mod file;
+mod joined;
+mod lock;
+mod module;
+mod part_way;
+mod run;
+mod steps;
+mod stick_out;
+
+/// A turn to an angle, as a step.
+fn to(id: &str, degrees: f64) -> Step {
+    step(id, Vec::new(), Task::Turn(Turn::to(degrees).unwrap()))
+}
+
+/// The test board, 60 long, 40 deep and 6 thick, as a bar on the axis with
+/// 15 mm of it in the chuck.
+fn bar(steps: Vec<Step>) -> Project {
+    let mut p = board(steps);
+    p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), ..Bar::default() });
+    p
+}
+
+/// `p` with the one size of the module that has no default typed: without
+/// it no step that cuts is built on the axis.
+fn sized(mut p: Project) -> Project {
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+    p
+}

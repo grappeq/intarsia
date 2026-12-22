@@ -8,7 +8,7 @@ use crate::{model_map_of, stock_timeline_now};
 
 /// A box `w` by `h`, `t` thick, its lower left corner at the origin, as
 /// nine numbers to a triangle, each facing out.
-fn plate(w: f32, h: f32, t: f32) -> Vec<f32> {
+pub(crate) fn plate(w: f32, h: f32, t: f32) -> Vec<f32> {
     let quad = |a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]| [a, b, c, a, c, d];
     let corners = [
         quad([0.0, 0.0, t], [w, 0.0, t], [w, h, t], [0.0, h, t]),

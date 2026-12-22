@@ -28,6 +28,7 @@ use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
+mod in_a_run;
 mod lying;
 
 /// Most cells per side of the stock as it is handed out for drawing. The
@@ -272,6 +273,8 @@ pub struct StepRun {
     pub step_id: String,
     /// Done by hand: there is no file.
     pub by_hand: bool,
+    /// A turn on the 4th axis, made inside a file: it has none of its own.
+    pub turns_on_axis: bool,
     /// The file the step is cut by: an index into [`Timeline::files`].
     pub file: Option<usize>,
     /// What the step cuts on its own, before it is joined with others into
@@ -414,6 +417,7 @@ impl StepRun {
         StepRun {
             step_id: step.id.clone(),
             by_hand: step.task.is_by_hand(),
+            turns_on_axis: step.task.turns_on_axis(),
             file,
             part: None,
             segments: Vec::new(),
@@ -1050,8 +1054,8 @@ fn taken_through(
     let mut files: Vec<StockFile> = Vec::new();
     let mut steps: Vec<StepRun> = Vec::new();
     let mut snapshots = vec![first];
-    // The entries since the last step done by hand. One that is suppressed
-    // is among them wherever it stands, the machine does not stop for it.
+    // The entries since the last step done by hand. One that is suppressed, or
+    // turns the 4th axis, is among them: the machine does not stop for it.
     let mut run: Vec<usize> = Vec::new();
     for index in 0..=count {
         let step = project.steps.get(index).filter(|_| index < count);
@@ -1236,7 +1240,7 @@ fn taken_through(
             let worst = |tied: bool| {
                 steps
                     .iter()
-                    .filter(|went| !went.by_hand && went.tied == tied)
+                    .filter(|went| went.cuts() && went.tied == tied)
                     .filter_map(|went| {
                         let cut = went.against.iter().find(|a| a.model == placed.id)?.cut_into?;
                         Some(Worst {
@@ -1320,7 +1324,8 @@ pub fn export_given(
     let (left_out, picked): (Vec<&StepRun>, Vec<&StepRun>) = timeline
         .steps
         .iter()
-        .filter(|step| step_ids.contains(&step.step_id))
+        // A turn on the 4th axis, picked or not, is no part of a file.
+        .filter(|step| step_ids.contains(&step.step_id) && (step.suppressed || !step.turns_on_axis))
         .partition(|step| step.suppressed);
     let Some(first) = picked.first() else {
         return Err(vec![match left_out.first() {
@@ -1328,7 +1333,7 @@ pub fn export_given(
                 "\"{}\" is suppressed: there is no file for it.",
                 name_of(project, &step.step_id)
             ),
-            None => "Nothing is picked.".to_string(),
+            None => crate::axis::only_turns(project, step_ids).unwrap_or_else(|| "Nothing is picked.".to_string()),
         }]);
     };
     let Some(file) = first.file else {
@@ -1359,7 +1364,8 @@ pub fn export_given(
     let whole = picked.len() == timeline.files[file].step_ids.len();
     let ids: Vec<&str> = picked.iter().map(|step| step.step_id.as_str()).collect();
     let (at, what) = build::stock_file_label(project, &ids, whole);
-    let mut built = build::join(project, &parts, at, &what)?.built;
+    let places: Vec<usize> = picked.iter().filter(|step| matches!(step.part.as_deref(), Some(Ok(_)))).map(|step| build::place_of(project, &step.step_id)).collect();
+    let mut built = build::join_at(project, &parts, &places, at, &what)?.built;
     // How far its bits stick out, from what the picked steps asked of the
     // holder on the stock as the list had it. A bit no seating works for is
     // a problem of the list's file too, but the step it is put on may not be
@@ -1373,7 +1379,7 @@ pub fn export_given(
 
 /// Which file for the stock each entry of the list goes into, counted from
 /// 1: the entries from one step done by hand to the next share a file.
-/// `None` for a step done by hand, and for one that is suppressed.
+/// `None` for a step done by hand, one suppressed, and a turn on the 4th axis.
 pub fn file_numbers(project: &Project) -> Vec<Option<usize>> {
     let (mut number, mut open) = (0, false);
     project
@@ -1381,7 +1387,7 @@ pub fn file_numbers(project: &Project) -> Vec<Option<usize>> {
         .iter()
         .map(|step| {
             // Left out, it neither has a file nor ends one.
-            if project.is_suppressed(step) {
+            if project.is_suppressed(step) || step.task.turns_on_axis() {
                 return None;
             }
             if step.task.is_by_hand() {
@@ -1561,10 +1567,10 @@ impl Pass<'_> {
                     .iter()
                     .map(|p| SimProblem { line: p.line.saturating_sub(start), ..p.clone() })
                     .collect(),
-                errors: if went.by_hand {
-                    went.errors.clone()
-                } else {
+                errors: if went.cuts() {
                     Vec::new()
+                } else {
+                    went.errors.clone()
                 },
                 warnings: went.warnings.clone(),
                 seat: went.seat,
@@ -1596,7 +1602,7 @@ impl Pass<'_> {
     fn known(&mut self, index: usize, went: &mut StepRun, start: u32) -> Rc<Snapshot> {
         let outcome = &self.cache.outcomes[&self.keys[index]];
         (went.problems, went.leasts) = outcome.from(start);
-        if went.by_hand {
+        if !went.cuts() {
             went.errors = outcome.errors.clone();
         }
         went.warnings = outcome.warnings.clone();
@@ -1763,7 +1769,7 @@ impl Pass<'_> {
             .any(|&failed| failed <= index && matches!(self.project.steps[failed].task, Task::Glue { .. }))
     }
 
-    /// A step done by hand: a glue-up, or the sawing off of a backer.
+    /// A step that cuts nothing: a glue-up, the sawing off of a backer, a turn.
     fn by_hand(
         &mut self,
         index: usize,
@@ -1783,6 +1789,8 @@ impl Pass<'_> {
         let refused = crate::turn::unbuilt::by_hand(project, index);
         match &step.task {
             _ if refused.is_some() => went.errors.extend(refused),
+            // To the angle the bar is at: nothing is turned, no side begins.
+            Task::Turn(_) if crate::axis::stays(project, index) => {}
             // The view of the side now up comes up: see `crate::views`.
             Task::Turn(_) => {
                 let lie = crate::turn::lies(project)[index];
@@ -1842,7 +1850,7 @@ impl Pass<'_> {
         }
         // After a turn every part is seen anew.
         let whole = Window { x0: 0, y0: 0, w: self.stock.map.nx, h: self.stock.map.ny };
-        let touched = if matches!(step.task, Task::Turn(_)) { Some(whole) } else { self.bodies_window() };
+        let touched = self.touched_by_hand(index, whole);
         let before = self.over_parts(touched);
         self.check(&mut went, &before, false, touched);
         let snapshot = self.keep(index, &went, 0);
@@ -1950,7 +1958,7 @@ impl Pass<'_> {
         let cutting: Vec<usize> = run
             .iter()
             .copied()
-            .filter(|&index| !project.is_suppressed(&project.steps[index]))
+            .filter(|&index| !project.is_suppressed(&project.steps[index]) && project.steps[index].task.cuts())
             .collect();
         let tools_of = |built: &Built| -> HashMap<u32, Tool> {
             built
@@ -1972,6 +1980,8 @@ impl Pass<'_> {
             ) || is_rest(&project.steps[index].task)
                 || self.stands[index]
         };
+        let resume = self.resume;
+        let hang_from = |k: usize| cutting[k..].iter().any(|&later| later >= resume && listed(later));
 
         // The parts, in order. A facing that takes its height from the
         // stock needs the stock as the parts before it in this file leave
@@ -1987,6 +1997,9 @@ impl Pass<'_> {
         // that could not be made.
         let mut without: Vec<Vec<usize>> = Vec::new();
         for (k, &index) in cutting.iter().enumerate() {
+            if hang_from(k) {
+                self.turn_ahead(if k == 0 { run[0] } else { cutting[k - 1] + 1 }..index, &mut ahead, &mut shots);
+            }
             without.push(if is_rest(&project.steps[index].task) {
                 let side = crate::turn::stretch_start(project, index);
                 self.failed.iter().copied().filter(|&at| at >= side).collect()
@@ -1997,9 +2010,7 @@ impl Pass<'_> {
             if part.is_err() {
                 self.failed.push(index);
             }
-            let more = cutting[k + 1..]
-                .iter()
-                .any(|&later| later >= self.resume && listed(later));
+            let more = hang_from(k + 1);
             let already = (more && index >= self.resume && part.is_ok()).then(|| self.cut_already(index)).flatten();
             if let Some((stock, outcome)) = already {
                 shots.push((index, outcome.snapshot.clone()));
@@ -2050,11 +2061,11 @@ impl Pass<'_> {
                 .map(|&i| project.steps[i].id.as_str())
                 .collect();
             let (at, what) = build::stock_file_label(project, &ids, true);
-            build::join(project, &good, at, &what)
+            let places: Vec<usize> = cutting.iter().zip(&parts).filter(|(_, part)| part.is_ok()).map(|(&i, _)| i).collect();
+            build::join_at(project, &good, &places, at, &what)
         }) {
             Some(Ok(joined)) => {
                 let tools = tools_of(&joined.built);
-                let thickness = joined.built.stock.thickness + joined.built.stock.through;
                 for (k, from) in joined.starts.iter().enumerate() {
                     let to = joined.starts.get(k + 1).copied().unwrap_or(u32::MAX);
                     let segments = joined
@@ -2065,7 +2076,7 @@ impl Pass<'_> {
                         .filter(|s| s.line >= *from && s.line < to)
                         .cloned()
                         .collect();
-                    stretches.push((segments, tools.clone(), thickness, *from));
+                    stretches.push((segments, tools.clone(), joined.deep[k], *from));
                 }
                 record.built = Some(joined.built);
             }
@@ -2101,6 +2112,10 @@ impl Pass<'_> {
                     self.keep(index, &went, 0)
                 };
                 cut.push((went, snapshot));
+                continue;
+            }
+            if !step.task.cuts() {
+                cut.push(self.turn_in_the_run(index));
                 continue;
             }
             let mut went = StepRun::of(step, Some(file));

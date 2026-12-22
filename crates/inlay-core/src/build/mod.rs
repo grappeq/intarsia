@@ -38,6 +38,8 @@ use crate::toolpath::{
 };
 use crate::tools::{CuttingSettings, Material, Profile, Tool, ToolKind};
 
+mod frames;
+use self::frames::Frames;
 mod output;
 pub use self::output::*;
 mod thread;
@@ -208,6 +210,12 @@ pub struct Built {
     /// simulation found as well.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stick_out: Vec<crate::stick_out::StickOut>,
+    /// Of a file joined from parts: the line each part begins on, and how
+    /// thick the material is as it lies there, mm. On the 4th axis a file
+    /// holds parts of several sides, and `stock` is as the first of them
+    /// has it. Empty for a file of one part, all of it on `stock`.
+    #[serde(skip)]
+    pub thick_from: Vec<(u32, f64)>,
     /// The machine the file is for: what it is simulated with.
     #[serde(skip)]
     pub machine: Machine,
@@ -555,7 +563,7 @@ pub fn build_listed(
         .iter()
         .position(|j| j.id == step_id)
         .ok_or_else(|| vec!["This inlay no longer exists.".to_string()])?;
-    if !project.steps[index].task.is_by_hand() {
+    if project.steps[index].task.cuts() {
         let refused = crate::turn::refusals(project, index);
         if !refused.is_empty() {
             return Err(refused);
@@ -605,11 +613,8 @@ pub(crate) fn build_lying(
         .iter()
         .find(|j| j.id == step_id)
         .ok_or_else(|| vec!["This inlay no longer exists.".to_string()])?;
-    if step.task.is_by_hand() {
-        return Err(vec![format!(
-            "\"{}\" is done by hand: it has no file.",
-            step.name
-        )]);
+    if let Some(why) = crate::axis::no_file(step) {
+        return Err(vec![why]);
     }
     // What of a model's shapes keeps the step from being cut. A pocket, a
     // contour, a chamfer, a drilling or a thread that takes its heights from the model
@@ -1357,7 +1362,7 @@ pub(crate) fn build_lying(
     let blank = part == Part::Plug;
     let origin_at = side.offset(&project.base.origin, [width, height, thickness], blank);
     let (gcode, interpreted, stats, stick_out) =
-        finish(&program, machine, name, origin_at, thickness, blank)?;
+        finish(&program, machine, name, &Frames::one(origin_at), thickness, blank)?;
     before.extend(origin_before(project, thickness, blank));
     before.extend(origin_probe_before(project, blank));
     before.extend(side.before(blank));
@@ -1421,6 +1426,7 @@ pub(crate) fn build_lying(
         pocket,
         gone,
         stick_out,
+        thick_from: Vec::new(),
         machine: machine.clone(),
     };
     Ok((built, tabs_laid))
@@ -1533,8 +1539,9 @@ fn exact_board_before(project: &Project, width: f64, height: f64, blank: bool) -
 
 /// Writes a program as G-code, checks the text and reads it back. `name` is
 /// what the file cuts, for messages. The program is in its board's frame;
-/// the file is measured from `origin`, where the project's work origin lies
-/// in that frame, and what is read back is in the board's frame again.
+/// the file is measured from where the project's work origin lies in that
+/// frame ([`Frames`]), and what is read back is in the board's frame again,
+/// of a file with several sides in that of its first.
 ///
 /// The file is cut on a board `thickness` thick (`blank`: a board of its
 /// own, not the stock): with the machine's holder known, how far each bit
@@ -1544,22 +1551,28 @@ fn finish(
     program: &Program,
     machine: &Machine,
     name: &str,
-    origin: [f64; 3],
+    frames: &Frames,
     thickness: f64,
     blank: bool,
 ) -> Result<(String, Interpreted, Stats, Vec<crate::stick_out::StickOut>), Vec<String>> {
+    let (mut gcode, interpreted, stats) = written(program, machine, name, frames)?;
+    let thick = crate::stick_out::Thick { whole: thickness, from: &[] };
+    let stick_out = crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thick, blank)?;
+    Ok((gcode, interpreted, stats, stick_out))
+}
+
+/// [`finish`] up to how far the bits must stick out, whose lines in the
+/// header are there and say nothing yet.
+fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) -> Result<(String, Interpreted, Stats), Vec<String>> {
     progress::report(Stage::Write, 0, 0);
-    // Curves are worked out as short straight cuts; they are written as arcs,
-    // and what is left without the points that add nothing to its shape.
-    let moves = thin(&fit_arcs(&program.moves, ARC_FIT_TOLERANCE), THIN_TOLERANCE);
     let gcode = carvera::write(&Program {
-        moves: measured_from(&moves, origin),
+        moves: frames.as_written(&program.moves),
         ..program.clone()
     });
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
     let header = 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
-    let mut gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
+    let gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A
     // failure here is a bug in this app, never the user's doing.
@@ -1570,7 +1583,7 @@ fn finish(
             lint[0]
         )]);
     }
-    let interpreted = gcode::interpret_at(&gcode, origin).map_err(|e| {
+    let interpreted = gcode::interpret_at(&gcode, frames.first()).map_err(|e| {
         vec![format!(
             "Internal error: the G-code does not read back ({e})."
         )]
@@ -1596,8 +1609,6 @@ fn finish(
             )]);
         }
     }
-    let stick_out =
-        crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thickness, blank)?;
 
     let stats = Stats {
         lines: interpreted.lines,
@@ -1626,7 +1637,7 @@ fn finish(
             })
             .collect(),
     };
-    Ok((gcode, interpreted, stats, stick_out))
+    Ok((gcode, interpreted, stats))
 }
 
 #[cfg(test)]

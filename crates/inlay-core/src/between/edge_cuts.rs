@@ -20,7 +20,7 @@ impl EdgeCuts {
         let mut last: Vec<(Face, usize)> = Vec::new();
         for (index, went) in list.steps.iter().enumerate() {
             let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
-            if went.by_hand || went.suppressed || went.segments.is_empty() || !crate::turn::unbuilt::on_edge(lie) {
+            if !went.cuts() || went.suppressed || went.segments.is_empty() || !crate::turn::unbuilt::on_edge(lie) {
                 continue;
             }
             last.retain(|(face, _)| *face != lie.up());

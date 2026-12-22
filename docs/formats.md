@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 24 and the tool library format at version 4. They may still change until the
+is at version 25 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,14 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 24** is the current one. A turn by hand may be about `z`, and by 90 or 270
+**Version 25** is the current one. The stock may be a bar on the machine's 4th axis
+(`base.held`, with `bar`, `inChuck` and `tailstock`), a turn may be to an angle there (`to`,
+see the turn's `task` below), and the machine may say its 4th-axis module's sizes (`axis`).
+Nothing in an older file changes: its stock is held on the bed, where none of these is
+written. The version is raised so that an older app does not take a bar on the axis for a
+stock on the bed.
+
+Version 24: a turn by hand may be about `z`, and by 90 or 270
 degrees as well as 180: the material stood on an edge or spun on the bed (see the turn's
 `task` below). One turn may hold more than one move (`moves`), to any of the 24 ways the
 material can lie; a turn of one move is written as before. Nothing in an older file changes.
@@ -470,7 +477,28 @@ from before a version refuses its files as written by a newer one.
 | `tools` | Copies of every tool the steps refer to, in the tool format above. They let the project open correctly in a browser with a different tool list. While a tool with the same id exists in the user's list, the list's version is used and the copy is refreshed from it. A project file is made to be passed on, so a copy leaves out what belongs to the owner's own list: `description`, `source`, `inventory`, `verify`, `ids`, and each cutting row's `log`, `ids`, `camFlag`, `camExtra` and `modified`. So a run logged with a row (tool library version 3) never reaches a project file, which keeps its version. |
 | `toolNumbers` | An object from tool id to the number the tool goes by in every file made from the project: each from 1 to 999, no two the same. A tool listed here stays among `tools` while no step uses it. A tool a file uses that has no number takes the lowest one free, from the machine's `firstTool`. May be missing: the tools of a file are then numbered from `firstTool` in the order the file uses them. |
 | `profiles` | Copies of the profiles the steps' `rowProfiles` name, in the profile format above. May be missing. |
-| `base` | The stock, the piece of material the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Its outline is the design's page after scaling. Optional `color`: the colour of the stock in the app's pictures; without it the stock is shown in a colour that fits its material, as `#rrggbb`. Optional `origin`: the work origin, below. |
+| `base` | The stock, the piece of material the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Its outline is the design's page after scaling. Optional `color`: the colour of the stock in the app's pictures; without it the stock is shown in a colour that fits its material, as `#rrggbb`. Optional `origin`: the work origin, below. Optional `held`, `bar`, `inChuck` and `tailstock`: how it is held, below. |
+
+#### How the stock is held
+
+Since version 25 the stock may be a bar on the machine's 4th axis in place of a board on the
+bed: `{ "thickness": 20.0, "material": "hardwood", "held": "axis", "inChuck": 15.0, "tailstock": true }`.
+The bar lies along X, the axis through the middle of its section, its low end in the chuck.
+Its length is the design's page's width.
+
+| Key | Meaning |
+|---|---|
+| `held` | `axis`: a bar on the 4th axis. Missing (or `bed`): on the bed, and not written. |
+| `bar` | `round`: a round bar, its diameter the `thickness`, its page as deep. Missing (or `rectangular`): as deep as the page and as thick as `thickness`, and not written. A round one is read only to be refused as not built yet. |
+| `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
+| `tailstock` | `true`: the bar's free end is on the tailstock. Missing means `false`, and `false` is not written. |
+
+Refused as the file is read, in words: `bar`, `inChuck` or `tailstock` on the bed; a stretch
+in the chuck as long as the bar or longer; a bar longer than the module takes, or with a side
+wider than it takes (the machine's `axis`, below; the diagonal is not looked at yet); a round
+bar whose page is not as deep as its diameter, and any round bar as not built yet; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
+`task`), a suppressed one too. A glue-up, a sawing off, an inlay and locating holes are read
+on the axis, and refused, in words, where they are built.
 
 #### Work origin
 
@@ -538,6 +566,27 @@ bed stays clean.
 | `holderHeight` | That cylinder's height, over 0 and at most 500. Used only with `spindleDiameter`. Not written when unset. |
 | `spindleDiameter` | What is above the holder, taken as a cylinder this wide: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
 | `minGrip` | The least of a bit that must be inside the collet, over 0 and at most 100. Unset, a bit may stick out its whole length. Not written when unset. |
+| `axis` | The sizes of the machine's 4th-axis module, below. Not written when unset. |
+
+`axis` holds the module's sizes, since version 25: `{ "jawsFace": 43.5, "axisBelowTop": 81.0 }`.
+Each may be missing, is then not written, and has its default: that of the Carvera Air's
+module, as a machine with no `axis` has them all. **None of the defaults is measured**: they
+are the Controller's drawing and the maker's own limits.
+
+| Field | Meaning |
+|---|---|
+| `jawsFace` | How far the face of the chuck's jaws stands from X0, the Controller's own point by the headstock, mm. Default 44, not measured. |
+| `chuckDiameter` | How wide the chuck and its jaws sweep as they turn, mm. Default 50, not measured: the chuck's own width. |
+| `tailstockDiameter` | How wide the tailstock's body is, mm. Default 70, not measured. |
+| `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
+| `widestBar` | The largest bar across that it takes, mm. Default 92, not measured. Each side of a bar, its page's depth and its `thickness`, is held against it; a rectangular bar's diagonal is not yet. |
+| `clearance` | How much is kept between the tool and the chuck or the tailstock, mm. Default 2, a choice and not measured. |
+| `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
+| `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
+| `axisBelowTop` | How far the axis lies below the top of Z's travel, mm. It has no default: missing, it is not known. |
+
+Each length is over 0 and at most 1000, and `turnRate` over 0 and at most 100000; any other
+is refused.
 
 A bit is seated in the collet anew at every tool change, so no stick-out is kept with a
 tool. Once `holderDiameter` or `holderAboveBed` is set, each file says instead how far each
@@ -1261,7 +1310,17 @@ Like a glue-up it has no file, tools or regions, and says what it says by its pl
 steps after it find the plug `leave` high and nothing of its blank around it. It does
 nothing before the inlay's glue-up.
 
-`task` for a turn: the material turned by hand about the axes of the machine, as the
+`task` for a turn on the 4th axis, since version 25: `{ "type": "turn", "to": 90 }`. `to` is the
+angle the bar is turned to, in degrees counted from how it first lay, whatever turns stand
+above it, right-handed about X: at 90 the face first at the back is up, at 180 the face first
+underneath, at 270 the face first at the front. It is kept from 0 up to 360 and to a
+thousandth of a degree (360 is 0, and -90 is 270), and written so. 0, 90, 180 and 270 are
+taken; any other angle is refused as the file is read, as not built yet, and so are a `to`
+that is no number, `about`, `angle`, `moves` or `origin` beside it, and any other field. It
+stands only in a project whose stock is held on the axis (`base.held`), and a turn by hand
+only in one held on the bed.
+
+`task` for a turn by hand: the material turned about the axes of the machine, as the
 material lies when it is turned: turned over, so that the face under it comes up, stood on an
 edge, spun on the bed, or more than one of these in one step. Since version 21; about `z`
 and by 90 or 270 degrees, and `moves`, since version 24.
@@ -1288,8 +1347,7 @@ a side and ends a file, and says the material lies as it lay; it is written as
 `[{ "about": "z", "angle": 90 }, { "about": "z", "angle": 270 }]`.
 
 Any other axis, any other angle, `moves` beside `about` or `angle`, an empty `moves`, a move
-with a field other than `about` and `angle`, a turn of a 4th axis to an angle
-(`{ "type": "turn", "to": 90 }`), and an `origin` on a turn that is not one turn over about
+with a field other than `about` and `angle`, and an `origin` on a turn that is not one turn over about
 `x` or `y` are refused as the file is read, in words that say what is taken. So is a field a
 turn does not have (any but `type`, `about`, `angle`, `moves` and `origin`), in words that
 name it: a later form of the turn is never read as part of it. Like a

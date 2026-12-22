@@ -243,7 +243,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
                 at.steps
                     .iter()
                     .enumerate()
-                    .filter(|(i, went)| stretches.get(*i) == Some(&stretch) && !went.by_hand && went.tied == tied)
+                    .filter(|(i, went)| stretches.get(*i) == Some(&stretch) && went.cuts() && went.tied == tied)
                     .filter_map(|(_, went)| {
                         let cut = went.against.iter().find(|a| a.model == model)?.cut_into?;
                         Some(Worst { found: cut, step_id: went.step_id.clone() })
@@ -406,7 +406,7 @@ fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
     let stretches = crate::turn::stretches(project);
     // A step that cuts on side `s`, counted as `unbuilt::edge_cut` counts it.
     let cut_on = |s: usize| {
-        project.steps.iter().zip(&stretches).any(|(step, &of)| of == s && !step.task.is_by_hand() && !project.is_suppressed(step))
+        project.steps.iter().zip(&stretches).any(|(step, &of)| of == s && step.task.cuts() && !project.is_suppressed(step))
     };
     let stood: Vec<usize> = (0..=now).filter(|&s| on_edge(sides.lie(s)) && cut_on(s)).map(|s| s + 1).collect();
     Unsaid { stood, why: on_edge(sides.lie(now)).then_some(super::Unsaid::EndsOnEdge) }
@@ -415,7 +415,7 @@ fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
 /// The steps that cut tabs standing on an edge, by their places in the list.
 fn tabs_on_edge(list: &List) -> Vec<usize> {
     let tabbed = list.steps.iter().zip(list.lies).enumerate().filter(|(_, (went, &lie))| {
-        crate::turn::unbuilt::on_edge(lie) && !went.by_hand && !went.suppressed && went.part.as_deref().and_then(|part| part.as_ref().ok()).is_some_and(|built| !built.tabs.is_empty())
+        crate::turn::unbuilt::on_edge(lie) && went.cuts() && !went.suppressed && went.part.as_deref().and_then(|part| part.as_ref().ok()).is_some_and(|built| !built.tabs.is_empty())
     });
     tabbed.map(|(index, _)| index).collect()
 }
