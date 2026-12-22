@@ -1441,8 +1441,8 @@ This settles what "Not settled by reading" left open for a round bar.
   roof, with a corner of the bar as its ridge. A round bar: an arch, the same at every
   angle.
 - **The highest over the cell, not the height at its middle**: so the fresh view is
-  never lower than the bar. Built in 6b, from the prototype's (`views/walk.rs`, `roof`,
-  `fresh`).
+  never lower than the bar. Built in 6b as the prototype had it: `roof` and `fresh` of
+  `views/walk.rs`.
 - **The underside where the opposite direction was never cut is that direction's fresh
   view, seen from below**: the lowest the bar reaches over each cell. Today it is `-t`
   flat (`views/mod.rs`, `under`), which stays for a rectangular bar at quarter angles, to
