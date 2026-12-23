@@ -4,8 +4,8 @@
 
 import { useMemo } from "react";
 import type { Design, DesignRegion, Face } from "../core/types";
-import { pageFrame, pageOf, pagePath } from "../model/edgeView";
-import { fmt, regionOwners, stepColor, stockColor } from "../state/model";
+import { pageFrame, pageName, pageOf, pagePath, pageSize } from "../model/edgeView";
+import { regionOwners, stepColor, stockColor } from "../state/model";
 import { layerOf, layersOf } from "../state/layers";
 import { faceOfShape } from "../model/shapeFaces";
 import { shapeHidden } from "../model/tiedLook";
@@ -28,6 +28,7 @@ export function EdgePage({ design, face }: { design: Design; face: Face }) {
   const { project, selection, activeStepId, hovered, lists } = useApp();
   const dispatch = useDispatch();
   const stock = stockColor(project, lists);
+  const bar = project.base.held === "axis" ? (project.base.bar ?? "rectangular") : undefined;
   const page = pageOf(face, [design.width * design.scale, design.height * design.scale, project.base.thickness]);
   const frame = pageFrame(page);
   const active = project.steps.find((step) => step.id === activeStepId);
@@ -41,7 +42,7 @@ export function EdgePage({ design, face }: { design: Design; face: Face }) {
         className="canvas edge-page-svg"
         viewBox={`${frame.x} ${frame.y} ${frame.w} ${frame.h}`}
         role="group"
-        aria-label={`The ${face} edge's page, from above as the material stands. Click a shape to select it.`}
+        aria-label={`${pageName(face, bar !== undefined).replace(/^t/, "T")}, from above as the material stands. Click a shape to select it.`}
         style={{ "--shape-edge": ink } as React.CSSProperties}
       >
         <rect className="page" x={0} y={0} width={page.width} height={page.depth} style={{ fill: stock }} />
@@ -49,7 +50,7 @@ export function EdgePage({ design, face }: { design: Design; face: Face }) {
           const owner = owners.get(region.id);
           const on = picked.includes(region.id);
           const marked = pointedWhole(hovered, region.id);
-          const label = `Shape ${region.id} of the ${face} edge`;
+          const label = `Shape ${region.id} of the ${face} ${bar === undefined ? "edge" : "face"}`;
           const click = (add: boolean) => dispatch({ type: "clickRegion", id: region.id, add });
           return (
             <path
@@ -78,7 +79,7 @@ export function EdgePage({ design, face }: { design: Design; face: Face }) {
         })}
       </svg>
       <p className="edge-page-size muted">
-        {fmt(page.width)} wide, {fmt(page.depth)} deep, {fmt(page.thickness)} tall as it stands
+        {pageSize(page, bar)}
       </p>
     </div>
   );

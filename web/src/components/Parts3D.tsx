@@ -23,6 +23,7 @@ import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre
 import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
+import { bringsUp } from "../state/bringUp";
 import { usePartTurns } from "./partTurns";
 import type { KeptCamera } from "./Viewer3D";
 
@@ -199,7 +200,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     after: (id, axis, sign) => partAfterTurn(design, id, axis, sign, turns.at, turns.zRef),
     writing: turns.isWriting,
     marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
-    askFace: (x, y, normal) => setFaceMenu({ x, y, direction: firstDirection(lay, normal) }),
+    askFace: (x, y, normal) => bringsUp(project) && setFaceMenu({ x, y, direction: firstDirection(lay, normal) }),
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
   // without making the scene anew.

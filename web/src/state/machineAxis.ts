@@ -1,0 +1,57 @@
+// The sizes of the machine's 4th-axis module as the page keeps them with the machine: read from what is stored, and set one by one.
+// The ranges and the Carvera Air's defaults are the core's (`axis/module.rs`), held against it by `axis.test.ts`. Free of the window,
+// and of the model, which reads the machine with it.
+
+import type { Machine, MachineAxis } from "../core/types";
+
+export type AxisSize = keyof MachineAxis;
+
+/** The defaults the core reads a size left out as. `axisBelowTop` has none. */
+export const AXIS_DEFAULTS = {
+  jawsFace: 44,
+  chuckDiameter: 50,
+  tailstockDiameter: 70,
+  longestBar: 200,
+  widestBar: 92,
+  clearance: 2,
+  aSign: 1,
+  turnRate: 1800,
+} as const;
+
+/** The most a length of the module may be, mm, and the most A may be said to turn at, degrees a minute. */
+export const MOST_LENGTH = 1000;
+export const MOST_TURN_RATE = 100_000;
+
+const SIZES: readonly AxisSize[] = ["jawsFace", "chuckDiameter", "tailstockDiameter", "longestBar", "widestBar", "clearance", "aSign", "turnRate", "axisBelowTop"];
+
+/** Why a size cannot be `value`, in one line; null where it can. */
+export function axisSizeRefusal(size: AxisSize, value: unknown): string | null {
+  if (size === "aSign") return value === 1 || value === -1 ? null : "The sign of A is 1 or -1.";
+  const most = size === "turnRate" ? MOST_TURN_RATE : MOST_LENGTH;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0 && value <= most) return null;
+  return size === "turnRate" ? `A turns at more than 0 and at most ${most} degrees a minute.` : `A size of the 4th axis is more than 0 and at most ${most} mm.`;
+}
+
+/** The module's sizes out of anything stored: those the core would take, and undefined where there is none. */
+export function readAxis(stored: unknown): MachineAxis | undefined {
+  if (!stored || typeof stored !== "object") return undefined;
+  const from = stored as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const size of SIZES) if (from[size] !== undefined && from[size] !== null && !axisSizeRefusal(size, from[size])) out[size] = from[size];
+  return Object.keys(out).length > 0 ? (out as MachineAxis) : undefined;
+}
+
+/**
+ * The machine with a size of the module set, or cleared back to the default (`undefined`: left out). A value out of range is refused.
+ * Dispatch the machine with `setMachine`; a longest or widest bar smaller than the open project's is refused there.
+ */
+export function withAxisSize(machine: Machine, size: AxisSize, value: number | undefined): { machine: Machine } | { refused: string } {
+  if (value !== undefined) {
+    const why = axisSizeRefusal(size, value);
+    if (why) return { refused: why };
+  }
+  const axis: Record<string, unknown> = { ...machine.axis, [size]: value };
+  if (value === undefined) delete axis[size];
+  const { axis: _was, ...rest } = machine;
+  return { machine: Object.keys(axis).length > 0 ? { ...rest, axis: axis as MachineAxis } : rest };
+}

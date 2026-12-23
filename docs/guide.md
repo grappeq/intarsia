@@ -315,6 +315,7 @@ Carvera Air; "Fill in for" sets them for the Carvera.
   stick out](#how-far-a-bit-must-stick-out)). Each can be emptied again.
 - **Spindle speed**, lowest and top: a tool set to turn faster than the top is refused.
   Suggested cutting settings keep within the two, and run wood and plastics at the top.
+- **4th axis**: the sizes of the module, see [On the 4th axis](#on-the-4th-axis).
 - **Rapid speed** is only used for the time estimates.
 - **A tool change takes**: added to a file's time for each tool it loads. At 0, as it
   starts, the time is given without tool changes.
@@ -1747,7 +1748,8 @@ place waits.
 refused in words where the core does not build it; the part's check stops at the first turn.
 The places left between the sides are not marked on the drawing. An inlay whose glue-up or sawing stands after a
 turn its pocket stands before is refused, and so are steps on either side of a turn
-exported as one file. A 4th axis is not built.
+exported as one file. The 4th axis turns the material by itself: see
+[On the 4th axis](#on-the-4th-axis).
 
 **For an agent.** `step_add` and `step_update` take the turn as `about` (x, y, z) with `angle`
 (90, 180, 270), as `moves` in order, or as `up` and `front` (the face that is to be up and the face
@@ -1760,6 +1762,47 @@ and the moves, in the core's words. A turn is over about Y by default.
 **Not built.** A quarter turn is built as far as the material goes; a locating hole is cut only
 above every quarter turn: none after one. What stands on an edge cuts the part's shapes of that edge,
 nothing else.
+
+### On the 4th axis
+
+A bar held in the module's chuck is turned by the machine, and one file cuts all its sides.
+
+**Holding it.** Under **Stock and drawings**, set **Held** to **On the 4th axis**. The **Bar**
+is **Rectangular** (Length (X), Width (Y), Thickness) or **Round** (Length (X), Diameter; its
+page is as deep as the diameter). **Sticks out of the jaws** is one number, measured with a
+rule: the length starts at the end inside the jaws. **Free end** is **On the tailstock** or
+**Free**. Y0 and Z0 are on the axis and X0 is by the headstock, so there is no work origin to
+pick. A bar too long or too wide for the module is refused, and so is the switch while the list
+holds a turn of the other kind: turns are never converted. A new project's page is 150 mm deep,
+so make it 92 mm or less first, or pick a round bar.
+
+**Turns.** **Turn** adds a turn on the axis, to the next quarter: 0°, 90°, 180° or 270°,
+counted from how the bar first lay. The list says "On the axis, to 90°". The machine makes it
+inside the file, so nothing is done by hand and the file does not end there. A slant is not
+built yet. Drawn shapes are cut with the bar at 0° or 180°; at 90° or
+270° a step with drawn shapes says it cannot be cut there.
+A glue-up, a sawing off, an inlay and locating holes are cut with the stock on the bed.
+
+**The machine's sizes.** Settings, **Machine**, **4th axis** holds the module's sizes. All but
+one are filled for the Carvera Air's module from the Controller's drawing and marked **not
+measured**: change what differs on yours. **Axis below the top of Z** has no default, and no
+step is cut on the axis until it is typed; the **Holder**'s width is needed too, and how far
+the bar sticks out. A step whose tool or holder would hit the chuck or the tailstock, or pass
+too near, is an error and gives no file. The machine itself checks neither.
+
+**No file yet.** The 4th axis has not been tried on the machine, so the text of no file of a bar
+on the axis is given out: Export says "Not given out: the 4th axis has not been tried on this
+machine." The list, the simulation, the check, the pictures and the times work. Under the file
+stands what is to be done at the Controller before a run: the Z probe ticked, the origin for the
+4th axis with 0 and 0 typed, any levelling cleared, and A0 set with the face first up level (and
+left where it was, for a file that does not begin at the first cut).
+
+**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut` and `tailstock`;
+`step_add` and `step_update` take a turn as `to`; `project_get` says how the bar is held
+(`holding`) and each step's `angle`; `machine_get` and `machine_set` read and set the module's
+sizes and the holder's width (the page asks you to allow a change); `gcode_export` writes
+nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
+to.
 
 ### The stock, step by step
 

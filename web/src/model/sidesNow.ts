@@ -30,8 +30,10 @@ export function sidesNow(sides: readonly StepSide[], steps: readonly Step[] | un
   let fits = sides.length === steps.length;
   const worked = steps.map((step): StepSide => {
     if (step.task && isTurn(step.task) && !step.suppressed) {
+      const was = lie;
       lie = lieAfterStep(lie, step as Step & { task: typeof step.task });
-      turns++;
+      // A turn on the 4th axis to where the bar lies already starts no side; a turn by hand always counts.
+      if (step.task.to === undefined || !sameLie(was, lie)) turns++;
     }
     const said = known.get(step.id);
     const saidLie = said ? (lieOf(said.rotation) ?? FIRST_LIE) : null;

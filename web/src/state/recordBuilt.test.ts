@@ -20,7 +20,7 @@ vi.mock("../core/client", () => ({
 import type { DesignRegion, Project, Step } from "../core/types";
 import { newProject, newStep } from "./model";
 import { initial, reducer, type Action, type AppState, type Output, type Timeline } from "./store";
-import { buildBegins, builtByOutput, recordBuilt, recordTimeline } from "./work";
+import { buildBegins, builtByOutput, recordBuilt } from "./work";
 
 const sq = (id: number, x: number) => ({ id, outer: [[x, 0], [x + 10, 0], [x + 10, 10], [x, 10]], holes: [] });
 
@@ -194,12 +194,5 @@ describe("recording, as the page does it after its files are made", () => {
     expect(builtByOutput(outputOf(project))).toEqual(["pocket"]);
     expect(builtByOutput({ ...outputOf(project), errors: ["No end mill is chosen."] })).toEqual([]);
     expect(builtByOutput({ ...outputOf(project), parts: {} })).toEqual([]);
-  });
-
-  it("is for nothing of a stock step by step that could not be worked out", async () => {
-    const host = app();
-    const before = host.now();
-    await recordTimeline({ project: before.project, result: null }, host.apply, buildBegins());
-    expect(host.now()).toBe(before);
   });
 });

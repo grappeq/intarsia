@@ -6,9 +6,10 @@
 
 import type { StepSide, TurnStep } from "../core/types";
 import { FIRST_LIE, faceShort, overAbout, sameLie, upOf } from "../model/lie";
+import { axisTurnWords, isAxisTurn } from "./axisTurn";
 import { turnLies } from "./turnLies";
 
-type Fields = Pick<TurnStep, "about" | "angle" | "moves">;
+type Fields = Pick<TurnStep, "about" | "angle" | "moves" | "to">;
 type Said = Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>;
 
 /** The core's words for the moves of a spin, each up to its colon and said small: "spin it a quarter left". Null where it has not said. */
@@ -22,6 +23,8 @@ function spinWords(side: Partial<Pick<StepSide, "moves">>): string | null {
  * a suppressed one); null where that is not known.
  */
 export function turnWhat(task: Fields, side?: Said, suppressed = false): string | null {
+  // A turn on the 4th axis is not done by hand: nothing follows "by hand" of it (`turnLine` says it).
+  if (isAxisTurn(task)) return null;
   const over = overAbout(task);
   if (over) return `about ${over.toUpperCase()}`;
   if (!side) return null;
@@ -39,8 +42,9 @@ export function turnWhat(task: Fields, side?: Said, suppressed = false): string 
   return up && up !== "top" ? `${faceShort(up)} up` : null;
 }
 
-/** The list's line for a turn: "By hand, about Y", "By hand, front edge up", or "By hand" where nothing more is known. */
+/** The list's line for a turn: "By hand, about Y", "By hand, front edge up", "By hand" where nothing more is known, or "On the axis, to 90°". */
 export function turnLine(task: Fields, side?: Said, suppressed = false): string {
+  if (isAxisTurn(task)) return axisTurnWords(task.to);
   const what = turnWhat(task, side, suppressed);
   return what ? `By hand, ${what}` : "By hand";
 }
@@ -51,6 +55,7 @@ export function turnLine(task: Fields, side?: Said, suppressed = false): string 
  * other, which is made up of nothing.
  */
 export function turnInWords(task: Fields, side?: Pick<StepSide, "turn">): string {
+  if (isAxisTurn(task)) return side?.turn ?? `turned to ${task.to}°`;
   const over = overAbout(task);
   return side?.turn ?? (over ? `turned over about ${over.toUpperCase()}` : "turned by hand");
 }

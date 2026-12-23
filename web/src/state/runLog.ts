@@ -6,6 +6,7 @@
 // of the step runs its row for what the file cuts, on the profile the step names for it, with the numbers the step changes;
 // the end mill that cuts a plug out of its board runs its plain row as it is.
 
+import { whyNotGiven } from "../components/givenOut";
 import coreValues from "../core/core-values.json";
 import type { CutOverride, CutResult, CutValues, CuttingSettings, Part, PocketPreview, Project, Step, Tool } from "../core/types";
 import { cutOutDepth, cutRow, cutsPlugOut, displayName, fmt, partName, partsOf, sameToolsButLogs, stepMaterial, stepToolIds } from "./model";
@@ -139,6 +140,9 @@ export function runFiles(step: Step, made: RunSource, tools: Tool[]): RunFile[] 
       return { part, name, file: null, refused: `The ${name} could not be made: ${why}`, rows: [] };
     }
     const file = preview.built.fileName;
+    // A file whose text is not given out cannot have been run.
+    const held = whyNotGiven(preview.built);
+    if (held !== null) return { part, name, file, refused: held, rows: [] };
     const material = stepMaterial(step, project, part);
     // A tool's minutes in the file, summed where it comes more than once.
     const minutes = new Map<string, number>();

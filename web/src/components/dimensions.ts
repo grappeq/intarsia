@@ -32,15 +32,15 @@ export function mm(value: number, decimals = 2): string {
 
 /**
  * The dimensions of a part: its board, the plug on that board when it is cut
- * out of a larger one, and what is left around the shapes.
+ * out of a larger one, and what is left around the shapes. A round bar is so far across, said once, with no Y.
  */
-export function dimensionMarks(built: Built): { marks: Mark[]; outlines: Outline[] } {
+export function dimensionMarks(built: Built, roundBar = false): { marks: Mark[]; outlines: Outline[] } {
   const { width, height, thickness } = built.stock;
   const flat: Vec3 = [0, 0, 0];
   const marks: Mark[] = [
     { a: [0, 0, 0], b: [width, 0, 0], out: [0, -1, 0], text: `X ${mm(width)}` },
-    { a: [width, 0, 0], b: [width, height, 0], out: [1, 0, 0], text: `Y ${mm(height)}` },
-    { a: [width, 0, 0], b: [width, 0, -thickness], out: [Math.SQRT1_2, -Math.SQRT1_2, 0], text: `${mm(thickness)} thick` },
+    ...(roundBar ? [] : [{ a: [width, 0, 0], b: [width, height, 0], out: [1, 0, 0], text: `Y ${mm(height)}` } as Mark]),
+    { a: [width, 0, 0], b: [width, 0, -thickness], out: [Math.SQRT1_2, -Math.SQRT1_2, 0], text: `${mm(thickness)} ${roundBar ? "across" : "thick"}` },
   ];
   const outlines: Outline[] = [];
   const piece = built.piece ?? null;

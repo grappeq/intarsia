@@ -929,6 +929,12 @@ export interface TurnStep {
   angle?: number;
   /** Two moves, or more: each as the material lies when it is made. Not with `about` or `angle`. */
   moves?: TurnMove[];
+  /**
+   * A turn on the 4th axis (version 25), made by the machine inside a file: the angle the bar is turned to, degrees from how it
+   * first lay, whatever turns stand above. 0, 90, 180 or 270. Never with `about`, `angle` or `moves`; only where the stock is held
+   * on the axis, where a turn by hand is refused.
+   */
+  to?: number;
 }
 
 /** The face of the material, as it first lay, that is up as a step is cut, or that a shape is of: the six faces. */
@@ -996,6 +1002,12 @@ export interface StepSide {
   moves?: MoveSaid[];
   /** Of a turn alone: where the material ends up, "Up: the front edge. At the front: the face first underneath." */
   ends?: string;
+  /** On the 4th axis alone, the next three. The angle the bar is at as the step is cut, degrees, 0 up to 360; of a turn, once it is done. */
+  angle?: number;
+  /** True for a turn on the axis, which the machine makes inside a file: not done by hand, and it cuts nothing. */
+  turnsOnAxis?: boolean;
+  /** Of a turn on the axis: the angle it turns to, suppressed or not. */
+  turnsTo?: number;
 }
 
 /** The page of a face of the material (`facePage`): the top and the bottom have the drawing's; an edge has the material stood on it, seen from above. */
@@ -1098,6 +1110,8 @@ export interface Machine {
   spindleDiameter?: number;
   /** The least of a bit that must be inside the collet, mm. */
   minGrip?: number;
+  /** The sizes of the 4th-axis module. Missing where none is typed. */
+  axis?: MachineAxis;
 }
 
 /** How far one bit must stick out of the holder for a file, once the machine's holder is set. */
@@ -1142,6 +1156,75 @@ export interface Setup {
   insertFitExtra: number;
 }
 
+/** The section of a bar on the 4th axis. */
+export type BarShape = "rectangular" | "round";
+
+/**
+ * The sizes of the machine's 4th-axis module (`machine.axis`, version 25), each left out for the Carvera Air's default, which nobody
+ * has measured. Lengths mm.
+ */
+export interface MachineAxis {
+  /** How far the face of the chuck's jaws stands from X0. */
+  jawsFace?: number;
+  /** How wide the chuck and its jaws sweep as they turn. */
+  chuckDiameter?: number;
+  /** How wide the tailstock's body is. */
+  tailstockDiameter?: number;
+  /** The longest bar the module takes. */
+  longestBar?: number;
+  /** The largest bar across that it takes. */
+  widestBar?: number;
+  /** How much is kept between the tool, holder or spindle and the chuck or the tailstock. */
+  clearance?: number;
+  /** The sign of the A that brings the back face up: 1 where that is A90, -1 where it is A-90. */
+  aSign?: 1 | -1;
+  /** How fast A turns, degrees a minute. */
+  turnRate?: number;
+  /** How far the axis lies below the top of Z's travel. It has no default: no step is cut on the axis without it. */
+  axisBelowTop?: number;
+}
+
+/** A size of the module as the core reads it: `typed` false for the default. */
+export interface ModuleSize<T = number> {
+  value: T;
+  typed: boolean;
+}
+
+/** How the project's material is held (`materialHeld`). All but `held` and `module` are there on the axis alone. */
+export interface MaterialHeld {
+  held: "bed" | "axis";
+  bar?: BarShape;
+  /** How far across a round bar is, mm; null for a rectangular one, and with no drawing. */
+  diameter?: number | null;
+  /** How far across the circle is that the bar sweeps as it turns, mm; null with no drawing. */
+  sweptDiameter?: number | null;
+  /** How long the bar is, mm; null with no drawing. */
+  length?: number | null;
+  /** How much of it is in the jaws, mm; null where the project does not say, which is not 0. */
+  inChuck?: number | null;
+  /** The length less `inChuck`, mm; null where either is. */
+  sticksOut?: number | null;
+  tailstock?: boolean;
+  /** The two places no tool goes, cylinders about the axis, mm. `reachesTo` is along the bar from its low end, `beginsAt` the bar's length. */
+  noToolGoes?: {
+    chuck: { diameter: number; reachesTo: number | null };
+    tailstock: { diameter: number; beginsAt: number | null } | null;
+    clearance: number;
+  };
+  /** The module's sizes, on the bed too, being the machine's. `axisBelowTop.value` is null until it is typed. */
+  module: {
+    jawsFace: ModuleSize;
+    chuckDiameter: ModuleSize;
+    tailstockDiameter: ModuleSize;
+    longestBar: ModuleSize;
+    widestBar: ModuleSize;
+    clearance: ModuleSize;
+    aSign: ModuleSize<1 | -1>;
+    turnRate: ModuleSize;
+    axisBelowTop: ModuleSize<number | null>;
+  };
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -1158,7 +1241,20 @@ export interface Project {
   /** Copies of the toolpath profiles the steps' row choices name. */
   profiles?: Profile[];
   /** The stock: the board the pockets and other operations are cut into. Its outline is the design's page. */
-  base: { thickness: number; material: Material; color?: string; origin?: { x?: "left" | "middle" | "right"; y?: "bottom" | "middle" | "top"; z?: "top" | "bed" } };
+  base: {
+    thickness: number;
+    material: Material;
+    color?: string;
+    origin?: { x?: "left" | "middle" | "right"; y?: "bottom" | "middle" | "top"; z?: "top" | "bed" };
+    /** How it is held (version 25): `axis`, a bar on the 4th axis, lying along X, its length the page's width. Missing (or `bed`): on the bed. */
+    held?: "bed" | "axis";
+    /** Of a bar: `round`, its diameter the `thickness` and its page as deep. Missing: rectangular. */
+    bar?: BarShape;
+    /** Of a bar: how much of it is in the chuck's jaws, mm, from its low end in X. Missing: not said, which is not 0. */
+    inChuck?: number;
+    /** Of a bar: its free end is on the tailstock. Missing: it is free. */
+    tailstock?: boolean;
+  };
   /** A copy of the machine set under Tools and settings. */
   machine: Machine;
   /** For inlays without clearances and tabs of their own. */
@@ -1256,6 +1352,11 @@ export interface Built {
   tabs?: BuiltTab[];
   fileName: string;
   gcode: string;
+  /**
+   * Why no file's text is given out, one line of the core's: `gcode` is then empty. Of a project on the 4th axis, and of a file there
+   * with no A that finds nothing to cut. Missing otherwise.
+   */
+  notGivenOut?: string;
   stats: BuildStats;
   /** What to do before the file is run: each one thing to do, said first. */
   before: string[];

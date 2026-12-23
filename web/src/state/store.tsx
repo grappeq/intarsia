@@ -37,6 +37,7 @@ import { sweepModels } from "../storage/db";
 import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
+import { axisKept } from "./axis";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
 import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
@@ -473,7 +474,7 @@ function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
 const leftFor = new WeakMap<Project, Project>();
 
 export function reducer(state: AppState, action: Action): AppState {
-  const next = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, withUndersidesKept(state, step(state, action), action), action), action)));
+  const next = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, withUndersidesKept(state, withAxisKept(state, step(state, action), action), action), action), action)));
   // What a project put on the undo or redo list was changed into, for the undo or redo that comes back to it.
   if (next.project !== state.project && (next.undo.at(-1) === state.project || next.redo.at(-1) === state.project) && (next.undo !== state.undo || next.redo !== state.redo))
     leftFor.set(state.project, next.project);
@@ -485,6 +486,17 @@ export function reducer(state: AppState, action: Action): AppState {
     next.notice.kind === "info"
     ? { ...next, notice: null }
     : next;
+}
+
+/**
+ * The one place a bar on the 4th axis is kept readable, whatever changed the project (`axisKept`): a round bar's page follows its
+ * diameter, and a change that would leave a project the core refuses is not made, and said. Not on loading or opening a project.
+ */
+function withAxisKept(before: AppState, next: AppState, action: Action): AppState {
+  if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
+  const kept = axisKept(before.project, next.project);
+  if ("refused" in kept) return { ...before, notice: { kind: "error", text: kept.refused } };
+  return kept.project === next.project ? next : { ...next, project: kept.project };
 }
 
 /**
