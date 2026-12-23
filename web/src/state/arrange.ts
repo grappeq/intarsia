@@ -18,11 +18,13 @@
 // each other whole: neither is a hole in the other, whatever lies inside what.
 //
 // A model's shapes (`feature`) are written from the model, on a layer of
-// their part's own, and are never changed by hand: nothing here moves,
-// changes, copies or deletes one, and none is a hole in another or has one
-// cut into it, since a part's layer holds areas inside areas by design. A
-// model's shape whose part is no longer in the drawing, which a file may
-// hold, belongs to nothing that writes it: it is taken as a drawn one.
+// their part's own, and are never changed by hand: nothing here changes,
+// copies or deletes one or moves it by itself, and none is a hole in another
+// or has one cut into it, since a part's layer holds areas inside areas by
+// design. Only fitting the board (`trimBoard`) moves a part, and its shapes
+// are carried with it. A model's shape whose part is no longer in the
+// drawing, which a file may hold, belongs to nothing that writes it: it is
+// taken as a drawn one.
 
 import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
 // `features.ts` takes from this file too; neither calls the other while it loads.

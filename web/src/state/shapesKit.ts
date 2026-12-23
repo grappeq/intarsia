@@ -18,7 +18,7 @@ export type Wasm = typeof import("../wasm/inlay_wasm");
 const PART = blockPart(40, 30, 10, { top: [12, 15, 3, 4], bottom: [8, 8, 18, 20, 3], front: [8, 3, 16, 7, 4] });
 
 const row = { material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 2, stepdown: 5 };
-const mill = { id: "m", name: "3 mm", kind: "flat_end", diameter: 3, shankDiameter: 3, flutes: 2, fluteLength: 30, cutting: [row] } as unknown as Tool;
+const mill = { id: "m", name: "3 mm", kind: "flat_end", diameter: 3, shankDiameter: 3, flutes: 2, fluteLength: 40, cutting: [row] } as unknown as Tool;
 const drill = { id: "d", name: "Drill 4", kind: "drill", diameter: 4, shankDiameter: 4, flutes: 2, tipAngle: 118, fluteLength: 40, cutting: [row] } as unknown as Tool;
 
 /** The steps that cut the part, by what they cut. */
@@ -28,8 +28,13 @@ export type StepName = "drill" | "top" | "bottom" | "front";
 export type Held = "follows" | "waits";
 
 export interface App extends Host {
-  ids: Partial<Record<StepName, string>>;
+  /** The steps by name: those `app` makes and those a test adds. */
+  ids: Partial<Record<StepName, string>> & Record<string, string>;
   now(): AppState;
+  /** Adds a step on the shapes, as an agent does, and names it for the check. */
+  add(name: string, type: string, shape: number, task: object): Promise<void>;
+  /** Adds a turn by hand, then the keeper. */
+  turn(id: string, angle: 90 | 180 | 270, about?: "x" | "y"): Promise<void>;
   send(action: Action): void;
   /** Runs the keeper of the other faces' shapes, as the app does after each change. */
   settle(): Promise<void>;
@@ -40,6 +45,35 @@ export interface App extends Host {
 }
 
 export const EVERY: Record<StepName, Held> = { drill: "follows", top: "follows", bottom: "follows", front: "follows" };
+
+/** The most a kept point of an outline may be from the core's, mm. */
+const WITHIN = 0.02;
+
+const area = (ring: Ring) => Math.abs(ring.reduce((sum, [x, y], i) => sum + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0) / 2);
+
+/** How far a point is from a closed ring. */
+function fromRing([px, py]: readonly number[], ring: Ring): number {
+  let least = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [[ax, ay], [bx, by]] = [ring[i], ring[(i + 1) % ring.length]];
+    const [dx, dy] = [bx - ax, by - ay];
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+    least = Math.min(least, Math.hypot(px - ax - t * dx, py - ay - t * dy));
+  }
+  return least;
+}
+
+/**
+ * How a ring differs from the one it should be, or null: each point of either lies within 0.02 mm of the other, and they hold as much.
+ * A box alone takes a turned or mirrored outline for the right one.
+ */
+export function ringsApart(held: Ring, found: Ring): string | null {
+  const off = Math.max(...held.map((p) => fromRing(p, found)), ...found.map((p) => fromRing(p, held)));
+  if (!(off <= WITHIN)) return `an outline is ${off.toFixed(3)} mm off`;
+  const [a, b] = [area(held), area(found)];
+  const round = found.reduce((sum, p, i) => sum + Math.hypot(found[(i + 1) % found.length][0] - p[0], found[(i + 1) % found.length][1] - p[1]), 0);
+  return Math.abs(a - b) <= WITHIN * round ? null : `an outline holds ${a.toFixed(2)} mm2, not ${b.toFixed(2)}`;
+}
 
 export function makeKit(wasm: Wasm) {
   const facesJson = JSON.stringify(PART.faces);
@@ -59,11 +93,17 @@ export function makeKit(wasm: Wasm) {
   /**
    * A stock 80 by 60 and 14 thick with the part at (10, 10), a drilling of its top hole and a pocket on its top outline; with `turns`,
    * a turn over and a pocket on the underside, then a turn that stands the material on the front edge and a pocket on that one.
+   * With `two`, a stock 120 wide with a second part of the same file at (65, 14) and the same steps for it, named with a 2.
    */
-  async function app({ turns = true }: { turns?: boolean } = {}): Promise<App> {
+  async function app({ turns = true, two = false }: { turns?: boolean; two?: boolean } = {}): Promise<App> {
     const model: PlacedModel = { id: 1, fingerprint: "e".repeat(64), name: "block.step", up: "+z", at: [10, 10], size: [40, 30, 10] };
     let project: Project = { ...newProject("Shapes " + count++), base: { thickness: 14, material: "hardwood" }, design: { sourceName: "", width: 80, height: 60, scale: 1, mirror: false, regions: [], models: [model] } };
     project = { ...project, design: withFeatures(project.design!, 1, found(model, project, "top"), []) };
+    if (two) {
+      const other: PlacedModel = { ...model, id: 2, name: "other.step", at: [65, 14] };
+      const design = { ...project.design!, width: 120, models: [model, other] };
+      project = { ...project, design: withFeatures(design, 2, found(other, { ...project, design }, "top"), []) };
+    }
     let state: AppState = { ...initial, ready: true, tools: [mill, drill], machine: DEFAULT_MACHINE, defaults: DEFAULT_SETUP, project };
     const send = (action: Action) => void (state = reducer(state, action));
     // A face the core finds no shapes of is a note on the part's card in the app, and nothing is written.
@@ -75,6 +115,15 @@ export function makeKit(wasm: Wasm) {
       ids: {},
       state: () => state,
       now: () => state,
+      add: async (name, type, shape, task) => {
+        const had = new Set(state.project.steps.map((s) => s.id));
+        await runCommand("step_add", { type, shapeIds: [shape], task }, a);
+        a.ids[name] = state.project.steps.find((s) => !had.has(s.id))!.id;
+      },
+      turn: async (id, angle, about = "x") => {
+        send({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, { id, name: id, material: "hardwood", regionIds: [], task: { type: "turn", about, angle } } as Step] }) });
+        await settle();
+      },
       preview: (action) => reducer(state, action),
       apply: async (action) => (send(action), state),
       send,
@@ -89,28 +138,22 @@ export function makeKit(wasm: Wasm) {
         await settle();
       },
     };
-    const add = async (name: StepName, type: string, shape: number, task: object) => {
-      const had = new Set(state.project.steps.map((s) => s.id));
-      await runCommand("step_add", { type, shapeIds: [shape], task }, a);
-      a.ids[name] = state.project.steps.find((s) => !had.has(s.id))!.id;
-    };
-    const turn = async (id: string, angle: 90 | 180) => {
-      send({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, { id, name: id, material: "hardwood", regionIds: [], task: { type: "turn", about: "x", angle } } as Step] }) });
-      await settle();
-    };
-    await add("drill", "drill", shapeOf(a, "top", true), { toolId: "d" });
-    await add("top", "pocket", shapeOf(a, "top"), { clearingToolIds: ["m"] });
+    const parts = two ? ([[1, ""], [2, "2"]] as const) : ([[1, ""]] as const);
+    for (const [id, n] of parts) {
+      await a.add("drill" + n, "drill", shapeOf(a, "top", true, id), { toolId: "d" });
+      await a.add("top" + n, "pocket", shapeOf(a, "top", false, id), { clearingToolIds: ["m"] });
+    }
     if (!turns) return a;
-    await turn("over", 180);
-    await add("bottom", "pocket", shapeOf(a, "bottom"), { clearingToolIds: ["m"] });
-    await turn("edge", 90);
-    await add("front", "pocket", shapeOf(a, "front"), { clearingToolIds: ["m"] });
+    await a.turn("over", 180);
+    for (const [id, n] of parts) await a.add("bottom" + n, "pocket", shapeOf(a, "bottom", false, id), { clearingToolIds: ["m"] });
+    await a.turn("edge", 90);
+    for (const [id, n] of parts) await a.add("front" + n, "pocket", shapeOf(a, "front", false, id), { clearingToolIds: ["m"] });
     return a;
   }
 
-  /** The id of a shape of the face: the part's outline, or its round hole. */
-  function shapeOf(a: App, face: Face, hole = false): number {
-    const region = a.now().project.design!.regions.find((r) => r.feature && faceOfShape(r.feature) === face && (hole ? !!r.feature.hole : r.feature.kind === "outline"));
+  /** The id of a shape of the face: a part's outline, or its round hole. Not one marked lost. */
+  function shapeOf(a: App, face: Face, hole = false, part = 1): number {
+    const region = a.now().project.design!.regions.find((r) => r.feature && r.feature.model === part && !r.feature.lost && faceOfShape(r.feature) === face && (hole ? !!r.feature.hole : r.feature.kind === "outline"));
     if (!region) throw new Error(`no shape of the ${face}`);
     return region.id;
   }
@@ -119,8 +162,11 @@ export function makeKit(wasm: Wasm) {
   function cutOf(project: Project, stepId: string): { box: number[] } | { none: string } {
     let code: string | undefined;
     try {
-      const info = JSON.parse(wasm.previewPart(JSON.stringify(project), stepId, "pocket").info);
+      const preview = wasm.previewPart(JSON.stringify(project), stepId, "pocket");
+      const info = JSON.parse(preview.info);
       code = info.built?.gcode;
+      // No file of a bar on the axis is given out: the tool's path, as the core reads it back, says where it would cut.
+      if (!code && info.built && !info.problems?.length && preview.path.length > 0) return { box: boxOfPath(preview.path) };
       if (!code) return { none: JSON.stringify(info.problems ?? []) };
     } catch (error) {
       return { none: (error as Error).message };
@@ -151,6 +197,19 @@ export function makeKit(wasm: Wasm) {
     }
     // The highest fed Z is where a ramp happened to start, and says nothing of the part.
     return { box: box.slice(0, 5) };
+  }
+
+  /** `cutOf`'s box from a path: nine numbers a piece, `x0 y0 z0 x1 y1 z1 rapid tool line`. */
+  function boxOfPath(path: Float32Array): number[] {
+    const box = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = 0; i < path.length; i += 9)
+      if (path[i + 6] === 0)
+        for (const end of [i, i + 3])
+          for (let k = 0; k < 3; k++) {
+            box[2 * k] = Math.min(box[2 * k], path[end + k]);
+            box[2 * k + 1] = Math.max(box[2 * k + 1], path[end + k]);
+          }
+    return box.slice(0, 5);
   }
 
   const boxOf = (ring: Ring) => [0, 1].flatMap((k) => [Math.min(...ring.map((p) => p[k])), Math.max(...ring.map((p) => p[k]))]);
@@ -187,6 +246,13 @@ export function makeKit(wasm: Wasm) {
       const [held, is] = [places({ outer: region.outer, holes: region.holes, feature }), places(shape)];
       const round = (v: number[]) => v.map((n) => Math.round(n * 100) / 100).join(" ");
       if (!near(held, is, 0.02)) stale.push(`${feature.key} of part ${model.id}: held ${round(held)}, found ${round(is)}`);
+      else {
+        // The holes and the levels' outlines too, in the order the core gives them.
+        const rings = (s: Pick<FoundShape, "outer" | "holes" | "feature">) => [s.outer, ...s.holes, ...[...(s.feature.areas ?? [])].sort((x, y) => String(x.key).localeCompare(String(y.key))).flatMap((l) => [l.outer, ...(l.holes ?? [])])];
+        const [mine, theirs] = [rings({ outer: region.outer, holes: region.holes, feature }), rings(shape)];
+        const apart = mine.length !== theirs.length ? `${mine.length} outlines, not ${theirs.length}` : mine.map((ring, i) => ringsApart(ring, theirs[i])).find((said) => said !== null);
+        if (apart) stale.push(`${feature.key} of part ${model.id}: ${apart}`);
+      }
       return { ...region, outer: shape.outer, holes: shape.holes, feature: { ...shape.feature, model: model.id } };
     });
     return { fresh: { ...project, design: { ...design, regions } }, stale };
