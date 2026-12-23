@@ -196,7 +196,9 @@ fn a_part_stands_where_the_bars_turn_takes_it() {
                     let turned = triangles_turned(&first, Lying::at(at).numbers(), size);
                     assert!(turned.iter().flatten().zip(here.iter().flatten()).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-9)), "{what}");
                 }
-                let found = features_of_direction(&part, None, &placed, size, shape, at).unwrap();
+                // Itself, as a slant has it: turned so in its place the part has
+                // no shapes at 90 and 270.
+                let found = turned(&part, None, &placed, size, shape, at).unwrap();
                 let outline = found.shapes.iter().find(|s| s.feature.kind == FeatureKind::Outline).expect(&what);
                 let lowest = here.iter().flatten().map(|p| p[2]).fold(f64::INFINITY, f64::min);
                 near(outline.feature.floor, lowest, &what);

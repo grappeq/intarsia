@@ -108,7 +108,7 @@ pub(crate) enum Unlaid {
 impl Unlaid {
     /// Of a step on the shapes of the part placed as `placed` says, cut with
     /// the material lying as `lie`: why the step is not cut, in words.
-    fn step_words(self, placed: &PlacedModel, lie: Lie) -> String {
+    pub(super) fn step_words(self, placed: &PlacedModel, lie: Lie) -> String {
         match self {
             Unlaid::TooHigh => format!(
                 "\"{}\" stands higher than the material is thick, so it cannot be laid on its other face: a step on its shapes is not cut after the turn. Lower the part into the material, or move the step above the turn.",

@@ -40,6 +40,10 @@ pub(crate) struct Stood {
     /// Where those stand on the page of the direction: `placed.place` of
     /// `triangles` is the part there, no side turned up and no turn made.
     pub placed: PlacedModel,
+    /// Where in the numbers of `triangles` the lowest corner of the part's own
+    /// box is, as the part stood before it was turned in its place: the point
+    /// a placing says the place of ([`super::kept_place`]).
+    pub corner: P3,
 }
 
 /// How far a part may reach past the bar and still be inside it, mm: what a
@@ -98,7 +102,7 @@ pub(crate) fn on_page(rotation: Matrix, size: [f64; 3], seen: [f64; 3]) -> impl 
 pub(crate) fn stood(triangles: &[Triangle], faces: Option<&[PartFace]>, placed: &PlacedModel, size: [f64; 3], shape: BarShape, angle: Angle) -> Option<Stood> {
     let finite: Vec<Triangle> = triangles.iter().filter(|t| t.iter().flatten().all(|v| v.is_finite())).copied().collect();
     let Some(placing) = Placing::of(placed, &finite) else {
-        return Some(Stood { triangles: triangles.to_vec(), faces: faces.map(<[PartFace]>::to_vec), placed: placed.clone() });
+        return Some(Stood { triangles: triangles.to_vec(), faces: faces.map(<[PartFace]>::to_vec), placed: placed.clone(), corner: [0.0; 3] });
     };
     if !finite.iter().flatten().all(|p| inside(placing.point(*p), size, shape)) {
         return None;
@@ -109,6 +113,8 @@ pub(crate) fn stood(triangles: &[Triangle], faces: Option<&[PartFace]>, placed: 
     let whole: Matrix = [0, 1, 2].map(|i| [0, 1, 2].map(|j| axes[j][i]));
     let turned = |ts: &[Triangle]| -> Vec<Triangle> { ts.iter().map(|t| t.map(|p| times(whole, p))).collect() };
     let (low, high) = extent(&turned(&finite))?;
+    let own = finite.iter().map(|t| t.map(|p| placed.up.stand(p))).collect::<Vec<Triangle>>();
+    let corner = times(whole, placed.up.unstand(extent(&own)?.0));
     let origin = on_page(rotation, size, Lying::at(angle).size(size, shape))(placing.point([0.0; 3]));
     let faces = faces.map(|faces| {
         let way = |v: Option<P3>| v.map(|v| times(whole, v));
@@ -124,7 +130,7 @@ pub(crate) fn stood(triangles: &[Triangle], faces: Option<&[PartFace]>, placed: 
         size: [0, 1, 2].map(|k| (high[k] - low[k]).max(PlacedModel::LEAST_SIZE)),
         ..placed.clone()
     };
-    Some(Stood { triangles: turned(triangles), faces, placed })
+    Some(Stood { triangles: turned(triangles), faces, placed, corner })
 }
 
 /// Whether a point of the material as it first lay is inside the bar, across

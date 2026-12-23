@@ -82,6 +82,32 @@ fn a_hole_at_a_slant_near_the_tailstock_gives_no_file() {
     made(&at(2.1), "drill");
 }
 
+/// Over the tailstock, 35 in radius, the holder must be 37 over the axis, and
+/// the tip goes 3 + cos 30 under it: 40.87 of the bit, on either bar. The
+/// holder, 10 in radius, is 2 clear of the tailstock from 12 off it on.
+#[test]
+fn the_holder_over_the_tailstock_is_kept_off_it_at_a_slant() {
+    for size in [BAR, ROUND] {
+        let at = |off: f64, length: f64| {
+            let p = held(Way { at: [20.0, 9.0], lift: PLAIN.lift + (size[2] - BAR[2]) / 2.0, ..PLAIN }, size);
+            let mut p = with(&p, vec![turn_to("t", 30.0), drilling(&p)]);
+            p.base.held.bar_mut().unwrap().tailstock = true;
+            p.design.as_mut().unwrap().width = 33.0 + off;
+            bit(&mut p, length);
+            p
+        };
+        for off in [4.6, 7.5] {
+            let least = made(&at(off, 70.0), "drill").stick_out[0].least.unwrap();
+            assert!((least - (40.0 + 0.75f64.sqrt())).abs() < 0.011, "{off}: {least}");
+            assert_eq!(
+                refused(&at(off, 40.0)),
+                ["The holder of \"Ø5 End mill\" would hit the tailstock: the bit must stick out at least 40.9 mm, but it is 40 mm long and the holder grips at least 10 mm."]
+            );
+        }
+        assert_eq!(made(&at(12.1, 40.0), "drill").stick_out[0].least, Some(0.0));
+    }
+}
+
 /// Beside the pocket the holder goes by the bar as it stands turned. The
 /// pocket's front wall is 7 in front of the hole and the holder reaches 10,
 /// over what still stands of the face first up; it is kept 1 off that.

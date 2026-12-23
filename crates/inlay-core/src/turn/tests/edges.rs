@@ -79,10 +79,12 @@ fn face_with_pocket(a: f64, b: f64, [x0, y0, x1, y1, depth]: [f64; 5]) -> Vec<(V
 
 /// A run of a face's triangles as a reader names it, in the face's own
 /// axes: a plane by its outward normal, or a hole's wall about the face's
-/// outward direction, by its centre and its radius.
+/// outward direction, by its centre and its radius, or the point it ends in,
+/// by those and half its angle, degrees.
 pub(super) enum Run {
     Plane([f64; 3]),
     Wall([f64; 2], f64),
+    Point([f64; 2], f64, f64),
 }
 
 /// A face of a solid laid flat, its runs of triangles in its own axes, then
@@ -125,6 +127,7 @@ pub(super) fn put_together(faces: Vec<Laid>) -> (Vec<Triangle>, Vec<crate::holes
             let mut face = match run {
                 Run::Plane(normal) => serde_json::json!({ "kind": "plane", "normal": way(normal) }),
                 Run::Wall(c, r) => serde_json::json!({ "kind": "cylinder", "axis": n, "at": at([c[0], c[1], 0.0]), "radius": r, "sweep": std::f64::consts::TAU, "reversed": true }),
+                Run::Point(c, r, half) => serde_json::json!({ "kind": "cone", "axis": n, "at": at([c[0], c[1], flat[0][0][2]]), "radius": r, "semiAngle": half.to_radians(), "sweep": std::f64::consts::TAU, "reversed": true }),
             };
             face["first"] = out.len().into();
             face["count"] = flat.len().into();

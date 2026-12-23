@@ -24,9 +24,9 @@ use super::{Lying, Slant};
 use crate::axis::Angle;
 use crate::project::{Design, DesignRegion, Feature, FeatureKind, PlacedModel, Project, Step, Task, Up};
 
-/// How far a shape may lie past the part it is of before it is taken for one
-/// of the part as it lay elsewhere, mm.
-const ELSEWHERE: f64 = 0.05;
+/// How far a part may reach past the bar, by its box or its shapes, and still
+/// be inside it, mm: more than the numbers are rounded by, and no cut.
+const PAST: f64 = 0.005;
 
 /// Lays the parts of `design` and their shapes as the bar lies at `slant`:
 /// `first` the bar's size as it first lay, `seen` as it is seen there. What
@@ -125,7 +125,7 @@ pub(super) fn refusal(project: &Project, index: usize, angle: Angle) -> Option<S
             face.words()
         ));
     }
-    not_built(step, angle).or_else(|| elsewhere(project, design, &held, angle))
+    not_built(step, angle).or_else(|| elsewhere(project, step, design, &held, angle))
 }
 
 /// Why a step of this kind is not cut on a part's shapes at a slant.
@@ -147,55 +147,78 @@ fn not_built(step: &Step, angle: Angle) -> Option<String> {
 }
 
 /// Why the shapes a step holds are not cut where they are: their part does
-/// not stand inside the bar, or they are not where the part now is, as after
-/// the part was moved or the bar given another size.
+/// not stand inside the bar, or they are not where the part now is
+/// ([`super::kept_place`]), as after the part was moved, turned or stood on
+/// another side, or the bar given another size.
 ///
-/// This finds much of that and not all of it: without the part's triangles its
-/// place across the bar is known by the box round it alone.
-fn elsewhere(project: &Project, design: &Design, held: &[(&DesignRegion, &Feature)], angle: Angle) -> Option<String> {
+/// The outline of a part whose shapes are held is asked too: the part is laid
+/// by it, and a pocket's ring of waste. So is that of every other part for a
+/// pocket, which is kept off it.
+fn elsewhere(project: &Project, step: &Step, design: &Design, held: &[(&DesignRegion, &Feature)], angle: Angle) -> Option<String> {
     let first = crate::views::size_of(project);
     let slant = Slant::of(angle)?;
     let seen = Lying::Slant(slant).size_in(project);
+    let outlines: Vec<(&DesignRegion, &Feature)> = design
+        .regions
+        .iter()
+        .filter_map(|r| Some((r, r.feature.as_ref()?)))
+        .filter(|(_, f)| f.kind == FeatureKind::Outline && is_of(f, angle))
+        .collect();
+    let round_it = matches!(step.task, Task::Pocket { .. });
+    let known = |f: &Feature| f.lost || design.models.iter().any(|m| m.id == f.model);
+    if let Some((shape, _)) = held.iter().find(|(_, f)| !known(f)) {
+        return Some(format!("The part of shape {} is no longer in the drawing, so where the shape is to be cut is not known. Choose shapes of a part that is there.", shape.id));
+    }
     design.models.iter().find_map(|placed| {
-        let its: Vec<_> = held.iter().filter(|(_, f)| f.model == placed.id && !f.lost).collect();
+        let of_it = |(_, f): &&(&DesignRegion, &Feature)| f.model == placed.id && !f.lost;
+        let holds = held.iter().any(|shape| of_it(&shape));
+        let its: Vec<_> = held.iter().filter(of_it).chain(outlines.iter().filter(of_it).filter(|_| holds || round_it)).collect();
         if its.is_empty() {
             return None;
         }
-        if placed.lift + placed.size[2] > first[2] + ELSEWHERE {
+        if box_outside(placed, first) {
             return Some(super::direction::outside(placed, angle));
         }
-        let [low, high] = turned_box(placed, slant, first, seen);
-        let past = |v: f64, k: usize| v < low[k] - ELSEWHERE || v > high[k] + ELSEWHERE;
-        let square = (placed.turn / 90.0 - (placed.turn / 90.0).round()).abs() < 1e-9;
-        let outline = outline_of(&design.regions, placed.id, angle).is_some_and(|(a, b, floor)| {
-            let along = square && ((a[0] - low[0]).abs() > ELSEWHERE || (b[0] - high[0]).abs() > ELSEWHERE);
-            along || past(floor, 2) || (0..2).any(|k| past(a[k], k) || past(b[k], k))
-        });
-        let shape = its.iter().any(|(r, f)| {
-            let (a, b) = round(r.outer.iter());
-            past(f.floor, 2) || f.top.is_some_and(|top| past(top, 2)) || (0..2).any(|k| past((a[k] + b[k]) / 2.0, k))
-        });
-        (outline || shape).then(|| {
-            format!(
+        if !its.iter().all(|(r, f)| super::kept_place::is_there(&r.outer, f, placed, slant, first, seen)) {
+            return Some(format!(
                 "The shapes of \"{}\" seen with the bar turned to {angle} are not where the part is now: the part or the bar has changed since. Write the part's shapes anew.",
                 placed.name
-            )
-        })
+            ));
+        }
+        // Where they are the part's they say where it is: past what is seen of
+        // the bar it is out of it.
+        let (low, high) = round(its.iter().flat_map(|(r, _)| &r.outer));
+        past(low[1], high[1], seen[1]).then(|| super::direction::outside(placed, angle))
     })
 }
 
+/// Whether a stretch from `low` to `high` reaches past one from 0 to `most`.
+fn past(low: f64, high: f64, most: f64) -> bool {
+    low < -PAST || high > most + PAST
+}
+
+/// Whether the part stands out of the bar by its box: over the face first up,
+/// and past the front or the back where the box is as large as the part, turned
+/// by whole quarter turns.
+fn box_outside(placed: &PlacedModel, first: [f64; 3]) -> bool {
+    let [_, front, _, back] = placed.bounds();
+    let square = (placed.turn / 90.0 - (placed.turn / 90.0).round()).abs() < 1e-9;
+    placed.lift + placed.size[2] > first[2] + PAST || (square && past(front, back, first[1]))
+}
+
 /// What a step tied to a part cuts from where to where as the material lies
-/// at step `index`, for keeping its file by: the timeline has it as the
-/// material first lay, which is another where the material is not as thick as
-/// it lies. Empty where it is, and for a step that is not tied.
+/// at step `index`, for keeping its file by: the timeline has it of the whole
+/// list and as the material first lay. Empty where the two are the same, and
+/// for a step that is not tied.
+///
+/// They differ where the material is not as thick as it first lay, and where a
+/// step of another side leaves more on the same floor, which the whole list
+/// counts and this side does not.
 pub(super) fn key(project: &Project, index: usize) -> String {
-    if project.steps.get(index).is_none_or(|step| step.from_model.is_none()) {
+    let Some(step) = project.steps.get(index).filter(|step| step.from_model.is_some()) else {
         return String::new();
-    }
-    let lying = super::lyings(project).get(index).copied().unwrap_or(Lying::FIRST);
-    if lying == Lying::FIRST || lying.size_in(project)[2] == project.base.thickness {
-        return String::new();
-    }
+    };
     let laid = super::as_it_lies(project, index);
-    laid.steps.get(index).map_or_else(String::new, |own| format!("|{}", crate::heights::hangs_on(&laid, own)))
+    let own = laid.steps.get(index).map_or_else(String::new, |own| crate::heights::hangs_on(&laid, own));
+    if own == crate::heights::hangs_on(project, step) { String::new() } else { format!("|{own}") }
 }

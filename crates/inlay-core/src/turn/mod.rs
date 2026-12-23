@@ -26,6 +26,7 @@
 mod at_slant;
 pub mod brought_up;
 pub mod direction;
+mod kept_place;
 mod lie;
 mod lying;
 pub mod moves;
@@ -377,8 +378,10 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     if after && of_part && !built && !step.task.is_inlay() {
         out.push("A step of this kind on the part's shapes after a turn is not built yet: draw the shapes, or move the step above the turn.".to_string());
     }
-    // A part that cannot be placed as the material lies.
-    if after {
+    // A part that cannot be placed as the material lies: of a step on shapes
+    // of a direction said in its own words, once.
+    let of_a_direction = direction::refusal(project, index);
+    if after && of_a_direction.is_none() {
         out.extend(place::unlaid(project, step, lie));
     }
     if let Some(face) = others.first() {
@@ -388,7 +391,7 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
             up.words()
         ));
     }
-    out.extend(direction::refusal(project, index));
+    out.extend(of_a_direction);
     // A locator hole its file is to be measured from that cannot be.
     if after {
         out.extend(crate::locate::origin_refusals(project, index));

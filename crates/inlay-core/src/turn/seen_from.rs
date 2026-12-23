@@ -9,9 +9,8 @@
 //!   thousandth of a degree, without zeros that say nothing. The same for the
 //!   levels an outline keeps.
 //!
-//! The two are never one, at 90 degrees either: a shape of `a90:` lies on the
-//! page of its direction and is found where a part seen from an edge is not,
-//! as one turned in its place by 23 degrees. So what asks for the shapes of a
+//! The two are never one, at 90 degrees either: a shape of `a90:` is of
+//! a bar turned there, and no step cuts it as one of the back edge. So what asks for the shapes of a
 //! face, and compares, is never given one of a direction.
 
 use super::Face;

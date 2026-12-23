@@ -94,6 +94,17 @@ pub(super) fn ways() -> [Way; 6] {
     ]
 }
 
+/// The part brought up between 90 and 180, and between 180 and 270: turned in
+/// its place and on another side of its file too.
+fn further_ways() -> [Way; 4] {
+    [
+        Way { degrees: 120.0, at: [21.0, 12.0], lift: 4.0, ..PLAIN },
+        Way { degrees: 120.0, up: Up::PlusY, turn: 180.0, at: [30.0, 15.0], lift: 6.0 },
+        Way { degrees: 210.0, at: [20.0, 14.0], lift: 8.0, ..PLAIN },
+        Way { degrees: 210.0, up: Up::PlusX, turn: 23.0, at: [18.0, 2.0], lift: 3.0 },
+    ]
+}
+
 /// The bar with the part in it as `way` says and its shapes seen from its
 /// angle, with an end mill 5 across, as wide as the hole, beside the others, and
 /// edges long enough to get down to it.
@@ -196,8 +207,17 @@ fn the_hand_worked_place_of_the_hole() {
 /// floor, however the part is placed, on a rectangular bar and on a round one.
 #[test]
 fn a_drilling_at_a_slant_is_at_the_holes_place_and_to_its_floor() {
+    drilled(&ways());
+}
+
+#[test]
+fn a_drilling_between_90_and_270_is_at_the_holes_place_and_to_its_floor() {
+    drilled(&further_ways());
+}
+
+fn drilled(ways: &[Way]) {
     for size in [BAR, ROUND] {
-        for way in ways() {
+        for &way in ways {
             // In the middle of the round bar's height as of the other's.
             let way = Way { lift: way.lift + (size[2] - BAR[2]) / 2.0 + 0.25, ..way };
             let p = held(way, size);
@@ -218,8 +238,17 @@ fn a_drilling_at_a_slant_is_at_the_holes_place_and_to_its_floor() {
 /// middle, reaching it on every side, and to its floor.
 #[test]
 fn a_pocket_at_a_slant_clears_the_hole_to_its_wall_and_its_floor() {
+    pocketed(&ways());
+}
+
+#[test]
+fn a_pocket_between_90_and_270_clears_the_hole_to_its_wall_and_its_floor() {
+    pocketed(&further_ways());
+}
+
+fn pocketed(ways: &[Way]) {
     for size in [BAR, ROUND] {
-        for way in ways() {
+        for &way in ways {
             let p = held(way, size);
             let p = with(&p, vec![turn_to("t", way.degrees), tied(pocket("p", hole(&p), 1.0))]);
             let built = made(&p, "p");
@@ -240,8 +269,17 @@ fn a_pocket_at_a_slant_clears_the_hole_to_its_wall_and_its_floor() {
 /// it: over all of the flat, as the box's corners say, and no lower.
 #[test]
 fn a_pocket_at_a_slant_clears_down_to_the_flat() {
+    cleared(&ways());
+}
+
+#[test]
+fn a_pocket_between_90_and_270_clears_down_to_the_flat() {
+    cleared(&further_ways());
+}
+
+fn cleared(ways: &[Way]) {
     for size in [BAR, ROUND] {
-        for way in ways() {
+        for &way in ways {
             let p = held(way, size);
             let mut clear = clearing(&p);
             clear.from_model.as_mut().unwrap().margin = 0.0;

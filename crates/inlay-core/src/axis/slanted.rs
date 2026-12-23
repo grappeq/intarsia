@@ -44,4 +44,11 @@ impl Slanted {
     pub(crate) fn underside(&self, at: f64) -> f64 {
         -self.roof(-at, -at)
     }
+
+    /// How thick the bar is straight down at `at` across, counted from the
+    /// axis, mm: 0 beside it.
+    pub(crate) fn thick_at(&self, at: f64) -> f64 {
+        let half = self.section.seen(self.slant.angle().degrees())[0] / 2.0;
+        if at.abs() >= half { 0.0 } else { (self.roof(at, at) - self.underside(at)).max(0.0) }
+    }
 }

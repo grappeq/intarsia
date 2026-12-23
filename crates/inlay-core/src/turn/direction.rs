@@ -16,14 +16,17 @@
 //!   keys, on a round bar as on a rectangular one. At 180 they lie on the page
 //!   as the bar then lies, where those of the face first underneath are kept
 //!   as the material first lay. A part turned in its place by an angle that is
-//!   no quarter turn, which an edge has no shapes of, is stood as at a slant.
+//!   no quarter turn, which an edge has no shapes of, has none at 90 and
+//!   270 degrees either: no step could cut them.
 //! - **At a slant** they are found on the part itself turned
 //!   ([`super::stood`]).
 //! - **Their keys** say the angle ([`super::seen_from`]). What follows it is
 //!   the shape's place on the part as `features` keys it, so that a part moved
 //!   in the bar keeps the keys of its shapes: at a quarter angle in the axes
 //!   of the part's file; at a slant in those axes turned as the part stands
-//!   and as the bar is.
+//!   and as the bar is, and after it how the part stands and where its own
+//!   box begins in those axes ([`super::kept_place`]), so that a shape no
+//!   longer where its part is is known.
 
 use super::place::Unlaid;
 use super::seen_from::keyed_at;
@@ -55,7 +58,8 @@ pub fn features_of_direction(
     let found = match angle.lie().map(|lie| super::place::lying(placed, lie, size)) {
         Some(Ok(lying)) => features_with(triangles, faces, &lying)?,
         Some(Err(Unlaid::TooHigh | Unlaid::Outside)) => return Err(outside(placed, angle)),
-        Some(Err(Unlaid::Turned(_))) | None => turned(triangles, faces, placed, size, shape, angle)?,
+        Some(Err(Unlaid::Turned(turn))) => return Err(askew(placed, turn, angle)),
+        None => turned(triangles, faces, placed, size, shape, angle)?,
     };
     let keyed = |key: String| if key.is_empty() { key } else { keyed_at(angle, &key) };
     let shapes = found
@@ -84,7 +88,22 @@ pub(super) fn turned(
 ) -> Result<Features, String> {
     placed.validate()?;
     let stood = stood(triangles, faces, placed, size, shape, angle).ok_or_else(|| outside(placed, angle))?;
-    features_with(&stood.triangles, stood.faces.as_deref(), &stood.placed)
+    let mut found = features_with(&stood.triangles, stood.faces.as_deref(), &stood.placed)?;
+    let stands = super::kept_place::said(placed, stood.corner);
+    for shape in &mut found.shapes {
+        shape.feature.key = super::kept_place::with(&shape.feature.key, &stands);
+    }
+    Ok(found)
+}
+
+/// Of a part turned in its place by `turn` degrees, not a whole number of
+/// quarter turns, with the bar at 90 or 270 degrees: why nothing of it is cut.
+fn askew(placed: &PlacedModel, turn: f64, angle: Angle) -> String {
+    format!(
+        "\"{}\" is turned by {} degrees in its place: its shapes are not cut with the bar turned to {angle}. Turn it by a whole number of quarter turns in its place, or cut it with the bar at another angle.",
+        placed.name,
+        super::said(turn)
+    )
 }
 
 pub(super) fn outside(placed: &PlacedModel, angle: Angle) -> String {
@@ -97,6 +116,9 @@ pub(super) fn outside(placed: &PlacedModel, angle: Angle) -> String {
 /// 180 or 270 the words that point to the shapes of the face up, which are the
 /// same ones; None at a slant, where a step is built on them
 /// ([`super::at_slant`]). None for a step that holds none.
+///
+/// Where the part itself cannot be placed as the material lies there are no
+/// shapes of the face up to point to: that is said instead, alone.
 pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index).filter(|step| step.task.cuts())?;
     let lying = lyings(project).get(index).copied()?;
@@ -109,6 +131,9 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
         .filter_map(|f| face_of(&f.key).angle())
         .peekable();
     let first = *held.peek()?;
+    if let Some(unlaid) = unlaid(project, step, lying) {
+        return Some(unlaid);
+    }
     let up = match lying {
         Lying::Lie(lie) => format!("seen from {}", lie.up().words()),
         Lying::Slant(slant) => format!("seen with the bar turned to {}", slant.angle()),
@@ -125,4 +150,21 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
         ));
     }
     lying.lie().map(|_| format!("Its shapes are the part's seen with the bar turned to {here}: no step cuts such shapes yet. Choose the part's shapes {up}."))
+}
+
+/// Of a step on shapes of a direction: why the first part it holds shapes of
+/// that cannot be placed as the material lies there is not cut, in words. None
+/// where each can be, and at a slant.
+fn unlaid(project: &Project, step: &crate::project::Step, lying: Lying) -> Option<String> {
+    let lie = lying.lie()?;
+    let design = project.design.as_ref()?;
+    let size = crate::views::size_of(project);
+    let held = design.regions.iter().filter(|r| step.region_ids.contains(&r.id)).filter_map(|r| r.feature.as_ref());
+    held.filter_map(|f| design.models.iter().find(|m| m.id == f.model)).find_map(|placed| {
+        let why = super::place::lying(placed, lie, size).err()?;
+        Some(match (why, lying.angle().filter(|_| project.base.held.on_axis())) {
+            (Unlaid::Turned(turn), Some(angle)) => askew(placed, turn, angle),
+            _ => why.step_words(placed, lie),
+        })
+    })
 }

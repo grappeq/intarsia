@@ -6,9 +6,11 @@
 //! take for one inside the material may go right through the bar. The file's
 //! own moves are asked, once they are made, against the bar's section.
 //!
-//! A drilling is asked over all of its width. A pocket is asked where its part
-//! is, seen from above: past the part it may run out over the bar's edge,
-//! where nothing but waste is taken.
+//! A drilling is asked over all of its width, and a pocket over all it cuts:
+//! where its part is, and in the ring of waste round the part, up to the bar's
+//! edge as it is seen, past which is air. Towards that edge the bar is thin at
+//! a slant, so that a ring down to a floor well inside the bar may cut the
+//! edge off: the words then name what is typed for the ring.
 
 use super::Built;
 use crate::geom::{Point, Region};
@@ -29,7 +31,7 @@ pub(super) fn refusal(project: &Project, index: usize, built: &Built) -> Option<
     let design = project.design.as_ref()?;
     let step = project.steps.get(index).filter(|step| step.from_model.is_some())?;
     let (across, high) = (design.height / 2.0, project.base.thickness / 2.0);
-    // Where a cut counts: everywhere, or where the part is.
+    // Where the part is, of a pocket.
     let within: Option<Vec<Region>> = (!matches!(step.task, Task::Drill { .. })).then(|| {
         let held: Vec<_> = design.regions.iter().filter(|r| step.region_ids.contains(&r.id)).collect();
         let models: Vec<u32> = held.iter().filter_map(|r| r.feature.as_ref()).map(|f| f.model).collect();
@@ -40,16 +42,22 @@ pub(super) fn refusal(project: &Project, index: usize, built: &Built) -> Option<
             .chain(held.iter().copied());
         outlines.map(|r| Region::new(r.outer.clone())).collect()
     });
-    let counts = |p: Point| within.as_ref().is_none_or(|within| within.iter().any(|region| region.contains(p)));
-    let through = built.interpreted.segments.iter().filter(|s| !s.rapid).any(|s| {
+    let on_the_part = |p: Point| within.as_ref().is_none_or(|within| within.iter().any(|region| region.contains(p)));
+    // Past the part, where there is a bar: beside it and past its ends is air.
+    let in_the_waste = |p: Point| p[0] > 0.0 && p[0] < design.width && bar.thick_at(p[1] - across) > NONE_LEFT;
+    // Whether a cut goes through the bar at a place that `counts`.
+    let through = |counts: &dyn Fn(Point) -> bool| built.interpreted.segments.iter().filter(|s| !s.rapid).any(|s| {
         let Some(tool) = built.program.tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
             return true;
         };
         // The underside bows down between its edges, so that the lowest a
-        // tool leaves over it is at one of these radii.
+        // flat end or a point leaves over it is at one end of its slope; a
+        // rounded one is asked on the way as well.
         let (profile, radius) = (tool.profile(), tool.diameter / 2.0);
-        let radii = [0.0, profile.tip_radius.min(radius), radius / 2.0, radius];
-        let rises = radii.map(|r| (r, tool.underside_height(r).unwrap_or(0.0)));
+        let tip = profile.tip_radius.min(radius);
+        let radii = std::iter::once(0.0).chain((0..=8).map(|k| tip + (radius - tip) * f64::from(k) / 8.0));
+        let mut rises: Vec<(f64, f64)> = radii.map(|r| (r, tool.underside_height(r).unwrap_or(0.0))).collect();
+        rises.dedup();
         let parts = (s.length() / APART).ceil().max(1.0) as usize;
         (0..=parts).any(|k| {
             let t = k as f64 / parts as f64;
@@ -62,9 +70,15 @@ pub(super) fn refusal(project: &Project, index: usize, built: &Built) -> Option<
             })
         })
     });
-    through.then(|| {
-        format!(
+    if through(&on_the_part) {
+        return Some(format!(
             "This cut would go right through the bar. That is not built yet with the bar turned to {}: type a depth that ends inside the bar, or cut it with the bar at 0°, 90°, 180° or 270°.",
+            bar.angle()
+        ));
+    }
+    (within.is_some() && through(&in_the_waste)).then(|| {
+        format!(
+            "Round the part this cut would go right through the bar, which is thin towards its edge with the bar turned to {}. That is not built yet: type less for Clear round the part, or move the part further from the bar's edge.",
             bar.angle()
         )
     })
