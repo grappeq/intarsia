@@ -73,7 +73,7 @@ import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
 import { isTurn, sideHeadings, tailHeading } from "../state/turn";
-import { newTurn } from "../state/turnPanel";
+import { addedTurn } from "../state/axis";
 import { useStepSides } from "../state/useStepSides";
 import { usePickSide } from "../state/pickSide";
 import { insertAt, newStepPlace } from "../model/newStepPlace";
@@ -447,7 +447,7 @@ function StepsSection({ design }: { design: Design }) {
     });
   // A turn goes at the end of the list, about Y, and is dragged to where the material is turned.
   const addTurn = () => {
-    const step = newTurn(project.steps, project.base.material);
+    const step = addedTurn(project);
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };

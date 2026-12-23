@@ -1,5 +1,6 @@
 // Pure helpers over the data model: no React, no storage.
 
+import { readAxis } from "./machineAxis";
 import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
 import { withLevels, type Levels } from "../model/levels";
@@ -157,6 +158,7 @@ export function readMachine(text: string | undefined): Machine {
     holderHeight: optional(stored.holderHeight, h.holderHeight.max),
     spindleDiameter: optional(stored.spindleDiameter, h.spindleDiameter.max),
     minGrip: optional(stored.minGrip, h.minGrip.max),
+    axis: readAxis(stored.axis),
   });
 }
 
@@ -164,6 +166,8 @@ export function readMachine(text: string | undefined): Machine {
 export function withMachineChange(machine: Machine, change: Partial<Machine>): Machine {
   const next: Record<string, unknown> = { ...machine, ...change };
   for (const key of Object.keys(next)) if (next[key] === undefined || next[key] === null) delete next[key];
+  // A module with no size typed is none.
+  if (next.axis !== undefined && Object.values(next.axis as object).every((v) => v === undefined)) delete next.axis;
   // The spindle's width says nothing without the holder's height, and the core refuses a machine that has one without the other.
   if (next.holderHeight === undefined) delete next.spindleDiameter;
   return next as unknown as Machine;

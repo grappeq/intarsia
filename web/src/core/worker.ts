@@ -191,6 +191,7 @@ const api: CoreApi = {
     return JSON.parse(wasm.exportSteps(JSON.stringify(project), JSON.stringify(stepIds)));
   },
   stepSides: (project) => JSON.parse(wasm.stepSides(JSON.stringify(project))),
+  materialHeld: (project) => JSON.parse(wasm.materialHeld(JSON.stringify(project))),
   checkFit: (project, stepId, given) => {
     giveParts(project, given, stepId);
     const check = wasm.checkFit(JSON.stringify(project), stepId);

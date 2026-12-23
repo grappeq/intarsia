@@ -4,6 +4,7 @@
 
 import type { Material, Step, StepSide, Task, TurnAxis, TurnStep } from "../core/types";
 import { movesKey, overAbout, turnFields, type Rot } from "../model/lie";
+import { axisTurnWords, isAxisTurn } from "./axisTurn";
 import { turnLies } from "./turnLies";
 import { newId, isByHand } from "./model";
 import { lieOf } from "../model/lying";
@@ -53,7 +54,7 @@ export const turnStepFor = (existing: Step[], change: Rot, material: Material = 
 
 /** The same step turned over about the other line, or the one said: a turn over by 180, whatever it was. */
 export function turnedAbout(step: Step, about: TurnAxis): Step {
-  return isTurn(step.task) ? { ...step, task: { type: "turn", about, angle: 180 } } : step;
+  return isTurn(step.task) && !isAxisTurn(step.task) ? { ...step, task: { type: "turn", about, angle: 180 } } : step;
 }
 
 /** Which two edges of the plate swap places: the one marked before the turn, and where it is after it. For a turn over about X or Y. */
@@ -85,6 +86,8 @@ export function turnSentence(about: TurnAxis, side: StepSide | undefined): strin
  * one after the other (`StepSide.moves`). Null where the core has not said it: nothing is made up.
  */
 export function turnSaid(task: TurnStep, side: StepSide | undefined, suppressed = false): string | null {
+  // The core's moves are words to a hand: of a turn the machine makes, only where it ends up is said.
+  if (isAxisTurn(task)) return side?.ends ?? axisTurnWords(task.to);
   const over = overAbout(task);
   const lies = side ? turnLies(task, side, suppressed) : null;
   if (over && (!side || !lies || keepsEdges(lies.before))) return turnSentence(over, side);

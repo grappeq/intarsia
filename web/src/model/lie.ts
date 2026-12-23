@@ -217,7 +217,9 @@ export const lieAfter = (before: Rot, task: Pick<TurnStep, "about" | "angle" | "
  * A text that changes with any change of a turn's moves, for what is asked again when they change. The moves as they are written,
  * so that a turn over about Y is "y180" as it always was.
  */
-export function movesKey(task: Pick<TurnStep, "about" | "angle" | "moves">): string {
+export function movesKey(task: Pick<TurnStep, "about" | "angle" | "moves" | "to">): string {
+  // A turn on the 4th axis: the angle it turns to.
+  if (task.to !== undefined) return `to${task.to}`;
   if (task.moves !== undefined) return `[${(task.moves as Move[]).map((m) => `${m?.about}${m?.angle}`).join("+")}]`;
   return `${task.about}${task.angle}`;
 }
