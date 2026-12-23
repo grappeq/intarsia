@@ -1,4 +1,5 @@
-// A new Facing after a turn over takes its depth from the part as it then lies, on the page and for an agent. Needs the
+// A new Facing after a turn over takes its depth from the part as it then lies, on the page and for an agent: the material over
+// the part, and its usual 0.5 mm where none lies over it, as a new facing has over a part that reaches the stock's top in the first lie. Needs the
 // page's copy of the core (`npm run wasm`) for the sides of the list.
 
 import { describe, expect, it, vi } from "vitest";
@@ -70,7 +71,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("a new facing aft
   for (const about of ["x", "y"] as const)
     for (const [lift, overAfter] of [[0, 0], [4, 4]] as const)
       for (const [how, add] of [["on the page", async (p: Project) => onThePage(p)], ["by an agent", byAgent]] as const) {
-        it(`lift ${lift}, turned about ${about}, added ${how}: does not cut into the part`, async () => {
+        it(`lift ${lift}, turned about ${about}, added ${how}: ${overAfter > 0 ? "goes down to the part" : "has the usual depth, not what lay over the part before the turn"}`, async () => {
           const { project } = setUp(lift, about);
           const made = await add(project);
           // Over the part: nothing lies over it to take (overAfter 0), so a facing has the usual depth; else down to its top.

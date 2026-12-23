@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, FacingOp, PlacedModel, Ring, Step } from "../core/types";
 import { modelBox } from "../state/arrange";
 import { facingDepthToPart, partTop, partTopLying, withDepthFollowing, withDepthToPart } from "./facingDepth";
-import { ALL_LIES, FIRST_LIE, moved, pointLying, sizeLying, upOf, type Move, type Rot } from "./lie";
+import { ALL_LIES, FIRST_LIE, lieOfAngle, moved, pointLying, sizeLying, upOf, type Move, type Rot } from "./lie";
 import { slantRotation } from "./slant";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -41,7 +41,7 @@ const topByCorners = (model: PlacedModel, lie: Rot): number => {
 describe("a part's top as the material lies", () => {
   it("is the highest of its corners in every one of the 24 lies", () => {
     expect(ALL_LIES).toHaveLength(24);
-    for (const lie of ALL_LIES) for (const model of [part(), part({ lift: 0 }), part({ turn: 90 }), part({ at: [0, 0], lift: 4 })]) expect(partTopLying(model, thick(lie), lie)).toBeCloseTo(topByCorners(model, lie), 9);
+    for (const lie of ALL_LIES) for (const model of [part(), part({ lift: 0 }), part({ turn: 90 }), part({ turn: 30 }), part({ at: [0, 0], lift: 4 })]) expect(partTopLying(model, thick(lie), lie)).toBeCloseTo(topByCorners(model, lie), 9);
   });
   it("is its first top with no lie named", () => {
     expect(partTopLying(part(), 10, null)).toBe(partTop(part()));
@@ -106,6 +106,25 @@ describe("a new facing's depth once the material is turned", () => {
       if (over > 0) expect(got).toBeCloseTo(over, 6);
       else expect(got).toBeNull();
     }
+  });
+
+  it("takes the shapes as they lie on the stock, the drawing scaled or mirrored, turned over as in the first lie", () => {
+    const over = lieBy({ about: "y", angle: 180 });
+    const shape: DesignRegion = { id: 5, layer: 0, outer: square(10, 10, 20, 20), holes: [] };
+    const small = (x: number, y: number) => [part({ at: [x, y], size: [4, 4, 6] })];
+    const under = (x: number, y: number, how: Partial<Design>) => facingDepthToPart(facing([5]), { ...design(small(x, y)), regions: [shape], ...how }, 10, over);
+    // Scaled by 2 the shape lies from 20 to 40 on a stock 110 by 70.
+    expect(under(25, 25, { width: 55, height: 35, scale: 2 })).toBe(1);
+    expect(under(12, 12, { width: 55, height: 35, scale: 2 })).toBeNull();
+    // Mirrored on a drawing 110 wide it lies from 90 to 100.
+    expect(under(92, 12, { mirror: true })).toBe(1);
+    expect(under(12, 12, { mirror: true })).toBeNull();
+  });
+
+  it("on the 4th axis at a quarter angle is as with the bar turned so by hand", () => {
+    expect(depth(lieOfAngle(0))).toBe(3);
+    expect(depth(lieOfAngle(180))).toBe(1);
+    for (const angle of [90, 270]) expect(depth(lieOfAngle(angle))).toBe(thick(lieOfAngle(angle)) - topByCorners(part(), lieOfAngle(angle)));
   });
 
   it("follows no part at a slant, nor where the rotation is none of the lies", () => {
