@@ -1213,6 +1213,64 @@ the same. Best / median / worst of 5 runs, of the best of four passes:
 - **In the normal suite** `what_is_said_reaches_no_further_than_a_box_seen_across` holds
   1.4, 2 and never less for every row, read and own, on 40 sections drawn 8 times finer.
 
+**A list with a slant in the built wasm** (2026-12-23, sub-slice 6f). The release build the
+page loads (`web/src/wasm`), run in node 24 and not in a browser, each list in a process of
+its own, through the call the page makes (`stockTimeline`). The memory is the wasm's own
+(`memory.buffer.byteLength`) after the list was taken through once from nothing; it only ever
+grows. The lying bar, 200 by 92 by 92, on a cell of 0.12 mm, no part in it; each direction
+a turn and a facing of the whole bar.
+
+| Directions cut | The wasm holds | Taking the list through from nothing |
+|---|---|---|
+| 6 | 283 MB | 5.5 s |
+| 12 | 525 MB | 12.9 s |
+| 24 | 743 MB | 28 s |
+| 36 | 952 MB | 42 s |
+| 48 | 1228 MB | 88 s |
+| 72 | 1752 MB | 280 s |
+
+- From 12 on each direction takes about 18 MB: its view, and the view up of the stocks kept,
+  of which the list keeps the last 24. The page starts at 1.4 MB.
+- **An edit holds nearly twice that**: the page keeps the timeline it shows until the next is
+  made. With the first facing of 36 deepened, so that all is cut again, the wasm holds
+  1858 MB, and 1869 after two more edits.
+- On a bar 65 square, on a cell of 0.1 mm, 12, 24 and 36 directions hold 519, 730 and 924 MB.
+- The memory is the same at every run. The times are of one run each, and the machine was
+  not quiet from 48 on: 36 directions took 42 s in two runs and 105 to 112 s in three.
+- **The warning begins past 36** from this memory: an edit at 36 holds just under half of the 4 GB
+  a wasm can have, and by the same growth one at some 70 would come near all of it (reasoned
+  from the table; where it gives out was not run). At 36 three quarters of a minute pass
+  before the list is first shown.
+- Not counted: the page's own copies of the pictures, and the maps of a part.
+
+**A turn to 30° added to the lying bar cut from 0°, 270°, 180° and 90°**, best / median /
+worst of 9 runs, the whole call (reading the project, every step's check of what is kept, the
+turn, its pictures). The list turned to 45° before its first cut, so that it had the slant's
+cells already:
+
+| | ms |
+|---|---|
+| The call with nothing added | 73 / 84 / 115 |
+| With the turn to 30° added | 278 / 302 / 372 |
+| With a turn back to 90° added after it | 162 / 184 / 209 |
+| The turn to 30° as the list's first slant: the cells laid anew (0.1 to 0.12 mm), all cut again | 1350 / 1443 / 1621 |
+| The stock looked at from 77° (`seenAtAngle`), the stock at hand | 85 / 93 / 136 |
+
+- So the turn itself takes about 0.2 s there, beside the 0.15 s it takes native.
+
+**Native, a turn as the list makes it** (the view up gone aside, the one that comes up, its
+underside, the cells open, the thinning; `views/tests/slant_measure.rs`), after the four quarter
+angles cut, best / median / worst, ms:
+
+| Cell | To 30° | The walk alone, all read | Back |
+|---|---|---|---|
+| 0.12 mm | 133 / 148 / 172 | 167 / 169 / 199 | 52 / 57 / 71 |
+| 0.1 mm | 209 / 218 / 267 | 251 / 260 / 289 | 79 / 82 / 85 |
+
+**The lying bar with most of it cut away**, carved from the four quarter angles as above, the same
+turn as the list makes it, native, 5 runs: 2456 / 2477 / 2545 ms at 0.12 mm, 4268 / 4343 / 4349 ms at 0.1.
+In the wasm that is not measured.
+
 ### Not settled by reading
 
 - **Who makes a part's map for an edge**: settled in slice 5b, see "Slice 5b is built"
@@ -1226,15 +1284,17 @@ the same. Best / median / worst of 5 runs, of the best of four passes:
   owner, 2026-12-22).
 - **Every number said of a slant**: the time native, the reach past what stands and the
   memory are answered in "Measured", and so are a bar with most of it cut away and the
-  skins that are not there (the dated part "The core's walk with its rules"). Still open:
-  the time in the page, and a turn as the list makes it (the walk only reads).
+  skins that are not there (the dated part "The core's walk with its rules"). A turn as the
+  list makes it, and the time and the memory in the built wasm, are in "A list with a slant in
+  the built wasm". Still open: the same in a browser's tab, with the page's own copies.
 
 ## Slice 6, as designed
 
 Designed on 2026-12-22, before building, from the code as it is on main at `6e5a297` and
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
 **6a to 6e are built and on main (6a and 6b since 2026-12-22, 6c to 6e since
-2026-12-23); the rest is not built, and nothing is tried on the machine**; what is
+2026-12-23), 6f is built (2026-12-23); the rest is not built, and nothing is tried on the
+machine**; what is
 reasoned and not measured says so. **The
 owner gave their word on the page's mockup on 2026-12-22**, after four comments that
 were taken into it: the page is built from it as it stands, in 6i and 6j, once the core
@@ -1298,10 +1358,13 @@ holds: build by it and say in the report which sentence was stale.
   any slant is laid from the axis and read by the walk throughout; it says nothing of
   what is left between, of what joins, or of whether tabs hold, at its quarter angles
   either, and says material left only where more than two cells of it stand, until 6g
-  has measured that number.
+  has measured that number. At its quarter angles it is checked against the part; at a
+  slant it is not, until 6g.
+- At a slant only a facing of all of the bar is built, until 6h: steps on drawn shapes and on a
+  part's are refused there.
 - A side is a stretch of steps cut from one direction. A turn to the angle the bar is
   at is allowed and begins none.
-- No bound on the directions a list cuts from: past about 36 it warns and still builds.
+- No bound on the directions a list cuts from: past 36 it warns and still builds.
 - A round bar's fresh view is the arch of the bar; drawn shapes on it are cut from the
   crown down.
 - A tool or holder that would hit the chuck or the tailstock, or pass nearer than the
@@ -1325,7 +1388,8 @@ holds: build by it and say in the report which sentence was stale.
   and `axis.rs` (what the page is given of the bar and the module).
 - Whether a step writes moves is `Task::cuts`; `Task::turns_on_axis` is a turn to an
   angle.
-- The walk (`views/walk.rs`) is called by no list. It makes none of slice 5c's runs
+- The walk (`views/walk.rs`) reads every list with a slant (`views/by_angle.rs`), on 6f's
+  branch until it is merged. It makes none of slice 5c's runs
   (`views/runs.rs`, `views/own.rs`) and calls neither.
 
 **The page**
@@ -1490,12 +1554,15 @@ the bar's work starts from main with 5c merged.
   finds side 1's cuts now. Two directions are the same where their angles are, to the
   thousandth.
 - **A view at a slant that no step cut on is not kept**: it is made anew if the bar
-  comes there again. So a turn passed through costs no memory.
+  comes there again. So a turn passed through costs no memory. Of an edge passed with
+  no cut, two at most, the cells that stood lower than the bar uncut are kept
+  (`Passed` in `views/by_angle.rs`), so that the end can hold it against the part.
 - **No bound on the directions cut in one list** (decided 2026-12-22). Six hold 52 MB at
   the slant's cell and 75 MB at 0.1 mm ("Measured"), so each costs about 8 to 12 MB and
-  its share of the time. Past about 36 directions the list warns, in one line, that it
-  will be slow and heavy, and still builds. Where the page's memory gives out is not
-  measured: 6f measures it and sets the number the warning begins at.
+  its share of the time. Past 36 directions cut the list warns, in one line on the step
+  that cuts from the 37th, and still builds (`axis/directions.rs`). In the built wasm a list
+  holds about 18 MB more with each direction, the stocks kept at its steps with it, and
+  0.95 GB at 36: "Measured", "A list with a slant in the built wasm".
 - **A turn to the angle the bar is at begins no side** (decided 2026-12-22): it is
   allowed, stays in the list as a step that says the bar is there already, and the steps
   after it are on the side they were on. A side is a stretch of steps cut from one
@@ -1519,6 +1586,10 @@ the bar's work starts from main with 5c merged.
   that no view holds more cells than a stock does today: `Grid::of_lies` (`against.rs`)
   takes the size each lying sees, where it takes each lie's face. The lying bar of
   "Measured" has 0.1 mm at quarter angles and 0.12 at a slant.
+- **The rows are laid out from the middle and rounded up**, so the first begins off the
+  bar's lower corner by up to a cell; the one sheet has them from the corner. A part's map
+  is made on the same rows (`between/laying.rs`), as each lying has them, and its key says
+  where they begin. `Grid::of` still answers as for the one sheet.
 
 Where it meets the code: `against.rs` (`Grid::of_lies`, `Grid::as_lying`, `Grid::of`),
 `sheet.rs` (untouched: the laying from the axis is new, beside it), `views/mod.rs`.
@@ -1526,7 +1597,7 @@ Where it meets the code: `against.rs` (`Grid::of_lies`, `Grid::as_lying`, `Grid:
 ### The walk, and where two cuts meet
 
 The walk is in the core (`views/walk.rs`) as the reader of a list with a slant, built in
-6b from the prototype's; 6f calls it. Down each column of the view that comes up, a row
+6b from the prototype's; since 6f every turn of such a list calls it. Down each column of the view that comes up, a row
 along X at a time, box by box: every other view is asked whether the box lies wholly
 above its surface, to the first box of which none says so. The view's own height stands
 where that is lower. The underside is found the same way from below.
@@ -1904,8 +1975,10 @@ Where it meets the code: a new file beside `sim/holder.rs` for the two cylinders
 - **In a list with a slant among its directions, what is left between, what still joins
   and the tabs held are not said at all**, at its quarter angles either, in words and as
   a fact. Such a list is read by the walk, which makes none of slice 5c's runs
-  (`views/runs.rs` on its branch): a column would be read as solid from its top to its
-  underside, and a hole from 90° between two faces missed. Found by the reviewer.
+  (`views/runs.rs`): a column would be read as solid from its top to its
+  underside, and a hole from 90° between two faces missed. Found by the reviewer. As
+  built (6f): the fact is `Unsaid::HasSlant` (`hasSlant`), the words are in
+  `between/slant.rs`, and each step with tabs in such a list has a warning of one line.
 - **A round bar at 90° or 270°** has no edge's page: its shapes there are those of a
   direction, as at a slant, though its stock is read by the cubes.
 - **A part's shapes of a direction** lie on that direction's page: the bar seen from
@@ -1927,6 +2000,16 @@ Where it meets the code: a new file beside `sim/holder.rs` for the two cylinders
 "Any angle" reasons it; slice 5b built the part of it that an edge needs. What slice 6
 adds:
 
+- **At the quarter angles of a list with a slant the check is made** (built in 6f): cuts
+  into the part as in any list, material left only where more than two cells stand
+  (`edge_maps::least_said_with_a_slant`). A side at a slant is named as not checked, and what is
+  cut there is said where a quarter angle sees it at its end. An edge whose steps found the
+  material already gone is checked as any edge is, on how it stood when it was last up. A
+  part's shape is judged from the smallest difference, not from the two cells: a skin that
+  thin still holds an outline or closes a way through, and nothing else in such a list says
+  so. So the end may say nothing left where a shape reads partly cut. 6g opens it at
+  `edge_maps::edge_lies`, which passes a slant over, `between::seen`, which gives it no
+  maps, and `Sides::up`, which has no face for it.
 - **A part's map for each direction a step cuts on**, made from its triangles turned
   about the axis (`triangles_turned`, as built), on the grid of that direction's view.
   Slice 5b's way of making and keeping them stays: the page's one call, a key for each,
@@ -2000,7 +2083,7 @@ merged. None splits a long file; `project.rs`, `timeline.rs` and `commands.ts` t
 what cannot live elsewhere.
 
 6a to 6e are built and on main: 6a and 6b since 2026-12-22, 6c, 6d and 6e since
-2026-12-23.
+2026-12-23. 6f is built, 2026-12-23.
 
 | | What | Builder | Starts after |
 |---|---|---|---|
@@ -2009,7 +2092,7 @@ what cannot live elsewhere.
 | 6c | The A word: the move, the post, the reader, the lint, the height of travel, the header. On main 2026-12-23 | builder-core | 6a |
 | 6d | The chuck and the tailstock, and the reach. On main 2026-12-23 | builder-core | 6a; beside 6c |
 | 6e | The round bar at quarter angles. On main 2026-12-23 | builder-core | 6a; beside 6c or 6d |
-| 6f | A list turns to a slant: the lying, the cells laid from the axis, the stock | builder-core | 6a, 6b, 6e |
+| 6f | A list turns to a slant: the lying, the cells laid from the axis, the stock. Built 2026-12-23 | builder-core | 6a, 6b, 6e |
 | 6g | The check against the part by direction | builder-core | 6f |
 | 6h | A part's shapes of a direction, and the face brought up | builder-core | 6f; beside 6g, which it shares no file with |
 | 6i | The page and the agent's commands at quarter angles | builder | 6a, 6c, 6d, 6e; the owner's word on the mockup is given |
@@ -2153,27 +2236,32 @@ few each in `build/pocket.rs`, `drill.rs`, `facing.rs`, `chamfer.rs`, `thread.rs
 `contour.rs`, new files in `axis/` (the crown, a round bar's tabs), `inlay-wasm`'s
 `axis.rs` and `seen.rs`, and `docs/formats.md`.
 
-**6f. A list turns to a slant.** The slant and the lying, the views kept by direction,
+**6f. A list turns to a slant.** Built, 2026-12-23, in three parts. The slant and the lying, the views kept by direction,
 the cells laid from the axis and sized by the widest view, the walk of 6b at every turn
 of such a list, the fresh view and the underside at a slant, the warning past many directions,
 the stock given by angle. Steps on drawn shapes and on a part's shapes are refused at a
 slant until 6h: a slant can be cut in tests through the simulation, and by a step that
-takes neither.
+takes neither: as built, a facing with no shapes is the only one. The check against the
+part, which 6g was to bring to such a list, is made at its quarter angles since the third part.
 *Done when*: a hole cut at 30° into a rectangular bar shows in the stock at 0°, and one
 at 0° shows at 30°, each within two cells of where it is; the bar turned to 30° and back
 with no cut is the bar it was, to the bit; a step with tabs in a list with a slant is
 built, and its detail says the tabs are not checked; a list cut from 37 directions builds and
 warns in one line, and how much memory a list of 12, 24 and 36 directions holds in the
-page is written here; a list at 0°, 90° and 30° never says less than
+page is written here (525, 743 and 952 MB in the built wasm); a list at 0°, 90° and 30° never says less than
 a cross-section drawn fine holds; a list of quarter angles alone gives the stocks it gave
 before this sub-slice, to the bit; the time of a turn to 30° in the page, on the lying
-bar after four directions cut, is written here.
+bar after four directions cut, is written here (278 / 302 / 372 ms in the built wasm for the
+whole call, of which 73 / 84 / 115 with no turn added; both in "Measured").
 *May touch*: new files in `turn/` and `views/`, `turn/lie.rs` (the refusal of a slant
 goes), `turn/mod.rs` (`lies`, `step_sides`), `views/mod.rs`, `views/cubes.rs` only for
 what a view is kept by (`Side.face`, `axis_of`), `against.rs` (`Grid`), `timeline.rs` at
 the turn, `between/` only where it takes a `Lie` and to say nothing in a list with a
 slant, `inlay-wasm` (`sides.rs`, `seen.rs`).
 *Leaves alone*: `sheet.rs`, what the cubes read and how, `post/`, `gcode.rs`, `web/`.
+*Built, its third part also took*: `axis/directions.rs`, `between/laying.rs`, `between/slant.rs`,
+`timeline/from_angle.rs`, `inlay-wasm`'s `from_angle.rs`, `lib.rs` and the gate's test, the key of
+a part's map in `against.rs`, and `docs/formats.md`.
 
 **6g. The check against the part by direction.**
 *Done when*: a hole cut 0.3 mm too deep into a part's face that stands at 30° to the bar,

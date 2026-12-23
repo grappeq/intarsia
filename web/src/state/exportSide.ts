@@ -5,6 +5,7 @@ import type { StepSide, TurnAxis } from "../core/types";
 import { fmt } from "./model";
 import { originShort, type Origin } from "./origin";
 import { lieOf } from "../model/lying";
+import { coreAngle, isSlantRotation } from "../model/slant";
 import { fileSide, onEdge, sizeOnSide } from "./sideWords";
 import { turnWhat } from "./turnLine";
 import type { TurnStep } from "../core/types";
@@ -45,7 +46,7 @@ export function fileSideLines(
   return {
     head: `· ${said} · ${where}`,
     depths:
-      origin.z === "top"
+      origin.z === "top" && !isSlantRotation(side.rotation)
         ? `· depths count on material ${standsTall}`
         : null,
   };
@@ -60,7 +61,7 @@ export function byHandWords(task: {
   to?: number;
 }, side?: Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>, suppressed = false): string {
   if (task.type !== "turn") return "by hand";
-  if (task.to !== undefined) return `on the axis, to ${task.to}°`;
+  if (task.to !== undefined) return `on the axis, to ${coreAngle(task.to)}°`;
   const what = turnWhat(task, side, suppressed);
   return what ? `by hand, ${what}` : "by hand";
 }

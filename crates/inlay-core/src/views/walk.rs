@@ -26,6 +26,8 @@
 //! [`SLIVER`] of a surface counts as cut; nothing else is rounded towards
 //! less material.
 
+use std::borrow::Borrow;
+
 use crate::sim::{cells_along, HeightMap};
 
 pub(in crate::views) mod rules;
@@ -73,7 +75,7 @@ impl Section for Rectangle {
 }
 
 /// A bar `len` mm long along X, on cells of `cell` mm.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Bar<S> {
     pub len: f64,
     pub cell: f64,
@@ -81,7 +83,7 @@ pub(crate) struct Bar<S> {
 }
 
 /// The bar as cut from one direction.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct View {
     pub angle: f64,
     pub map: HeightMap,
@@ -96,7 +98,7 @@ fn turn(angle: f64) -> (f64, f64) {
 impl<S: Section> Bar<S> {
     /// How a view at an angle is laid across: how many rows, and where the
     /// first begins, as many to each side of the axis.
-    fn rows(&self, angle: f64) -> (usize, f64) {
+    pub(super) fn rows(&self, angle: f64) -> (usize, f64) {
         let ny = (2.0 * self.section.half(angle)[0] / self.cell - 1e-6).ceil().max(1.0) as usize;
         (ny, -(ny as f64) * self.cell / 2.0)
     }
@@ -160,10 +162,11 @@ fn over(map: &HeightMap, u0: f64, u1: f64) -> Option<(usize, usize)> {
 /// [`Bar::fresh`] where its direction never was; that it is in `views` too
 /// changes nothing. Panics where a view, `up` too, is not laid as
 /// [`Bar::fresh`] lays it. Returns how many boxes were asked, for measuring.
-pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[View], up: &mut View) -> usize {
+pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], up: &mut View) -> usize {
+    let views: Vec<&View> = views.iter().map(Borrow::borrow).collect();
     let (nx, ny, cell) = (up.map.nx, up.map.ny, bar.cell);
     let high = bar.section.half(up.angle)[1];
-    views.iter().chain([&*up]).for_each(|view| bar.hold_laid(view));
+    views.iter().copied().chain([&*up]).for_each(|view| bar.hold_laid(view));
     let turned: Vec<Turned> = views
         .iter()
         .map(|v| {
@@ -171,7 +174,7 @@ pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[View], up: &mut View) -> u
             Turned { c, s, top: bar.section.half(v.angle)[1] }
         })
         .collect();
-    let mut rules = Rules::new(bar, views, &turned, up.angle);
+    let mut rules = Rules::new(bar, &views, &turned, up.angle);
     let layers = (2.0 * high / cell).ceil() as usize + 1;
     // The columns of a row that start at each box, as chains.
     let none = u32::MAX;
@@ -258,8 +261,14 @@ pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[View], up: &mut View) -> u
 /// as [`walk`] does and gives its heights in the cells of the view up. A cell
 /// with no material left has its underside at 0, the highest of the bar,
 /// exactly, and no other cell has.
-pub(crate) fn underside<S: Section>(bar: &Bar<S>, views: &[View], below: &mut View) -> Vec<f32> {
+pub(crate) fn underside<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], below: &mut View) -> Vec<f32> {
     walk(bar, views, below);
+    from_below(bar, below)
+}
+
+/// The heights of the view half a turn round, `below`, as they are, as the
+/// underside in the cells of the view up: see [`underside`].
+pub(super) fn from_below<S: Section>(bar: &Bar<S>, below: &View) -> Vec<f32> {
     let t = 2.0 * bar.section.half(below.angle)[1];
     let through = -t as f32;
     let under = |z: &f32| if *z <= through { 0.0 } else { (-t - f64::from(*z)) as f32 };

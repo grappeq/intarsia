@@ -3,7 +3,7 @@
 // (`axis/refused.rs`, `validate`), and `axisKept` holds every other change of a project to the same. Free of the window.
 
 import type { BarShape, Material, Project, Step, TurnStep } from "../core/types";
-import { barAngle, isAxisTurn, QUARTER_ANGLES } from "./axisTurn";
+import { barAngle, isAxisTurn, nextQuarter, QUARTER_ANGLES } from "./axisTurn";
 import { AXIS_DEFAULTS, axisSizeRefusal, type AxisSize } from "./machineAxis";
 import { fmt, newId } from "./model";
 import { newTurn, newTurnName } from "./turnPanel";
@@ -159,7 +159,7 @@ export function setTailstock(project: Project, on: boolean): AxisResult {
 
 /** A new turn on the axis, to the next quarter from where the bar is at the end of the list, by the name no turn has yet. */
 export function newAxisTurn(steps: readonly Step[], material: Material = "hardwood"): Step {
-  return { id: newId(), name: newTurnName(steps), material, regionIds: [], task: { type: "turn", to: (barAngle(steps) + 90) % 360 } };
+  return { id: newId(), name: newTurnName(steps), material, regionIds: [], task: { type: "turn", to: nextQuarter(barAngle(steps)) } };
 }
 
 /** The turn a new one is in this project: on the axis to an angle, on the bed by hand. */

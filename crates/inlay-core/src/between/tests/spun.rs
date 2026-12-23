@@ -61,7 +61,7 @@ fn the_brass_case_spun_at_the_end_says_what_it_said() {
         assert_eq!(t.steps[2].warnings, kept.steps[2].warnings, "{angle}");
         // Side 3 is side 2 spun: it has the end side 2 had.
         assert_eq!(part.turned.sides.len(), 3);
-        assert_eq!(part.turned.sides[2].face, Face::Bottom);
+        assert_eq!(part.turned.sides[2].face, Some(Face::Bottom));
         assert_eq!(json(&part.turned.sides[2].end), json(&was.turned.sides[1].end), "{angle}");
         assert_eq!(json(&part.turned.sides[2].places), json(&was.turned.sides[1].places), "{angle}");
         assert!(part.turned.sides[1].end.is_none());

@@ -6,6 +6,7 @@ import type { StepSide } from "../core/types";
 import { FIRST_LIE, sizeLying, type Rot } from "./lie";
 import { isFirstLie, lieOf, shownLying, type Size } from "./lying";
 import type { Shown } from "./shown";
+import { isSlantRotation } from "./slant";
 
 /** The size of the material as it first lay: the drawing as placed on the stock, and the stock's thickness, mm. */
 export const sizeOfStock = (design: { width: number; height: number; scale: number }, thickness: number): Size => [design.width * design.scale, design.height * design.scale, thickness];
@@ -16,6 +17,8 @@ export const sizeOfStock = (design: { width: number; height: number; scale: numb
  */
 export function partsAtStep(parts: readonly Shown[], sides: readonly StepSide[], stepId: string | null | undefined, size: Size): Shown[] {
   const side = stepId ? sides.find((one) => one.stepId === stepId) : undefined;
+  // At a slant the page cannot turn a part with the stock: none is shown, rather than one lying as it did not.
+  if (isSlantRotation(side?.rotation)) return [];
   const lie = side ? lieOf(side.rotation) : null;
   return lie && !isFirstLie(lie) ? shownLying(parts, lie, size) : (parts as Shown[]);
 }

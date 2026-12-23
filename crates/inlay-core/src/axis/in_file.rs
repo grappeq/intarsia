@@ -44,7 +44,10 @@ impl InFile {
         let in_chuck = bar.in_chuck.ok_or(IN_CHUCK)?;
         let module = module_of(project);
         let [_, deep, thick] = crate::views::size_of(project);
-        let (what, widest) = Widest::of(swept(bar.shape, deep, thick), &module, bar.tailstock);
+        // At a slant the page and the thickness are those of the box round the
+        // bar, which sweeps more than the bar does.
+        let sweeps = bar.slanted.map_or_else(|| swept(bar.shape, deep, thick), |bar| bar.sweeps());
+        let (what, widest) = Widest::of(sweeps, &module, bar.tailstock);
         Ok(Some(InFile {
             x0: in_chuck - module.jaws_face,
             widest,

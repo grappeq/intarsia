@@ -135,6 +135,91 @@ fn time_a_turn_to_a_slant_upright() {
     time_a_turn(UPRIGHT);
 }
 
+/// The stock of a list with a slant, the bar cut from each of `set` in turn
+/// as the measurements above cut it.
+fn listed(cell: f64, set: &[f64]) -> Workpiece {
+    listed_by(cell, set, cut)
+}
+
+/// The same, each view up cut by `cut`, given which it is and how high the bar
+/// stands.
+fn listed_by(cell: f64, set: &[f64], cut: impl Fn(&mut crate::sim::HeightMap, usize, f64)) -> Workpiece {
+    let [_, deep, thick] = LYING;
+    let section = Shape::Rectangular { deep, thick };
+    let mut stock = Workpiece::first_by_angle(section, LYING, cell, false, 5);
+    for (k, &angle) in set.iter().enumerate() {
+        if angle != 0.0 {
+            stock.turn_to(lying(angle), LYING, 5);
+        }
+        cut(&mut stock.map, k, section.seen(angle)[1]);
+        stock.after_cut(None);
+    }
+    stock
+}
+
+fn lying(angle: f64) -> Lying {
+    Lying::at(crate::axis::Angle::of(angle).unwrap())
+}
+
+/// The time of a turn to 30 degrees as a list makes it: the view up gone
+/// aside, the view that comes up, its underside, the cells open and the
+/// underside thinned; and of the turn back with nothing cut there.
+///
+/// Of the bar cut from the four quarter angles, best, median and worst, beside
+/// all a turn reads by the walk alone (`time_a_turn_to_a_slant_lying`), which
+/// reads the four other views too:
+///
+/// | Cell | To 30, as the list makes it | The walk alone, all read | Back |
+/// |---|---|---|---|
+/// | 0.12 mm | 133 / 148 / 172 ms | 167 / 169 / 199 ms | 52 / 57 / 71 ms |
+/// | 0.1 mm | 209 / 218 / 267 ms | 251 / 260 / 289 ms | 79 / 82 / 85 ms |
+#[test]
+#[ignore = "a measurement, run by hand in release"]
+fn time_a_turn_to_a_slant_as_a_list_makes_it() {
+    for cell in cells(LYING) {
+        println!("\n{LYING:?}, cell {cell}: best / median / worst of {RUNS} runs");
+        for set in SETS {
+            let stock = listed(cell, set);
+            let turned = |stock: &Workpiece, to: f64| {
+                let mut stock = stock.clone();
+                let start = Instant::now();
+                stock.turn_to(lying(to), LYING, 5);
+                (ms(start), stock)
+            };
+            let there = turned(&stock, 30.0).1;
+            let back = set[set.len() - 1];
+            println!("  cut from {set:?}: to 30 {}, back to {back} {}", timed(|| turned(&stock, 30.0).0), timed(|| turned(&there, back).0));
+        }
+    }
+}
+
+/// The time of a turn to 30 degrees as a list makes it, on the lying bar with
+/// most of it cut away from the four quarter angles, in waves as [`carved`]
+/// has them.
+///
+/// Best, median and worst of 5: 2456 / 2477 / 2545 ms at 0.12 mm, 4268 / 4343 / 4349 ms at 0.1.
+#[test]
+#[ignore = "a measurement, run by hand in release"]
+fn time_a_turn_as_a_list_makes_it_of_a_bar_mostly_cut_away() {
+    for cell in cells(LYING) {
+        let carve = |map: &mut crate::sim::HeightMap, k: usize, high: f64| {
+            let (nx, cell) = (map.nx, map.cell);
+            for (at, z) in map.z.iter_mut().enumerate() {
+                let [x, u] = [at % nx, at / nx].map(|n| n as f64 * cell);
+                *z = z.min((-0.325 * high + 3.0 * (x / 7.0 + 90.0 * k as f64).sin() + 2.0 * (u / 5.0).cos()) as f32);
+            }
+        };
+        let stock = listed_by(cell, SETS[3], carve);
+        let took = timed_by(5, || {
+            let mut stock = stock.clone();
+            let start = Instant::now();
+            stock.turn_to(lying(30.0), LYING, 5);
+            ms(start)
+        });
+        println!("{LYING:?}, cell {cell}, carved from the four quarters, 5 runs, as the list makes it: {took}");
+    }
+}
+
 /// The same turns read on squares.
 #[test]
 #[ignore = "a measurement, run by hand in release"]

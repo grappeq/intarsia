@@ -156,14 +156,14 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
     const onlyTheWeb = !!left && !!between && between.between.includes(side.side) && usable(between.thickest) && Math.abs(left.most - between.thickest) < 0.01;
     if (left && usable(left.most) && !onlyTheWeb) {
       const onEdge = isEdgeFace(side.face);
-      const { drill, rest } = splitLeft(side, onEdge && edge ? edge.drilled(side.face) : []);
+      const { drill, rest } = splitLeft(side, onEdge && edge ? edge.drilled(side.face!) : []);
       // While the outline is not cut, what stands over an edge is mostly the stock round the part: said quietly, and not counted.
       if (rest && onEdge && edge?.outlineNotCut) {
         facts.push({
           key: `side${side.side}-left`,
           tone: "quiet",
           text: `${label} · Uncut over the edge: up to ${mmShort(rest.most)} mm`,
-          title: `Seen from the ${faceShort(side.face)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest)}. The outline is not cut yet, so most of it is the stock around the part.`,
+          title: `Seen from the ${faceShort(side.face!)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest)}. The outline is not cut yet, so most of it is the stock around the part.`,
           go: say.toEnd,
         });
       } else if (rest) {

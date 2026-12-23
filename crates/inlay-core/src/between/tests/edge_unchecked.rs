@@ -99,7 +99,7 @@ fn neither_map(back: f64, first: f64, second: f64, held: Option<f64>) {
     assert_eq!(none.not_said, [vec![names], full.not_said.clone()].concat(), "{why}");
     for k in [2, 4] {
         let side = side_of(&p, none, k);
-        assert_eq!(side.face, Face::Front, "{why}");
+        assert_eq!(side.face, Some(Face::Front), "{why}");
         assert!(side.not_checked && side.tied.is_none() && side.drawn.is_none() && side.end.is_none() && side.places.is_none(), "{why}: {side:?}");
         assert!(without.steps[k].against.is_empty(), "{why}: {:?}", without.steps[k].against);
     }
@@ -107,7 +107,7 @@ fn neither_map(back: f64, first: f64, second: f64, held: Option<f64>) {
     // The rest of the end is as with the maps: the faces' own checks, the
     // end seen from the face first up, and what stands between the sides and
     // what still joins, which are said again once a face is up.
-    let others = |t: &TurnedCheck| t.sides.iter().filter(|s| s.face != Face::Front).cloned().collect::<Vec<_>>();
+    let others = |t: &TurnedCheck| t.sides.iter().filter(|s| s.face != Some(Face::Front)).cloned().collect::<Vec<_>>();
     assert_eq!(others(none), others(full), "{why}");
     assert_eq!(none.sides.len(), full.sides.len(), "{why}");
     let faces = others(none);

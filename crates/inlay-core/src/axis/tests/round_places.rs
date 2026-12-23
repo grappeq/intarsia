@@ -14,7 +14,7 @@ use crate::timeline::timeline;
 /// Turned to `degrees`, `outer` pocketed `depth` deep.
 fn round(across: f64, degrees: f64, depth: f64, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = round_bar(across, vec![outer], vec![to("t", degrees), pocket("cut", 0, depth)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, slanted: None });
     p.validate().unwrap();
     p
 }
@@ -28,7 +28,7 @@ fn middle(across: f64, outer: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 /// pocketed there.
 fn on_an_edge(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = pocketed(degrees, region, outer, tailstock);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, slanted: None });
     p.base.thickness = p.design.as_ref().unwrap().height;
     p.validate().unwrap();
     p

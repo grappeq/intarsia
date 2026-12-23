@@ -16,6 +16,11 @@ fn small() -> (ModelMap, Grid, [f64; 3]) {
     (map, grid, [20.0, 10.0, 4.0])
 }
 
+/// The one sheet a stock `size` large lies on, on `grid`.
+fn sheet(grid: Grid, size: [f64; 3]) -> laying::Laying {
+    laying::Laying::on_the_sheet(grid, size)
+}
+
 /// Turned over, each cell of the part seen is the cell of its own map the
 /// stock's views read it from, upside down: its top the own underside, its
 /// underside the own top.
@@ -25,7 +30,7 @@ fn turned_over_the_part_is_seen_upside_down_cell_for_cell() {
     for about in [Axis::X, Axis::Y] {
         let lie = Lie::FIRST.turned(crate::turn::Turn::over(about));
         let (mut cache, mut used) = (Seen::default(), Vec::new());
-        let seen = cache.map(&mut used, &own, lie, lie.up(), size);
+        let seen = cache.map(&mut used, &own, lie, lie.up(), &sheet(grid, size));
         let flip = Flip::on(Lie::FIRST, lie, grid.nx, grid.ny);
         let (mut cells, mut recessed) = (0, 0);
         for j in 0..grid.ny {
@@ -44,7 +49,7 @@ fn turned_over_the_part_is_seen_upside_down_cell_for_cell() {
         assert!(cells > 20_000 && recessed > 5_000, "{cells} {recessed}");
         assert_eq!(seen.bottom(), -4.0);
         // Asked again, the one made is given.
-        let again = cache.map(&mut used, &own, lie, lie.up(), size);
+        let again = cache.map(&mut used, &own, lie, lie.up(), &sheet(grid, size));
         assert!(Rc::ptr_eq(&seen, &again), "kept");
     }
 }
@@ -56,7 +61,7 @@ fn turned_over_the_part_is_seen_upside_down_cell_for_cell() {
 fn the_part_seen_turned_lies_where_the_material_does() {
     let (own, grid, size) = small();
     let lie = Lie::FIRST.turned(crate::turn::Turn::over(Axis::Y));
-    let seen = Seen::default().map(&mut Vec::new(), &own, lie, lie.up(), size);
+    let seen = Seen::default().map(&mut Vec::new(), &own, lie, lie.up(), &sheet(grid, size));
     let column = |x: f64| (x / grid.cell) as usize;
     let row = (5.0 / grid.cell) as usize;
     assert!(seen.at(column(17.9), row).top.is_some() && seen.at(column(18.1), row).top.is_none());
@@ -90,14 +95,14 @@ fn the_part_seen_is_made_anew_for_a_size_edited_on_the_same_grid() {
     let (own, grid, size) = small();
     let lie = Lie::FIRST.turned(crate::turn::Turn::over(Axis::Y));
     let (mut cache, mut used) = (Seen::default(), Vec::new());
-    let first = cache.map(&mut used, &own, lie, lie.up(), size);
+    let first = cache.map(&mut used, &own, lie, lie.up(), &sheet(grid, size));
     cache.maps = used;
     let wider = [size[0] + 0.01, size[1], size[2]];
     assert_eq!(Grid::of_stock(wider[0], wider[1]), grid, "the same grid");
     let mut used = Vec::new();
-    let again = cache.map(&mut used, &own, lie, lie.up(), wider);
+    let again = cache.map(&mut used, &own, lie, lie.up(), &sheet(grid, wider));
     assert!(!Rc::ptr_eq(&first, &again), "made anew");
-    let cold = Seen::default().map(&mut Vec::new(), &own, lie, lie.up(), wider);
+    let cold = Seen::default().map(&mut Vec::new(), &own, lie, lie.up(), &sheet(grid, wider));
     assert_eq!((again.key(), again.window()), (cold.key(), cold.window()));
     assert_ne!(again.key(), first.key());
 }

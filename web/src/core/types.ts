@@ -931,7 +931,7 @@ export interface TurnStep {
   moves?: TurnMove[];
   /**
    * A turn on the 4th axis (version 25), made by the machine inside a file: the angle the bar is turned to, degrees from how it
-   * first lay, whatever turns stand above. 0, 90, 180 or 270. Never with `about`, `angle` or `moves`; only where the stock is held
+   * first lay, whatever turns stand above. Any angle; none of 0, 90, 180 and 270 is a slant. Never with `about`, `angle` or `moves`; only where the stock is held
    * on the axis, where a turn by hand is refused.
    */
   to?: number;
@@ -983,16 +983,16 @@ export interface StepSide {
   side: number;
   /** What the core calls it: "side 2". */
   sideName: string;
-  /** The face of the material, as it first lay, that is up. */
-  face: Face;
+  /** The face of the material, as it first lay, that is up. Null at a slant (the bar on the 4th axis at none of 0, 90, 180, 270), where none is. */
+  face: Face | null;
   /** The face up and the face at the front, as the material first lay. Missing from an older core. */
-  up?: Face;
-  front?: Face;
+  up?: Face | null;
+  front?: Face | null;
   /** How many turns that count stand at or above the step: 0 before the first. */
   stretch: number;
   /** How the material lies in words against how it first lay; null for the first lie. */
   lie: string | null;
-  /** The rotation of the first lie into this one, row by row: a direction v of the first lie is rotation x v. */
+  /** The rotation of the first lie into this one, row by row: a direction v of the first lie is rotation x v. Whole numbers but at a slant. */
   rotation: number[][];
   /** How large the material is as it lies: width, depth and thickness, mm. Missing from an older core. */
   size?: [number, number, number];
@@ -1589,8 +1589,8 @@ export interface PartChecked {
   notSaid?: string[];
   /** The sides, by number, whose cuts were not checked against the part: those the material stood on an edge on and a step cut on, where the part as that edge sees it was not at hand, to the end of the list. A fact, not a warning. */
   notCheckedOn?: number[];
-  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge. A fact, not a warning. */
-  betweenUnsaid?: "endsOnEdge";
+  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or the list turns the bar to a slant. A fact, not a warning. */
+  betweenUnsaid?: "endsOnEdge" | "hasSlant";
 }
 
 /** A part as one side of a list that turns the material cuts it. */
@@ -1598,7 +1598,9 @@ export interface SideChecked {
   side: number;
   /** The core's name for it: "side 2". */
   sideName: string;
-  face: Face;
+  /** Null on a side at a slant, which then says its angle. */
+  face: Face | null;
+  angle?: number;
   /** The worst any step of this side tied to the model took of the part, and the worst any drawn step of it did. */
   tied: (Found & { stepId: string }) | null;
   drawn: (Found & { stepId: string }) | null;

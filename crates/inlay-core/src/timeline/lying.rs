@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use super::Workpiece;
 use crate::geom::Point;
 use crate::project::Project;
-use crate::turn::Lie;
+use crate::turn::Lying as Lies;
 
 /// The material as it lies at a step.
 pub(super) struct Lying<'a> {
@@ -17,7 +17,7 @@ pub(super) struct Lying<'a> {
     /// Where the step's side begins in the list: its turn, or 0.
     pub(super) start: usize,
     /// The lie, and the material's size as it first lay: none before a turn.
-    turned: Option<(Lie, [f64; 3])>,
+    turned: Option<(Lies, [f64; 3])>,
 }
 
 impl<'a> Lying<'a> {
@@ -34,22 +34,23 @@ impl<'a> Lying<'a> {
         Some(Lying {
             project: crate::turn::as_it_lies(project, index),
             start: crate::turn::stretch_start(project, index),
-            turned: Some((crate::turn::lies(project)[index], crate::views::size_of(project))),
+            turned: Some((crate::turn::lyings(project)[index], crate::views::size_of(project))),
         })
     }
 
     /// Whether `stock` lies so: not where a turn above could not be made.
     pub(super) fn is_of(&self, stock: &Workpiece) -> bool {
-        self.turned.is_none_or(|(lie, _)| stock.lie() == lie)
+        self.turned.is_none_or(|(lying, _)| stock.lying() == lying)
     }
 
     /// Where a line lies on the stock. The page gives it on the page the
     /// step's shapes are kept on: the drawing as the material first lay, or
-    /// an edge's own page ([`crate::turn::page`]).
+    /// an edge's own page ([`crate::turn::page`]). At a slant, whose shapes
+    /// have no page yet, as it is given: on the page of the bar as it lies.
     pub(super) fn line(&self, ends: [Point; 2]) -> [Point; 2] {
         match self.turned {
             None => ends,
-            Some((lie, size)) => ends.map(crate::turn::page::from_page(lie, size)),
+            Some((lying, size)) => lying.lie().map_or(ends, |lie| ends.map(crate::turn::page::from_page(lie, size))),
         }
     }
 }

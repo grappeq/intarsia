@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::{located, pins_under, said};
 use crate::project::{OriginX, OriginY, Project};
-use crate::turn::{lies, stretch_start, stretches};
+use crate::turn::{lyings, stretch_start, stretches};
 
 /// What the origin of a side is found again by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -126,7 +126,7 @@ fn share(flipped: bool, middle: bool) -> Share {
 /// underneath, spun half round or not, alone.
 pub fn found_again(project: &Project) -> Vec<FoundAgain> {
     let stretches = stretches(project);
-    let lies = lies(project);
+    let lyings = lyings(project);
     let origin = project.base.origin;
     project
         .steps
@@ -190,10 +190,10 @@ pub fn found_again(project: &Project) -> Vec<FoundAgain> {
             if pins_under(project, index).is_some_and(|at| crate::turn::unbuilt::pins(project, at).is_none()) {
                 return found(FoundBy::Pins, none, "Found on the pins: an error in the stock's size does not move this side", None);
             }
-            // After a quarter turn, onto an edge or spun a quarter, which of
+            // After a turn to a slant, or a quarter turn, onto an edge or spun a quarter, which of
             // the stock's sizes lies along X and Y, and which way, is not
             // worked out here: nothing is said of what an error does.
-            let Some((along_x, along_y)) = lies[index].plan_flips() else {
+            let Some((along_x, along_y)) = lyings[index].lie().and_then(|lie| lie.plan_flips()) else {
                 return FoundAgain { size_error: None, ..found(FoundBy::Corner, none, NOT_WORKED_OUT, None) };
             };
             let error = SizeError {

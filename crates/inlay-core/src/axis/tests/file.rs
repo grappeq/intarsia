@@ -92,7 +92,7 @@ fn changed(p: &Project, change: impl Fn(&mut Value)) -> String {
 }
 
 /// The words a project file is refused in.
-fn refused(text: &str) -> String {
+pub(super) fn refused(text: &str) -> String {
     match project_from_file_json(text) {
         Err(FileError::Invalid(said)) => {
             assert!(!said.contains("wood"), "{said}");
@@ -216,11 +216,8 @@ fn a_turn_to_an_angle_counts_from_how_the_bar_first_lay() {
 }
 
 #[test]
-fn a_turn_to_what_is_not_an_angle_built_is_refused_in_words() {
+fn a_turn_to_what_is_not_an_angle_is_refused_in_words() {
     for (task, words) in [
-        (json!({ "type": "turn", "to": 30 }), "a turn of the 4th axis to 30° is not built yet: a bar is turned to 0, 90, 180 or 270 degrees"),
-        (json!({ "type": "turn", "to": 90.001 }), "to 90.001° is not built yet"),
-        (json!({ "type": "turn", "to": -22.5 }), "to 337.5° is not built yet"),
         (json!({ "type": "turn", "to": "90" }), "a turn's \"to\" is a number of degrees, as 90, not text or anything else"),
         (json!({ "type": "turn", "to": null }), "a turn's \"to\" is a number of degrees"),
         (json!({ "type": "turn", "to": [90] }), "a turn's \"to\" is a number of degrees"),

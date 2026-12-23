@@ -25,7 +25,7 @@ export const FIRST_VIEW: PickView = { side: 1, face: "top", lie: null };
 
 const viewOfSide = (side: StepSide): PickView => {
   const lie = lieOf(side.rotation);
-  if (!lie) return FIRST_VIEW;
+  if (!lie || side.face === null) return FIRST_VIEW;
   // The face first up or underneath up is shown as it lies, spun or not; a side on an edge by its own page (`components/EdgePage.tsx`), the
   // material as it stands. A rotation that is none of the 24, or that does not have the face up that the side says, is not shown.
   const fits = side.face === "top" || side.face === "bottom" ? standing(lie) : upOf(lie) === side.face;

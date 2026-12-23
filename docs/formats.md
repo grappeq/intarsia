@@ -1329,9 +1329,11 @@ nothing before the inlay's glue-up.
 angle the bar is turned to, in degrees counted from how it first lay, whatever turns stand
 above it, right-handed about X: at 90 the face first at the back is up, at 180 the face first
 underneath, at 270 the face first at the front. It is kept from 0 up to 360 and to a
-thousandth of a degree (360 is 0, and -90 is 270), and written so. 0, 90, 180 and 270 are
-taken; any other angle is refused as the file is read, as not built yet, and so are a `to`
-that is no number, `about`, `angle`, `moves` or `origin` beside it, and any other field. It
+thousandth of a degree (360 is 0, and -90 is 270), and written so. Any angle is read. At
+one that is none of 0, 90, 180 and 270, a slant, only a facing of all of the bar is built yet:
+a step on drawn shapes or on a part's is refused there in words.
+Refused as the file is read are a `to` that is no number, `about`, `angle`, `moves` or
+`origin` beside it, and any other field. It
 stands only in a project whose stock is held on the axis (`base.held`), and a turn by hand
 only in one held on the bed.
 
@@ -1400,7 +1402,11 @@ part as that edge sees it, each place (`at`) on that edge's page, and material l
 from an edge only where more than a cell of it stands. Where the part's map for that edge is
 not at hand, the side is named to the end of the list, in words and in `notCheckedOn`. With an
 edge up at the end of the list, what is left between the sides, what still joins and the tabs
-held are not said, in words and as `betweenUnsaid` (`endsOnEdge`). With a face up they are said,
+held are not said, in words and as `betweenUnsaid` (`endsOnEdge`). Nor are they in a list on the
+4th axis that turns the bar to a slant, wherever it ends (`hasSlant`): each step with tabs says
+that they are not checked, material left is said only where more than two cells of it stand, and
+a side at a slant is named in `notCheckedOn`, its `face` null and its `angle` beside it, as the
+`angle` of every side of such a list is. In any other list, with a face up they are said,
 also after a cut on an edge: a thickness with an end that such a cut made is known to a cell, and
 is given with what it is said to (`saidTo`; `thickestSaidTo` for a joint's thickest, `leftSaidTo`
 for what is left of a tab) and, where it is no more than that, as `perhapsCutThrough`. A place

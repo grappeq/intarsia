@@ -8,6 +8,7 @@ import { barAngle, isAxisTurn } from "../state/axisTurn";
 import { heldAsked } from "../state/heldCache";
 import type { Action } from "../state/store";
 import { stepsBuiltIn } from "../model/built";
+import { coreAngle } from "../model/slant";
 import type { Host } from "./host";
 
 export const isOnAxis = (project: Pick<Project, "base">): boolean => project.base.held === "axis";
@@ -52,7 +53,7 @@ export function axisStepSaid(step: Pick<Step, "id"> | undefined, project: Projec
   const at = project.steps.findIndex((s) => s.id === step.id);
   if (at < 0) return {};
   const task = project.steps[at].task;
-  return { angle: barAngle(project.steps, at + 1), ...(task.type === "turn" && isAxisTurn(task) ? { turnsOnAxis: true, turnsTo: task.to } : {}) };
+  return { angle: barAngle(project.steps, at + 1), ...(task.type === "turn" && isAxisTurn(task) ? { turnsOnAxis: true, turnsTo: coreAngle(task.to) } : {}) };
 }
 
 /** The angles the bar is turned to in the file of `stepIds`, in order: it begins as the bar first lay, at 0. Nothing on the bed. */
@@ -101,7 +102,7 @@ export function stepsGivenIn(result: Pick<StockTimeline, "steps" | "files" | "pa
 export const turnSettings = (what: string, to: string) => ({
   type: "turn" as const,
   what,
-  note: "The bar is turned on the 4th axis to task.to degrees, counted from how it first lay: 0, 90, 180 or 270. The machine makes the turn inside the file, with no tool; it is not done by hand and ends no file. With no task, step_add turns to the next quarter from where the bar is. Takes no shapes, no tools and no setup.",
+  note: "The bar is turned on the 4th axis to task.to degrees, counted from how it first lay, any angle; one other than 0, 90, 180 and 270 is a slant. The machine makes the turn inside the file, with no tool; it is not done by hand and ends no file. With no task, step_add turns to the next quarter from where the bar is. Takes no shapes, no tools and no setup.",
   defaults: { type: "turn" as const },
   optional: ["to"],
   settings: { to },
@@ -115,7 +116,7 @@ export const AXIS_SAID = {
   stockSet:
     " The material may be held on the 4th axis as a bar along X, whose length is width: held \"axis\" (or \"bed\"), bar \"rectangular\" (height deep, thickness thick) or \"round\" (diameter, which is its thickness and page depth; leave height out), sticksOut (how far the bar sticks out of the chuck's jaws, mm, measured with a rule; null takes it back), tailstock (the free end on the tailstock, or free). Held on the axis there is no work origin (one given with held \"bed\" is set). A change the core would not read (a turn by hand in the list, a bar too long or too wide) is refused in words and nothing is changed. A new project's page is 150 mm deep: give height 92 or less, or a round bar, when it goes on the axis.",
   stepTurn:
-    " On the 4th axis a turn is task.to, the angle the bar is turned to, counted from how it first lay: 0, 90, 180 or 270 (a slant is not built yet, and is refused; a turn to a face of a part is not built either). The machine makes it inside the file; it is not by hand. With no task it turns to the next quarter from where the bar is. A turn by hand is refused on the axis, and task.to on the bed. The answer of a turn there has no `ends` and no `moves`. On the axis an inlay, a glue-up, a sawing off and locating or pin holes have the core's line as their error and give no file.",
+    " On the 4th axis a turn is task.to, the angle the bar is turned to, counted from how it first lay, any angle. One that is not 0, 90, 180 or 270 is a slant: there only a facing of all of the bar is built so far (a step on drawn shapes or on a part's shapes waits), what is cut there is not checked against a part, and a list with a slant says nothing of what is left between the sides, what still joins or the tabs held. A turn to a face of a part is not built yet. The machine makes it inside the file; it is not by hand. With no task it turns to the next quarter from where the bar is. A turn by hand is refused on the axis, and task.to on the bed. The answer of a turn there has no `ends` and no `moves`. On the axis an inlay, a glue-up, a sawing off and locating or pin holes have the core's line as their error and give no file.",
   build:
     " On the 4th axis: each step says the `angle` the bar is at, a file the angles it is turned to (`turns`); a file of more than one side says no `side` or `lie`; a turn on the axis is made by the machine in the file, so it ends no file. A step that would hit the chuck's jaws or the tailstock, or pass too near, or that lacks the holder's diameter, the size of the axis below the top of Z or how far the bar sticks out, has that line as its error, and no file. Each file's `before` begins with what is to be done at the Controller. While the 4th axis has not been tried on the machine no file's text is given out: `notGivenOut` says so, and nothing is recorded as made of such a file.",
   stepBuild:

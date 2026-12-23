@@ -43,6 +43,10 @@
 //!   below the underside of an open place cuts air; one below `-t` is still
 //!   said to cut below the bottom of the stock.
 //!
+//! - **A list that turns the bar to a slant** is none of the above but the
+//!   last: its views are kept by angle, laid from the axis and read by the
+//!   walk at every turn ([`by_angle`]).
+//!
 //! **How a cell of one view is found in another**: every view's grid lies on
 //! the one sheet ([`crate::sheet`]): along an axis a lie reverses, its grid
 //! starts where the first lie's grid ends, as seen from that side. So cell
@@ -86,15 +90,14 @@ use crate::sheet::{cells_from, middle};
 use crate::sim::{self, HeightMap, ProblemKind, SimProblem, THROUGH};
 use crate::timeline::{Body, Timeline, Workpiece};
 use crate::tools::Tool;
-use crate::turn::{side_name, Face, Lie};
+use crate::turn::{side_name, Face, Lie, Lying};
 
 mod bar;
+mod by_angle;
 mod cubes;
 mod own;
 mod round;
 pub(crate) mod runs;
-// Slice 6f calls it, where a list turns to a slant; until then only the tests.
-#[cfg_attr(not(test), expect(dead_code))]
 mod walk;
 
 pub use bar::Shape;
@@ -129,7 +132,7 @@ pub(crate) struct View {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Aside {
     /// How the material lies for the view up: the frame of what follows.
-    lie: Lie,
+    lying: Lying,
     /// The number of the side up: one more than the turns so far, as
     /// [`crate::turn::side_numbers`] counts it, whichever face is up.
     side: usize,
@@ -170,6 +173,9 @@ pub(crate) struct Aside {
     lowered: Rc<own::Lowered>,
     /// The bar, where the stock is a round one on the 4th axis.
     round: Option<round::Round>,
+    /// Of a list with a slant alone: its other views, by angle. `views`,
+    /// `sides`, `runs` and `round` hold nothing then.
+    by_angle: Option<by_angle::ByAngle>,
 }
 
 impl Aside {
@@ -329,9 +335,16 @@ fn floor_under(bodies: &[Body], owner: &[u8], at: usize, face: Face, nx: usize) 
 }
 
 impl Workpiece {
-    /// How the material lies for the view up.
+    /// How the material lies for the view up, one of the 24 lies or a slant.
+    pub(crate) fn lying(&self) -> Lying {
+        self.aside.as_ref().map_or(Lying::FIRST, |aside| aside.lying)
+    }
+
+    /// How the material lies for the view up, in a list of quarter turns: at
+    /// a slant, which is none of the 24, the first lie. What can be asked of a
+    /// list with a slant asks [`Workpiece::lying`].
     pub(crate) fn lie(&self) -> Lie {
-        self.aside.as_ref().map_or(Lie::FIRST, |aside| aside.lie)
+        self.lying().lie().unwrap_or(Lie::FIRST)
     }
 
     /// The number of the side up: 1 before the first turn.
@@ -513,7 +526,7 @@ impl Workpiece {
         let sides = (!sides.is_empty()).then(|| Rc::new(sides));
         let lowered = Rc::new(own.map(|own| own::Lowered::of(&own, &self.map.z)).unwrap_or_default());
         let runs = runs.map(Rc::new);
-        self.aside = Some(Rc::new(Aside { lie: to, side, glued_on, thickness: t, thick, size, views, under, glued, glued_by, shown, sides, runs, lowered, round }));
+        self.aside = Some(Rc::new(Aside { lying: to.into(), side, glued_on, thickness: t, thick, size, views, under, glued, glued_by, shown, sides, runs, lowered, round, by_angle: None }));
         if in_glued {
             self.settle();
         }
@@ -673,7 +686,13 @@ impl Workpiece {
     /// by the one quarter turn about X or Y that brings it up). With it the
     /// byte of who cut into a part there, empty for a face never cut. Before
     /// the first turn, the face first up alone; of a round bar any.
+    ///
+    /// In a list with a slant the four faces about X, each by its angle
+    /// ([`Workpiece::seen_at`]); None for the bar's two ends.
     pub(crate) fn seen_from(&self, face: Face) -> Option<(Lie, HeightMap, Vec<u8>)> {
+        if self.laid_from_the_axis() {
+            return self.face_by_angle(face, false);
+        }
         if face == self.up() {
             return Some((self.lie(), self.map.clone(), self.cut_by.clone()));
         }
@@ -699,7 +718,7 @@ impl Workpiece {
         };
         let (map, nx) = (&self.map, view.map.nx);
         // Each cell of the view, in the frame of the side up.
-        let flip = Flip::between(aside.lie, view.lie, map);
+        let flip = Flip::between(self.lie(), view.lie, map);
         let mut seen = view.map.clone();
         for j in 0..view.map.ny {
             for i in 0..view.map.nx {
@@ -719,7 +738,14 @@ impl Workpiece {
     /// (`cubes`), and by nothing cut since. None for a face never up. What
     /// an edge's cuts took is read from this (`crate::between::end`), so
     /// that a later cut from another face is said on its own side only.
+    ///
+    /// In a list with a slant a face no step cut on is not kept, and the two
+    /// ends are never up: None ([`Workpiece::as_last_up_at`]). Of an edge that
+    /// was up all the same, [`Workpiece::as_passed`].
     pub(crate) fn as_last_up(&self, face: Face) -> Option<(Lie, HeightMap)> {
+        if self.laid_from_the_axis() {
+            return self.face_by_angle(face, true).map(|(lie, map, _)| (lie, map));
+        }
         if face == self.up() {
             return Some((self.lie(), self.map.clone()));
         }
@@ -731,6 +757,9 @@ impl Workpiece {
     /// underneath, per cell of the view up. Empty before, and while no part
     /// is checked.
     pub(crate) fn cut_by_underneath(&self) -> Vec<u8> {
+        if self.laid_from_the_axis() {
+            return self.cut_by_opposite();
+        }
         let Some(aside) = &self.aside else {
             return Vec::new();
         };
@@ -738,7 +767,7 @@ impl Workpiece {
         let Some(view) = aside.views.iter().find(|view| view.face == down) else {
             return Vec::new();
         };
-        Flip::between(view.lie, aside.lie, &view.map).cells(&view.cut_by)
+        Flip::between(view.lie, self.lie(), &view.map).cells(&view.cut_by)
     }
 
     /// How thick the material is as it lies, of a stock `first` thick as it

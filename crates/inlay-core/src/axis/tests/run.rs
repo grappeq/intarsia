@@ -18,10 +18,10 @@ use crate::turn::{lies, refusals, side_numbers, stretches, Axis, Face};
 /// The shapes: drawn, and of the back and the front edge, each on the page
 /// of its face as `turn::page` has it.
 pub(crate) const DRAWN: u32 = 0;
-pub(super) const UNDER: u32 = 1;
-pub(super) const WIDE: u32 = 2;
+pub(crate) const UNDER: u32 = 1;
+pub(crate) const WIDE: u32 = 2;
 pub(crate) const BACK: u32 = 200;
-pub(super) const FRONT: u32 = 201;
+pub(crate) const FRONT: u32 = 201;
 
 /// The bar on the axis with the shapes and the steps `steps`: each shape off
 /// the middle of the bar both ways, none its own mirror.

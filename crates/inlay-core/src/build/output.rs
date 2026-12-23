@@ -121,8 +121,9 @@ pub fn join_at(
     // from it: stood on an edge as thick as it was wide or deep, spun a
     // quarter round as wide as it was deep; and where the work origin lies on
     // it.
-    let lies = crate::turn::lies(project);
-    let size_at = |place: usize| lies.get(place).copied().unwrap_or(crate::turn::Lie::FIRST).size(crate::views::size_of(project));
+    let lyings = crate::turn::lyings(project);
+    let lying_at = |place: usize| lyings.get(place).copied().unwrap_or(crate::turn::Lying::FIRST);
+    let size_at = |place: usize| lying_at(place).size_in(project);
     let axis = crate::axis::InFile::of(project).map_err(|why| vec![why])?;
     let origins: Vec<[f64; 3]> = places
         .iter()
@@ -310,7 +311,7 @@ pub fn join_at(
         }
         // Nor nearer the chuck or the tailstock, on the way from the part
         // before it too.
-        if let Some(places) = crate::axis::Places::of(project, size_at(place)).map_err(|why| vec![why])? {
+        if let Some(places) = crate::axis::Places::lying(project, lying_at(place)).map_err(|why| vec![why])? {
             let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
             let too_near = places.too_near(own, &program.tools);
             if !too_near.is_empty() {

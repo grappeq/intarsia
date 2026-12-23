@@ -52,7 +52,8 @@ export function headingSize(side: Pick<StepSide, "rotation" | "size"> | undefine
 
 /** The Export tab's words for a file's side: "side 2 · front edge up" for an edge up (the core's face words), else "side 2, turned over about Y". */
 export function fileSide(side: Pick<StepSide, "side" | "lie" | "rotation" | "up" | "face">): string {
-  if (onEdge(side)) return `side ${side.side} · ${faceShort(side.up ?? side.face)} up`;
+  const up = side.up ?? side.face;
+  if (onEdge(side) && up) return `side ${side.side} · ${faceShort(up)} up`;
   const lie = side.lie ? lieHeading(side.lie, false) : "";
   return lie !== "" && lie !== "as laid down" ? `side ${side.side}, ${lie}` : `side ${side.side}`;
 }

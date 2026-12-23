@@ -66,7 +66,7 @@ fn too_deep_into_an_edge(size: [f64; 3], ends: Ends) {
         let turned = &check.turned;
         let side = if ends == Ends::Spun { 3 } else { 2 };
         let on_edge = turned.sides.iter().find(|s| s.side == side).unwrap_or_else(|| panic!("{why}: no side {side}"));
-        assert_eq!(on_edge.face, Face::Front, "{why}");
+        assert_eq!(on_edge.face, Some(Face::Front), "{why}");
         assert!(turned.not_checked_on.is_empty() && !on_edge.not_checked, "{why}: {:?}", turned.not_checked_on);
         let unsaid = if ends == Ends::Laid { vec![] } else { vec![NOT_SAID_ON_EDGE.to_string()] };
         assert_eq!(turned.not_said, unsaid, "{why}");

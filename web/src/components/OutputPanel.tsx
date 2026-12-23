@@ -10,7 +10,7 @@ import { downloadText } from "../util/files";
 import { saveGiven, whyNotGiven } from "./givenOut";
 import "./givenOut.css";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
-import { cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
+import { cardStock, cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { barOf } from "../state/axisWords";
 import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
@@ -256,7 +256,7 @@ function PartCard(props: { stepId: string; part: Part; name: string; board: stri
         </button>
       </header>
       <p className="hint file-facts">
-        {board} {fileFacts(built.stock, built.stats, barOf(project) === "round")}
+        {board} {fileFacts(cardStock(project, props.stepId, built.stock), built.stats, barOf(project) === "round")}
       </p>
 
       {hasRapid(preview.problems) && (

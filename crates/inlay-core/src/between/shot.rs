@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use super::stands::Stands;
 use super::{asked_as, web, Below, Sides, THIN_BETWEEN};
-use crate::against::{self, ModelMap, THIN_ON_PART};
+use crate::against::{ModelMap, THIN_ON_PART};
 use crate::asked::Asked;
 use crate::sim::{HeightMap, THROUGH};
 use crate::timeline::{Snapshot, Workpiece};
@@ -19,6 +19,7 @@ use crate::views::opposite;
 /// [`THIN_BETWEEN`]; and the difference of the face underneath ([`Below`]),
 /// with them too. `stock` is the stock after the step, of stretch `now`,
 /// `asked` the floors the steps asked of the parts.
+/// In a list with a slant the difference of the face underneath alone.
 /// Nothing before a turn, nor with an edge up: the part is not seen from
 /// the edge underneath ([`super::Kept`]), and nothing is left between.
 pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize) {
@@ -47,7 +48,12 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let floors: Vec<&[f32]> = floors.iter().map(|f| f.as_ref()).collect();
     let parts: Vec<&ModelMap> = sides.kept.below[now].iter().map(|part| &**part).collect();
     debug_assert!(parts.iter().all(|part| part.grid().fits(&from_below)), "a part not on the grid of the side up");
-    let (mut worst, mut kinds) = against::thinned(&from_below, &parts, &by, &floors, smallest, stride);
+    let (mut worst, mut kinds) = sides.thinned(now, &from_below, &parts, &by, &floors, smallest, stride, None);
+    if sides.has_slant() {
+        // What is left between the sides is not said: the difference alone.
+        snapshot.below = Some(Rc::new(Below { against: worst, kinds }));
+        return;
+    }
     let ups: Vec<&ModelMap> = list.iter().map(|(_, _, part)| *part).collect();
     let dx = map.nx.div_ceil(stride);
     let Some(stands) = Stands::of(stock) else {

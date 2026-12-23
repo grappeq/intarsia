@@ -344,7 +344,10 @@ pub fn parts_as_lying(parts: &Parts, models: &[PlacedModel], lie: Lie, size: [f6
 /// material lies there ([`parts_as_lying`]); `parts` itself for a step that
 /// wants none, and as the material first lay.
 pub(crate) fn parts_at<'p>(project: &Project, index: usize, parts: &'p Parts) -> Cow<'p, Parts> {
-    let lie = super::lies(project).get(index).copied().unwrap_or(Lie::FIRST);
+    // At a slant no part is laid yet, and none is given as it lies elsewhere.
+    let Some(lie) = super::lyings(project).get(index).copied().unwrap_or(super::Lying::FIRST).lie() else {
+        return Cow::Owned(Parts::none());
+    };
     let wanted = project.steps.get(index).map(|step| crate::parts::wanted_by(project, step)).unwrap_or_default();
     match project.design.as_ref() {
         Some(design) if !wanted.is_empty() && lie != Lie::FIRST => {

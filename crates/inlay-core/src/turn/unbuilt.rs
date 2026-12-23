@@ -4,7 +4,7 @@
 //! up.
 //!
 //! A turn of any moves about X, Y or Z by 90, 180 or 270 degrees is read and
-//! its lie worked out ([`super::lies`]). The stock is turned into any of the 24 lies
+//! its lie worked out ([`super::lyings`]). The stock is turned into any of the 24 lies
 //! ([`crate::views`]), and a step is built from the project as it lies on
 //! any of them ([`super::as_it_lies`]): nothing is refused for the lie
 //! alone.
@@ -22,8 +22,13 @@
 //! A step on drawn shapes with an edge up has no page to draw on yet, and
 //! locating holes and a file measured from one are worked out for turns
 //! over alone ([`step_refusal`]).
+//!
+//! On the 4th axis a bar is turned to any angle, a slant too. A step on drawn
+//! shapes or on a part's shapes waits at a slant ([`at_a_slant`]): the bar
+//! has no page to lay them on there yet. A step that holds none, as a facing
+//! of the whole stock, is built.
 
-use super::{lies, turn_of, Face, Lie};
+use super::{lies, lyings, turn_of, Face, Lie};
 use crate::locate::With;
 use crate::project::{Project, Task};
 
@@ -57,6 +62,9 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
     if let Some(refused) = crate::axis::refusal(project, index) {
         return Some(refused);
     }
+    if let Some(waits) = at_a_slant(project, index) {
+        return Some(waits);
+    }
     let inlay = matches!(step.task, Task::Glue { .. } | Task::Saw { .. }) || step.task.is_inlay();
     if !inlay {
         return None;
@@ -65,6 +73,25 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         return Some(ON_EDGE.to_string());
     }
     edge_cut(project, index).then(|| AFTER_EDGE.to_string())
+}
+
+/// For a step at `index` that holds drawn shapes or a part's shapes, where
+/// the bar lies at a slant: the words that refuse it. None for a step that
+/// holds neither, as a facing of the whole stock, and at a quarter angle; and
+/// for one that cuts nothing, as a turn whose file gives it shapes: the bar
+/// is turned by it as [`lyings`] counts it, so it is never refused for them.
+pub(crate) fn at_a_slant(project: &Project, index: usize) -> Option<String> {
+    let step = project.steps.get(index).filter(|step| step.task.cuts())?;
+    let angle = lyings(project).get(index)?.slant()?.angle();
+    let holds = |of_part: bool| project.design.iter().flat_map(|d| &d.regions).any(|r| r.feature.is_some() == of_part && step.region_ids.contains(&r.id));
+    if holds(false) {
+        return Some(format!(
+            "Drawn shapes are not cut with the bar turned to {angle} yet: they are cut with it at 0° or at 180°. Move the step to such a side."
+        ));
+    }
+    (holds(true) || step.from_model.is_some()).then(|| {
+        format!("A part's shapes are not cut with the bar turned to {angle} yet: they are cut with it at 0°, 90°, 180° or 270°. Move the step to the side they are seen from.")
+    })
 }
 
 /// What refuses a glue-up, a sawing off or an inlay's step with an edge up.

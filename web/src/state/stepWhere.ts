@@ -4,13 +4,14 @@
 import type { Project, Step, StepSide } from "../core/types";
 import { lieAtStep, thicknessAtStep } from "../model/lyingAt";
 import type { Rot } from "../model/lie";
+import { isSlantRotation } from "../model/slant";
 import { sidesNow } from "../model/sidesNow";
 import { sidesOf } from "../model/undersideWaits";
 
 export interface StepWhere {
   /** The stock's thickness as the material lies at the step, mm. */
   thickness: number;
-  /** How the material lies there; null for the first lie. */
+  /** How the material lies there; null for the first lie. At a slant the slant's rotation, which is none of the lies (`atSlant`). */
   lie: Rot | null;
 }
 
@@ -20,8 +21,14 @@ export interface StepWhere {
  */
 export const stepWhereBy = (sides: readonly StepSide[], stepId: string | null | undefined, project: Pick<Project, "design" | "base"> & { steps?: readonly Step[] }): StepWhere => {
   const now = sidesNow(sides, project.steps);
-  return { thickness: thicknessAtStep(now, stepId, project.design, project.base.thickness), lie: lieAtStep(now, stepId) };
+  const rotation = stepId ? now.find((one) => one.stepId === stepId)?.rotation : undefined;
+  // At a slant there is no lie, and null would read as the first one.
+  const lie = isSlantRotation(rotation) ? (rotation as unknown as Rot) : lieAtStep(now, stepId);
+  return { thickness: thicknessAtStep(now, stepId, project.design, project.base.thickness), lie };
 };
+
+/** True where the step is cut with the bar at a slant. */
+export const atSlant = (where: Pick<StepWhere, "lie">): boolean => isSlantRotation(where.lie);
 
 /** Where a step is cut, by the sides the page has now, for where no hook can be called. */
 export const stepWhereNow = (project: Pick<Project, "id" | "steps" | "design" | "base">, stepId: string | null | undefined): StepWhere => stepWhereBy(sidesOf(project), stepId, project);

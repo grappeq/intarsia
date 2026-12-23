@@ -1554,7 +1554,8 @@ the longer sentence is behind its "?", which can be tapped:
 - "12.4 of its 14.0 minutes of cutting run where the material is gone already when the list gets
   here": a step's moves at a feed, most of its time, take nothing from the stock as it
   stands. It is said from 5 minutes in the air and 60 % of the time at a feed. On a pocket
-  it goes on to say to tick "Only what is left".
+  it goes on to say to tick "Only what is left". Of a round bar, or a bar turned to a
+  slant, it says "run where there is no material": beside such a bar there never was any.
 - "Outline held in 4 places": a fact of its own, which is as meant if those are your tabs.
 - "Cut as drawn by "Engrave": up to 1.0 mm": an inlay or an engraving over the part, as you
   drew it. It is no fault and no check.

@@ -118,7 +118,7 @@ fn after_a_cut_on_an_edge_what_is_left_between_is_said() {
     assert_eq!(part.not_said, [format!("{NOT_CHECKED_ON_EDGE}: side 3.")]);
     assert!(part.still_joined.is_some());
     assert_eq!(part.sides.len(), 4);
-    assert_eq!(part.sides[3].face, Face::Bottom);
+    assert_eq!(part.sides[3].face, Some(Face::Bottom));
     assert!(part.sides[2].tied.is_none() && part.sides[2].drawn.is_none() && part.sides[2].end.is_none());
     // The side after the edge is checked as any.
     assert!(!t.steps[6].against.is_empty());

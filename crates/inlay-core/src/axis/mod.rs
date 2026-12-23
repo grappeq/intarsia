@@ -22,9 +22,11 @@
 //! ([`crate::turn::unbuilt`]): a kind of step the axis does not take is
 //! read, and refused where it stands.
 
+mod air;
 mod angle;
 mod angles;
 mod crown;
+mod directions;
 mod held;
 mod in_file;
 mod lock;
@@ -33,14 +35,18 @@ mod no_a;
 mod past_machine;
 mod places;
 mod refused;
+mod slanted;
 mod swept;
 mod round_tabs;
 mod words;
 
+pub(crate) use air::runs_in_air;
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
 pub(crate) use crown::crown_said;
 pub use crown::FROM_THE_CROWN;
+pub use directions::MANY_DIRECTIONS;
+pub(crate) use directions::warn_of_many;
 pub use held::{Bar, BarShape, Held};
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
@@ -49,6 +55,7 @@ pub use module::{module_of, MachineAxis, Module};
 pub use no_a::not_to_run;
 pub(crate) use past_machine::past_the_machine;
 pub(crate) use places::Places;
+pub use slanted::Slanted;
 pub(crate) use swept::Widest;
 pub use refused::{refusal, takes, validate};
 pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};

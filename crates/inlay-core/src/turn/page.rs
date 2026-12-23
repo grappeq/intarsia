@@ -31,7 +31,7 @@
 //! so that tabs put on it stay where they were put.
 
 use super::shapes::{face_of, is_edge, lie_of};
-use super::{lies, Face, Lie};
+use super::{lyings, Face, Lie};
 use crate::geom::Point;
 use crate::project::{Design, DesignRegion, Project};
 
@@ -174,7 +174,7 @@ pub(crate) fn lay(design: &mut Design, lie: Lie, size: [f64; 3]) {
 /// step.
 pub(crate) fn drawn_on_edge(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
-    let up = lies(project).get(index)?.up();
+    let up = lyings(project).get(index)?.lie()?.up();
     if !is_edge(up) {
         return None;
     }

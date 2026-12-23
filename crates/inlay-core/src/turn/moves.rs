@@ -28,7 +28,8 @@
 
 use serde::Serialize;
 
-use super::{Axis, Lie};
+use super::{Axis, Lie, Lying};
+use crate::axis::BarShape;
 
 /// One move of a turn by hand: about the machine's axis `about`, as the
 /// material lies when it is made, by `angle` degrees, 90, 180 or 270,
@@ -199,6 +200,17 @@ impl TurnSaid {
         let after = before.turned(turn);
         let ends = if moves.is_empty() { format!("The material lies as it lay. {}", ends(after)) } else { ends(after) };
         TurnSaid { moves, ends }
+    }
+
+    /// As [`TurnSaid::of`], of a bar whose section is `shape`, from a lie or
+    /// a slant to either. To a slant and from one no move by hand turns it.
+    pub fn from_lying(before: Lying, turn: super::Turn, shape: BarShape) -> TurnSaid {
+        let after = before.turned(turn);
+        if let (Lying::Lie(before), Lying::Lie(_)) = (before, after) {
+            return TurnSaid::of(before, turn);
+        }
+        let ends = after.ends(shape);
+        TurnSaid { moves: Vec::new(), ends: if after == before { format!("The material lies as it lay. {ends}") } else { ends } }
     }
 }
 

@@ -148,13 +148,14 @@ function placeAs(found: Found | null | undefined, side: StepSide | null | undefi
 }
 
 /** A line of what the stock holds over a part at a point of the list. */
-function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined): string {
+function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, slant = false): string {
   const bits: string[] = [];
   if (held?.cutInto && usable(held.cutInto.most)) bits.push(`the stock stands up to ${r3(held.cutInto.most)} mm below the part`);
   if (cutByStep && usable(cutByStep.most)) bits.push(`this step took up to ${r3(cutByStep.most)} mm out of the part`);
   if (held?.left && usable(held.left.most)) bits.push(`material left up to ${r3(held.left.most)} mm`);
   if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
-  return bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
+  if (bits.length > 0) return bits.join("; ");
+  return slant ? "not checked against the part: the bar is at a slant at this step" : "the stock is as the part has it";
 }
 
 /** What the end of the list came to for a part, as a line. A cut that was made is told in the past: a later step may have filled it. */
@@ -244,7 +245,7 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
     heldAtThisPoint: step.against.map((a) => ({
       model: a.model,
       name: modelName(result, project, a.model),
-      says: heldSays(a.held, a.cutInto),
+      says: heldSays(a.held, a.cutInto, step.side?.face === null),
       ...(side ? { side: side.side } : {}),
       ...heldAs(a.held, side),
       cutIntoByThisStep: placeAs(a.cutInto, side),
@@ -267,7 +268,8 @@ export function describeLastStep(result: StockTimeline, project: Project, at: nu
       name: modelName(result, project, a.model),
       step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
       ...(side ? { side: side.side } : {}),
-      tookOutOfThePart: placeAs(a.cutInto, side),
+      // Null would read as nothing taken, which at a slant is not known.
+      ...(step.side?.face === null && !a.cutInto ? { says: "not checked against the part: the bar is at a slant at this step" } : { tookOutOfThePart: placeAs(a.cutInto, side) }),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };

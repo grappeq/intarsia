@@ -12,11 +12,12 @@ import { turnInWords } from "../state/turnLine";
 import { snapshotGrid } from "../model/snapshotGrid";
 import { faceShort, sizeLying } from "../model/lie";
 import { sizeOfStock } from "../model/lyingAt";
+import { hasSlantTurn, isSlantAngle, sizeSaid } from "../model/slant";
 import { reliefPng } from "./render";
 import { axisLieWords } from "../state/axisList";
 import { lieBefore, turnFieldsOf, turnTaskRefused } from "./turnTask";
 import { newAxisTurn } from "../state/axis";
-import { barAngle } from "../state/axisTurn";
+import { barAngle, nextQuarter } from "../state/axisTurn";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -30,12 +31,12 @@ export const TURN_NOTES: Record<string, string> = {
   moves: "Moves in order instead of about and angle: [{ about, angle }, ...], each as the material lies when it is made. Written as its fewest moves, as the page writes it.",
   up: "The way the material is to lie, instead of moves: the face that is up, as the material first lay (top, bottom, front, back, left, right). Given with front.",
   front: "The face that is at the front, as the material first lay. It meets the face up at an edge, so not the same face nor the opposite one.",
-  to: "On the 4th axis, and there only: the angle the bar is turned to, degrees from how it first lay, 0, 90, 180 or 270. The machine makes the turn in the file.",
+  to: "On the 4th axis, and there only: the angle the bar is turned to, degrees from how it first lay, any angle (one that is not 0, 90, 180 or 270 is a slant, where less is built). The machine makes the turn in the file.",
 };
 
 /** What a turn is, for step_settings. */
 export const TURN_WHAT =
-  "The material is turned by hand to another way it can lie (any of the 24: turned over, stood on an edge, spun on the bed), with no file and no tool, between two steps, as a glue-up is: the steps after it are cut from the next side (Side 2, and Side 3 after a second turn), and the files before and after it are separate. Give it as about and angle (one move), as moves in order, or as up and front (the faces, as the material first lay, that are to be up and at the front): it is written as its fewest moves, as the page writes it, and the answer says where the material ends up. A shape drawn keeps its place in the material and is cut from the side that is up; with an edge up a drawn shape waits, as a glue-up, a sawing off and an inlay are refused there. Takes no shapes, no tools and no setup. On the 4th axis a turn is not by hand: give task.to, the angle the bar is turned to (0, 90, 180 or 270), and the machine makes it inside the file.";
+  "The material is turned by hand to another way it can lie (any of the 24: turned over, stood on an edge, spun on the bed), with no file and no tool, between two steps, as a glue-up is: the steps after it are cut from the next side (Side 2, and Side 3 after a second turn), and the files before and after it are separate. Give it as about and angle (one move), as moves in order, or as up and front (the faces, as the material first lay, that are to be up and at the front): it is written as its fewest moves, as the page writes it, and the answer says where the material ends up. A shape drawn keeps its place in the material and is cut from the side that is up; with an edge up a drawn shape waits, as a glue-up, a sawing off and an inlay are refused there. Takes no shapes, no tools and no setup. On the 4th axis a turn is not by hand: give task.to, the angle the bar is turned to, and the machine makes it inside the file.";
   "The material is turned over by hand, with no file and no tool, between two steps, as a glue-up is: the steps after it are cut from the next side (Side 2, and Side 3 after a second turn), and the files before and after it are separate. A shape drawn keeps its place in the material and is cut from the side that is up. Takes no shapes, no tools and no setup.";
 
 /** The keys of step_add and step_update that a turn takes besides its task. */
@@ -85,7 +86,7 @@ export function newTurn(input: Record<string, any>, existing: Step[], material?:
   const at = after === undefined ? existing.length : existing.findIndex((s) => s.id === after) + 1;
   const made =
     axis && !byHandForm(input.task)
-      ? { ...newAxisTurn(existing, material), task: { type: "turn" as const, ...turnFieldsOf({ to: input.task?.to ?? barAngle(existing, at) + 90 }, lieBefore(existing, at)) } }
+      ? { ...newAxisTurn(existing, material), task: { type: "turn" as const, ...turnFieldsOf({ to: input.task?.to ?? nextQuarter(barAngle(existing, at)) }, lieBefore(existing, at)) } }
       : turnStepOf(existing, turnFieldsOf(input.task, lieBefore(existing, at)), material);
   return typeof input.name === "string" && input.name.trim() !== "" ? { ...made, name: input.name } : made;
 }
@@ -112,8 +113,8 @@ export function hasTurnCounted(sides: StepSide[]): boolean {
 export async function sidesFor(project: Project): Promise<SidesSaid> {
   if (sidesKey(project.steps) === "") return { sides: [] };
   try {
-    // Without the drawing, which the sides do not read.
-    const sides = await core.call("stepSides", { ...project, design: null });
+    // Without the drawing, which the sides do not read, but for the size as the bar lies at a slant: the core works it out from it.
+    const sides = await core.call("stepSides", hasSlantTurn(project) ? project : { ...project, design: null });
     // On the axis the words of how the bar lies hang on its shape, which the core's sides do not say.
     return { sides: project.base.held === "axis" ? sides.map((s) => ({ ...s, bar: project.base.bar ?? "rectangular" })) : sides };
   } catch (e) {
@@ -194,12 +195,15 @@ export const stockSizeOf = (project: Pick<Project, "design" | "base">): [number,
 
 /** What the core says of how the material lies at a step, with the size as it lies worked out from the stock's (the core is asked without the drawing). */
 export function lieSaid(said: StepSide, stock?: readonly [number, number, number]): LieSaid {
-  const size = stock && Array.isArray(said.rotation) && said.rotation.length === 3 ? sizeLying(said.rotation, stock as [number, number, number]) : null;
+  const slant = said.face === null;
+  // At a slant the size is the core's own where it has all of it, and nothing is said else.
+  const size = slant ? sizeSaid(said.size) : stock && Array.isArray(said.rotation) && said.rotation.length === 3 ? sizeLying(said.rotation, stock as [number, number, number]) : null;
   // A bar on the axis: the angle, and the face up as the list's headings say it. A round bar has no faces.
   const { angle, bar } = said as AxisSide;
   const round = angle !== undefined && bar === "round";
+  const up = said.up ?? said.face;
   return {
-    ...(round ? {} : { up: said.up ?? said.face }),
+    ...(round || !up ? {} : { up }),
     ...(said.front && !round ? { front: said.front } : {}),
     ...(size ? { size: { width: r3(size[0]), depth: r3(size[1]), thickness: r3(size[2]) } } : {}),
     lie: lieWords(said),
@@ -212,6 +216,8 @@ type AxisSide = StepSide & { bar?: BarShape };
 /** How the material lies, in words: the core's, and of a bar on the axis the angle, since the core's words there are the bed's. */
 function lieWords(said: AxisSide): string {
   if (said.angle === undefined) return said.lie ?? "as laid down";
+  // At a slant the core's words name the faces either side, of a rectangular bar.
+  if (isSlantAngle(said.angle)) return said.lie ?? `turned to ${said.angle}°`;
   // The heading's own words for the face, asked as of a later side: of side 1 it says only that it lies as it first did.
   return said.bar === "round" ? `at ${said.angle}°` : `at ${said.angle}°, ${axisLieWords(2, said.angle, "rectangular")}`;
 }

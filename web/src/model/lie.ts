@@ -5,6 +5,7 @@
 // window and of the core; `lieCore.test.ts` holds it against the core's own for all 24.
 
 import type { Face, TurnAxis, TurnMove, TurnStep } from "../core/types";
+import { coreAngle } from "./slant";
 
 /** A lie: a 3x3 rotation, row by row. */
 export type Rot = readonly (readonly number[])[];
@@ -211,7 +212,8 @@ export function movesOfTask(task: Pick<TurnStep, "about" | "angle" | "moves">): 
 export const changeOfTask = (task: Pick<TurnStep, "about" | "angle" | "moves">): Rot => movesOfTask(task).reduce((lie, move) => moved(lie, move), FIRST_LIE);
 
 /** How a bar on the 4th axis turned to a quarter angle lies against how it first lay: a turn about X. */
-export function lieOfAngle(to: number): Rot {
+export function lieOfAngle(degrees: number): Rot {
+  const to = coreAngle(degrees);
   return to === 90 || to === 180 || to === 270 ? moved(FIRST_LIE, { about: "x", angle: to }) : FIRST_LIE;
 }
 

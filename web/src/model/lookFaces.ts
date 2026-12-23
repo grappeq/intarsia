@@ -26,11 +26,13 @@ export function lookLabel(face: Face): string {
  */
 export function lookChoices(steps: readonly TimelineStep[], at: number): LookChoice[] {
   const upTo = steps.slice(0, Math.max(0, at));
-  const up = upTo.length > 0 ? (upTo[upTo.length - 1].side?.face ?? "top") : "top";
+  // Null at a slant: no face is up there, so that none is left out as what Above already shows.
+  const last = upTo[upTo.length - 1]?.side;
+  const up = last ? last.face : "top";
   const cut = new Set<Face>();
   for (const step of upTo) {
     if (step.byHand || step.suppressed || step.errors.length > 0 || step.file === null || !step.side) continue;
-    cut.add(step.side.face);
+    if (step.side.face) cut.add(step.side.face);
   }
   const flat = up === "top" || up === "bottom";
   return FACES.filter((face) => cut.has(face) && face !== up && !(flat && (face === "top" || face === "bottom"))).map((face) => ({ face, label: lookLabel(face) }));

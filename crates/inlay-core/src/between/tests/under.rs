@@ -107,7 +107,7 @@ fn after_a_second_turn_side_3_is_held_against_the_top() {
     );
     let t = run(&p, &maps);
     let sides = &t.models[0].turned.sides;
-    assert_eq!(sides.iter().map(|s| (s.side, s.face)).collect::<Vec<_>>(), vec![(1, Face::Top), (2, Face::Bottom), (3, Face::Top)]);
+    assert_eq!(sides.iter().map(|s| (s.side, s.face)).collect::<Vec<_>>(), vec![(1, Some(Face::Top)), (2, Some(Face::Bottom)), (3, Some(Face::Top))]);
     assert!(sides[0].end.is_none() && sides[0].drawn.is_none(), "side 1 is not the last of its face: {:?}", sides[0]);
     let three = sides[2].drawn.as_ref().expect("said on side 3");
     assert_eq!(three.step_id, "three");

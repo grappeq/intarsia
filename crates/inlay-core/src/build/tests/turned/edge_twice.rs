@@ -178,7 +178,7 @@ fn spun_on_an_edge(face: Face, spin: Spin) {
     assert!(cut.most > 0.2 && cut.most < 0.31 && near(cut.at), "{why}: {cut:?} against the hole at {middle:?}");
     let turned = &t.models[0].turned;
     assert!(turned.not_checked_on.is_empty(), "{why}: {:?}", turned.not_checked_on);
-    let last = turned.sides.iter().filter(|s| s.face == face).last().unwrap_or_else(|| panic!("{why}: no side of {face:?}"));
+    let last = turned.sides.iter().filter(|s| s.face == Some(face)).last().unwrap_or_else(|| panic!("{why}: no side of {face:?}"));
     let held = last.end.and_then(|end| end.cut_into).unwrap_or_else(|| panic!("{why}: the end of side {} does not hold the cut", last.side));
     assert!(held.most > 0.2 && held.most < 0.31 && near(held.at), "{why}: {held:?} against the hole at {middle:?}");
 }

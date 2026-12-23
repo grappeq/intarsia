@@ -5,7 +5,8 @@
 //! before it. A turn on the 4th axis ([`Turn::to`]) is made by the machine
 //! inside a file, which then holds steps of several sides
 //! ([`FileSide::of_steps`]). How the material lies at a step is worked out by taking
-//! the turns above it in order from the first lie ([`lies`]); a turn that is
+//! the turns above it in order from the first lie ([`lyings`]): one of the 24
+//! lies, or on the axis a slant ([`Lying`]); a turn that is
 //! suppressed does nothing, as any suppressed step does. The steps between
 //! two turns are a stretch ([`stretches`]), and a side by its number
 //! ([`side_numbers`]): side 1, side 2, side 3, counted by the turns, apart
@@ -23,15 +24,19 @@
 //! given to the step as they stand there ([`tabs`]).
 
 mod lie;
+mod lying;
 pub mod moves;
 pub mod nearest;
 pub(crate) mod page;
 pub mod place;
 pub mod shapes;
+mod slant;
 pub mod unbuilt;
 pub mod unreached;
 pub use lie::{Axis, Face, Lie, Turn};
+pub use lying::{Lying, Rotation};
 pub use moves::{Move, MoveSaid, TurnSaid};
+pub use slant::Slant;
 pub(crate) mod tabs;
 
 use std::borrow::Cow;
@@ -71,8 +76,8 @@ fn turn_of(project: &Project, step: &Step) -> Option<Turn> {
 /// one, a turn of no change too: the operator took the material off. On the
 /// 4th axis only a turn that moves the bar does: one to the angle the bar is
 /// at stays in the list and changes nothing.
-fn walked(project: &Project) -> Vec<(bool, Lie)> {
-    let mut lie = Lie::FIRST;
+fn walked(project: &Project) -> Vec<(bool, Lying)> {
+    let mut lie = Lying::FIRST;
     project
         .steps
         .iter()
@@ -109,8 +114,35 @@ pub fn stretches(project: &Project) -> Vec<usize> {
 /// For each step of the list, how the material lies as it is cut: the turns
 /// that count above it taken in order from the first lie. A turn's own is
 /// how the material lies once it is done.
+pub fn lyings(project: &Project) -> Vec<Lying> {
+    walked(project).into_iter().map(|(_, lying)| lying).collect()
+}
+
+/// Whether the list turns the bar to a slant: by a turn it makes, so not by
+/// one that is suppressed or that the stock does not take.
+pub fn has_slant(project: &Project) -> bool {
+    lyings(project).iter().any(|lying| lying.slant().is_some())
+}
+
+/// What tells a list whose stock is laid from the axis, one with a slant,
+/// from one laid on the one sheet: nothing for the latter.
+pub(crate) fn laying_key(project: &Project) -> &'static str {
+    if has_slant(project) { "|laid from the axis" } else { "" }
+}
+
+/// For each step of the list, how the material lies as it is cut, one of the
+/// 24: [`lyings`] in a list with no slant. A slant is none of them: there it
+/// is the last lie before it, which is **not** how the bar lies. What can be
+/// asked at a slant asks [`lyings`].
 pub fn lies(project: &Project) -> Vec<Lie> {
-    walked(project).into_iter().map(|(_, lie)| lie).collect()
+    let mut last = Lie::FIRST;
+    lyings(project)
+        .into_iter()
+        .map(|lying| {
+            last = lying.lie().unwrap_or(last);
+            last
+        })
+        .collect()
 }
 
 /// The place of the first turn that begins a side, if any.
@@ -128,7 +160,7 @@ pub fn stretch_start(project: &Project, index: usize) -> usize {
 /// what it came to: nothing before the first turn.
 pub fn key(project: &Project, index: usize) -> String {
     let turned = match stretches(project).get(index) {
-        Some(&stretch) if stretch > 0 => format!("|turned {stretch} {:?}", lies(project)[index].rotation()),
+        Some(&stretch) if stretch > 0 => format!("|turned {stretch} {}", lyings(project)[index].key()),
         _ => String::new(),
     };
     // A step refused as the stock is held is not one that is built.
@@ -180,7 +212,9 @@ pub fn part_key(project: &Project, index: usize) -> String {
 /// (`base.thickness`), as [`Lie::size`] has them, so that every builder and
 /// every check of a step reads them as the material lies. With an edge up
 /// the page is the edge's ([`page`]), and only the part's shapes of that
-/// edge are on it.
+/// edge are on it. At a slant the page is as wide as the bar is seen and the
+/// material as thick as it stands there, with no shape and no part on it
+/// yet ([`Slant::lay`]).
 pub fn as_it_lies(project: &Project, index: usize) -> Cow<'_, Project> {
     of_stretch(project, index, true)
 }
@@ -195,7 +229,7 @@ pub(crate) fn as_first_lay(project: &Project, index: usize) -> Cow<'_, Project> 
 /// the drawing turned into the frame as the material lies where `lay`.
 fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
     let stretches = stretches(project);
-    let lie = lies(project).get(index).copied().unwrap_or(Lie::FIRST);
+    let lying = lyings(project).get(index).copied().unwrap_or(Lying::FIRST);
     if stretches.last().is_none_or(|last| *last == 0) {
         return shapes::of_face(project, Face::Top);
     }
@@ -210,6 +244,16 @@ fn of_stretch(project: &Project, index: usize, lay: bool) -> Cow<'_, Project> {
             step.from_model = None;
         }
     }
+    let lie = match lying {
+        Lying::Lie(lie) => lie,
+        Lying::Slant(slant) if lay => {
+            slant.lay(&mut out);
+            return Cow::Owned(out);
+        }
+        // The drawing as the material first lay has the shapes of the face
+        // first up.
+        Lying::Slant(_) => Lie::FIRST,
+    };
     let size = crate::views::size_of(project);
     if let Some(design) = out.design.as_mut().filter(|_| lay) {
         match lie.plan_flips() {
@@ -303,7 +347,11 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
         return Vec::new();
     };
     let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
-    let lie = lies(project).get(index).copied().unwrap_or(Lie::FIRST);
+    let lie = match lyings(project).get(index).copied().unwrap_or(Lying::FIRST) {
+        Lying::Lie(lie) => lie,
+        // No face is up at a slant: what is refused there is all of it.
+        Lying::Slant(_) => return unbuilt::at_a_slant(project, index).into_iter().collect(),
+    };
     let mut out: Vec<String> = unbuilt::pins(project, index).into_iter().collect();
     // What the lie it stands on refuses of the step, the stock aside.
     out.extend(unbuilt::step_refusal(project, index));
@@ -568,12 +616,13 @@ pub struct StepSide {
     pub side_name: String,
     /// The face of the material, as it first lay, that is up as the step is
     /// cut: "top" for the face first up, "bottom" for its opposite. After a
-    /// second turn over, side 3 is the top again. The same as `up`.
-    pub face: Face,
+    /// second turn over, side 3 is the top again. The same as `up`. None at a
+    /// slant, where no face is.
+    pub face: Option<Face>,
     /// The faces of the material, as it first lay, that are up and at the
-    /// front as the step is cut.
-    pub up: Face,
-    pub front: Face,
+    /// front as the step is cut. None at a slant.
+    pub up: Option<Face>,
+    pub front: Option<Face>,
     /// How many turns that begin a side stand at or above it: 0 before the
     /// first.
     pub stretch: usize,
@@ -581,8 +630,9 @@ pub struct StepSide {
     /// the first lie.
     pub lie: Option<String>,
     /// The rotation of the first lie into this one, row by row: a direction
-    /// `v` of the material as it first lay is `rotation · v` now.
-    pub rotation: [[i8; 3]; 3],
+    /// `v` of the material as it first lay is `rotation · v` now. Whole
+    /// numbers but at a slant.
+    pub rotation: Rotation,
     /// How large the material is as it lies at the step: width (X), depth
     /// (Y) and thickness (Z), mm.
     pub size: [f64; 3],
@@ -592,7 +642,8 @@ pub struct StepSide {
     pub turn: Option<String>,
     /// Of a turn: its fewest moves in order ([`Turn::moves`]), each as the
     /// file writes it (`about`, `angle`) and in the operator's words, from
-    /// how the material lies before it; none for a turn of no change.
+    /// how the material lies before it; none for a turn of no change, and
+    /// none to a slant or from one, which no move by hand makes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moves: Option<Vec<MoveSaid>>,
     /// Of a turn: where the material ends up, "Up: the front edge. At the
@@ -606,34 +657,34 @@ pub struct StepSide {
 /// lies, in the order of the list.
 pub fn step_sides(project: &Project) -> Vec<StepSide> {
     let stretches = stretches(project);
-    let size = crate::views::size_of(project);
-    let lies = lies(project);
+    let shape = lying::shape_of(project);
+    let lyings = lyings(project);
     project
         .steps
         .iter()
         .enumerate()
         .zip(stretches)
         .map(|((at, step), stretch)| {
-            let lie = lies[at];
+            let lying = lyings[at];
             // A turn that counts, made from how the material lay above it;
             // a suppressed turn is said as made from there too, and does
             // nothing.
-            let before = at.checked_sub(1).map_or(Lie::FIRST, |above| lies[above]);
+            let before = at.checked_sub(1).map_or(Lying::FIRST, |above| lyings[above]);
             let said = match step.task {
-                Task::Turn(turn) => Some(TurnSaid::of(before, turn)),
+                Task::Turn(turn) => Some(TurnSaid::from_lying(before, turn, shape)),
                 _ => None,
             };
             StepSide {
                 step_id: step.id.clone(),
                 side: stretch + 1,
                 side_name: side_name(stretch + 1),
-                face: lie.up(),
-                up: lie.up(),
-                front: lie.front(),
+                face: lying.lie().map(Lie::up),
+                up: lying.lie().map(Lie::up),
+                front: lying.lie().map(Lie::front),
                 stretch,
-                lie: lie.words(),
-                rotation: lie.rotation(),
-                size: lie.size(size),
+                lie: lying.words(shape),
+                rotation: lying.rotation(),
+                size: lying.size_in(project),
                 turn: match step.task {
                     Task::Turn(turn) => Some(turn.words()),
                     _ => None,

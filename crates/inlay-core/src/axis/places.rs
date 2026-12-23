@@ -17,12 +17,13 @@
 //! falls away from the crown. Its neck and its shank reach into it the same,
 //! though they cut nothing, and no file is given for that either.
 
-use super::{said, said_kept, BarShape, InFile, Widest};
+use super::{said, said_kept, BarShape, InFile, Slanted, Widest};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::sim::{kept, least, Place, SAME};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
+use crate::turn::Lying;
 use crate::views::Shape;
 
 /// The two places of a bar as it lies with a side up.
@@ -44,6 +45,9 @@ pub(crate) struct Places {
     across: f64,
     high: f64,
     shape: Shape,
+    /// At a slant the bar's own section, whose surface is asked in the place
+    /// of the box `shape` round it.
+    slanted: Option<Slanted>,
 }
 
 /// The nearest a file's tools come to a place.
@@ -56,8 +60,18 @@ struct Pass<'a> {
 
 impl Places {
     /// Of the bar of `project`, `size` large as it lies: its length, how
-    /// deep it is seen and how high it lies. None on the bed.
+    /// deep it is seen and how high it lies. None on the bed. At a slant of
+    /// the project as the bar lies there ([`crate::turn::as_it_lies`]).
     pub(crate) fn of(project: &Project, size: [f64; 3]) -> Result<Option<Places>, String> {
+        Places::seen(project, size, project.base.held.bar().and_then(|bar| bar.slanted))
+    }
+
+    /// Of the bar of `project`, as it first lies there, as it lies as `lying`.
+    pub(crate) fn lying(project: &Project, lying: Lying) -> Result<Option<Places>, String> {
+        Places::seen(project, lying.size_in(project), lying.slant().and_then(|slant| Slanted::of(project, slant)))
+    }
+
+    fn seen(project: &Project, size: [f64; 3], slanted: Option<Slanted>) -> Result<Option<Places>, String> {
         let (Some(bar), Some(file)) = (project.base.held.bar(), InFile::of(project)?) else {
             return Ok(None);
         };
@@ -78,6 +92,7 @@ impl Places {
                 BarShape::Rectangular => Shape::Rectangular { deep: size[1], thick: size[2] },
                 BarShape::Round => Shape::Round { diameter: size[2] },
             },
+            slanted,
         }))
     }
 
@@ -204,12 +219,18 @@ impl Places {
             return false;
         };
         // How far the underside is over the highest of the bar's surface
-        // under the tool. That surface is highest at its middle and curves down to both
-        // sides, or is level, so along the move this has one least.
+        // under the tool. That surface is highest at its middle, or at a slant at
+        // its ridge, and falls to both sides, or is level, so along the move
+        // this has one least.
         let over = |t: f64| {
             let [y, z] = [1, 2].map(|k| s.from[k] + (s.to[k] - s.from[k]) * t);
-            let off = ((y - self.across / 2.0).abs() - r).max(0.0);
-            z + up + self.high / 2.0 - self.shape.roof_at(off)
+            let from_middle = y - self.across / 2.0;
+            let roof = match self.slanted {
+                // Its ridge, a corner of the bar, stands off the middle.
+                Some(bar) => bar.roof(from_middle - r.max(0.0), from_middle + r.max(0.0)),
+                None => self.shape.roof_at((from_middle.abs() - r).max(0.0)),
+            };
+            z + up + self.high / 2.0 - roof
         };
         least(first, last, over).1 < -SAME
     }
