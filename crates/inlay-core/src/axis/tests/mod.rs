@@ -42,6 +42,7 @@ mod slant_moved;
 mod slant_holes;
 mod slant_tied;
 mod slant_tied_bar;
+mod slant_tied_checked;
 mod slant_tied_stock;
 mod steps;
 mod stick_out;
