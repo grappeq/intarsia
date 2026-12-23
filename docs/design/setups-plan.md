@@ -1360,8 +1360,10 @@ holds: build by it and say in the report which sentence was stale.
   either, and says material left only where more than two cells of it stand, until 6g
   has measured that number. At its quarter angles it is checked against the part; at a
   slant it is not, until 6g.
-- At a slant only a facing of all of the bar is built, until 6h: steps on drawn shapes and on a
-  part's are refused there.
+- At a slant a facing of all of the bar is built, and since 6h a drilling and a pocket
+  tied to a part, on the part's shapes of that very angle (`a30:`). Steps on drawn shapes,
+  on a face's shapes, on another angle's, and every other kind of step on a part's shapes
+  are refused there in words.
 - A side is a stretch of steps cut from one direction. A turn to the angle the bar is
   at is allowed and begins none.
 - No bound on the directions a list cuts from: past 36 it warns and still builds.
@@ -2278,7 +2280,34 @@ and gives the fact; a side whose map is not at hand is named as not checked.
 (`ModelMap`), `inlay-wasm`'s `edge_maps.rs`.
 *Leaves alone*: `views/`, `post/`, `gcode.rs`, `web/`.
 
-**6h. A part's shapes of a direction, and the face brought up.**
+**6h. A part's shapes of a direction, and the face brought up.** Built, 2026-12-23.
+*As built*:
+- The angle that brings a direction straight up is `turn/brought_up.rs`; a lean that shows
+  at a thousandth of a degree is refused, with the nearest angle and how far off level.
+- A part's shapes of an angle are found by `turn/direction.rs` on the part stood there
+  (`turn/stood.rs`), on the page of `Lying::size`. At 0, 90, 180 and 270 they are what
+  the face there gives but for the key, on a round bar too.
+- A key's direction is `shapes::face_of`, which gives `SeenFrom`, a face or an angle. An
+  angle's key is never read as the face first up.
+- At a slant a **drilling** and a **pocket** tied to the part are built
+  (`turn/at_slant.rs`). A contour, a chamfer, a thread, a pocket down to the part, a step
+  not tied to the part and a cut right through the bar are refused there in words, as is
+  one that would leave the bar through its underside, a pocket's ring of waste included
+  (`build/in_the_bar.rs`).
+- A slant's key ends with how the part stood when the shape was found. A step is refused
+  where the part or the bar has changed since, from 0.05 mm (`turn/kept_place.rs`).
+- A part turned in its place by other than quarter turns has no shapes at 90° and 270°.
+- A shape of `a90:` and the like with the bar at that quarter angle is refused, with the
+  face's shapes named: the face's own are cut there.
+- An edge's shapes on a round bar at 90° (open point 10) were given the checks a
+  direction's get and cut where and as deep as the part has them
+  (`axis/tests/round_edge.rs`). Nothing of that step was changed; the question stays the
+  owner's.
+- Beside its *May touch* it took `matching.rs`, `turn/page.rs`, `turn/slant.rs`,
+  `build/mod.rs`, `axis/slanted.rs`, the gate's list of calls in `inlay-wasm`,
+  `docs/formats.md`, and in `web/` and `mcp/` the reading of a key and the words of a
+  slant.
+
 *Done when*: a part with a flat at 30° to the bar's faces and a hole square to that flat
 is placed in a bar; the flat's direction asks for 30°, and a face that leans along X is
 refused with the nearest angle; with the bar there, a step tied to the part holds the
@@ -2461,6 +2490,14 @@ meanwhile.
 11. A part reaching outside the bar's circle: refuse, or other words?
 12. A step that cuts only air says nothing but the crown note: enough?
 13. From how little does a tab count as holding nothing?
+14. At a slant only a drilling and a pocket on a part's shapes are built (6h). A contour,
+    a chamfer, a thread, a cut right through the bar: build which, and when?
+15. A shape of `a90:` with the bar at 90° is refused and the back face's shapes named.
+    Keep, or build it as the face's are?
+16. A step on a face's shapes is still built after its part was moved without the shapes
+    being written anew, on the bed too, and cuts at the old place. A slant's shapes are
+    refused then (6h). Refuse a face's the same way? Every saved project's steps on a
+    part's shapes would then wait until its shapes are written anew.
 
 ## To decide
 
