@@ -214,7 +214,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
   it("refuses holding changes in words and changes nothing", async () => {
     const host = app();
     const deep = await run(host, "stock_set", { held: "axis" });
-    expect(deep.refused).toContain("150 mm deep");
+    expect(deep.refused).toContain("150 mm wide");
     expect(host.now().project.base.held).toBeUndefined();
     expect((await run(host, "stock_set", { tailstock: true })).refused).toContain("held on the bed");
     expect((await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 186 })).refused).toContain("185 mm long");

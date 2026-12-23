@@ -8,7 +8,7 @@ import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
 import "./axis3d.css";
-import { axisCaption, axisView, axisZero } from "../model/axisView";
+import { axisCaption, axisView, axisZero, boxDistance } from "../model/axisView";
 import { barOf } from "../state/axisWords";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
@@ -255,7 +255,9 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     let userMoved = false;
     controls.addEventListener("start", () => (userMoved = true));
     // The camera kept, while the stock lies as when it was placed; another lie is fitted anew, from the side the camera was on.
-    const plan = cameraPlan(keepCamera, lie);
+    // A tool drawn above the bar (a turn is open) takes more room: a camera kept from before it is fitted anew.
+    const placed = axis?.tool ? `${lie}+tool` : lie;
+    const plan = cameraPlan(keepCamera, placed);
     const refit = plan.kind === "refit" ? plan.direction : null;
     if (plan.kind === "keep") {
       camera.position.set(...plan.position);
@@ -263,7 +265,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       controls.update();
       userMoved = true;
     }
-    const keep = () => keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
+    const keep = () => keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), placed);
     controls.addEventListener("change", () => {
       setLookFrom(sideOfCamera(camera.position.z, thickness));
       if (userMoved) keep();
@@ -281,8 +283,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       }
       const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
       const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-      // A bar on the axis reaches further towards the camera than a board does: it is given more room round it.
-      const distance = Math.max(fit.size[0] / 2 / Math.tan(horizontal), fit.size[1] / 2 / Math.tan(vertical)) * (axis ? 1.35 : 1.2);
+      // A bar on the axis is fitted by the corners of the box round it, the chuck, the tailstock and the tool: it stands high and near.
+      const distance = axis ? boxDistance([0, -0.77, 0.64], axis.box.size, camera.fov, camera.aspect) : Math.max(fit.size[0] / 2 / Math.tan(horizontal), fit.size[1] / 2 / Math.tan(vertical)) * 1.2;
       const from = new THREE.Vector3(0, -0.77, 0.64).multiplyScalar(distance);
       // The bed's view looks at the board's middle on its top; a bar's at the middle of its chuck, bar and tailstock.
       const aimAt = axis ? new THREE.Vector3(...axis.box.centre) : centre;

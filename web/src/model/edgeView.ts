@@ -3,7 +3,9 @@
 // is zoomed to the screen and what is said under it. Free of the window and of the core; `edgeViewCore.test.ts` holds the size against the
 // core's `facePage`.
 
-import type { Face, Ring } from "../core/types";
+import type { BarShape, Face, Ring } from "../core/types";
+import { axisLieWords } from "../state/axisList";
+import { fmt } from "../state/model";
 import { PAGE_LIE, sizeLying } from "./lie";
 import { faceShort } from "./lie";
 
@@ -46,10 +48,32 @@ export function pagePath(rings: readonly Ring[], depth: number): string {
   return rings.map((ring) => ring.map(([x, y], i) => `${i === 0 ? "M" : "L"}${num(x)} ${num(depth - y)}`).join("") + "Z").join("");
 }
 
-/** The one short line under the page: "Side 2: the front edge, from above as it stands. Drawing here comes later." */
-export function pageNote(side: number, face: Face): string {
+/** A bar on the 4th axis at the page's side: its shape and the angle it is turned to there. */
+export interface OnAxis {
+  bar: BarShape;
+  angle: number;
+}
+
+/**
+ * The one short line under the page: "Side 2: the front edge, from above as it stands. Drawing here comes later." Of a bar on the
+ * axis the side is said as the list's headings say it: "Side 2: back face up, from above. Drawing here comes later."
+ */
+export function pageNote(side: number, face: Face, axis?: OnAxis): string {
+  if (axis) return `Side ${side}: ${axisLieWords(side, axis.angle, axis.bar)}, from above. Drawing here comes later.`;
   return `Side ${side}: the ${faceShort(face)}, from above as it stands. Drawing here comes later.`;
 }
 
+/** The sizes under the page: of a bar on the axis so long, and so wide and thick or so far across. */
+export function pageSize(page: { width: number; depth: number; thickness: number }, bar?: BarShape): string {
+  const size = `${fmt(page.width)}`;
+  if (bar === "round") return `${size} mm long, ${fmt(page.depth)} across`;
+  if (bar) return `${size} mm long, ${fmt(page.depth)} wide, ${fmt(page.thickness)} thick`;
+  return `${size} wide, ${fmt(page.depth)} deep, ${fmt(page.thickness)} tall as it stands`;
+}
+
+/** What the page and its shapes are of, for a screen reader: "the back edge's page", and on the axis "the back face". */
+export const pageName = (face: Face, onAxis: boolean): string => (onAxis ? `the ${faceShort(face).replace(/ edge$/, "")} face` : `the ${face} edge's page`);
+
 /** Why Edit is greyed while an edge's page is shown: no drawing is made on it yet. */
 export const EDIT_GREYED = "Drawing on an edge's page comes later";
+export const editGreyed = (onAxis: boolean): string => (onAxis ? "Drawing on this face comes later" : EDIT_GREYED);

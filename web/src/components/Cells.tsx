@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { round6 } from "../state/feedsView";
-import { commitNumber } from "./numberEntry";
+import { commitNumber, entryKind } from "./numberEntry";
 
 /** A line of text in a cell; empty means none. */
 export function Text(p: { label: string; value: string | undefined; onChange: (value: string | undefined) => void; placeholder?: string }) {
@@ -15,7 +15,7 @@ export function Text(p: { label: string; value: string | undefined; onChange: (v
  * text is not one, the field is marked and the last good value stays, and
  * comes back when the field is left.
  */
-export function Num(p: { label: string; value: number | undefined; /** May give back `NOT_TAKEN` when `deferred`. */ onChange: (value: number | undefined) => unknown; /** Report the number on Enter or on leaving the field only. */ deferred?: boolean; unit?: string; min?: number; max?: number; whole?: boolean; optional?: boolean; disabled?: boolean; hint?: string; onBlur?: () => void }) {
+export function Num(p: { label: string; value: number | undefined; /** May give back `NOT_TAKEN` when `deferred`. */ onChange: (value: number | undefined) => unknown; /** Report the number on Enter or on leaving the field only. */ deferred?: boolean; unit?: string; min?: number; max?: number; whole?: boolean; optional?: boolean; disabled?: boolean; hint?: string; onBlur?: () => void; /** A deferred field, as it takes what is typed: what that came to. */ onEntry?: (kind: "unusable" | "kept" | "new") => void }) {
   const shown = (v: number | undefined) => (v === undefined ? "" : String(round6(v)));
   const [text, setText] = useState(shown(p.value));
   const [bad, setBad] = useState(false);
@@ -34,7 +34,9 @@ export function Num(p: { label: string; value: number | undefined; /** May give 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.value]);
   const commit = (leaving: boolean) => {
-    const entry = commitNumber(Number.isNaN(parse(text)) ? "?" : text, p.value, p, shown, p.onChange, leaving);
+    const typed = Number.isNaN(parse(text)) ? "?" : text;
+    const entry = commitNumber(typed, p.value, p, shown, p.onChange, leaving);
+    p.onEntry?.(entryKind(typed, p.value, p, shown));
     setText(entry.text);
     setBad(false);
     setOff(entry.invalid);

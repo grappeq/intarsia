@@ -82,7 +82,10 @@ describe("the bar on the axis in the 3D view", () => {
     const { box } = axisView(held(), first, 40, true)!;
     expect(box.size[0]).toBe(CHUCK_BODY + 200 + TAILSTOCK_BODY);
     expect(box.size[1]).toBeCloseTo(72.111);
-    expect(box.centre).toEqual([(-CHUCK_BODY + 200 + TAILSTOCK_BODY) / 2, 30, -20]);
+    // Upwards it reaches the tool's name: 72.111 / 2 + 8 + 26 + 12 above the axis, and as far below as the circle.
+    expect(box.size[2]).toBeCloseTo(72.111 / 2 + 46 + 72.111 / 2);
+    expect(box.centre.slice(0, 2)).toEqual([(-CHUCK_BODY + 200 + TAILSTOCK_BODY) / 2, 30]);
+    expect(box.centre[2]).toBeCloseTo(3);
   });
 
   it("makes meshes about the axis, the mark going with the stock", () => {

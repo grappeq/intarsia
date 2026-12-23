@@ -57,7 +57,7 @@ describe("holding the material", () => {
   it("refuses a bar too long or too deep", () => {
     const p = board();
     expect(why(holdOn({ ...p, design: { ...p.design!, width: 201 } }, "axis"))).toContain("201 mm long");
-    expect(why(holdOn({ ...p, design: { ...p.design!, height: 150 } }, "axis"))).toContain("150 mm deep");
+    expect(why(holdOn({ ...p, design: { ...p.design!, height: 150 } }, "axis"))).toContain("150 mm wide");
     expect(why(holdOn({ ...p, base: { ...p.base, thickness: 100 } }, "axis"))).toContain("100 mm thick");
   });
 

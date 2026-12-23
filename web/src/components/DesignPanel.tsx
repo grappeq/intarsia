@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
-import { boxOf, linesOf, removeShapes, trimBoard, unusedLines } from "../state/arrange";
+import { boxOf, linesOf, removeShapes, unusedLines } from "../state/arrange";
+import { useFit } from "./useFit";
 import {
   STEP_LABELS,
   allMaterials,
@@ -256,6 +257,7 @@ export function ReportNotes({ report }: { report: ImportReport }) {
 function StockSection({ design, report }: { design: Design; report: ImportReport | null }) {
   const { project, lists } = useApp();
   const dispatch = useDispatch();
+  const [fitSaid, fit] = useFit();
   const { replaceDrawing } = useFileActions();
   const setDesign = (change: Partial<Design>) =>
     dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: { ...p.design, ...change } } : p) });
@@ -334,7 +336,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
       <details className="more">
         <summary>More</summary>
         <div className="row">
-          <button disabled={count === 0 && !design.models?.length} onClick={() => dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: trimBoard(p.design, 5) } : p) })}>
+          <button disabled={count === 0 && !design.models?.length} onClick={() => fit(5)}>
             Fit the stock to the shapes
           </button>
           <button
@@ -346,6 +348,11 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
             Replace the drawing…
           </button>
         </div>
+        {fitSaid && (
+          <p className={fitSaid.refused ? "hint warn" : "hint"} role={fitSaid.refused ? "alert" : "status"}>
+            {fitSaid.line}
+          </p>
+        )}
         <p className="hint">Fitting moves the shapes to 5 mm from the stock's left and bottom edges and trims it to 5 mm beyond them.</p>
       </details>
     </section>

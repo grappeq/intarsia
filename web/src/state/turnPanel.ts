@@ -3,8 +3,8 @@
 // core's own (`StepSide.ends`, `StepSide.moves`); nothing here makes up a sentence for them.
 
 import type { Material, Step, StepSide, TurnStep } from "../core/types";
-import { after, afterArrow, changeOfTask, changeTo, FIRST_LIE, sizeLying, turnFields, type Arrow, type Rot } from "../model/lie";
-import { isAxisTurn, lieOfAngle } from "./axisTurn";
+import { afterArrow, changeTo, FIRST_LIE, lieAfter, sizeLying, turnFields, type Arrow, type Rot } from "../model/lie";
+import { isAxisTurn } from "./axisTurn";
 import { fmt, newId } from "./model";
 import { originShort, type Origin } from "./origin";
 import { heightWord, sizeFact, sizeOnSide } from "./sideWords";
@@ -22,13 +22,10 @@ export function newTurn(existing: readonly Step[], material: Material = "hardwoo
   return { id: newId(), name: newTurnName(existing), material, regionIds: [], task: { type: "turn", about: "y", angle: 180 } };
 }
 
-/** How the material lies after a turn from `before`: a turn on the 4th axis says the angle, whatever it was; a turn by hand changes it. */
-const lieTurned = (before: Rot, task: TurnStep): Rot => (isAxisTurn(task) ? lieOfAngle(task.to) : after(before, changeOfTask(task)));
-
 /** How the material lies once the first `index` steps of the list are done: the turns among them that count (a suppressed turn turns nothing). */
 export function lieAtIndex(steps: readonly Step[], index: number): Rot {
   let lie: Rot = FIRST_LIE;
-  for (const step of steps.slice(0, Math.max(0, index))) if (isTurn(step.task) && !step.suppressed) lie = lieTurned(lie, step.task);
+  for (const step of steps.slice(0, Math.max(0, index))) if (isTurn(step.task) && !step.suppressed) lie = lieAfter(lie, step.task);
   return lie;
 }
 
@@ -39,7 +36,7 @@ export function lieBefore(steps: readonly Step[], stepId: string): Rot {
 }
 
 /** How the material lies after a turn step: as it lay before it for a step that is suppressed. */
-export const lieAfterStep = (before: Rot, step: Step & { task: TurnStep }): Rot => (step.suppressed ? before : lieTurned(before, step.task));
+export const lieAfterStep = (before: Rot, step: Step & { task: TurnStep }): Rot => (step.suppressed ? before : lieAfter(before, step.task));
 
 /** The fields a click on an arrow gives the turn: its fewest moves to the lie that comes of the quarter turn from the lie it has now. */
 export function arrowFields(before: Rot, now: Rot, arrow: Arrow): Pick<TurnStep, "about" | "angle" | "moves"> {
@@ -78,7 +75,7 @@ export function depthsFact(origin: Origin, size: readonly [number, number, numbe
 }
 
 /** Where a turn step takes the material from where it lies before it, whether the step counts or is suppressed: what its picture draws. */
-export const lieWouldBe = (before: Rot, step: Step & { task: TurnStep }): Rot => lieTurned(before, step.task);
+export const lieWouldBe = (before: Rot, step: Step & { task: TurnStep }): Rot => lieAfter(before, step.task);
 
 /**
  * The facts a turn's panel lists, each a short line. A suppressed turn turns nothing: what it would make of the size, the origin and the

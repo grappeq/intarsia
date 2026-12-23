@@ -4,6 +4,7 @@
 import type { Project, ToolLists } from "../core/types";
 import { trimBoard } from "../state/arrange";
 import { axisKept, setSticksOut } from "../state/axis";
+import { ROUND_NOT_FITTED } from "../state/axisFit";
 import { emptyDesign, pickedStockColor } from "../state/model";
 import { originOf, originToKeep } from "../state/origin";
 import type { Schema } from "./schema";
@@ -29,7 +30,7 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
   if (onBed && named.length > 0) return { refused: "The stock is held on the bed." };
   if (input.diameter !== undefined && !round) return { refused: "Only a round bar has a diameter." };
   if (round && input.height !== undefined) return { refused: "A round bar's page is as deep as its diameter: give diameter, and leave height out." };
-  if (round && input.fitToShapes !== undefined) return { refused: "A round bar's page is as deep as its diameter: it cannot be fitted to the shapes." };
+  if (round && input.fitToShapes !== undefined) return { refused: ROUND_NOT_FITTED };
   if (round && input.diameter !== undefined && input.thickness !== undefined && input.diameter !== input.thickness) return { refused: "A round bar's thickness is its diameter: give one of them." };
   if (!onBed && input.origin !== undefined) return { refused: "On the 4th axis X0 is by the headstock and Y0 and Z0 are on the axis: the stock has no work origin to set." };
 

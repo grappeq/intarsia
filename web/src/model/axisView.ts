@@ -97,6 +97,8 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
   const from = -CHUCK_BODY;
   const to = tail ? tail.to : length;
   const across = Math.max(chuck.diameter, tail ? tail.radius * 2 : 0, circle ? circle.radius * 2 : 0, deep, high);
+  // The tool and its name stand above the circle swept, further from the axis than anything else: the view takes them in too.
+  const above = Math.max(across / 2, ...labels.map((label) => label.at[2] - z + LABEL_OVER));
   return {
     y,
     z,
@@ -111,8 +113,31 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
     tool,
     labels,
     x0: axisX0(held.inChuck, held.module.jawsFace.value),
-    box: { centre: [(from + to) / 2, y, z], size: [to - from, across, across] },
+    box: { centre: [(from + to) / 2, y, z + (above - across / 2) / 2], size: [to - from, across, above + across / 2] },
   };
+}
+
+/**
+ * How far from a box's middle the camera stands, looking at it from `direction` (a unit, not straight down) with Z up, so that all
+ * eight corners are in a view `fov` degrees high and `aspect` wide, with `room` of the half view left round them.
+ */
+export function boxDistance(direction: Point, size: Point, fov: number, aspect: number, room = 0.9): number {
+  const [dx, dy, dz] = direction;
+  const flat = Math.hypot(dx, dy) || 1;
+  const right: Point = [-dy / flat, dx / flat, 0];
+  const up: Point = [(-dz * dx) / flat, (-dz * dy) / flat, flat];
+  const tall = Math.tan((fov * Math.PI) / 360) * room;
+  const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let distance = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const p: Point = [(sx * size[0]) / 2, (sy * size[1]) / 2, (sz * size[2]) / 2];
+        distance = Math.max(distance, dot(p, direction) + Math.max(Math.abs(dot(p, right)) / (tall * aspect), Math.abs(dot(p, up)) / tall));
+      }
+    }
+  }
+  return distance;
 }
 
 /** The line under the view: what the marks drawn are. `stockShown`: the marks on the stock are hidden with it. */

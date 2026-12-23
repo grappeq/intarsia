@@ -838,7 +838,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       shown.y,
     )} mm from the bottom`;
 
-  const footNote = onEdgePage ? pageNote(pickedSide, face) : lies ? asLiesNote(drawnAt.side, lies) : sideNote;
+  const onBar = project.base.held === "axis" ? { bar: project.base.bar ?? ("rectangular" as const), angle: sides.find((one) => one.side === pickedSide)?.angle ?? 0 } : undefined;
+  const footNote = onEdgePage ? pageNote(pickedSide, face, onBar) : lies ? asLiesNote(drawnAt.side, lies) : sideNote;
 
   return (
     <div className="canvas-column">

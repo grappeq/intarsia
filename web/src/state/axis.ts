@@ -52,7 +52,7 @@ export function axisRefusal(project: Project): string | null {
   if (long > longest + SAME) return `The bar is ${fmt(long)} mm long: the 4th axis takes ${fmt(longest)} mm at most.`;
   if (bar === "round" && Math.abs(deep - thickness) > SAME) return "A round bar's page is as deep as its diameter.";
   const widest = project.machine.axis?.widestBar ?? AXIS_DEFAULTS.widestBar;
-  const sides: [number, string][] = bar === "round" ? [[thickness, "across"]] : [[deep, "deep"], [thickness, "thick"]];
+  const sides: [number, string][] = bar === "round" ? [[thickness, "across"]] : [[deep, "wide"], [thickness, "thick"]];
   for (const [side, how] of sides) if (side > widest + SAME) return `The bar is ${fmt(side)} mm ${how}: the 4th axis takes ${fmt(widest)} mm across at most.`;
   return null;
 }

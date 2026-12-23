@@ -24,6 +24,7 @@ import { rowMarks, type RowMark } from "../model/restMarks";
 import { DoNotRun } from "./StopMark";
 import { BeforeRun } from "./BeforeRun";
 import { axisFileSummary, takeFiles, whyNotGiven } from "./givenOut";
+import { filesAwaited, staleLine, unnamedFile } from "./exportFiles";
 import { splitBeforeAxis } from "./noteKinds";
 import { barOf } from "../state/axisWords";
 import { isAxisTurn } from "../state/axisTurn";
@@ -248,7 +249,8 @@ export function ExportList() {
     dispatch({ type: "setRapidHand", hand: { scope: `tl:${stepId}`, n: 1, line: first.line } });
   };
   const ready = outs.filter((o) => o.built !== null);
-  const waiting = outs.some((o) => o.built === null && o.errors.length === 0);
+  const waiting = filesAwaited(outs, stale);
+  const outOfDate = staleLine(outs, stale);
   const minutes = ready.reduce((sum, o) => sum + (o.built ? o.built.stats.minutes + o.built.stats.toolChangeMinutes : 0), 0);
   const numbers = [...new Set(ready.flatMap((o) => o.built?.stats.perTool.map((t) => t.number) ?? []))].sort((a, b) => a - b);
   const download = () => {
@@ -343,7 +345,7 @@ export function ExportList() {
           <span className="muted">No file: nothing is ticked here.</span>
         ) : (
           <>
-            <span className="export-file-name">{out.built ? out.built.fileName : out.errors.length > 0 ? "No file" : "Making the file…"}</span>
+            <span className="export-file-name">{out.built ? out.built.fileName : unnamedFile(out, stale)}</span>
             <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) : ""}</span>
             {out.built && (
               <span className="export-file-origin muted">
@@ -487,6 +489,8 @@ export function ExportList() {
                 ? "Nothing is ticked."
                 : waiting
                   ? "Making the files…"
+                  : outOfDate !== null
+                  ? outOfDate
                   : `${capital(aboutTime(minutes))} of cutting. Tools: ${numbers.map((n) => `T${n}`).join(", ")}.`}
             </span>
           </div>

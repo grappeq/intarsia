@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import type { Design, Project } from "../core/types";
+import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
 import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
 import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
@@ -52,6 +53,8 @@ export function HeldFields() {
   const { project } = useApp();
   const [heldLine, hold] = useTried();
   const [barLine, shape] = useTried();
+  // What the last change of the bar's shape made of its width, said while the bar is as that change left it.
+  const [note, setNote] = useState<SwitchNote | null>(null);
   const axis = project.base.held === "axis";
   return (
     <>
@@ -74,9 +77,18 @@ export function HeldFields() {
               ["rectangular", "Rectangular"],
               ["round", "Round"],
             ]}
-            onChange={(bar) => shape((p) => setBarShape(p, bar))}
+            onChange={(bar) => {
+              const line = barSwitchNote(project, bar);
+              const refused = shape((p) => setBarShape(p, bar));
+              setNote(line === null || refused ? null : { line, bar, thickness: project.base.thickness });
+            }}
           />
           <Refused line={barLine} />
+          {note && noteStands(note, project) && (
+            <p className="hint" role="status">
+              {note.line}
+            </p>
+          )}
         </>
       )}
     </>

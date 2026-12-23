@@ -6,7 +6,7 @@ import { fmt } from "../state/model";
 import { withAxisSize, type AxisSize } from "../state/machineAxis";
 import { useApp, useDispatch } from "../state/store";
 import { useMissingLine, type MissingValue } from "./axisLines";
-import { notMeasured, SIZE_ROWS, sizeSaid } from "./axisSettingsRows";
+import { linesAfterEntry, notMeasured, SIZE_ROWS, sizeSaid, withLine, type SizeLines } from "./axisSettingsRows";
 import { Num } from "./Cells";
 import { NOT_TAKEN } from "./numberEntry";
 import "./axisSettings.css";
@@ -35,14 +35,11 @@ function Row(props: { label: string; children: ReactNode; what: ReactNode }) {
 export function AxisSettings() {
   const { machine } = useApp();
   const dispatch = useDispatch();
-  const [refused, setRefused] = useState<{ size: AxisSize; line: string } | null>(null);
+  const [refused, setRefused] = useState<SizeLines>({});
   const set = (size: AxisSize, value: number | undefined) => {
     const made = withAxisSize(machine, size, value);
-    if ("refused" in made) {
-      setRefused({ size, line: made.refused });
-      return NOT_TAKEN;
-    }
-    setRefused(null);
+    setRefused((lines) => withLine(lines, size, "refused" in made ? made.refused : null));
+    if ("refused" in made) return NOT_TAKEN;
     dispatch({ type: "setMachine", machine: made.machine });
   };
   const mark = (size: AxisSize, standard: string | undefined) => (
@@ -53,9 +50,9 @@ export function AxisSettings() {
           Put back {standard}
         </button>
       )}
-      {refused?.size === size && (
+      {refused[size] !== undefined && (
         <span className="axis-line" role="alert">
-          {refused.line}
+          {refused[size]}
         </span>
       )}
     </>
@@ -89,7 +86,7 @@ export function AxisSettings() {
               >
                 {/* Emptied, the one size with no default is not typed; the others keep what they had. */}
                 {/* No range here: a value out of it is refused in the module's own line. */}
-                <Num key={size} deferred label={label} unit={unit} optional={size === "axisBelowTop"} value={said.value} onChange={(v) => set(size, v)} />
+                <Num key={size} deferred label={label} unit={unit} optional={size === "axisBelowTop"} value={said.value} onChange={(v) => set(size, v)} onEntry={(kind) => setRefused((lines) => linesAfterEntry(lines, size, kind))} />
               </Row>
             );
             if (size !== "turnRate") return sized;
