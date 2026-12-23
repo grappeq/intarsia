@@ -9,3 +9,10 @@
     --metal-dark: #4d535c;
   }
 }
+
+/* The line under the view that says what its marks are. */
+.axis-note {
+  margin: 4px 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+}

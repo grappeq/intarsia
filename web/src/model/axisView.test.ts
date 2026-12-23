@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { AXIS_METAL, buildAxis } from "../components/axisScene";
 import type { MaterialHeld } from "../core/types";
-import { axisView, CHUCK_BODY, sectionLying, TAILSTOCK_BODY } from "./axisView";
+import { lieOfAngle } from "../state/axisTurn";
+import { lieKey } from "./lie";
+import { axisCaption, axisView, CHUCK_BODY, sectionLying, TAILSTOCK_BODY } from "./axisView";
 
 /** A bar 200 long, 15 in the jaws, on the tailstock, as `materialHeld` says it. */
 function held(over: Partial<MaterialHeld> = {}): MaterialHeld {
@@ -85,13 +87,72 @@ describe("the bar on the axis in the 3D view", () => {
 
   it("makes meshes about the axis, the mark going with the stock", () => {
     const { fixed, onStock } = buildAxis(axisView(held(), first, 40, true)!, AXIS_METAL);
-    const size = new THREE.Box3().setFromObject(fixed);
+    // The tool stands over the circle, so the chuck and the tailstock are measured with no turn open.
+    const size = new THREE.Box3().setFromObject(buildAxis(axisView(held(), first, 40, false)!, AXIS_METAL).fixed);
     expect([size.min.x, size.max.x]).toEqual([-CHUCK_BODY, 200 + TAILSTOCK_BODY]);
     expect((size.min.y + size.max.y) / 2).toBeCloseTo(30);
     expect((size.min.z + size.max.z) / 2).toBeCloseTo(-20);
-    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(3);
+    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(4);
     expect(fixed.children.filter((o) => o.type === "Line")).toHaveLength(1);
     const mark = new THREE.Box3().setFromObject(onStock);
-    expect([mark.min.x, mark.max.x]).toEqual([0, 15]);
+    // The band from the jaws' end, and the blue mark on from it to the free end.
+    expect([mark.min.x, mark.max.x].map(Math.round)).toEqual([0, 200]);
+  });
+});
+
+describe("the names, the mark and the tool", () => {
+  const texts = (view: ReturnType<typeof axisView>) => view!.labels.map((label) => label.text);
+  const x = (lie: string) => axisView(held(), first, 40, false, lie)!.mark;
+  const lie = (angle: 0 | 90 | 180 | 270) => lieKey(lieOfAngle(angle));
+
+  it("names the chuck and the tailstock over each, and no tailstock where there is none", () => {
+    const view = axisView(held(), first, 40, false)!;
+    expect(view.labels).toEqual([
+      { at: [-CHUCK_BODY / 2, 30, -20 + 25 + 6], text: "chuck" },
+      { at: [200 + TAILSTOCK_BODY / 2, 30, -20 + 35 + 6], text: "tailstock" },
+    ]);
+    const h = held();
+    expect(texts(axisView({ ...h, noToolGoes: { ...h.noToolGoes!, tailstock: null } }, first, 40, false))).toEqual(["chuck"]);
+  });
+
+  it("draws a tool above the circle swept only while a turn is open", () => {
+    expect(axisView(held(), first, 40, false)!.tool).toBeNull();
+    const view = axisView(held(), first, 40, true)!;
+    expect(view.tool!.from[2]).toBeGreaterThan(view.z + view.circle!.radius);
+    expect(texts(view)).toContain("tool, above the circle swept");
+  });
+
+  it("marks the front edge of the face first up, from the jaws to the free end", () => {
+    expect(x("")).toEqual({ from: [15, 30 - 30.1, -20 + 20.1], to: [200, 30 - 30.1, -20 + 20.1], round: false });
+  });
+
+  // The section about the axis as it first lay is 60 deep and 40 high; a quarter turn swaps the two, and the mark goes with the bar.
+  it.each([
+    [90, 60],
+    [180, 40],
+  ] as const)("turns the mark with the bar, at %s degrees", (angle, thickness) => {
+    const view = axisView(held(), first, thickness, false, lie(angle))!;
+    const { from, to } = view.mark;
+    const [dy, dz] = [from[1] - view.y, from[2] - view.z];
+    // Turned about X from [-30.1, 20.1] as it first lay: the back comes up at 90.
+    expect([dy, dz].map((n) => Math.round(n * 10) / 10)).toEqual(angle === 90 ? [-20.1, -30.1] : [30.1, -20.1]);
+    expect(to[0]).toBe(200);
+  });
+
+  it("marks where a round bar's top was", () => {
+    const round = axisView(held({ bar: "round" }), { depth: 50, thickness: 50 }, 50, false, lie(90))!;
+    expect(round.mark.round).toBe(true);
+    expect([round.mark.from[1] - round.y, round.mark.from[2] - round.z]).toEqual([-25.1, 0]);
+  });
+
+  it("says in the caption what is drawn, and no more", () => {
+    const rect = "Blue edge: the face first up.";
+    const band = "Dark band: the stretch in the chuck.";
+    const circle = "Dotted: the circle the bar sweeps.";
+    expect(axisCaption(axisView(held(), first, 40, true)!)).toBe(`${rect} ${band} ${circle}`);
+    expect(axisCaption(axisView(held(), first, 40, false)!)).toBe(`${rect} ${band}`);
+    expect(axisCaption(axisView(held({ inChuck: null }), first, 40, false)!)).toBe(rect);
+    expect(axisCaption(axisView(held({ bar: "round" }), { depth: 50, thickness: 50 }, 50, false)!)).toBe(`Blue line: where the top was as the bar first lay. ${band}`);
+    expect(axisCaption(axisView(held(), first, 40, true)!, false)).toBe(circle);
   });
 });

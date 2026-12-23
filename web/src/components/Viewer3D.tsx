@@ -8,10 +8,11 @@ import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
 import "./axis3d.css";
-import { axisView, axisZero } from "../model/axisView";
+import { axisCaption, axisView, axisZero } from "../model/axisView";
 import { barOf } from "../state/axisWords";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
+import { addAxisLabels } from "./axisLabels";
 import { AXIS_METAL, buildAxis } from "./axisScene";
 import type { LookChoice } from "../model/lookFaces";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
@@ -173,7 +174,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
   const designDepth = made.design ? made.design.height * made.design.scale : 0;
   const axisKey =
-    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen)) : "null";
+    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie)) : "null";
   // The same sizes give the same object, so that the view is not made anew for nothing.
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof axisView>, [axisKey]);
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);
@@ -324,7 +325,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     if (axis) {
       const style = getComputedStyle(el);
       const token = (name: string, plain: string) => style.getPropertyValue(name).trim() || plain;
-      const colours = { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line) };
+      const colours = { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line), mark: token("--accent", AXIS_METAL.mark) };
       const { fixed, onStock } = buildAxis(axis, colours);
       scene.add(fixed);
       // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.
@@ -433,6 +434,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       }
     };
 
+    const names = axis ? addAxisLabels(el, axis.labels) : null;
+
     const placeLabels = () => {
       if (!dimensionsOn.current) return;
       const { clientWidth: w, clientHeight: h } = el;
@@ -447,6 +450,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       lamp.intensity = sideOfCamera(camera.position.z, thickness) === "below" ? 1.6 : 0;
       renderer.render(scene, camera);
       placeLabels();
+      names?.place(camera);
       placeRings();
     };
     redraw.current = render;
@@ -527,6 +531,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointerleave", onLeave);
       overlay.remove();
+      names?.remove();
       ringLayer.remove();
       dimensions.current = null;
       edges.current = () => {};
@@ -724,6 +729,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
           </span>
         )}
       </div>
+      {axis && <p className="axis-note">{axisCaption(axis, !(showPath && hideStock))}</p>}
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>

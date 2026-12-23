@@ -1,4 +1,4 @@
-// The meshes of what `axisView` says: the chuck, the tailstock, the mark over the stretch in the jaws and the dotted circle. Free of the
+// The meshes of what `axisView` says: the chuck, the tailstock, the marks on the bar, the dotted circle and the tool over it. Free of the
 // window: the colours are handed in.
 
 import * as THREE from "three";
@@ -9,9 +9,11 @@ export interface AxisColours {
   metal: string;
   metalDark: string;
   line: string;
+  /** The mark of the face first up. */
+  mark: string;
 }
 
-export const AXIS_METAL: AxisColours = { metal: "#b4b9c1", metalDark: "#8b929c", line: "#9aa4af" };
+export const AXIS_METAL: AxisColours = { metal: "#b4b9c1", metalDark: "#8b929c", line: "#9aa4af", mark: "#2447b8" };
 
 const SEGMENTS = 48;
 
@@ -41,7 +43,7 @@ function rims(span: Span, color: string): THREE.LineSegments[] {
 
 /**
  * The scene's parts of a bar on the axis, placed about the axis: `fixed` is what stands whatever is shown (the chuck, the tailstock, the
- * circle), `onStock` goes with the stock and is hidden with it (the mark over the stretch in the jaws).
+ * circle), `onStock` goes with the stock and is hidden with it (the mark over the stretch in the jaws and that of the face first up).
  */
 export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.Group; onStock: THREE.Group } {
   const fixed = new THREE.Group();
@@ -68,6 +70,25 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     circle.computeLineDistances();
     circle.renderOrder = 5;
     fixed.add(circle);
+  }
+
+  if (view.tool) {
+    const { from, to, radius } = view.tool;
+    const tool = new THREE.CylinderGeometry(radius, radius, to[2] - from[2], 16);
+    tool.rotateX(Math.PI / 2);
+    tool.translate(from[0], from[1] - view.y, (from[2] + to[2]) / 2 - view.z);
+    fixed.add(new THREE.Mesh(tool, metal()));
+  }
+
+  {
+    // A rod, since a line is a pixel wide whatever is asked of it; thicker on a longer bar, so that it reads from further off.
+    const { from, to } = view.mark;
+    const long = to[0] - from[0];
+    const radius = Math.max(0.6, to[0] / 300);
+    const rod = new THREE.CylinderGeometry(radius, radius, long, 8);
+    rod.rotateZ(Math.PI / 2);
+    rod.translate((from[0] + to[0]) / 2, from[1] - view.y, from[2] - view.z);
+    onStock.add(new THREE.Mesh(rod, new THREE.MeshBasicMaterial({ color: colours.mark })));
   }
 
   if (view.band) {

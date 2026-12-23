@@ -6,7 +6,7 @@ import { isCancelled } from "../core/calls";
 import { core } from "../core/client";
 import type { CoreProgress } from "../core/protocol";
 import type { Built, Part, PocketPreview, Project, Step, StockTimeline } from "../core/types";
-import { builtFrom, builtLevelsFrom, stepsBuiltIn, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
+import { builtFrom, builtLevelsFrom, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
 import { sizeLying } from "../model/lie";
 import { sizeOfStock } from "../model/lyingAt";
 import { isTied } from "../model/tie";
@@ -381,9 +381,4 @@ export function builtByOutput(out: Output): string[] {
     const preview = out.parts[part];
     return preview !== undefined && !(preview.built && whyNotGiven(preview.built) !== null);
   }) ? [step.id] : [];
-}
-
-/** Records what the tied steps cut that a taking of the stock through the list, asked for to make files, made the files of: see `recordBuilt`. */
-export function recordTimeline(timeline: { project: Project; result: StockTimeline | null }, apply: Parameters<typeof recordBuilt>[2], begun: number): Promise<void> {
-  return timeline.result ? recordBuilt(timeline.project, stepsBuiltIn(timeline.result), apply, begun) : Promise.resolve();
 }
