@@ -5,6 +5,7 @@
 // Free of the window and of the core, so that it can be tested.
 
 import type { Face, Feature, Step, StepSide } from "../core/types";
+import { coreAngle } from "./slant";
 
 /** A face of the material as a shape's key says it: the two faces a turn over brings up, and the four edges, which no turn by hand brings up yet. */
 export type KeyFace = Face | "front" | "right" | "back" | "left";
@@ -18,6 +19,9 @@ const MARKS: readonly KeyFace[] = ["bottom", "front", "right", "back", "left"];
 /** What stands before the key of a shape of a direction: the core's `angle_in`. */
 const DIRECTION = /^a[\d.-]+$/;
 
+/** The faces a bar on the 4th axis has up at the quarter angles. */
+const FACE_AT: Record<number, KeyFace> = { 0: "top", 90: "back", 180: "bottom", 270: "front" };
+
 /**
  * The face of the material a key of a shape, or of a level an outline keeps, is of: the face first up where the key says none, as
  * every key written before slice 3. Null for a shape of a direction, which is of no face. The core's `face_of`.
@@ -28,6 +32,30 @@ export function faceOfKey(key: string): KeyFace | null {
   const before = key.slice(0, at);
   return DIRECTION.test(before) ? null : (MARKS.find((mark) => mark === before) ?? "top");
 }
+
+/** The angle a key of a shape of a direction says (`a30:…`, `a22.5:…`), as the core keeps it; null for a key that says none. */
+export function angleOfKey(key: string): number | null {
+  const at = key.indexOf(BETWEEN);
+  if (at < 0) return null;
+  const before = key.slice(0, at);
+  if (!DIRECTION.test(before)) return null;
+  const angle = Number(before.slice(1));
+  return Number.isFinite(angle) ? coreAngle(angle) : null;
+}
+
+/**
+ * Whether a shape is one of those of the angle the bar is at. At a slant: a part's shape seen at that very angle. At 0, 90, 180 and
+ * 270 a face is up and its shapes are the ones, drawn shapes being of the face first up; the core refuses `a90:` and the like there.
+ */
+export function shapeAtAngle(feature: Pick<Feature, "key"> | undefined | null, angle: number): boolean {
+  const at = coreAngle(angle);
+  const face = FACE_AT[at];
+  if (face !== undefined) return faceOfShape(feature) === face;
+  return !!feature && angleOfKey(feature.key) === at;
+}
+
+/** The shapes of the angle the bar is at, of a drawing's regions or the core's found shapes. */
+export const shapesAtAngle = <T extends { feature?: Pick<Feature, "key"> | null }>(shapes: readonly T[], angle: number): T[] => shapes.filter((shape) => shapeAtAngle(shape.feature, angle));
 
 /** The face of a part's shape, by its key. */
 export const faceOfShape = (feature: Pick<Feature, "key"> | undefined | null): KeyFace | null => (feature ? faceOfKey(feature.key) : "top");

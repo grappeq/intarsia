@@ -1045,6 +1045,18 @@ export interface SeenFrom {
   rotation: number[][];
 }
 
+/** What places the heights of the bar seen turned to an angle (`seenAtAngle`): as `SeenFrom`, the angle in place of the face. */
+export type SeenAtAngle = Omit<SeenFrom, "face" | "from"> & { angle: number; from: "above" };
+
+/** The page of the bar turned to an angle (`anglePage`): as `FacePage`, the angle in place of the face. */
+export type AnglePage = Omit<FacePage, "face"> & { angle: number };
+
+/**
+ * The angle that brings a direction straight up (`angleBringingUp`), `there` where the bar lies so already; or, where the direction
+ * leans along the bar, why none does, in words, the angle that comes nearest and how far off level the face then stays, degrees.
+ */
+export type BroughtUp = { angle: number; there: boolean } | { refused: string; nearest: number; degreesOff: number };
+
 /** An inlay proper: a pocket in the stock and the plug or insert that fills it. */
 export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */

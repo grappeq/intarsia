@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Face, FacePage, Feature, Nearest, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
+import type { AnglePage, Attention, BroughtUp, Built, Design, EdgePlan, Face, FacePage, Feature, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -176,6 +176,21 @@ export interface CoreApi {
    * there, or where the timeline held is not of this project (ask `stockTimeline` first).
    */
   seenFrom(project: Project, at: number, face: Face): { seen: SeenFrom; heights: Float32Array } | null;
+  /**
+   * As `seenFrom`, seen from above with the bar on the 4th axis turned to `angle`, any angle. Null for a list of quarter angles
+   * alone (which `seenFrom` answers for), on the bed, past the end of the list, and where the timeline held is not of this project.
+   * Takes a quarter of a second and more: for a click, not for a drag.
+   */
+  seenAtAngle(project: Project, at: number, angle: number): { seen: SeenAtAngle; heights: Float32Array } | null;
+  /** The angle that brings a direction of the material as it first lay (a part's face's normal) straight up, with the bar now at `angle`; or why none does. */
+  angleBringingUp(angle: number, direction: [number, number, number]): BroughtUp;
+  /** The page of the bar turned to `angle`. Fails on the bed and for a project with no drawing. */
+  anglePage(project: Project, angle: number): AnglePage;
+  /**
+   * As `modelFeaturesOfFace`, the part's shapes seen with the bar turned to `angle`, any angle; their keys say it (`a30:…`). Fails on
+   * the bed, with no drawing and for a part that does not stand inside the bar.
+   */
+  modelFeaturesOfAngle(fingerprint: string, placed: PlacedModel, range: [number, number] | null, project: Project, angle: number, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */
   checkFit(project: Project, stepId: string, given?: GivenMaps): FitCheck;
 }

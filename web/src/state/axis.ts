@@ -3,7 +3,8 @@
 // (`axis/refused.rs`, `validate`), and `axisKept` holds every other change of a project to the same. Free of the window.
 
 import type { BarShape, Material, Project, Step, TurnStep } from "../core/types";
-import { barAngle, isAxisTurn, nextQuarter, QUARTER_ANGLES } from "./axisTurn";
+import { coreAngle } from "../model/slant";
+import { barAngle, isAxisTurn, nextQuarter } from "./axisTurn";
 import { AXIS_DEFAULTS, axisSizeRefusal, type AxisSize } from "./machineAxis";
 import { fmt, newId } from "./model";
 import { newTurn, newTurnName } from "./turnPanel";
@@ -165,12 +166,12 @@ export function newAxisTurn(steps: readonly Step[], material: Material = "hardwo
 /** The turn a new one is in this project: on the axis to an angle, on the bed by hand. */
 export const addedTurn = (project: Project): Step => (onAxis(project) ? newAxisTurn(project.steps, project.base.material) : newTurn(project.steps, project.base.material));
 
-/** Sets the angle a turn on the axis turns to: 0, 90, 180 or 270. */
+/** Sets the angle a turn on the axis turns to: any angle, kept as the core keeps it. */
 export function turnTo(project: Project, stepId: string, to: number): AxisResult {
   if (!onAxis(project)) return { refused: ON_BED };
-  if (!(QUARTER_ANGLES as readonly number[]).includes(to)) return { refused: "The bar is turned to 0°, 90°, 180° or 270°." };
+  if (!Number.isFinite(to)) return { refused: "An angle is a number of degrees." };
   const step = project.steps.find((s) => s.id === stepId);
   if (step?.task.type !== "turn") return { refused: "That step is no turn." };
-  const task: TurnStep = { type: "turn", to };
+  const task: TurnStep = { type: "turn", to: coreAngle(to) };
   return made({ ...project, steps: project.steps.map((s) => (s.id === stepId ? { ...s, task } : s)) });
 }

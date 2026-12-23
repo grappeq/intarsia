@@ -86,6 +86,15 @@ async function faceNoted(part: ReadPart, model: PlacedModel, project: Project, f
   return withSetAside(found, part);
 }
 
+/** The core's shapes of a part seen with the bar on the 4th axis turned to `angle`, placed as `model` says, for the bar of `project`. */
+export async function angleNoted(part: ReadPart, model: PlacedModel, project: Project, angle: number): Promise<Found> {
+  const found = await withGiven((withPart) => core.call("modelFeaturesOfAngle", model.fingerprint, model, bodyRange(part, model.body), projectForFaces(project), angle, sent(part, withPart)));
+  return withSetAside(found, part);
+}
+
+/** `angleNoted` of a model, its part read or kept. */
+export const shapesOfAngle = async (model: PlacedModel, project: Project, angle: number): Promise<Found> => angleNoted(await partOf(model.fingerprint), model, project, angle);
+
 /**
  * The core's shapes of a part and what it found that is no shape, with, for each face a turn of the open project brings up or a step
  * holds shapes of (the underside and the edges), its shapes seen from there after those of the face first up. What a part's shapes are

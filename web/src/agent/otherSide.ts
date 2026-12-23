@@ -28,7 +28,7 @@ export function faceSaid(feature: Pick<Feature, "key"> | undefined | null, sides
  * Whether a step waits, by the sides the core said when it was asked (`said`), or the page's own where they were not asked for in this
  * answer: the same words the page shows (`waitingOf`).
  */
-export function waitingFor(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">, sides: readonly StepSide[]): Waiting | null {
+export function waitingFor(project: Pick<Project, "id" | "steps" | "design" | "base">, step: Pick<Step, "id" | "regionIds">, sides: readonly StepSide[]): Waiting | null {
   return sides.length > 0 ? stepWaiting(step, project.design, sides, project.steps) : heldFor(project, step);
 }
 

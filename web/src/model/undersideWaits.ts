@@ -5,7 +5,8 @@
 
 import type { Design, Project, Step, StepSide } from "../core/types";
 import { sidesCache } from "../state/sidesCache";
-import { sidesKey, sideOf } from "../state/turn";
+import { sidesAskedKey } from "../state/sidesAsked";
+import { sideOf } from "../state/turn";
 import { turnCounts } from "./undersides";
 import { facesBroughtUp } from "./facesUp";
 import { sidesNow } from "./sidesNow";
@@ -109,13 +110,13 @@ export function stepWaiting(step: Pick<Step, "id" | "regionIds"> & Partial<Pick<
 }
 
 /** The sides of a project's steps as the page last had them from the core, for where no hook can be called: none for a list with no turn, or one not asked about yet. */
-export const sidesOf = (project: Pick<Project, "id" | "steps">): StepSide[] => sidesCache.peek(project.id, sidesKey(project.steps));
+export const sidesOf = (project: Pick<Project, "id" | "steps" | "design" | "base">): StepSide[] => sidesCache.peek(project.id, sidesAskedKey(project));
 
 /**
  * `stepWaiting` for a step of a project, by the sides the page has. Null while a list with a turn that counts has no sides yet
  * (the core has not answered), which is not a list with no turn: nothing is said of a step until they are known.
  */
-export function waitingOf(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
+export function waitingOf(project: Pick<Project, "id" | "steps" | "design" | "base">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
   const sides = sidesOf(project);
   if (sides.length === 0 && turnCounts(project.steps)) return null;
   return stepWaiting(step, project.design, sidesNow(sides, project.steps), project.steps);
@@ -130,7 +131,7 @@ export const SIDES_NOT_KNOWN = "Which side it is cut from is not known yet: the 
  * so first; one that holds only shapes of the face first up, or none, is not held. For where files are asked of the core: the marks
  * of the page say nothing in that moment.
  */
-export function heldFor(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
+export function heldFor(project: Pick<Project, "id" | "steps" | "design" | "base">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
   const waiting = waitingOf(project, step);
   if (waiting || sidesOf(project).length > 0 || !turnCounts(project.steps) || !project.design) return waiting;
   // A shape of a direction is not held back: whether it is cut is the core's to say.
