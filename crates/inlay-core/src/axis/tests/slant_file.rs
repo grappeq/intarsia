@@ -36,7 +36,7 @@ fn at_the_slant(p: &Project) -> Built {
 }
 
 /// The Z the tool is at, by a rapid, as the file turns the bar to `a`.
-fn turned_at(gcode: &str, a: &str) -> f64 {
+pub(super) fn turned_at(gcode: &str, a: &str) -> f64 {
     let lines: Vec<&str> = gcode.lines().filter(|line| !line.starts_with('(')).collect();
     let at = lines.iter().position(|line| *line == format!("G0 A{a}")).unwrap_or_else(|| panic!("{gcode}"));
     let z = |line: &&str| Some((line.starts_with("G0 "), line.split(' ').find_map(|word| word.strip_prefix('Z'))?.parse().unwrap()));

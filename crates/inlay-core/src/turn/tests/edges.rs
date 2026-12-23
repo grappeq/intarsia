@@ -36,7 +36,7 @@ pub(crate) const POCKET: [f64; 5] = [4.0, 2.5, 16.0, 9.5, 4.6];
 /// wall and its flat floor. The face around the hole is laid from the four
 /// corners, each joined to the quarter of the hole that faces it, so that
 /// the face's edges are the box's and no more.
-fn face_with_hole(a: f64, b: f64, [cx, cy, r, depth]: [f64; 4]) -> Vec<(Vec<Triangle>, Run)> {
+pub(super) fn face_with_hole(a: f64, b: f64, [cx, cy, r, depth]: [f64; 4]) -> Vec<(Vec<Triangle>, Run)> {
     let n = 64;
     let hole = circle(cx, cy, r, n);
     let corners = rect(0.0, 0.0, a, b);
@@ -79,11 +79,18 @@ fn face_with_pocket(a: f64, b: f64, [x0, y0, x1, y1, depth]: [f64; 5]) -> Vec<(V
 
 /// A run of a face's triangles as a reader names it, in the face's own
 /// axes: a plane by its outward normal, or a hole's wall about the face's
-/// outward direction, by its centre and its radius.
-enum Run {
+/// outward direction, by its centre and its radius, or the point it ends in,
+/// by those and half its angle, degrees.
+pub(super) enum Run {
     Plane([f64; 3]),
     Wall([f64; 2], f64),
+    Point([f64; 2], f64, f64),
 }
+
+/// A face of a solid laid flat, its runs of triangles in its own axes, then
+/// its corner and the directions its own x, y and outward run along in the
+/// solid.
+pub(super) type Laid = (Vec<(Vec<Triangle>, Run)>, [f64; 3], [[f64; 3]; 3]);
 
 /// The block, as a model's file has it: each face laid flat, then put in
 /// its place by a turn (its across, along and outward directions) and its
@@ -98,7 +105,7 @@ pub(crate) fn block_with_faces() -> (Vec<Triangle>, Vec<crate::holes::PartFace>)
     let plain = |a: f64, b: f64| vec![(cap(&rect(0.0, 0.0, a, b), 0.0), Run::Plane([0.0, 0.0, 1.0]))];
     // Each face: its runs flat, its corner, and the directions its own x,
     // y and outward run along in the block.
-    let faces: Vec<(Vec<(Vec<Triangle>, Run)>, [f64; 3], [[f64; 3]; 3])> = vec![
+    let faces: Vec<Laid> = vec![
         (plain(w, d), [0.0, 0.0, h], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
         (plain(w, d), [0.0, d, 0.0], [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]),
         (face_with_hole(w, h, HOLE), [0.0, 0.0, 0.0], [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]),
@@ -106,6 +113,12 @@ pub(crate) fn block_with_faces() -> (Vec<Triangle>, Vec<crate::holes::PartFace>)
         (face_with_pocket(d, h, POCKET), [w, 0.0, 0.0], [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]),
         (plain(d, h), [0.0, d, 0.0], [[0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]]),
     ];
+    put_together(faces)
+}
+
+/// A solid of its faces, each put in its place, with the faces as a reader
+/// hands them on.
+pub(super) fn put_together(faces: Vec<Laid>) -> (Vec<Triangle>, Vec<crate::holes::PartFace>) {
     let (mut out, mut said) = (Vec::new(), Vec::new());
     for (runs, o, [u, v, n]) in faces {
         let way = |p: [f64; 3]| [0, 1, 2].map(|k| p[0] * u[k] + p[1] * v[k] + p[2] * n[k]);
@@ -114,6 +127,7 @@ pub(crate) fn block_with_faces() -> (Vec<Triangle>, Vec<crate::holes::PartFace>)
             let mut face = match run {
                 Run::Plane(normal) => serde_json::json!({ "kind": "plane", "normal": way(normal) }),
                 Run::Wall(c, r) => serde_json::json!({ "kind": "cylinder", "axis": n, "at": at([c[0], c[1], 0.0]), "radius": r, "sweep": std::f64::consts::TAU, "reversed": true }),
+                Run::Point(c, r, half) => serde_json::json!({ "kind": "cone", "axis": n, "at": at([c[0], c[1], flat[0][0][2]]), "radius": r, "semiAngle": half.to_radians(), "sweep": std::f64::consts::TAU, "reversed": true }),
             };
             face["first"] = out.len().into();
             face["count"] = flat.len().into();
@@ -167,10 +181,19 @@ fn middle(ring: &[Point]) -> Point {
 /// once each way, and its volume the box's less the hole and the pocket.
 #[test]
 fn the_block_is_a_closed_solid() {
-    let part = block();
+    closed(&block());
+    let hole = 0.5 * 64.0 * (std::f64::consts::TAU / 64.0).sin() * HOLE[2] * HOLE[2] * HOLE[3];
+    let pocket = (POCKET[2] - POCKET[0]) * (POCKET[3] - POCKET[1]) * POCKET[4];
+    let want = BLOCK[0] * BLOCK[1] * BLOCK[2] - hole - pocket;
+    let volume = volume(&block());
+    assert!((volume - want).abs() < 1e-6, "{volume} {want}");
+}
+
+/// Fails for a part whose edges are not each met twice, once each way.
+pub(super) fn closed(part: &[Triangle]) {
     let key = |p: [f64; 3]| p.map(|v| (v * 1e6).round() as i64);
     let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), i32> = std::collections::HashMap::new();
-    for t in &part {
+    for t in part {
         for k in 0..3 {
             *edges.entry((key(t[k]), key(t[(k + 1) % 3]))).or_default() += 1;
         }
@@ -178,14 +201,14 @@ fn the_block_is_a_closed_solid() {
     for ((a, b), n) in &edges {
         assert_eq!(Some(n), edges.get(&(*b, *a)), "{a:?} {b:?}");
     }
-    let volume: f64 = part.iter().map(|t| {
+}
+
+/// How much a closed part holds, mm³.
+pub(super) fn volume(part: &[Triangle]) -> f64 {
+    part.iter().map(|t| {
         let [a, b, c] = *t;
         (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
-    }).sum();
-    let hole = 0.5 * 64.0 * (std::f64::consts::TAU / 64.0).sin() * HOLE[2] * HOLE[2] * HOLE[3];
-    let pocket = (POCKET[2] - POCKET[0]) * (POCKET[3] - POCKET[1]) * POCKET[4];
-    let want = BLOCK[0] * BLOCK[1] * BLOCK[2] - hole - pocket;
-    assert!((volume - want).abs() < 1e-6, "{volume} {want}");
+    }).sum()
 }
 
 /// The shapes of `face`, of the block placed as `placed` says.

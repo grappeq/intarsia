@@ -48,6 +48,7 @@ export function stepWaiting(step: Pick<Step, "id" | "regionIds"> & Partial<Pick<
   const up = faceUpOn(sides, step.id, steps);
   const faces: KeyFace[] = [];
   let drawn = false;
+  let directed = false;
   for (const region of design.regions) {
     if (!step.regionIds.includes(region.id)) continue;
     if (!region.feature) {
@@ -55,16 +56,26 @@ export function stepWaiting(step: Pick<Step, "id" | "regionIds"> & Partial<Pick<
       continue;
     }
     const face = faceOfShape(region.feature);
+    // A shape of a direction is of no face: the core builds on it or refuses, in its own words in the step's errors.
+    if (face === null) {
+      directed = true;
+      continue;
+    }
     if (face !== up && !faces.includes(face)) faces.push(face);
   }
-  // At a slant no face is up: said in the core's words (`turn/unbuilt.rs`, `at_a_slant`).
+  // At a slant no face is up: said in the core's words (`turn/unbuilt.rs`, `at_a_slant`, and `turn/at_slant.rs`, `refusal`).
   if (up === null) {
-    // A turn cuts nothing, whatever shapes it carries.
-    if (step.task?.type === "turn" || (!drawn && faces.length === 0)) return null;
-    const turnedTo = `with the bar turned to ${sideAt(sides, step.id, steps)?.angle}° yet`;
+    // A turn cuts nothing, whatever shapes it carries. Where a shape of a direction is held, the core says it first.
+    if (step.task?.type === "turn" || (!drawn && (directed || faces.length === 0))) return null;
+    const angle = `${sideAt(sides, step.id, steps)?.angle}°`;
     return drawn
-      ? { faces, sides: [], line: "Drawn shapes cannot be cut here", detail: `Drawn shapes are not cut ${turnedTo}: they are cut with it at 0° or at 180°. Move the step to such a side.` }
-      : { faces, sides: [], line: "Shapes are not cut at this angle", detail: `A part's shapes are not cut ${turnedTo}: they are cut with it at 0°, 90°, 180° or 270°. Move the step to the side they are seen from.` };
+      ? { faces, sides: [], line: "Drawn shapes cannot be cut here", detail: `Drawn shapes are not cut with the bar turned to ${angle} yet: they are cut with it at 0° or at 180°. Move the step to such a side.` }
+      : {
+          faces,
+          sides: [],
+          line: "Shapes are not cut at this angle",
+          detail: `Its shapes are the part's seen from ${FACE_WORDS[faces[0]]}, and here the bar is turned to ${angle}: choose the part's shapes seen with the bar turned to ${angle}, or move the step.`,
+        };
   }
   if (faces.length === 0) {
     // Drawn shapes have no page on an edge: refused, as a step that waits is, with no file.
@@ -122,8 +133,9 @@ export const SIDES_NOT_KNOWN = "Which side it is cut from is not known yet: the 
 export function heldFor(project: Pick<Project, "id" | "steps" | "design">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
   const waiting = waitingOf(project, step);
   if (waiting || sidesOf(project).length > 0 || !turnCounts(project.steps) || !project.design) return waiting;
-  const other = project.design.regions.find((region) => region.feature && step.regionIds.includes(region.id) && faceOfShape(region.feature) !== "top");
+  // A shape of a direction is not held back: whether it is cut is the core's to say.
+  const other = project.design.regions.find((region) => region.feature && step.regionIds.includes(region.id) && faceOfShape(region.feature) !== null && faceOfShape(region.feature) !== "top");
   // Drawn shapes are held back too where the list stands the material on an edge: whether one is up where the step stands is not known.
   const drawn = facesBroughtUp(project.steps).some(isEdgeFace) && project.design.regions.some((region) => !region.feature && step.regionIds.includes(region.id));
-  return other || drawn ? { faces: other ? [faceOfShape(other.feature)] : [], sides: [], line: "Sides not known yet", detail: SIDES_NOT_KNOWN } : null;
+  return other || drawn ? { faces: other ? [faceOfShape(other.feature)!] : [], sides: [], line: "Sides not known yet", detail: SIDES_NOT_KNOWN } : null;
 }

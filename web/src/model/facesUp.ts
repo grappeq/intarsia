@@ -33,7 +33,7 @@ export function facesHeld(project: Pick<Project, "design" | "steps">): Face[] {
   for (const region of project.design?.regions ?? []) {
     if (!region.feature || !held.has(region.id)) continue;
     const face = faceOfShape(region.feature);
-    if (face !== "top" && !out.includes(face)) out.push(face);
+    if (face !== null && face !== "top" && !out.includes(face)) out.push(face);
   }
   return out;
 }

@@ -27,6 +27,9 @@
 //!   or another brings the same face up and the same shapes: they are found
 //!   once for each face, as one turn over (about Y) lays the material
 //!   ([`lie_of`]).
+//! - **On the 4th axis a shape may be of a direction** instead, the part seen
+//!   with the bar turned to an angle ([`super::direction`]): its key says the
+//!   angle, and it is a shape of no face.
 
 use std::borrow::Cow;
 
@@ -35,6 +38,7 @@ use crate::geom::{Point, Region, Ring};
 use crate::holes::PartFace;
 use crate::model::Triangle;
 use crate::project::{Feature, PlacedModel, Project};
+use crate::turn::seen_from::{angle_in, SeenFrom};
 use crate::turn::{Axis, Face, Lie, Turn};
 
 /// What a key says of the face before the key itself, where it is not the
@@ -51,8 +55,8 @@ fn mark(face: Face) -> Option<&'static str> {
     }
 }
 
-/// What parts a face's mark from the key.
-const BETWEEN: char = ':';
+/// What parts the mark of a face, or of a direction, from the key.
+pub(super) const BETWEEN: char = ':';
 
 /// The key of a shape or a level of `face`: `key` as `features` gives it
 /// for the face first up, and for another face the face before it,
@@ -66,19 +70,22 @@ pub fn keyed(face: Face, key: &str) -> String {
 }
 
 /// The face of the material a key of a shape or a level is of: the face
-/// first up where the key says none, as every key written before slice 3.
-pub fn face_of(key: &str) -> Face {
+/// first up where the key says none, as every key written before slice 3. Of
+/// one that says an angle, that angle, which is no face.
+pub fn face_of(key: &str) -> SeenFrom {
     let Some((before, _)) = key.split_once(BETWEEN) else {
-        return Face::Top;
+        return SeenFrom::Face(Face::Top);
     };
-    [Face::Bottom, Face::Front, Face::Right, Face::Back, Face::Left]
-        .into_iter()
-        .find(|face| mark(*face) == Some(before))
-        .unwrap_or(Face::Top)
+    let face = [Face::Bottom, Face::Front, Face::Right, Face::Back, Face::Left].into_iter().find(|face| mark(*face) == Some(before));
+    match (face, angle_in(before)) {
+        (Some(face), _) => SeenFrom::Face(face),
+        (None, Some(angle)) => SeenFrom::Angle(angle),
+        (None, None) => SeenFrom::Face(Face::Top),
+    }
 }
 
-/// `project` with the part's shapes of every face but `face` left out of its
-/// drawing: what a side with `face` up is built from, so that no builder takes
+/// `project` with the part's shapes of every face but `face`, and of every
+/// direction, left out of its drawing: what a side with `face` up is built from, so that no builder takes
 /// a shape of another face, its heights as that face lies, for one of this
 /// side, as another part's outline or the part's own. A step that holds one
 /// is refused before ([`super::refusals`]). The project itself where it holds

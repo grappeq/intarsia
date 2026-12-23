@@ -8,7 +8,7 @@ import { isHole } from "../components/holes";
 import { isInlay, regionOwners, stepColor, stockColor } from "../state/model";
 import { againstColour, againstColours, blendHex, thinAgainst, type AgainstKind } from "../components/against";
 import { inkOn } from "../util/colour";
-import { isEdgeShape, isUnderside } from "../model/shapeFaces";
+import { faceOfShape, isEdgeShape, isUnderside } from "../model/shapeFaces";
 
 const round = (n: number) => n.toFixed(2);
 
@@ -24,8 +24,9 @@ export function drawingSvg(project: Project, width: number, lists: ToolLists): {
   let [x0, y0, x1, y1] = [0, 0, design.width, design.height];
   const boxes = new Map<number, [number, number, number, number]>();
   // A part's edge shapes lie on their edge's page, in that page's frame: not on this drawing, and not in its bounds.
-  const onPage = design.regions.filter((r) => !isEdgeShape(r.feature));
-  const edgeShapes = design.regions.length - onPage.length;
+  // Nor do the shapes seen with the bar turned to an angle: they lie on their direction's page.
+  const onPage = design.regions.filter((r) => !isEdgeShape(r.feature) && !(r.feature && faceOfShape(r.feature) === null));
+  const edgeShapes = design.regions.filter((r) => isEdgeShape(r.feature)).length;
   for (const r of onPage) {
     const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const [x, y] of r.outer) {

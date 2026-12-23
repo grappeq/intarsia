@@ -49,7 +49,8 @@ export function withUndersideUnlaid(project: Project): Project {
   const models = new Map((design.models ?? []).map((model) => [model.id, model]));
   const unlaid = (feature: Feature): boolean => {
     const model = models.get(feature.model);
-    return model !== undefined && cannotSee(model, faceOfShape(feature), project);
+    const face = faceOfShape(feature);
+    return model !== undefined && face !== null && cannotSee(model, face, project);
   };
   if (!design.regions.some((region) => isOtherFace(region.feature) && unlaid(region.feature!))) return project;
   const used = new Set(project.steps.flatMap((step) => step.regionIds));

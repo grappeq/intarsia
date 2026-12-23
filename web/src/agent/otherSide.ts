@@ -20,6 +20,7 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export function faceSaid(feature: Pick<Feature, "key"> | undefined | null, sides: readonly StepSide[]): { face?: string; sides?: number[] } {
   if (!feature || !hasTurnCounted([...sides])) return {};
   const face = faceOfShape(feature);
+  if (face === null) return {};
   return { face, sides: sidesWithFace(sides, face) };
 }
 
@@ -96,8 +97,8 @@ export async function noSideReachesOfParts(project: Project, sides: readonly Ste
   return parts.length > 0 ? { noSideReaches: parts } : {};
 }
 
-/** The part's shapes among those named, with the face each is of. */
-const partsOf = (design: Pick<Design, "regions">, shapeIds: readonly number[]): DesignRegion[] => design.regions.filter((r) => r.feature !== undefined && shapeIds.includes(r.id));
+/** The part's shapes of a face among those named. One of a direction is of none, and the core says whether a step is built on it. */
+const partsOf = (design: Pick<Design, "regions">, shapeIds: readonly number[]): DesignRegion[] => design.regions.filter((r) => r.feature !== undefined && shapeIds.includes(r.id) && faceOfShape(r.feature) !== null);
 
 /** Shapes of two faces in one step are refused in words: a step holds shapes of one face. */
 function oneFace(shapes: DesignRegion[]): string | null {
@@ -125,7 +126,8 @@ export function placeNewStep(type: StepType, design: Design, steps: readonly Ste
   if (picked.length === 0 || !hasTurnCounted([...sides])) return {};
   const mixed = oneFace(picked);
   if (mixed) return { refused: mixed };
-  const face = faceOfShape(picked[0].feature);
+  // Never null: `partsOf` gives shapes of a face.
+  const face = faceOfShape(picked[0].feature)!;
   const place = newStepPlace(sides, sidesWithFace(sides, face)[0] ?? null, design, [...shapeIds]);
   const standsOn = after === undefined ? (place.side ?? 1) : (sides.find((s) => s.stepId === after)?.side ?? 1);
   // The page's own control: a kind the core does not build on a part's shapes after a turn is refused in its words.

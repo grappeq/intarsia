@@ -1,7 +1,8 @@
 // Which face of the material a part's shape is of, and which face is up where a step stands. A shape of the face first up has the key
 // the core always gave it; a shape of another face has the face before its key, `bottom:area@1.00,2.00,3.00`, and so have the keys of
 // the levels an outline keeps (`turn/shapes.rs`, `face_of`). A step holds shapes of one face, and the side it stands on says whether
-// that face is up. Free of the window and of the core, so that it can be tested.
+// that face is up. A shape seen with the bar on the 4th axis turned to an angle (`a30:area@...`, `turn/seen_from.rs`) is of no face.
+// Free of the window and of the core, so that it can be tested.
 
 import type { Face, Feature, Step, StepSide } from "../core/types";
 
@@ -14,19 +15,22 @@ const BETWEEN = ":";
 /** The marks a key can start with, besides none: the core's `mark`. */
 const MARKS: readonly KeyFace[] = ["bottom", "front", "right", "back", "left"];
 
+/** What stands before the key of a shape of a direction: the core's `angle_in`. */
+const DIRECTION = /^a[\d.-]+$/;
+
 /**
  * The face of the material a key of a shape, or of a level an outline keeps, is of: the face first up where the key says none, as
- * every key written before slice 3. The core's `face_of`.
+ * every key written before slice 3. Null for a shape of a direction, which is of no face. The core's `face_of`.
  */
-export function faceOfKey(key: string): KeyFace {
+export function faceOfKey(key: string): KeyFace | null {
   const at = key.indexOf(BETWEEN);
   if (at < 0) return "top";
   const before = key.slice(0, at);
-  return MARKS.find((mark) => mark === before) ?? "top";
+  return DIRECTION.test(before) ? null : (MARKS.find((mark) => mark === before) ?? "top");
 }
 
 /** The face of a part's shape, by its key. */
-export const faceOfShape = (feature: Pick<Feature, "key"> | undefined | null): KeyFace => (feature ? faceOfKey(feature.key) : "top");
+export const faceOfShape = (feature: Pick<Feature, "key"> | undefined | null): KeyFace | null => (feature ? faceOfKey(feature.key) : "top");
 
 /** True for a shape of the face first underneath: the part as the material turned over sees it. */
 export const isUnderside = (feature: Pick<Feature, "key"> | undefined | null): boolean => faceOfShape(feature) === "bottom";
@@ -37,10 +41,10 @@ export const isEdgeFace = (face: KeyFace | null): face is Exclude<KeyFace, "top"
 /** True for a shape of an edge's page: the part as the material stood on that edge sees it. */
 export const isEdgeShape = (feature: Pick<Feature, "key"> | undefined | null): boolean => isEdgeFace(faceOfShape(feature));
 
-/** True for a shape of any face but the one first up: those the drawing keeps beside a part's own, for the sides a turn brings up. */
+/** True for a shape of any face but the one first up, or of a direction: those the drawing keeps beside a part's own, for the sides a turn brings up. */
 export const isOtherFace = (feature: Pick<Feature, "key"> | undefined | null): boolean => faceOfShape(feature) !== "top";
 
-/** The key with the face taken off it: what the shape is, whichever face it is seen from. A part's through hole has this key for both. */
+/** The key with the face or the direction taken off it: what the shape is, wherever it is seen from. A part's through hole has this key for both. */
 export const keyWithoutFace = (key: string): string => (faceOfKey(key) === "top" ? key : key.slice(key.indexOf(BETWEEN) + 1));
 
 /**

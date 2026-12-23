@@ -23,19 +23,27 @@
 //! one. Tabs laid by spacing are worked out as the material first lay, and
 //! given to the step as they stand there ([`tabs`]).
 
+mod at_slant;
+mod beside;
+pub mod brought_up;
+pub mod direction;
+mod kept_place;
 mod lie;
 mod lying;
 pub mod moves;
 pub mod nearest;
 pub(crate) mod page;
 pub mod place;
+mod seen_from;
 pub mod shapes;
 mod slant;
+pub(crate) mod stood;
 pub mod unbuilt;
 pub mod unreached;
 pub use lie::{Axis, Face, Lie, Turn};
 pub use lying::{Lying, Rotation};
 pub use moves::{Move, MoveSaid, TurnSaid};
+pub use seen_from::{keyed_at, SeenFrom};
 pub use slant::Slant;
 pub(crate) mod tabs;
 
@@ -172,7 +180,7 @@ pub fn key(project: &Project, index: usize) -> String {
     if unbuilt::refusal(project, index).is_some() {
         return turned;
     }
-    turned + &crate::locate::key(project, index)
+    turned + &at_slant::key(project, index) + &crate::locate::key(project, index)
 }
 
 /// The word the file of step `index` is kept by in the timeline's cache,
@@ -213,8 +221,8 @@ pub fn part_key(project: &Project, index: usize) -> String {
 /// every check of a step reads them as the material lies. With an edge up
 /// the page is the edge's ([`page`]), and only the part's shapes of that
 /// edge are on it. At a slant the page is as wide as the bar is seen and the
-/// material as thick as it stands there, with no shape and no part on it
-/// yet ([`Slant::lay`]).
+/// material as thick as it stands there, with the part's shapes of that very
+/// angle and the parts as they then lie on it ([`Slant::lay`]).
 pub fn as_it_lies(project: &Project, index: usize) -> Cow<'_, Project> {
     of_stretch(project, index, true)
 }
@@ -329,7 +337,8 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 /// contours, drillings, threads and chamfers), and a step on the shapes of
 /// a part that cannot be placed as the material lies; anywhere, a
 /// part's shapes of a face of the material that is not up where the step
-/// stands ([`shapes::face_of`]), as a step dragged across a turn holds; and
+/// stands ([`shapes::face_of`]), as a step dragged across a turn holds, and
+/// those of a direction ([`direction::refusal`]); and
 /// a locator hole its file cannot be measured from. Empty for every other
 /// step, and for every step of a list with no turn whose shapes are of the
 /// face first up, as every shape written before slice 3 is.
@@ -349,7 +358,8 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
     let lie = match lyings(project).get(index).copied().unwrap_or(Lying::FIRST) {
         Lying::Lie(lie) => lie,
-        // No face is up at a slant: what is refused there is all of it.
+        // No face is up at a slant: what is refused there is all of it, but
+        // for what is read off the file once it is made (`build::in_the_bar`).
         Lying::Slant(_) => return unbuilt::at_a_slant(project, index).into_iter().collect(),
     };
     let mut out: Vec<String> = unbuilt::pins(project, index).into_iter().collect();
@@ -359,7 +369,7 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let mut others: Vec<Face> = Vec::new();
     for region in project.design.iter().flat_map(|d| &d.regions).filter(|r| step.region_ids.contains(&r.id)) {
         let Some(feature) = &region.feature else { continue };
-        let face = shapes::face_of(&feature.key);
+        let SeenFrom::Face(face) = shapes::face_of(&feature.key) else { continue };
         if face != up && !others.contains(&face) {
             others.push(face);
         }
@@ -369,8 +379,10 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     if after && of_part && !built && !step.task.is_inlay() {
         out.push("A step of this kind on the part's shapes after a turn is not built yet: draw the shapes, or move the step above the turn.".to_string());
     }
-    // A part that cannot be placed as the material lies.
-    if after {
+    // A part that cannot be placed as the material lies: of a step on shapes
+    // of a direction said in its own words, once.
+    let of_a_direction = direction::refusal(project, index);
+    if after && of_a_direction.is_none() {
         out.extend(place::unlaid(project, step, lie));
     }
     if let Some(face) = others.first() {
@@ -380,6 +392,7 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
             up.words()
         ));
     }
+    out.extend(of_a_direction);
     // A locator hole its file is to be measured from that cannot be.
     if after {
         out.extend(crate::locate::origin_refusals(project, index));

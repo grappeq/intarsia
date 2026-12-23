@@ -167,7 +167,7 @@ describe("a slant", () => {
     const sides = [first("a"), slantSide("b")];
     const at = (id: number) => stepWaiting({ id: "b", regionIds: [id] } as Step, design, sides, steps)!;
     expect(at(0).detail).toBe("Drawn shapes are not cut with the bar turned to 30° yet: they are cut with it at 0° or at 180°. Move the step to such a side.");
-    expect(at(1).detail).toBe("A part's shapes are not cut with the bar turned to 30° yet: they are cut with it at 0°, 90°, 180° or 270°. Move the step to the side they are seen from.");
+    expect(at(1).detail).toBe("Its shapes are the part's seen from the face first up, and here the bar is turned to 30°: choose the part's shapes seen with the bar turned to 30°, or move the step.");
     expect(stepWaiting({ id: "b", regionIds: [] } as never, design, sides, steps)).toBeNull();
   });
 });

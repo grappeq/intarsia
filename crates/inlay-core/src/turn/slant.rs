@@ -72,17 +72,20 @@ impl Slant {
     /// Lays `project` as its bar lies at the slant: the page as long as the
     /// bar and as wide as it is seen, neither scaled nor mirrored, the
     /// material as thick as it stands there, and the bar's own section kept
-    /// beside ([`Slanted`]). No drawn shape, none of a part's and no part lies
-    /// on it yet: each is a place on another page.
+    /// beside ([`Slanted`]). The part's shapes of this very angle lie on it as
+    /// they were found, and the parts as they stand there
+    /// ([`super::at_slant`]). No drawn shape does, and none of a face or of
+    /// another angle: each is a place on another page.
     pub(crate) fn lay(self, project: &mut Project) {
-        let [long, wide, high] = super::Lying::Slant(self).size_in(project);
+        let first = crate::views::size_of(project);
+        let seen = super::Lying::Slant(self).size_in(project);
+        let [long, wide, high] = seen;
         let slanted = Slanted::of(project, self);
         if let Some(bar) = project.base.held.bar_mut() {
             bar.slanted = slanted;
         }
         if let Some(design) = &mut project.design {
-            design.regions.clear();
-            design.models.clear();
+            super::at_slant::lay(design, self, first, seen);
             (design.width, design.height, design.scale) = (long, wide, 1.0);
             (design.mirror, design.laid_mirror) = (false, false);
         }

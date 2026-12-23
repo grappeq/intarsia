@@ -177,7 +177,7 @@ fn a_turn_to_the_slant_the_bar_is_at_begins_no_side() {
 fn shapes_wait_at_a_slant_with_their_reason_and_not_after_it() {
     let p = turned_bar(vec![to("t", 30.0), pocket("drawn", DRAWN, 2.0), pocket("part", BACK, 2.0), facing("f", 1.0), to("0", 0.0), pocket("back at 0", DRAWN, 2.0), to("90", 90.0), pocket("at 90", BACK, 2.0)]);
     let drawn = "Drawn shapes are not cut with the bar turned to 30° yet: they are cut with it at 0° or at 180°. Move the step to such a side.";
-    let part = "A part's shapes are not cut with the bar turned to 30° yet: they are cut with it at 0°, 90°, 180° or 270°. Move the step to the side they are seen from.";
+    let part = "Its shapes are the part's seen from the back edge, and here the bar is turned to 30°: choose the part's shapes seen with the bar turned to 30°, or move the step.";
     for (index, why) in [(1, drawn), (2, part)] {
         assert_eq!(refusals(&p, index), [why]);
         assert_eq!(step_refusals(&p, index), [why]);
@@ -195,14 +195,29 @@ fn shapes_wait_at_a_slant_with_their_reason_and_not_after_it() {
 }
 
 /// The project at a slant: the page and the thickness of the box round the
-/// bar, no shape and no part on it, and the bar's own section kept.
+/// bar, no shape of another page on it, the part stood as it lies there, and
+/// the bar's own section kept.
+///
+/// The part is the block, 20.25 across from 9.7 and 12 high from 1.5. Turned
+/// by 30 its front bottom corner is the lowest and its back top one the
+/// highest: 9.7 s + 1.5 c and 29.95 s + 13.5 c over the bar's lowest corner;
+/// its front top corner is the nearest and its back bottom one the furthest,
+/// at 9.7 c - 13.5 s and 29.95 c - 1.5 s, and the bar's own nearest is 16.02 s
+/// in front of the corner that is at 0, 0.
 #[test]
 fn the_project_as_it_lies_at_a_slant_is_the_box_round_the_bar() {
     let p = turned_bar(vec![pocket("a", DRAWN, 2.0), to("t", 30.0), facing("f", 1.0), to("q", 90.0), pocket("b", BACK, 2.0)]);
     let lying = as_it_lies(&p, 2);
     assert_eq!(size_of(&lying), at(30.0).size_in(&p));
     let design = lying.design.as_ref().unwrap();
-    assert!(design.regions.is_empty() && design.models.is_empty() && !design.mirror);
+    assert!(design.regions.is_empty() && !design.mirror);
+    let [placed] = design.models.as_slice() else { panic!() };
+    let (s, c) = (0.5, 3f64.sqrt() / 2.0);
+    let (low, high) = ([12.3, 9.7 * c - 13.5 * s + 16.02 * s, 9.7 * s + 1.5 * c], [42.8, 29.95 * c - 1.5 * s + 16.02 * s, 29.95 * s + 13.5 * c]);
+    near(placed.at[0], low[0]);
+    near(placed.at[1], low[1]);
+    near(placed.lift, low[2]);
+    (0..3).for_each(|k| near(placed.size[k], high[k] - low[k]));
     let cut: Vec<&str> = lying.steps.iter().filter(|s| !s.suppressed).map(|s| s.id.as_str()).collect();
     assert_eq!(cut, ["f"]);
     // It is neither read from a file nor written to one.

@@ -5,7 +5,7 @@
 // on the part's place, which only the core works out (`modelFeaturesOfFace`), except where `carrying` and `withStockCarried` move them, which
 // is held against the core by a test. Free of the window, the reader and the core, which it is given, so that it can be tested.
 
-import type { Design, Face, FoundShape, PlacedModel, Project, Step } from "../core/types";
+import type { DesignRegion, Design, Face, FoundShape, PlacedModel, Project, Step } from "../core/types";
 import { isSuppressed, normaliseDesign } from "../state/model";
 import { isTurn } from "../state/turn";
 import { allShapesOf, movedFound, sameStanding, shapesOfFace, withFeatures } from "./features";
@@ -125,7 +125,12 @@ export function withUndersideTrimmed(project: Project): Project {
   if (!design) return project;
   const brought = facesBroughtUp(project.steps);
   const used = new Set(project.steps.flatMap((step) => step.regionIds));
-  const regions = design.regions.filter((region) => !isOtherFace(region.feature) || brought.includes(faceOfShape(region.feature)) || used.has(region.id));
+  // A shape of a direction is of no face that a turn brings up: it stays.
+  const trimmed = (region: DesignRegion): boolean => {
+    const face = faceOfShape(region.feature);
+    return face !== null && face !== "top" && !brought.includes(face) && !used.has(region.id);
+  };
+  const regions = design.regions.filter((region) => !trimmed(region));
   return regions.length === design.regions.length ? project : { ...project, design: { ...design, regions } };
 }
 

@@ -108,7 +108,7 @@ pub(crate) enum Unlaid {
 impl Unlaid {
     /// Of a step on the shapes of the part placed as `placed` says, cut with
     /// the material lying as `lie`: why the step is not cut, in words.
-    fn step_words(self, placed: &PlacedModel, lie: Lie) -> String {
+    pub(super) fn step_words(self, placed: &PlacedModel, lie: Lie) -> String {
         match self {
             Unlaid::TooHigh => format!(
                 "\"{}\" stands higher than the material is thick, so it cannot be laid on its other face: a step on its shapes is not cut after the turn. Lower the part into the material, or move the step above the turn.",
@@ -342,9 +342,10 @@ pub fn parts_as_lying(parts: &Parts, models: &[PlacedModel], lie: Lie, size: [f6
 /// The parts at hand for a build of step `index` of `project`: those the
 /// step works from the triangles of ([`crate::parts::wanted_by`]) as the
 /// material lies there ([`parts_as_lying`]); `parts` itself for a step that
-/// wants none, and as the material first lay.
+/// wants none, and as the material first lay. None at a slant, where a step
+/// that works from them is refused ([`super::at_slant::refusal`]): a part is
+/// never given as it lies elsewhere.
 pub(crate) fn parts_at<'p>(project: &Project, index: usize, parts: &'p Parts) -> Cow<'p, Parts> {
-    // At a slant no part is laid yet, and none is given as it lies elsewhere.
     let Some(lie) = super::lyings(project).get(index).copied().unwrap_or(super::Lying::FIRST).lie() else {
         return Cow::Owned(Parts::none());
     };
