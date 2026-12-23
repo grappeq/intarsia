@@ -25,6 +25,8 @@
 // hold, belongs to nothing that writes it: it is taken as a drawn one.
 
 import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
+// `features.ts` takes from this file too; neither calls the other while it loads.
+import { carried } from "../model/features";
 
 type Point = [number, number];
 /** Left, bottom, right, top. */
@@ -600,7 +602,9 @@ export function modelBox(model: PlacedModel): Box {
 
 /**
  * Makes the page the extent of the shapes and the placed models plus `margin` on every side. What lies on the page moves with it. A
- * part counts by its box: its open areas, which run past it into the waste, do not make the page larger.
+ * part counts by its box: its open areas, which run past it into the waste, do not make the page larger. A part's shapes go with it as
+ * with any other move of the part (`carried`): the levels an outline keeps too, and an edge's shapes along that edge's own page. What
+ * the change of the page's size then does to them is the reducer's (`withStockCarried`).
  */
 export function trimBoard(design: Design, margin: number): Design {
   const fixed = heldByPart(design);
@@ -613,14 +617,18 @@ export function trimBoard(design: Design, margin: number): Design {
   const dx = margin - box[0];
   const dy = margin - box[1];
   const shift = (ring: Ring): Ring => ring.map(([x, y]) => [x + dx, y + dy]);
-  return {
+  let out: Design = {
     ...design,
     width: box[2] - box[0] + 2 * margin,
     height: box[3] - box[1] + 2 * margin,
-    regions: design.regions.map((r) => ({ ...r, outer: shift(r.outer), holes: r.holes.map(shift) })),
-    // A model lies where the shapes do: it moves as they do, or the part would shift in the stock.
-    ...(design.models ? { models: design.models.map((m): PlacedModel => ({ ...m, at: [m.at[0] + dx, m.at[1] + dy] })) } : {}),
+    regions: design.regions.map((r) => (fixed(r) ? r : { ...r, outer: shift(r.outer), holes: r.holes.map(shift) })),
   };
+  // A model lies where the shapes do: it moves as they do, or the part would shift in the stock.
+  for (const [i, model] of (design.models ?? []).entries()) {
+    const moved: PlacedModel = { ...model, at: [model.at[0] + dx, model.at[1] + dy] };
+    out = carried({ ...out, models: out.models!.map((m, k) => (k === i ? moved : m)) }, model, moved);
+  }
+  return out;
 }
 
 /** The shapes whose outlines lie wholly inside a box given in the design's millimetres. */
