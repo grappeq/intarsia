@@ -111,7 +111,7 @@ export function splitLeft(side: Pick<SideChecked, "face" | "end" | "places">, dr
  * Where, for the end of a hover's clause: ", deepest at X 55.0 Y 9.0 mm", and with an edge up "on the front edge as it stands" after it,
  * the place being on that edge's page. Nothing where the core gave no place.
  */
-export function placeWords(at: readonly number[] | undefined, face: Face, deepest = true): string {
+export function placeWords(at: readonly number[] | undefined, face: Face | null, deepest = true): string {
   const [x, y] = at ?? [];
   if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return "";
   return `, ${deepest ? "deepest " : ""}at X ${x.toFixed(1)} Y ${y.toFixed(1)} mm${isEdgeFace(face) ? ` on the ${faceShort(face)} as it stands` : ""}`;

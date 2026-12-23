@@ -11,6 +11,7 @@ import { useShownParts } from "../model/useOutlines";
 import { lieAt, partsAtStep, sizeOfStock } from "../model/lyingAt";
 import { sidesNow } from "../model/sidesNow";
 import { lieOf, shownLying } from "../model/lying";
+import { boardSize, lieShownKey } from "../model/boardLying";
 import { lookChoices, seenFromNote } from "../model/lookFaces";
 import { useSeenFrom } from "../state/useSeenFrom";
 import { FIRST_LIE, lieKey, sizeLying } from "../model/lie";
@@ -222,7 +223,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     result,
     chosen !== null,
     seenFace && lieKey(lieOf(seenFace.seen.rotation)),
-    lieKey(lieOf(sides.find((s) => s.stepId === result.steps[at - 1]?.stepId)?.rotation)),
+    lieShownKey(sides.find((s) => s.stepId === result.steps[at - 1]?.stepId)?.rotation),
   );
   const lieShown = lieHeld.current.lie;
   const preview = useMemo<PocketPreview>(() => {
@@ -231,8 +232,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     const file = shown && shown.file !== null ? result.files[shown.file] : undefined;
     // The snapshot's own grid and thickness: after a quarter spin or with an edge up they are not the first lie's.
     const own = snapshotGrid(result, at);
-    const lying = lieOf(sides.find((s) => s.stepId === shown?.stepId)?.rotation) ?? FIRST_LIE;
-    const [width, depth] = sizeLying(lying, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
+    const [width, depth] = boardSize(sides.find((s) => s.stepId === shown?.stepId)?.rotation, shown?.side?.size, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
     if (faceView) {
       // The stock as that face saw it, on its own grid and thickness, in the lie the view is in: no tool path of another face's lie is drawn on it.
       const [w, d] = sizeLying(lieOf(faceView.seen.rotation) ?? FIRST_LIE, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);

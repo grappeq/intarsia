@@ -4,6 +4,7 @@
 
 import type { BarShape, StockFile, StockTimeline } from "../core/types";
 import { sizeLying } from "../model/lie";
+import { isSlantAngle } from "../model/slant";
 import { lieOfAngle } from "./axisTurn";
 import { fmt } from "./model";
 
@@ -21,7 +22,8 @@ export function axisLieWords(side: number, angle: number, bar: BarShape): string
 
 /** "200 × 40, 60 tall": how large the bar is as it lies at `angle`, from its size as it first lay; null where that is not known. */
 export function axisSizeWords(angle: number, stock: readonly [number, number, number] | undefined): string | null {
-  if (!stock || !(stock[0] > 0 && stock[1] > 0)) return null;
+  // At a slant the page does not work the size out.
+  if (isSlantAngle(angle) || !stock || !(stock[0] > 0 && stock[1] > 0)) return null;
   const [width, depth, tall] = sizeLying(lieOfAngle(angle), stock);
   return `${fmt(width)} × ${fmt(depth)}, ${fmt(tall)} tall`;
 }

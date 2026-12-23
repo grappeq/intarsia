@@ -34,7 +34,7 @@ function stepName(project: Project, id: string): string {
 }
 
 /** A difference with where it is; `face` the face up where it was found, an edge making `at` a place on that edge's page. */
-function foundIn(found: Found | null | undefined, face?: Face) {
+function foundIn(found: Found | null | undefined, face?: Face | null) {
   if (!found || !usable(found.most)) return null;
   const at = Array.isArray(found.at) && usable(found.at[0]) && usable(found.at[1]) ? [r3(found.at[0]), r3(found.at[1])] : null;
   return {
@@ -45,13 +45,14 @@ function foundIn(found: Found | null | undefined, face?: Face) {
   };
 }
 
-function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project, face: Face) {
+function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project, face: Face | null) {
   const said = foundIn(found, face);
   return said && found ? { ...said, stepId: found.stepId, step: stepName(project, found.stepId) } : null;
 }
 
 /** A side's line: what it did, said as the part's own says it. */
 function sideSays(side: NonNullable<PartChecked["sides"]>[number]): string {
+  if (side.notChecked && side.face === null) return "not checked: what was cut with the bar at a slant is not checked against the part";
   if (side.notChecked) return "not checked: the part as the edge sees it was not at hand; what was cut on that edge is not held against it";
   const bits: string[] = [];
   if (side.tied && usable(side.tied.most)) bits.push(`FAULT: a step of this side tied to the model took up to ${r3(side.tied.most)} mm out of the part`);
@@ -59,7 +60,9 @@ function sideSays(side: NonNullable<PartChecked["sides"]>[number]): string {
   if (side.end?.cutInto && usable(side.end.cutInto.most)) bits.push(`seen from this face the stock stands up to ${r3(side.end.cutInto.most)} mm below the part`);
   if (side.end?.left && usable(side.end.left.most)) bits.push(`material left up to ${r3(side.end.left.most)} mm${side.places ? ` in ${side.places.count} place${side.places.count === 1 ? "" : "s"}` : ""}`);
   if (side.end?.leftSloped && usable(side.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(side.end.leftSloped.most)} mm`);
-  return bits.length > 0 ? bits.join("; ") : "this side is as the part has it";
+  if (bits.length > 0) return bits.join("; ");
+  // At a slant nothing is held against the part, so that nothing found says nothing.
+  return side.face === null ? "not checked against the part: the bar is at a slant on this side" : "this side is as the part has it";
 }
 
 function lastCutIn(last: LastCut | null | undefined, project: Project) {
@@ -99,7 +102,7 @@ export function betweenAs(part: PartChecked, project: Project) {
       ? {
           sides: sides.map((side) => ({
             side: side.side,
-            face: side.face,
+            ...(side.face === null ? { angle: side.angle } : { face: side.face }),
             says: sideSays(side),
             ...(side.notChecked ? { notChecked: true } : {}),
             tookOutByStepTiedToTheModel: worstIn(side.tied, project, side.face),

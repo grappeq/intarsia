@@ -5,8 +5,9 @@ import { useState } from "react";
 import type { Step, TurnStep } from "../core/types";
 import { sameLie } from "../model/lie";
 import { lieOf } from "../model/lying";
+import { isSlantAngle } from "../model/slant";
 import { turnTo } from "../state/axis";
-import { QUARTER_ANGLES, lieOfAngle } from "../state/axisTurn";
+import { QUARTER_ANGLES, barAngle, lieOfAngle } from "../state/axisTurn";
 import { axisFacts, sectionOf, SECTION, type SectionSizes } from "../state/axisTurnPanel";
 import { withSuppressed, withoutStep } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
@@ -75,8 +76,8 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
   // The core's words are of the lie it was asked about: nothing is said of it until it has answered for this one.
   const told = side && sideLie && sameLie(sideLie, suppressed ? before : now) ? side : undefined;
   // A turn to where the bar lies already starts no side: the core's words say it lies as it lay.
-  const stays = !suppressed && sameLie(before, now);
-  const size = design ? sizeNow(told, now, stock) : null;
+  const stays = !suppressed && barAngle(project.steps, project.steps.findIndex((s) => s.id === step.id)) === to;
+  const size = design && !isSlantAngle(to) ? sizeNow(told, now, stock) : null;
   const facts = axisFacts(to, bar, size, held?.tailstock ?? project.base.tailstock === true, suppressed);
   const swept = held?.sweptDiameter;
   const sizes: SectionSizes | null = swept ? { bar, width: stock[1], thickness: stock[2], swept } : null;

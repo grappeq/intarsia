@@ -9,6 +9,7 @@ import { isTurn } from "../state/turn";
 import { lieAfterStep } from "../state/turnPanel";
 import { FIRST_LIE, sameLie, upOf, type Rot } from "./lie";
 import { isFirstLie, lieOf } from "./lying";
+import { isSlantAngle, slantRotation } from "./slant";
 
 // The same lists give the same answer, so that what watches it is not run anew at every draw.
 const made = new WeakMap<readonly Step[], { sides: readonly StepSide[]; out: StepSide[] }>();
@@ -26,16 +27,25 @@ export function sidesNow(sides: readonly StepSide[], steps: readonly Step[] | un
   const known = new Map(sides.map((side) => [side.stepId, side]));
   let lie: Rot = FIRST_LIE;
   let turns = 0;
+  // The angle of a bar on the 4th axis: a slant is none of the lies, and is told by its angle.
+  let angle = 0;
   // A step taken out, the last one too, leaves its side in the answer: the count of the steps tells.
   let fits = sides.length === steps.length;
   const worked = steps.map((step): StepSide => {
     if (step.task && isTurn(step.task) && !step.suppressed) {
-      const was = lie;
       lie = lieAfterStep(lie, step as Step & { task: typeof step.task });
       // A turn on the 4th axis to where the bar lies already starts no side; a turn by hand always counts.
-      if (step.task.to === undefined || !sameLie(was, lie)) turns++;
+      const to = step.task.to === undefined ? undefined : ((step.task.to % 360) + 360) % 360;
+      if (to === undefined || to !== angle) turns++;
+      angle = to ?? angle;
     }
     const said = known.get(step.id);
+    if (isSlantAngle(angle)) {
+      const at = { side: turns + 1, sideName: `side ${turns + 1}`, stretch: turns };
+      const same = said?.face === null && Math.abs((said.angle ?? NaN) - angle) < 1e-6;
+      fits &&= same && said!.side === at.side && said!.stretch === at.stretch;
+      return same ? { ...said!, ...at } : { stepId: step.id, ...at, face: null, lie: null, rotation: slantRotation(angle), angle };
+    }
     const saidLie = said ? (lieOf(said.rotation) ?? FIRST_LIE) : null;
     const same = saidLie !== null && sameLie(saidLie, lie);
     const side = { side: turns + 1, sideName: `side ${turns + 1}`, stretch: turns };

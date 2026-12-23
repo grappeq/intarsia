@@ -188,13 +188,10 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect((await run(host, "stock_render", { at: 0, from: "below" })).refused).toContain("the bar has not been turned");
   });
 
-  it("refuses a slant, a turn by hand and an angle on the bed, and leaves the list as it was", async () => {
+  it("refuses a turn by hand and an angle on the bed, and leaves the list as it was", async () => {
     const host = app();
     await list(host);
     const before = steps(host);
-    const slant = await run(host, "step_add", { type: "turn", task: { to: 30 } });
-    expect(slant.refused).toBe("a turn of the 4th axis to 30° is not built yet: a bar is turned to 0, 90, 180 or 270 degrees");
-    expect((await run(host, "step_update", { id: before[1].id, task: { to: 45 } })).refused).toContain("45° is not built yet");
     expect((await run(host, "step_add", { type: "turn", task: { about: "y", angle: 180 } })).refused).toContain("never by hand");
     expect((await run(host, "step_update", { id: before[1].id, task: { about: "x" } })).refused).toContain("never by hand");
     expect((await run(host, "step_add", { type: "turn", task: { to: 90, about: "x" } })).refused).toContain("one way only");
@@ -387,5 +384,45 @@ describe.skipIf(!built)("a run of a file that was not given out", () => {
     await list(host);
     for (const dryRun of [true, false]) expect((await run(host, "step_log_run", { id: steps(host)[0].id, dryRun })).refused).toBe(`Nothing was logged. ${LOCK}`);
     expect(host.now().tools).toEqual([mill, drill]);
+  });
+});
+
+describe.skipIf(!built)("a turn to a slant, by an agent", () => {
+  it("is added and changed, and no answer says what is not so of how the bar lies", async () => {
+    const host = app();
+    await list(host);
+    const added = await run(host, "step_add", { type: "turn", task: { to: 30 } });
+    expect(added.refused).toBeUndefined();
+    expect(added.step).toMatchObject({ lie: "turned to 30°, between the face first up and the back face", turn: "turned to 30°" });
+    for (const key of ["up", "front", "moves", "ends"]) expect(added.step).not.toHaveProperty(key);
+    // A bar 185 long, 60 deep and 40 thick at 30°: the core's size, worked out from the drawing.
+    const { width, depth, thickness } = added.step.size;
+    expect([width, depth, thickness].map((n: number) => Math.round(n))).toEqual([185, 72, 65]);
+
+    expect((await run(host, "step_add", { type: "facing" })).refused).toBeUndefined();
+    const drawn = await run(host, "step_add", { type: "pocket", shapeIds: [0], name: "Aslant", task: { depth: 2 } });
+    expect(drawn.step.waiting.says).toContain("Drawn shapes are not cut with the bar turned to 30° yet");
+
+    const got = await run(host, "project_get");
+    expect(got.sidesError).toBeUndefined();
+    expect(got.sides.at(-1).lie).toContain("turned to 30°");
+    const timeline = await run(host, "timeline_build");
+    expect(timeline.refused).toBeUndefined();
+    const stock = await run(host, "stock_render", {});
+    expect(stock.refused).toBeUndefined();
+    const given = await run(host, "gcode_export", { dryRun: true });
+    for (const said of [added, drawn, got, timeline, stock, given]) expect(JSON.stringify(said)).not.toMatch(/"up":null|"front":null|NaN|turned over|as laid down|at 30°, at 30°/);
+
+    expect((await run(host, "step_update", { id: steps(host)[1].id, task: { to: 45 } })).refused).toBeUndefined();
+    expect(steps(host)[1].task).toEqual({ type: "turn", to: 45 });
+  });
+
+  it("says no faces of a round bar, and its diameter as it lies", async () => {
+    const host = app();
+    await list(host, true);
+    const added = await run(host, "step_add", { type: "turn", task: { to: 30 } });
+    expect(added.step.lie).toBe("turned to 30°");
+    expect(added.step.size).toEqual({ width: 185, depth: 50, thickness: 50 });
+    expect(added.step).not.toHaveProperty("up");
   });
 });

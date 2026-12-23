@@ -10,7 +10,7 @@ import { turnCounts } from "./undersides";
 import { facesBroughtUp } from "./facesUp";
 import { sidesNow } from "./sidesNow";
 import { FACE_WORDS } from "./lie";
-import { faceOfShape, faceUpOn, isEdgeFace, sidesWithFace, type KeyFace } from "./shapeFaces";
+import { faceOfShape, faceUpOn, isEdgeFace, sideAt, sidesWithFace, type KeyFace } from "./shapeFaces";
 
 /** What a waiting step says of itself. */
 export interface Waiting {
@@ -56,6 +56,14 @@ export function stepWaiting(step: Pick<Step, "id" | "regionIds">, design: Pick<D
     }
     const face = faceOfShape(region.feature);
     if (face !== up && !faces.includes(face)) faces.push(face);
+  }
+  // At a slant no face is up: said in the core's words (`turn/unbuilt.rs`, `at_a_slant`).
+  if (up === null) {
+    if (!drawn && faces.length === 0) return null;
+    const turnedTo = `with the bar turned to ${sideAt(sides, step.id, steps)?.angle}° yet`;
+    return drawn
+      ? { faces, sides: [], line: "Drawn shapes cannot be cut here", detail: `Drawn shapes are not cut ${turnedTo}: they are cut with it at 0° or at 180°. Move the step to such a side.` }
+      : { faces, sides: [], line: "Shapes are not cut at this angle", detail: `A part's shapes are not cut ${turnedTo}: they are cut with it at 0°, 90°, 180° or 270°. Move the step to the side they are seen from.` };
   }
   if (faces.length === 0) {
     // Drawn shapes have no page on an edge: refused, as a step that waits is, with no file.

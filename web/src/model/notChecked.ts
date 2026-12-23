@@ -27,6 +27,13 @@ const head = (sides: readonly number[]): string => sidesWords(sides).replace(/^.
 /** True where the core did not check a side, or did not work out what is left between the sides: "every side is as the part has it" is then not said. */
 export const somethingUnsaid = (part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid">): boolean => (part.notCheckedOn?.length ?? 0) > 0 || !!part.betweenUnsaid;
 
+/** The sides `numbers` in order, those at a slant (no face up) apart from those on an edge. */
+export function notCheckedSides(part: Pick<PartChecked, "sides">, numbers: readonly number[]): { edge: number[]; slant: number[] } {
+  const slanted = new Set((part.sides ?? []).filter((side) => side.face === null).map((side) => side.side));
+  const all = [...new Set(numbers)].sort((a, b) => a - b);
+  return { edge: all.filter((side) => !slanted.has(side)), slant: all.filter((side) => slanted.has(side)) };
+}
+
 /** The key of the line that says what was not checked: the stock view's line for a part prefers it where nothing is to cut. */
 export const NOT_CHECKED_KEY = "not-checked";
 
@@ -35,9 +42,9 @@ export const NOT_CHECKED_KEY = "not-checked";
  * for what is left between the sides ("Left between the sides: not worked out across an edge"). None where the core says nothing of either, as for every list with no quarter
  * turn onto an edge.
  */
-export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid">, tones: Readonly<Record<Unsaid, Tone>> = TONES): CardLine[] {
+export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid" | "sides">, tones: Readonly<Record<Unsaid, Tone>> = TONES): CardLine[] {
   const rows: CardLine[] = [];
-  const sides = [...new Set(part.notCheckedOn ?? [])].sort((a, b) => a - b);
+  const { edge: sides, slant } = notCheckedSides(part, part.notCheckedOn ?? []);
   if (sides.length > 0) {
     rows.push({
       key: NOT_CHECKED_KEY,
@@ -46,7 +53,22 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
       title: `The part as the edge sees it was not at hand, so what ${sidesWords(sides)} cut is not held against the part: nothing was looked for there, so it is not a finding of none. The files are still given.`,
     });
   }
-  if (part.betweenUnsaid) {
+  if (slant.length > 0) {
+    rows.push({
+      key: sides.length > 0 ? `${NOT_CHECKED_KEY}-slant` : NOT_CHECKED_KEY,
+      tone: toneOf("notChecked", tones),
+      text: `${head(slant)} · Not checked: cut with the bar at a slant`,
+      title: `What was cut with the bar at a slant is not checked against the part: ${sidesWords(slant)}.`,
+    });
+  }
+  if (part.betweenUnsaid === "hasSlant") {
+    rows.push({
+      key: "between-unsaid",
+      tone: toneOf("between", tones),
+      text: "Left between the sides: not said, the list turns to a slant",
+      title: "What is left between the sides, what still joins and the tabs held are not said: the list turns the bar to a slant.",
+    });
+  } else if (part.betweenUnsaid) {
     rows.push({
       key: "between-unsaid",
       tone: toneOf("between", tones),

@@ -1,0 +1,32 @@
+// A slant: a bar on the 4th axis at an angle that is none of 0, 90, 180 and 270, which are four of the 24 lies. The page's arithmetic of
+// lies (`lie.ts`) has no slant in it, so whatever reads how the material lies asks here first. Free of the window and of the core.
+
+import type { Project, Step } from "../core/types";
+
+const turned = (angle: number): number => ((angle % 360) + 360) % 360;
+
+/** True for an angle that is no quarter. */
+export const isSlantAngle = (angle: number): boolean => turned(angle) % 90 !== 0;
+
+/** True for the core's rotation at a slant: rows of numbers that are not all whole. */
+export const isSlantRotation = (rotation: readonly (readonly number[])[] | undefined | null): boolean =>
+  !!rotation && rotation.length === 3 && rotation.some((row) => row.some((v) => !Number.isInteger(v)));
+
+/** The rotation about X of a bar at `angle`, row by row, as the core has it (`turn/slant.rs`). */
+export function slantRotation(angle: number): number[][] {
+  const a = (turned(angle) * Math.PI) / 180;
+  const [s, c] = [Math.sin(a), Math.cos(a)];
+  return [
+    [1, 0, 0],
+    [0, c, -s],
+    [0, s, c],
+  ];
+}
+
+/** True where a turn of the list, not suppressed, takes the bar to a slant. */
+export const hasSlantTurn = (project: Pick<Project, "steps">): boolean =>
+  project.steps.some((step: Step) => step.task?.type === "turn" && step.task.to !== undefined && !step.suppressed && isSlantAngle(step.task.to));
+
+/** A size as the core says it, where all of it is there: width, depth and thickness, mm. */
+export const sizeSaid = (size: readonly number[] | undefined): [number, number, number] | null =>
+  size && size.length === 3 && size.every((v) => Number.isFinite(v) && v > 0) ? [size[0], size[1], size[2]] : null;

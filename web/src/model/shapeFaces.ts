@@ -32,7 +32,7 @@ export const faceOfShape = (feature: Pick<Feature, "key"> | undefined | null): K
 export const isUnderside = (feature: Pick<Feature, "key"> | undefined | null): boolean => faceOfShape(feature) === "bottom";
 
 /** True for one of the four edges of the material: neither the face first up nor the one underneath. */
-export const isEdgeFace = (face: KeyFace): boolean => face !== "top" && face !== "bottom";
+export const isEdgeFace = (face: KeyFace | null): face is Exclude<KeyFace, "top" | "bottom"> => face !== null && face !== "top" && face !== "bottom";
 
 /** True for a shape of an edge's page: the part as the material stood on that edge sees it. */
 export const isEdgeShape = (feature: Pick<Feature, "key"> | undefined | null): boolean => isEdgeFace(faceOfShape(feature));
@@ -56,17 +56,22 @@ export function faceUpAt(sides: readonly StepSide[], stepId: string, steps?: rea
 
 /**
  * The face up where a step stands, whichever of the six it is: `faceUpAt` for the two a drawing is cut on, and an edge where the
- * material stands on one. A list with no sides has the face first up.
+ * material stands on one. A list with no sides has the face first up. Null at a slant, where no face is up.
  */
-export function faceUpOn(sides: readonly StepSide[], stepId: string, steps?: readonly Pick<Step, "id">[]): Face {
-  if (sides.length === 0) return "top";
+export function faceUpOn(sides: readonly StepSide[], stepId: string, steps?: readonly Pick<Step, "id">[]): Face | null {
+  const side = sideAt(sides, stepId, steps);
+  return side ? side.face : "top";
+}
+
+/** The side a step stands on: its own, else that of the nearest step above it the sides know, else the first. None with no sides. */
+export function sideAt(sides: readonly StepSide[], stepId: string, steps?: readonly Pick<Step, "id">[]): StepSide | undefined {
+  if (sides.length === 0) return undefined;
   const by = new Map(sides.map((side) => [side.stepId, side]));
   let side = by.get(stepId);
   if (!side && steps) {
     for (let at = steps.findIndex((step) => step.id === stepId) - 1; at >= 0 && !side; at--) side = by.get(steps[at].id);
   }
-  side ??= sides[0];
-  return side.face;
+  return side ?? sides[0];
 }
 
 /** The numbers of the sides of the list that have `face` up, in order, each once: side 3 after two turns over has the face side 1 has. */
@@ -81,4 +86,4 @@ export const undersideComesUp = (sides: readonly StepSide[]): boolean => sides.s
 export const faceComesUp = (sides: readonly StepSide[], face: KeyFace): boolean => sides.some((side) => side.face === face);
 
 /** True where some side of the list brings a face other than the first up: only then is there another page to pick shapes on. */
-export const otherFaceComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => side.face !== "top");
+export const otherFaceComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => side.face !== null && side.face !== "top");

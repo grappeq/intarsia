@@ -76,6 +76,8 @@ export function sideToCutLines(design: Pick<Design, "regions">, modelId: number,
   for (const n of numbers) {
     if (n === 1) continue;
     const here = each.get(n)!;
+    // At a slant there is no face, and no page of shapes to count: the side's heading says its angle.
+    if (here.face === null) continue;
     if (out.length >= MOST_SIDE_LINES - 1) {
       out.push({ key: "sides-more", tone: "quiet", text: `${numbers.length - numbers.indexOf(n)} more sides: see the list` });
       break;

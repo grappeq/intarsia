@@ -5,6 +5,7 @@ import type { StepSide, TurnAxis } from "../core/types";
 import { fmt } from "./model";
 import { originShort, type Origin } from "./origin";
 import { lieOf } from "../model/lying";
+import { isSlantRotation } from "../model/slant";
 import { fileSide, onEdge, sizeOnSide } from "./sideWords";
 import { turnWhat } from "./turnLine";
 import type { TurnStep } from "../core/types";
@@ -45,7 +46,7 @@ export function fileSideLines(
   return {
     head: `· ${said} · ${where}`,
     depths:
-      origin.z === "top"
+      origin.z === "top" && !isSlantRotation(side.rotation)
         ? `· depths count on material ${standsTall}`
         : null,
   };
