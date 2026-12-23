@@ -91,6 +91,7 @@ mod tests {
         let mut p = board(vec![turn, pocket("a", 0, 1.0)]);
         p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
         p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+        p.machine.holder_diameter = Some(20.0);
         p
     }
 

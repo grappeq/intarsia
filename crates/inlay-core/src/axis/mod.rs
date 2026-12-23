@@ -12,7 +12,9 @@
 //! What its files are measured from, how high the tool travels and the
 //! angles they say are worked out in one place ([`InFile`]), and what they
 //! say in words, in the header and before a run, in another
-//! ([`BEFORE_RUN`]). A file that turns no A is none to run ([`not_to_run`]).
+//! ([`BEFORE_RUN`]). A file that turns no A is none to run ([`not_to_run`]),
+//! and none is given whose tool comes too near the chuck or the tailstock
+//! ([`Places`]).
 //!
 //! What a project may not hold is refused as it is read ([`validate`]); what
 //! a step may not do on the axis, or on the bed, is refused of the step
@@ -29,7 +31,9 @@ mod lock;
 mod module;
 mod no_a;
 mod past_machine;
+mod places;
 mod refused;
+mod swept;
 mod round_tabs;
 mod words;
 
@@ -44,9 +48,11 @@ pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module};
 pub use no_a::not_to_run;
 pub(crate) use past_machine::past_the_machine;
+pub(crate) use places::Places;
+pub(crate) use swept::Widest;
 pub use refused::{refusal, takes, validate};
+pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
-pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub use words::{BEFORE_RUN, CLEAR_LEVELLING, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
 #[cfg(test)]
@@ -57,6 +63,14 @@ pub(crate) use words::SPOILBOARD;
 fn said(value: f64) -> String {
     let text = format!("{value:.3}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// How what is kept off the chuck and the tailstock is said: with as many
+/// places as it has, so that a small one is neither 0 nor more than it is.
+pub(crate) fn said_kept(value: f64) -> String {
+    let places = (0..=20).map(|places| format!("{value:.places$}"));
+    let same = |text: &String| text.parse::<f64>().is_ok_and(|read| (read - value).abs() <= value.abs() * 1e-9);
+    places.into_iter().find(same).unwrap_or_else(|| value.to_string())
 }
 
 impl crate::project::Task {

@@ -186,7 +186,8 @@ fn the_stocks_origin_says_nothing_on_the_axis() {
     let (a, b) = (file_of(&p), file_of(&other));
     assert_eq!((&a.gcode, &a.before), (&b.gcode, &b.before));
     assert!(!a.gcode.contains("Z0 = "));
-    assert_eq!(a.before, BEFORE_RUN);
+    assert_eq!(a.before[..4], BEFORE_RUN);
+    assert_eq!(a.before[4..], [super::words::STICK_OUT]);
 }
 
 /// A bar `deep` by `thick` with a round pocketed at 0 and at 180.

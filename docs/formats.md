@@ -561,8 +561,8 @@ bed stays clean.
 | `travel` | `[x, y]`: how far the tool can move. Default `[300, 200]`. |
 | `firstTool` | Number of the first tool in a file, 1 to 99. Default 1. |
 | `travelZ` | How far the tool can move in Z, over 0 and at most 1000. Default 130, the Carvera Air's; not written when it is 130. |
-| `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. Not written when unset. |
-| `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock. Not written when unset. |
+| `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. Not read for a bar on the 4th axis, where `axis.axisBelowTop` stands for it. Not written when unset. |
+| `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock, and no step that cuts is built on the 4th axis. Not written when unset. |
 | `holderHeight` | That cylinder's height, over 0 and at most 500. Used only with `spindleDiameter`. Not written when unset. |
 | `spindleDiameter` | What is above the holder, taken as a cylinder this wide: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
 | `minGrip` | The least of a bit that must be inside the collet, over 0 and at most 100. Unset, a bit may stick out its whole length. Not written when unset. |
@@ -580,10 +580,10 @@ are the Controller's drawing and the maker's own limits.
 | `tailstockDiameter` | How wide the tailstock's body is, mm. Default 70, not measured. |
 | `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
 | `widestBar` | The largest bar across that it takes, mm. Default 92, not measured. Each side of a bar, its page's depth and its `thickness`, is held against it; a rectangular bar's diagonal is not yet. |
-| `clearance` | How much is kept between the tool and the chuck or the tailstock, mm. Default 2, a choice and not measured. |
+| `clearance` | How much is kept between the tool, its holder or the spindle and the chuck or the tailstock, mm. Default 2, a choice and not measured. |
 | `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
-| `axisBelowTop` | How far the axis lies below the top of Z's travel, mm. It has no default: missing, it is not known. |
+| `axisBelowTop` | How far the axis lies below the top of Z's travel, mm: taken as how far it lies below the underside of the holder with Z fully up. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 
 Each length is over 0 and at most 1000, and `turnRate` over 0 and at most 100000; any other
 is refused.
@@ -612,6 +612,21 @@ work origin: the stock, or a plug's or insert's own board.
 - **At most**, the least of: with `holderAboveBed`, what lets the machine lift the tip to
   the bit's highest point with Z fully up, `holderAboveBed - (thickness + highest)`; with
   the bit's `length` known, that length less `minGrip`.
+
+On the 4th axis heights are counted from the axis, half the height the bar lies at below its
+top, and never from the bed:
+
+- `axisBelowTop` is how far the holder is over the axis with Z fully up. In place of the
+  two bounds of `holderAboveBed`, a bit sticks out at least `axisBelowTop - travelZ` less
+  its lowest point over the axis, and at most `axisBelowTop` less its highest.
+- Also at least, what keeps the holder, and the spindle, `clearance` off the chuck and the
+  tailstock on every move, rapids as well.
+- Also at most, what lets the bit pass `clearance` over the widest of the circle the bar
+  sweeps, the chuck and the tailstock with Z fully up, as it goes across when it is put in.
+
+A tool that would hit the chuck or the tailstock itself, or pass nearer than `clearance`,
+and a cut into the stretch of the bar in the jaws, give no file, however far the bit sticks
+out; nor does a bit that cannot stick out far enough for its holder to keep off them.
 
 The lowest and highest are the heights the file's moves of the bit go to: the height a
 tool change parks the tool at, which the file does not name, is not one. A file says

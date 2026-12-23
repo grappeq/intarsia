@@ -12,7 +12,8 @@ use crate::turn::{as_it_lies, FileSide, Turn};
 /// `p` with its stock a bar on the axis, 2 mm of it in the chuck.
 fn on_axis(mut p: Project) -> Project {
     p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
+    p.machine.holder_diameter = Some(20.0);
     p
 }
 
@@ -27,6 +28,9 @@ fn no_cut_through_a_bar_asks_for_a_spoilboard() {
     to_the_bottom.base.thickness = 8.0;
     let mut around = op_project(contour_task(Side::Outside, None, 0.0, false, "t-endmill"));
     around.base.thickness = 8.0;
+    // Round a shape from 5 along the bar the tool would come within the 2 mm
+    // kept off the jaws.
+    around.design.as_mut().unwrap().regions[0].outer = vec![[9.0, 5.0], [35.0, 5.0], [35.0, 25.0], [9.0, 25.0]];
     let mut milled = drill_project(None, 0.0);
     if let Task::Drill { tool_id, .. } = &mut milled.steps[0].task {
         *tool_id = Some("t-endmill".into());
@@ -37,7 +41,7 @@ fn no_cut_through_a_bar_asks_for_a_spoilboard() {
         }
     }
     let of_a_model = with_holes_and_edges(vec![tied_drilling("j", vec![12], "t-drill")]);
-    for (what, bed) in [
+    for (what, mut bed) in [
         ("pocket", pocketed),
         ("pocket to the bottom", to_the_bottom),
         ("contour", around),
@@ -46,13 +50,18 @@ fn no_cut_through_a_bar_asks_for_a_spoilboard() {
         ("thread", thread_project(None, Hand::Right)),
         ("drill of a model's hole", of_a_model),
     ] {
+        // How far the bits stick out is not the same: on the axis the holder
+        // keeps off the chuck too, and it is always said.
+        bed.machine.holder_diameter = Some(20.0);
         let axis = on_axis(bed.clone());
         let said = |p: &Project| build(p, "j", Part::Pocket).unwrap_or_else(|e| panic!("{what}: {e:?}")).before;
         let (on_bed, on_the_axis) = (said(&bed), said(&axis));
         assert_eq!(on_bed.iter().filter(|line| line.starts_with(SPOILBOARD)).count(), 1, "{what}: {on_bed:?}");
-        let rest: Vec<&String> = on_bed.iter().filter(|line| !line.starts_with(SPOILBOARD)).collect();
+        let stick_out = |line: &&String| line.contains(" must stick out ");
+        let rest: Vec<&String> = on_bed.iter().filter(|line| !line.starts_with(SPOILBOARD) && !stick_out(line)).collect();
         assert_eq!(on_the_axis[..4], crate::axis::BEFORE_RUN, "{what}");
-        assert_eq!(on_the_axis[4..].iter().collect::<Vec<_>>(), rest, "{what}");
+        assert_eq!(on_the_axis[4..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
+        assert_eq!(on_the_axis.iter().filter(stick_out).count(), 1, "{what}: {on_the_axis:?}");
         let joined = build_combined(&axis, &["j".to_string()]).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert!(!joined.before.iter().chain(&on_the_axis).any(|line| line.contains("spoilboard")), "{what}: {:?}", joined.before);
     }

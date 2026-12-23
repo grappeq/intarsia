@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 
 /// How the project's material is held, as `MaterialHeld` JSON:
 /// `{ held, bar?, diameter?, sweptDiameter?, length?, inChuck?, sticksOut?,
-/// tailstock?, module }`.
+/// tailstock?, noToolGoes?, module }`.
 /// `held` is `bed` or `axis`, and what is optional is there on the axis
 /// alone: `bar` the bar's shape, `rectangular` or `round`; `diameter` how far
 /// across a round one is, mm, null for a rectangular one; `sweptDiameter` how
@@ -22,6 +22,15 @@ use wasm_bindgen::prelude::*;
 /// `inChuck`, null where either is; `tailstock` whether its free end is on
 /// the tailstock. `diameter`, `sweptDiameter` and `length` are null for a
 /// project with no drawing.
+///
+/// `noToolGoes` is the two places no tool goes, as sizes to draw, two
+/// cylinders about the axis: `{ chuck: { diameter, reachesTo }, tailstock:
+/// { diameter, beginsAt } | null, clearance }`, all mm. The chuck reaches
+/// from outside the bar's low end to `reachesTo` along the bar from that
+/// end, null where `inChuck` is; the tailstock from `beginsAt`, the bar's
+/// length, outward, and is null where the free end is on none. How far
+/// either is drawn outward is the page's. `clearance` is how much a tool
+/// keeps off both.
 ///
 /// `module` is there on the bed too, being the machine's: `{ jawsFace,
 /// chuckDiameter, tailstockDiameter, longestBar, widestBar, clearance, aSign,
@@ -63,6 +72,15 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
             })
         }
     };
+    if let Some(bar) = project.base.held.bar() {
+        let Module { chuck_diameter, tailstock_diameter, clearance, .. } = module_of(&project);
+        let (reaches_to, begins_at) = (said["inChuck"].clone(), said["length"].clone());
+        said["noToolGoes"] = json!({
+            "chuck": { "diameter": chuck_diameter, "reachesTo": reaches_to },
+            "tailstock": bar.tailstock.then(|| json!({ "diameter": tailstock_diameter, "beginsAt": begins_at })),
+            "clearance": clearance,
+        });
+    }
     said["module"] = module(&project);
     Ok(said.to_string())
 }
