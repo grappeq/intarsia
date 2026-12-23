@@ -56,11 +56,14 @@ describe("the underside with the stock's thickness", () => {
     expect(shapesOf(next.project.design!, 1).map((r) => [r.feature!.floor, r.feature!.top])).toEqual(top);
   });
 
-  it("is lowered when the stock is made thinner, and an undo puts the old heights back with the old thickness", () => {
+  it("is lowered when the stock is made thinner, and an undo, which leaves the thickness, leaves the heights as that thickness has them", () => {
     const state = opened();
     const next = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, base: { ...p.base, thickness: 11 } }) });
     expect(floors(next).slice(0, 2)).toEqual([[1, undefined], [7, 11]]);
-    expect(floors(reducer(next, { type: "undoDrawing" }))).toEqual(floors(state));
+    const back = reducer(next, { type: "undoDrawing" });
+    expect(back.project.base.thickness).toBe(11);
+    expect(floors(back)).toEqual(floors(next));
+    expect(floors(reducer(back, { type: "redoDrawing" }))).toEqual(floors(next));
   });
 
   it("is raised with no turn that counts too, for a step may hold it", () => {
