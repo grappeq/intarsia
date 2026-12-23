@@ -3,12 +3,13 @@
 //! where it is now. The part and the hand-worked places are `slant_tied`'s; the
 //! bar is 70 deep and 45 thick, so that two parts lie across it.
 
-use super::slant_tied::{clearing, cut_at, drilling, drills, held, hole, made, tied, with, Way, FLOOR, PLAIN};
+use super::slant_tied::{clearing, cut_at, drilling, drills, held, hole, made, tied, with, Way, FLOOR, PLAIN, ROUND};
 use super::*;
 use crate::build::{build, Part};
 use crate::geom::Region;
 use crate::project::{FeatureKind, PlacedModel, Up};
 use crate::timeline::timeline;
+use crate::turn::direction::features_of_direction;
 use crate::turn::tests::flat::turn_to;
 
 const WIDE: [f64; 3] = [120.0, 70.0, 45.0];
@@ -85,7 +86,11 @@ fn refused(p: &Project) -> Vec<String> {
     why
 }
 
+/// What is said where the other part stands inside the bar by its box, and
+/// what where that does not tell, of one turned in its place.
 const NOT_KNOWN: &str = "\"other.step\" has no shapes seen with the bar turned to 30° where it is now, and Clear round the part could cut into it. Write its shapes for that angle, or set Clear round the part to 0.";
+
+const NOT_KNOWN_TURNED: &str = "\"other.step\" has no shapes seen with the bar turned to 30° where it is now, and Clear round the part could cut into it. Set Clear round the part to 0, or, if it stands inside the bar, write its shapes for that angle.";
 
 /// By hand: a ring of 6 round the first part comes 6 - 1.05 = 4.95 into where
 /// the other is moved to, right through it, as it was cut with its shapes lost.
@@ -142,7 +147,7 @@ fn a_ring_is_not_cut_beside_a_part_with_no_shapes_there() {
     for way in [FOUND, MOVED, Way { turn: 23.0, at: [18.0, 26.0], ..FIRST }, Way { up: Up::MinusX, ..MOVED }] {
         let mut p = beside(way);
         bare(&mut p);
-        assert_eq!(refused(&ringed(&p, 6.0)), [NOT_KNOWN], "{way:?}");
+        assert_eq!(refused(&ringed(&p, 6.0)), [if way.turn == 0.0 { NOT_KNOWN } else { NOT_KNOWN_TURNED }], "{way:?}");
     }
     // With its shapes of another angle, and of the face first up, alone.
     let mut p = beside(MOVED);
@@ -167,12 +172,13 @@ fn what_stays_inside_the_part_is_cut_beside_another() {
     let floors: Vec<String> = outline.feature.as_ref().unwrap().areas.iter().filter(|a| !a.open).map(|a| a.key.clone()).collect();
     let mut inside = clearing(&alone);
     inside.from_model.as_mut().unwrap().margin = 0.0;
-    let mut steps = vec![drilling(&alone), tied(pocket("p", hole(&alone), 1.0)), inside];
-    if !floors.is_empty() {
-        let mut picked = clearing(&alone);
-        picked.from_model.as_mut().unwrap().levels.insert(outline.id, floors);
-        steps.push(picked);
-    }
+    // The hole's floor, the one level with walls all round.
+    assert_eq!(floors.len(), 1, "{:?}", outline.feature);
+    let mut picked = clearing(&alone);
+    let tie = picked.from_model.as_mut().unwrap();
+    tie.levels.insert(outline.id, floors);
+    assert!(tie.margin > 0.0);
+    let steps = [drilling(&alone), tied(pocket("p", hole(&alone), 1.0)), inside, picked];
     let moves = |p: &Project, id: &str| cut_at(&made(p, id).gcode, 30.0).iter().map(|s| (s.from, s.to)).collect::<Vec<_>>();
     for change in [lose as fn(&mut Project), bare] {
         let mut p = beside(FOUND);
@@ -183,6 +189,83 @@ fn what_stays_inside_the_part_is_cut_beside_another() {
             assert_eq!(moves(&list(&p), &cut.id), moves(&list(&alone), &cut.id), "{}", cut.id);
         }
         drills(&cut_at(&made(&with(&p, vec![turn_to("t", 30.0), drilling(&alone)]), "drill").gcode, 30.0), FIRST.in_the_file(FLOOR, WIDE), "beside");
+    }
+}
+
+/// Of levels picked, the ring is cut where one of them is open to the waste:
+/// the flat alone, and the flat with the hole's floor.
+#[test]
+fn a_ring_of_picked_levels_is_not_cut_where_one_of_them_is_open() {
+    let mut p = beside(MOVED);
+    lose(&mut p);
+    let clear = clearing(&held(FIRST, WIDE));
+    let outline = clear.region_ids[0];
+    let areas = p.design.as_ref().unwrap().regions.iter().find(|r| r.id == outline).unwrap().feature.as_ref().unwrap().areas.clone();
+    let keys = |open: &dyn Fn(bool) -> bool| areas.iter().filter(|a| open(a.open)).map(|a| a.key.clone()).collect::<Vec<_>>();
+    let (closed, open, both) = (keys(&|open| !open), keys(&|open| open), keys(&|_| true));
+    assert_eq!([closed.len(), open.len(), both.len()], [1, 1, 2]);
+    let of = |levels: Vec<String>| {
+        let mut cut = clear.clone();
+        cut.from_model.as_mut().unwrap().levels.insert(outline, levels);
+        with(&p, vec![turn_to("t", 30.0), cut])
+    };
+    assert_eq!(refused(&of(open)), [NOT_KNOWN]);
+    assert_eq!(refused(&of(both)), [NOT_KNOWN]);
+    made(&of(closed), "clear");
+}
+
+/// What is said to do is what mends it. No ring round the part always does;
+/// the other part's shapes written for the angle do where it stands inside the
+/// bar, and there are none to write where it stands out of it: over the face
+/// first up, or past the back by its box, turned by quarter turns. Of one
+/// turned by 23 its box, 49.36 deep, is past the back of a part that is not.
+#[test]
+fn what_is_said_of_a_part_beside_a_ring_can_be_done() {
+    let start = "\"other.step\" has no shapes seen with the bar turned to 30° where it is now, and Clear round the part could cut into it. ";
+    let none = "Set Clear round the part to 0.";
+    let turned = Way { turn: 23.0, at: [18.0, 22.0], ..FIRST };
+    assert!(turned.part().1.bounds()[3] > WIDE[1] && MOVED.part().1.bounds()[3] < WIDE[1]);
+    for (way, lift, back, mend, has_shapes) in [
+        (MOVED, 0.0, 0.0, "Write its shapes for that angle, or set Clear round the part to 0.", true),
+        (MOVED, 10.0, 0.0, none, false),
+        (MOVED, 0.0, 30.0, none, false),
+        (turned, 0.0, 0.0, "Set Clear round the part to 0, or, if it stands inside the bar, write its shapes for that angle.", true),
+        (turned, 0.0, 30.0, "Set Clear round the part to 0, or, if it stands inside the bar, write its shapes for that angle.", false),
+        (turned, 10.0, 0.0, none, false),
+    ] {
+        let mut p = beside(way);
+        bare(&mut p);
+        other(&mut p).lift += lift;
+        other(&mut p).at[1] += back;
+        assert_eq!(refused(&ringed(&p, 6.0)), [format!("{start}{mend}")], "{way:?} {lift} {back}");
+        let ((part, faces), _) = way.part();
+        let found = features_of_direction(&part, Some(&faces), other(&mut p), WIDE, BarShape::Rectangular, Angle::of(30.0).unwrap());
+        assert_eq!(found.is_ok(), has_shapes, "{way:?} {lift} {back}");
+        made(&ringed(&p, 0.0), "clear");
+        if lift == 0.0 && back == 0.0 {
+            made(&ringed(&beside(way), 6.0), "clear");
+        }
+    }
+}
+
+/// In a round bar the box round a part along it tells where its corners are
+/// inside the circle: 20.59 by 17.66 in one 44 across, in its middle and lifted
+/// by 12 from there.
+#[test]
+fn what_is_said_of_a_part_beside_a_ring_in_a_round_bar_can_be_done() {
+    let base = held(Way { lift: 13.0, ..PLAIN }, ROUND);
+    let mut clear = clearing(&base);
+    clear.from_model.as_mut().unwrap().margin = 6.0;
+    for (lift, mend) in [
+        (13.0, "Write its shapes for that angle, or set Clear round the part to 0."),
+        (25.0, "Set Clear round the part to 0, or, if it stands inside the bar, write its shapes for that angle."),
+        (27.0, "Set Clear round the part to 0."),
+    ] {
+        let mut p = base.clone();
+        let design = p.design.as_mut().unwrap();
+        design.models.push(PlacedModel { id: 2, name: "other.step".into(), at: [70.0, 11.7], lift, ..design.models[0].clone() });
+        let why = refused(&with(&p, vec![turn_to("t", 30.0), clear.clone()]));
+        assert!(why.len() == 1 && why[0].ends_with(&format!("could cut into it. {mend}")), "{lift}: {why:?}");
     }
 }
 

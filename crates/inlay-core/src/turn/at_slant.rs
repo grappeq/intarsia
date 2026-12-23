@@ -26,7 +26,7 @@ use crate::project::{Design, DesignRegion, Feature, FeatureKind, PlacedModel, Pr
 
 /// How far a part may reach past the bar, by its box or its shapes, and still
 /// be inside it, mm: more than the numbers are rounded by, and no cut.
-const PAST: f64 = 0.005;
+pub(super) const PAST: f64 = 0.005;
 
 /// Lays the parts of `design` and their shapes as the bar lies at `slant`:
 /// `first` the bar's size as it first lay, `seen` as it is seen there. What
@@ -87,7 +87,7 @@ fn round<'a>(points: impl Iterator<Item = &'a [f64; 2]>) -> ([f64; 2], [f64; 2])
 
 /// The box round the outline of part `model` at `angle` among `regions`, and
 /// how high the part's bottom is there. None where the drawing has none.
-fn outline_of(regions: &[DesignRegion], model: u32, angle: Angle) -> Option<([f64; 2], [f64; 2], f64)> {
+pub(super) fn outline_of(regions: &[DesignRegion], model: u32, angle: Angle) -> Option<([f64; 2], [f64; 2], f64)> {
     let its: Vec<(&DesignRegion, f64)> = regions
         .iter()
         .filter_map(|r| Some((r, r.feature.as_ref()?)))
@@ -128,7 +128,7 @@ pub(super) fn refusal(project: &Project, index: usize, angle: Angle) -> Option<S
     not_built(step, angle)
         .or_else(|| lost(design, &held))
         .or_else(|| elsewhere(project, step, design, &held, angle))
-        .or_else(|| super::beside::refusal(design, step, &held, angle))
+        .or_else(|| super::beside::refusal(project, step, &held, angle))
 }
 
 /// Why shapes of a direction that are marked lost are not cut. They come to be
@@ -220,8 +220,9 @@ fn elsewhere(project: &Project, step: &Step, design: &Design, held: &[(&DesignRe
 ///
 /// The part has a point at each end of what is seen of it, no lower than its
 /// bottom and no higher than its box. Wherever between the two that point is,
-/// it is then past the front or the back. A part that hangs out by less than
-/// what those heights leave open is not told: that hangs on its triangles,
+/// it is then past the front or the back. A part that may hang out, by up to
+/// how far apart those heights are times the sine of the angle, is built with
+/// a word of it ([`super::hangs_out`]): whether it does hangs on its triangles,
 /// which are not at hand here.
 fn past_front_or_back(placed: &PlacedModel, slant: Slant, first: [f64; 3], seen: [f64; 3], across: [f64; 2], floor: f64) -> bool {
     // Back from the page to how the bar first lay.
@@ -241,7 +242,7 @@ fn past(low: f64, high: f64, most: f64) -> bool {
 /// Whether the part stands out of the bar by its box: over the face first up,
 /// and past the front or the back where the box is as large as the part, turned
 /// by whole quarter turns.
-fn box_outside(placed: &PlacedModel, first: [f64; 3]) -> bool {
+pub(super) fn box_outside(placed: &PlacedModel, first: [f64; 3]) -> bool {
     let [_, front, _, back] = placed.bounds();
     let square = (placed.turn / 90.0 - (placed.turn / 90.0).round()).abs() < 1e-9;
     placed.lift + placed.size[2] > first[2] + PAST || (square && past(front, back, first[1]))

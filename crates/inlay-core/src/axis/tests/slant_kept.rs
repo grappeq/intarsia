@@ -83,6 +83,20 @@ fn what_another_side_leaves_does_not_hide_an_end_typed_on_this_one_of_a_round_ba
     another_side_leaves_more(ROUND, 13.0);
 }
 
+/// On the bed, another side leaves more on the flat, as at a slant: the board
+/// is stood on its front edge, laid back and stood so again.
+#[test]
+fn with_an_edge_up_on_the_bed_what_another_side_leaves_does_not_hide_an_end_typed_on_this_one() {
+    let mut base = held_from(Way { degrees: 90.0, ..PLAIN }, BAR, &[Face::Back], &[]);
+    base.base.held = Held::Bed;
+    let turn = |id: &str, by: u16| step(id, Vec::new(), Task::Turn(Turn::by(Axis::X, by)));
+    let list = |short: f64| {
+        let first = Step { id: "first".into(), ..short_of_the_flat(&base, 44.0, 2.0) };
+        with(&base, vec![turn("t", 90), first, turn("u", 270), turn("v", 90), short_of_the_flat(&base, 44.0, short), drilling(&base)])
+    };
+    kept_as_fresh(&[0.5, 1.5, 0.5].map(list), [0, 2]);
+}
+
 /// On the bed, stood on its front edge: 44 high there and 30 as it first lay.
 #[test]
 fn with_an_edge_up_on_the_bed_an_end_typed_above_the_drilling_builds_it_anew() {

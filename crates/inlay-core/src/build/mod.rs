@@ -585,10 +585,11 @@ pub fn build_listed(
     let parts = crate::turn::place::parts_at(project, index, parts);
     // What the earlier sides cleared, for a piece to run out into.
     let _list = other_sides::in_the_list(project, index);
-    let (built, laid) = build_lying(&lying, step_id, part, standing, stock, &parts, &side, given.tabs())?;
+    let (mut built, laid) = build_lying(&lying, step_id, part, standing, stock, &parts, &side, given.tabs())?;
     if let Some(through) = in_the_bar::refusal(&lying, index, &built) {
         return Err(vec![through]);
     }
+    built.warnings.extend(crate::turn::hangs_out::warnings(project, index));
     Ok(given.said(built, &laid))
 }
 

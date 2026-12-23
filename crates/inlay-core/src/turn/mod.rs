@@ -27,6 +27,7 @@ mod at_slant;
 mod beside;
 pub mod brought_up;
 pub mod direction;
+pub(crate) mod hangs_out;
 mod kept_place;
 mod lie;
 mod lying;
