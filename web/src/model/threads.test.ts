@@ -553,3 +553,12 @@ describe("the core's answer for a thread", () => {
     expect(answerFor("a", { key: "a", numbers: null })).toBeNull();
   });
 });
+
+describe("holes that start below a round bar", () => {
+  const deep = { ...thread(), depth: null, startDepth: 20 };
+
+  it("speak of the bar across, and of a stock's thickness elsewhere", () => {
+    expect(threadProblemsFor(deep, mill(), 20, 0.2, null, null, true)).toContain("The holes start 20 mm deep, but the bar is only 20 mm across. Start them higher.");
+    expect(threadProblemsFor(deep, mill(), 20, 0.2, null, null)).toContain("The holes start 20 mm deep, but the stock is only 20 mm thick. Start them higher.");
+  });
+});

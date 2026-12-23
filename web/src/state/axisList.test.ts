@@ -31,8 +31,8 @@ describe("the headings of a list on the 4th axis", () => {
     const round = sides.map((s) => ({ ...s, bar: "round" as const }));
     const heads = sideHeadings(steps, round, "", [200, 50, 50]).map(words);
     expect(heads[0]).toEqual(["Side 1", "as it first lay", null, "chuck end, on the axis"]);
-    expect(heads[2]).toEqual(["Side 2", "at 90°", "200 × 50, 50 tall", ""]);
-    expect(heads[4]).toEqual(["Side 3", "at 180°", "200 × 50, 50 tall", ""]);
+    expect(heads[2]).toEqual(["Side 2", "at 90°", "200 long, 50 across", ""]);
+    expect(heads[4]).toEqual(["Side 3", "at 180°", "200 long, 50 across", ""]);
   });
 
   it("says the front face at 270 and as it first lay back at 0", () => {

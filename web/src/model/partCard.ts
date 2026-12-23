@@ -226,7 +226,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     outlineNotCut: (part.shapes ?? []).some((s) => s.kind === "outline" && s.verdict === "notCut"),
     drilled: (face) => drilledHoles(project, model.id, face, (id) => result.steps.some((s) => s.stepId === id && (s.errors?.length ?? 0) === 0)),
   };
-  const eachSide = turned ? sideRows(part.sides ?? [], say, part.leftBetween, edge) : { faults: [], facts: [] };
+  const eachSide = turned ? sideRows(part.sides ?? [], say, part.leftBetween, edge, part.notCheckedOn) : { faults: [], facts: [] };
   if (between) faults.push(between);
   faults.push(...eachSide.faults);
   // Nothing to say of any side (what is left between them is said by its own row): one quiet line, after what joins.

@@ -15,6 +15,7 @@ import { lieOf, shownLying } from "../model/lying";
 import { boardSize, lieShownKey } from "../model/boardLying";
 import { fullerWords, lookButtons, lookStatus, type Look, notComparedWords } from "../model/lookViews";
 import { useSeenFrom } from "../state/useSeenFrom";
+import { useWalls } from "../state/useWalls";
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { snapshotGrid } from "../model/snapshotGrid";
 import { lieToShow, type LieShown } from "../model/turnCamera";
@@ -261,6 +262,12 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     };
   }, [result, at, made, sides, faceView]);
 
+  // Of a bar on the axis in the view from above: how it lies at this point, and the views its front and back faces are drawn from.
+  const pointRotation = barOf(made) ? (at > 0 ? step?.side?.rotation : undefined) : undefined;
+  const wallLie = !faceView && barOf(made) ? (at > 0 ? lieOf(pointRotation) : FIRST_LIE) : null;
+  const wallSize = made.design && barOf(made) ? sizeOfStock(made.design, result.thickness) : null;
+  const walls = useWalls(made, result.steps, at, wallLie, wallSize);
+
   // The tick box is where the stock was held against a part; what it colours is the difference at the point shown.
   const checked = useMemo(() => hasAgainst(result), [result]);
   const onAgainst = useCallback((on: boolean) => dispatch({ type: "setStockAgainst", on }), [dispatch]);
@@ -373,6 +380,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       </div>
       <Viewer3D
         preview={preview}
+        walls={faceView ? undefined : walls}
         thickness={faceView ? faceView.seen.thickness : snapshotGrid(result, at).thickness}
         color={colors[0]}
         owners={faceView ? undefined : result.snapshots[at].owners}

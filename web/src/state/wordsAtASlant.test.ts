@@ -38,7 +38,7 @@ describe("the headings at a slant", () => {
 
   it("say no size where the core has said none: the page works none out", () => {
     expect(axisHeading(3, 30, "rectangular", [200, 60, 40]).size).toBeNull();
-    expect(axisHeading(3, 30, "round", [200, 50, 50], [200, 50, 50]).size).toBe("200 × 50, 50 tall");
+    expect(axisHeading(3, 30, "round", [200, 50, 50], [200, 50, 50]).size).toBe("200 long, 50 across");
   });
 
   it("are the words of 'Stock, step by step' too", () => {
@@ -117,7 +117,7 @@ describe("the part's card at a slant", () => {
   it("says in two quiet lines what is not worked out, beside a side not checked", () => {
     const rows = unsaidRows({ notCheckedOn: [2], betweenUnsaid: "hasSlant", sides: [{ side: 2, face: null, angle: 30 }] as never });
     expect(rows.map((r) => [r.tone, r.text])).toEqual([
-      ["quiet", "Side 2 · Not checked: the part or the bar as seen from there was not at hand"],
+      ["quiet", "Side 2 at 30° · Not checked: the part or the bar as seen from there was not at hand"],
       ["quiet", "Left between the sides: not worked out at a slant"],
       ["quiet", "Still joined: not worked out at a slant"],
     ]);

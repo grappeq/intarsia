@@ -24,7 +24,9 @@ import { SettingsView } from "./components/SettingsView";
 import { FolderGate } from "./components/StorageView";
 import { Viewer3D } from "./components/Viewer3D";
 import { useShownParts } from "./model/useOutlines";
-import { lieAt, partsAtStep, sizeOfStock } from "./model/lyingAt";
+import { lieAt, sizeOfStock } from "./model/lyingAt";
+import { partsInStock } from "./model/lookParts";
+import { stepPreviewLie } from "./model/stepPreview";
 import { sidesNow } from "./model/sidesNow";
 import { useLevelKeys } from "./model/useLevelKeys";
 import { useUndersides } from "./model/useUndersides";
@@ -146,10 +148,12 @@ function DesignView() {
   // The parts beside the stock of a step after a turn lie as the material lies there, as the stock does.
   const sidesHere = sidesNow(sides, project.steps);
   const lieOfStep = lieAt(sidesHere, activeStepId);
+  // At a slant the parts are turned by the size the core says of the step.
+  const sideOfStep = sidesHere.find((one) => one.stepId === activeStepId);
   const stockParts = useMemo(
-    () => (project.design ? partsAtStep(firstParts, sidesHere, activeStepId, sizeOfStock(project.design, project.base.thickness)) : firstParts),
+    () => (project.design ? partsInStock(firstParts, sideOfStep, sidesHere, activeStepId, sizeOfStock(project.design, project.base.thickness)) : firstParts),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [firstParts, lieOfStep, activeStepId, project.design?.width, project.design?.height, project.design?.scale, project.base.thickness],
+    [firstParts, lieOfStep, sideOfStep?.size?.join(), activeStepId, project.design?.width, project.design?.height, project.design?.scale, project.base.thickness],
   );
   if (!project.design) return <StartGuide />;
 
@@ -232,6 +236,9 @@ function DesignView() {
             color={shown === "plug" ? plugColor : stock}
             // The files as they were made: the origin they were built with.
             origin={originOf((mine?.project ?? project).base.origin)}
+            of={mine?.project}
+            // On the 4th axis the block is the bar as it lies where the step stands.
+            lie={stepPreviewLie(mine?.project ?? project, sideOfStep)}
             // The parts of the 3D models lie in the stock, not in the board a plug is cut from.
             parts={shown === "plug" ? undefined : stockParts}
             scope={step ? `${step.id}:${shown}` : undefined}

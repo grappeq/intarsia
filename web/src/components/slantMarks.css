@@ -1,0 +1,24 @@
+/*
+ * A place the check against the part found, on a slant's page: a small cross with an open middle, orange where the card's row is a
+ * fault. The page is the material's colour in both themes, so the cross keeps one colour and a white edge in both. Only its strokes
+ * take the pointer, so that a click at the place or beside it reaches the shape under it.
+ */
+.slant-mark,
+.slant-mark-edge {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.slant-mark {
+  stroke: var(--shape-edge);
+  stroke-width: 2.5px;
+  pointer-events: visibleStroke;
+}
+.slant-mark.check {
+  stroke: #b4440c;
+}
+.slant-mark-edge {
+  stroke: #ffffff;
+  stroke-width: 5px;
+  pointer-events: none;
+}

@@ -79,6 +79,14 @@ describe("a part lower than the stock", () => {
     expect(hint(project([step("a", "pocket")]), "a")).not.toContain(" if ");
   });
 
+  it("says no thinner stock for a round bar on the 4th axis, which has no thickness to set", () => {
+    const flat = project([step("a", "pocket")]);
+    const round = { ...flat, base: { ...flat.base, held: "axis", bar: "round" } as Project["base"] };
+    expect(hint(round, "a")).toMatch(/Add a Facing before this operation\.$/);
+    const square = { ...flat, base: { ...flat.base, held: "axis" } as Project["base"] };
+    expect(hint(square, "a")).toMatch(/or make the stock 12 mm thick\.$/);
+  });
+
   it("says nothing of a step on drawn shapes, or one that is not there", () => {
     expect(hint(project([step("a", "pocket", false)]), "a")).toBeNull();
     expect(hint(project([step("a", "pocket")]), "gone")).toBeNull();

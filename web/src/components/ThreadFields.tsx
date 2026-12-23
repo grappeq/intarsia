@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { core } from "../core/client";
 import type { Hand, Step, ThreadAsk, ThreadNumbers, ThreadOp, ThreadStandard, Tool } from "../core/types";
 import { cutRow, fmt, resolveTool, stepMaterial, stepSetup } from "../state/model";
+import { stockThrough } from "../state/axisWords";
 import { useApp } from "../state/store";
 import { answerFor, passesOf, partHoles, tiedCaption, tiedHoles, tiedSample, tiedTask, withThreadPicked, STANDARDS, THREAD_LIMITS, circleOf, holeOf, lineNear, passRows, sizeFacts, tableLines, threadAsk, threadFactLines, threadFits, threadLine, threadSection, threadProblemsFor, threadWarnings, usualDrill } from "../model/threads";
 import { useStepThickness } from "../state/useStepThickness";
@@ -52,7 +53,7 @@ export function useThreadView(step: Step, known: KnownCuts) {
   const feed = row && tool ? (step.cutOverrides?.[tool.id]?.feed ?? row.feed) : undefined;
   const ask = task && threadFits(task.diameter, task.pitch) ? threadAsk(task, tool, row && feed !== undefined ? { passes: row.passes, feed } : undefined) : null;
   const numbers = useThreadNumbers(ask);
-  return { task, tied, holes, sampled: tied && real === null, tool, row, numbers, setup: stepSetup(step, project), thickness: stepThickness };
+  return { task, tied, holes, sampled: tied && real === null, tool, row, numbers, setup: stepSetup(step, project), thickness: stepThickness, through: stockThrough(project, stepThickness), roundBar: project.base.held === "axis" && project.base.bar === "round" };
 }
 
 export type ThreadView = ReturnType<typeof useThreadView>;
@@ -163,7 +164,7 @@ export function ThreadPick({ task, numbers, tools, onChange }: { task: ThreadOp;
 
 /** The cut: the section through the hole, how far the thread goes, where it starts, the drilled hole, and what keeps the tool out. */
 export function ThreadCut({ view, onChange }: { view: ThreadView; onChange: (change: Partial<ThreadOp>) => void }) {
-  const { task, tool, numbers, setup, thickness } = view;
+  const { task, tool, numbers, setup, thickness, through } = view;
   const [hot, setHot] = useState<ThreadHot>(null);
   if (!task) return null;
   const mark = (which: ThreadHot) => (focused: boolean) => setHot(focused ? which : null);
@@ -181,7 +182,7 @@ export function ThreadCut({ view, onChange }: { view: ThreadView; onChange: (cha
     reaches: circle?.passes.filter((p) => !p.again).map((p) => p.reach),
   });
   // Each of a tied step's holes is its own width, start and end: what keeps the tool out is said for each, once.
-  const problems = tool ? threadProblemsFor(task, tool, thickness, setup.throughCut, numbers, view.tied ? view.holes : null) : [];
+  const problems = tool ? threadProblemsFor(task, tool, thickness, setup.throughCut, numbers, view.tied ? view.holes : null, view.roundBar) : [];
   const warnings = view.holes.length > 1 ? [] : threadWarnings(task, tool, numbers);
   const past = !view.tied && task.depth !== null && task.startDepth + task.depth >= thickness;
   const blocked = problems.length > 0 || (!view.sampled && task.startDepth >= Math.min(section.bottom, thickness));
@@ -222,7 +223,7 @@ export function ThreadCut({ view, onChange }: { view: ThreadView; onChange: (cha
         <HelpTip topic="threadHolesThere" />
       </div>
       {task.holesThere && <span className="hint">Made outside the app: the stock is not asked for them.</span>}
-      {past && <p className="hint warn">{fmt(Math.round((task.startDepth + task.depth!) * 100) / 100)} mm deep, and the stock is {fmt(thickness)} mm thick. To cut right through, choose "Right through the stock".</p>}
+      {past && <p className="hint warn">{fmt(Math.round((task.startDepth + task.depth!) * 100) / 100)} mm deep, and {through}. To cut right through, choose "Right through the stock".</p>}
       {problems.map((p) => (
         <p key={p} className="hint warn">
           {p}
