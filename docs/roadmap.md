@@ -74,13 +74,47 @@ Within a section the order is the order to take things in, where there is one.
       round the bar, thin or in air off the middle, with a warning. Move them onto the
       bar? A contour off the middle that cuts through the bar without reaching the bottom
       of the square gets no tabs and no tape advice from its own step.
-    - A step on a part's edge shapes at 90 degrees on a round bar: refuse until 6h, or
-      leave? Built: it is built.
+    - A step on a part's edge shapes at 90 degrees on a round bar: refuse, or leave?
+      6h looked: it cuts right. Built: it is built.
     - A part that reaches outside the bar's circle: refuse, or other words? Built: no step
       is said to cut into it there.
     - A step that cuts only air: say more? Built: nothing but the crown note.
     - From how little does a tab count as holding nothing? Built: anything over 0.0001 mm
       counts as holding, so a few hundredths of a mm do.
+  - **Slice 6, from 6f to 6i (2026-12-23)**:
+    - Each direction a list with a slant cuts from holds about 18 MB, 952 MB at 36, and
+      an edit nearly doubles it. Warn sooner, or drop the old stock before making the
+      new? Built: warns past 36.
+    - One slant drops what is left between, what joins and the tabs held for the whole
+      list, the steps above it too. Built so, as the plan has it.
+    - A Facing of all of a bar thinner than the chuck is refused as hitting the jaws,
+      even with its stop inside. Built: refused.
+    - At a slant, which of contour, chamfer, thread and a cut right through to build, and
+      when? Built: a drilling and a pocket on a part's shapes, and a Facing with no
+      shapes.
+    - A shape of `a90:` with the bar at 90 degrees: keep refusing it? Built: refused, and
+      the face's shapes are named.
+    - At a slant a pocket that clears round its part is refused while another part has no
+      shapes of that angle, however far off. Built so.
+    - A face's stale shapes: refuse them as a slant's are? Every saved project's steps on
+      a part's shapes would wait until they are written anew. Built: not refused.
+    - A Facing that cuts into a part is filed as drawn "as meant", with no warning. Found
+      three times. Built so.
+    - A part with nothing over it still gets a 0.5 mm Facing by default.
+    - A Facing made before a turn keeps its depth, and may then cut into a part. Built:
+      only a new Facing takes its depth from how the material lies.
+    - In a list with a slant, material left is said from more than two cells: up to
+      0.24 mm on a 0.12 mm cell goes unsaid. Built so.
+    - The least cut into a part said is 0.05 mm, the project's smallest difference; one
+      of 0.0495 mm can go unsaid. Built so.
+    - `longestBar`, `widestBar`, `clearance`: on the screen, or an agent's alone? Built:
+      an agent's alone.
+    - The page refuses a bad bar or module size in words of its own, held to the core's
+      reading case by case, not word for word. Built so.
+    - Axis to bed and back drops the stick-out and the tailstock without a word, and
+      round to rectangular leaves the width at the diameter. Built so.
+    - A round bar's size in the turn's panel and a later side's heading reads "wide" and
+      "tall": "across" there? Built: "wide" and "tall".
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
@@ -162,6 +196,20 @@ Within a section the order is the order to take things in, where there is one.
 
 ### Cutting
 
+- **A part's shapes left stale: a fault in files that can be cut today.** Not started.
+  - Shown by runs on 2026-12-23, of the page's store and the agent's commands with the
+    built core, not clicked in a browser.
+  - "Fit stock to shapes" (`trimBoard` in `web/src/state/arrange.ts`) moves a part's
+    shapes but not a pocket's levels (`feature.areas`), and moves the shapes of an edge's
+    page as if they lay flat. A pocket was cut 2 to 4 mm off its place, while a drilling
+    on the same part was right.
+  - Undo or redo across a change of the stock's thickness brings the underside's shapes
+    back with the old thickness's heights: a pocket was cut 4 mm too deep.
+  - A project saved so keeps the stale shapes.
+  - Moving, lifting and turning a part, the stock's size, the work origin and plain undo
+    were tried and cut right.
+  - The core builds from whatever shapes a project holds, with no word: one edited by
+    hand, or saved stale. To refuse them is under "To decide".
 - **A spring pass**, for contours and chamfers: the last pass run again at a feed of its
   own. Today it is a second step with its stepdown changed so that it cuts nothing new.
 - **A depth for the ring round a part.** A pocket on a part's outline with a margin takes
@@ -273,13 +321,30 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
 - **Slice 6, the 4th axis locked at any angle: the priority** (the owner, 2026-12-22).
   Designed that day in the plan's "Slice 6, as designed", which begins with a brief for
   a builder; the choices of the design are made and are there, and the page's mockup is
-  approved and kept as `design/mockups/slice6-axis.html`. 13 points found while building
+  approved and kept as `design/mockups/slice6-axis.html`. The points found while building
   are open: under "To decide" here, and in the plan's "Open, for the owner".
-  - 6a to 6e are on main (2026-12-23). To build, in the plan's order: 6f, 6g, 6h, 6i,
-    6j, the two try files (6t), and 6k, which turns the lock. 6f and 6i are being built.
-    At most two builders of the core at once: 6f, then 6g with 6h.
-  - **No file with an A is given out before the tries on the machine**, listed in the
-    plan as a checklist. 6f to 6j can be built and merged before them; 6k cannot.
+  - 6a to 6i are on main (2026-12-23). To build: 6j, 6t and 6k.
+  - **6j, the page and the agent's commands at a slant.** Nothing it leans on is missing.
+    Left to it:
+    - A typed angle and "Bring a face up": the page offers quarter angles only, refuses a
+      typed slant and calls none of 6h's three new calls. An agent's `task.to` passes
+      the core's refusal on unwrapped.
+    - At a slant: the 3D view of a step shows the bar as it first lay, parts are hidden
+      in the stock view, headings and the turn's panel give no size, the Facing panel has
+      no section, and the part's card has no line of what is to cut.
+    - "Look from" a chip for each angle cut, and `stock_render` from an angle. With a
+      `stepId` it gives `board` as the box round the turned bar.
+    - A slant's own page has no marks, and a side checked and clean shows no line.
+    - `ModelCuts` offers top-face shapes on a slant step; a step on a slant's shapes may
+      show depths reckoned from the unturned thickness.
+    - Words of the bed on the axis. The page says "edge" of a face in the "Look from"
+      chips, `sideLeft.ts`, `lookFaces.ts` and `undersideWaits.ts`. The core's lines in
+      `axis/refused.rs` and `axis/words.rs` say "deep", and `turn/page.rs`,
+      `turn/lie.rs` and `between/mod.rs` hold more of the bed's words.
+  - **6t, the two try files.** Needs the owner's scrap bar's size and how far it sticks
+    out of the jaws.
+  - **6k, the lock turned.** Needs the owner's tries on the machine, listed in the plan as
+    a checklist, and all above. **No file with an A is given out before them.**
   - What the firmware and the Controller do with the axis is read in the community's
     code and tried on no machine. Read at the second try: whether the module has a home
     switch, and which version of the firmware runs.
@@ -287,30 +352,26 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     and Makera's limits, not measured. How far the axis lies below the top of Z has no
     default, and a step on the axis is refused until it is typed; the owner measures it
     and what the jaws sweep later.
-  - Left of the measurements ("Measured" in the plan): the time in the page, and a turn
-    as the list makes it (the walk only reads).
   - Taken by the design's session while mending, for the owner to overrule: the try
     files are a piece of work of their own, never committed; the tailstock is one
     cylinder from the bar's free end; the jaws' sweep is taken as 50 mm until measured.
   - **Left by 6a** (the bar at quarter angles):
-    - Nothing was looked at in the page.
-    - The page can still save an empty file for a project on the axis, with no reason
-      shown: the download with a whole run ticked, each part's download, and
-      `gcode_export` of a whole run. Read in the code, not tried; 6i's.
     - The lock's guard test can miss contrived spellings, as a test module closed with a
       trailing comment.
     - Refusals say "stock", and those of a file as it is read begin "The file is damaged
       or incomplete:", as elsewhere.
+    - In the page, 6i's testers saw the screens at quarter angles since. 6a's own
+      refusals were not looked for there.
   - **Left by 6b** (the walk):
-    - The time in the page was not measured, and the memory not again. The upright bar's
-      timing was not rerun after the mends.
+    - The upright bar's timing was not rerun after the mends.
     - A bar mostly cut away takes about 1.0 to 1.7 s for the view up and 6 to 7 s for all
       a turn reads at a 0.1 mm cell: passing through air was not tuned.
     - One test does not assert that the limit of 24 corners was reached; the
       sliver-column case is tested at 90 and 270 degrees only.
   - **Left by 6c** (the A word):
-    - Nothing was opened in the page. Thread steps and 3D part steps on the axis were not
-      tried.
+    - Thread steps and 3D part steps on the axis were not tried.
+    - In the page, 6i's testers saw the screens at quarter angles only; no file's text is
+      given out there to look at.
     - The Controller's test for an A word is written from the plan, not run against its
       code.
     - The bound on the machine's size is loose: it does not know where X0 stands in the
@@ -318,9 +379,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - In one test a step's own height within the joined file is proven for the first
       step only.
   - **Left by 6d** (the chuck, the tailstock, the reach):
-    - A rapid with the shank low over the stretch the jaws hold is said by nothing. A
-      reviewer suspects no file the app makes has one, but did not check every kind of
-      step: to settle before the lock is turned (6k).
     - V-carve, thread and large 3D steps on the axis were not tried.
     - Arcs are checked on chords up to 0.005 mm inside the true arc.
     - With a large clearance and a low safe height, "raise the safe height" hides the
@@ -330,13 +388,83 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - The comparison of four bed projects was not run again after the mends.
     - The last commit (words and tests) was read by the sessions, by no reviewer.
   - **Left by 6e** (the round bar):
-    - Nothing was looked at in the page.
-    - A single step's preview still shows a flat block on a round bar: more material than
+    - In the page, 6i's testers saw a round bar at quarter angles. Its stock was not
+      looked over for 6e's own cases, as the underside and the flat left by a pass.
+    - A single step's preview shows a flat block on a round bar: more material than
       stands, never less.
     - Older than 6e: where a later cut takes a tab's neck away whole, the tab is said to
       hold what the rest of it does (read, not tested, to be the same on the bed).
     - The underside of an open cell differs between two visits to an angle; no effect was
       found.
+  - **Left by 6f** (a list turns to a slant):
+    - Times and memory are of the built wasm in node, not measured in a browser tab. The
+      memory leaves out the page's own copies and a part's maps, and what the two edges
+      passed with no cut add; a bar mostly cut away was not timed in wasm.
+    - A list of 37 directions (73 steps) took about 35 s a build in the page, and again
+      after an edit.
+    - What a tool could reach from a slant is not asked, so it is still said unreached.
+    - Not tried: loading a project file, undo over a slant, `seenAtAngle` in the page, the
+      view from below.
+    - The board's sizes of a whole list's files at a slant were not looked at.
+  - **Left by 6g** (the check against the part at a slant):
+    - A slant whose steps cut nothing is named as not checked once the bar has left it,
+      its map at hand or not: the views keep nothing of it.
+    - At a part's edge seen from another direction the depth said can be the part's whole
+      height there, not how far the cutter went too deep; so at quarter angles too.
+    - The step named may be the wrong one, and a cut sideways into an upright wall is not
+      said. A side may read "Cut into, by no step known" where another side names the
+      step, and an agent may read "as the part has it" of a side whose opposite turn of
+      the same direction has material left.
+    - Older: a part with no cell on a side (a 0.02 mm sheet on edge) has its place said on
+      the page of the side before, and that side is not named as not checked.
+    - Over an edge of the part sharper than about 45 degrees up to 2.5 cells are still
+      said left falsely.
+    - Time and memory of a part's maps at many slants were not measured.
+    - The "Not checked" line was never brought up in the page. Material left was measured
+      with a flat end mill only, ridges along the bar.
+    - A step at a slant with no map for a part says nothing of that part; the side is
+      named on the part.
+    - "Material left" at a slant is a plain line even with the outline not cut.
+    - The viewer's difference picture at a slant was not judged.
+  - **Left by 6h** (a part's shapes of a direction):
+    - A different part file under the same placing, its shapes not found again, builds.
+    - How far a part may hang out of the bar is a bound: a part that fits may be warned of.
+      A round bar is asked only at its widest.
+    - "At the part's top" is not said at a slant. The words of a typed depth call one flat
+      "Top" on a rectangular bar and "Level A" on a round one.
+    - No real STEP part was tried, no drilling at a slant was looked at in the page, and no
+      agent command was tried.
+    - The page cannot find a direction's shapes again once they are marked lost, which any
+      move of the part but along the bar does.
+    - The second round of mends (`0e2aae4`) and the last round had no tester of their own.
+    - `alike` in `project_get` may list a hole of an angle beside one of the top.
+  - **Left by 6i** (the page at quarter angles):
+    - Against the mockup: the machine's settings are table rows; the whole work-origin
+      field is hidden on the axis; with a step unticked the Export card reads "No file"
+      with no name or lines before a run; a turn with no cut after it is not listed.
+    - A joined file of picked steps has no name while the lock is shut.
+    - The 3D view's pointer counts X Y Z from the stock's corner and top, not from the
+      file's zero on the axis. A rectangular bar's side faces are drawn plain.
+    - A file of more than one side tells an agent no side, lie or size, only its turns.
+    - The "too deep" lines of a drill and a groove on a round bar were not looked at.
+    - `foundAgain` has no case for the axis: the page and an agent show none of it there.
+    - The core's "Set A0" line says "the face first up" of a round bar too, and at 90 and
+      270 degrees it refuses drawn shapes for "the back edge up", a drawn drill too.
+    - `stock_set`'s `fitToShapes` overrides a width or height given with it without a
+      word, and does not divide its margin by the drawing's scale as the page does (both
+      older, on the bed too).
+    - Not tried: the live agent link through `mcp/`; threads, chamfers, contours and
+      inlays on the axis; a step built at 270; an old project opened from a file; "Log a
+      run" on the bed; a collision of the holder alone.
+    - Not looked at in the page: the dark theme and the bed's Edit fields after the last
+      mend, which had no independent tester.
+- **Two parts in one bar, one over the other as seen at a slant**: a drilling or a
+  pocket of one goes through the other, and is not refused. Read in the code, not run.
+- **A part wholly outside the bar is only warned of at some angles**, as at 120 degrees
+  (front) and 300 (back), not refused.
+- **A rapid with the shank low over the stretch the jaws hold is said by nothing.** A
+  reviewer suspects no file the app makes has one, but did not check every kind of step:
+  to settle before 6k.
 - **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
   it was looked at in the page, and its last two commits had the suites only:
   - It says what is left between and what still joins only where the list ends with a
@@ -411,11 +539,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   underside shapes with no undo step.
 - **Slice 4, finding the origin again**: the core built early is unreachable and to be
   reworked, then its page. Deferred (see "To decide").
-- **`mcp/tests/relay.test.js`** still has a 300 ms and a 600 ms wait that look
-  timing-sensitive; neither was seen failing. Its fixed ports, which made two runs at
-  once fail, are mended: that may be the test seen unsteady once before, which was
-  not found again then. On 2026-12-23 it failed once under load in a tester's run and
-  passed alone.
 
 ### Thread milling
 
@@ -506,6 +629,14 @@ An agent drives the page open in a browser through `intarsia-mcp`
 - **A page test that asserts a time fails on a busy machine.** "is quick to make the
   table of" in `web/src/model/pickFace.test.ts` allows 3 s and took 3.5 s on 2026-12-22
   in a full check run while other sessions built; alone it passes.
+- **Tests that fail on a busy machine.** Each passes alone. Seen on 2026-12-23:
+  - Three in `mcp/tests/relay.test.js`, the test server answering "unavailable": "a record
+    that cannot be read is set aside, not written over", "a folder of only spaces is none
+    given, ..." and "a project with an empty name, a folder with .., ...".
+  - The page's tests, once inside a full check, taking 73 s where they take about 10.
+    Which test is not known.
+  - `relay.test.js` also has a 300 ms and a 600 ms wait that look timing-sensitive; one of
+    its tests, not noted which, failed once under load in a tester's run.
 - **CI's image job on main was red on 2026-12-18** at `8d9e9c0`: it could not download
   binaryen. Not a test, and not looked into.
 

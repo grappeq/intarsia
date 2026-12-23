@@ -1321,14 +1321,13 @@ found of 36 to 180 parts, mm / cells, by how steep the part's walls are as they 
 
 Designed on 2026-12-22, before building, from the code as it is on main at `6e5a297` and
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
-**6a to 6e are built and on main (6a and 6b since 2026-12-22, 6c to 6e since
-2026-12-23), 6f is built (2026-12-23); the rest is not built, and nothing is tried on the
-machine**; what is
+**6a to 6i are built and on main (6a and 6b since 2026-12-22, 6c to 6i since
+2026-12-23); 6j, 6t and 6k are not built, and nothing is tried on the machine**; what is
 reasoned and not measured says so. **The
 owner gave their word on the page's mockup on 2026-12-22**, after four comments that
 were taken into it: the page is built from it as it stands, in 6i and 6j, once the core
 those lean on is there. The choices of the design are made: they are in "Decided by the
-owner" and "Open, for the owner", and gathered in the brief that follows. 13 points found
+owner" and "Open, for the owner", and gathered in the brief that follows. The points found
 while building are open, listed at the end of "Open, for the owner".
 
 ### For a builder: what holds, in short
@@ -1411,7 +1410,7 @@ holds: build by it and say in the report which sentence was stale.
 
 **The code since this was designed**
 
-- 6a to 6e are on main (`24551ae`, 2026-12-23), the project file at version 25. A file
+- 6a to 6i are on main (2026-12-23), the project file at version 25. A file
   or a line named here is checked against main before it is leaned on.
 - The axis's own code is in the core's `axis/`; beside it `views/bar.rs` (the bar's
   shape; the circle swept is reckoned there alone, `Shape::swept`, and read through
@@ -1420,8 +1419,8 @@ holds: build by it and say in the report which sentence was stale.
   and `axis.rs` (what the page is given of the bar and the module).
 - Whether a step writes moves is `Task::cuts`; `Task::turns_on_axis` is a turn to an
   angle.
-- The walk (`views/walk.rs`) reads every list with a slant (`views/by_angle.rs`), on 6f's
-  branch until it is merged. It makes none of slice 5c's runs
+- The walk (`views/walk.rs`) reads every list with a slant (`views/by_angle.rs`). It
+  makes none of slice 5c's runs
   (`views/runs.rs`, `views/own.rs`) and calls neither.
 
 **The page**
@@ -1552,10 +1551,10 @@ This settles what "Not settled by reading" left open for a round bar.
 - **A round bar has its underside from the first stock**, before any turn: the list
   keeps one for a stock with no turn above it, where today there is none.
 - **No cell lies beside the bar.** The grid across is as wide as the bar is seen, rounded
-  to the nearest whole cell; the outermost cells hold what the bar reaches over them. At
-  the rim top and underside come close and do not meet, since each is taken at its widest
-  over the cell: a fresh bar has no open cell. Reasoned; it is the first done-test of the
-  round bar.
+  to the nearest whole cell on the one sheet and up in a list with a slant; the outermost
+  cells hold what the bar reaches over them. At the rim top and underside come close and
+  do not meet, since each is taken at its widest over the cell: a fresh bar has no open
+  cell. Reasoned; it is the first done-test of the round bar.
 - **Cut is counted from the fresh bar, not from 0 and `-t`.** What is left between the
   sides takes a cell as cut from above where its top is below 0, and from underneath
   where its underside is above `-t` (`between/web.rs`, `places`; `between/stands.rs`). A
@@ -1590,11 +1589,11 @@ the bar's work starts from main with 5c merged.
   no cut, two at most, the cells that stood lower than the bar uncut are kept
   (`Passed` in `views/by_angle.rs`), so that the end can hold it against the part.
 - **No bound on the directions cut in one list** (decided 2026-12-22). Six hold 52 MB at
-  the slant's cell and 75 MB at 0.1 mm ("Measured"), so each costs about 8 to 12 MB and
-  its share of the time. Past 36 directions cut the list warns, in one line on the step
-  that cuts from the 37th, and still builds (`axis/directions.rs`). In the built wasm a list
-  holds about 18 MB more with each direction, the stocks kept at its steps with it, and
-  0.95 GB at 36: "Measured", "A list with a slant in the built wasm".
+  the slant's cell and 75 MB at 0.1 mm ("Measured"), the views alone. In the built wasm a
+  list holds about 18 MB more with each direction, the stocks kept at its steps with it,
+  and 0.95 GB at 36 (measured 2026-12-23): "Measured", "A list with a slant in the built
+  wasm". Past 36 directions cut the list warns, in one line on the step that cuts from the
+  37th, and still builds (`axis/directions.rs`).
 - **A turn to the angle the bar is at begins no side** (decided 2026-12-22): it is
   allowed, stays in the list as a step that says the bar is there already, and the steps
   after it are on the side they were on. A side is a stretch of steps cut from one
@@ -2103,9 +2102,8 @@ axis has one, the first side's too, since each begins by saying its angle.
 - One function answers whether files for the axis are given out, and it says no. It is
   a constant in a file of its own, held by a test that fails when it is changed without
   the test.
-- With it at no: the core's export call refuses a project on the axis. The page still
-  saves an empty file, with no reason shown, until 6i, in three ways: the download with a
-  whole run ticked, each part's download, and `gcode_export` of a whole run. The line is:
+- With it at no: the core's export call refuses a project on the axis, and since 6i the
+  page and an agent save nothing for it and say why. The line is:
   "Not given out: the 4th axis has not been tried on this machine."
   The list, the simulation, the check, the pictures and the times work.
 - **Every way a file's text leaves the core is behind it**, not the export alone: a
@@ -2122,8 +2120,7 @@ One slice, one fresh builder. `builder-core` (opus) for all of the core; `builde
 merged. None splits a long file; `project.rs`, `timeline.rs` and `commands.ts` take only
 what cannot live elsewhere.
 
-6a to 6e are built and on main: 6a and 6b since 2026-12-22, 6c, 6d and 6e since
-2026-12-23. 6f and 6g are built, 2026-12-23.
+6a to 6i are built and on main: 6a and 6b since 2026-12-22, 6c to 6i since 2026-12-23.
 
 | | What | Builder | Starts after |
 |---|---|---|---|
@@ -2134,8 +2131,8 @@ what cannot live elsewhere.
 | 6e | The round bar at quarter angles. On main 2026-12-23 | builder-core | 6a; beside 6c or 6d |
 | 6f | A list turns to a slant: the lying, the cells laid from the axis, the stock. Built 2026-12-23 | builder-core | 6a, 6b, 6e |
 | 6g | The check against the part by direction. Built 2026-12-23 | builder-core | 6f |
-| 6h | A part's shapes of a direction, and the face brought up | builder-core | 6f; beside 6g, which it shares no file with |
-| 6i | The page and the agent's commands at quarter angles | builder | 6a, 6c, 6d, 6e; the owner's word on the mockup is given |
+| 6h | A part's shapes of a direction, and the face brought up. Built 2026-12-23 | builder-core | 6f; beside 6g, which it shares no file with |
+| 6i | The page and the agent's commands at quarter angles. Built 2026-12-23 | builder | 6a, 6c, 6d, 6e; the owner's word on the mockup is given |
 | 6j | The page and the agent's commands at a slant | builder | 6g, 6h, 6i |
 | 6t | The two try files, written out and read line by line | builder-core | 6c; the owner's scrap bar's size |
 | 6k | The lock turned | builder-core | the tries, and all above |
@@ -2305,7 +2302,8 @@ a part's map in `against.rs`, and `docs/formats.md`.
 
 **6g. The check against the part by direction.** Built, 2026-12-23, in two parts: the maps for
 each slant and the check on the step and at the end; then the number of cells, measured. The
-point "through a step tied to the part" is left to 6h, which is merged second.
+point "through a step tied to the part" was left to 6h, merged second, and is held since
+(`axis/tests/slant_tied_checked.rs`).
 *Done when*: a hole cut 0.3 mm too deep into a part's face that stands at 30° to the bar,
 with the bar turned to bring it up, is said as a cut into the part on that step and at
 the end, and one cut to its depth says nothing, the cuts made by a step that takes
@@ -2371,7 +2369,8 @@ refused in words.
 `build/tied.rs`, `inlay-wasm`'s `nearest.rs` and `pages.rs`.
 *Leaves alone*: `views/`, `between/`, `post/`, `gcode.rs`.
 
-**6i and 6j. The page and the agent's commands.** The owner's word on the mockup was
+**6i and 6j. The page and the agent's commands.** 6i is built and on main (2026-12-23);
+6j is not built. The owner's word on the mockup was
 given on 2026-12-22 ("Slice 6 mockup, the bar on the 4th axis", an Artifact of the
 owner's, kept here as [mockups/slice6-axis.html](mockups/slice6-axis.html)): built as
 it stands, its pick on each screen taken as the owner's. The stock's settings ask how
@@ -2551,6 +2550,22 @@ meanwhile.
     being written anew, on the bed too, and cuts at the old place. A slant's shapes are
     refused then (6h). Refuse a face's the same way? Every saved project's steps on a
     part's shapes would then wait until its shapes are written anew.
+
+**Gathered from 6f to 6h, 2026-12-23.** Open, as above.
+
+17. About 18 MB a direction, 952 MB at 36, and an edit nearly doubles it: warn sooner than
+    past 36, or drop the old stock first?
+18. One slant drops what is left between, what joins and the tabs held for the whole list:
+    keep?
+19. A Facing of all of a bar thinner than the chuck is refused, its stop inside or not: keep?
+20. A pocket that clears round its part is refused at a slant while another part has no
+    shapes of that angle: keep?
+21. A Facing that cuts into a part is filed as drawn "as meant", with no warning (found
+    three times): warn?
+22. A part with nothing over it still gets a 0.5 mm Facing by default: keep?
+23. A Facing made before a turn keeps its depth: keep?
+24. Material left under two cells is unsaid in a list with a slant: enough?
+25. The least cut into a part said is 0.05 mm: enough?
 
 ## To decide
 
