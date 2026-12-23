@@ -33,6 +33,7 @@ mod slant_checked;
 mod slant_cuts;
 mod slant_hole;
 mod slant_maps;
+mod slant_steep;
 mod sloped;
 mod spun;
 mod stretches;

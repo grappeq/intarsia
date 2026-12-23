@@ -1271,6 +1271,34 @@ angles cut, best / median / worst, ms:
 turn as the list makes it, native, 5 runs: 2456 / 2477 / 2545 ms at 0.12 mm, 4268 / 4343 / 4349 ms at 0.1.
 In the wasm that is not measured.
 
+**How much is falsely left over a part seen from another direction than it was cut from**
+(2026-12-23, sub-slice 6g; `between/tests/slant_steep.rs`). Blocks and bosses, askew in the bar
+or not, their walls 2 to 7 mm high, each cut exactly to its surface from one direction and
+seen from another: from 0 or 90 to a slant, from a slant to 0, from slant to slant. The most
+found of 36 to 180 parts, mm / cells, by how steep the part's walls are as they are seen:
+
+| Cell, bar | 30° | 45° | 60° | 75° | 85° | Upright |
+|---|---|---|---|---|---|---|
+| 0.05, flat | 0.088 / 1.76 | 0.086 / 1.72 | 0.079 / 1.58 | 0.066 / 1.31 | 0.070 / 1.41 | 0.069 / 1.38 |
+| 0.05, round | 0.086 / 1.71 | 0.087 / 1.74 | 0.078 / 1.55 | 0.065 / 1.30 | 0.069 / 1.37 | 0.070 / 1.39 |
+| 0.09, round | 0.157 / 1.74 | 0.152 / 1.69 | 0.142 / 1.58 | 0.116 / 1.29 | 0.113 / 1.25 | 0.120 / 1.34 |
+| 0.1, flat | 0.173 / 1.73 | 0.164 / 1.64 | 0.137 / 1.37 | 0.131 / 1.31 | 0.136 / 1.36 | 0.142 / 1.42 |
+| 0.12, flat | 0.207 / 1.72 | 0.201 / 1.67 | 0.172 / 1.43 | 0.153 / 1.27 | 0.159 / 1.33 | 0.161 / 1.34 |
+| 0.2, flat | 0.341 / 1.70 | 0.317 / 1.58 | 0.310 / 1.55 | 0.258 / 1.29 | 0.244 / 1.22 | 0.273 / 1.37 |
+
+- **It goes with the cell, and not with the steepness or the height of a wall.** A box of the
+  walk is a cell high, and a cell cut elsewhere sticks out up to 0.71 of a cell past the
+  surface (reasoned). What that comes to up a steep wall is taken off again: material left is
+  counted from the highest of the part's nine cells.
+- The most of 2,500 parts thrown at random, on a cell of 0.05, was 1.82 cells.
+- **Over a sharp edge, seen from straight above it, more can stand**: 1.9 cells at the most
+  where its faces meet at 45°, 2.5 where they meet at 30°. There it is falsely said.
+- **Truly left and hidden**: 0.1 mm over a floor is not said on cells of 0.1 and wider, 0.3 and
+  0.5 are at every cell. A skin of 0.1 beside a wall 60° steep is not said from 0.1 on,
+  one of 0.2 not on a cell of 0.2; one of 0.3 is at every cell.
+- Not in it: what a tool leaves by its own shape. A block cut by a step's own moves, seen 60°,
+  75° and 85° steep, says nothing left.
+
 ### Not settled by reading
 
 - **Who makes a part's map for an edge**: settled in slice 5b, see "Slice 5b is built"
@@ -1357,9 +1385,10 @@ holds: build by it and say in the report which sentence was stale.
 - A list of quarter angles alone is read by the cubes, as slice 5 reads. A list with
   any slant is laid from the axis and read by the walk throughout; it says nothing of
   what is left between, of what joins, or of whether tabs hold, at its quarter angles
-  either, and says material left only where more than two cells of it stand, until 6g
-  has measured that number. At its quarter angles it is checked against the part; at a
-  slant it is not, until 6g.
+  either, and says material left only where more than two cells of it stand, a number 6g
+  has measured. It is checked against the part at its quarter angles and at each slant a
+  step cut on whose map is at hand. A slant is named as not checked where the map is not at
+  hand, or where its steps cut nothing.
 - At a slant only a facing of all of the bar is built, until 6h: steps on drawn shapes and on a
   part's are refused there.
 - A side is a stretch of steps cut from one direction. A turn to the angle the bar is
@@ -2002,14 +2031,17 @@ adds:
 
 - **At the quarter angles of a list with a slant the check is made** (built in 6f): cuts
   into the part as in any list, material left only where more than two cells stand
-  (`edge_maps::least_said_with_a_slant`). A side at a slant is named as not checked, and what is
-  cut there is said where a quarter angle sees it at its end. An edge whose steps found the
+  (`edge_maps::least_said_with_a_slant`). An edge whose steps found the
   material already gone is checked as any edge is, on how it stood when it was last up. A
   part's shape is judged from the smallest difference, not from the two cells: a skin that
   thin still holds an outline or closes a way through, and nothing else in such a list says
-  so. So the end may say nothing left where a shape reads partly cut. 6g opens it at
-  `edge_maps::edge_lies`, which passes a slant over, `between::seen`, which gives it no
-  maps, and `Sides::up`, which has no face for it.
+  so. So the end may say nothing left where a shape reads partly cut.
+- **At a slant a step cut on it is made too** (built in 6g), where the part's map for that
+  slant is at hand. The side is named as not checked where it is not (not given, refused, no
+  room, on another grid), and also where its steps cut nothing: the views keep nothing of such
+  a direction. That is a careful choice of 6g's, for the owner to know. The words: "What was
+  cut with the bar at a slant is not checked against the part where the part or the bar as
+  seen from there was not at hand: side 3."
 - **A part's map for each direction a step cuts on**, made from its triangles turned
   about the axis (`triangles_turned`, as built), on the grid of that direction's view.
   Slice 5b's way of making and keeping them stays: the page's one call, a key for each,
@@ -2022,12 +2054,16 @@ adds:
 - **The end reads each direction as it stood when it was last up**
   (`Workpiece::as_last_up`), as 5b has it for an edge.
 - **Material left, seen from a direction at a slant**, is said only where more than two
-  cells of it stand: `least_said_on_edge` has one cell for an edge. **Two is a start
-  and follows from nothing measured**: a cell and a half is how far the stock is said
-  past what stands across a surface, not a height down a column, and beside a steep wall
-  more than two cells can be said. The number is set from a measurement of heights in
-  6g, and written here.
-- **A place is said on the page of the direction it was cut from.**
+  cells of it stand: `least_said_on_edge` has one cell for an edge. **Two is measured**
+  (6g, "Measured"): over a part cut exactly to its surface less than two cells stand
+  falsely, at every cell tried. A wall's steepness adds nothing, since material left is counted
+  from the highest of the part's nine cells, a cell further up the wall.
+  - Still said falsely: over an edge whose faces meet at less than about 45°, up to 2.5
+    cells at 30°.
+  - Hidden: up to two cells truly left, 0.24 mm on a cell of 0.12.
+- **A place is said on the page of the direction it was cut from.** Of a slant that is the
+  page of the bar as it lies at that angle: X from its left end, Y from the front of the bar
+  as seen there.
 - **The limits 5b kept hold at a slant**: the step named may be the wrong one; the depth
   counts a hollow under the part's top; a cut sideways into an upright wall is not said.
 - **Not said, as a fact** (`between/mod.rs`, `Unsaid`): the list has a slant among its
@@ -2083,7 +2119,7 @@ merged. None splits a long file; `project.rs`, `timeline.rs` and `commands.ts` t
 what cannot live elsewhere.
 
 6a to 6e are built and on main: 6a and 6b since 2026-12-22, 6c, 6d and 6e since
-2026-12-23. 6f is built, 2026-12-23.
+2026-12-23. 6f and 6g are built, 2026-12-23.
 
 | | What | Builder | Starts after |
 |---|---|---|---|
@@ -2093,7 +2129,7 @@ what cannot live elsewhere.
 | 6d | The chuck and the tailstock, and the reach. On main 2026-12-23 | builder-core | 6a; beside 6c |
 | 6e | The round bar at quarter angles. On main 2026-12-23 | builder-core | 6a; beside 6c or 6d |
 | 6f | A list turns to a slant: the lying, the cells laid from the axis, the stock. Built 2026-12-23 | builder-core | 6a, 6b, 6e |
-| 6g | The check against the part by direction | builder-core | 6f |
+| 6g | The check against the part by direction. Built 2026-12-23 | builder-core | 6f |
 | 6h | A part's shapes of a direction, and the face brought up | builder-core | 6f; beside 6g, which it shares no file with |
 | 6i | The page and the agent's commands at quarter angles | builder | 6a, 6c, 6d, 6e; the owner's word on the mockup is given |
 | 6j | The page and the agent's commands at a slant | builder | 6g, 6h, 6i |
@@ -2263,7 +2299,9 @@ slant, `inlay-wasm` (`sides.rs`, `seen.rs`).
 `timeline/from_angle.rs`, `inlay-wasm`'s `from_angle.rs`, `lib.rs` and the gate's test, the key of
 a part's map in `against.rs`, and `docs/formats.md`.
 
-**6g. The check against the part by direction.**
+**6g. The check against the part by direction.** Built, 2026-12-23, in two parts: the maps for
+each slant and the check on the step and at the end; then the number of cells, measured. The
+point "through a step tied to the part" is left to 6h, which is merged second.
 *Done when*: a hole cut 0.3 mm too deep into a part's face that stands at 30° to the bar,
 with the bar turned to bring it up, is said as a cut into the part on that step and at
 the end, and one cut to its depth says nothing, the cuts made by a step that takes
@@ -2271,12 +2309,16 @@ neither drawn shapes nor a part's, or by moves given to the simulation, as slice
 test at 30° was; once 6h is in as well, the same through a step tied to the part, by
 whichever of the two is merged second; how much material is said left beside a steep
 wall seen at a slant is measured, and the number of cells it is said from is written
-here; the same at a quarter angle says what it
-said; a part cut at a slant says in one line that what is left between is not worked out,
+here (1.8 cells at the most stand falsely, said from more than 2; in "Measured"); the same
+at a quarter angle says what it said; a part cut at a slant says in one line that what is left between is not worked out,
 and gives the fact; a side whose map is not at hand is named as not checked.
 *May touch*: `between/` (`mod.rs`, `end.rs`, `edge_maps.rs`), `asked.rs`, `against.rs`
 (`ModelMap`), `inlay-wasm`'s `edge_maps.rs`.
 *Leaves alone*: `views/`, `post/`, `gcode.rs`, `web/`.
+*Built, it also took*: `between/slant.rs`, `laying.rs`, `shot.rs` and `asked.rs`, new
+`between/slant_maps.rs` and `slant_end.rs`, `inlay-wasm`'s `edge_maps/slant.rs` and
+`from_angle/tests.rs`, and `docs/formats.md`. `against.rs` was not touched. The measurement is
+`between/tests/slant_steep.rs`.
 
 **6h. A part's shapes of a direction, and the face brought up.**
 *Done when*: a part with a flat at 30° to the bar's faces and a hole square to that flat
@@ -2416,7 +2458,7 @@ list after them, found while building, is open.
    holds; it says a side where every step in it is cut from one side, as a file turned
    by hand does, and none where it holds steps of several. The sides are in the header.
 10. **Material left seen at a slant**: decided. Said only where more than two cells
-    stand, until 6g has measured what the number should be.
+    stand, until 6g has measured what the number should be. Measured 2026-12-23: two holds.
 11. **A change of tool on the axis**: closed. The owner knows the collet is reached
     with the module on, so one file holds every tool and waits at each change. A file a
     tool is not built.

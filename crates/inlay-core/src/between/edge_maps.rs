@@ -267,9 +267,20 @@ pub(crate) fn least_said_on_edge(smallest: f64, cell: f64) -> f64 {
 }
 
 /// How many cells of material have to stand over a part to be said, in a list
-/// with a slant, whose views are read from one another by the walk. **A start
-/// that follows from nothing measured**: the sub-slice that makes the check at
-/// a slant measures it and sets it here.
+/// with a slant, whose views are read from one another by the walk. **Measured**
+/// (`tests/slant_steep.rs`, and "Measured" in `docs/design/setups-plan.md`):
+/// over a part cut exactly to its surface from one direction and seen from
+/// another, less than two cells stand falsely, 1.8 at the most, whatever the
+/// cell.
+///
+/// - A box of the walk is a cell high, and a cell cut from another direction
+///   sticks out past the surface by up to half its diagonal, 0.71 of a cell.
+/// - How steep a wall is does not add to it: material left is counted from the
+///   highest of the part's nine cells, which beside a wall is a cell further up
+///   it, as far as the stock is said past it.
+/// - **What it does not cover**: a sharp edge of the part, its two faces
+///   meeting at less than about 45 degrees. It falls between two cells of the
+///   part's map, and up to 2.5 cells were found over one of 30 degrees.
 const CELLS_LEFT_WITH_A_SLANT: f64 = 2.0;
 
 /// The least material left over a part that is said or shown in a list with a
