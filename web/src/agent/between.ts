@@ -6,6 +6,7 @@ import type { Face, Found, Joint, LastCut, LeftBetween, PartChecked, Project, St
 import { BESIDE_BREAK, furthest, PERHAPS, thinnestBesideBreak } from "../model/between";
 import { faceShort } from "../model/lie";
 import { isEdgeFace } from "../model/shapeFaces";
+import { coreAngle } from "../model/slant";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -13,6 +14,17 @@ const usable = (n: unknown): n is number => typeof n === "number" && Number.isFi
 /** What the words of the sides, of what stands between them and of what joins mean, said once with the answer of a list with a turn. */
 export const BETWEEN_MEANING =
   " The list turns the material over, so each part is also told side by side (sides: what each side's own steps took out of it, and on the last side of each face what stands over it seen from that face; a side's number is its place in the list, side 1 first). leftBetweenSides is material that stands between the cuts of two sides where both have cut over one another and the part has nothing between: it joins the part to the rest of the stock, and is a FAULT to report (places, the thickest in mm and where, its area; lastCutBy is the later step that cut there, shortBy how far it stops short of the other side's cut and meetsAtDepth the depth from its own face that would meet it). The file is still given. stillJoined is what holds the part to the stock after the last step, place by place: a tab (with the step that made it, asCut its thickness as cut, and where a later side cut into it cutIntoFrom the side and cutIntoBy the step; thickness is what is left) or other material beside the part; list holds at most 12 and more says how many it left out. A tab cut into is a plain fact, a FAULT only where nothing is left of it. Every `at` is in the drawing's frame, except those of a side on an edge: they are on that edge's page (the material seen from above with that edge up), and atIsOn beside one says so. In steps, shortOf says a step stops short of another side's cut and tabsHeld how many of a step's tabs stand whole after the last step. A thickness or shortBy with saidTo beside it is known only to that many mm of material, because an end of it was cut standing on an edge: it can be thinner. With perhapsCutThrough it may be cut through: report it to the user as not safe to rely on. A side named with no step is an edge's, and between can name one side twice (two cuts from one edge). In leftBetweenSides, thickest, thickestSaidTo (how far it is known, where given), at, between and lastCutBy are of the thickest place; thinnest, where given, is the least at the places with an end cut standing on an edge, at thinnestAt, and the saidTo there is its own: read both. In one of its largest that gives thinnest, that is the one to read; thickest there, at thickestAt and known to thickestSaidTo, stands beside a round hole's axis and does not say how near the cuts come. Against a cut made standing on an edge, shortBy (also in shortOf) is the least that stands and meetsAtDepth the depth that first meets that cut, not one that clears it everywhere. brokenIntoBeside: the cut has already broken into the edge's cut beside the place. What stands there is material all the same, often only the wall of a round hole, and its step is not warned that it stops short. In stillJoined a place's saidTo is of its thickness, and thinnest, where given, is the least that stands at it, to thinnestSaidTo.";
+
+/** Said after `BETWEEN_MEANING` where a side of the list is at a slant. */
+export const SLANT_MEANING =
+  " A side at a slant has `angle` and no face, and its places are not in the drawing's frame either: they are on the page of the bar as it lies turned to that angle (X along the bar from its left end, Y to the back from the front of the bar as it is seen there, mm), and atIsOn beside one says so.";
+
+/** The page a place of a side is on, where that is not the drawing's frame: an edge's, or at a slant that of the bar turned to the side's angle. Null else. */
+export function pageSaid(side: { face?: Face | null; angle?: number } | null | undefined): string | null {
+  if (!side) return null;
+  if (side.face === null) return `the page of the bar ${side.angle === undefined ? "at a slant" : `turned to ${coreAngle(side.angle)}°`}`;
+  return side.face && isEdgeFace(side.face) ? `the ${faceShort(side.face)}'s page` : null;
+}
 
 /** Beside a thickness, how far it is said to and that it is perhaps cut through: nothing where it is exact. */
 function knownTo(saidTo: number | undefined, perhapsCutThrough?: boolean) {
@@ -33,36 +45,36 @@ function stepName(project: Project, id: string): string {
   return project.steps.find((s) => s.id === id)?.name ?? id;
 }
 
-/** A difference with where it is; `face` the face up where it was found, an edge making `at` a place on that edge's page. */
-function foundIn(found: Found | null | undefined, face?: Face | null) {
+/** A difference with where it is; `side` the side it was found on, which says the page `at` is on where that is not the drawing's frame. */
+function foundIn(found: Found | null | undefined, side?: { face?: Face | null; angle?: number }) {
   if (!found || !usable(found.most)) return null;
   const at = Array.isArray(found.at) && usable(found.at[0]) && usable(found.at[1]) ? [r3(found.at[0]), r3(found.at[1])] : null;
   return {
     most: r3(found.most),
     ...(at ? { at } : {}),
-    ...(at && face && isEdgeFace(face) ? { atIsOn: `the ${faceShort(face)}'s page` } : {}),
+    ...(at && pageSaid(side) ? { atIsOn: pageSaid(side) } : {}),
     ...(usable(found.area) ? { area: r3(found.area) } : {}),
   };
 }
 
-function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project, face: Face | null) {
-  const said = foundIn(found, face);
+function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project, side: { face?: Face | null; angle?: number }) {
+  const said = foundIn(found, side);
   return said && found ? { ...said, stepId: found.stepId, step: stepName(project, found.stepId) } : null;
 }
 
 /** A side's line: what it did, said as the part's own says it. */
 function sideSays(side: NonNullable<PartChecked["sides"]>[number]): string {
-  if (side.notChecked && side.face === null) return "not checked: what was cut with the bar at a slant is not checked against the part";
+  if (side.notChecked && side.face === null) return "not checked: the part or the bar as seen from there was not at hand; what was cut at that slant is not held against it";
   if (side.notChecked) return "not checked: the part as the edge sees it was not at hand; what was cut on that edge is not held against it";
   const bits: string[] = [];
   if (side.tied && usable(side.tied.most)) bits.push(`FAULT: a step of this side tied to the model took up to ${r3(side.tied.most)} mm out of the part`);
   if (side.drawn && usable(side.drawn.most)) bits.push(`a drawn step of this side took up to ${r3(side.drawn.most)} mm out of the part, as drawn`);
-  if (side.end?.cutInto && usable(side.end.cutInto.most)) bits.push(`seen from this face the stock stands up to ${r3(side.end.cutInto.most)} mm below the part`);
+  if (side.end?.cutInto && usable(side.end.cutInto.most)) bits.push(`seen from this ${side.face === null ? "side" : "face"} the stock stands up to ${r3(side.end.cutInto.most)} mm below the part`);
   if (side.end?.left && usable(side.end.left.most)) bits.push(`material left up to ${r3(side.end.left.most)} mm${side.places ? ` in ${side.places.count} place${side.places.count === 1 ? "" : "s"}` : ""}`);
   if (side.end?.leftSloped && usable(side.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(side.end.leftSloped.most)} mm`);
   if (bits.length > 0) return bits.join("; ");
-  // At a slant nothing is held against the part, so that nothing found says nothing.
-  return side.face === null ? "not checked against the part: the bar is at a slant on this side" : "this side is as the part has it";
+  // A slant's end is read only on the last side at it: with none here, only what this side's own steps took was looked at.
+  return side.face === null && !side.end ? "nothing cut into the part is found of this side" : "this side is as the part has it";
 }
 
 function lastCutIn(last: LastCut | null | undefined, project: Project) {
@@ -105,9 +117,9 @@ export function betweenAs(part: PartChecked, project: Project) {
             ...(side.face === null ? { angle: side.angle } : { face: side.face }),
             says: sideSays(side),
             ...(side.notChecked ? { notChecked: true } : {}),
-            tookOutByStepTiedToTheModel: worstIn(side.tied, project, side.face),
-            tookOutByDrawnStep: worstIn(side.drawn, project, side.face),
-            ...(side.end ? { left: foundIn(side.end.left, side.face), leftSloped: foundIn(side.end.leftSloped, side.face), cutInto: foundIn(side.end.cutInto, side.face) } : {}),
+            tookOutByStepTiedToTheModel: worstIn(side.tied, project, side),
+            tookOutByDrawnStep: worstIn(side.drawn, project, side),
+            ...(side.end ? { left: foundIn(side.end.left, side), leftSloped: foundIn(side.end.leftSloped, side), cutInto: foundIn(side.end.cutInto, side) } : {}),
             ...(side.places ? { placesLeft: { count: side.places.count, area: r3(side.places.area) } } : {}),
           })),
         }

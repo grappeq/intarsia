@@ -31,6 +31,9 @@ export function slantRotation(angle: number): number[][] {
 export const hasSlantTurn = (project: Pick<Project, "steps">): boolean =>
   project.steps.some((step: Step) => step.task?.type === "turn" && step.task.to !== undefined && !step.suppressed && isSlantAngle(step.task.to));
 
+/** What names the page a place found at a slant is on, to go after the place: the angle the bar is at on that side, as the core says it. */
+export const turnedWords = (angle: number | undefined): string => (angle === undefined ? "with the bar at a slant" : `with the bar turned to ${coreAngle(angle)}°`);
+
 /** A size as the core says it, where all of it is there: width, depth and thickness, mm. */
 export const sizeSaid = (size: readonly number[] | undefined): [number, number, number] | null =>
   size && size.length === 3 && size.every((v) => Number.isFinite(v) && v > 0) ? [size[0], size[1], size[2]] : null;
