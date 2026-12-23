@@ -45,6 +45,8 @@ import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
 import { onOtherFace, shapeHidden } from "../model/tiedLook";
 import { pickViewNow } from "./pickViewNow";
+import { shownBy } from "../model/pickingFace";
+import { shownAngle } from "../model/shapeFaces";
 import { withUndersidesKept } from "./undersideKept";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape, tieOf } from "../model/tie";
@@ -1048,13 +1050,21 @@ function boxShapes(state: AppState, ids: number[]): AppState {
 function hiddenNow(state: AppState, id: number): boolean {
   const feature = state.project.design?.regions.find((r) => r.id === id)?.feature;
   const open = state.project.steps.find((j) => j.id === state.activeStepId);
-  const { face } = pickViewNow(state.project, state.arranging ? null : state.activeStepId);
+  let face = faceNow(state);
+  // A facing takes its area from any shape, at a slant too: the core then says what it does not cut.
+  if (open?.task.type === "facing" && shownAngle(face) !== null) face = "top";
   return shapeHidden(feature, open && { type: open.task.type }, state.arranging, face) || (!state.arranging && onOtherFace(feature, face));
 }
 
 /** The face shapes are picked for as the page stands: the open step's, or the switch's. */
 function faceNow(state: AppState) {
-  return pickViewNow(state.project, state.arranging ? null : state.activeStepId).face;
+  return shownBy(pickViewNow(state.project, state.arranging ? null : state.activeStepId));
+}
+
+/** At a slant, a part's shape of anything but that angle is not picked by a level or a whole part either; one the step holds can still be taken out. */
+function notAtSlant(state: AppState, shape: number): boolean {
+  const view = pickViewNow(state.project, state.arranging ? null : state.activeStepId);
+  return view.angle !== undefined && hiddenNow(state, shape) && !state.project.steps.find((j) => j.id === state.activeStepId)?.regionIds.includes(shape);
 }
 
 /** What a click on a level or on a part whole does to the step open: put into it or taken out, or why not, said. */
@@ -1070,7 +1080,7 @@ function clickLevel(state: AppState, shape: number, key: string, add: boolean, t
   if (state.arranging || !design) return state;
   const all = keysOf(design.regions.find((region) => region.id === shape));
   if (!all.includes(key) && !take) return state;
-  if (!pickable(design, false)(shape)) return state;
+  if (!pickable(design, false)(shape) || notAtSlant(state, shape)) return state;
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
   if (active) {
     if (isByHand(active.task)) return state;
@@ -1086,7 +1096,7 @@ function clickLevel(state: AppState, shape: number, key: string, add: boolean, t
 /** A click on a part whole, by its outline: see the action `clickWholePart`. */
 function clickWholePart(state: AppState, shape: number, how: How): AppState {
   const design = state.project.design;
-  if (state.arranging || !design || !pickable(design, false)(shape)) return state;
+  if (state.arranging || !design || !pickable(design, false)(shape) || notAtSlant(state, shape)) return state;
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
   if (active) {
     if (isByHand(active.task)) return state;

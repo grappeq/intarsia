@@ -57,6 +57,24 @@ export function shapeAtAngle(feature: Pick<Feature, "key"> | undefined | null, a
 /** The shapes of the angle the bar is at, of a drawing's regions or the core's found shapes. */
 export const shapesAtAngle = <T extends { feature?: Pick<Feature, "key"> | null }>(shapes: readonly T[], angle: number): T[] => shapes.filter((shape) => shapeAtAngle(shape.feature, angle));
 
+/**
+ * What a view shows the shapes of: a face of the material, or at a slant of a bar on the axis the angle the bar is turned to, as
+ * a key says it (`a30`).
+ */
+export type ShownFace = KeyFace | `a${number}`;
+
+/** The view of a slant angle. */
+export const slantShown = (angle: number): ShownFace => `a${coreAngle(angle)}`;
+
+/** The angle of a view at a slant, null for a view of a face. */
+export const shownAngle = (shown: ShownFace): number | null => (/^a\d/.test(shown) ? Number(shown.slice(1)) : null);
+
+/** Whether a shape of a part is one of those a view shows. */
+export function ofShown(feature: Pick<Feature, "key"> | undefined | null, shown: ShownFace): boolean {
+  const angle = shownAngle(shown);
+  return angle === null ? faceOfShape(feature) === shown : !!feature && angleOfKey(feature.key) === angle;
+}
+
 /** The face of a part's shape, by its key. */
 export const faceOfShape = (feature: Pick<Feature, "key"> | undefined | null): KeyFace | null => (feature ? faceOfKey(feature.key) : "top");
 
@@ -117,5 +135,5 @@ export const undersideComesUp = (sides: readonly StepSide[]): boolean => sides.s
 /** True where some side of the list brings `face` up. */
 export const faceComesUp = (sides: readonly StepSide[], face: KeyFace): boolean => sides.some((side) => side.face === face);
 
-/** True where some side of the list brings a face other than the first up: only then is there another page to pick shapes on. */
-export const otherFaceComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => side.face !== null && side.face !== "top");
+/** True where some side of the list brings a face other than the first up, or a slant: only then is there another page to pick shapes on. */
+export const otherFaceComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => (side.face === null ? side.angle !== undefined : side.face !== "top"));

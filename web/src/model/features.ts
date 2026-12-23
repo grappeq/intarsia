@@ -158,7 +158,7 @@ export function movedFound(found: readonly FoundShape[], from: PlacedModel, to: 
  * The drawing with the layer of a part's shapes, and its id: the one it has, kept locked, or a new one under the others, named after
  * the part. A drawing without layers is given its one layer by name first, so that its shapes keep a layer of their own.
  */
-function withLayer(design: Design, model: PlacedModel): { design: Design; layer: number } {
+export function withLayer(design: Design, model: PlacedModel): { design: Design; layer: number } {
   const layers = layersOf(design);
   const had = layers.find((layer) => layer.model === model.id);
   if (had) return { design: had.locked ? design : { ...design, layers: layers.map((layer) => (layer === had ? { ...layer, locked: true } : layer)) }, layer: had.id };
@@ -181,7 +181,8 @@ export function withFeatures(design: Design, modelId: number, found: readonly Fo
   const { design: laid, layer } = withLayer(design, model);
   const mine = allShapesOf(laid, modelId);
   const byKey = new Map<string, number>();
-  for (const region of mine) if (!byKey.has(region.feature!.key)) byKey.set(region.feature!.key, region.id);
+  // The one in place before one marked lost, where a key has both.
+  for (const region of [...mine.filter((r) => !r.feature!.lost), ...mine.filter((r) => r.feature!.lost)]) if (!byKey.has(region.feature!.key)) byKey.set(region.feature!.key, region.id);
   let next = laid.regions.reduce((most, region) => Math.max(most, region.id), -1) + 1;
   const taken = new Set<number>();
   const written: DesignRegion[] = found.map((shape) => {

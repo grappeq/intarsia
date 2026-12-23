@@ -2,6 +2,7 @@
 // a step opened on another side, a click on a row that shows a face) the shapes of the face no longer up leave it.
 
 import { useEffect } from "react";
+import { shownBy } from "../model/pickingFace";
 import { selectionOfFace } from "../model/selectionFace";
 import { usePickView } from "./pickingNow";
 import { useApp, useDispatch } from "./store";
@@ -9,7 +10,7 @@ import { useApp, useDispatch } from "./store";
 export function useSelectionOfFace(): void {
   const { project, selection, arranging } = useApp();
   const dispatch = useDispatch();
-  const { face } = usePickView(false);
+  const face = shownBy(usePickView(false));
   const design = project.design;
   useEffect(() => {
     if (arranging) return;

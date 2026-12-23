@@ -1,12 +1,13 @@
 // Shapes of a part that are alike: the same bevel along the same kind of edge, the same hole to the same depth. What the panel of a
 // step tied to the model offers to pick in one go. Free of the window and the core, so that it can be tested.
 
-import type { Design, DesignRegion, Face, Feature, Ring, Step } from "../core/types";
+import type { Design, DesignRegion, Feature, Ring, Step } from "../core/types";
 import { pickable } from "../state/layers";
 import { chooseShape } from "./tie";
 import { levelRows } from "./levels";
 import { onOtherFace, shapeHidden } from "./tiedLook";
 import { isPlainEdge } from "./features";
+import type { ShownFace } from "./shapeFaces";
 import { stretchLength } from "./stretch";
 
 /** How far two lengths may differ and still be one, mm. */
@@ -119,7 +120,7 @@ export function alikeOf(regions: readonly DesignRegion[], id: number): number[] 
  * The shapes alike to `id` that a step could take in now: not yet picked, not on a hidden layer, not hidden with this step open (a
  * plain edge in a step that is no chamfer), and chosen by the same rule as a click.
  */
-export function alikeToAdd(step: Step, design: Design | null | undefined, id: number, groups?: Map<number, number[]>, face: Face = "top"): number[] {
+export function alikeToAdd(step: Step, design: Design | null | undefined, id: number, groups?: Map<number, number[]>, face: ShownFace = "top"): number[] {
   if (!design) return [];
   const can = pickable(design, false);
   const features = new Map(design.regions.map((r) => [r.id, r.feature]));
@@ -132,7 +133,7 @@ export function alikeToAdd(step: Step, design: Design | null | undefined, id: nu
  * What the panel offers beside each picked shape: by its id, the shapes alike to it that the step could still take. Only the first
  * picked shape of a group has an entry, so that a group is offered once.
  */
-export function alikeOffers(step: Step, design: Design | null | undefined, face: Face = "top"): Map<number, number[]> {
+export function alikeOffers(step: Step, design: Design | null | undefined, face: ShownFace = "top"): Map<number, number[]> {
   const offers = new Map<number, number[]>();
   if (!design) return offers;
   const covered = new Set<number>();

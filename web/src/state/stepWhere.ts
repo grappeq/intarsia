@@ -4,7 +4,7 @@
 import type { Project, Step, StepSide } from "../core/types";
 import { lieAtStep, thicknessAtStep } from "../model/lyingAt";
 import type { Rot } from "../model/lie";
-import { isSlantRotation } from "../model/slant";
+import { isSlantRotation, saidOfStep } from "../model/slant";
 import { sidesNow } from "../model/sidesNow";
 import { sidesOf } from "../model/undersideWaits";
 
@@ -13,6 +13,8 @@ export interface StepWhere {
   thickness: number;
   /** How the material lies there; null for the first lie. At a slant the slant's rotation, which is none of the lies (`atSlant`). */
   lie: Rot | null;
+  /** False at a slant where the core has not said the size yet: `thickness` is then not the step's, and no depth is said from it. */
+  sized?: false;
 }
 
 /**
@@ -21,10 +23,17 @@ export interface StepWhere {
  */
 export const stepWhereBy = (sides: readonly StepSide[], stepId: string | null | undefined, project: Pick<Project, "design" | "base"> & { steps?: readonly Step[] }): StepWhere => {
   const now = sidesNow(sides, project.steps);
-  const rotation = stepId ? now.find((one) => one.stepId === stepId)?.rotation : undefined;
+  const side = stepId ? now.find((one) => one.stepId === stepId) : undefined;
+  const rotation = side?.rotation;
   // At a slant there is no lie, and null would read as the first one.
   const lie = isSlantRotation(rotation) ? (rotation as unknown as Rot) : lieAtStep(now, stepId);
-  return { thickness: thicknessAtStep(now, stepId, project.design, project.base.thickness), lie };
+  const thickness = thicknessAtStep(now, stepId, project.design, project.base.thickness);
+  // At a slant the size is the core's alone.
+  if (isSlantRotation(rotation)) {
+    const size = saidOfStep(side).size;
+    return size ? { thickness: size[2], lie } : { thickness, lie, sized: false };
+  }
+  return { thickness, lie };
 };
 
 /** True where the step is cut with the bar at a slant. */

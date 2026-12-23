@@ -11,7 +11,9 @@ import { turnCounts } from "./undersides";
 import { facesBroughtUp } from "./facesUp";
 import { sidesNow } from "./sidesNow";
 import { FACE_WORDS } from "./lie";
-import { faceOfShape, faceUpOn, isEdgeFace, sideAt, sidesWithFace, type KeyFace } from "./shapeFaces";
+import { angleOfKey, faceOfShape, faceUpOn, isEdgeFace, sideAt, sidesWithFace, type KeyFace } from "./shapeFaces";
+import { angleWhy } from "./angleShapes";
+import { coreAngle } from "./slant";
 
 /** What a waiting step says of itself. */
 export interface Waiting {
@@ -35,8 +37,11 @@ export function sidesWords(sides: readonly number[]): string {
 export const drawnOnEdgeWords = (edge: KeyFace): string =>
   `An edge has no page to draw on yet: drawn shapes are not cut with ${FACE_WORDS[edge]} up. Choose the part's shapes seen from ${FACE_WORDS[edge]}, which can be cut, or move the step.`;
 
+/** A face as it is said: on the 4th axis an edge's face is a face. */
+const faceSaid = (face: KeyFace, onAxis: boolean): string => (onAxis && isEdgeFace(face) ? `the ${face} face` : FACE_WORDS[face]);
+
 /** "the front edge", "the front edge and the back edge", "the front edge, the face first underneath and the left edge". */
-const facesWords = (faces: readonly KeyFace[]): string => (faces.length === 1 ? FACE_WORDS[faces[0]] : `${faces.slice(0, -1).map((face) => FACE_WORDS[face]).join(", ")} and ${FACE_WORDS[faces[faces.length - 1]]}`);
+const facesWords = (faces: readonly KeyFace[], onAxis: boolean): string => (faces.length === 1 ? faceSaid(faces[0], onAxis) : `${faces.slice(0, -1).map((face) => faceSaid(face, onAxis)).join(", ")} and ${faceSaid(faces[faces.length - 1], onAxis)}`);
 
 /**
  * Whether a step waits, and for what: it holds shapes of a part of a face that is not up where it stands (`faceUpAt`), one of the
@@ -44,12 +49,23 @@ const facesWords = (faces: readonly KeyFace[]): string => (faces.length === 1 ? 
  * the wrong face, and for every step of a list with no turn that holds only shapes of the face first up, as every project written
  * before slice 3.
  */
-export function stepWaiting(step: Pick<Step, "id" | "regionIds"> & Partial<Pick<Step, "task">>, design: Pick<Design, "regions"> | null | undefined, sides: readonly StepSide[], steps?: readonly Pick<Step, "id">[]): Waiting | null {
+export function stepWaiting(
+  step: Pick<Step, "id" | "regionIds"> & Partial<Pick<Step, "task">>,
+  design: Pick<Design, "regions"> | null | undefined,
+  sides: readonly StepSide[],
+  steps?: readonly Pick<Step, "id">[],
+  /** Why a part has no shapes of an angle, where finding them failed (`angleWhy`). */
+  why?: (modelId: number, angle: number) => string | null,
+): Waiting | null {
   if (!design || step.regionIds.length === 0) return null;
   const up = faceUpOn(sides, step.id, steps);
   const faces: KeyFace[] = [];
   let drawn = false;
   let directed = false;
+  // Of the shapes of a direction: their angles, whether any is lost, and their parts.
+  const angles: number[] = [];
+  const parts: number[] = [];
+  let lost = false;
   for (const region of design.regions) {
     if (!step.regionIds.includes(region.id)) continue;
     if (!region.feature) {
@@ -60,22 +76,41 @@ export function stepWaiting(step: Pick<Step, "id" | "regionIds"> & Partial<Pick<
     // A shape of a direction is of no face: the core builds on it or refuses, in its own words in the step's errors.
     if (face === null) {
       directed = true;
+      const angle = angleOfKey(region.feature.key);
+      if (angle !== null && !angles.includes(angle)) angles.push(angle);
+      lost ||= region.feature.lost === true;
+      if (!parts.includes(region.feature.model)) parts.push(region.feature.model);
       continue;
     }
+    if (!parts.includes(region.feature.model)) parts.push(region.feature.model);
     if (face !== up && !faces.includes(face)) faces.push(face);
+  }
+  const turned = sideAt(sides, step.id, steps)?.angle;
+  const onAxis = sides.some((side) => side.angle !== undefined);
+  // At a slant, shapes of another angle, in the core's words (`turn/direction.rs`); at a quarter the core says it on the step.
+  const other = turned === undefined ? undefined : angles.find((angle) => angle !== coreAngle(turned));
+  if (up === null && other !== undefined && step.task?.type !== "turn" && !drawn) {
+    const at = coreAngle(turned!);
+    return { faces, sides: [], line: `Shapes are seen at ${other}°`, detail: `Its shapes are the part's seen with the bar turned to ${other}°, and here the bar is turned to ${at}°: choose the part's shapes seen with the bar turned to ${at}°, or move the step.` };
   }
   // At a slant no face is up: said in the core's words (`turn/unbuilt.rs`, `at_a_slant`, and `turn/at_slant.rs`, `refusal`).
   if (up === null) {
-    // A turn cuts nothing, whatever shapes it carries. Where a shape of a direction is held, the core says it first.
-    if (step.task?.type === "turn" || (!drawn && (directed || faces.length === 0))) return null;
-    const angle = `${sideAt(sides, step.id, steps)?.angle}°`;
+    // A turn cuts nothing, whatever shapes it carries.
+    if (step.task?.type === "turn") return null;
+    const failed = turned === undefined ? null : (parts.map((part) => why?.(part, turned)).find(Boolean) ?? null);
+    if (!drawn && (directed || faces.length === 0)) {
+      // Shapes of this angle: why they are not to be had, or that they are lost. Else the core says what is refused.
+      if (failed && directed) return { faces, sides: [], line: "Shapes not found", detail: failed };
+      return lost ? { faces, sides: [], line: "Shapes are lost", detail: "Its shapes were found before the part was moved or turned, or its file replaced. Write the part's shapes anew, or take them out of the step." } : null;
+    }
+    const angle = `${turned}°`;
     return drawn
       ? { faces, sides: [], line: "Drawn shapes cannot be cut here", detail: `Drawn shapes are not cut with the bar turned to ${angle} yet: they are cut with it at 0° or at 180°. Move the step to such a side.` }
       : {
           faces,
           sides: [],
           line: "Shapes are not cut at this angle",
-          detail: `Its shapes are the part's seen from ${FACE_WORDS[faces[0]]}, and here the bar is turned to ${angle}: choose the part's shapes seen with the bar turned to ${angle}, or move the step.`,
+          detail: `Its shapes are the part's seen from ${faceSaid(faces[0], true)}, and here the bar is turned to ${angle}: choose the part's shapes seen with the bar turned to ${angle}, or move the step.${failed ? ` ${failed}` : ""}`,
         };
   }
   if (faces.length === 0) {
@@ -90,8 +125,8 @@ export function stepWaiting(step: Pick<Step, "id" | "regionIds"> & Partial<Pick<
       return {
         faces,
         sides: where,
-        line: `Shapes are on ${facesWords(faces)}`,
-        detail: `Its shapes are on ${facesWords(faces)}, and no turn brings ${faces.length === 1 ? "it" : "them"} up. No file until a turn stands before it or you pick shapes of side ${here}.`,
+        line: `Shapes are on ${facesWords(faces, onAxis)}`,
+        detail: `Its shapes are on ${facesWords(faces, onAxis)}, and no turn brings ${faces.length === 1 ? "it" : "them"} up. No file until a turn stands before it or you pick shapes of side ${here}.`,
       };
     }
     return {
@@ -119,7 +154,7 @@ export const sidesOf = (project: Pick<Project, "id" | "steps" | "design" | "base
 export function waitingOf(project: Pick<Project, "id" | "steps" | "design" | "base">, step: Pick<Step, "id" | "regionIds">): Waiting | null {
   const sides = sidesOf(project);
   if (sides.length === 0 && turnCounts(project.steps)) return null;
-  return stepWaiting(step, project.design, sidesNow(sides, project.steps), project.steps);
+  return stepWaiting(step, project.design, sidesNow(sides, project.steps), project.steps, (part, angle) => angleWhy(project, part, angle));
 }
 
 /** What a step says while the list's sides are not known yet and it holds shapes that are not of the face first up: which side it is cut from is not known. */

@@ -33,7 +33,10 @@ import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../
 import { markerSizes, originOf, originShort } from "../state/origin";
 import { drawnFromNote, sideOf } from "../state/turn";
 import { isEdgeFace, isUnderside } from "../model/shapeFaces";
-import { pageNote } from "../model/edgeView";
+import { pageNote, slantNote } from "../model/edgeView";
+import { shownBy } from "../model/pickingFace";
+import { saidOfStep } from "../model/slant";
+import { sidesNow } from "../model/sidesNow";
 import { EdgePage } from "./EdgePage";
 import { onOtherFace } from "../model/tiedLook";
 import { usePickView } from "../state/pickingNow";
@@ -198,7 +201,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const sideNote = sideStep && !isByHand(sideStep.task) ? drawnFromNote(sideOf(sides, sideStep.id)) : null;
   // The face shapes are picked for: the open step's, or the switch's. The shapes of the face first underneath are drawn dashed, where
   // they lie underneath, only while it is up; those of the face first up are then drawn but not picked.
-  const { face, side: pickedSide, lie: pickedLie } = usePickView(false);
+  const pickedView = usePickView(false);
+  const { side: pickedSide, lie: pickedLie, angle: pickedAngle } = pickedView;
+  // At a slant no face is up: what is shown and picked is of the angle.
+  const face = shownBy(pickedView);
   // A turn that is open changes the 3D view only; the drawing and the edge's page stay the switch's side.
   const turnOpen = turnIsOpen(project.steps, activeStepId, arranging);
   // The stock's thickness as the material lies for that side: the height its shapes' tops and floors are measured against.
@@ -331,12 +337,13 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // A side with an edge up is picked on that edge's own flat page, in place of the drawing; its 3D view is asked for, each time the face changes.
   // While a turn is open the view is the 3D one where there are parts, edge up or not, so that the material is seen turning; 3D is the default.
   const [turnSolid, setTurnSolid] = useState<{ id: string; on: boolean } | null>(null);
-  const edgePicked = !arranging && hasModels && isEdgeFace(face);
+  const edgePicked = !arranging && hasModels && (pickedAngle !== undefined || isEdgeFace(pickedView.face));
   const [edgeSolid, setEdgeSolid] = useState(false);
+  // The 3D view does not show a slant yet: it would show the bar as it first lay, so it is not offered there.
   useEffect(() => setEdgeSolid(false), [face, pickedSide]);
   // A turn that waits for a face to bring up is picked in 3D.
   const bringing = useBringAsked(activeStepId);
-  const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
+  const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
   const onEdgePage = edgePicked && !solid;
   const setSolid = (on: boolean) => {
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });
@@ -842,7 +849,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     )} mm from the bottom`;
 
   const onBar = project.base.held === "axis" ? { bar: project.base.bar ?? ("rectangular" as const), angle: sides.find((one) => one.side === pickedSide)?.angle ?? 0 } : undefined;
-  const footNote = onEdgePage ? pageNote(pickedSide, face, onBar) : lies ? asLiesNote(drawnAt.side, lies) : sideNote;
+  const footNote = onEdgePage ? (pickedAngle !== undefined ? slantNote(pickedSide, pickedAngle) : pageNote(pickedSide, pickedView.face, onBar)) : lies ? asLiesNote(drawnAt.side, lies) : sideNote;
 
   return (
     <div className="canvas-column">
@@ -1299,7 +1306,13 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           />
         )}
       </svg>
-      {onEdgePage && <EdgePage design={design} face={face} />}
+      {onEdgePage && (
+        <EdgePage
+          design={design}
+          face={pickedView.face}
+          slant={pickedAngle === undefined ? undefined : { angle: pickedAngle, size: saidOfStep(sidesNow(sides, project.steps).find((one) => one.side === pickedSide && one.face === null)).size }}
+        />
+      )}
       {solid && hasModels && (
         <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} nothing={nothing} tags={tags} />
       )}
@@ -1312,7 +1325,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
         {hasModels && (
-          <button aria-pressed={solid} onClick={() => setSolid(!solid)} title="The stock in 3D, with the parts in it">
+          <button
+            aria-pressed={solid}
+            disabled={edgePicked && pickedAngle !== undefined && !turnOpen}
+            onClick={() => setSolid(!solid)}
+            title={edgePicked && pickedAngle !== undefined && !turnOpen ? "3D does not show a slant yet" : "The stock in 3D, with the parts in it"}
+          >
             3D
           </button>
         )}
