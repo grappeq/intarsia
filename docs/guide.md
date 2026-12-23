@@ -1532,6 +1532,12 @@ own, says once "Not checked against the part here: see Stock, step by step", whe
 has depths from a part or its shapes lie over a part: only the stock worked through the list
 is compared.
 
+A step's card also says what the stock, step by step, finds of its file, on the stock as the
+steps before leave it (a glued insert standing proud, say): its warnings are listed, and where
+it finds problems the card says not to run the file. Where the stock is not worked out for the
+project as it is, a step with others before it reads "Simulated without problems, this step
+alone". The download stays open in both cases.
+
 Where the stock is not worked out, the foot of **Layers** says so once for all the parts, with
 the button that works it out: "Stock not worked out", "Working out cancelled", "Working out
 failed" (with the error behind its "?") or "Stock out of date"; the sentence is on hover.

@@ -8,11 +8,12 @@ import { barAngle } from "../state/axisTurn";
 /**
  * The line and its style, when the simulation found no problems. A file
  * with something to check is not said to be all clear: the checks are
- * listed under the line. Routine notes leave it all clear.
+ * listed under the line. Routine notes leave it all clear. `alone`: the step
+ * was simulated by itself, and what stands before it in the list was not.
  */
-export function cleanStatus(checks: number): { className: string; text: string } {
-  if (checks === 0) return { className: "ok", text: "Simulated without problems." };
-  return { className: "status-line to-check", text: `▲ ${checks} thing${checks === 1 ? "" : "s"} to check. The simulation found no problems.` };
+export function cleanStatus(checks: number, alone = false): { className: string; text: string } {
+  if (checks === 0) return { className: "ok", text: `Simulated without problems${alone ? ", this step alone" : ""}.` };
+  return { className: "status-line to-check", text: `▲ ${checks} thing${checks === 1 ? "" : "s"} to check. The simulation${alone ? " of this step alone" : ""} found no problems.` };
 }
 
 /**

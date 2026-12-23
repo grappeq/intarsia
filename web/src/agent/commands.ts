@@ -12,6 +12,8 @@ import { threadMillFor, threadMillProblems } from "../model/threads";
 import { withThreadMillPicked } from "./threadMill";
 import { core } from "../core/client";
 import { problemsSaid, rapidAbout, rapidAboutSteps } from "./rapidProblems";
+import { STOCK_LIST_ABOUT, stockListSaid } from "./listSaid";
+import { listChecks, listSays, type ListSays } from "../state/listSays";
 import type { RapidMoves } from "../model/rapidMoves";
 import type {
   Built,
@@ -3536,7 +3538,7 @@ export const COMMANDS: Command[] = [
     name: "step_build",
     title: "Make and simulate one step's files",
     description:
-      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run; a tool's shank meeting material is one, said once per tool per file; each has its `kind`, and a rapid move through material comes with its place (`at`: its two ends, the tool, and where it went deepest, how high the material stood there and how low the bit came, mm from the board's lower-left corner and from its top face), what it lies over (`over`, as the depth table names it, for example Level D) and, on the list, the cause (`cause`) where it is certain); `errors` say why a part could not be made; `fit` how the plug sits; `tabs` each tab a part's file leaves, x, y of its middle on the drawing as the shapes are, and whether it was placed (a step after a turn over is cut from the material as it lies: its tabs are taken back to the drawing, and a problem's place `at` is of its file, as the material lies). Where the core cannot tell the sides, `sidesError` says why and the side lines and the tabs are left out. Takes seconds to a minute. A file says how far each bit must stick out of the holder (`stickOut`: per bit, `least` and `most` in mm, null where nothing sets that bound, and `said`, the line also in `before`) once the machine's holder is set in Settings. `fits` is false where no seating of the bit works (then `said` is null, and least and most need not cross); a problem (in a file of some steps of the list, a warning) names it: report it to the user. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\". A step that waits (its shapes are of a face not up where it stands) is refused in words and the core is not asked for its file." + AXIS_SAID.stepBuild,
+      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run; a tool's shank meeting material is one, said once per tool per file; each has its `kind`, and a rapid move through material comes with its place (`at`: its two ends, the tool, and where it went deepest, how high the material stood there and how low the bit came, mm from the board's lower-left corner and from its top face), what it lies over (`over`, as the depth table names it, for example Level D) and, on the list, the cause (`cause`) where it is certain); `errors` say why a part could not be made; `fit` how the plug sits; `tabs` each tab a part's file leaves, x, y of its middle on the drawing as the shapes are, and whether it was placed (a step after a turn over is cut from the material as it lies: its tabs are taken back to the drawing, and a problem's place `at` is of its file, as the material lies). Where the core cannot tell the sides, `sidesError` says why and the side lines and the tabs are left out. Takes seconds to a minute. A file says how far each bit must stick out of the holder (`stickOut`: per bit, `least` and `most` in mm, null where nothing sets that bound, and `said`, the line also in `before`) once the machine's holder is set in Settings. `fits` is false where no seating of the bit works (then `said` is null, and least and most need not cross); a problem (in a file of some steps of the list, a warning) names it: report it to the user. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\". A step that waits (its shapes are of a face not up where it stands) is refused in words and the core is not asked for its file." + STOCK_LIST_ABOUT + AXIS_SAID.stepBuild,
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     run: async (input, host) => {
       const step = stepOf(host.state(), input.id);
@@ -3545,6 +3547,8 @@ export const COMMANDS: Command[] = [
           "invalid_input",
           isAxisTurn(step.task) ? axisTurnHasNoFile(step.name) : `"${step.name}" is done by hand: it has no file.`,
         );
+      // Taken before the build, which records what it cut and so points the list at a newer project than `out.project`.
+      const listed = host.state().timeline;
       const out = await buildStep(host, step);
       // A chamfer's bevel cut in layers is told the V-bit of the tool list that would cut it from one track, as the page tells it.
       const tools = host.state().tools;
@@ -3553,10 +3557,11 @@ export const COMMANDS: Command[] = [
       // What each part's rapid moves through material lie over, as the page says it.
       const rapids = new Map(await Promise.all(partsOf(step).map(async (p) => [p, await rapidAbout(out.parts[p]?.problems ?? [], out.project, step.id)] as const)));
       const said = await sidesFor(out.project);
-      const part = (preview: PocketPreview | undefined, rapid: RapidMoves | null | undefined) =>
+      const part = (preview: PocketPreview | undefined, rapid: RapidMoves | null | undefined, list: ListSays) =>
         preview
           ? {
-              ...describeBuilt(named(preview.built), preview.checks),
+              ...describeBuilt(named(preview.built), listChecks(preview.checks, list)),
+              stockList: stockListSaid(list),
               ...boardSaid(out.project, step.id, preview.built.stock, said.sides),
               ...firstProblems(preview.problems, rapid),
               // Each tab the file leaves: its middle, mm on the drawing as the shapes are (taken back for a step after a turn), and whether it was placed.
@@ -3568,7 +3573,7 @@ export const COMMANDS: Command[] = [
         ...sidesError(said),
         parts: Object.fromEntries(
           partsOf(step).flatMap((p) =>
-            out.parts[p] ? [[partName(p, step), part(out.parts[p], rapids.get(p))]] : [],
+            out.parts[p] ? [[partName(p, step), part(out.parts[p], rapids.get(p), listSays(listed, out.project, step.id, p))]] : [],
           ),
         ),
         errors: out.errors,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Built, FitCheck, Step, Part, PocketPreview } from "../core/types";
+import type { Built, FitCheck, Project, Step, Part, PocketPreview } from "../core/types";
 import { fmt, isInlay, missingFor, missingSettings, partName, partsOf, resolveTool } from "../state/model";
 import { heldFor } from "../model/undersideWaits";
 import { stageMade } from "../state/route";
@@ -10,10 +10,10 @@ import { downloadText } from "../util/files";
 import { saveGiven, whyNotGiven } from "./givenOut";
 import "./givenOut.css";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
-import { cardStock, cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
+import { cardStock, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { barOf } from "../state/axisWords";
+import { LIST_HEADING, cardSays, listSays } from "../state/listSays";
 import { useStepSides } from "../state/useStepSides";
-import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
 import { useWorkOut } from "./Timeline";
@@ -189,7 +189,7 @@ export function Results({ step, state }: { step: Step; state: OutputState }) {
       {partsOf(step).map((part) => {
         const preview = mine.parts[part];
         return preview ? (
-          <PartCard key={part} stepId={step.id} part={part} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
+          <PartCard key={part} made={mine.project} stepId={step.id} part={part} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
         ) : null;
       })}
 
@@ -239,17 +239,18 @@ function boardName(part: Part, step: Step): string {
 }
 
 /** One file as it came out: its checks, its numbers and its download. */
-function PartCard(props: { stepId: string; part: Part; name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
+function PartCard(props: { made: Project; stepId: string; part: Part; name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
   const { preview, name, board } = props;
-  const { project } = useApp();
+  const { project, timeline } = useApp();
   // At a slant the size the card says is the core's, of the step's side.
   const sides = useStepSides();
   // A rapid move through material has its own alert; the other problems stay in a list.
   const others = preview.problems.filter((p) => p.kind !== "rapid");
   const { built } = preview;
   const why = whyNotGiven(built);
-  // The file's own warnings, and what its simulation found.
-  const clean = cleanStatus(checkCount(fileChecks(built.warnings, preview.checks)));
+  // What the stock, step by step, finds of this file, where it is worked out for the project the file was made of.
+  const list = listSays(timeline, props.made, props.stepId, props.part);
+  const { found, checks, clean } = cardSays(list, preview, props.made, props.stepId, props.part);
   return (
     <section className="card">
       <header className="card-head">
@@ -265,6 +266,16 @@ function PartCard(props: { stepId: string; part: Part; name: string; board: stri
       {hasRapid(preview.problems) && (
         <RapidAlert problems={preview.problems} project={project} stepId={props.stepId} scope={`${props.stepId}:${props.part}`} perTool={built.stats.perTool} show={props.onShow} />
       )}
+      {found && (
+        <div className="callout error" role="alert">
+          <p>{LIST_HEADING}</p>
+          <ul>
+            {found.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {others.length > 0 ? (
         <div className="callout error" role="alert">
           <p>The simulation found problems. Do not run this file.</p>
@@ -277,10 +288,10 @@ function PartCard(props: { stepId: string; part: Part; name: string; board: stri
           </ul>
         </div>
       ) : (
-        preview.problems.length === 0 && <p className={clean.className}>{clean.text}</p>
+        clean && <p className={clean.className}>{clean.text}</p>
       )}
 
-      <FileNotes built={built} checks={preview.checks} stepId={props.stepId} />
+      <FileNotes built={built} checks={checks} stepId={props.stepId} />
 
       <button className="download" disabled={props.stale || why !== null} onClick={() => saveGiven([built], downloadText)}>
         Download {name} file
