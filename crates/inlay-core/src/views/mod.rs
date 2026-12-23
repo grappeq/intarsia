@@ -740,7 +740,8 @@ impl Workpiece {
     /// that a later cut from another face is said on its own side only.
     ///
     /// In a list with a slant a face no step cut on is not kept, and the two
-    /// ends are never up: None ([`Workpiece::as_last_up_at`]).
+    /// ends are never up: None ([`Workpiece::as_last_up_at`]). Of an edge that
+    /// was up all the same, [`Workpiece::as_passed`].
     pub(crate) fn as_last_up(&self, face: Face) -> Option<(Lie, HeightMap)> {
         if self.laid_from_the_axis() {
             return self.face_by_angle(face, true).map(|(lie, map, _)| (lie, map));

@@ -412,3 +412,43 @@ fn a_fresh_bar_has_no_open_cell_at_any_angle() {
         }
     }
 }
+
+/// An edge that was up and not cut is no view, and is given as it stood when
+/// it was last up, what was cut before in it and nothing cut since, until a
+/// step cuts there; a slant that was passed is not.
+#[test]
+fn an_edge_passed_with_no_cut_is_given_as_it_stood() {
+    for section in [flat(), round_bar()] {
+        let mut taken = Taken::new(section, 14.0, false);
+        taken.cut(&slots(0));
+        taken.turn(30.0);
+        taken.cut(&slots(1));
+        taken.turn(270.0);
+        let stood = taken.stock.map.clone();
+        assert!(stood.z != taken.bar.fresh(270.0).map.z, "the slots show there");
+        taken.turn(77.0);
+        taken.turn(0.0);
+        taken.cut(&slots(2));
+        assert_eq!(taken.stock.as_passed(Face::Front), Some((at(270.0).lie().unwrap(), stood.clone())));
+        assert!([Face::Top, Face::Back, Face::Bottom, Face::Left].iter().all(|face| taken.stock.as_passed(*face).is_none()));
+        assert!(taken.stock.as_last_up(Face::Front).is_none());
+        let kept = |taken: &Taken| {
+            let by = taken.stock.by_angle().unwrap().1;
+            (by.kept.iter().map(|view| view.angle.degrees()).collect::<Vec<_>>(), by.passed.len())
+        };
+        assert_eq!(kept(&taken), (vec![30.0], 1));
+        // Up again it stands lower by what was cut at 0, and once cut is a view.
+        taken.turn(270.0);
+        let again = taken.stock.map.clone();
+        assert!(again.z != stood.z && taken.stock.as_passed(Face::Front).is_none());
+        taken.turn(0.0);
+        assert_eq!((taken.stock.as_passed(Face::Front).unwrap().1, kept(&taken).1), (again, 1));
+        taken.turn(270.0);
+        taken.cut(&slots(3));
+        let cut = taken.stock.map.clone();
+        taken.turn(0.0);
+        assert_eq!((taken.stock.as_last_up(Face::Front).unwrap().1, kept(&taken)), (cut, (vec![30.0, 270.0], 0)));
+        assert!(taken.stock.as_passed(Face::Front).is_none());
+        taken.holds();
+    }
+}

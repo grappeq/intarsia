@@ -77,9 +77,11 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
 
 /// For a step at `index` that holds drawn shapes or a part's shapes, where
 /// the bar lies at a slant: the words that refuse it. None for a step that
-/// holds neither, as a facing of the whole stock, and at a quarter angle.
+/// holds neither, as a facing of the whole stock, and at a quarter angle; and
+/// for one that cuts nothing, as a turn whose file gives it shapes: the bar
+/// is turned by it as [`lyings`] counts it, so it is never refused for them.
 pub(crate) fn at_a_slant(project: &Project, index: usize) -> Option<String> {
-    let step = project.steps.get(index)?;
+    let step = project.steps.get(index).filter(|step| step.task.cuts())?;
     let angle = lyings(project).get(index)?.slant()?.angle();
     let holds = |of_part: bool| project.design.iter().flat_map(|d| &d.regions).any(|r| r.feature.is_some() == of_part && step.region_ids.contains(&r.id));
     if holds(false) {

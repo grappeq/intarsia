@@ -29,6 +29,7 @@ mod round_edges;
 mod round_tabs;
 mod seen;
 mod slant;
+mod slant_cuts;
 mod sloped;
 mod spun;
 mod stretches;

@@ -1554,7 +1554,9 @@ the bar's work starts from main with 5c merged.
   finds side 1's cuts now. Two directions are the same where their angles are, to the
   thousandth.
 - **A view at a slant that no step cut on is not kept**: it is made anew if the bar
-  comes there again. So a turn passed through costs no memory.
+  comes there again. So a turn passed through costs no memory. Of an edge passed with
+  no cut, two at most, the cells that stood lower than the bar uncut are kept
+  (`Passed` in `views/by_angle.rs`), so that the end can hold it against the part.
 - **No bound on the directions cut in one list** (decided 2026-12-22). Six hold 52 MB at
   the slant's cell and 75 MB at 0.1 mm ("Measured"), so each costs about 8 to 12 MB and
   its share of the time. Past 36 directions cut the list warns, in one line on the step
@@ -2001,7 +2003,9 @@ adds:
 - **At the quarter angles of a list with a slant the check is made** (built in 6f): cuts
   into the part as in any list, material left only where more than two cells stand
   (`edge_maps::least_said_with_a_slant`). A side at a slant is named as not checked, and what is
-  cut there is said where a quarter angle sees it at its end. 6g opens it at
+  cut there is said where a quarter angle sees it at its end. An edge whose steps found the
+  material already gone is checked as any edge is, on how it stood when it was last up. A
+  part's shape is judged cut from the same two cells. 6g opens it at
   `edge_maps::edge_lies`, which passes a slant over, `between::seen`, which gives it no
   maps, and `Sides::up`, which has no face for it.
 - **A part's map for each direction a step cuts on**, made from its triangles turned

@@ -1118,7 +1118,7 @@ fn taken_through(
                 debug_assert!(map.grid().fits(&first_face), "a part not on the grid of the face first up");
                 let mut places = against::places(&first_face, map, sides.least(0, smallest, simulated_cell));
                 against::place_shapes(&mut places, map, thickness, &shapes);
-                (places, against::judge(&first_face, map, smallest, thickness, &shapes))
+                (places, against::judge(&first_face, map, sides.least(0, smallest, simulated_cell), thickness, &shapes))
             })
             .collect();
         pass.cache.named = Some((named_key, named));

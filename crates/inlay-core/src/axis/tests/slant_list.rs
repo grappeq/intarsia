@@ -215,3 +215,31 @@ fn a_part_with_no_map_is_named_as_not_checked_in_a_list_with_a_slant() {
     // Nor is the material before a step asked of a step that has none.
     assert!(crate::timeline::wood_before(&slant, "f", None, &mut Cache::default(), &Parts::none()).is_none());
 }
+
+/// A turn that a file gives shapes, drawn or a part's, or ties to a part cuts
+/// none of them: it is done as any turn is, and the facing after it is cut on
+/// the stock turned to its angle, as in the list whose turn holds nothing.
+#[test]
+fn a_turn_to_a_slant_that_holds_shapes_turns_the_stock_all_the_same() {
+    let plain = listed(vec![to("t30", 30.0), facing("f", 2.0), to("t0", 0.0)]);
+    let whole = timeline(&plain).unwrap();
+    went_well(&whole);
+    let tied: crate::project::FromModel = serde_json::from_str("{}").unwrap();
+    for (ids, from_model) in [(vec![DRAWN], None), (vec![BACK], None), (vec![DRAWN, BACK], None), (Vec::new(), Some(tied))] {
+        let mut p = plain.clone();
+        (p.steps[0].region_ids, p.steps[0].from_model) = (ids, from_model);
+        let mut cache = Cache::default();
+        let t = timeline_with(&p, &mut cache, None).unwrap();
+        same(&t, &whole);
+        let at = Lying::at(Angle::of(30.0).unwrap());
+        for index in 0..2 {
+            assert_eq!((stock_after(&cache, &p, index).unwrap().lying(), lyings(&p)[index]), (at, at));
+        }
+        let most = t.snapshots[2].heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert!((most + 2.0).abs() < 1e-3, "{most}");
+        // A facing that holds them still waits there.
+        p.steps[1].region_ids = vec![DRAWN];
+        let waits = &timeline(&p).unwrap().steps[1];
+        assert!(waits.errors[0].starts_with("Drawn shapes are not cut with the bar turned to 30° yet"), "{:?}", waits.errors);
+    }
+}

@@ -14,12 +14,12 @@ use crate::turn::lyings;
 use crate::turn::tests::pocket;
 use crate::views::tests::round::to;
 
-const DEEP: f64 = 44.03;
-const THICK: f64 = 16.02;
+pub(super) const DEEP: f64 = 44.03;
+pub(super) const THICK: f64 = 16.02;
 
 /// The part: a block lying askew in the bar by `turn` degrees, `size` large,
 /// its middle at 43, 31 of the page and its bottom `lift` above the bar's.
-fn askew(size: [f64; 3], turn: f64, lift: f64) -> PlacedModel {
+pub(super) fn askew(size: [f64; 3], turn: f64, lift: f64) -> PlacedModel {
     let (sin, cos) = turn.to_radians().sin_cos();
     let seen = [size[0] * cos.abs() + size[1] * sin.abs(), size[0] * sin.abs() + size[1] * cos.abs(), size[2]];
     PlacedModel { turn, lift, ..placed(1, [43.0 - seen[0] / 2.0, 31.0 - seen[1] / 2.0], seen) }
@@ -27,7 +27,7 @@ fn askew(size: [f64; 3], turn: f64, lift: f64) -> PlacedModel {
 
 /// The bar on a small chuck that holds none of it, so that a facing of all of
 /// it clears the jaws.
-fn held_free(steps: Vec<Step>) -> Project {
+pub(super) fn held_free(steps: Vec<Step>) -> Project {
     let mut p = turned_bar(steps);
     p.base.held = crate::axis::Held::Axis(crate::axis::Bar { in_chuck: Some(0.0), ..Default::default() });
     let axis = p.machine.axis.as_mut().unwrap();
@@ -36,7 +36,7 @@ fn held_free(steps: Vec<Step>) -> Project {
 }
 
 /// The bar with the block in it, the steps, and the maps they want.
-fn with_part(size: [f64; 3], turn: f64, lift: f64, steps: Vec<Step>) -> (Project, Maps) {
+pub(super) fn with_part(size: [f64; 3], turn: f64, lift: f64, steps: Vec<Step>) -> (Project, Maps) {
     let mut p = held_free(steps);
     p.design.as_mut().unwrap().models = vec![askew(size, turn, lift)];
     p.validate().unwrap();
@@ -47,7 +47,7 @@ fn with_part(size: [f64; 3], turn: f64, lift: f64, steps: Vec<Step>) -> (Project
 }
 
 /// Runs the list, every step built with no problem.
-fn went(p: &Project, maps: &Maps) -> Timeline {
+pub(super) fn went(p: &Project, maps: &Maps) -> Timeline {
     let t = run(p, maps);
     for went in &t.steps {
         assert!(went.errors.is_empty() && went.problems.is_empty(), "{}: {:?} {:?}", went.step_id, went.errors, went.problems);
@@ -55,7 +55,7 @@ fn went(p: &Project, maps: &Maps) -> Timeline {
     t
 }
 
-fn cut_into(t: &Timeline, id: &str) -> Option<crate::against::Found> {
+pub(super) fn cut_into(t: &Timeline, id: &str) -> Option<crate::against::Found> {
     t.steps.iter().find(|went| went.step_id == id).unwrap().against[0].cut_into
 }
 

@@ -193,11 +193,12 @@ fn made(sides: &Sides, at: &End) -> Ends {
     // not met through a list: every turn puts the view of the face going
     // down aside and keeps it until that face comes up again
     // (`Workpiece::turn`), and a turn is never refused, so a face up on a
-    // side at or before `now` is up or aside.
+    // side at or before `now` is up or aside. In a list with a slant how an
+    // edge stood is kept too where its steps found nothing left to cut.
     let edges: Vec<(Face, Option<(Lie, HeightMap)>)> = Face::ALL
         .into_iter()
         .filter(|&face| crate::turn::shapes::is_edge(face) && unsaid.stood.iter().any(|&s| sides.up(s - 1) == Some(face)))
-        .map(|face| (face, stock.as_last_up(face)))
+        .map(|face| (face, stock.as_last_up(face).or_else(|| stock.as_passed(face))))
         .collect();
     let found = if quiet { Vec::new() } else { left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len())) };
     let tab_of: std::collections::HashMap<usize, usize> =

@@ -19,6 +19,9 @@
 //!   it is theirs, and taken out again when it goes aside. So what a walk
 //!   lets go within a sliver of a surface never adds up from turn to turn.
 //!   How it stood when it was last up is kept beside it, where it differs.
+//!   Of an edge that was up and not cut that alone is kept ([`Passed`]): the
+//!   end of the list reads each edge so, one whose steps found nothing left to
+//!   cut too. It is no view, and no walk reads it.
 //! - **A turn back with nothing cut since** gives the view as it stood, to
 //!   the bit, and is not walked.
 //! - **No piece is glued in**: a glue-up, a sawing off and an inlay's steps
@@ -46,6 +49,8 @@ pub(super) struct ByAngle {
     was: Option<(Rc<walk::View>, usize)>,
     /// Every other direction cut, by its angle.
     kept: Vec<Rc<Kept>>,
+    /// The edges that were up and that no step has cut on, two at most.
+    passed: Vec<Rc<Passed>>,
 }
 
 /// The bar as cut from one direction, not up now.
@@ -62,6 +67,15 @@ struct Kept {
     /// The number of the side it was last cut on, and last up on.
     cut_on: usize,
     stood_on: usize,
+}
+
+/// An edge that was up and that nothing was cut from: the cells that stood
+/// lower than the bar uncut when it was last up, by what the others had taken
+/// then, each with that height.
+#[derive(Debug, Clone, PartialEq)]
+struct Passed {
+    angle: Angle,
+    stood: Vec<(u32, f32)>,
 }
 
 /// A direction as it comes up.
@@ -113,7 +127,7 @@ impl ByAngle {
     /// Of a bar `size` large as it first lies, on cells of `cell` mm, not
     /// cut, before any turn.
     pub(super) fn first(section: Shape, size: [f64; 3], cell: f64) -> ByAngle {
-        ByAngle { bar: Bar { len: size[0], cell, section }, up: Angle::of(0.0).expect("a finite angle"), was: None, kept: Vec::new() }
+        ByAngle { bar: Bar { len: size[0], cell, section }, up: Angle::of(0.0).expect("a finite angle"), was: None, kept: Vec::new(), passed: Vec::new() }
     }
 
     /// How large the bar is seen lying as `lying`, of a bar `size` large as
@@ -167,6 +181,18 @@ impl ByAngle {
         // The walk asks them in one order, however the list came to them.
         kept.sort_by(|a, b| a.angle.degrees().total_cmp(&b.angle.degrees()));
         kept
+    }
+
+    /// The edges passed once the direction up has gone aside, `kept` being the
+    /// directions cut then ([`ByAngle::put_aside`]).
+    fn passed_by(&self, z: &[f32], lowered: &Lowered, kept: &[Rc<Kept>]) -> Vec<Rc<Passed>> {
+        let mut passed: Vec<Rc<Passed>> = self.passed.iter().filter(|edge| edge.angle != self.up).cloned().collect();
+        let edge = self.up.lie().is_some_and(crate::turn::unbuilt::on_edge);
+        if edge && kept.iter().all(|view| view.angle != self.up) {
+            let stood = lowered.still(z).into_iter().map(|(at, _)| (at, z[at as usize])).collect();
+            passed.push(Rc::new(Passed { angle: self.up, stood }));
+        }
+        passed
     }
 
     /// The bar seen at `angle` where `kept` are all the directions cut.
@@ -243,8 +269,10 @@ impl Workpiece {
         };
         let angle = to.angle().expect("a bar on the axis is turned about X alone");
         let parts = !self.cut_by.is_empty();
-        let coming = by.coming(by.put_aside(&self.map.z, &self.cut_by, &aside.lowered, aside.side), angle);
-        self.lay_up(coming, by.clone(), to, size, aside.side + 1, parts, stride);
+        let kept = by.put_aside(&self.map.z, &self.cut_by, &aside.lowered, aside.side);
+        let passed = by.passed_by(&self.map.z, &aside.lowered, &kept);
+        let coming = by.coming(kept, angle);
+        self.lay_up(coming, ByAngle { passed, ..by.clone() }, to, size, aside.side + 1, parts, stride);
         Vec::new()
     }
 
@@ -350,6 +378,20 @@ impl Workpiece {
         let [_, wide, thickness] = by.size(lying, aside.size);
         let z = own::heights(&view.own.map.z, &view.stood).into_owned();
         Some(FromAngle { lying, map: by.page(angle, wide, z), thickness, cut_by: view.cut_by.clone() })
+    }
+
+    /// In a list with a slant, an edge `face` that was up and that no step has
+    /// cut on, as it stood when it was last up ([`Passed`]), and the lie it was
+    /// up in: what [`Workpiece::as_last_up`] keeps no view of. None for every
+    /// other face, and in a list of quarter angles alone.
+    pub(crate) fn as_passed(&self, face: Face) -> Option<(Lie, HeightMap)> {
+        let (aside, by) = self.by_angle()?;
+        let angle = angle_of(face)?;
+        let edge = by.passed.iter().find(|edge| edge.angle == angle && angle != by.up)?;
+        let lie = angle.lie()?;
+        let wide = by.size(Lying::Lie(lie), aside.size)[1];
+        let z = own::heights(&by.bar.fresh(angle.degrees()).map.z, &edge.stood).into_owned();
+        Some((lie, by.page(angle, wide, z)))
     }
 
     /// [`Workpiece::seen_at`], or [`Workpiece::as_last_up_at`] where `last`, of
