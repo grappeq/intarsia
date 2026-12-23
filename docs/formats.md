@@ -1410,7 +1410,7 @@ such a list is, and its cuts are held against the part as it is seen from there.
 of it, on its steps too, is on the page of the bar as it lies turned to that angle, the one
 `seenAtAngle` gives the stock on: X along the bar from its left end, Y to the back from the front of
 the bar as it is seen there, mm. Where the part's map for that slant is not at hand, or no step cut
-anything from it, the side is named in `notCheckedOn`. In any other list, with a face up they are said,
+anything from it and the list goes on to another angle, the side is named in `notCheckedOn`. In any other list, with a face up they are said,
 also after a cut on an edge: a thickness with an end that such a cut made is known to a cell, and
 is given with what it is said to (`saidTo`; `thickestSaidTo` for a joint's thickest, `leftSaidTo`
 for what is left of a tab) and, where it is no more than that, as `perhapsCutThrough`. A place

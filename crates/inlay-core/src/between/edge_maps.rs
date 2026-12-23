@@ -36,7 +36,9 @@
 //!     took. The cut is true, and said from the other side too.
 //!   - **How deep** is counted down from the part's top in that direction:
 //!     where the part is hollow under that top, the depth said counts the
-//!     hollow.
+//!     hollow. At the part's edge as it is seen from there, where another
+//!     face's cut can leave the columns empty, it is all the height of the
+//!     part from its top there down to its lowest point.
 //!   - **No second look at a face's cut.** A cut from above that goes
 //!     sideways into an upright wall of the part is not seen from above (a
 //!     wall between two cells gives nothing), and the edge's view holds the

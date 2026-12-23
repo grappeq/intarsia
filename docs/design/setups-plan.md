@@ -1290,7 +1290,8 @@ found of 36 to 180 parts, mm / cells, by how steep the part's walls are as they 
   walk is a cell high, and a cell cut elsewhere sticks out up to 0.71 of a cell past the
   surface (reasoned). What that comes to up a steep wall is taken off again: material left is
   counted from the highest of the part's nine cells.
-- The most of 2,500 parts thrown at random, on a cell of 0.05, was 1.82 cells.
+- The most of 2,500 parts thrown at random, on a cell of 0.05, was 1.82 cells: a search made
+  once and not kept in the tree.
 - **Over a sharp edge, seen from straight above it, more can stand**: 1.9 cells at the most
   where its faces meet at 45°, 2.5 where they meet at 30°. There it is falsely said.
 - **Truly left and hidden**: 0.1 mm over a floor is not said on cells of 0.1 and wider, 0.3 and
@@ -1388,7 +1389,7 @@ holds: build by it and say in the report which sentence was stale.
   either, and says material left only where more than two cells of it stand, a number 6g
   has measured. It is checked against the part at its quarter angles and at each slant a
   step cut on whose map is at hand. A slant is named as not checked where the map is not at
-  hand, or where its steps cut nothing.
+  hand, or where its steps cut nothing and the list goes on to another angle.
 - At a slant only a facing of all of the bar is built, until 6h: steps on drawn shapes and on a
   part's are refused there.
 - A side is a stretch of steps cut from one direction. A turn to the angle the bar is
@@ -2038,8 +2039,9 @@ adds:
   so. So the end may say nothing left where a shape reads partly cut.
 - **At a slant a step cut on it is made too** (built in 6g), where the part's map for that
   slant is at hand. The side is named as not checked where it is not (not given, refused, no
-  room, on another grid), and also where its steps cut nothing: the views keep nothing of such
-  a direction. That is a careful choice of 6g's, for the owner to know. The words: "What was
+  room, on another grid), and also where its steps cut nothing and the bar has left it: the
+  views keep nothing of such a direction. A list that ends there is read as the bar stands.
+  That is a careful choice of 6g's, for the owner to know. The words: "What was
   cut with the bar at a slant is not checked against the part where the part or the bar as
   seen from there was not at hand: side 3."
 - **A part's map for each direction a step cuts on**, made from its triangles turned
@@ -2312,13 +2314,22 @@ wall seen at a slant is measured, and the number of cells it is said from is wri
 here (1.8 cells at the most stand falsely, said from more than 2; in "Measured"); the same
 at a quarter angle says what it said; a part cut at a slant says in one line that what is left between is not worked out,
 and gives the fact; a side whose map is not at hand is named as not checked.
+*Its limits, found after*: at a part's edge as it is seen from a slant the depth said can be the
+whole height of the part there, not how far the cutter went too deep; an edge in a list of
+quarter angles says it so as well. The least cut said into a face that lies level there is the
+smallest difference of the project, 0.05 mm by default, whatever the cell and the slant, as the
+file cuts it: its heights are written to a thousandth, so 0.05 asked at a slant can be cut 0.0495
+and go unsaid, and 0.0505 is always said.
 *May touch*: `between/` (`mod.rs`, `end.rs`, `edge_maps.rs`), `asked.rs`, `against.rs`
 (`ModelMap`), `inlay-wasm`'s `edge_maps.rs`.
 *Leaves alone*: `views/`, `post/`, `gcode.rs`, `web/`.
 *Built, it also took*: `between/slant.rs`, `laying.rs`, `shot.rs` and `asked.rs`, new
 `between/slant_maps.rs` and `slant_end.rs`, `inlay-wasm`'s `edge_maps/slant.rs` and
 `from_angle/tests.rs`, and `docs/formats.md`. `against.rs` was not touched. The measurement is
-`between/tests/slant_steep.rs`.
+`between/tests/slant_steep.rs`. The page's words too, by the orchestrator's word (`3cf00d2`):
+`web/src/model/`, `web/src/agent/` and `mcp/src/commands.json`. What a tester and a reviewer
+found took the documents of `between/`, `between/asked.rs` (what is asked is kept by a function
+of its own) and `between/tests/slant_least.rs`, `slant_list.rs` and `slant_silhouette.rs`.
 
 **6h. A part's shapes of a direction, and the face brought up.**
 *Done when*: a part with a flat at 30° to the bar's faces and a hole square to that flat

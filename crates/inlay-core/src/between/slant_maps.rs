@@ -14,7 +14,17 @@
 //!   The cut is true, and said from the direction it was made from too.
 //! - **How deep** is counted down from the part's top as it is seen at the
 //!   slant: where the part is hollow under that top, the depth counts the
-//!   hollow.
+//!   hollow. At the edge of the part as it is seen, a cut from another
+//!   direction can leave the columns empty: the depth said there is all the
+//!   height of the part from its top there down to its lowest point, not how
+//!   far a cutter went too deep. The cut is true, and its own side says how
+//!   deep it went. An edge says it so as well.
+//! - **How little** is the project's smallest difference, whatever the slant
+//!   and the cell, of a face that lies level there: 0.05 mm by default, a cell
+//!   at the finest. What counts is what the file cuts, its heights written to a
+//!   thousandth: at a slant the depth of a face is no round number, so a cut
+//!   asked 0.05 too deep can be 0.0495 and is then not said. From 0.0005 over
+//!   the smallest difference it always is.
 //! - **A cut sideways into an upright wall** of the part, upright as the bar
 //!   lies at the slant, is not said.
 //! - **Material left** is said only where more than
@@ -28,8 +38,8 @@
 //! bar reaches there.
 //!
 //! Where a map is not at hand (not given, refused, no room, on another grid),
-//! or no step cut anything from the slant, so that how the bar stood there is
-//! not kept, the part is named as not checked on that side ([`super::slant`]).
+//! or no step cut anything from the slant and the bar has left it, so that how
+//! it stood there is not kept, the part is named as not checked on that side ([`super::slant`]).
 
 use super::laying::Laying;
 use crate::against::{map_key, ModelMap};

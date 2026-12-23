@@ -114,8 +114,8 @@ pub struct TurnedCheck {
     /// the material stood on an edge on and a step cut on, where its map for
     /// that lie was not at hand ([`edge_maps`]: not given, refused, no room),
     /// and those cut with the bar at a slant where its map for that slant was
-    /// not ([`slant_maps`]), or where no step cut anything from it, so that how
-    /// the bar stood there is not kept; named to the end of the list, whatever
+    /// not ([`slant_maps`]), or where no step cut anything from it and the bar
+    /// has left it, so that how it stood there is not kept; named to the end of the list, whatever
     /// lie it ends on, since laid down again the faces see such a cut only where
     /// it breaks out of them. Their `sides` find nothing because nothing was
     /// looked for. Empty where every cut was checked.
@@ -173,7 +173,7 @@ pub struct SideCheck {
     /// The material stands on an edge on this side, a step cuts on it, and
     /// the part's map for that lie is not at hand; or the bar is at a slant
     /// and a step cuts on it, and that map is not, or nothing was cut from the
-    /// slant: what it cut is not checked against the part, here nor on a later
+    /// slant and the bar has left it: what it cut is not checked against the part, here nor on a later
     /// side, so `tied`, `drawn`, `end` and `places` are empty because nothing
     /// was looked for.
     /// False on an edge where no step cuts, and where the map is at hand.

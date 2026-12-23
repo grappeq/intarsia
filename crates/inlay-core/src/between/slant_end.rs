@@ -17,8 +17,9 @@ pub(super) struct AtASlant {
     /// The last stretch the bar lies so in, by its index: the side its end is
     /// said on.
     last: usize,
-    /// How the bar stood there when it was last up: None where no step cut
-    /// anything from it, which keeps no view of it.
+    /// How the bar stood there when it was last up, as it stands now where the
+    /// list ends there: None where no step cut anything from it and the bar has
+    /// left it, which keeps no view of it.
     stood: Option<HeightMap>,
 }
 

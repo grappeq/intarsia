@@ -132,11 +132,12 @@ fn what_a_list_with_a_slant_does_not_say_reaches_the_page() {
     let part = &info["models"][0];
     assert!(part["notCheckedOn"].is_null(), "{part}");
     assert_eq!(part["notSaid"].as_array().unwrap().len(), 1, "{part}");
-    // At 30 the block's highest corner, 12 off the middle and 10 up, is 14.66
-    // over the axis, and the facing stops at 16.66: 2 mm stand over it.
+    // The facing takes the bar's upper edge alone, 16.66 over the axis, and the
+    // block's highest is 14.66. Beside its long side the bar goes on for 8 mm,
+    // which seen at 30 stand 8 / sin 30 = 16 high over that side.
     let side = &part["sides"][1];
     assert!(side["notChecked"].is_null() && side["end"]["cutInto"].is_null(), "{side}");
     let left = side["end"]["leftSloped"]["most"].as_f64().unwrap();
-    assert!(left > 1.9 && left < 20.0, "{side}");
+    assert!((left - 16.0).abs() < 0.1, "{side}");
     assert_eq!(info["steps"][1]["against"][0]["model"], 1);
 }

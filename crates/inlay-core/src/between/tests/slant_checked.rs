@@ -62,13 +62,13 @@ pub(super) fn seen_at(degrees: f64, [_, back, up]: [f64; 3]) -> [f64; 2] {
 
 /// A block tilted to an angle, in a bar, and how deep a facing there reaches
 /// its top.
-struct Block {
-    degrees: f64,
-    middle: [f64; 3],
-    round: bool,
+pub(super) struct Block {
+    pub(super) degrees: f64,
+    pub(super) middle: [f64; 3],
+    pub(super) round: bool,
 }
 
-const SIZE: [f64; 3] = [9.0, 7.0, 4.0];
+pub(super) const SIZE: [f64; 3] = [9.0, 7.0, 4.0];
 const ACROSS: f64 = 24.13;
 
 impl Block {
@@ -77,7 +77,7 @@ impl Block {
     }
 
     /// How wide and how high the bar is seen at the block's angle.
-    fn bar(&self) -> [f64; 2] {
+    pub(super) fn bar(&self) -> [f64; 2] {
         if self.round {
             return [ACROSS; 2];
         }
@@ -85,21 +85,21 @@ impl Block {
         [DEEP * c.abs() + THICK * s.abs(), DEEP * s.abs() + THICK * c.abs()]
     }
 
-    fn depth(&self) -> f64 {
+    pub(super) fn depth(&self) -> f64 {
         self.bar()[1] / 2.0 - seen_at(self.degrees, self.middle)[1] - SIZE[2] / 2.0
     }
 
     /// The middle of its top on the page of the bar at its angle.
-    fn place(&self) -> [f64; 2] {
+    pub(super) fn place(&self) -> [f64; 2] {
         [self.middle[0], seen_at(self.degrees, self.middle)[0] + self.bar()[0] / 2.0]
     }
 
-    fn part(&self) -> (Vec<Triangle>, PlacedModel) {
+    pub(super) fn part(&self) -> (Vec<Triangle>, PlacedModel) {
         tilted(&plate(SIZE[0], SIZE[1], SIZE[2]), 17.0, self.degrees, self.middle, self.section())
     }
 
     /// The bar with the block and the steps, its own map alone at hand.
-    fn own(&self, steps: Vec<Step>) -> (Project, Maps) {
+    pub(super) fn own(&self, steps: Vec<Step>) -> (Project, Maps) {
         let p = if self.round {
             let r = ACROSS / 2.0;
             let mut p = round_bar(ACROSS, vec![corners([4.0, r - 4.0, 12.0, r + 5.0])], steps);
@@ -115,7 +115,7 @@ impl Block {
     }
 
     /// And every map the list wants.
-    fn all(&self, steps: Vec<Step>) -> (Project, Maps) {
+    pub(super) fn all(&self, steps: Vec<Step>) -> (Project, Maps) {
         let (p, mut maps) = self.own(steps);
         let (part, placed) = self.part();
         give(&mut maps, &p, &part, &placed);
@@ -123,12 +123,12 @@ impl Block {
         (p, maps)
     }
 
-    fn faced(&self, past: f64) -> Vec<Step> {
+    pub(super) fn faced(&self, past: f64) -> Vec<Step> {
         vec![to("t", self.degrees), facing("f", self.depth() + past)]
     }
 }
 
-const AT_30: Block = Block { degrees: 30.0, middle: [43.0, 15.0, 0.0], round: false };
+pub(super) const AT_30: Block = Block { degrees: 30.0, middle: [43.0, 15.0, 0.0], round: false };
 
 const BLOCKS: [Block; 5] = [
     AT_30,
@@ -138,11 +138,11 @@ const BLOCKS: [Block; 5] = [
     Block { degrees: 30.0, middle: [30.0, 2.5, 2.0], round: true },
 ];
 
-fn side(t: &Timeline, number: usize) -> &SideCheck {
+pub(super) fn side(t: &Timeline, number: usize) -> &SideCheck {
     &t.models[0].turned.sides[number - 1]
 }
 
-fn end_cut(t: &Timeline, number: usize) -> Option<Found> {
+pub(super) fn end_cut(t: &Timeline, number: usize) -> Option<Found> {
     side(t, number).end.unwrap().cut_into
 }
 

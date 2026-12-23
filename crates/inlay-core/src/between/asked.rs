@@ -83,9 +83,16 @@ pub(crate) fn take_in(
         into.add_rings(&rings, stock, part, earlier);
     }
     if after {
-        match crate::turn::lyings(project)[index] {
-            Lying::Lie(lie) => Rc::make_mut(asked).add_seen(&seen, lie, stock.nx, stock.ny),
-            Lying::Slant(slant) => Rc::make_mut(asked).add_seen_at(&seen, slant),
-        }
+        keep(Rc::make_mut(asked), &seen, crate::turn::lyings(project)[index], stock);
+    }
+}
+
+/// Keeps in `asked` what a step cut with the material lying as `lying` asked of
+/// the parts, `seen`, on the cells of `stock`, the stock of that side: as of
+/// the face up, or as of the slant.
+pub(super) fn keep(asked: &mut Asked, seen: &Asked, lying: Lying, stock: &HeightMap) {
+    match lying {
+        Lying::Lie(lie) => asked.add_seen(seen, lie, stock.nx, stock.ny),
+        Lying::Slant(slant) => asked.add_seen_at(seen, slant),
     }
 }
