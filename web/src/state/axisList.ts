@@ -1,10 +1,11 @@
 // The words of the list of operations for a bar on the 4th axis: the heading of each side and the line that says how many sides
 // the one file holds. Free of the window and of the core; the angle and the side of a step are the core's (`StepSide.angle`,
-// `TimelineStep.side`), the size is worked out from the stock as the headings of a turn by hand have it.
+// `TimelineStep.side`). At a quarter angle the size is worked out from the stock as the headings of a turn by hand have it; at a slant
+// it is the core's (`StepSide.size`), and nothing is said of it without one.
 
 import type { BarShape, StockFile, StockTimeline } from "../core/types";
 import { sizeLying } from "../model/lie";
-import { isSlantAngle } from "../model/slant";
+import { coreAngle, isSlantAngle } from "../model/slant";
 import { lieOfAngle } from "./axisTurn";
 import { fmt } from "./model";
 
@@ -21,16 +22,20 @@ export function axisLieWords(side: number, angle: number, bar: BarShape): string
 }
 
 /** "200 × 40, 60 tall": how large the bar is as it lies at `angle`, from its size as it first lay; null where that is not known. */
-export function axisSizeWords(angle: number, stock: readonly [number, number, number] | undefined): string | null {
-  // At a slant the page does not work the size out.
-  if (isSlantAngle(angle) || !stock || !(stock[0] > 0 && stock[1] > 0)) return null;
+export function axisSizeWords(angle: number, stock: readonly [number, number, number] | undefined, said?: readonly [number, number, number] | null): string | null {
+  // At a slant the page does not work the size out: it is said as the core says it, or not at all.
+  if (isSlantAngle(angle)) return said ? `${slantMm(said[0])} × ${slantMm(said[1])}, ${slantMm(said[2])} tall` : null;
+  if (!stock || !(stock[0] > 0 && stock[1] > 0)) return null;
   const [width, depth, tall] = sizeLying(lieOfAngle(angle), stock);
   return `${fmt(width)} × ${fmt(depth)}, ${fmt(tall)} tall`;
 }
 
+/** A length of a bar at a slant, to a tenth of a millimetre, as the mockup writes it. */
+export const slantMm = (value: number): string => String(Math.round(value * 10) / 10);
+
 /** The fields of a side's heading on the axis: the size and the origin are said of later sides and of side 1, one each. */
-export function axisHeading(side: number, angle: number, bar: BarShape, stock?: readonly [number, number, number]): { lie: string; size: string | null; origin: string } {
-  return { lie: axisLieWords(side, angle, bar), size: side > 1 ? axisSizeWords(angle, stock) : null, origin: side > 1 ? "" : AXIS_ORIGIN };
+export function axisHeading(side: number, angle: number, bar: BarShape, stock?: readonly [number, number, number], said?: readonly [number, number, number] | null): { lie: string; size: string | null; origin: string } {
+  return { lie: axisLieWords(side, coreAngle(angle), bar), size: side > 1 ? axisSizeWords(angle, stock, said) : null, origin: side > 1 ? "" : AXIS_ORIGIN };
 }
 
 const COUNTS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];

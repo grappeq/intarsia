@@ -761,6 +761,8 @@ function OpEditor({ step }: { step: Step }) {
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
   const stepThickness = where.thickness;
+  // At a slant with the size not said yet, nothing reckoned from a thickness is shown.
+  const sized = where.sized !== false;
   const known = useStepCuts(step, tied);
   const thread = useThreadView(step, known);
   if (isInlay(inlay)) return null;
@@ -768,10 +770,10 @@ function OpEditor({ step }: { step: Step }) {
   // The tool list's reach, where it is the core's rule for a tied step: a contour's one tool against its deepest cut. A pocket's
   // end mills, a drill and a chamfer's bit are each held to their own cuts, and are not filtered.
   const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, stepThickness, setup.throughCut) : null;
-  const reach = tied && inlay.type === "contour" && deepest !== null ? deepest : undefined;
+  const reach = sized && tied && inlay.type === "contour" && deepest !== null ? deepest : undefined;
   // A V-bit or a ball end mill does not cut right through, and a tied contour has no depth to give it: such a contour takes end mills.
-  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design, stepThickness).length > 0;
-  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), stepThickness) : null;
+  const endMillsOnly = sized && tied && inlay.type === "contour" && throughShapes(step, project.design, stepThickness).length > 0;
+  const vbit = sized && inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), stepThickness) : null;
   // What the step's last files said, for the rows they name.
   const said = output.mine && !output.stale ? [...output.mine.errors, ...Object.values(output.mine.parts).flatMap((part) => part?.built.warnings ?? [])] : [];
   const label = STEP_LABELS[inlay.type];
@@ -897,7 +899,7 @@ function OpEditor({ step }: { step: Step }) {
               <PatternField value={inlay.pattern} onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
             </>
           )}
-          {!tied && inlay.type === "contour" && <ContourFields step={step} inlay={inlay} onChange={setInlay} />}
+          {!tied && sized && inlay.type === "contour" && <ContourFields step={step} inlay={inlay} onChange={setInlay} />}
           {!tied && inlay.type === "chamfer" && (
             <>
               <PictureChoice
@@ -913,8 +915,8 @@ function OpEditor({ step }: { step: Step }) {
               <ChamferFields step={step} inlay={inlay} onChange={setInlay} />
             </>
           )}
-          {!tied && inlay.type === "drill" && <DrillFields step={step} inlay={inlay} onChange={setInlay} />}
-          {inlay.type === "thread" && <ThreadCut view={thread} onChange={setInlay} />}
+          {!tied && sized && inlay.type === "drill" && <DrillFields step={step} inlay={inlay} onChange={setInlay} />}
+          {sized && inlay.type === "thread" && <ThreadCut view={thread} onChange={setInlay} />}
         </section>
 
         <section>
@@ -942,8 +944,8 @@ function OpEditor({ step }: { step: Step }) {
           )}
           {inlay.type === "thread" && (
             <>
-              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied ? undefined : threadLength(inlay, where.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
-              <ThreadPasses view={thread} onChange={setInlay} />
+              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied || !sized ? undefined : threadLength(inlay, where.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
+              {sized && <ThreadPasses view={thread} onChange={setInlay} />}
             </>
           )}
         </section>

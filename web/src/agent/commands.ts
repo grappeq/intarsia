@@ -124,7 +124,7 @@ import {
 import { hasUnsaved } from "../state/unsaved";
 import { LEAST_RUN_MINUTES, MOST_RUN_MINUTES, entryMinutes, runGroups, runRefused, withRun, type RunGroup } from "../state/runLog";
 import { RunNotKept, RunRefused, filesMissing, makeStepFiles, refusedSaid, stepRun, writeRun } from "../state/stepRun";
-import { cardStock, fileChecks } from "../components/fileStatus";
+import { fileChecks } from "../components/fileStatus";
 import { isCutFree } from "../components/noteKinds";
 import * as db from "../storage/home";
 import { packed, unpacked } from "../storage/modelFile";
@@ -145,7 +145,7 @@ import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf }
 import { letterWords } from "../model/groups";
 import { depthsHeld, depthsOf, withStaleLevelCutsDropped, depthsProblem, endTyped, isShapeKey, levelCutsOf, levelCutsProblem, MOST_PAST, notAShapeKey, startsOf, startsProblem, toThousandths, withOwnDepthsDropped } from "../model/depths";
 import { withDepthFollowing, withDepthToPart } from "../model/facingDepth";
-import { thicknessAtStep, thicknessLying } from "../model/lyingAt";
+import { thicknessLying } from "../model/lyingAt";
 import { PAGE_LIE } from "../model/lie";
 import { stepWhereBy, stepWhereNew } from "../state/stepWhere";
 import { MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withToModelNumber, type ToModelKey } from "../model/downToPart";
@@ -161,6 +161,7 @@ import type { Host } from "./host";
 import { AXIS_SAID, axisStepSaid, axisTurnHasNoFile, coreRefuses, coreWords, guarded, holdingSaid, isOnAxis, isTurnOnAxis, stepsGivenIn, turnSettings, turnsOfFile } from "./axis";
 import { AXIS_STOCK_FIELDS, axisStock, touchesAxis } from "./axisStock";
 import { machineCommands } from "./machine";
+import { boardSaid, fileBoardSaid, seenAtAngleSaid, shapeAngleSaid, shapesKept, thicknessSaid, withFaceAngle } from "./slant";
 import { isAxisTurn } from "../state/axisTurn";
 import { differencesSaid, settingsOf, setupDifferences } from "./defaults";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
@@ -366,6 +367,7 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>, thickness?: n
       ? {
           model: r.feature.model,
           ...faceSaid(r.feature, sides),
+          ...shapeAngleSaid(r.feature.key),
           kind: r.feature.kind,
           ...(thickness !== undefined ? shapeDepths(r.feature, thickness) : {}),
           ...(r.feature.open !== undefined ? { openMargin: r3(r.feature.open) } : {}),
@@ -599,7 +601,7 @@ function describeStep(step: Step, state: AppState, said: SidesSaid = UNASKED) {
     ...waitsSaid(waits),
     /** What has to be chosen before its files can be made, or null. */
     missing:
-      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), thicknessAtStep(said.sides, step.id, project.design, project.base.thickness), waits) ??
+      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), thicknessSaid(said.sides, step.id, project), waits) ??
       lostLevelsSaid(step, project.design) ??
       missingSettings(step, everyTool(state), state.lists, project),
   };
@@ -1321,7 +1323,7 @@ function withBitsNamed(built: Built, stepIds: readonly string[], project: Projec
 function describeBuilt(built: Built, checks?: string[]) {
   return {
     fileName: built.fileName,
-    board: rounded(built.stock),
+    board: rounded(built.stock) as Built["stock"] | undefined,
     ...describeStats(built.stats),
     /** What to do before the file is run. */
     before: built.before,
@@ -1425,7 +1427,7 @@ function describeTimeline(result: StockTimeline, project: Project, tools: readon
       complete: file.complete,
       errors: file.errors,
       ...firstProblems(file.problems),
-      ...(file.built ? describeBuilt(withBitsNamed(file.built, file.stepIds, project, tools, widths)) : {}),
+      ...(file.built ? { ...describeBuilt(withBitsNamed(file.built, file.stepIds, project, tools, widths)), board: undefined, ...fileBoardSaid(project, file.stepIds, file.built.stock, sides) } : {}),
     })),
     /** The plug or insert file of each inlay, cut from a board of its own. */
     parts: result.parts.map((part) => ({
@@ -1688,7 +1690,7 @@ export const COMMANDS: Command[] = [
       const clash =
         project.id !== host.state().project.id &&
         (await db.listProjects()).some((p) => p.id === project.id);
-      const state = await host.apply({
+      await host.apply({
         type: "openProject",
         project: clash ? { ...project, id: newId() } : project,
       });
@@ -1697,7 +1699,8 @@ export const COMMANDS: Command[] = [
         ...(report.bad.length > 0 ? { modelsLeftOut: report.bad } : {}),
         ...(report.lacking.length > 0 ? { modelsMissing: report.lacking } : {}),
         ...(report.failed !== undefined ? { modelsFailed: report.failed } : {}),
-        ...describeProject(state),
+        // The shapes of a slant first, so that the answer lists them.
+        ...(await shapesKept(host).then(() => describeProject(host.state()))),
       };
     },
   },
@@ -3196,7 +3199,7 @@ export const COMMANDS: Command[] = [
     readOnly: true,
     run: async (input, host) => ({
       types: (input.type ? [input.type as StepType] : STEP_TYPES).map(
-        (type) => type === "turn" && isOnAxis(host.state().project) ? turnSettings(STEP_LABELS[type], SETTING_NOTES.to) : ({
+        (type) => type === "turn" && isOnAxis(host.state().project) ? turnSettings(STEP_LABELS[type], SETTING_NOTES.to, SETTING_NOTES.face) : ({
           type,
           what: STEP_LABELS[type],
           ...(type === "turn" ? { note: TURN_WHAT } : {}),
@@ -3284,7 +3287,9 @@ export const COMMANDS: Command[] = [
       if (type === "turn") {
         const refused = turnAddRefused(input, isOnAxis(project));
         if (refused) throw new CommandError("invalid_input", refused);
-        step = newTurn(input, project.steps, project.base.material, after, isOnAxis(project));
+        const at = after === undefined ? project.steps.length : project.steps.findIndex((s) => s.id === after) + 1;
+        const given = await withFaceAngle(input, project, at, (why) => new CommandError("invalid_input", why));
+        step = newTurn(given, project.steps, project.base.material, after, isOnAxis(project));
         const why = await coreRefuses(project, after === undefined ? [...project.steps, step] : insertAfter(project.steps, after, step));
         if (why) throw new CommandError("invalid_input", why);
       } else if (input.forInlay !== undefined) {
@@ -3451,6 +3456,7 @@ export const COMMANDS: Command[] = [
       }
       // Held to the stock as the material lies where the step is cut.
       const where = stepWhereBy((await sidesFor(state.project)).sides, was.id, state.project);
+      if (was.task.type === "turn") input = await withFaceAngle(input, state.project, state.project.steps.indexOf(was), (why) => new CommandError("invalid_input", why));
       let updated = await withoutOwnDepths(applyStepInput(was, input, state, false, where.thickness), input, state);
       const picked = withThreadMillPicked(was, updated, input.task, state.tools);
       updated = picked.step;
@@ -3550,7 +3556,8 @@ export const COMMANDS: Command[] = [
       const part = (preview: PocketPreview | undefined, rapid: RapidMoves | null | undefined) =>
         preview
           ? {
-              ...describeBuilt(named({ ...preview.built, stock: cardStock(out.project, step.id, preview.built.stock) }), preview.checks),
+              ...describeBuilt(named(preview.built), preview.checks),
+              ...boardSaid(out.project, step.id, preview.built.stock, said.sides),
               ...firstProblems(preview.problems, rapid),
               // Each tab the file leaves: its middle, mm on the drawing as the shapes are (taken back for a step after a turn), and whether it was placed.
               ...tabsOfBuilt(preview.built, said, step.id, out.project.steps),
@@ -3770,7 +3777,7 @@ export const COMMANDS: Command[] = [
       ) => {
         // No text, no file: the core's line stands where the file would.
         if (built.notGivenOut) {
-          notGivenOut.push({ steps, ...fileSide(project.steps, sides, stepIds, stockSizeOf(project)), ...turnsOfFile(project, stepIds), ...describeBuilt(withBitsNamed(built, stepIds, project, host.state().tools, widths), checks), ...firstProblems(problems) });
+          notGivenOut.push({ steps, ...fileSide(project.steps, sides, stepIds, stockSizeOf(project)), ...turnsOfFile(project, stepIds), ...describeBuilt(withBitsNamed(built, stepIds, project, host.state().tools, widths), checks), board: undefined, ...fileBoardSaid(project, stepIds, built.stock, sides), ...firstProblems(problems) });
           return false;
         }
         if (problems.length > 0 && input.withProblems !== true) {
@@ -3902,6 +3909,10 @@ export const COMMANDS: Command[] = [
         enum: [...SEEN_FROM_FACES],
         description: "A face of the material, as it first lay, to look from: the stock as the cuts made standing on that face left it, for an edge cut. Call timeline_build first. Not with from, stepId or against.",
       },
+      seenAtAngle: {
+        type: "number",
+        description: "On the 4th axis, in a list that turns to a slant: the angle of the bar, degrees, to look at the stock with, an angle a step has cut at by `at`. Not with from, stepId, seenFrom or against.",
+      },
       against: {
         type: "boolean",
         description: "Draw the difference from the 3D parts over the stock: material left, material left on sloped faces, cuts into a part by a step tied to the model and by a drawn step. Only for the stock, not a step's own board. Said so where no part is checked.",
@@ -3915,6 +3926,8 @@ export const COMMANDS: Command[] = [
       const below = input.from === "below";
       if (input.seenFrom !== undefined && (input.from !== undefined || input.stepId !== undefined || input.against === true))
         throw new CommandError("invalid_input", "seenFrom is a view of its own: leave from, stepId and against out.");
+      if (input.seenAtAngle !== undefined && (input.from !== undefined || input.stepId !== undefined || input.seenFrom !== undefined || input.against === true))
+        throw new CommandError("invalid_input", "seenAtAngle is a view of its own: leave from, seenFrom, stepId and against out.");
       if (below && input.stepId !== undefined)
         throw new CommandError("invalid_input", "from: below is for the stock, not for a step's own board: leave stepId out.");
       if (below && input.against === true)
@@ -3950,7 +3963,7 @@ export const COMMANDS: Command[] = [
           ...(input.against === true ? { against: "Only the stock is held against the 3D parts, not a step's own board: this picture is drawn without." } : {}),
           what: `${partName(part, step)} of "${step.name}"`,
           upToDate: state.output?.project === state.project,
-          board: rounded(preview.built.stock),
+          ...boardSaid(state.project, step.id, preview.built.stock, (await sidesFor(state.project)).sides),
           deepest: r3(-picture.lowest),
           ...(picture.through ? { cutThrough: true } : {}),
           images: [
@@ -3970,6 +3983,11 @@ export const COMMANDS: Command[] = [
       const snapshot = result.snapshots[at];
       if (input.seenFrom !== undefined) {
         const seen = await seenFromSaid(result, timeline.project, state.lists, at, width, input.seenFrom as import("../core/types").Face);
+        if ("why" in seen) throw new CommandError("invalid_state", seen.why);
+        return seen.said;
+      }
+      if (input.seenAtAngle !== undefined) {
+        const seen = await seenAtAngleSaid(result, timeline.project, state.lists, at, width, input.seenAtAngle);
         if ("why" in seen) throw new CommandError("invalid_state", seen.why);
         return seen.said;
       }
@@ -4430,8 +4448,13 @@ export async function runCommand(
   const given = input ?? {};
   const problem = problemWith(given, command.inputSchema);
   if (problem) throw new CommandError("invalid_input", problem);
+  const guardedHost = guarded(host, (why) => new CommandError("invalid_input", why));
   try {
-    return await command.run(given as Input, guarded(host, (why) => new CommandError("invalid_input", why)));
+    // A part's shapes of a slant are written by a hook on the page, which a command does not wait for: before it and after it.
+    await shapesKept(guardedHost);
+    const answer = await command.run(given as Input, guardedHost);
+    await shapesKept(guardedHost);
+    return answer;
   } catch (e) {
     if (e instanceof CommandError) throw e;
     throw new CommandError("failed", message(e));

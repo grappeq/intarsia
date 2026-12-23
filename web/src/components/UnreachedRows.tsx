@@ -3,6 +3,7 @@
 
 import { useId } from "react";
 import type { PlacedModel } from "../core/types";
+import { hasSlantTurn } from "../model/slant";
 import { reachedAll, unreachedRows, unreachedTotal } from "../model/unreachedRows";
 import { useUnreached } from "../model/useUnreached";
 import { markOf, unreachedMark, useUnreachedMark } from "../state/unreachedMark";
@@ -18,7 +19,7 @@ export function UnreachedRows({ model }: { model: PlacedModel }) {
   const unreached = useUnreached(project, model);
   const marked = useUnreachedMark(project.id);
   const id = useId();
-  const total = unreachedTotal(unreached);
+  const total = unreachedTotal(unreached, hasSlantTurn(project));
   const reached = reachedAll(unreached);
   if (reached !== null) {
     return (

@@ -1,7 +1,9 @@
 // The "!" on the line of a step that waits, and its small text: its shapes are of a side that is not the one it stands on. The
 // sentence is in the mark's title and in the step's own detail.
 
+import { useSyncExternalStore } from "react";
 import type { Step } from "../core/types";
+import { angleNews } from "../model/angleShapes";
 import { waitingOf } from "../model/undersideWaits";
 import { useApp } from "../state/store";
 import { useStepSides } from "../state/useStepSides";
@@ -10,6 +12,7 @@ import { useStepSides } from "../state/useStepSides";
 export function useStepWaiting(step: Step) {
   const { project } = useApp();
   useStepSides();
+  useSyncExternalStore(angleNews.subscribe, angleNews.version);
   return waitingOf(project, step);
 }
 

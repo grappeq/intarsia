@@ -17,6 +17,7 @@ import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
 import { createUnreachedNotes } from "./unreached";
 import { createUndersideKeeper, facesAsked, projectForFaces, withFacesFound } from "./undersides";
+import { anglesAsked, createAngleKeeper, withAnglesFound } from "./angleShapes";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
@@ -86,16 +87,27 @@ async function faceNoted(part: ReadPart, model: PlacedModel, project: Project, f
   return withSetAside(found, part);
 }
 
+/** The core's shapes of a part seen with the bar on the 4th axis turned to `angle`, placed as `model` says, for the bar of `project`. */
+export async function angleNoted(part: ReadPart, model: PlacedModel, project: Project, angle: number): Promise<Found> {
+  const found = await withGiven((withPart) => core.call("modelFeaturesOfAngle", model.fingerprint, model, bodyRange(part, model.body), projectForFaces(project), angle, sent(part, withPart)));
+  return withSetAside(found, part);
+}
+
+/** `angleNoted` of a model, its part read or kept. */
+export const shapesOfAngle = async (model: PlacedModel, project: Project, angle: number): Promise<Found> => angleNoted(await partOf(model.fingerprint), model, project, angle);
+
 /**
  * The core's shapes of a part and what it found that is no shape, with, for each face a turn of the open project brings up or a step
- * holds shapes of (the underside and the edges), its shapes seen from there after those of the face first up. What a part's shapes are
+ * holds shapes of (the underside and the edges) and each slant angle of a bar on the axis, its shapes seen from there after those of the face first up. What a part's shapes are
  * written from.
  */
 async function featuresBoth(part: ReadPart, model: PlacedModel): Promise<Found> {
   const top = await featuresNoted(part, model);
   const project = host()?.state().project;
   const faces = project?.design ? facesAsked(project) : [];
-  return withFacesFound(top, project ? faces.map((face) => [face, () => faceNoted(part, model, project, face)] as const) : []);
+  const found = await withFacesFound(top, project ? faces.map((face) => [face, () => faceNoted(part, model, project, face)] as const) : []);
+  const angles = project?.design ? anglesAsked(project) : [];
+  return withAnglesFound(found, project ? angles.map((angle) => [angle, () => angleNoted(part, model, project, angle)] as const) : []);
 }
 
 /** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
@@ -120,6 +132,12 @@ export const undersideKeeper = createUndersideKeeper(
   (model, note) => featureNotes.say(model, note),
 );
 
+/** A part's shapes of the slant angles of a bar on the axis, through the core: see `createAngleKeeper`. */
+export const angleKeeper = createAngleKeeper(
+  async (model, project, angle) => (await shapesOfAngle(model, project, angle)).shapes,
+  (model, note) => featureNotes.say(model, note),
+);
+
 /** What `rewriteShapes` works with in the app: the reader, the core, and the open project as `app` has it, changed as one step to undo. */
 export function writingTo(app: Host): Writing {
   return {
@@ -140,6 +158,7 @@ export function lookAgain(fingerprint: string): void {
   featureNotes.lookAgain(fingerprint);
   unreachedNotes.lookAgain();
   undersideKeeper.again();
+  angleKeeper.again();
 }
 
 /** What `replaceModel` works with in the app: as `bringingTo`, with the core's placing and matching for a new version of a part's file. */

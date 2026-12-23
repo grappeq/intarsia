@@ -33,17 +33,22 @@ function moveRefused(move: unknown, where: string): Refusal {
   return null;
 }
 
+const isDirection = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n)) && v.some((n) => n !== 0);
+
 /** What in a turn's task is refused, in plain words: one form only, and each field one that makes a lie. Null for no task, or a good one. */
-export function turnTaskRefused(task: Record<string, unknown> | undefined): Refusal {
+export function turnTaskRefused(task: Record<string, unknown> | undefined, axis = false): Refusal {
   if (task === undefined) return null;
+  // face is of the 4th axis alone, and is listed there alone; on the bed it is refused by the command.
+  const keys: readonly string[] = axis ? [...TURN_TASK_KEYS, "face"] : TURN_TASK_KEYS;
   for (const key of Object.keys(task)) {
-    if (!(TURN_TASK_KEYS as readonly string[]).includes(key)) return `task.${key} is not a setting of a turn. It has: ${TURN_TASK_KEYS.join(", ")}.`;
+    if (key !== "face" && !keys.includes(key)) return `task.${key} is not a setting of a turn. It has: ${keys.join(", ")}.`;
   }
   const one = task.about !== undefined || task.angle !== undefined;
   const faces = task.up !== undefined || task.front !== undefined;
-  const forms = [one, task.moves !== undefined, faces, task.to !== undefined].filter(Boolean).length;
-  if (forms > 1) return "Give a turn one way only: about and angle (one move), moves (in order), or up and front (the way the material is to lie), or on the 4th axis to (an angle). Not two of them together.";
+  const forms = [one, task.moves !== undefined, faces, task.to !== undefined, task.face !== undefined].filter(Boolean).length;
+  if (forms > 1) return "Give a turn one way only: about and angle (one move), moves (in order), or up and front (the way the material is to lie), or on the 4th axis to (an angle) or face (the face to bring up). Not two of them together.";
   if (task.to !== undefined && !(typeof task.to === "number" && Number.isFinite(task.to))) return `task.to is the angle the bar is turned to, in degrees: ${JSON.stringify(task.to)} is no number.`;
+  if (task.face !== undefined && !isDirection(task.face)) return `task.face is the direction a face looks out to in the material as it first lay, three numbers [x, y, z]: ${JSON.stringify(task.face)} is none.`;
   if (task.about !== undefined && !AXES.includes(task.about as string)) return aboutRefused(task.about);
   if (task.angle !== undefined && !ANGLES.includes(task.angle as number)) return angleRefused(task.angle);
   if (task.moves !== undefined) {

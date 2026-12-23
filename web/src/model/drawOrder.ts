@@ -3,7 +3,18 @@
 // size and the slope of its faces is capped just under it, and the slope's fill and hatch would otherwise cover the bevel's line.
 // Free of the window, so that it can be tested.
 
-import type { Feature } from "../core/types";
+import type { Feature, Ring } from "../core/types";
+
+/** The area a ring holds. */
+export function ringArea(ring: Ring): number {
+  let sum = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x0, y0] = ring[i];
+    const [x1, y1] = ring[(i + 1) % ring.length];
+    sum += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(sum) / 2;
+}
 
 type Drawn = { depth: number; area: number; part?: number; feature?: Pick<Feature, "kind"> };
 

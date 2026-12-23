@@ -105,11 +105,11 @@ describe("turns on the axis", () => {
     expect(addedTurn(board()).task).toEqual({ type: "turn", about: "y", angle: 180 });
   });
 
-  it("take quarter angles only", () => {
+  it("take any angle, kept as the core keeps it", () => {
     const p = { ...bar(), steps: [turn("t", { to: 90 }), newStep("pocket", [], [], DEFAULT_SETUP)] };
     expect(ok(turnTo(p, "t", 180)).steps[0].task).toEqual({ type: "turn", to: 180 });
-    expect(why(turnTo(p, "t", 30))).toContain("0°, 90°");
-    expect(why(turnTo(p, "t", 360))).not.toBe("");
+    for (const [to, kept] of [[30, 30], [22.5, 22.5], [360, 0], [-90, 270], [359.9996, 0], [30.00049, 30]]) expect(ok(turnTo(p, "t", to)).steps[0].task).toEqual({ type: "turn", to: kept });
+    for (const to of [NaN, Infinity]) expect(why(turnTo(p, "t", to))).toContain("number of degrees");
     expect(why(turnTo(p, p.steps[1].id, 90))).toContain("no turn");
     expect(why(turnTo(board(), "t", 90))).toContain("bed");
   });

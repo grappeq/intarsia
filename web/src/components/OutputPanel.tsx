@@ -12,6 +12,7 @@ import "./givenOut.css";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
 import { cardStock, cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { barOf } from "../state/axisWords";
+import { useStepSides } from "../state/useStepSides";
 import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
@@ -241,6 +242,8 @@ function boardName(part: Part, step: Step): string {
 function PartCard(props: { stepId: string; part: Part; name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
   const { preview, name, board } = props;
   const { project } = useApp();
+  // At a slant the size the card says is the core's, of the step's side.
+  const sides = useStepSides();
   // A rapid move through material has its own alert; the other problems stay in a list.
   const others = preview.problems.filter((p) => p.kind !== "rapid");
   const { built } = preview;
@@ -256,7 +259,7 @@ function PartCard(props: { stepId: string; part: Part; name: string; board: stri
         </button>
       </header>
       <p className="hint file-facts">
-        {board} {fileFacts(cardStock(project, props.stepId, built.stock), built.stats, barOf(project) === "round")}
+        {board} {fileFacts(cardStock(project, props.stepId, built.stock, sides.find((s) => s.stepId === props.stepId)), built.stats, barOf(project) === "round")}
       </p>
 
       {hasRapid(preview.problems) && (

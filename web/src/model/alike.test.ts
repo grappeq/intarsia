@@ -308,3 +308,13 @@ describe("bevels along part of an edge alike", () => {
     expect(alikeToAdd(tied("chamfer", [1]), d, 1)).toEqual([2]);
   });
 });
+
+describe("holes of a direction on the 4th axis", () => {
+  it("are alike to those of the same angle alone", () => {
+    const at = (id: number, mark: string) => hole(id, { key: `${mark}hole@${id}` });
+    expect(isAlike(at(1, "a30:"), at(2, "a30:"))).toBe(true);
+    expect(isAlike(at(1, "a30:"), at(2, "a45:"))).toBe(false);
+    expect(isAlike(at(1, "a30:"), at(2, ""))).toBe(false);
+    expect([...alikeGroups([at(1, "a30:"), at(2, ""), at(3, "a30:")])]).toEqual([[1, [3]], [3, [1]]]);
+  });
+});

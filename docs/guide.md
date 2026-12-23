@@ -1779,12 +1779,26 @@ pick. A bar too long or too wide for the module is refused, and so is the switch
 holds a turn of the other kind: turns are never converted. A new project's page is 150 mm deep,
 so make it 92 mm or less first, or pick a round bar.
 
-**Turns.** **Turn** adds a turn on the axis, to the next quarter: 0°, 90°, 180° or 270°,
-counted from how the bar first lay. The list says "On the axis, to 90°". The machine makes it
-inside the file, so nothing is done by hand and the file does not end there. A slant is not
-built yet. Drawn shapes are cut with the bar at 0° or 180°; at 90° or
-270° a step with drawn shapes says it cannot be cut there.
-A glue-up, a sawing off, an inlay and locating holes are cut with the stock on the bed.
+**Turns.** **Turn** adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
+any angle, counted from how the bar first lay, the chips give 0°, 90°, 180° and 270°, and **Bring a
+face up** takes a face of a part clicked in 3D. A face that leans along the bar is refused with the
+nearest angle. The list says "On the axis, to 30°". The machine makes the turn inside the file, so
+nothing is done by hand and the file does not end there. Drawn shapes are cut with the bar at 0° or
+180°; at 90° or 270° a step with drawn shapes says it cannot be cut there. A glue-up, a sawing off,
+an inlay and locating holes are cut with the material on the bed.
+
+**At a slant** (any angle but those four):
+
+- Built: a facing of all of the bar, and a drilling or a pocket on a part's shapes seen at that
+  angle, with depths from the part. Every other step is refused in words.
+- The part's shapes of that angle are written by themselves, and written again when the part, the
+  bar or the material's size changes.
+- Headings and a step's file say how large the bar is as it lies. **Look from** offers each angle
+  that was cut. The material may be shown a little fuller than it is, and the view says how much.
+- The part is checked at the angle where its shapes and the bar as seen from there are at hand;
+  else the side is named as not checked.
+- In a list with a slant, what is left between the sides, what still joins and the tabs held are
+  not worked out.
 
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds the module's sizes. All but
 one are filled for the Carvera Air's module from the Controller's drawing and marked **not
@@ -1800,12 +1814,14 @@ stands what is to be done at the Controller before a run: the Z probe ticked, th
 4th axis with 0 and 0 typed, any levelling cleared, and A0 set with the face first up level (and
 left where it was, for a file that does not begin at the first cut).
 
-**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut` and `tailstock`;
-`step_add` and `step_update` take a turn as `to`; `project_get` says how the bar is held
-(`holding`) and each step's `angle`; `machine_get` and `machine_set` read and set the module's
-sizes and the holder's width (the page asks you to allow a change); `gcode_export` writes
-nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
-to.
+**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut` and `tailstock`.
+`step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
+looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).
+`project_get` says how the bar is held (`holding`), each step's `angle`, and the `angle` of a
+part's shape seen at a slant, whose place is on the page of that angle. `stock_render` takes
+`seenAtAngle` for an angle that was cut. `machine_get` and `machine_set` read and set the module's
+sizes and the holder's width (the page asks you to allow a change). `gcode_export` writes nothing
+and lists each file in `notGivenOut` with the line, its steps and the angles it turns to.
 
 ### The stock, step by step
 

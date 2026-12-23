@@ -10,6 +10,7 @@
 // far outward they reach is the page's.
 
 import type { MaterialHeld, Project } from "../core/types";
+import { isSlantAngle } from "./slant";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 
 /** How far the chuck's body is drawn outward from the bar's low end, mm. */
@@ -40,8 +41,11 @@ export interface AxisView {
   /** The chuck: its body outward from the bar's low end, and over the bar the stretch it reaches to (null where that is not said, or 0). */
   chuck: { body: Span; over: Span | null };
   tailstock: Span | null;
-  /** The mark over the stretch in the chuck: a box's section for a rectangular bar, a round bar's radius. Null where there is no stretch. */
-  band: ({ to: number } & ({ round: true; radius: number } | { round: false; deep: number; high: number })) | null;
+  /**
+   * The mark over the stretch in the chuck: a box's section for a rectangular bar, a round bar's radius. Null where there is no stretch.
+   * `tilt`: at a slant, how far that section is turned about the axis, radians; at a quarter angle its sides have changed places instead.
+   */
+  band: ({ to: number } & ({ round: true; radius: number } | { round: false; deep: number; high: number; tilt?: number })) | null;
   /** The circle the bar sweeps, about the axis at the bar's free end; null while no turn is open. */
   circle: { x: number; radius: number } | null;
   /** The blue mark of the face first up, turned with the bar: a rectangular bar's edge along it, on a round bar the line where its top was. */
@@ -62,29 +66,47 @@ export function sectionLying(thickness: number, first: { depth: number; thicknes
   return swapped ? { deep: first.thickness, high: first.depth } : { deep: first.depth, high: first.thickness };
 }
 
+/** The nine numbers of a lie (`lieKey`), or of a slant's rotation (`lieShownKey`); null for the first lie. */
+const rows = (lie: string): number[] | null => {
+  const m = lie === "" ? null : lie.split(",").map(Number);
+  return m && m.length === 9 ? m : null;
+};
+
+/** True where the stock drawn lies at a slant: its rotation is not all whole numbers. */
+export const isSlantLie = (lie: string): boolean => !!rows(lie)?.some((v) => !Number.isInteger(v));
+
 /** `[y, z]` about the axis as the bar first lay, turned as `lie` says (`lieKey`: nine numbers row by row, empty for the first lie). */
 function turned(lie: string, y: number, z: number): [number, number] {
-  const m = lie === "" ? null : lie.split(",").map(Number);
-  return m && m.length === 9 ? [m[4] * y + m[5] * z + 0, m[7] * y + m[8] * z + 0] : [y, z];
+  const m = rows(lie);
+  return m ? [m[4] * y + m[5] * z + 0, m[7] * y + m[8] * z + 0] : [y, z];
 }
 
 /**
  * What to draw for `held`, of a stock that stood `first.depth` deep and `first.thickness` high and is `thickness` high as it lies.
  * Null on the bed, and while the core has not said where no tool goes. `turnOpen`: a turn of the axis is open in the list.
- * `lie`: how the stock drawn lies against how it first lay (`lieKey`).
+ * `lie`: how the stock drawn lies against how it first lay (`lieShownKey`). At a slant the axis is in the middle of the page the stock
+ * is drawn on, `seenDepth` deep and `thickness` high as the core says it; without that depth nothing is drawn.
  */
-export function axisView(held: MaterialHeld | undefined, first: { depth: number; thickness: number }, thickness: number, turnOpen: boolean, lie = ""): AxisView | null {
+export function axisView(held: MaterialHeld | undefined, first: { depth: number; thickness: number }, thickness: number, turnOpen: boolean, lie = "", seenDepth?: number): AxisView | null {
   if (!held || held.held !== "axis" || !held.noToolGoes || held.length === null || held.length === undefined) return null;
   const length = held.length;
-  const { deep, high } = sectionLying(thickness, first);
+  const slant = isSlantLie(lie) ? rows(lie) : null;
+  if (slant && !(seenDepth !== undefined && seenDepth > 0)) return null;
+  const { deep, high } = slant ? { deep: seenDepth!, high: thickness } : sectionLying(thickness, first);
   const [y, z] = [deep / 2, -high / 2];
   const { chuck, tailstock } = held.noToolGoes;
   const reach = chuck.reachesTo === null || chuck.reachesTo <= 0 ? 0 : chuck.reachesTo;
   const stretch = held.inChuck === null || held.inChuck === undefined ? 0 : Math.min(held.inChuck, length);
   const tail: Span | null = tailstock && tailstock.beginsAt !== null ? { from: tailstock.beginsAt, to: tailstock.beginsAt + TAILSTOCK_BODY, radius: tailstock.diameter / 2 } : null;
   const circle = turnOpen && held.sweptDiameter ? { x: length + 0.5, radius: held.sweptDiameter / 2 } : null;
+  // A rectangular bar's own section, turned with it at a slant; the page's box is wider and higher than the bar there.
+  const section = slant ? { deep: first.depth, high: first.thickness } : { deep, high };
   const band: AxisView["band"] =
-    stretch > 0 ? (held.bar === "round" ? { to: stretch, round: true, radius: high / 2 + PROUD } : { to: stretch, round: false, deep: deep + 2 * PROUD, high: high + 2 * PROUD }) : null;
+    stretch > 0
+      ? held.bar === "round"
+        ? { to: stretch, round: true, radius: high / 2 + PROUD }
+        : { to: stretch, round: false, deep: section.deep + 2 * PROUD, high: section.high + 2 * PROUD, ...(slant ? { tilt: Math.atan2(slant[7], slant[4]) } : {}) }
+      : null;
   // Just proud of the bar, so that it is not lost in the surface it lies on; hidden behind the bar it is not seen, as any line.
   const [markY, markZ] = held.bar === "round" ? turned(lie, 0, first.thickness / 2 + PROUD) : turned(lie, -first.depth / 2 - PROUD, first.thickness / 2 + PROUD);
   const mark: AxisView["mark"] = { from: [stretch, y + markY, z + markZ], to: [length, y + markY, z + markZ], round: held.bar === "round" };
@@ -139,6 +161,10 @@ export function boxDistance(direction: Point, size: Point, fov: number, aspect: 
   }
   return distance;
 }
+
+/** What the 3D view of the parts says while a turn to a slant is open: it has no slant to draw, and faces are picked on the bar as it first lay. */
+export const slantDrawn = (task: { type: string; to?: number } | undefined): string | null =>
+  task?.type === "turn" && task.to !== undefined && isSlantAngle(task.to) ? "Drawn as the bar first lay" : null;
 
 /** The line under the view: what the marks drawn are. `stockShown`: the marks on the stock are hidden with it. */
 export function axisCaption(view: AxisView, stockShown = true): string {

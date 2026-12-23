@@ -7,8 +7,12 @@ import type { Project, ShapeCut, SimProblem, StepSide } from "../core/types";
 import { hasRapid } from "../model/rapid";
 import { rapidMoves, type RapidMoves } from "../model/rapidMoves";
 import { isTied } from "../model/tie";
+import { sidesQuestion } from "../state/sidesAsked";
 import { sidesKey } from "../state/turn";
 
+/** The sides the groups' words go by: asked with the drawing at a slant, where the size of a part's side hangs on it (`sidesQuestion`). */
+export const rapidSides = (project: Project): Promise<StepSide[]> =>
+  sidesKey(project.steps) === "" ? Promise.resolve([]) : core.call("stepSides", sidesQuestion(project)).catch(() => []);
 
 /**
  * The rapid moves of `problems`, a step's, in `project`: with no group named until the core has said the step's cuts, and for a
@@ -22,8 +26,7 @@ export function useRapidMoves(problems: readonly SimProblem[], project: Project,
     if (!ask) return;
     let current = true;
     // The sides say how the material lies where the step is cut, which the words of a part that stands low are of.
-    const sides = sidesKey(project.steps) === "" ? Promise.resolve([] as StepSide[]) : core.call("stepSides", { ...project, design: null }).catch(() => [] as StepSide[]);
-    Promise.all([core.call("stepCuts", project as Project, stepId), sides])
+    Promise.all([core.call("stepCuts", project as Project, stepId), rapidSides(project)])
       .then(([answer, lying]) => current && setKnown({ project, stepId, cuts: answer && "cuts" in answer ? answer.cuts : null, sides: lying }))
       .catch(() => current && setKnown({ project, stepId, cuts: null, sides: [] }));
     return () => {

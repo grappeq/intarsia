@@ -7,7 +7,7 @@ import { coreAngle } from "../model/slant";
 
 export { lieOfAngle } from "../model/lie";
 
-/** The angles a bar is turned to: quarter turns only, for now. */
+/** The quarter angles, which the turn's panel offers as chips. A turn may be to any angle. */
 export const QUARTER_ANGLES = [0, 90, 180, 270] as const;
 
 /** True for a turn on the 4th axis. */

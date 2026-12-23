@@ -22,9 +22,9 @@ import { clearsOf, DOWN_TO_PART_ONLY, firstBit, heldToLine, holdsSlope, leastDee
 import { LEVEL_LOST, levelRows, pointedLevel, pointedWhole, pointingAt, targetOf, targetOfMembers, withShapeTakenOut, type Target } from "../model/levels";
 import { pieceOffers, pieceTarget, pieceWords, withPiecesAdded, type PieceOffer } from "../model/pieceOffers";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, withShapesAdded, type FocusAfter, type TableRow } from "../model/alike";
-import { faceUpAt } from "../model/shapeFaces";
+import { faceUpAt, sideAt, slantShown } from "../model/shapeFaces";
 import { sidesNow } from "../model/sidesNow";
-import { useStepThickness } from "../state/useStepThickness";
+import { useStepWhere } from "../state/useStepThickness";
 import { fmt, resolveTool } from "../state/model";
 import { useStepSides } from "../state/useStepSides";
 import { message, useApp, useDispatch } from "../state/store";
@@ -186,7 +186,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const tie = tieOf(step);
   const design = project.design;
   // The stock's thickness as the material lies where this step is cut: with an edge up, the depth of the stock along it, not the first lie's.
-  const thick = useStepThickness(step);
+  const where = useStepWhere(step);
+  const thick = where.thickness;
   const type = step.task.type;
   const down = clearsOf(step) === "part" && offersDownToPart(step, design);
   // Wood is of use to a row that takes a start or an end: not a chamfer's, and not a pocket that clears down to the part.
@@ -248,7 +249,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   // What a step can add of shapes alike: asked again only when what it depends on changes.
   // Of the face up where the step stands: shapes of another face are none to add.
   const stepSides = useStepSides();
-  const faceUp = faceUpAt(sidesNow(stepSides, project.steps), step.id, project.steps) ?? "top";
+  const sidesThere = sidesNow(stepSides, project.steps);
+  const sideThere = sideAt(sidesThere, step.id, project.steps);
+  const faceUp = sideThere?.face === null && sideThere.angle !== undefined ? slantShown(sideThere.angle) : (faceUpAt(sidesThere, step.id, project.steps) ?? "top");
   const offers = useMemo(() => alikeOffers(step, design, faceUp), [step.regionIds, step.task.type, tie !== undefined, design, faceUp]); // eslint-disable-line react-hooks/exhaustive-deps
   // What a pocket can add of the pieces of a level it holds some of: by row, asked again as the rows change.
   const pieces = useMemo(() => (groups && !down ? pieceOffers(step, design, groups) : undefined), [groups, down, step, design]);
@@ -415,7 +418,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           </div>
           {heldTo && <p className="hint">{heldTo}</p>}
           {levels && <p className="hint">{levels}</p>}
-          {slopes.length > 0 && (
+          {slopes.length > 0 && where.sized !== false && (
             <DepthTable
               step={step}
               groups={slopes}
@@ -465,7 +468,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           <span />
         </div>
       )}
-      {!down && takesRows && groups && made && (groups.length > 0 || made.plain.length > 0) && (
+      {!down && takesRows && where.sized !== false && groups && made && (groups.length > 0 || made.plain.length > 0) && (
         <DepthTable
           step={step}
           groups={groups}

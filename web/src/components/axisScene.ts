@@ -99,6 +99,7 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     else {
       const geometry = new THREE.BoxGeometry(band.to, band.deep, band.high);
       geometry.translate(band.to / 2, 0, 0);
+      if (band.tilt !== undefined) geometry.rotateX(band.tilt);
       mark = new THREE.Mesh(geometry, material);
     }
     mark.renderOrder = 1;

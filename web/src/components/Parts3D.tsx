@@ -17,6 +17,7 @@ import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
+import { slantDrawn } from "../model/axisView";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
 import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
@@ -24,6 +25,7 @@ import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { bringsUp } from "../state/bringUp";
+import { bringAsk } from "../state/bringAsk";
 import { usePartTurns } from "./partTurns";
 import type { KeptCamera } from "./Viewer3D";
 
@@ -83,6 +85,9 @@ interface Live {
   marked: { model: number; face?: number } | null;
   /** Opens "Bring this face up" at a place in the window, for a face looking out as `normal` in the view. */
   askFace: (x: number, y: number, normal: Vec3) => void;
+  /** Whether the open turn on the 4th axis waits for a face, and the face clicked, looking out as `normal` in the view. */
+  bringing: () => boolean;
+  bringFace: (normal: Vec3) => void;
 }
 
 /** What the component can ask of the scene it has made. */
@@ -201,6 +206,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     writing: turns.isWriting,
     marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
     askFace: (x, y, normal) => bringsUp(project) && setFaceMenu({ x, y, direction: firstDirection(lay, normal) }),
+    // While the open turn asks for a face to bring up: the face clicked goes to it, as a direction of the material as it first lay.
+    bringing: () => turnOpen && activeStepId !== null && bringAsk.stepId() === activeStepId,
+    bringFace: (normal) => bringAsk.take(firstDirection(lay, normal)),
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
   // without making the scene anew.
@@ -656,9 +664,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const canvas = renderer.domElement;
       const now = live.current;
       // While shapes are picked: what the face under the pointer is picked as, or why it is none.
-      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at, reach) : null;
+      const aim = !now.editing && !now.bringing() && part !== null && now.pickable(part) ? aimOf(part, triangle, at, reach) : null;
       if (!now.editing) point(aim && "target" in aim ? aim.target : null);
-      canvas.style.cursor = handle
+      canvas.style.cursor = now.bringing()
+        ? part !== null
+          ? "crosshair"
+          : ""
+        : handle
         ? handle.off
           ? "not-allowed"
           : "pointer"
@@ -809,7 +821,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         return;
       }
       if (!ended || turning) return;
-      const { handle, part, triangle, at, reach } = look(e);
+      const { handle, part, triangle, at, reach, normal } = look(e);
+      if (live.current.bringing()) {
+        if (!ended.moved && part !== null && normal) live.current.bringFace(normal);
+        return;
+      }
       if (handle) {
         if (!ended.moved && !handle.off && live.current.editing) turn(handle);
         return;
@@ -823,7 +839,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     // Two clicks on a part while shapes are picked take it whole, by its outline, with all its levels.
     const onDouble = (e: MouseEvent) => {
-      if (live.current.editing || turning) return;
+      if (live.current.editing || live.current.bringing() || turning) return;
       const { handle, part } = look(e);
       if (handle || part === null || !live.current.pickable(part)) return;
       const action = wholeAction(live.current.regionsOf(part), live.current.yields);
@@ -966,7 +982,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     if (poseIsReset(swingLive, turnOpen)) view.current?.resetPose();
   });
 
-  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading);
+  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null);
   return (
     <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts in it">
       {note && <p className="parts-3d-note">{note}</p>}

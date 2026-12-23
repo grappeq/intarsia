@@ -2,6 +2,7 @@
 // freeze the page. Structured values cross into the core as JSON text.
 
 import init, * as wasm from "../wasm/inlay_wasm";
+import { createAngleCalls } from "./angleCalls";
 import { createPace } from "./calls";
 import { rangeOf } from "../model/bodies";
 import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
@@ -11,7 +12,7 @@ import { giveMaps, snapshotsOf, type TimelineSnapshots } from "../model/maps";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
 import type { FoundShape } from "./types";
 
-/** The stock timeline last made and the project text it was made for, kept for `seenFrom`. */
+/** The stock timeline last made and the project text it was made for, kept for `seenFrom` and `seenAtAngle`. */
 let held: { text: string; timeline: ReturnType<typeof wasm.stockTimeline> } | null = null;
 
 /** The call that is going on, for its words of progress to be sent under. */
@@ -63,6 +64,7 @@ function later(name: "modelRefitted" | "matchFeatures"): (...args: unknown[]) =>
 }
 
 const api: CoreApi = {
+  ...createAngleCalls(wasm, () => held?.text ?? null, asked),
   coreVersion: () => wasm.coreVersion(),
   importSvg: (text, sourceName, gap) => JSON.parse(wasm.importSvg(text, sourceName, gap)),
   importDxf: (bytes, sourceName, gap) => JSON.parse(wasm.importDxf(bytes, sourceName, gap)),

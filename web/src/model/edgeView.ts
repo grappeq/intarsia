@@ -4,7 +4,7 @@
 // core's `facePage`.
 
 import type { BarShape, Face, Ring } from "../core/types";
-import { axisLieWords } from "../state/axisList";
+import { axisLieWords, slantMm } from "../state/axisList";
 import { fmt } from "../state/model";
 import { PAGE_LIE, sizeLying } from "./lie";
 import { faceShort } from "./lie";
@@ -73,6 +73,16 @@ export function pageSize(page: { width: number; depth: number; thickness: number
 
 /** What the page and its shapes are of, for a screen reader: "the back edge's page", and on the axis "the back face". */
 export const pageName = (face: Face, onAxis: boolean): string => (onAxis ? `the ${faceShort(face).replace(/ edge$/, "")} face` : `the ${face} edge's page`);
+
+/** The line under the page of a slant: "Side 2: at 30°, from above. Drawing here comes later." */
+export const slantNote = (side: number, angle: number): string => `Side ${side}: at ${angle}°, from above. Drawing here comes later.`;
+
+/** The sizes under the page of a slant, which are the core's. */
+export const slantSize = (size: readonly [number, number, number], bar: BarShape): string =>
+  bar === "round" ? `${slantMm(size[0])} mm long, ${slantMm(size[1])} across` : `${slantMm(size[0])} mm long, ${slantMm(size[1])} wide, ${slantMm(size[2])} tall as it stands`;
+
+/** Why Edit is greyed at a slant. */
+export const slantGreyed = (angle: number): string => `Drawing at ${angle}° comes later`;
 
 /** Why Edit is greyed while an edge's page is shown: no drawing is made on it yet. */
 export const EDIT_GREYED = "Drawing on an edge's page comes later";

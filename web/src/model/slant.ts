@@ -1,7 +1,7 @@
 // A slant: a bar on the 4th axis at an angle that is none of 0, 90, 180 and 270, which are four of the 24 lies. The page's arithmetic of
 // lies (`lie.ts`) has no slant in it, so whatever reads how the material lies asks here first. Free of the window and of the core.
 
-import type { Project, Step } from "../core/types";
+import type { Project, Step, StepSide } from "../core/types";
 
 /**
  * The angle as the core keeps it (`axis/angle.rs`): within one turn, to a thousandth of a degree. Every angle of a turn the page compares,
@@ -37,3 +37,12 @@ export const turnedWords = (angle: number | undefined): string => (angle === und
 /** A size as the core says it, where all of it is there: width, depth and thickness, mm. */
 export const sizeSaid = (size: readonly number[] | undefined): [number, number, number] | null =>
   size && size.length === 3 && size.every((v) => Number.isFinite(v) && v > 0) ? [size[0], size[1], size[2]] : null;
+
+/**
+ * The angle and the size of a step as the core says them (`stepSides`): `angle` null on the bed, `slant` where no face is up, and
+ * `size` (width, depth, thickness) null where the core has not said all of it. At a slant there is no other source of the size.
+ */
+export function saidOfStep(side: Pick<StepSide, "face" | "angle" | "size"> | undefined | null): { angle: number | null; slant: boolean; size: [number, number, number] | null } {
+  const angle = side?.angle === undefined ? null : coreAngle(side.angle);
+  return { angle, slant: side?.face === null || (angle !== null && isSlantAngle(angle)), size: sizeSaid(side?.size) };
+}

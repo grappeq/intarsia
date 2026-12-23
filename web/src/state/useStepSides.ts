@@ -5,20 +5,21 @@ import { core } from "../core/client";
 import type { Project, StepSide } from "../core/types";
 import { useApp } from "./store";
 import { sidesCache } from "./sidesCache";
-import { sidesKey, type SideShown } from "./turn";
+import { sidesAskedKey, sidesQuestion } from "./sidesAsked";
+import type { SideShown } from "./turn";
 
 /**
  * The sides of a project's steps, in the order of the list. Empty for a list with no turn, where every step is on side 1 and the
  * core is not asked. Asked once for a list however many ask, and asked anew only when the steps' order, a turn or a suppression
- * changes; the answer for the project's earlier list stays until the new one comes, so that headings do not blink as a step is
+ * changes (at a slant, the bar's size too); the answer for the project's earlier list stays until the new one comes, so that headings do not blink as a step is
  * dragged, and the answer of another project is never shown. When the core fails, no sides.
  */
 export function useSidesOf(project: Project): SideShown[] {
-  const key = sidesKey(project.steps);
+  const key = sidesAskedKey(project);
   const scope = project.id;
   useEffect(() => {
-    // Without the drawing, which the sides do not read and a large project has much of.
-    sidesCache.ask(scope, key, () => core.call("stepSides", { ...project, design: null }));
+    // Without the drawing, which a large project has much of, but at a slant (`sidesQuestion`).
+    sidesCache.ask(scope, key, () => core.call("stepSides", sidesQuestion(project)));
     // The project as a whole changes with every edit; only what the sides read is watched.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, key]);

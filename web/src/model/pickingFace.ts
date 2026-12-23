@@ -8,7 +8,8 @@ import { isTurn } from "../state/turn";
 import { isFirstLie, lieOf } from "./lying";
 import { standing, upOf, type Rot } from "./lie";
 import { lieBefore, lieWouldBe } from "../state/turnPanel";
-import { faceUpAt, otherFaceComesUp } from "./shapeFaces";
+import { faceUpAt, otherFaceComesUp, slantShown, type ShownFace } from "./shapeFaces";
+import { coreAngle, isSlantAngle } from "./slant";
 
 /** What the view shows: the side of the list, the face of the material it has up, and how the material lies. */
 export interface PickView {
@@ -18,12 +19,18 @@ export interface PickView {
   lie: Rot | null;
   /** Set while a turn step is open: the lie is that turn's, worked out from the steps, and the view is of the material as it lies after it. */
   turn?: true;
+  /** Set on a side of a bar on the axis at a slant: no face is up, and the shapes are those of this angle (`shownBy`). `face` is then not to be read. */
+  angle?: number;
 }
+
+/** What the view shows the shapes of. */
+export const shownBy = (view: PickView): ShownFace => (view.angle === undefined ? view.face : slantShown(view.angle));
 
 /** The first side, as every list with no turn has it. */
 export const FIRST_VIEW: PickView = { side: 1, face: "top", lie: null };
 
 const viewOfSide = (side: StepSide): PickView => {
+  if (side.face === null && side.angle !== undefined && isSlantAngle(side.angle)) return { side: side.side, face: "top", lie: null, angle: coreAngle(side.angle) };
   const lie = lieOf(side.rotation);
   if (!lie || side.face === null) return FIRST_VIEW;
   // The face first up or underneath up is shown as it lies, spun or not; a side on an edge by its own page (`components/EdgePage.tsx`), the

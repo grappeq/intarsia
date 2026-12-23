@@ -3,7 +3,7 @@
 
 import { useEffect } from "react";
 import { useApp, useDispatch } from "../state/store";
-import { undersideKeeper } from "./live";
+import { angleKeeper, undersideKeeper } from "./live";
 
 /** Keeps the open project's parts' undersides, whenever the project changes. */
 export function useUndersides(): void {
@@ -11,5 +11,6 @@ export function useUndersides(): void {
   const dispatch = useDispatch();
   useEffect(() => {
     undersideKeeper(project, (update) => dispatch({ type: "updateProject", update }));
+    angleKeeper(project, (update) => dispatch({ type: "updateProject", update }));
   }, [project, dispatch]);
 }
