@@ -7,6 +7,11 @@ import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
+import "./axis3d.css";
+import { axisView } from "../model/axisView";
+import { useMaterialHeldOf } from "../state/useMaterialHeld";
+import { isAxisTurn } from "../state/axisTurn";
+import { AXIS_METAL, buildAxis } from "./axisScene";
 import type { LookChoice } from "../model/lookFaces";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
@@ -157,8 +162,19 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   useEffect(() => setUpTo(null), [preview.path]);
 
   // The rapid moves through material among the pieces of the path, and the one in hand if it is of this file.
-  const { rapidHand } = useApp();
+  const { rapidHand, stage, timeline, project, activeStepId } = useApp();
   const dispatch = useDispatch();
+  // A bar on the 4th axis, in the view of the stock step by step: the chuck and the tailstock about the axis, as the project was when the
+  // stock was worked out; the circle swept while a turn on the axis is open in the list.
+  const made = stage === "timeline" ? (timeline?.project ?? project) : project;
+  const held = useMaterialHeldOf(made);
+  const open = project.steps.find((s) => s.id === activeStepId);
+  const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
+  const designDepth = made.design ? made.design.height * made.design.scale : 0;
+  const axisKey =
+    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen)) : "null";
+  // The same sizes give the same object, so that the view is not made anew for nothing.
+  const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof axisView>, [axisKey]);
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);
   const rapidTotal = useMemo(() => rapidOf(preview.problems).length, [preview.problems]);
   const hand: ProblemPiece | undefined = scope !== undefined && rapidHand?.scope === scope ? hot.find((h) => h.n === rapidHand.n && h.problem.line === rapidHand.line) : undefined;
@@ -250,9 +266,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       setLookFrom(sideOfCamera(camera.position.z, thickness));
       if (userMoved) keep();
     });
+    // With a bar on the axis, the chuck and the tailstock are to be in view too.
+    const fit = axis ? axis.box : { centre: [centre.x, centre.y, -thickness / 2] as V3, size: [width, depth, thickness] as V3 };
     const frame = () => {
       if (refit) {
-        const to = fittedCamera(refit, [centre.x, centre.y, -thickness / 2], [width, depth, thickness], camera.fov, camera.aspect);
+        const to = fittedCamera(refit, fit.centre, fit.size, camera.fov, camera.aspect);
         controls.target.set(...to.target);
         camera.position.set(...(to.position as V3));
         controls.update();
@@ -261,9 +279,13 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       }
       const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
       const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-      const distance = Math.max(width / 2 / Math.tan(horizontal), depth / 2 / Math.tan(vertical)) * 1.2;
+      // A bar on the axis reaches further towards the camera than a board does: it is given more room round it.
+      const distance = Math.max(fit.size[0] / 2 / Math.tan(horizontal), fit.size[1] / 2 / Math.tan(vertical)) * (axis ? 1.35 : 1.2);
       const from = new THREE.Vector3(0, -0.77, 0.64).multiplyScalar(distance);
-      camera.position.copy(centre).add(from);
+      // The bed's view looks at the board's middle on its top; a bar's at the middle of its chuck, bar and tailstock.
+      const aimAt = axis ? new THREE.Vector3(...axis.box.centre) : centre;
+      controls.target.copy(aimAt);
+      camera.position.copy(aimAt).add(from);
       controls.update();
     };
     // To the mirror of where the camera is, under the stock's middle plane or back above it, the target mirrored with it.
@@ -298,6 +320,17 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     stock.position.set(startX, startY, 0);
     scene.add(stock);
     stockGroup.current = stock;
+    if (axis) {
+      const style = getComputedStyle(el);
+      const token = (name: string, plain: string) => style.getPropertyValue(name).trim() || plain;
+      const colours = { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line) };
+      const { fixed, onStock } = buildAxis(axis, colours);
+      scene.add(fixed);
+      // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.
+      onStock.position.x -= startX;
+      onStock.position.y -= startY;
+      stock.add(onStock);
+    }
     // The parts of the 3D models, where they lie in the stock: drawn over the stock whatever is in front of them, as something
     // seen through it, since the stock itself is not. Here z is 0 at the stock's top; a part's place is counted up from the
     // stock's bottom.
@@ -320,7 +353,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     pathView.current = path;
 
     // Dimensions: lines in the scene, with labels laid over the canvas so that they stay upright.
-    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness);
+    // On the axis the zero is the axis', X0 by the headstock, and not a corner of the stock.
+    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness, axis && axis.x0 !== null ? [axis.x0, axis.y, axis.z] : undefined);
     dims.group.visible = dimensionsOn.current;
     scene.add(dims.group);
     const overlay = document.createElement("div");
@@ -508,13 +542,13 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       stockGroup.current = null;
       modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot]);
+  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis]);
 
   useEffect(() => {
     modelOn.current = showModel;
     if (modelGroup.current) modelGroup.current.visible = showModel;
     redraw.current();
-  }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts]);
+  }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts, axis]);
 
   // The rings are drawn as the camera moves; a change of the comparison or of the row asked for draws them again.
   useEffect(() => {
@@ -538,7 +572,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     if (at) aim.current([at.x, at.y, at.bit]);
     // Once for each move put in hand, and again where the view is made anew.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z]);
+  }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, axis]);
 
   useEffect(() => {
     const path = pathView.current;
@@ -565,7 +599,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
     edges.current(showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMoves)) : []);
     redraw.current();
-  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera, hand]);
+  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera, hand, axis]);
 
   useEffect(() => {
     dimensionsOn.current = showDimensions;
@@ -575,7 +609,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       view.labels.style.display = showDimensions ? "" : "none";
     }
     redraw.current();
-  }, [showDimensions, preview, thickness]);
+  }, [showDimensions, preview, thickness, axis]);
 
   const last = shownMoves > 0 ? (shownMoves - 1) * PIECE : -1;
   const lastTool = last >= 0 ? tools.find((t) => t.number === preview.path[last + 7]) : undefined;
@@ -760,7 +794,7 @@ const AXIS_COLORS ={ x: "#c0392b", y: "#1d8a4c", z: "#2f5fd0" } as const;
  * The dimension lines of the part and the axes at the work origin. Drawn over
  * everything else, so that the stock never hides them.
  */
-function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number): DimensionView {
+function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number, zero?: Vec3): DimensionView {
   const { marks, outlines } = dimensionMarks(preview.built);
   const gap = reach * 0.07;
   const points: number[] = [];
@@ -799,7 +833,7 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string, ori
 
   // The work origin: a point of the board, on its top face or on the bed under it. The directions of X, Y and Z never turn.
   const { width: stockWidth, height: stockHeight } = preview.built.stock;
-  const [ox, oy, oz] = originPoint(origin, stockWidth, stockHeight, thickness);
+  const [ox, oy, oz] = zero ?? originPoint(origin, stockWidth, stockHeight, thickness);
   const at = new THREE.Vector3(ox, oy, oz);
   const length = reach * 0.16;
   const axes: [keyof typeof AXIS_COLORS, Vec3][] = [
@@ -817,11 +851,12 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string, ori
     }
     group.add(arrow);
     // The arrows point the true way; a label whose arrow leaves the board is set at its middle, on the board's side.
-    const back = name === "x" ? origin.x === "right" : name === "y" ? origin.y === "top" : false;
+    const back = !zero && (name === "x" ? origin.x === "right" : name === "y" ? origin.y === "top" : false);
     const aside = new THREE.Vector3(name === "y" && back ? (origin.x === "right" ? -1 : 1) : 0, name === "x" && back ? (origin.y === "top" ? -1 : 1) : 0, 0).multiplyScalar(gap * 0.6);
     labels.push({ at: v(direction).multiplyScalar(length * (back ? 0.5 : 1.12)).add(at).add(aside), text: name.toUpperCase(), tone: name });
   }
-  labels.push({ at: new THREE.Vector3(ox + (origin.x === "right" ? gap * 0.5 : -gap * 0.5), oy + (origin.y === "top" ? gap * 0.5 : -gap * 0.5), oz), text: "X0 Y0 Z0", tone: "quiet" });
+  const [right, top] = zero ? [false, false] : [origin.x === "right", origin.y === "top"];
+  labels.push({ at: new THREE.Vector3(ox + (right ? gap * 0.5 : -gap * 0.5), oy + (top ? gap * 0.5 : -gap * 0.5), oz), text: "X0 Y0 Z0", tone: "quiet" });
   return { group, labels };
 }
 
