@@ -78,6 +78,7 @@ import { useStepSides } from "../state/useStepSides";
 import { usePickSide } from "../state/pickSide";
 import { insertAt, newStepPlace } from "../model/newStepPlace";
 import { StepLineText, WaitingNote } from "./StepWaiting";
+import { AxisFileLine } from "./AxisFileLine";
 import { originOf, originShort } from "../state/origin";
 import { InlayDiagram, type InlayHot } from "./InlayDiagram";
 import { Grip, useSortable } from "./sortable";
@@ -479,7 +480,7 @@ function StepsSection({ design }: { design: Design }) {
       <h3 className="side-name">{h.name}</h3>
       <span>{h.lie}</span>
       {h.size && <span>{h.size}</span>}
-      <span>origin {h.origin}</span>
+      {h.origin && <span>origin {h.origin}</span>}
     </>
   );
   // The line a right click opened the menu of, and where in the window.
@@ -566,6 +567,7 @@ function StepsSection({ design }: { design: Design }) {
           {tail && <li className="side-head side-head-empty">{headingOf(tail)}</li>}
         </ul>
       )}
+      <AxisFileLine />
       {menuStep && menu && <StepMenu key={`${menu.id} ${menu.x} ${menu.y}`} step={menuStep} x={menu.x} y={menu.y} files={files} close={() => setMenu(null)} />}
       <ProgressLine task={files.busy} />
 
