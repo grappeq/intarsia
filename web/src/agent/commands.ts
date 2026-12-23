@@ -124,7 +124,7 @@ import {
 import { hasUnsaved } from "../state/unsaved";
 import { LEAST_RUN_MINUTES, MOST_RUN_MINUTES, entryMinutes, runGroups, runRefused, withRun, type RunGroup } from "../state/runLog";
 import { RunNotKept, RunRefused, filesMissing, makeStepFiles, refusedSaid, stepRun, writeRun } from "../state/stepRun";
-import { fileChecks } from "../components/fileStatus";
+import { cardStock, fileChecks } from "../components/fileStatus";
 import { isCutFree } from "../components/noteKinds";
 import * as db from "../storage/home";
 import { packed, unpacked } from "../storage/modelFile";
@@ -3548,7 +3548,7 @@ export const COMMANDS: Command[] = [
       const part = (preview: PocketPreview | undefined, rapid: RapidMoves | null | undefined) =>
         preview
           ? {
-              ...describeBuilt(named(preview.built), preview.checks),
+              ...describeBuilt(named({ ...preview.built, stock: cardStock(out.project, step.id, preview.built.stock) }), preview.checks),
               ...firstProblems(preview.problems, rapid),
               // Each tab the file leaves: its middle, mm on the drawing as the shapes are (taken back for a step after a turn), and whether it was placed.
               ...tabsOfBuilt(preview.built, said, step.id, out.project.steps),

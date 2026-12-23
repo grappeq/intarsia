@@ -93,7 +93,7 @@ import { deepestCut } from "../model/cuts";
 import { newStepOn, stepSummary } from "../state/model";
 import { isTied, shapeKinds, throughShapes, tieOffered, vbitProblem, withTie } from "../model/tie";
 import { useStepThickness, useStepWhere } from "../state/useStepThickness";
-import { stepWhereNew } from "../state/stepWhere";
+import { atSlant, stepWhereNew } from "../state/stepWhere";
 import { ModelCuts, useChangedSteps, useStepCuts } from "./ModelCuts";
 import { changedMark } from "../model/built";
 import { BitCut } from "./BitCut";
@@ -1235,6 +1235,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
   const whole = step.regionIds.length === 0;
   const tool = resolveTool(inlay.toolId, tools, project);
   const listed = inlay.aboveAuto === true;
+  const slant = atSlant(useStepWhere(step));
   const height = useListedHeight(step, listed);
   // Below the surface, or on material above it: one or the other.
   const start = inlay.startDepth ?? 0;
@@ -1261,7 +1262,8 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
 
   return (
     <>
-      <FacingDiagram above={start > 0 ? 0 : above} start={start} depth={inlay.depth} margin={whole ? null : margin} beyond={facingBeyond(inlay.stop, inlay.stopPast, radius)} hot={hot} />
+      {/* At a slant only a corner comes off: a flat section would say otherwise. */}
+      {!slant && <FacingDiagram above={start > 0 ? 0 : above} start={start} depth={inlay.depth} margin={whole ? null : margin} beyond={facingBeyond(inlay.stop, inlay.stopPast, radius)} hot={hot} />}
       <label className="check">
         <input
           type="checkbox"

@@ -17,7 +17,7 @@ import { reliefPng } from "./render";
 import { axisLieWords } from "../state/axisList";
 import { lieBefore, turnFieldsOf, turnTaskRefused } from "./turnTask";
 import { newAxisTurn } from "../state/axis";
-import { barAngle } from "../state/axisTurn";
+import { barAngle, nextQuarter } from "../state/axisTurn";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -86,7 +86,7 @@ export function newTurn(input: Record<string, any>, existing: Step[], material?:
   const at = after === undefined ? existing.length : existing.findIndex((s) => s.id === after) + 1;
   const made =
     axis && !byHandForm(input.task)
-      ? { ...newAxisTurn(existing, material), task: { type: "turn" as const, ...turnFieldsOf({ to: input.task?.to ?? barAngle(existing, at) + 90 }, lieBefore(existing, at)) } }
+      ? { ...newAxisTurn(existing, material), task: { type: "turn" as const, ...turnFieldsOf({ to: input.task?.to ?? nextQuarter(barAngle(existing, at)) }, lieBefore(existing, at)) } }
       : turnStepOf(existing, turnFieldsOf(input.task, lieBefore(existing, at)), material);
   return typeof input.name === "string" && input.name.trim() !== "" ? { ...made, name: input.name } : made;
 }

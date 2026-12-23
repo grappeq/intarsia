@@ -8,6 +8,7 @@ import type { StepSide, TurnStep } from "../core/types";
 import { FIRST_LIE, faceShort, overAbout, sameLie, upOf } from "../model/lie";
 import { axisTurnWords, isAxisTurn } from "./axisTurn";
 import { turnLies } from "./turnLies";
+import { coreAngle } from "../model/slant";
 
 type Fields = Pick<TurnStep, "about" | "angle" | "moves" | "to">;
 type Said = Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>;
@@ -55,7 +56,7 @@ export function turnLine(task: Fields, side?: Said, suppressed = false): string 
  * other, which is made up of nothing.
  */
 export function turnInWords(task: Fields, side?: Pick<StepSide, "turn">): string {
-  if (isAxisTurn(task)) return side?.turn ?? `turned to ${task.to}°`;
+  if (isAxisTurn(task)) return side?.turn ?? `turned to ${coreAngle(task.to)}°`;
   const over = overAbout(task);
   return side?.turn ?? (over ? `turned over about ${over.toUpperCase()}` : "turned by hand");
 }

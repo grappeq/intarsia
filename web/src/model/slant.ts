@@ -3,10 +3,14 @@
 
 import type { Project, Step } from "../core/types";
 
-const turned = (angle: number): number => ((angle % 360) + 360) % 360;
+/**
+ * The angle as the core keeps it (`axis/angle.rs`): within one turn, to a thousandth of a degree. Every angle of a turn the page compares,
+ * classes or shows goes through here.
+ */
+export const coreAngle = (degrees: number): number => (Math.round((((degrees % 360) + 360) % 360) * 1000) % 360000) / 1000;
 
 /** True for an angle that is no quarter. */
-export const isSlantAngle = (angle: number): boolean => turned(angle) % 90 !== 0;
+export const isSlantAngle = (angle: number): boolean => coreAngle(angle) % 90 !== 0;
 
 /** True for the core's rotation at a slant: rows of numbers that are not all whole. */
 export const isSlantRotation = (rotation: readonly (readonly number[])[] | undefined | null): boolean =>
@@ -14,7 +18,7 @@ export const isSlantRotation = (rotation: readonly (readonly number[])[] | undef
 
 /** The rotation about X of a bar at `angle`, row by row, as the core has it (`turn/slant.rs`). */
 export function slantRotation(angle: number): number[][] {
-  const a = (turned(angle) * Math.PI) / 180;
+  const a = (coreAngle(angle) * Math.PI) / 180;
   const [s, c] = [Math.sin(a), Math.cos(a)];
   return [
     [1, 0, 0],

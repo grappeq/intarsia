@@ -2,6 +2,7 @@
 // chuck behind, the front of the machine on the left. Free of the window.
 
 import type { BarShape } from "../core/types";
+import { isSlantAngle } from "../model/slant";
 
 const UP: Record<number, string> = {
   0: "the face first up, as it first lay",
@@ -25,7 +26,8 @@ export function axisFacts(to: number, bar: BarShape, size: readonly [number, num
   if (suppressed) return [done];
   return [
     done,
-    { label: "Up", text: upWords(to, bar) },
+    // At a slant no face is up.
+    isSlantAngle(to) ? { label: "Turned", text: `to ${to}°` } : { label: "Up", text: upWords(to, bar) },
     ...(size ? [{ label: "As it lies", text: `${round(size[0])} long, ${round(size[1])} wide, ${round(size[2])} tall` }] : []),
     { label: "Tool travels", text: tailstock ? "above the bar's circle, the chuck and the tailstock" : "above the bar's circle and the chuck" },
   ];

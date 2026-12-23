@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { Step, TurnStep } from "../core/types";
 import { sameLie } from "../model/lie";
 import { lieOf } from "../model/lying";
-import { isSlantAngle } from "../model/slant";
+import { coreAngle, isSlantAngle } from "../model/slant";
 import { turnTo } from "../state/axis";
 import { QUARTER_ANGLES, barAngle, lieOfAngle } from "../state/axisTurn";
 import { axisFacts, sectionOf, SECTION, type SectionSizes } from "../state/axisTurnPanel";
@@ -64,7 +64,7 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
   const edit = useAxisEdit();
   const sides = useStepSides();
   const [refused, setRefused] = useState<string | null>(null);
-  const to = step.task.to;
+  const to = coreAngle(step.task.to);
   const suppressed = step.suppressed === true;
   const bar = project.base.bar === "round" ? "round" : "rectangular";
   const design = project.design;

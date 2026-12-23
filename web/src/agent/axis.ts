@@ -8,6 +8,7 @@ import { barAngle, isAxisTurn } from "../state/axisTurn";
 import { heldAsked } from "../state/heldCache";
 import type { Action } from "../state/store";
 import { stepsBuiltIn } from "../model/built";
+import { coreAngle } from "../model/slant";
 import type { Host } from "./host";
 
 export const isOnAxis = (project: Pick<Project, "base">): boolean => project.base.held === "axis";
@@ -52,7 +53,7 @@ export function axisStepSaid(step: Pick<Step, "id"> | undefined, project: Projec
   const at = project.steps.findIndex((s) => s.id === step.id);
   if (at < 0) return {};
   const task = project.steps[at].task;
-  return { angle: barAngle(project.steps, at + 1), ...(task.type === "turn" && isAxisTurn(task) ? { turnsOnAxis: true, turnsTo: task.to } : {}) };
+  return { angle: barAngle(project.steps, at + 1), ...(task.type === "turn" && isAxisTurn(task) ? { turnsOnAxis: true, turnsTo: coreAngle(task.to) } : {}) };
 }
 
 /** The angles the bar is turned to in the file of `stepIds`, in order: it begins as the bar first lay, at 0. Nothing on the bed. */
@@ -101,7 +102,7 @@ export function stepsGivenIn(result: Pick<StockTimeline, "steps" | "files" | "pa
 export const turnSettings = (what: string, to: string) => ({
   type: "turn" as const,
   what,
-  note: "The bar is turned on the 4th axis to task.to degrees, counted from how it first lay, any angle (not 0, 90, 180 or 270: a slant). The machine makes the turn inside the file, with no tool; it is not done by hand and ends no file. With no task, step_add turns to the next quarter from where the bar is. Takes no shapes, no tools and no setup.",
+  note: "The bar is turned on the 4th axis to task.to degrees, counted from how it first lay, any angle; one other than 0, 90, 180 and 270 is a slant. The machine makes the turn inside the file, with no tool; it is not done by hand and ends no file. With no task, step_add turns to the next quarter from where the bar is. Takes no shapes, no tools and no setup.",
   defaults: { type: "turn" as const },
   optional: ["to"],
   settings: { to },

@@ -5,6 +5,7 @@
 
 import type { Face, Step, TurnStep } from "../core/types";
 import { changeOfTask, changeTo, ALL_LIES, FACES, frontOf, turnFields, upOf, type Move, type Rot } from "../model/lie";
+import { coreAngle } from "../model/slant";
 import { lieAtIndex } from "../state/turnPanel";
 
 /** What an input is refused for, in words. */
@@ -77,16 +78,13 @@ export const lieBefore = (steps: readonly Step[], index: number): Rot => lieAtIn
 
 type Fields = Pick<TurnStep, "about" | "angle" | "moves" | "to">;
 
-/** An angle of the axis from 0 up to 360, as the core keeps it. */
-export const angleOf = (degrees: number): number => ((degrees % 360) + 360) % 360;
-
 /**
  * The turn a task comes to, written as the page writes it: its fewest moves. `before` is how the material lies before the step. For a
  * task that gives `about` or `angle` alone, the missing one is about Y or by 180, as for a new turn: a task replaces the turn, none of the old one is kept.
  * The caller has run `turnTaskRefused`.
  */
 export function turnFieldsOf(task: Record<string, any> | undefined, before: Rot): Fields {
-  if (task?.to !== undefined) return { to: angleOf(task.to) };
+  if (task?.to !== undefined) return { to: coreAngle(task.to) };
   if (task?.up !== undefined) return turnFields(changeTo(before, lieOfFaces(task.up, task.front)!));
   if (task?.moves !== undefined) return turnFields(changeOfTask({ moves: task.moves as Move[] }));
   const move: Move = { about: task?.about ?? "y", angle: task?.angle ?? 180 };

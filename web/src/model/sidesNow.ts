@@ -9,7 +9,7 @@ import { isTurn } from "../state/turn";
 import { lieAfterStep } from "../state/turnPanel";
 import { FIRST_LIE, sameLie, upOf, type Rot } from "./lie";
 import { isFirstLie, lieOf } from "./lying";
-import { isSlantAngle, slantRotation } from "./slant";
+import { coreAngle, isSlantAngle, slantRotation } from "./slant";
 
 // The same lists give the same answer, so that what watches it is not run anew at every draw.
 const made = new WeakMap<readonly Step[], { sides: readonly StepSide[]; out: StepSide[] }>();
@@ -35,7 +35,7 @@ export function sidesNow(sides: readonly StepSide[], steps: readonly Step[] | un
     if (step.task && isTurn(step.task) && !step.suppressed) {
       lie = lieAfterStep(lie, step as Step & { task: typeof step.task });
       // A turn on the 4th axis to where the bar lies already starts no side; a turn by hand always counts.
-      const to = step.task.to === undefined ? undefined : ((step.task.to % 360) + 360) % 360;
+      const to = step.task.to === undefined ? undefined : coreAngle(step.task.to);
       if (to === undefined || to !== angle) turns++;
       angle = to ?? angle;
     }

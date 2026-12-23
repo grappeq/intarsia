@@ -5,6 +5,7 @@ import type { Design, FacingOp, PlacedModel, Step, Task } from "../core/types";
 import { boxOf, modelBox, type Box } from "../state/arrange";
 import { toThousandths } from "./depths";
 import { standing, type Rot } from "./lie";
+import { isSlantRotation } from "./slant";
 
 /** How high a part's top lies above the stock's bottom, mm. */
 export const partTop = (model: Pick<PlacedModel, "lift" | "size">): number => (model.lift ?? 0) + model.size[2];
@@ -29,7 +30,8 @@ function boxOnStock(design: Design, ids: readonly number[]): Box | null {
 export function facingDepthToPart(step: Pick<Step, "task" | "regionIds">, design: Design | null | undefined, thickness: number, lie: Rot | null = null): number | null {
   const task = step.task;
   // With an edge up the face of the part that comes up is not its top, which this does not work out: no depth follows the part there.
-  if (!fromSurface(task) || (lie && !standing(lie))) return null;
+  // Nor at a slant, where the parts do not lie as drawn.
+  if (!fromSurface(task) || (lie && (isSlantRotation(lie) || !standing(lie)))) return null;
   let parts = design?.models ?? [];
   if (design && step.regionIds.length > 0) {
     const area = boxOnStock(design, step.regionIds);
