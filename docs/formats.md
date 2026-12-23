@@ -625,8 +625,9 @@ top, and never from the bed:
   sweeps, the chuck and the tailstock with Z fully up, as it goes across when it is put in.
 
 A tool that would hit the chuck or the tailstock itself, or pass nearer than `clearance`,
-and a cut into the stretch of the bar in the jaws, give no file, however far the bit sticks
-out; nor does a bit that cannot stick out far enough for its holder to keep off them.
+a cut into the stretch of the bar in the jaws, and a rapid that takes the tool below the
+bar's surface there, give no file, however far the bit sticks out; nor does a bit that
+cannot stick out far enough for its holder to keep off them.
 
 The lowest and highest are the heights the file's moves of the bit go to: the height a
 tool change parks the tool at, which the file does not name, is not one. A file says
