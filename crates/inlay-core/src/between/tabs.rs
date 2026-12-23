@@ -19,6 +19,8 @@
 //!   is found, and a view at right angles took some of the tab in one of its
 //!   columns, the side said is the last that edge was cut on, with no step
 //!   (`super::edge_cuts`).
+//!   Of a round bar on the 4th axis less than that: what of it lies beside
+//!   the bar never stood. A tab that lies beside it whole is none.
 //! - **What is left**: the least thickness over its cells that still stand
 //!   (`super::stands`); nothing where none does. A tab cut into of which
 //!   nothing is left is a warning on the step that made it, and so is one
@@ -38,6 +40,7 @@ use crate::against::{Window, MOST_HELD};
 use crate::geom::Region;
 use crate::project::Project;
 use crate::sheet::{cells_from, middle};
+use crate::sim::THROUGH;
 use crate::timeline::StepRun;
 use crate::turn::{side_name, Lie};
 use crate::views::{opposite, Flip};
@@ -98,6 +101,9 @@ pub(crate) struct Tab {
     /// end sees it.
     pub cells: Vec<usize>,
     pub as_cut: f64,
+    /// Of each of its cells, how much thinner than that it was cut, where
+    /// the bar is round.
+    thinner_there: Vec<f32>,
     /// The heights it lies between as cut, as the side up at the end sees it.
     pub between: [f32; 2],
     pub left: Option<f64>,
@@ -170,11 +176,23 @@ pub(crate) fn tabs(list: &List, stock: &Stands, end: Lie) -> Vec<Tab> {
             }
             let as_cut = (top + t).clamp(0.0, t);
             let between = if lie.up() == end.up() { [-t, as_cut - t] } else { [-as_cut, 0.0] }.map(|h| h as f32);
+            // Of a round bar, what of the tab lies beside the bar.
+            let beside = |c: usize| stock.beside_the_bar(c, t as f32, between);
+            if stock.round() {
+                cells.retain(|&c| as_cut - f64::from(beside(c)) > THROUGH);
+            }
+            let mut thinner_there: Vec<f32> = cells.iter().map(|&c| beside(c)).collect();
+            let Some(least) = thinner_there.iter().copied().reduce(f32::min) else {
+                continue;
+            };
+            thinner_there.iter_mut().for_each(|by| *by -= least);
+            let as_cut = as_cut - f64::from(least);
             out.push(Tab {
                 step: index,
                 at: first_frame(lie, list.size, tab.at),
                 cells,
                 as_cut: rounded(as_cut, 4),
+                thinner_there,
                 between,
                 left: None,
                 said_to: None,
@@ -220,9 +238,9 @@ fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
         from = range.end;
         let (as_cut, step) = (tab.as_cut as f32, tab.step);
         // Open, or thinner, as the stock is read (`super::stands`).
-        let thinner = |c: usize| stock.open(c) || stock.thick(c) < as_cut - THINNER;
+        let thinner = |k: usize, c: usize| stock.open(c) || stock.thick(c) < as_cut - tab.thinner_there[k] - THINNER;
         let other = |k: usize| lasts.iter().filter_map(|last| last[k]).filter(|&index| index != step).max();
-        let cut: Vec<(usize, usize)> = range.zip(tab.cells.iter().copied()).filter(|&(_, c)| thinner(c)).collect();
+        let cut: Vec<(usize, usize)> = range.clone().zip(tab.cells.iter().copied()).filter(|&(k, c)| thinner(k - range.start, c)).collect();
         let cut_by = cut.iter().filter_map(|&(k, _)| other(k)).max();
         // From an edge: what took some of the tab in a column of it; where
         // a column was taken whole, the one edge cut, if there is one.

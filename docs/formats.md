@@ -489,14 +489,14 @@ Its length is the design's page's width.
 | Key | Meaning |
 |---|---|
 | `held` | `axis`: a bar on the 4th axis. Missing (or `bed`): on the bed, and not written. |
-| `bar` | `round`: a round bar, its diameter the `thickness`, its page as deep. Missing (or `rectangular`): as deep as the page and as thick as `thickness`, and not written. A round one is read only to be refused as not built yet. |
+| `bar` | `round`: a round bar, its diameter the `thickness`, its page as deep. Missing (or `rectangular`): as deep as the page and as thick as `thickness`, and not written. |
 | `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
 | `tailstock` | `true`: the bar's free end is on the tailstock. Missing means `false`, and `false` is not written. |
 
 Refused as the file is read, in words: `bar`, `inChuck` or `tailstock` on the bed; a stretch
 in the chuck as long as the bar or longer; a bar longer than the module takes, or with a side
 wider than it takes (the machine's `axis`, below; the diagonal is not looked at yet); a round
-bar whose page is not as deep as its diameter, and any round bar as not built yet; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
+bar whose page is not as deep as its diameter; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
 `task`), a suppressed one too. A glue-up, a sawing off, an inlay and locating holes are read
 on the axis, and refused, in words, where they are built.
 

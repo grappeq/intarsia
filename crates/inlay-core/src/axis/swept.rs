@@ -6,12 +6,14 @@ use super::{BarShape, Module};
 
 /// How far from the axis a bar reaches as it turns, mm: half the diagonal of
 /// a rectangular section `deep` by `thick`, half the width of a round one,
-/// which is as thick as it is deep.
+/// which is as thick as it is deep. The circle is the one the bar's shape
+/// says ([`crate::views::Shape::swept`]), the one place that reckons it.
 pub(crate) fn swept(shape: BarShape, deep: f64, thick: f64) -> f64 {
-    match shape {
-        BarShape::Rectangular => deep.hypot(thick) / 2.0,
-        BarShape::Round => thick / 2.0,
-    }
+    let shape = match shape {
+        BarShape::Rectangular => crate::views::Shape::Rectangular { deep, thick },
+        BarShape::Round => crate::views::Shape::Round { diameter: thick },
+    };
+    shape.swept() / 2.0
 }
 
 /// Which of them stands out the furthest.

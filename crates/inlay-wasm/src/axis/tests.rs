@@ -57,6 +57,56 @@ fn the_places_no_tool_goes_reach_the_page() {
     assert!(said(&on_bed()).get("noToolGoes").is_none());
 }
 
+/// A round bar is given its diameter, and each bar the circle it sweeps:
+/// 40 by 20 its diagonal.
+#[test]
+fn the_bars_shape_and_the_circle_it_sweeps_reach_the_page() {
+    let mut project = on_axis();
+    let bar = said(&project);
+    assert_eq!((&bar["bar"], &bar["diameter"]), (&json!("rectangular"), &Value::Null));
+    assert!((bar["sweptDiameter"].as_f64().unwrap() - 2000f64.sqrt()).abs() < 1e-9, "{bar}");
+    project["base"]["bar"] = json!("round");
+    project["base"]["thickness"] = json!(38.1);
+    project["design"]["height"] = json!(38.1);
+    let bar = said(&project);
+    assert_eq!((&bar["bar"], &bar["diameter"], &bar["sweptDiameter"]), (&json!("round"), &json!(38.1), &json!(38.1)));
+    project["design"] = Value::Null;
+    let bar = said(&project);
+    assert_eq!((&bar["bar"], &bar["diameter"], &bar["sweptDiameter"], &bar["length"]), (&json!("round"), &Value::Null, &Value::Null, &Value::Null));
+}
+
+/// A round bar's underside is handed from the first stock on, before any
+/// turn, and seen from below; so is its thickness, which is not the
+/// diameter off the middle.
+#[test]
+fn a_round_bars_underside_reaches_the_page_from_the_first_stock() {
+    let mut project = on_axis();
+    project["base"]["bar"] = json!("round");
+    project["base"]["thickness"] = json!(40.0);
+    project["design"]["models"] = json!([]);
+    project["design"]["layers"] = json!([{ "id": 0, "name": "Drawing" }]);
+    project["design"]["regions"].as_array_mut().unwrap().truncate(2);
+    let steps = project["steps"].as_array().unwrap().clone();
+    project["steps"] = json!([steps[0], steps[4], steps[5]]);
+    let timeline = crate::stock_timeline_now(&project.to_string()).ok().unwrap();
+    for at in 0..=3 {
+        let (heights, under) = (timeline.heights(at), timeline.underside(at));
+        assert_eq!(heights.len(), under.len(), "{at}");
+        assert!(heights.iter().zip(&under).all(|(z, u)| *z <= 0.0 && *u >= -40.0 && z > u), "{at}: nowhere open");
+        assert_eq!(timeline.seen_from_heights(at, if at < 2 { "bottom" } else { "top" }), under, "{at}");
+        let half = (20f64.powi(2) - 15f64.powi(2)).sqrt();
+        assert!((timeline.thickness_at(at, 10.0, 35.0) - 2.0 * half).abs() < 0.2, "{at}");
+        assert!((timeline.thickness_at(at, 10.0, 20.0) - 40.0).abs() < 1e-3, "{at}");
+    }
+    let info: Value = serde_json::from_str(&timeline.info()).unwrap();
+    for step in info["steps"].as_array().unwrap() {
+        assert_eq!(step["errors"], json!([]), "{step}");
+    }
+    // Cut 4 below the crown.
+    assert!(timeline.heights(1).iter().any(|z| *z == -4.0));
+    assert!(timeline.left(3, 0.0, 0.0, 80.0, 40.0).contains("\"open\":0"));
+}
+
 /// With no `machine.axis` written the sizes are the Air's, each said not to
 /// be typed, and the one with no default is null.
 #[test]

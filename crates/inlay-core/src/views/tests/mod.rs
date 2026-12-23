@@ -16,6 +16,7 @@ mod edge_list;
 mod edge_time;
 mod freed;
 mod glued;
+pub(crate) mod round;
 mod runs;
 mod runs_time;
 mod sheet;
@@ -24,7 +25,7 @@ mod slant_measure;
 mod spun;
 pub(crate) mod stood;
 mod turns;
-mod walk;
+pub(crate) mod walk;
 
 /// The plate: 60.03 wide and 40 deep, so neither square nor a whole number
 /// of cells across, and 6 thick. Shape 0 is a rectangle near the lower left

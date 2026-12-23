@@ -24,6 +24,7 @@
 
 mod angle;
 mod angles;
+mod crown;
 mod held;
 mod in_file;
 mod lock;
@@ -33,10 +34,13 @@ mod past_machine;
 mod places;
 mod refused;
 mod swept;
+mod round_tabs;
 mod words;
 
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
+pub(crate) use crown::crown_said;
+pub use crown::FROM_THE_CROWN;
 pub use held::{Bar, BarShape, Held};
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
@@ -48,6 +52,7 @@ pub(crate) use places::Places;
 pub(crate) use swept::Widest;
 pub use refused::{refusal, takes, validate};
 pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+pub(crate) use round_tabs::RoundTabs;
 pub use words::{BEFORE_RUN, CLEAR_LEVELLING, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
 #[cfg(test)]

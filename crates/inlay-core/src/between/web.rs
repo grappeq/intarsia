@@ -46,10 +46,14 @@ pub(crate) struct Place {
 /// What is left between two sides in the column of cell `c`, on a material
 /// `t` thick as it lies: the thinnest of its stretches cut at both ends, an
 /// end being a cut where a view at right angles took what lies past it, or
-/// where the column's own top stands below the face up, or its underside
-/// above the face underneath. None where no stretch is.
+/// where the column's own top stands below the fresh stock's, or its underside
+/// above the fresh one's ([`Stands::fresh`]). Of a round bar those two alone
+/// say it: a view at right angles that took only air beside the bar cut
+/// nothing. None where no stretch is.
 pub(super) fn left_at(stands: &Stands, c: usize, t: f32) -> Option<Stretch> {
-    let cut = |s: &Stretch| (s.over != EndAt::Exact || s.top < -HAIR) && (s.beneath != EndAt::Exact || s.bottom > -t + HAIR);
+    let (top, under) = stands.fresh(c, t);
+    let taken = |end: EndAt| end != EndAt::Exact && !stands.round();
+    let cut = |s: &Stretch| (taken(s.over) || s.top < top - HAIR) && (taken(s.beneath) || s.bottom > under + HAIR);
     stands.stretches(c).filter(cut).reduce(|thinnest, s| if s.thick() < thinnest.thick() { s } else { thinnest })
 }
 
@@ -96,7 +100,7 @@ pub(crate) fn places(stock: &Workpiece, stands: &Stands, parts: &[&ModelMap], no
         let of: Vec<usize> = (0..parts.len()).filter(|&k| of_part(&cells, parts[k], nx, ny, &standing)).collect();
         if !of.is_empty() {
             let left: Vec<Stretch> = cells.iter().map(|&c| left_at(stands, c, t).expect("a cell that counts")).collect();
-            let broken_into_beside = cells.iter().zip(&left).any(|(&c, left)| super::broken::beside(stands, c, left));
+            let broken_into_beside = cells.iter().zip(&left).any(|(&c, left)| super::broken::beside(stands, c, left, t));
             out.push(Place { cells, left, parts: of, broken_into_beside });
         }
     }

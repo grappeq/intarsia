@@ -12,7 +12,9 @@ impl StockTimeline {
     /// fresh stock, `n` after step `n`), thinned as the heights are: per cell
     /// the highest of its block, mm, `-thickness` where the face underneath
     /// is uncut. Where a cell's height is at or below it, the cell is open.
-    /// Empty before the first turn, and in a list with none.
+    /// Empty before the first turn, and in a list with none; a round bar on
+    /// the 4th axis has one from the fresh stock on, its underside being no
+    /// flat face.
     pub fn underside(&self, at: usize) -> Vec<f32> {
         self.timeline
             .snapshots

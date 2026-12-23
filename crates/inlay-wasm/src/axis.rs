@@ -4,19 +4,24 @@
 
 use inlay_core::axis::{module_of, BarShape, Module};
 use inlay_core::project::Project;
+use inlay_core::views::Shape;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 /// How the project's material is held, as `MaterialHeld` JSON:
-/// `{ held, bar?, length?, inChuck?, sticksOut?, tailstock?, noToolGoes?,
-/// module }`.
+/// `{ held, bar?, diameter?, sweptDiameter?, length?, inChuck?, sticksOut?,
+/// tailstock?, noToolGoes?, module }`.
 /// `held` is `bed` or `axis`, and what is optional is there on the axis
-/// alone: `bar` the bar's shape, `rectangular` or `round`; `length` how long
+/// alone: `bar` the bar's shape, `rectangular` or `round`; `diameter` how far
+/// across a round one is, mm, null for a rectangular one; `sweptDiameter` how
+/// far across the circle is that the bar sweeps as it turns, mm: a round
+/// bar's diameter, a rectangular one's diagonal; `length` how long
 /// it is, mm, null for a project with no drawing; `inChuck` how much of it
 /// is in the chuck's jaws, mm, null where the project does not say it, which
 /// is not 0; `sticksOut` how far it sticks out of them, the length less
 /// `inChuck`, null where either is; `tailstock` whether its free end is on
-/// the tailstock.
+/// the tailstock. `diameter`, `sweptDiameter` and `length` are null for a
+/// project with no drawing.
 ///
 /// `noToolGoes` is the two places no tool goes, as sizes to draw, two
 /// cylinders about the axis: `{ chuck: { diameter, reachesTo }, tailstock:
@@ -48,12 +53,18 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
             let length = project.design.as_ref().map(|d| d.placed_size().0);
             // To the thousandth, as lengths are said.
             let sticks_out = length.zip(bar.in_chuck).map(|(long, held)| ((long - held) * 1000.0).round() / 1000.0);
+            let shape = Shape::of(&project);
             json!({
                 "held": "axis",
                 "bar": match bar.shape {
                     BarShape::Rectangular => "rectangular",
                     BarShape::Round => "round",
                 },
+                "diameter": match shape {
+                    Some(Shape::Round { diameter }) => Some(diameter),
+                    _ => None,
+                },
+                "sweptDiameter": shape.map(|shape| shape.swept()),
                 "length": length,
                 "inChuck": bar.in_chuck,
                 "sticksOut": sticks_out,
