@@ -10,10 +10,15 @@ import { AXIS_SAID } from "../agent/axis";
 import { betweenAs, SLANT_MEANING } from "../agent/between";
 import { describeAgainst, describeHeldAt, describeLastStep } from "../agent/check";
 import { notCheckedAs } from "../agent/notChecked";
-import commands from "../../../mcp/src/commands.json";
 import { cardOf } from "./partCard";
 import { placeWords } from "./sideLeft";
 import { slantRotation } from "./slant";
+
+// The server's copy of the commands is read as a file, not imported: it lies outside `web/`, and the page is also built where only
+// `web/` is at hand.
+type Files = { readFileSync(path: URL, encoding: "utf8"): string };
+const { readFileSync }: Files = await import("node:" + "fs");
+const commands: unknown = JSON.parse(readFileSync(new URL("../../../mcp/src/commands.json", import.meta.url), "utf8"));
 
 const side = (stepId: string, number: number, angle: number): StepSide => ({
   stepId,
