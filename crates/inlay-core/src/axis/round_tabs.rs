@@ -9,8 +9,10 @@
 //! **What a tab holds**: it joins what the cut parts from one side of the cut
 //! to the other, so it holds no more than at its thinnest place on the way
 //! across. There it is as thick as the bar is between its underside and the
-//! tab's top, taken as the mean over the tab's width. One that the bar does
-//! not reach at some place on the way across joins nothing.
+//! tab's top, taken as the mean over the tab's width: by length, and of each
+//! short stretch of it the thickness at the thinner end, so that it is never
+//! more than the tab holds. One that the bar does not reach at some place on
+//! the way across joins nothing, and holds nothing down.
 
 use crate::geom::Point;
 use crate::project::Project;
@@ -19,6 +21,9 @@ use crate::views::Shape;
 
 /// How far apart the places looked at across the cut are, mm.
 const APART: f64 = 0.2;
+
+/// How long the stretches along a tab are at most, mm.
+const STRETCH: f64 = 0.05;
 
 /// A tab is said to hold less than it is thick from here on, mm: thicknesses
 /// are said to a tenth.
@@ -44,29 +49,35 @@ impl RoundTabs {
     /// Adds the tabs of one cut: `along`, of each its points along the tool's
     /// centre line, of a tool `radius` in radius; the cut goes down to `depth`
     /// below the crown, and the tabs, `thick`, stand up to `top` below it.
-    pub(crate) fn add(&mut self, along: &[Vec<Point>], radius: f64, [depth, top]: [f64; 2], thick: f64) {
+    /// Gives back those that hold what they join: all of them on any other
+    /// stock.
+    pub(crate) fn add(&mut self, along: Vec<Vec<Point>>, radius: f64, [depth, top]: [f64; 2], thick: f64) -> Vec<Vec<Point>> {
         let Some((shape, r)) = self.bar else {
-            return;
+            return along;
         };
         // How thick the tab is at a place `y` across the bar.
         let there = |y: f64| {
-            let half = shape.roof_at(y - r);
-            // The cut stops short of the underside: what is under it holds too.
-            if r + half >= depth {
+            // The cut stops above the bar's middle: what is under it holds too.
+            if depth <= r {
                 return thick;
             }
+            let half = shape.roof_at(y - r);
             (half.min(r - top) + half).clamp(0.0, thick)
         };
-        for line in along.iter().filter(|line| line.len() >= 2) {
-            let steps = (2.0 * radius / APART).ceil().max(1.0) as usize;
-            let least = (0..=steps)
-                .map(|k| {
-                    let off = radius * (2.0 * k as f64 / steps as f64 - 1.0);
-                    (0..line.len()).map(|i| there(line[i][1] + off * across(line, i))).sum::<f64>() / line.len() as f64
-                })
-                .fold(f64::INFINITY, f64::min);
-            self.tabs.push((least, thick));
-        }
+        let steps = (2.0 * radius / APART).ceil().max(1.0) as usize;
+        let holds = |line: &[Point]| {
+            (0..=steps)
+                .map(|k| mean(&beside(line, radius * (2.0 * k as f64 / steps as f64 - 1.0)), there))
+                .fold(f64::INFINITY, f64::min)
+        };
+        along
+            .into_iter()
+            .filter(|line| {
+                let least = holds(line);
+                self.tabs.push((least, thick));
+                least > THROUGH
+            })
+            .collect()
     }
 
     /// What is said of them; None where each holds what it is thick.
@@ -92,13 +103,39 @@ impl RoundTabs {
     }
 }
 
-/// How far up the page a step of 1 mm straight across a line goes, at its
-/// point `i`.
-fn across(line: &[Point], i: usize) -> f64 {
-    let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let long = dx.hypot(dy);
-    if long > 0.0 { dx / long } else { 0.0 }
+/// A line moved `off` to its left, point by point.
+fn beside(line: &[Point], off: f64) -> Vec<Point> {
+    (0..line.len())
+        .map(|i| {
+            let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let long = dx.hypot(dy);
+            let [x, y] = line[i];
+            if long > 0.0 { [x - off * dy / long, y + off * dx / long] } else { [x, y] }
+        })
+        .collect()
+}
+
+/// The mean along a line of what is as thick as `there` says at each place
+/// across the bar, never more than it is: each short stretch counts by its
+/// length, as thick as at its thinner end. The bar only thins away from its
+/// middle, so nowhere on a stretch is it thinner than at the thinner end.
+pub(super) fn mean(line: &[Point], there: impl Fn(f64) -> f64) -> f64 {
+    let (mut long, mut sum) = (0.0, 0.0);
+    for w in line.windows(2) {
+        let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+        let length = dx.hypot(dy);
+        let n = (length / STRETCH).ceil().max(1.0);
+        let mut last = there(w[0][1]);
+        for k in 1..=n as usize {
+            let next = there(w[0][1] + dy * k as f64 / n);
+            sum += length / n * last.min(next);
+            last = next;
+        }
+        long += length;
+    }
+    // A line drawn together to a point, inside a corner.
+    if long > 0.0 { sum / long } else { line.iter().map(|q| there(q[1])).fold(f64::INFINITY, f64::min) }
 }
 
 /// A thickness in words, never more than it is: to a tenth.

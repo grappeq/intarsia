@@ -835,8 +835,8 @@ pub(super) fn contour(
         }
         left += these;
         let top = depth - params.tabs.as_ref().map_or(0.0, |t| t.height);
-        on_round.add(&report.tabs_at, radius, [depth, top], tab_thickness);
-        tabs_at.extend(report.tabs_at);
+        // One that holds nothing keeps no piece from coming loose.
+        tabs_at.extend(on_round.add(report.tabs_at, radius, [depth, top], tab_thickness));
         // Where the tool runs, down to where it starts. A hair wider than
         // the tool: the file's places are rounded to a thousandth, and a
         // cell on the very edge would else be material under a rapid move.

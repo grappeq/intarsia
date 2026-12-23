@@ -1,5 +1,6 @@
 //! What is left of a tab of a round bar that stands partly beside the bar:
-//! counted from what it was as cut, cell by cell.
+//! whether it is cut is counted from what it was as cut, cell by cell, and
+//! what is left is no more than at its thinnest.
 
 use super::*;
 use crate::axis::tests::round::{rect, round_bar};
@@ -39,22 +40,25 @@ fn a_tab_partly_beside_a_round_bar_and_not_cut_is_whole() {
     }
 }
 
-/// Lightly cut from 180 where it is thickest, it is thinner by that cut and
-/// no more: not as thin as the sliver at its far side, where the bar runs
-/// out and nothing was cut.
+/// Cut from the top right along its outer edge, to 1.5 above the bottom of
+/// the square, a tab joins no more than what is left there: that is what is
+/// said to be left, and not what stands of it nearer the middle.
 #[test]
-fn a_tab_partly_beside_a_round_bar_is_thinned_by_the_cut_alone() {
-    let (whole, _) = held(6.0, None);
-    // The page is drawn as at 0. 180 mirrors it across: the outline's near
-    // side, y 2.8 to 6, is at 14 to 17.2 there, its shallow side at 6.
-    let deep = 1.7;
-    let (cut, warnings) = held(6.0, Some(([24.0, 4.5, 36.0, 8.0], deep)));
-    nothing_said_cut_through(&warnings);
-    assert_eq!((cut.tabs, cut.gone, cut.cut_into.is_empty()), (whole.tabs, 0, false), "{cut:?}");
-    for tab in &cut.cut_into {
-        // At its thickest the bar is 0.84 off the bottom of the square.
-        assert!(tab.left.is_some_and(|left| left <= tab.as_cut && tab.as_cut - left < deep - 0.75 && left > 1.0), "{tab:?}");
-        assert!(!tab.perhaps_cut_through);
+fn a_tab_of_a_round_bar_cut_across_its_neck_has_no_more_left_than_the_neck() {
+    for (y, most) in [(8.0, 0.15), (6.5, 0.05), (6.0, 0.05)] {
+        let mut cut = super::joins::contour("round", vec![0], Vec::new());
+        cut.setup.as_mut().unwrap().tab_thickness = 3.0;
+        let outlines = vec![rect([15.0, y, 45.0, y + 3.0]), rect([24.0, y - 6.0, 36.0, y - 1.0])];
+        let p = round_bar(20.0, outlines, vec![cut, to("t", 180.0), to("u", 0.0), pocket("over", vec![1], 18.5)]);
+        let t = timeline_with(&p, &mut Cache::default(), None).unwrap();
+        assert!(t.steps.iter().all(|s| s.errors.is_empty()), "{:?} {:?}", t.steps[0].errors, t.steps[3].errors);
+        let held = t.steps[0].tabs_held.as_ref().unwrap();
+        let near: Vec<_> = held.cut_into.iter().filter(|tab| tab.at[1] < y).collect();
+        assert!(!near.is_empty(), "{y}: {held:?}");
+        for tab in near {
+            assert!(tab.left.is_none_or(|left| left <= most), "{y}: {tab:?}");
+            assert_eq!(tab.step_id.as_deref(), Some("over"), "{y}");
+        }
     }
 }
 
