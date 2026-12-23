@@ -7,6 +7,8 @@ import { useApp, useDispatch, type Stage } from "../state/store";
 import { tasks } from "../state/tasks";
 import { buildBegins, builtByOutput, generateKey, isCancelled, recordBuilt, remakeOutput } from "../state/work";
 import { downloadText } from "../util/files";
+import { saveGiven, whyNotGiven } from "./givenOut";
+import "./givenOut.css";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
 import { cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { checkCount } from "./noteKinds";
@@ -241,6 +243,7 @@ function PartCard(props: { stepId: string; part: Part; name: string; board: stri
   // A rapid move through material has its own alert; the other problems stay in a list.
   const others = preview.problems.filter((p) => p.kind !== "rapid");
   const { built } = preview;
+  const why = whyNotGiven(built);
   // The file's own warnings, and what its simulation found.
   const clean = cleanStatus(checkCount(fileChecks(built.warnings, preview.checks)));
   return (
@@ -275,12 +278,19 @@ function PartCard(props: { stepId: string; part: Part; name: string; board: stri
 
       <FileNotes built={built} checks={preview.checks} stepId={props.stepId} />
 
-      <button className="download" disabled={props.stale} onClick={() => downloadText(built.fileName, built.gcode, "text/plain")}>
+      <button className="download" disabled={props.stale || why !== null} onClick={() => saveGiven([built], downloadText)}>
         Download {name} file
       </button>
-      <p className="hint file-name">
-        {built.fileName}, {built.stats.lines} lines, {fmt(Math.round(built.stats.cuttingLength) / 1000)} m of cutting. Run a new file above the stock first: the app comes with no warranty.
-      </p>
+      {why !== null ? (
+        <>
+          <p className="hint file-name">{built.fileName}</p>
+          <p className="not-given">{why}</p>
+        </>
+      ) : (
+        <p className="hint file-name">
+          {built.fileName}, {built.stats.lines} lines, {fmt(Math.round(built.stats.cuttingLength) / 1000)} m of cutting. Run a new file above the stock first: the app comes with no warranty.
+        </p>
+      )}
     </section>
   );
 }

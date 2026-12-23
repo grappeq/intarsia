@@ -22,6 +22,12 @@ import { waitingOf, type Waiting } from "../model/undersideWaits";
 import { waitingMark, waitingWhy } from "../model/waitingMarks";
 import { rowMarks, type RowMark } from "../model/restMarks";
 import { DoNotRun } from "./StopMark";
+import { BeforeRun } from "./BeforeRun";
+import { axisFileSummary, takeFiles, whyNotGiven } from "./givenOut";
+import { splitBeforeAxis } from "./noteKinds";
+import { isAxisTurn } from "../state/axisTurn";
+import { useMaterialHeldOf } from "../state/useMaterialHeld";
+import "./givenOut.css";
 
 /** Something a file can cut: an entry of the list on the stock, or an inlay's plug or inserts on a board of their own. */
 interface Cut {
@@ -76,7 +82,10 @@ export function rowsOf(result: StockTimeline, steps: Step[], waiting?: (step: St
     const listed = steps.find((j) => j.id === step.stepId);
     // Left out: there is nothing to cut or to do.
     if (!listed || step.suppressed) return;
-    if (step.byHand) {
+    // A turn on the axis is made inside a file: it has no line of its own, unless it has something to say.
+    const onAxis = isAxisTurn(listed.task);
+    if (onAxis && step.errors.length === 0 && step.warnings.length === 0) return;
+    if (step.byHand || onAxis) {
       const task = listed.task;
       // A turn has no inlay: only a glue-up or a sawing off does.
       const inlay = isInlayBound(task) ? steps.find((j) => j.id === task.inlayId) : undefined;
@@ -165,6 +174,8 @@ export function ExportList() {
   // Names and colours are those of the project as it was when the list was worked out.
   const made = timeline?.project ?? project;
   const stale = timeline !== null && made !== project;
+  const onAxis = made.base.held === "axis";
+  const sticksOut = useMaterialHeldOf(made)?.sticksOut;
   // The sides the files were made from: the worked-out list's own, else the core's for the project they were made from (not the open
   // one, which a turn dragged since has changed).
   const madeSides = useSidesOf(made);
@@ -241,10 +252,14 @@ export function ExportList() {
   const numbers = [...new Set(ready.flatMap((o) => o.built?.stats.perTool.map((t) => t.number) ?? []))].sort((a, b) => a - b);
   const download = () => {
     const begun = buildBegins();
-    for (const o of ready) if (o.built) downloadText(o.built.fileName, o.built.gcode, "text/plain");
+    const taken = takeFiles(ready, downloadText);
     // The files are taken: what each tied step of them cut is recorded, and what they say changed since is gone from the steps.
-    if (timeline) void recordBuilt(timeline.project, [...new Set(ready.flatMap((o) => o.cuts.map((c) => c.stepId)))], dispatch, begun);
+    if (timeline && taken.length > 0) void recordBuilt(timeline.project, taken, dispatch, begun);
   };
+  // Of the files there are, those that are given out: the others say why on their own cards.
+  const givable = ready.filter((o) => o.built && whyNotGiven(o.built) === null);
+  // On the axis the core refuses to join a file it does not give out, so there is none to count: the card says the line.
+  const allHeld = !waiting && givable.length === 0 && (ready.length > 0 || (onAxis && outs.length > 0));
   // The steps whose shapes cut otherwise than when their files were last made: said where the files are taken.
   const changed = useChangedSteps();
 
@@ -257,8 +272,9 @@ export function ExportList() {
       continue;
     }
     if (row.run === null) continue;
-    const last = stock[stock.length - 1];
-    if (last && "cuts" in last) last.cuts.push(row);
+    // By its stretch, not by what stands before it: a turn on the axis with something to say stands within one.
+    const group = stock.find((g): g is { cuts: Cut[] } => "cuts" in g && g.cuts[0].run === row.run);
+    if (group) group.cuts.push(row);
     else stock.push({ cuts: [row] });
   }
   const plugs = cuts.filter((cut) => cut.run === null);
@@ -314,7 +330,10 @@ export function ExportList() {
   /** What comes to one file, in a frame: its lines, and under them the file the ticked ones make. */
   const card = (key: string, lines: Cut[], out: Out | undefined) => {
     // Where the file's stretch lies: the side of its first step, said once a turn counts in the list. Not for a board of its own.
-    const said = out && out.built && lines[0].run !== null ? fileSideLines(sides.find((s) => s.stepId === lines[0].stepId), sides, originOf(made.base.origin), made.base.thickness, made.design ? [made.design.width * made.design.scale, made.design.height * made.design.scale, made.base.thickness] : undefined) : null;
+    const why = out?.built ? whyNotGiven(out.built) : null;
+    const before = out?.built && onAxis ? splitBeforeAxis(out.built.before, made.steps.map((s) => s.name)) : null;
+    const marked = before ? before.rest : (out?.built?.before ?? []);
+    const said = out && out.built && !onAxis && lines[0].run !== null ? fileSideLines(sides.find((s) => s.stepId === lines[0].stepId), sides, originOf(made.base.origin), made.base.thickness, made.design ? [made.design.width * made.design.scale, made.design.height * made.design.scale, made.base.thickness] : undefined) : null;
     return (
     <li className="export-card" key={key}>
       <ul>{lines.map(line)}</ul>
@@ -326,8 +345,23 @@ export function ExportList() {
             <span className="export-file-name">{out.built ? out.built.fileName : out.errors.length > 0 ? "No file" : "Making the file…"}</span>
             <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) : ""}</span>
             {out.built && (
-              <span className="export-file-origin muted">{said ? said.head : `· origin ${originShort(originOf(made.base.origin))}`}</span>
+              <span className="export-file-origin muted">
+                {onAxis
+                  ? axisFileSummary(
+                      out.cuts.map((c) => sides.find((s) => s.stepId === c.stepId)),
+                      out.built.stats.perTool.length,
+                    )
+                  : said
+                    ? said.head
+                    : `· origin ${originShort(originOf(made.base.origin))}`}
+              </span>
             )}
+            {(why !== null || (onAxis && !out.built && out.errors.length > 0)) && (
+              <button type="button" className="export-held" disabled>
+                Download
+              </button>
+            )}
+            {why !== null && <span className="export-notes not-given">{why}</span>}
             {said?.depths && (
               <span className="export-file-origin export-file-depths muted">
                 {said.depths} <HelpTip topic="turnDepths" />
@@ -337,10 +371,10 @@ export function ExportList() {
             {out.built && !lines.some((line) => recordRenewed(made, project, line.stepId)) && changedNotes(out.built.notes).length > 0 && (
               <span className="export-notes warn">{changedNotes(out.built.notes).join(" ")}</span>
             )}
-            {out.built && (out.built.warnings.length > 0 || out.built.before.length > 0) && (
+            {out.built && (out.built.warnings.length > 0 || marked.length > 0) && (
               <span className="export-marks">
                 <CheckMarks texts={out.built.warnings} names={made.steps.map((s) => s.name)} />
-                <BeforeCut texts={out.built.before} names={made.steps.map((s) => s.name)} />
+                <BeforeCut texts={marked} names={made.steps.map((s) => s.name)} />
               </span>
             )}
             {!out.built && out.errors.length === 0 && joining?.shown && (
@@ -351,6 +385,7 @@ export function ExportList() {
           </>
         )}
       </div>
+      {before && before.lines.length > 0 && <BeforeRun lines={before.lines} sticksOut={sticksOut} />}
     </li>
     );
   };
@@ -433,14 +468,15 @@ export function ExportList() {
               <ul className="export-rows">{plugs.map((cut) => card(cut.key, [cut], outs.find((o) => o.key === cut.key)))}</ul>
             </>
           )}
+          {!allHeld && (
           <div className="export-foot">
-            <button className="primary" disabled={stale || waiting || ready.length === 0} onClick={download}>
+            <button className="primary" disabled={stale || waiting || givable.length === 0} onClick={download}>
               {waiting ? (
                 <>
                   <Spinner /> {ready.length} of {outs.length} files ready
                 </>
-              ) : ready.length > 1 ? (
-                `Download ${ready.length} files`
+              ) : givable.length > 1 ? (
+                `Download ${givable.length} files`
               ) : (
                 "Download file"
               )}
@@ -453,6 +489,7 @@ export function ExportList() {
                   : `${capital(aboutTime(minutes))} of cutting. Tools: ${numbers.map((n) => `T${n}`).join(", ")}.`}
             </span>
           </div>
+          )}
         </>
       )}
     </section>

@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 import { Tip } from "./HelpTip";
-import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind, splitChecks } from "./noteKinds";
+import { BEFORE_AXIS, CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind, splitChecks } from "./noteKinds";
 
 /** A picture's frame, as the help cards have it: 160 by 90. */
 function Frame(props: { children: ReactNode }) {
@@ -77,6 +77,8 @@ interface Kind {
 }
 
 export const KINDS: Kind[] = [
+  // Of a bar on the 4th axis: first, as the core says them.
+  ...BEFORE_AXIS,
   { title: "Spoilboard", begins: /^Put a spoilboard/, glyph: "M2 5h12v3H2zM1 11h14v3H1z", picture: SPOILBOARD },
   { title: "Tape", begins: /^Hold .* down with tape/, glyph: "M2 11l9-9 3 3-9 9z", picture: TAPE },
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },

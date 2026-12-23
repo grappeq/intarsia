@@ -126,6 +126,31 @@ export const NOTES: NoteKind[] = [
 export const OTHER_NOTE: NoteKind = { title: "Note", says: /./, glyph: G.info };
 
 /**
+ * What is to be done at the Controller before a file of a bar on the 4th axis is run: each of the core's lines (`axis::BEFORE_RUN` and
+ * `KEEP_A0`), with its short name. The card says the core's own sentence. `strong`: the words of the name said in bold.
+ */
+export const BEFORE_AXIS = [
+  { title: "Z probe ticked: it touches the module", strong: "Z probe ticked", begins: /^Tick the Z probe in the Controller: it touches the module/, glyph: "M8 2v8M5 7l3 3 3-3M3 14h10" },
+  { title: "Origin: 4th axis, 0 and 0 typed", strong: "0 and 0 typed", begins: /^Set the origin for the 4th axis in the Controller with 0 and 0 typed/, glyph: "M3 2v11h11M3 13l6-6M6 7h3v3" },
+  { title: "Levelling cleared", strong: "", begins: /^Clear any levelling kept in the machine/, glyph: "M2 11h12M2 6l4-2 4 3 4-2" },
+  { title: "A0 set. A rectangular bar: the face first up level", strong: "", begins: /^Have A0 set with the bar as it first lay/, glyph: "M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0M8 3v5h5" },
+  { title: "A0 left where it was", strong: "", begins: /^Leave A0 where it was for the cuts before/, glyph: "M4 8V5a4 4 0 0 1 8 0v3M3 8h10v6H3z" },
+];
+
+/** The lines before a run that are the axis's, each with its kind, in the order they come, and the others. */
+export function splitBeforeAxis(texts: string[], names: string[] = []): { lines: { kind: (typeof BEFORE_AXIS)[number]; sentence: string }[]; rest: string[] } {
+  const lines: { kind: (typeof BEFORE_AXIS)[number]; sentence: string }[] = [];
+  const rest: string[] = [];
+  for (const text of texts) {
+    const sentence = bare(text, names);
+    const kind = BEFORE_AXIS.find((k) => k.begins.test(sentence));
+    if (!kind) rest.push(text);
+    else if (!lines.some((l) => l.kind === kind)) lines.push({ kind, sentence });
+  }
+  return { lines, rest };
+}
+
+/**
  * A joined file says each thing after the name of the step it is for:
  * `"Pocket 1: Put a spoilboard…"`. With the steps' names that is taken off
  * whatever the sentence begins with; without them, only before a capital,
