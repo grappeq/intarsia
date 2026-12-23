@@ -12,6 +12,7 @@ pub(crate) mod file;
 mod from_the_axis;
 mod holder;
 mod in_the_jaws;
+mod in_the_jaws_shank;
 mod joined;
 mod lock;
 mod module;

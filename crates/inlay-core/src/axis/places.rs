@@ -14,7 +14,8 @@
 //! chuck is material no step may cut, also where the bar is wider than the
 //! chuck and the tool passes well over the jaws. It is cut where the tool
 //! reaches below the bar's own surface ([`Shape`]), which on a round bar
-//! falls away from the crown.
+//! falls away from the crown. Its neck and its shank reach into it the same,
+//! though they cut nothing, and no file is given for that either.
 
 use super::{said, said_kept, BarShape, InFile, Widest};
 use crate::gcode::Segment;
@@ -87,6 +88,7 @@ impl Places {
         let places = [Some(self.chuck), self.tailstock];
         let mut nearest: [Option<Pass>; 2] = [None, None];
         let mut in_the_jaws: Option<&Tool> = None;
+        let mut over_the_jaws: Option<(&str, &Tool)> = None;
         let mut last = None;
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
@@ -111,15 +113,22 @@ impl Places {
             if in_the_jaws.is_none() && self.cuts_in_the_jaws(s, tool) {
                 in_the_jaws = Some(tool);
             }
+            if over_the_jaws.is_none() {
+                over_the_jaws = self.body_in_the_jaws(s, tool).map(|part| (part, tool));
+            }
         }
         let [chuck, tailstock] = nearest;
         let hit = chuck.as_ref().is_some_and(|pass| pass.near <= SAME);
-        let of_the_chuck = match in_the_jaws {
-            Some(tool) if !hit => Some(format!(
-                "\"{}\" would cut the {} mm of the bar that the chuck's jaws hold, and no step may cut there.",
-                tool.name,
-                said(self.in_chuck)
-            )),
+        let held = format!("the {} mm of the bar that the chuck's jaws hold", said(self.in_chuck));
+        let cut = |tool: &Tool| format!("\"{}\" would cut {held}, and no step may cut there.", tool.name);
+        // What the edges cut is said before what the rest reaches into. Of a
+        // round bar the shank is said in the words of a cut.
+        let of_the_chuck = match (in_the_jaws, over_the_jaws) {
+            (Some(tool), _) if !hit => Some(cut(tool)),
+            (None, Some((part, tool))) if !hit => Some(match self.shape {
+                Shape::Round { .. } => cut(tool),
+                Shape::Rectangular { .. } => format!("The {part} of \"{}\" would reach into {held}.", tool.name),
+            }),
             _ => chuck.map(|pass| self.words(&pass, "the chuck's jaws", "them")),
         };
         of_the_chuck.into_iter().chain(tailstock.map(|pass| self.words(&pass, "the tailstock", "it"))).collect()
@@ -145,28 +154,32 @@ impl Places {
         format!("\"{name}\" passes {near} mm from {what}, and {keep} mm are kept off {it}.")
     }
 
-    /// Whether the move `s` takes any of `tool` below the bar's own surface
-    /// where the chuck holds it: its edges as wide all the way down as they
-    /// are at the top of the bar, which errs to the safe side by less than
-    /// their width, and on a round bar its shank from where it begins.
+    /// Whether the move `s` takes the edges of `tool` below the bar's own
+    /// surface where the chuck holds it: they are taken as wide all the way
+    /// down as they are at the top of the bar, which errs to the safe side by
+    /// less than their width.
     fn cuts_in_the_jaws(&self, s: &Segment, tool: &Tool) -> bool {
         let deepest = -s.from[2].min(s.to[2]);
-        if s.rapid || deepest <= SAME || self.in_chuck <= SAME {
-            return false;
+        !s.rapid && deepest > SAME && self.reaches_the_held(s, 0.0, tool.profile().radius_at(deepest) - SAME)
+    }
+
+    /// The part of `tool` over its edges, its shank or its neck, that the move
+    /// `s` takes below the bar's own surface where the chuck holds it, from
+    /// where it begins. It is wider than the edges on many a bit, and reaches
+    /// back over the jaws' stretch where they are clear of it.
+    fn body_in_the_jaws(&self, s: &Segment, tool: &Tool) -> Option<&'static str> {
+        if s.rapid || -s.from[2].min(s.to[2]) <= SAME {
+            return None;
         }
-        let edges = (0.0, tool.profile().radius_at(deepest));
-        // The surface of a round bar rises towards its middle, and can meet
-        // the wider shank where it is clear of the edges.
-        let above = match self.shape {
-            Shape::Round { .. } => over_the_edges(tool),
-            Shape::Rectangular { .. } => [None; 2],
-        };
-        [Some(edges)].into_iter().chain(above).flatten().any(|(up, r)| self.reaches_the_held(s, up, r - SAME))
+        over_the_edges(tool).into_iter().flatten().find(|(_, up, r)| self.reaches_the_held(s, *up, r - SAME)).map(|(part, ..)| part)
     }
 
     /// Whether a cylinder `r` in radius, its underside `up` over the tip,
     /// goes below the bar's surface where the chuck holds it on the move `s`.
     fn reaches_the_held(&self, s: &Segment, up: f64, r: f64) -> bool {
+        if self.in_chuck <= SAME {
+            return false;
+        }
         // The stretch of the move, from 0 to 1, that is within every bound:
         // over the bar's stretch in the jaws, of which none is before X 0.
         let bounds = [
@@ -201,16 +214,16 @@ impl Places {
     }
 }
 
-/// The neck and the shank of a tool: how far over its tip each begins, and
+/// The shank and the neck of a tool: how far over its tip each begins, and
 /// its radius, mm. The shank begins where the tool's list says the body
 /// widens, or its edges end. With neither known it is taken to begin as low
 /// as it can: where the edges have reached their whole width, which on a flat
 /// end mill is at the tip. A neck, of which no height is known, is taken from
 /// the tip.
-fn over_the_edges(tool: &Tool) -> [Option<(f64, f64)>; 2] {
+fn over_the_edges(tool: &Tool) -> [Option<(&'static str, f64, f64)>; 2] {
     let begins = tool.shoulder_length.or(tool.flute_length);
     let begins = begins.or_else(|| tool.underside_height(tool.diameter / 2.0)).unwrap_or(0.0);
-    [tool.neck_diameter.map(|wide| (0.0, wide / 2.0)), Some((begins, tool.shank_diameter / 2.0))]
+    [Some(("shank", begins, tool.shank_diameter / 2.0)), tool.neck_diameter.map(|wide| ("neck", 0.0, wide / 2.0))]
 }
 
 /// How wide a tool is at its widest, mm: its cutting edges, its neck or its
