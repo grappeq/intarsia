@@ -65,6 +65,14 @@ fn said(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+/// How what is kept off the chuck and the tailstock is said: with as many
+/// places as it has, so that a small one is neither 0 nor more than it is.
+pub(crate) fn said_kept(value: f64) -> String {
+    let places = (0..=20).map(|places| format!("{value:.places$}"));
+    let same = |text: &String| text.parse::<f64>().is_ok_and(|read| (read - value).abs() <= value.abs() * 1e-9);
+    places.into_iter().find(same).unwrap_or_else(|| value.to_string())
+}
+
 impl crate::project::Task {
     /// Whether the step is a turn on the 4th axis, to an angle: the machine
     /// makes it inside a file. It is neither done by hand

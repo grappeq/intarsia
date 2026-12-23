@@ -73,3 +73,23 @@ fn the_holder_is_kept_off_the_tailstock_at_any_clearance() {
         assert!(why.starts_with(&format!("The holder of {} would hit the tailstock: ", name(&p(40.0)))), "{clearance}: {why}");
     }
 }
+
+/// What is kept is said as it is, however small: neither 0 nor rounded up.
+/// The holder's words are of `the_holder_is_kept_off_the_tailstock`'s bit,
+/// which must stick out 30.99 and the clearance: 31 is too little for 0.015.
+#[test]
+fn a_small_clearance_is_said_as_it_is() {
+    for (clearance, said) in [(1e-6, "0.000001"), (1e-4, "0.0001"), (0.0015, "0.0015"), (0.015, "0.015"), (2.0, "2"), (3.25, "3.25"), (10.0, "10"), (0.1 + 0.2, "0.3")] {
+        let mut p = keeping(pocketed(0.0, DRAWN, up_to_x(SIZE[0]), true), clearance);
+        p.steps[1] = contour("cut", DRAWN, Vec::new());
+        assert_eq!(refused(&p), [format!("{} would hit the tailstock: {said} mm are kept off it.", name(&p))]);
+    }
+    for (clearance, length) in [(0.015, 41.0), (0.002, 40.995)] {
+        let p = keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length, 120.0), clearance);
+        let least = if clearance > 0.01 { "31.1" } else { "31" };
+        assert_eq!(
+            refused(&p),
+            [format!("The holder of {} would pass nearer than the {clearance} mm kept off the tailstock: the bit must stick out at least {least} mm, but it is 41 mm long and the holder grips at least 10 mm.", name(&p))]
+        );
+    }
+}

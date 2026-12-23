@@ -16,7 +16,7 @@
 //! reaches below the bar's own surface ([`Shape`]), which on a round bar
 //! falls away from the crown.
 
-use super::{said, BarShape, InFile, Widest};
+use super::{said, said_kept, BarShape, InFile, Widest};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::sim::{kept, least, Place, SAME};
@@ -126,7 +126,7 @@ impl Places {
     }
 
     fn words(&self, pass: &Pass, what: &str, it: &str) -> String {
-        let (name, keep) = (&pass.tool.name, said(self.keep));
+        let (name, keep) = (&pass.tool.name, said_kept(self.keep));
         if pass.near <= SAME {
             return format!("\"{name}\" would hit {what}: {keep} mm are kept off {it}.");
         }
@@ -145,15 +145,28 @@ impl Places {
         format!("\"{name}\" passes {near} mm from {what}, and {keep} mm are kept off {it}.")
     }
 
-    /// Whether the move `s` cuts below the bar's own surface where the chuck
-    /// holds it, with `tool` as wide all the way down as it is at the top of
-    /// the bar: that errs to the safe side by less than its width.
+    /// Whether the move `s` takes any of `tool` below the bar's own surface
+    /// where the chuck holds it: its edges as wide all the way down as they
+    /// are at the top of the bar, which errs to the safe side by less than
+    /// their width, and on a round bar its shank from where it begins.
     fn cuts_in_the_jaws(&self, s: &Segment, tool: &Tool) -> bool {
         let deepest = -s.from[2].min(s.to[2]);
         if s.rapid || deepest <= SAME || self.in_chuck <= SAME {
             return false;
         }
-        let r = tool.profile().radius_at(deepest) - SAME;
+        let edges = (0.0, tool.profile().radius_at(deepest));
+        // The surface of a round bar rises towards its middle, and can meet
+        // the wider shank where it is clear of the edges.
+        let above = match self.shape {
+            Shape::Round { .. } => over_the_edges(tool),
+            Shape::Rectangular { .. } => [None; 2],
+        };
+        [Some(edges)].into_iter().chain(above).flatten().any(|(up, r)| self.reaches_the_held(s, up, r - SAME))
+    }
+
+    /// Whether a cylinder `r` in radius, its underside `up` over the tip,
+    /// goes below the bar's surface where the chuck holds it on the move `s`.
+    fn reaches_the_held(&self, s: &Segment, up: f64, r: f64) -> bool {
         // The stretch of the move, from 0 to 1, that is within every bound:
         // over the bar's stretch in the jaws, of which none is before X 0.
         let bounds = [
@@ -176,16 +189,28 @@ impl Places {
         let Some((first, last)) = within else {
             return false;
         };
-        // How far the tip is over the highest of the bar's surface under the
-        // tool. That surface is highest at its middle and curves down to both
+        // How far the underside is over the highest of the bar's surface
+        // under the tool. That surface is highest at its middle and curves down to both
         // sides, or is level, so along the move this has one least.
         let over = |t: f64| {
             let [y, z] = [1, 2].map(|k| s.from[k] + (s.to[k] - s.from[k]) * t);
             let off = ((y - self.across / 2.0).abs() - r).max(0.0);
-            z + self.high / 2.0 - self.shape.roof_at(off)
+            z + up + self.high / 2.0 - self.shape.roof_at(off)
         };
         least(first, last, over).1 < -SAME
     }
+}
+
+/// The neck and the shank of a tool: how far over its tip each begins, and
+/// its radius, mm. The shank begins where the tool's list says the body
+/// widens, or its edges end. With neither known it is taken to begin as low
+/// as it can: where the edges have reached their whole width, which on a flat
+/// end mill is at the tip. A neck, of which no height is known, is taken from
+/// the tip.
+fn over_the_edges(tool: &Tool) -> [Option<(f64, f64)>; 2] {
+    let begins = tool.shoulder_length.or(tool.flute_length);
+    let begins = begins.or_else(|| tool.underside_height(tool.diameter / 2.0)).unwrap_or(0.0);
+    [tool.neck_diameter.map(|wide| (0.0, wide / 2.0)), Some((begins, tool.shank_diameter / 2.0))]
 }
 
 /// How wide a tool is at its widest, mm: its cutting edges, its neck or its

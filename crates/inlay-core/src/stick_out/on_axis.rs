@@ -12,7 +12,7 @@
 //!   the tailstock, and keeps as much off the widest of them.
 
 use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, holder_of, mm, up, Bounds, Cap, Why};
-use crate::axis::{Places, Widest, HOLDER};
+use crate::axis::{said_kept, Places, Widest, HOLDER};
 use crate::gcode::Segment;
 use crate::project::Machine;
 use crate::sim::{over_a_bit, SAME};
@@ -142,7 +142,7 @@ impl OnAxis {
         let off = asked.off.words();
         match hits {
             Some(_) => format!("{what} would hit {off}"),
-            None => format!("{what} would pass nearer than the {} mm kept off {off}", mm(self.keep)),
+            None => format!("{what} would pass nearer than the {} mm kept off {off}", said_kept(self.keep)),
         }
     }
 
@@ -171,7 +171,7 @@ impl OnAxis {
             Cap::Change => format!(
                 "and at most {} mm to pass {} mm over {what} when it is put in, as it goes across with Z fully up",
                 down(most),
-                mm(self.keep)
+                said_kept(self.keep)
             ),
             Cap::Grip { length, grip } => match why {
                 Why::Place if !none => {

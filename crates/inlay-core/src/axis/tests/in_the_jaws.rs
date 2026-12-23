@@ -3,10 +3,11 @@
 //! bar that falls away from the crown. The bars are wider than the chuck, 50
 //! across, and are cut over it, so that the chuck itself is not in the way.
 
-use super::places::{from_x, name, up_to_x};
+use super::places::{from_x, moves, name, up_to_x};
 use super::round::round_bar;
 use super::*;
 use crate::build::{build, Part};
+use crate::toolpath::ProgramTool;
 
 /// A round bar `across` wide, `held` of it in the jaws, `outer` pocketed
 /// `depth` deep below its crown.
@@ -86,4 +87,85 @@ fn with_nothing_in_the_jaws_only_the_chuck_is_kept_off() {
         let p = at(6.0, outer(22.0));
         assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [format!("{} would hit the chuck's jaws: 2 mm are kept off them.", name(&p))]);
     }
+}
+
+/// `p` cut with a bit 1 across on a shank 6 across that begins 3 over its
+/// tip. How long its edges are is not said: a pocket deeper than they are is
+/// refused for that before it is asked what it cuts.
+fn with_a_wide_shank(mut p: Project) -> Project {
+    let tool = &mut p.tools[0];
+    (tool.diameter, tool.shank_diameter) = (1.0, 6.0);
+    (tool.flute_length, tool.shoulder_length) = (None, Some(3.0));
+    tool.cutting.iter_mut().for_each(|row| row.stepover = 0.4);
+    p.validate().unwrap();
+    p
+}
+
+/// A bar 92 across, and the bit's middle at most 38 off its middle. The edges
+/// reach in to 37.5, where the bar is sqrt(46^2 - 37.5^2) = 26.64 over the
+/// axis: with its tip at 26.8 they pass over it by 0.16. The shank reaches in
+/// to 35, where the bar is sqrt(46^2 - 35^2) = 29.85 over the axis, and it
+/// begins 3 over the tip, at 29.8: there, 35 off the middle and 29.8 to 29.85
+/// over the axis, it is in the bar. With the tip at 26.9 the shank begins at
+/// 29.9 and passes.
+#[test]
+fn a_shank_that_meets_a_round_bar_beside_the_edges_is_a_cut_in_the_jaws() {
+    let low = vec![[2.0, 5.0], [9.0, 6.0], [8.0, 8.5], [3.0, 8.5]];
+    let high = low.iter().map(|[x, y]| [*x, 92.0 - y]).collect::<Vec<_>>();
+    for outer in [low, high] {
+        let at = |tip: f64| with_a_wide_shank(round(92.0, 10.0, 46.0 - tip, outer.clone()));
+        is_refused(&at(26.8), 10);
+        is_built(&at(26.9));
+        // The edges alone pass as deep.
+        let mut p = at(26.8);
+        p.tools[0].shank_diameter = 1.0;
+        is_built(&p);
+        // A shank that begins higher passes.
+        let mut p = at(26.8);
+        p.tools[0].shoulder_length = Some(3.1);
+        is_built(&p);
+        // Where it begins is not known: as low as the tip.
+        let mut p = at(26.9);
+        p.tools[0].shoulder_length = None;
+        is_refused(&p, 10);
+        // With no shoulder said it begins where the edges end. The moves are
+        // given to the check: the bit comes down 38 off the bar's middle and
+        // goes along it.
+        let y = if outer[0][1] < 46.0 { 8.0 } else { 84.0 };
+        let hits = |tip: f64, edges: f64| {
+            let mut p = at(tip);
+            (p.tools[0].flute_length, p.tools[0].shoulder_length) = (Some(edges), None);
+            let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
+            let along = moves(&[[3.0, y, 5.0], [3.0, y, tip - 46.0], [8.0, y, tip - 46.0]], false);
+            Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap().too_near(&along, &tools)
+        };
+        assert_eq!((hits(26.9, 3.0), hits(26.8, 3.1)), (Vec::new(), Vec::new()));
+        assert!(matches!(&hits(26.8, 3.0)[..], [why] if why.contains("the bar that the chuck's jaws hold")));
+    }
+}
+
+/// Along the bar the same: the edges keep past the jaws, at 10, and the shank
+/// reaches 2.5 further back. Over the crown it is in the bar once the cut is
+/// deeper than where it begins.
+#[test]
+fn a_shank_that_reaches_back_over_the_jaws_is_a_cut_there_below_the_crown() {
+    let at = |x: f64, depth: f64| with_a_wide_shank(round(92.0, 10.0, depth, across_the_page(from_x(x), 38.0)));
+    is_built(&at(10.0, 2.9));
+    is_refused(&at(10.0, 3.1), 10);
+    is_built(&at(12.51, 3.1));
+}
+
+/// A V-bit's shank begins no lower than its cone ends, also where the length
+/// of its edges is not known: 3 over the tip of one 6 across at 90 degrees.
+#[test]
+fn the_shank_of_a_v_bit_begins_where_its_cone_ends() {
+    let mut tool = crate::tools::Tool::new("V", crate::tools::ToolKind::VBit, 6.0);
+    tool.tip_angle = Some(90.0);
+    let p = round(92.0, 10.0, 1.0, across_the_page(from_x(12.0), 38.0));
+    let places = Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap();
+    let tools = [ProgramTool { number: 1, tool }];
+    let along = |tip: f64| places.too_near(&moves(&[[12.0, 40.0, tip], [30.0, 47.0, tip]], false), &tools);
+    // As wide as 1.9 at the crown, 2 from the jaws, and as 2.1.
+    assert_eq!(along(-1.9), Vec::<String>::new());
+    assert_eq!(along(-2.1).len(), 1);
 }
