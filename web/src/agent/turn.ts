@@ -14,6 +14,8 @@ import { faceShort, sizeLying } from "../model/lie";
 import { sizeOfStock } from "../model/lyingAt";
 import { reliefPng } from "./render";
 import { lieBefore, turnFieldsOf, turnTaskRefused } from "./turnTask";
+import { newAxisTurn } from "../state/axis";
+import { barAngle } from "../state/axisTurn";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -27,54 +29,69 @@ export const TURN_NOTES: Record<string, string> = {
   moves: "Moves in order instead of about and angle: [{ about, angle }, ...], each as the material lies when it is made. Written as its fewest moves, as the page writes it.",
   up: "The way the material is to lie, instead of moves: the face that is up, as the material first lay (top, bottom, front, back, left, right). Given with front.",
   front: "The face that is at the front, as the material first lay. It meets the face up at an edge, so not the same face nor the opposite one.",
+  to: "On the 4th axis, and there only: the angle the bar is turned to, degrees from how it first lay, 0, 90, 180 or 270. The machine makes the turn in the file.",
 };
 
 /** What a turn is, for step_settings. */
 export const TURN_WHAT =
-  "The material is turned by hand to another way it can lie (any of the 24: turned over, stood on an edge, spun on the bed), with no file and no tool, between two steps, as a glue-up is: the steps after it are cut from the next side (Side 2, and Side 3 after a second turn), and the files before and after it are separate. Give it as about and angle (one move), as moves in order, or as up and front (the faces, as the material first lay, that are to be up and at the front): it is written as its fewest moves, as the page writes it, and the answer says where the material ends up. A shape drawn keeps its place in the material and is cut from the side that is up; with an edge up a drawn shape waits, as a glue-up, a sawing off and an inlay are refused there. Takes no shapes, no tools and no setup.";
+  "The material is turned by hand to another way it can lie (any of the 24: turned over, stood on an edge, spun on the bed), with no file and no tool, between two steps, as a glue-up is: the steps after it are cut from the next side (Side 2, and Side 3 after a second turn), and the files before and after it are separate. Give it as about and angle (one move), as moves in order, or as up and front (the faces, as the material first lay, that are to be up and at the front): it is written as its fewest moves, as the page writes it, and the answer says where the material ends up. A shape drawn keeps its place in the material and is cut from the side that is up; with an edge up a drawn shape waits, as a glue-up, a sawing off and an inlay are refused there. Takes no shapes, no tools and no setup. On the 4th axis a turn is not by hand: give task.to, the angle the bar is turned to (0, 90, 180 or 270), and the machine makes it inside the file.";
   "The material is turned over by hand, with no file and no tool, between two steps, as a glue-up is: the steps after it are cut from the next side (Side 2, and Side 3 after a second turn), and the files before and after it are separate. A shape drawn keeps its place in the material and is cut from the side that is up. Takes no shapes, no tools and no setup.";
 
 /** The keys of step_add and step_update that a turn takes besides its task. */
 const TAKEN_ADDED = new Set(["type", "name", "task", "after"]);
 const TAKEN_UPDATED = new Set(["id", "name", "task", "suppressed"]);
 
-const NO_SHAPES = "A turn over is done by hand: it has no shapes. Leave shapeIds out.";
+/** What a turn is called in a refusal, and why it has no tools: on the bed it is by hand, on the axis the machine makes it. */
+const turnSubject = (axis: boolean) => (axis ? ["A turn on the 4th axis", "the machine makes it in the file"] : ["A turn over", "it is done by hand"]);
+const noShapes = (axis: boolean) => `${turnSubject(axis)[0]} is done ${axis ? "by the machine in the file" : "by hand"}: it has no shapes. Leave shapeIds out.`;
+const takenTask = (axis: boolean) => (axis ? "to" : "about, angle, moves, up, front");
 
 /** Why the input of step_add for a turn is refused, or null. */
-export function turnAddRefused(input: Record<string, any>): Refusal {
-  if (input.shapeIds !== undefined) return NO_SHAPES;
-  if (input.forInlay !== undefined) return "A turn over is not for an inlay: leave forInlay out.";
-  if (input.setup !== undefined) return "A turn over has no setup settings: it is done by hand.";
-  for (const key of ["material", "color", "levels"]) if (input[key] !== undefined) return `A turn over has no ${key}: it is done by hand, with no tool and no inlay.`;
+export function turnAddRefused(input: Record<string, any>, axis = false): Refusal {
+  const [turn, why] = turnSubject(axis);
+  if (input.shapeIds !== undefined) return noShapes(axis);
+  if (input.forInlay !== undefined) return `${turn} is not for an inlay: leave forInlay out.`;
+  if (input.setup !== undefined) return `${turn} has no setup settings: ${why}.`;
+  for (const key of ["material", "color", "levels"]) if (input[key] !== undefined) return `${turn} has no ${key}: ${why}, with no tool and no inlay.`;
   const other = Object.keys(input).find((key) => !TAKEN_ADDED.has(key));
-  if (other) return `${other} is not for a turn over. It takes name, after and task (about, angle, moves, up, front).`;
+  if (other) return `${other} is not for ${axis ? "a turn on the 4th axis" : "a turn over"}. It takes name, after and task (${takenTask(axis)}).`;
   return turnTaskRefused(input.task);
 }
 
 /** Why the input of step_update for a turn is refused, or null. */
-export function turnUpdateRefused(input: Record<string, any>): Refusal {
-  if (input.shapeIds !== undefined) return NO_SHAPES;
-  if (input.setup !== undefined) return "A turn over has no setup settings: it is done by hand.";
-  for (const key of ["material", "color", "levels"]) if (input[key] !== undefined) return `A turn over has no ${key}: it is done by hand, with no tool and no inlay.`;
+export function turnUpdateRefused(input: Record<string, any>, axis = false): Refusal {
+  const [turn, why] = turnSubject(axis);
+  if (input.shapeIds !== undefined) return noShapes(axis);
+  if (input.setup !== undefined) return `${turn} has no setup settings: ${why}.`;
+  for (const key of ["material", "color", "levels"]) if (input[key] !== undefined) return `${turn} has no ${key}: ${why}, with no tool and no inlay.`;
   const other = Object.keys(input).find((key) => !TAKEN_UPDATED.has(key));
-  if (other) return `${other} is not for a turn over. It takes name, suppressed and task (about, angle, moves, up, front).`;
-  if (input.task === null || (input.task !== undefined && typeof input.task !== "object")) return "task must be an object: { about, angle }, { moves }, or { up, front }.";
+  if (other) return `${other} is not for ${axis ? "a turn on the 4th axis" : "a turn over"}. It takes name, suppressed and task (${takenTask(axis)}).`;
+  if (input.task === null || (input.task !== undefined && typeof input.task !== "object")) return axis ? "task must be an object: { to }." : "task must be an object: { about, angle }, { moves }, or { up, front }.";
   return turnTaskRefused(input.task);
 }
+
+/** Whether a task names the way of a turn by hand. */
+const byHandForm = (task: Record<string, any> | undefined) => ["about", "angle", "moves", "up", "front"].some((key) => task?.[key] !== undefined);
 
 /**
  * The turn step_add makes: what the page's Turn button makes (`turnStepOf`), written as its fewest moves, about Y by 180 unless the task
  * says otherwise, and named as the input says. It stands after `after`, else at the end: how the material lies before it, for a task
- * that gives the way it is to lie, is the turns above that place. The caller has run `turnAddRefused`.
+ * that gives the way it is to lie, is the turns above that place. On the axis it is the page's turn there, to `task.to`, else to the next
+ * quarter from where the bar is at that place; a turn by hand asked there is made as such, for the core to refuse. The caller has run
+ * `turnAddRefused`.
  */
-export function newTurn(input: Record<string, any>, existing: Step[], material?: Step["material"], after?: string): Step {
+export function newTurn(input: Record<string, any>, existing: Step[], material?: Step["material"], after?: string, axis = false): Step {
   const at = after === undefined ? existing.length : existing.findIndex((s) => s.id === after) + 1;
-  const step = turnStepOf(existing, turnFieldsOf(input.task, lieBefore(existing, at)), material);
-  return typeof input.name === "string" && input.name.trim() !== "" ? { ...step, name: input.name } : step;
+  const made =
+    axis && !byHandForm(input.task)
+      ? { ...newAxisTurn(existing, material), task: { type: "turn" as const, ...turnFieldsOf({ to: input.task?.to ?? barAngle(existing, at) + 90 }, lieBefore(existing, at)) } }
+      : turnStepOf(existing, turnFieldsOf(input.task, lieBefore(existing, at)), material);
+  return typeof input.name === "string" && input.name.trim() !== "" ? { ...made, name: input.name } : made;
 }
 
 /** A turn changed by step_update: the task replaces the turn, never merged into it, so that about and moves are never both written. */
 export function updatedTurn(was: Step, steps: Step[], task: Record<string, any>): Step {
+  if (was.task.type === "turn" && was.task.to !== undefined && task.to === undefined && !byHandForm(task)) return was;
   const index = steps.findIndex((s) => s.id === was.id);
   const fields = turnFieldsOf(task, lieBefore(steps, index));
   return { ...was, task: { type: "turn", ...fields } };
@@ -199,7 +216,7 @@ export function sideSaid(step: Step, sides: StepSide[], stock?: readonly [number
     ...(isTurn(step.task)
       ? {
           turn: turnInWords(step.task, said),
-          ...(said.moves && said.moves.length > 0 ? { moves: said.moves.map((m) => m.words) } : {}),
+          ...(said.moves && said.moves.length > 0 && !said.turnsOnAxis ? { moves: said.moves.map((m) => m.words) } : {}),
           ...(said.ends ? { ends: said.ends } : {}),
         }
       : {}),
@@ -243,6 +260,8 @@ export function fileSide(steps: Step[], sides: StepSide[], stepIds: readonly str
   const at = steps.findIndex((s) => s.id === stepIds[0]);
   const said = sides.find((s) => s.stepId === stepIds[0]);
   if (at < 0 || !said) return {};
+  // On the axis one file holds the turns: none stands before it, and the bar is not said to stand on an edge.
+  if (said.angle !== undefined) return { side: said.side, sideName: sideName(said.side), ...lieSaid(said, stock) };
   const turn = turnBefore(steps, sides, at);
   return {
     side: said.side,
@@ -256,7 +275,7 @@ export function fileSide(steps: Step[], sides: StepSide[], stepIds: readonly str
 
 /** The turns of the list that count, each with the sides it stands between: what gcode_export says besides its files. */
 export function turnsBetween(steps: Step[], sides: StepSide[]): { id: string; name: string; turn: string; from: string; to: string }[] | undefined {
-  if (!hasTurnCounted(sides)) return undefined;
+  if (!hasTurnCounted(sides) || sides.some((s) => s.angle !== undefined)) return undefined;
   const by = new Map(sides.map((s) => [s.stepId, s]));
   const out: { id: string; name: string; turn: string; from: string; to: string }[] = [];
   steps.forEach((step, j) => {
@@ -287,9 +306,11 @@ export function belowHeights(
   nx: number,
   ny: number,
   thickness: number,
+  axis = false,
 ): { heights: Float32Array; open: number } | { why: string } {
   const { underside: under, heights: top } = (snapshot ?? {}) as { underside?: ArrayLike<number>; heights?: ArrayLike<number> };
   if (!under) return { why: "The underside is not available: this page's core does not give it with the stock yet. Look from above." };
+  if (under.length === 0 && axis) return { why: "There is no underside to look at: the bar has not been turned by this point (at), so it has been cut from one side only." };
   if (under.length === 0) return { why: "There is no underside to look at: the list has no turn over by this point (at), so the stock has been cut from one side only." };
   if (under.length !== nx * ny) return { why: "The underside is not available: its grid does not match the stock's." };
   const tops = top && top.length === nx * ny ? top : null;
@@ -323,7 +344,7 @@ export async function belowSaid(
 ): Promise<{ why: string } | { said: Record<string, unknown> }> {
   // The snapshot's own grid and thickness: after a quarter spin or with an edge up they are not the first lie's.
   const grid = snapshotGrid(result, at);
-  const seen = belowHeights(result.snapshots[at], grid.nx, grid.ny, grid.thickness);
+  const seen = belowHeights(result.snapshots[at], grid.nx, grid.ny, grid.thickness, project.base.held === "axis");
   if ("why" in seen) return seen;
   const picture = reliefPng({ nx: grid.nx, ny: grid.ny, cell: result.cell, heights: seen.heights, colors: [stockColor(project, lists)], thickness: grid.thickness }, width);
   const said = await sidesFor(project);

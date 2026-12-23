@@ -1,0 +1,306 @@
+// An agent builds, by commands alone, what the page builds of a bar on the 4th axis: held on the axis, turned to quarter angles, built,
+// looked at, and refused its file with the core's line. The core is the real one, so that the words and refusals are its own.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Files = { readFileSync(path: URL): Uint8Array; existsSync(path: URL): boolean };
+const { existsSync, readFileSync }: Files = await import("node:" + "fs");
+const wasmFile = new URL("../wasm/inlay_wasm_bg.wasm", import.meta.url);
+const built = existsSync(wasmFile);
+
+type Wasm = typeof import("../wasm/inlay_wasm");
+const mocks = vi.hoisted(() => ({ wasm: null as null | Wasm }));
+
+vi.mock("../core/client", () => {
+  const w = () => mocks.wasm!;
+  const call = async (method: string, ...args: any[]): Promise<any> => {
+    switch (method) {
+      case "projectToFile":
+        return w().projectToFile(JSON.stringify(args[0]));
+      case "stepSides":
+        return JSON.parse(w().stepSides(JSON.stringify(args[0])));
+      case "materialHeld":
+        return JSON.parse(w().materialHeld(JSON.stringify(args[0])));
+      case "exportSteps":
+        return JSON.parse(w().exportSteps(JSON.stringify(args[0]), JSON.stringify(args[1])));
+      case "modelMapsLacking":
+      case "buildPartsLacking":
+        return [];
+      case "stepCuts":
+        return null;
+      case "oneTrackWidths":
+        return JSON.parse(w().oneTrackWidths(JSON.stringify(args[0]), args[1]));
+      default:
+        throw new Error(`no ${method} in a test`);
+    }
+  };
+  const work = async (_tag: string, _progress: unknown, method: string, project: any): Promise<any> => {
+    if (method === "stockTimeline") {
+      const timeline = w().stockTimeline(JSON.stringify(project));
+      const info = JSON.parse(timeline.info);
+      const { snapshotsOf } = await import("../model/maps");
+      return { ...info, steps: info.steps.map((s: object, i: number) => ({ ...s, path: timeline.path(i) })), snapshots: snapshotsOf(timeline as never, info.steps.length) };
+    }
+    if (method === "previewPart") {
+      const preview = w().previewPart(JSON.stringify(project), arguments_[0], arguments_[1]);
+      return { ...JSON.parse(preview.info), heights: preview.heights, path: preview.path };
+    }
+    throw new Error(`no ${method} in a test`);
+  };
+  const arguments_: any[] = [];
+  return { core: { call, work: (tag: string, progress: unknown, method: string, project: any, ...more: any[]) => (arguments_.splice(0, 2, ...more), work(tag, progress, method, project)), cancel: () => undefined } };
+});
+
+vi.mock("./render", async (original) => ({
+  ...(await original<typeof import("./render")>()),
+  reliefPng: () => ({ data: "PNG", width: 10, height: 10, lowest: -2, highest: 0, through: false }),
+}));
+
+if (built) {
+  const wasm = await import("../wasm/inlay_wasm");
+  wasm.initSync({ module: readFileSync(wasmFile) });
+  mocks.wasm = wasm;
+}
+
+import type { Project, Tool } from "../core/types";
+import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "../state/model";
+import { initial, reducer, type Action, type AppState } from "../state/store";
+import { guarded } from "./axis";
+import { runCommand } from "./commands";
+import type { Host } from "./host";
+
+const row = { material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1, stepdown: 1 };
+const mill = { id: "m", name: "Ø6", kind: "flat_end", diameter: 6, shankDiameter: 6, flutes: 2, fluteLength: 30, cutting: [row] } as unknown as Tool;
+const drill = { id: "d", name: "Drill 4", kind: "drill", diameter: 4, shankDiameter: 4, flutes: 2, tipAngle: 118, fluteLength: 40, cutting: [row] } as unknown as Tool;
+
+const circle = (x: number, y: number, r: number) => Array.from({ length: 32 }, (_, i) => [x + r * Math.cos((2 * Math.PI * i) / 32), y + r * Math.sin((2 * Math.PI * i) / 32)] as [number, number]);
+
+function app() {
+  const project: Project = {
+    ...newProject("Bar"),
+    design: { sourceName: "", width: 185, height: 150, scale: 1, mirror: false, regions: [{ id: 0, outer: [[80, 15], [110, 15], [110, 35], [80, 35]], holes: [] }, { id: 1, outer: circle(130, 20, 2), holes: [] }] },
+    base: { thickness: 40, material: "hardwood" },
+  };
+  let state: AppState = { ...initial, ready: true, tools: [mill, drill], machine: DEFAULT_MACHINE, defaults: DEFAULT_SETUP, project };
+  const host: Host & { now(): AppState } = { state: () => state, now: () => state, preview: (a: Action) => reducer(state, a), apply: async (a: Action) => (state = reducer(state, a)) };
+  return host;
+}
+
+async function run(host: Host, name: string, input: Record<string, unknown> = {}): Promise<Record<string, any>> {
+  try {
+    return (await runCommand(name, input, host)) as Record<string, any>;
+  } catch (e) {
+    return { refused: (e as Error).message };
+  }
+}
+const steps = (host: { now(): AppState }) => host.now().project.steps;
+const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
+
+beforeEach(() => vi.stubGlobal("confirm", () => true));
+
+/** The machine typed, the bar on the axis with the given shape, and a pocket, a turn to 90, a drill, a turn to 180 and a pocket. */
+async function list(host: ReturnType<typeof app>, round = false) {
+  expect(await run(host, "machine_set", { holderDiameter: 30, axis: { axisBelowTop: 80, jawsFace: 44 } })).toMatchObject({ holderDiameter: 30 });
+  const stock = await run(host, "stock_set", { held: "axis", ...(round ? { bar: "round", diameter: 50 } : { height: 60 }), sticksOut: 170, tailstock: true });
+  expect(stock.refused).toBeUndefined();
+  expect((await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } })).refused).toBeUndefined();
+  expect((await run(host, "step_add", { type: "turn" })).refused).toBeUndefined();
+  expect((await run(host, "step_add", { type: "drill", shapeIds: [1], task: { depth: 5 } })).refused).toBeUndefined();
+  expect((await run(host, "step_add", { type: "turn", task: { to: 180 } })).refused).toBeUndefined();
+  expect((await run(host, "step_add", { type: "pocket", shapeIds: [0], name: "Under", task: { depth: 2 } })).refused).toBeUndefined();
+  return stock;
+}
+
+describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
+  it("is held, read back, built, looked at and refused its file with the core's line", async () => {
+    const host = app();
+    const stock = await list(host);
+    expect(stock.holding).toMatchObject({ held: "axis", bar: "rectangular", length: 185, inChuck: 15, sticksOut: 170, tailstock: true });
+    expect(stock.stock).not.toHaveProperty("origin");
+    expect(steps(host)[1].task).toEqual({ type: "turn", to: 90 });
+    expect(steps(host)[3].task).toEqual({ type: "turn", to: 180 });
+
+    const got = await run(host, "project_get");
+    expect(got.holding).toMatchObject({ held: "axis", noToolGoes: { chuck: { reachesTo: 15 } } });
+    expect(got.holding).not.toHaveProperty("module");
+    expect(got.steps.map((s: any) => s.angle)).toEqual([0, 90, 90, 180, 180]);
+    expect(got.steps[1]).toMatchObject({ kind: "turn on the axis", turnsOnAxis: true, turnsTo: 90 });
+    expect(got.steps[1]).not.toHaveProperty("moves");
+    expect(got.steps[0].side).toBe(1);
+
+    const timeline = await run(host, "timeline_build");
+    expect(timeline.refused).toBeUndefined();
+    expect(timeline.steps[1]).toMatchObject({ byHand: false, turnsOnAxis: true, turnsTo: 90, angle: 90 });
+    // Drawn shapes are not cut on the face at the back: the drill at 90 says so in the core's words, and the others are in the file.
+    expect(timeline.steps[2].errors[0]).toContain("drawn shapes are not cut with the back edge up");
+    expect(timeline.files[0].turns).toEqual([180]);
+    expect(timeline.files).toHaveLength(1);
+    expect(timeline.files[0]).toMatchObject({ notGivenOut: LOCK, turns: expect.any(Array) });
+    expect(timeline.files[0].before[0]).toContain("Tick the Z probe");
+    expect(timeline.files[0]).not.toHaveProperty("turnBefore");
+    expect(timeline.files[0]).not.toHaveProperty("onEdge");
+
+    const picture = await run(host, "stock_render", {});
+    expect(picture.images).toHaveLength(1);
+    const under = await run(host, "stock_render", { from: "below" });
+    expect(under.from).toBe("below");
+
+    const out = await run(host, "gcode_export");
+    expect(out.files).toEqual([]);
+    expect(out.made).toEqual([]);
+    expect(out).not.toHaveProperty("turns");
+    expect(out.notGivenOut).toHaveLength(1);
+    expect(out.notGivenOut[0]).toMatchObject({ notGivenOut: LOCK, fileName: timeline.files[0].fileName, turns: timeline.files[0].turns });
+    expect(out.notGivenOut[0].steps).toEqual(["Pocket 1", "Under"]);
+    expect(out.notMade.map((n: any) => n.step)).toEqual(["Drilling 1"]);
+  });
+
+  it("refuses the file on every path: picked steps, one step, and with problems", async () => {
+    const host = app();
+    await list(host);
+    const ids = steps(host).map((s) => s.id);
+    for (const input of [{ stepIds: [ids[0], ids[2]] }, { stepIds: [ids[4]] }, { withProblems: true }, { stepIds: ids, withProblems: true }]) {
+      const out = await run(host, "gcode_export", input);
+      expect(out.files, JSON.stringify(input)).toEqual([]);
+      expect(out.made).toEqual([]);
+      expect(out.notGivenOut[0].notGivenOut).toBe(LOCK);
+      expect(out.notGivenOut[0].turns).toEqual(expect.any(Array));
+    }
+    const turnOnly = await run(host, "gcode_export", { stepIds: [ids[1]] });
+    expect(turnOnly.files).toEqual([]);
+    expect(turnOnly.notMade[0].errors[0]).toContain("turn on the 4th axis");
+    const one = await run(host, "step_build", { id: ids[0] });
+    expect(one.parts.pocket.notGivenOut).toBe(LOCK);
+    expect((await run(host, "step_build", { id: ids[1] })).refused).toContain("turn on the 4th axis");
+  });
+
+  it("holds a round bar, with an underside from the fresh stock", async () => {
+    const host = app();
+    const stock = await list(host, true);
+    expect(stock.holding).toMatchObject({ bar: "round", diameter: 50, sweptDiameter: 50 });
+    expect(stock.stock).toMatchObject({ thickness: 50, height: 50 });
+    expect((await run(host, "stock_render", { at: 0, from: "below" })).from).toBe("below");
+  });
+
+  it("says a rectangular bar not yet turned has no underside, in the bar's words", async () => {
+    const host = app();
+    await list(host);
+    expect((await run(host, "stock_render", { at: 0, from: "below" })).refused).toContain("the bar has not been turned");
+  });
+
+  it("refuses a slant, a turn by hand and an angle on the bed, and leaves the list as it was", async () => {
+    const host = app();
+    await list(host);
+    const before = steps(host);
+    const slant = await run(host, "step_add", { type: "turn", task: { to: 30 } });
+    expect(slant.refused).toBe("a turn of the 4th axis to 30° is not built yet: a bar is turned to 0, 90, 180 or 270 degrees");
+    expect((await run(host, "step_update", { id: before[1].id, task: { to: 45 } })).refused).toContain("45° is not built yet");
+    expect((await run(host, "step_add", { type: "turn", task: { about: "y", angle: 180 } })).refused).toContain("never by hand");
+    expect((await run(host, "step_update", { id: before[1].id, task: { about: "x" } })).refused).toContain("never by hand");
+    expect((await run(host, "step_add", { type: "turn", task: { to: 90, about: "x" } })).refused).toContain("one way only");
+    expect(steps(host)).toEqual(before);
+    expect((await run(host, "step_update", { id: before[1].id, task: { to: -90 } })).refused).toBeUndefined();
+    expect(steps(host)[1].task).toEqual({ type: "turn", to: 270 });
+    expect((await run(host, "step_update", { id: before[1].id, name: "Quarter" })).refused).toBeUndefined();
+    expect(steps(host)[1].task).toEqual({ type: "turn", to: 270 });
+
+    const bed = app();
+    expect((await run(bed, "step_add", { type: "turn", task: { to: 90 } })).refused).toContain("held on the bed");
+    expect(steps(bed)).toHaveLength(0);
+    expect((await run(bed, "step_add", { type: "turn" })).refused).toBeUndefined();
+    expect((await run(bed, "step_update", { id: steps(bed)[0].id, task: { to: 90 } })).refused).toContain("held on the bed");
+  });
+
+  it("refuses holding changes in words and changes nothing", async () => {
+    const host = app();
+    const deep = await run(host, "stock_set", { held: "axis" });
+    expect(deep.refused).toContain("150 mm deep");
+    expect(host.now().project.base.held).toBeUndefined();
+    expect((await run(host, "stock_set", { tailstock: true })).refused).toContain("held on the bed");
+    expect((await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 186 })).refused).toContain("185 mm long");
+    expect(host.now().project.design!.height).toBe(150);
+    await list(host);
+    const before = host.now().project;
+    for (const [input, words] of [
+      [{ width: 250 }, "250 mm long"],
+      [{ thickness: 93 }, "93 mm thick"],
+      [{ held: "bed" }, "turns the bar on the axis"],
+      [{ diameter: 50 }, "round bar"],
+      [{ origin: { x: "left" } }, "no work origin"],
+    ] as const) {
+      expect((await run(host, "stock_set", input)).refused, JSON.stringify(input)).toContain(words);
+    }
+    expect(host.now().project).toBe(before);
+    expect((await run(host, "stock_set", { sticksOut: null })).refused).toBeUndefined();
+    expect(host.now().project.base.inChuck).toBeUndefined();
+  });
+
+  it("gives the three refusals for what is missing as a step's errors", async () => {
+    const host = app();
+    await run(host, "stock_set", { held: "axis", height: 60 });
+    await run(host, "step_add", { type: "pocket", shapeIds: [0] });
+    const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
+    expect(await errors()).toContain("below the top of Z");
+    await run(host, "machine_set", { axis: { axisBelowTop: 80 } });
+    expect(await errors()).toContain("holder's diameter");
+    await run(host, "machine_set", { holderDiameter: 30 });
+    expect(await errors()).toContain("in the chuck");
+  });
+
+  it("gives a step that would hit the chuck its error word for word", async () => {
+    const host = app();
+    await list(host);
+    await run(host, "stock_set", { sticksOut: 90 });
+    const errors = (await run(host, "timeline_build")).steps.flatMap((s: any) => s.errors).join(" ");
+    expect(errors).toMatch(/chuck|jaws/);
+  });
+});
+
+describe.skipIf(!built)("the machine's 4th-axis sizes", () => {
+  it("are read as typed or the default, set and cleared", async () => {
+    const host = app();
+    const had = await run(host, "machine_get");
+    expect(had.holderDiameter).toBeNull();
+    expect(had.axis.jawsFace).toEqual({ value: 44, typed: false });
+    expect(had.axis.axisBelowTop).toEqual({ value: null, typed: false });
+    const set = await run(host, "machine_set", { axis: { jawsFace: 40, aSign: -1 } });
+    expect(set.axis.jawsFace).toEqual({ value: 40, typed: true });
+    expect(set.axis.aSign).toEqual({ value: -1, typed: true });
+    const cleared = await run(host, "machine_set", { axis: { jawsFace: null } });
+    expect(cleared.axis.jawsFace).toEqual({ value: 44, typed: false });
+  });
+
+  it("refuses a size out of range, a bar the module would not take, and a change not allowed", async () => {
+    const host = app();
+    expect((await run(host, "machine_set", { axis: { aSign: 2 } })).refused).toBe("The sign of A is 1 or -1.");
+    expect((await run(host, "machine_set", { axis: { wrong: 2 } })).refused).toContain("wrong is not something");
+    await run(host, "stock_set", { held: "axis", height: 60 });
+    expect((await run(host, "machine_set", { axis: { longestBar: 100 } })).refused).toContain("185 mm long");
+    expect(host.now().machine.axis).toBeUndefined();
+    vi.stubGlobal("confirm", () => false);
+    expect((await run(host, "machine_set", { holderDiameter: 30 })).refused).toContain("did not allow");
+    expect((await run(host, "machine_set", { holderDiameter: 30, dryRun: true })).dryRun).toBe(true);
+    expect(host.now().machine.holderDiameter).toBeUndefined();
+  });
+});
+
+describe("the bed", () => {
+  it("answers as it did: no holding, an origin, no angle", async () => {
+    const host = app();
+    if (!built) return;
+    const got = await run(host, "project_get");
+    expect(got).not.toHaveProperty("holding");
+    expect(got.stock).toHaveProperty("origin");
+  });
+});
+
+describe.skipIf(!built)("a change the store would not make", () => {
+  it("is refused in the store's line, whatever command asked for it", async () => {
+    const host = app();
+    await run(host, "stock_set", { held: "axis", height: 60 });
+    const safe = guarded(host, (why) => new Error(why));
+    const longer: Action = { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 250 } }) };
+    await expect(safe.apply(longer)).rejects.toThrow("250 mm long");
+    expect(host.now().project.design!.width).toBe(185);
+  });
+});

@@ -1,0 +1,109 @@
+// What an agent is told, and refused, of a bar on the 4th axis: how the material is held, the angle each step is cut at, the turns in a
+// file, the core's refusals in its own words, and what the commands' descriptions add about it. No window here: commands.ts takes only
+// the few lines that join it.
+
+import { core } from "../core/client";
+import type { Project, Step } from "../core/types";
+import { barAngle, isAxisTurn } from "../state/axisTurn";
+import { heldAsked } from "../state/heldCache";
+import type { Action } from "../state/store";
+import type { Host } from "./host";
+
+export const isOnAxis = (project: Pick<Project, "base">): boolean => project.base.held === "axis";
+
+/** Whether the step `id` is a turn on the axis: the machine makes it in a file, and it has none of its own. */
+export function isTurnOnAxis(project: Project, id: string): boolean {
+  const task = project.steps.find((s) => s.id === id)?.task;
+  return task?.type === "turn" && isAxisTurn(task);
+}
+
+/** The core's words out of an error of a call: without the wrapping the call puts round them. */
+export function coreWords(text: string): string {
+  const inside = /^Internal error: bad project data \((.*)\)$/s.exec(text);
+  return (inside ? inside[1] : text).replace(/ at line \d+ column \d+$/, "");
+}
+
+/** Why the core would not read the project with `steps` in place of its own, where it reads it as it is; null where it would. */
+export async function coreRefuses(project: Project, steps: Step[]): Promise<string | null> {
+  const read = (p: Project) =>
+    core.call("projectToFile", p).then(
+      () => null,
+      (e: unknown) => coreWords(e instanceof Error ? e.message : String(e)),
+    );
+  const why = await read({ ...project, steps });
+  return why && !(await read(project)) ? why : null;
+}
+
+/** For project_get: how the material is held, as the core says it, on the axis alone. The module's sizes are machine_get's. */
+export async function holdingSaid(project: Project): Promise<{ holding?: Record<string, unknown>; holdingError?: string }> {
+  if (!isOnAxis(project)) return {};
+  try {
+    const { module: _module, ...holding } = await core.call("materialHeld", heldAsked(project));
+    return { holding };
+  } catch (e) {
+    return { holdingError: coreWords(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+/** For a step of a project on the axis: the angle the bar is at as it is cut (of a turn, once it is done). Nothing on the bed. */
+export function axisStepSaid(step: Pick<Step, "id"> | undefined, project: Project): { angle?: number; turnsOnAxis?: true; turnsTo?: number } {
+  if (!step || !isOnAxis(project)) return {};
+  const at = project.steps.findIndex((s) => s.id === step.id);
+  if (at < 0) return {};
+  const task = project.steps[at].task;
+  return { angle: barAngle(project.steps, at + 1), ...(task.type === "turn" && isAxisTurn(task) ? { turnsOnAxis: true, turnsTo: task.to } : {}) };
+}
+
+/** The angles the bar is turned to in the file of `stepIds`, in order: it begins as the bar first lay, at 0. Nothing on the bed. */
+export function turnsOfFile(project: Project, stepIds: readonly string[]): { turns?: number[] } {
+  if (!isOnAxis(project)) return {};
+  const turns: number[] = [];
+  let at = 0;
+  project.steps.forEach((step, index) => {
+    if (!stepIds.includes(step.id) || step.task.type === "turn") return;
+    const angle = barAngle(project.steps, index);
+    if (angle !== at) turns.push((at = angle));
+  });
+  return { turns };
+}
+
+/** What is said of a turn on the axis that is asked for a file, or a run, of its own. */
+export const axisTurnHasNoFile = (name: string): string => `"${name}" is a turn on the 4th axis: the machine makes it in the file of the steps after it, so it has no file of its own.`;
+
+/**
+ * The host with a change the store would not make answered as a refusal, in the store's line: the store keeps a project on the axis
+ * readable by leaving it as it was with an error notice, which a command would else report as done.
+ */
+export function guarded(host: Host, refused: (why: string) => Error): Host {
+  return {
+    state: () => host.state(),
+    preview: (action: Action) => host.preview(action),
+    apply: (action: Action) => {
+      const before = host.state();
+      const next = host.preview(action);
+      if (next.project === before.project && next.notice?.kind === "error" && next.notice !== before.notice) return Promise.reject(refused(next.notice.text));
+      return host.apply(action);
+    },
+    ...(host.freshTools ? { freshTools: () => host.freshTools!() } : {}),
+    ...(host.toolsSaved ? { toolsSaved: () => host.toolsSaved!() } : {}),
+  };
+}
+
+/** What the commands' descriptions say of the 4th axis, appended to each. */
+export const AXIS_SAID = {
+  project:
+    " On the 4th axis (stock_set held: \"axis\") the material is a bar along X: `holding` says how it is held (bar rectangular or round, diameter of a round one, sweptDiameter, length, inChuck, sticksOut of the jaws, tailstock, and the two places no tool goes, noToolGoes), inChuck and sticksOut null while not said; a round bar's thickness and height are its diameter; the stock has no origin (X0 is by the headstock, Y0 and Z0 are on the axis); each step says the `angle` the bar is at as it is cut (degrees from how it first lay), and a turn there is kind \"turn on the axis\" with `turnsTo`: the machine makes it inside the file, it is not done by hand and does not end a file. The module's sizes and the holder's diameter are machine_get's.",
+  stockSet:
+    " The material may be held on the 4th axis as a bar along X, whose length is width: held \"axis\" (or \"bed\"), bar \"rectangular\" (height deep, thickness thick) or \"round\" (diameter, which is its thickness and page depth; leave height out), sticksOut (how far the bar sticks out of the chuck's jaws, mm, measured with a rule; null takes it back), tailstock (the free end on the tailstock, or free). Held on the axis there is no work origin. A change the core would not read (a turn by hand in the list, a bar too long or too wide) is refused in words and nothing is changed. A new project's page is 150 mm deep: give height 92 or less, or a round bar, when it goes on the axis.",
+  stepTurn:
+    " On the 4th axis a turn is task.to, the angle the bar is turned to, counted from how it first lay: 0, 90, 180 or 270 (a slant is not built yet, and is refused; a turn to a face of a part is not built either). The machine makes it inside the file; it is not by hand. With no task it turns to the next quarter from where the bar is. A turn by hand is refused on the axis, and task.to on the bed.",
+  build:
+    " On the 4th axis: each step and file says the `angle` the bar is at, a file the angles it is turned to (`turns`); a turn on the axis is made by the machine in the file, so it ends no file. A step that would hit the chuck's jaws or the tailstock, or pass too near, or that lacks the holder's diameter, the size of the axis below the top of Z or how far the bar sticks out, has that line as its error, and no file. Each file's `before` begins with what is to be done at the Controller. While the 4th axis has not been tried on the machine no file's text is given out: `notGivenOut` says so.",
+  stepBuild:
+    " On the 4th axis a turn has no file of its own; a file whose text is not given out says so in `notGivenOut`.",
+  export:
+    " On the 4th axis there is one file for all the sides, turning the bar by itself. While the 4th axis has not been tried on the machine nothing is written: each file is listed in `notGivenOut` with the core's line, its steps, the angles it is turned to (`turns`) and, where the file is a whole run of the list, its name; `files` is empty.",
+  render:
+    " On the 4th axis a round bar has an underside from the start, at 0; a rectangular one only once it has been turned.",
+  move: " A turn on the 4th axis is not done by hand and ends no file.",
+} as const;
