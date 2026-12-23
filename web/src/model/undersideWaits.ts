@@ -7,6 +7,7 @@ import type { Design, Project, Step, StepSide } from "../core/types";
 import { sidesCache } from "../state/sidesCache";
 import { sidesAskedKey } from "../state/sidesAsked";
 import { sideOf } from "../state/turn";
+import { isByHand } from "../state/model";
 import { turnCounts } from "./undersides";
 import { facesBroughtUp } from "./facesUp";
 import { sidesNow } from "./sidesNow";
@@ -93,6 +94,16 @@ export function stepWaiting(
     const at = coreAngle(turned!);
     return { faces, sides: [], line: `Shapes are seen at ${other}°`, detail: `Its shapes are the part's seen with the bar turned to ${other}°, and here the bar is turned to ${at}°: choose the part's shapes seen with the bar turned to ${at}°, or move the step.` };
   }
+  // A face is up here and the step holds shapes of a turned bar, as after the slant turn is deleted or suppressed: the core refuses
+  // them (`turn/direction.rs`, `refusal`). Only for a step that cuts, which a step with no task is not known to be.
+  if (up !== null && angles.length > 0 && step.task && !isByHand(step.task)) {
+    const seen = angles[0];
+    const detail =
+      turned !== undefined && coreAngle(turned) === seen
+        ? `Its shapes are the part's seen with the bar turned to ${seen}°: no step cuts such shapes here. Choose the part's shapes seen from the face that is up.`
+        : `Its shapes are the part's seen with the bar turned to ${seen}°, and it is not turned so here: choose the part's shapes of the side that is up, or put a turn to ${seen}° before this step.`;
+    return { faces, sides: [], line: `Shapes are seen at ${seen}°`, detail };
+  }
   // At a slant no face is up: said in the core's words (`turn/unbuilt.rs`, `at_a_slant`, and `turn/at_slant.rs`, `refusal`).
   if (up === null) {
     // A turn cuts nothing, whatever shapes it carries.
@@ -101,7 +112,7 @@ export function stepWaiting(
     if (!drawn && (directed || faces.length === 0)) {
       // Shapes of this angle: why they are not to be had, or that they are lost. Else the core says what is refused.
       if (failed && directed) return { faces, sides: [], line: "Shapes not found", detail: failed };
-      return lost ? { faces, sides: [], line: "Shapes are lost", detail: "Its shapes were found before the part was moved or turned, or its file replaced. Write the part's shapes anew, or take them out of the step." } : null;
+      return lost ? { faces, sides: [], line: "Shapes are lost", detail: "Its shapes were found before the bar was changed, the part moved or turned, or its file replaced. Write the part's shapes anew, or take them out of the step." } : null;
     }
     const angle = `${turned}°`;
     return drawn

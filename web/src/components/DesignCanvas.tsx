@@ -25,7 +25,7 @@ import { inkOn } from "../util/colour";
 import { tieOf } from "../model/tie";
 import { openStep } from "../model/downToPart";
 import { alongOf, stretchLength, stretchPoints, stretchTicks } from "../model/stretch";
-import { drawOrder } from "../model/drawOrder";
+import { drawOrder, ringArea } from "../model/drawOrder";
 import { drawnArea, edgeLineStyle, givesWay, HATCH_PIXELS, hatchSpacing, pickedColour, shapeHidden, pointedColour, shapeLook, slopeClass, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
@@ -78,16 +78,6 @@ function ticksPath(region: DesignRegion, design: Design, half: number): string {
   return stretchTicks(stretchPoints(region.outer, along), half)
     .map(([[ax, ay], [bx, by]]) => `M${ax.toFixed(3)} ${(height - ay).toFixed(3)}L${bx.toFixed(3)} ${(height - by).toFixed(3)}`)
     .join("");
-}
-
-function ringArea(ring: Ring): number {
-  let sum = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [x0, y0] = ring[i];
-    const [x1, y1] = ring[(i + 1) % ring.length];
-    sum += x0 * y1 - x1 * y0;
-  }
-  return Math.abs(sum) / 2;
 }
 
 function regionPath(region: DesignRegion, design: Design): string {

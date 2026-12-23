@@ -43,6 +43,13 @@ export function angleStamp(project: Pick<Project, "id" | "design" | "base">, mod
   ]);
 }
 
+/**
+ * The stamp without what moves no shape out of its place on the page, or moves it with its part: the part's place along the bar and
+ * the bar's length. With the part's file missing, shapes found for another of these are not known to be right.
+ */
+const standsStamp = (project: Pick<Project, "id" | "design" | "base">, model: PlacedModel, angle: number): string =>
+  angleStamp({ ...project, design: project.design && { ...project.design, width: 0 } }, { ...model, at: [0, model.at[1]] }, angle);
+
 // Why the shapes of a stamp could not be found, in the core's words; and who is to be told when that changes.
 const failures = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -169,11 +176,16 @@ const KEPT = 200;
 /**
  * Keeps the open project's shapes of its slant angles: `look` is called with the project each time it changes, and with how to change
  * it, quietly, with no step to undo; it answers with the finds it began. A find that fails marks the held shapes lost and takes the
- * others away (`angleWhy` then says why), except where the part's file is not at hand, when the drawing is left as it is.
+ * others away (`angleWhy` then says why). Where the part's file is not at hand, the drawing is left as it is while the part stands
+ * in the bar as it did for the shapes it has, and the held ones are marked lost once it does not: they cannot be found anew.
  */
 export function createAngleKeeper(find: (model: PlacedModel, project: Project, angle: number) => Promise<FoundShape[]>, failed?: (model: PlacedModel, message: string) => void) {
   // By stamp: what was found, or null for none that could be had.
-  const finds = new Map<string, { found: FoundShape[] | null } | Promise<void>>();
+  const finds = new Map<string, { found: FoundShape[] | null; away?: boolean } | Promise<void>>();
+  // By project, part and angle: the shapes last known to be right, and what they were right for. From a find, or else the drawing as
+  // first seen, as a project opened before its part's file is brought.
+  const right = new Map<string, { stamp: string; stands: string; found: FoundShape[] }>();
+  const rightKey = (project: Project, modelId: number, angle: number) => JSON.stringify([project.id, modelId, angle]);
   let latest: Project | null = null;
 
   const write = (stamp: string, modelId: number, angle: number, found: readonly FoundShape[]) => (now: Project): Project => {
@@ -181,6 +193,16 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
     if (!now.design || !model || angleStamp(now, model, angle) !== stamp) return now;
     const design = withAngleWritten(normaliseDesign(now.design), modelId, angle, found, now.steps);
     return byId(design.regions) === byId(now.design.regions) ? now : { ...now, design };
+  };
+
+  /** The drawing held to what is known with the part's file missing. */
+  const writeAway = (stamp: string, modelId: number, angle: number) => (now: Project): Project => {
+    const model = now.design?.models?.find((one) => one.id === modelId);
+    const had = right.get(rightKey(now, modelId, angle));
+    if (!model || !had || angleStamp(now, model, angle) !== stamp) return now;
+    if (standsStamp(now, model, angle) !== had.stands) return write(stamp, modelId, angle, [])(now);
+    // Back as it was found for: what was found then, as after the bar is typed back.
+    return stamp === had.stamp ? write(stamp, modelId, angle, had.found)(now) : now;
   };
 
   function look(project: Project, apply: (update: (project: Project) => Project) => void): Promise<void>[] {
@@ -194,9 +216,20 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
     return (design.models ?? []).flatMap((model) =>
       asked.flatMap((angle) => {
         const stamp = angleStamp(project, model, angle);
+        const stands = standsStamp(project, model, angle);
+        const key = rightKey(project, model.id, angle);
+        if (!right.has(key)) {
+          const drawn = allShapesOf(design!, model.id).filter((region) => ofAngle(region, angle) && !region.feature!.lost);
+          if (drawn.length > 0) right.set(key, { stamp, stands, found: drawn.map((region) => ({ outer: region.outer, holes: region.holes, feature: region.feature! })) });
+        }
         const had = finds.get(stamp);
         // Asked already: handed on, so that who must wait for the shapes can.
         if (had instanceof Promise) return [had];
+        if (had?.away) {
+          const update = writeAway(stamp, model.id, angle);
+          if (update(project) !== project) apply(update);
+          return [];
+        }
         if (had) {
           // As after an undo: the drawing is held to what was found for this stamp.
           const update = write(stamp, model.id, angle, had.found ?? []);
@@ -208,9 +241,10 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
           finds.delete(old);
           failures.delete(old);
         }
-        const settle = (found: FoundShape[] | null, mark: boolean) => {
-          finds.set(stamp, { found });
-          if ((found || mark) && latest) apply(write(stamp, model.id, angle, found ?? []));
+        const settle = (found: FoundShape[] | null, away: boolean) => {
+          finds.set(stamp, { found, away });
+          if (found) right.set(key, { stamp, stands, found });
+          if (latest) apply(away ? writeAway(stamp, model.id, angle) : write(stamp, model.id, angle, found ?? []));
           told();
         };
         const asking = find(model, project, angle).then(
@@ -222,7 +256,7 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
               const message = angleFailed(angle, error);
               const away = error instanceof MissingModel;
               if (!away) failures.set(stamp, message);
-              settle(null, !away);
+              settle(null, away);
               failed?.(model, message);
             },
           );
