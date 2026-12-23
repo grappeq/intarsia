@@ -16,20 +16,23 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the marks on a s
   wasm.initSync({ module: readFileSync(wasmFile) });
   const read: Project = JSON.parse(wasm.projectFromFile(readFileSync(fixture, "utf8")));
 
-  // The block of `slantCardCore.test.ts`: 20 by 14 by 8 about the bar's axis, its top level once the bar is at 30.
+  // A block of 12 by 14 by 8, off the middle of the page both ways so that a mirrored mark is told apart: from X 3 to 15, and 9 to one
+  // side of the bar's axis across its top, which is level once the bar is at 30.
+  const aside = 9;
   const [c, sin] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
-  const mesh = Float32Array.from(blockPart(20, 14, 8, {}).mesh);
+  const mesh = Float32Array.from(blockPart(12, 14, 8, {}).mesh);
   for (let i = 0; i < mesh.length; i += 3) {
-    const [y, z] = [mesh[i + 1] - 7, mesh[i + 2] - 4];
+    const [y, z] = [mesh[i + 1] - 7 + aside, mesh[i + 2] - 4];
     mesh[i + 1] = y * c + z * sin;
     mesh[i + 2] = z * c - y * sin;
   }
-  const size = [20, 14 * c + 8 * sin, 14 * sin + 8 * c] as const;
+  const size = [12, 14 * c + 8 * sin, 14 * sin + 8 * c] as const;
+  // From about the axis to from the block's own lowest corner.
   for (let i = 0; i < mesh.length; i += 3) {
-    mesh[i + 1] += size[1] / 2;
-    mesh[i + 2] += size[2] / 2;
+    mesh[i + 1] += size[1] / 2 - aside * c;
+    mesh[i + 2] += size[2] / 2 + aside * sin;
   }
-  const model: PlacedModel = { id: 1, fingerprint: "0".repeat(64), name: "block", up: "+z", at: [8, 22 - size[1] / 2], lift: 15 - size[2] / 2, size: [...size] };
+  const model: PlacedModel = { id: 1, fingerprint: "0".repeat(64), name: "block", up: "+z", at: [3, 22 - size[1] / 2 + aside * c], lift: 15 - size[2] / 2 - aside * sin, size: [...size] };
   const toTop = 22 * sin + 15 * c - 4;
   const found = (JSON.parse(wasm.starterLibrary()) as { tools: Tool[] }).tools.find((t) => t.kind === "flat_end")!;
   const tool: Tool = { ...found, diameter: 10, fluteLength: 23, length: 25, cutting: found.cutting.map((row) => ({ ...row, stepdown: 8, stepover: 8, stepoverUnit: "mm" as const })) };
@@ -67,11 +70,13 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the marks on a s
       expect(mark.y).toBeGreaterThan(0);
       expect(mark.y).toBeLessThan(depth);
     }
-    // The part lies from X 8 to 28, and 14 wide about the middle of the page's depth; the facing is over all of it.
+    // The part lies from X 3 to 15, and across the page from 2 to 16 behind its middle; the facing is over all of it. A mark mirrored
+    // either way would be outside.
     for (const mark of cut) {
-      expect(mark.x).toBeGreaterThanOrEqual(8);
-      expect(mark.x).toBeLessThanOrEqual(28);
-      expect(Math.abs(mark.y - depth / 2)).toBeLessThanOrEqual(7.2);
+      expect(mark.x).toBeGreaterThanOrEqual(3);
+      expect(mark.x).toBeLessThanOrEqual(15);
+      expect(mark.y - depth / 2).toBeGreaterThanOrEqual(aside - 7.2);
+      expect(mark.y - depth / 2).toBeLessThanOrEqual(aside + 7.2);
       expect(mark.text).toContain("at 30°");
       expect(mark.text).toContain('"Face 30": up to 2 mm');
     }

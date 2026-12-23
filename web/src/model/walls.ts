@@ -137,3 +137,32 @@ export function wallMesh(view: WallView, lying: Lying, side: WallSide, columns: 
   }
   return { positions, index: new Uint32Array(index), depths };
 }
+
+/**
+ * The walls to draw from what was answered for `asks`, in their order (null where no view came), and the line that says what they are.
+ * A wall with no view is drawn plain, as if nothing was cut from it, so the line says that it is not shown.
+ */
+export function wallsSeen(asks: readonly WallAsk[], answers: readonly (WallView | null)[]): { views: Partial<Record<WallSide, WallView>>; note: string } {
+  const views: Partial<Record<WallSide, WallView>> = {};
+  const arrived: WallAsk[] = [];
+  const missing: WallAsk[] = [];
+  asks.forEach((ask, i) => {
+    const view = answers[i];
+    if (!view) return void missing.push(ask);
+    views[ask.side] = view;
+    arrived.push(ask);
+  });
+  // A face's view is as that face was last up; an angle's is the bar as it stands.
+  const lastSeen = arrived.some((ask) => typeof ask.look !== "number");
+  const which = missing.length === 1 ? `${missing[0].side === "front" ? "Front" : "Back"} face` : "Side faces";
+  const said = [
+    lastSeen ? (missing.length > 0 ? `${arrived[0].side === "front" ? "Front" : "Back"} face: as last seen with it up.` : "Side faces: as last seen with them up.") : "",
+    missing.length > 0 ? `${which} not shown: work the stock out again.` : "",
+  ];
+  return { views, note: said.filter(Boolean).join(" ") };
+}
+
+/** An answer's walls, where it is of the project, the point and the question now asked (`key`, empty where nothing is asked). */
+export function wallsNow<W>(answer: { project: Project; at: number; key: string; walls: W } | null, project: Project, at: number, key: string): W | undefined {
+  return key && answer && answer.project === project && answer.at === at && answer.key === key ? answer.walls : undefined;
+}

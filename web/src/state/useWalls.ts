@@ -7,7 +7,7 @@ import { core } from "../core/client";
 import type { Project, TimelineStep } from "../core/types";
 import { lieKey, type Rot } from "../model/lie";
 import { askLook } from "../model/lookViews";
-import { wallAsks, type Lying, type WallSide, type WallView } from "../model/walls";
+import { wallAsks, wallsNow, wallsSeen, type Lying, type WallSide, type WallView } from "../model/walls";
 
 export interface Walls {
   lying: Lying;
@@ -26,16 +26,12 @@ export function useWalls(project: Project, steps: readonly TimelineStep[], at: n
     if (!key || !lie || !size) return;
     let current = true;
     const timer = setTimeout(async () => {
-      const views: Walls["views"] = {};
+      const answers: (WallView | null)[] = [];
       for (const ask of asks) {
         if (!current) return;
-        const seen = await askLook((name, ...args) => core.call(name, ...args) as never, project, at, ask.look);
-        if (seen) views[ask.side] = seen;
+        answers.push(await askLook((name, ...args) => core.call(name, ...args) as never, project, at, ask.look));
       }
-      // A face's view is as that face was last up; an angle's is the bar as it stands.
-      const faces = asks.some((a) => typeof a.look !== "number");
-      const note = faces ? "Side faces: as last seen with them up." : "";
-      if (current) setAnswer({ project, at, key, walls: { lying: { lie, size }, views, note } });
+      if (current) setAnswer({ project, at, key, walls: { lying: { lie, size }, ...wallsSeen(asks, answers) } });
     }, 150);
     return () => {
       current = false;
@@ -44,5 +40,5 @@ export function useWalls(project: Project, steps: readonly TimelineStep[], at: n
     // `key` holds what of `lie`, `size` and `asks` the question is made of.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, at, key]);
-  return key && answer && answer.project === project && answer.at === at && answer.key === key ? answer.walls : undefined;
+  return wallsNow(answer, project, at, key);
 }

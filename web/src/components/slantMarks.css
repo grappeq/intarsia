@@ -1,11 +1,15 @@
-/* A place the check against the part found, on a slant's page: a ring, filled where the card's row is a fault. */
+/*
+ * A place the check against the part found, on a slant's page: a small cross, in --check where the card's row is a fault. Only its
+ * strokes take the pointer, so that a click beside them reaches the shape under it.
+ */
 .slant-mark {
-  fill: transparent;
+  fill: none;
   stroke: var(--shape-edge);
-  stroke-width: 2px;
+  stroke-width: 2.5px;
+  stroke-linecap: round;
   vector-effect: non-scaling-stroke;
+  pointer-events: visibleStroke;
 }
 .slant-mark.check {
-  fill: var(--check);
-  stroke: var(--check-on);
+  stroke: var(--check);
 }

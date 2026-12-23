@@ -1812,8 +1812,8 @@ an inlay and locating holes are cut with the material on the bed.
   else the side is named as not checked.
   A part's rows for such a side name the angle ("Side 2 at 30°"), and a checked side with nothing to
   report says it is as the part has it.
-  The page of that angle, where its shapes are picked, has a small mark at each place the check found
-  something there, and the mark says what on hover.
+  The page of that angle, where its shapes are picked, has a small cross at each place the check found
+  something there, and the cross says what on hover.
 - In a list with a slant, what is left between the sides, what still joins and the tabs held are
   not worked out.
 
