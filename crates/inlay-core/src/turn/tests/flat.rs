@@ -74,23 +74,28 @@ pub(crate) fn flat_placed(part: &[Triangle]) -> PlacedModel {
 /// `faces` and `angles` in the drawing (ids from 100, in that order), and
 /// `steps`; the module's size with no default typed.
 pub(crate) fn flat_bar(part: &(Vec<Triangle>, Vec<PartFace>), faces: &[Face], angles: &[f64], steps: Vec<crate::project::Step>) -> Project {
-    let placed = flat_placed(&part.0);
+    bar_with(part, flat_placed(&part.0), BAR, BarShape::Rectangular, faces, angles, steps)
+}
+
+/// As [`flat_bar`], the part placed as `placed` says in a bar `size` large, of
+/// the section `shape`.
+pub(crate) fn bar_with(part: &(Vec<Triangle>, Vec<PartFace>), placed: PlacedModel, size: [f64; 3], shape: BarShape, faces: &[Face], angles: &[f64], steps: Vec<crate::project::Step>) -> Project {
     let mut p = crate::build::tests::project();
-    p.base.thickness = BAR[2];
-    p.base.held = Held::Axis(Bar { in_chuck: Some(10.0), ..Bar::default() });
+    p.base.thickness = size[2];
+    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(10.0), ..Bar::default() });
     p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
     p.machine.holder_diameter = Some(20.0);
     let design = p.design.as_mut().unwrap();
-    (design.width, design.height) = (BAR[0], BAR[1]);
+    (design.width, design.height) = (size[0], size[1]);
     design.layers = vec![
         Layer { id: 0, name: "Drawing".into(), hidden: false, locked: false, color: None, model: None },
         Layer { id: 1, name: "flat".into(), hidden: false, locked: true, color: None, model: Some(1) },
     ];
     design.regions.clear();
-    let of_faces = faces.iter().map(|face| features_of_face(&part.0, Some(&part.1), &placed, BAR, *face));
+    let of_faces = faces.iter().map(|face| features_of_face(&part.0, Some(&part.1), &placed, size, *face));
     let of_angles = angles
         .iter()
-        .map(|angle| features_of_direction(&part.0, Some(&part.1), &placed, BAR, BarShape::Rectangular, Angle::of(*angle).unwrap()));
+        .map(|angle| features_of_direction(&part.0, Some(&part.1), &placed, size, shape, Angle::of(*angle).unwrap()));
     for found in of_faces.chain(of_angles).flat_map(|found| found.unwrap().shapes) {
         let id = 100 + design.regions.len() as u32;
         design.regions.push(DesignRegion { id, color: None, layer: 1, outer: found.region.outer, holes: found.region.holes, open: false, feature: Some(found.feature) });

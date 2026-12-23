@@ -53,6 +53,7 @@ pub use self::facing::*;
 mod reach;
 pub use self::reach::*;
 mod down_to_part;
+mod in_the_bar;
 use self::down_to_part::*;
 mod slopes_left;
 mod inlay_vcarve;
@@ -584,7 +585,11 @@ pub fn build_listed(
     let parts = crate::turn::place::parts_at(project, index, parts);
     // What the earlier sides cleared, for a piece to run out into.
     let _list = other_sides::in_the_list(project, index);
-    build_lying(&lying, step_id, part, standing, stock, &parts, &side, given.tabs()).map(|(built, laid)| given.said(built, &laid))
+    let (built, laid) = build_lying(&lying, step_id, part, standing, stock, &parts, &side, given.tabs())?;
+    if let Some(through) = in_the_bar::refusal(&lying, index, &built) {
+        return Err(vec![through]);
+    }
+    Ok(given.said(built, &laid))
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the

@@ -33,4 +33,15 @@ impl Slanted {
     pub(super) fn roof(&self, from: f64, to: f64) -> f64 {
         self.section.roof_over(self.slant.angle().degrees(), from, to)
     }
+
+    /// The angle the bar is seen at.
+    pub(crate) fn angle(&self) -> super::Angle {
+        self.slant.angle()
+    }
+
+    /// The height of the bar's underside at `at` across, both counted from
+    /// the axis, mm: the section is the same turned half round.
+    pub(crate) fn underside(&self, at: f64) -> f64 {
+        -self.roof(-at, -at)
+    }
 }

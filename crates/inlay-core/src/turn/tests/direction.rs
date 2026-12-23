@@ -393,8 +393,11 @@ fn a_shape_of_30_degrees_is_refused_wherever_the_bar_is_not_there() {
         ] {
             assert_eq!(on(&mut p, vec![turn_to("t", degrees), cut.clone()]), [said(at, instead)], "{degrees}");
         }
-        // Where the bar is at the angle no step cuts them yet, and says no other.
-        assert_eq!(on(&mut p, vec![turn_to("t", 30.0), cut]), ["Its shapes are the part's seen with the bar turned to 30°: no step cuts such shapes yet."]);
+        // Where the bar is at the angle it is cut, to the part's depths alone.
+        let own = cut.from_model.is_some();
+        let refused = on(&mut p, vec![turn_to("t", 30.0), cut]);
+        assert_eq!(refused.is_empty(), own, "{refused:?}");
+        assert!(own || refused == ["With the bar turned to 30° a step on a part's shapes is cut only to the part's own depths. Take its depths from the part."]);
     }
     let quarter = ids_at(&p, 90.0)[0];
     assert_eq!(
@@ -435,7 +438,7 @@ fn a_shape_of_30_degrees_is_refused_wherever_the_bar_is_not_there() {
 fn no_file_is_built_of_a_shape_of_another_direction() {
     let mut p = flat_bar(&flat_part(30.0), &[], &[30.0], Vec::new());
     let ids = ids_at(&p, 30.0);
-    for degrees in [0.0, 90.0, 180.0, 270.0, 30.0] {
+    for degrees in [0.0, 90.0, 180.0, 270.0, 45.0] {
         p.steps = vec![turn_to("t", degrees), pocket("on", ids[0], 1.0)];
         let errors = crate::build::build(&p, "on", crate::build::Part::Pocket).unwrap_err();
         assert!(errors.iter().any(|e| e.contains("seen with the bar turned to 30°")), "{degrees}: {errors:?}");

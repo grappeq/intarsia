@@ -23,6 +23,7 @@
 //! one. Tabs laid by spacing are worked out as the material first lay, and
 //! given to the step as they stand there ([`tabs`]).
 
+mod at_slant;
 pub mod brought_up;
 pub mod direction;
 mod lie;
@@ -177,7 +178,7 @@ pub fn key(project: &Project, index: usize) -> String {
     if unbuilt::refusal(project, index).is_some() {
         return turned;
     }
-    turned + &crate::locate::key(project, index)
+    turned + &at_slant::key(project, index) + &crate::locate::key(project, index)
 }
 
 /// The word the file of step `index` is kept by in the timeline's cache,
@@ -218,8 +219,8 @@ pub fn part_key(project: &Project, index: usize) -> String {
 /// every check of a step reads them as the material lies. With an edge up
 /// the page is the edge's ([`page`]), and only the part's shapes of that
 /// edge are on it. At a slant the page is as wide as the bar is seen and the
-/// material as thick as it stands there, with no shape and no part on it
-/// yet ([`Slant::lay`]).
+/// material as thick as it stands there, with the part's shapes of that very
+/// angle and the parts as they then lie on it ([`Slant::lay`]).
 pub fn as_it_lies(project: &Project, index: usize) -> Cow<'_, Project> {
     of_stretch(project, index, true)
 }
@@ -355,7 +356,8 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let after = stretches(project).get(index).is_some_and(|stretch| *stretch > 0);
     let lie = match lyings(project).get(index).copied().unwrap_or(Lying::FIRST) {
         Lying::Lie(lie) => lie,
-        // No face is up at a slant: what is refused there is all of it.
+        // No face is up at a slant: what is refused there is all of it, but
+        // for what is read off the file once it is made (`build::in_the_bar`).
         Lying::Slant(_) => return unbuilt::at_a_slant(project, index).into_iter().collect(),
     };
     let mut out: Vec<String> = unbuilt::pins(project, index).into_iter().collect();

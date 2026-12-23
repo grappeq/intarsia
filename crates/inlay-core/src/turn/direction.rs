@@ -87,14 +87,16 @@ pub(super) fn turned(
     features_with(&stood.triangles, stood.faces.as_deref(), &stood.placed)
 }
 
-fn outside(placed: &PlacedModel, angle: Angle) -> String {
+pub(super) fn outside(placed: &PlacedModel, angle: Angle) -> String {
     format!("\"{}\" does not stand inside the bar: it has no shapes seen with the bar turned to {angle}. Place it inside the bar.", placed.name)
 }
 
 /// For a step at `index` that cuts and holds a part's shape of a direction:
 /// the words that refuse it, naming the angle the shape is seen from and how
-/// the material lies at the step. Where the bar is at that very angle no step
-/// is built on such shapes yet. None for a step that holds none.
+/// the material lies at the step. With the bar at that very angle: at 0, 90,
+/// 180 or 270 the words that point to the shapes of the face up, which are the
+/// same ones; None at a slant, where a step is built on them
+/// ([`super::at_slant`]). None for a step that holds none.
 pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index).filter(|step| step.task.cuts())?;
     let lying = lyings(project).get(index).copied()?;
@@ -122,6 +124,5 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
             "Its shapes are the part's seen with the bar turned to {other}, and here the bar is turned to {here}: choose the part's shapes {up}, or move the step."
         ));
     }
-    let instead = if lying.lie().is_some() { format!(" Choose the part's shapes {up}.") } else { String::new() };
-    Some(format!("Its shapes are the part's seen with the bar turned to {here}: no step cuts such shapes yet.{instead}"))
+    lying.lie().map(|_| format!("Its shapes are the part's seen with the bar turned to {here}: no step cuts such shapes yet. Choose the part's shapes {up}."))
 }
