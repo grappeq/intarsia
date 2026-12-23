@@ -1,8 +1,8 @@
 // What a made file's card says of it: the line on its simulation, and its
 // board, time and tools in one line.
 
-import type { Built, BuildStats, Project } from "../core/types";
-import { isSlantAngle } from "../model/slant";
+import type { Built, BuildStats, Project, StepSide } from "../core/types";
+import { isSlantAngle, saidOfStep } from "../model/slant";
 import { barAngle } from "../state/axisTurn";
 
 /**
@@ -39,15 +39,21 @@ export function aboutTime(minutes: number): string {
 }
 
 /**
- * The stock a single step's file is said to be cut from: the built one, but at a slant the bar's own sizes, since the built ones are
- * then of the box round the bar as it lies.
+ * The stock a single step's file is said to be cut from: the built one, but at a slant the size the core says of the step's side
+ * (`said`, from `stepSides`), as the list's heading has it, and without one the bar's own sizes.
  */
-export function cardStock(project: Pick<Project, "steps" | "design" | "base">, stepId: string, built: Built["stock"]): Built["stock"] {
+export function cardStock(project: Pick<Project, "steps" | "design" | "base">, stepId: string, built: Built["stock"], said?: Pick<StepSide, "face" | "angle" | "size">): Built["stock"] {
   const at = project.steps.findIndex((step) => step.id === stepId);
   const { design, base } = project;
   if (base.held !== "axis" || !design || at < 0 || !isSlantAngle(barAngle(project.steps, at + 1))) return built;
+  const side = saidOfStep(said);
+  // An answer for an earlier angle is none.
+  if (side.size && side.angle === barAngle(project.steps, at + 1)) return { ...built, width: tenth(side.size[0]), height: tenth(side.size[1]), thickness: tenth(side.size[2]) };
   return { ...built, width: design.width * design.scale, height: design.height * design.scale, thickness: base.thickness };
 }
+
+/** A size of a bar at a slant, to a tenth, as the headings say it. */
+const tenth = (v: number) => Math.round(v * 10) / 10;
 
 /** A length to two decimals, without trailing zeros. */
 const two = (v: number) => String(Math.round(v * 100) / 100);

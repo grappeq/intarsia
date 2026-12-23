@@ -10,6 +10,7 @@ import { isLevelPicked, levelLabel, levelsOf, pointedLevel, pointedWhole, pointi
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { Parts3D } from "./Parts3D";
+import { useBringAsked } from "../state/bringAsk";
 import { nothingClicked } from "../model/pickFace";
 import { SideView } from "./SideView";
 import type { Member } from "../model/depths";
@@ -333,7 +334,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const edgePicked = !arranging && hasModels && isEdgeFace(face);
   const [edgeSolid, setEdgeSolid] = useState(false);
   useEffect(() => setEdgeSolid(false), [face, pickedSide]);
-  const solid = turnOpen ? turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
+  // A turn that waits for a face to bring up is picked in 3D.
+  const bringing = useBringAsked(activeStepId);
+  const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
   const onEdgePage = edgePicked && !solid;
   const setSolid = (on: boolean) => {
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });

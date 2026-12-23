@@ -2,7 +2,12 @@
 // chuck behind, the front of the machine on the left. Free of the window.
 
 import type { BarShape } from "../core/types";
-import { isSlantAngle } from "../model/slant";
+import type { StepSide } from "../core/types";
+import { sameLie, type Rot } from "../model/lie";
+import { lieOf } from "../model/lying";
+import { isSlantAngle, saidOfStep } from "../model/slant";
+import { slantMm } from "./axisList";
+import { lieOfAngle } from "./axisTurn";
 
 const UP: Record<number, string> = {
   0: "the face first up, as it first lay",
@@ -14,7 +19,25 @@ const UP: Record<number, string> = {
 /** What is up once the bar is turned to `to`. */
 export function upWords(to: number, bar: BarShape): string {
   if (bar === "round") return to === 0 ? "as it first lay" : `turned to ${to}°`;
-  return UP[to] ?? `turned to ${to}°`;
+  if (UP[to]) return UP[to];
+  // At a slant no face is up: it is between the two it lies between.
+  const k = Math.floor(to / 90);
+  return `between ${BETWEEN[k]} and ${BETWEEN[k + 1]}`;
+}
+
+/** The four faces about the bar in the order a growing angle brings them up, and the first again. */
+const BETWEEN = ["the face first up", "the back face", "the face first underneath", "the front face", "the face first up"];
+
+/**
+ * The core's side of an open turn, where it has answered for the angle the turn leaves the bar at: `to`, or for a suppressed turn
+ * `angleBefore`, at which it lies as `before`. An answer for an earlier angle is none, so that nothing is said from it.
+ */
+export function sideOfTurn<S extends Pick<StepSide, "face" | "angle" | "size" | "rotation">>(side: S | undefined, to: number, angleBefore: number, before: Rot, suppressed: boolean): S | undefined {
+  if (!side) return undefined;
+  const angle = suppressed ? angleBefore : to;
+  if (isSlantAngle(angle)) return saidOfStep(side).angle === angle ? side : undefined;
+  const lie = lieOf(side.rotation);
+  return lie && sameLie(lie, suppressed ? before : lieOfAngle(to)) ? side : undefined;
 }
 
 /**
@@ -24,11 +47,11 @@ export function upWords(to: number, bar: BarShape): string {
 export function axisFacts(to: number, bar: BarShape, size: readonly [number, number, number] | null, tailstock: boolean, suppressed: boolean): { label: string; text: string }[] {
   const done = { label: "Done", text: "by the machine, in the file" };
   if (suppressed) return [done];
+  const mm = isSlantAngle(to) ? slantMm : round;
   return [
     done,
-    // At a slant no face is up.
-    isSlantAngle(to) ? { label: "Turned", text: `to ${to}°` } : { label: "Up", text: upWords(to, bar) },
-    ...(size ? [{ label: "As it lies", text: `${round(size[0])} long, ${round(size[1])} wide, ${round(size[2])} tall` }] : []),
+    { label: "Up", text: upWords(to, bar) },
+    ...(size ? [{ label: "As it lies", text: `${mm(size[0])} long, ${mm(size[1])} wide, ${mm(size[2])} tall` }] : []),
     { label: "Tool travels", text: tailstock ? "above the bar's circle, the chuck and the tailstock" : "above the bar's circle and the chuck" },
   ];
 }

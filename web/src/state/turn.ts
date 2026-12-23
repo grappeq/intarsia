@@ -10,6 +10,7 @@ import { turnLies } from "./turnLies";
 import { newId, isByHand } from "./model";
 import { lieOf } from "../model/lying";
 import { headingSize, lieHeading, onEdge } from "./sideWords";
+import { saidOfStep } from "../model/slant";
 
 /** What a new turn is called. */
 export const TURN_NAME = "Turn over";
@@ -153,7 +154,7 @@ export function tailHeading(steps: Step[], sides: SideShown[], origin: string, s
 /** The heading of a side: its number, how the material lies, for an edge how large it is as it lies, and where the origin is. */
 function headingOf(side: number, of: SideShown | undefined, origin: string, stock?: Stock, bar?: BarShape): SideHeading {
   // On the 4th axis the core gives each step its angle. Side 1, of which it may have no step, is at 0.
-  if (bar !== undefined) return { side, name: `Side ${side}`, ...axisHeading(side, of?.angle ?? 0, bar, stock) };
+  if (bar !== undefined) return { side, name: `Side ${side}`, ...axisHeading(side, of?.angle ?? 0, bar, stock, saidOfStep(of).size) };
   const edge = onEdge(of);
   return { side, name: `Side ${side}`, lie: lieHeading(of?.lie ?? null, edge), size: headingSize(of, of ? lieOf(of.rotation) : null, stock), origin };
 }

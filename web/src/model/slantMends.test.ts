@@ -134,7 +134,7 @@ describe("the stock a single step's file is said to be cut from", () => {
 
 describe("the panel of a turn to a slant", () => {
   it("says what it is turned to, and names no face as up", () => {
-    expect(axisFacts(30, "rectangular", null, false, false)[1]).toEqual({ label: "Turned", text: "to 30°" });
+    expect(axisFacts(30, "rectangular", null, false, false)[1]).toEqual({ label: "Up", text: "between the face first up and the back face" });
     expect(axisFacts(90, "rectangular", null, false, false)[1]).toEqual({ label: "Up", text: "the back face" });
   });
 });

@@ -45,12 +45,15 @@ export const NOT_CHECKED_KEY = "not-checked";
 export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid" | "sides">, tones: Readonly<Record<Unsaid, Tone>> = TONES): CardLine[] {
   const rows: CardLine[] = [];
   const { edge: sides, slant } = notCheckedSides(part, part.notCheckedOn ?? []);
+  // On the 4th axis, where a side has an angle, the bar stands on a face; on the bed, on an edge.
+  const onAxis = (part.sides ?? []).some((side) => side.angle !== undefined);
+  const [one, many] = onAxis ? ["face", "faces"] : ["edge", "edges"];
   if (sides.length > 0) {
     rows.push({
       key: NOT_CHECKED_KEY,
       tone: toneOf("notChecked", tones),
-      text: `${head(sides)} · Not checked: the part from ${sides.length === 1 ? "this edge" : "their edges"} was not at hand`,
-      title: `The part as the edge sees it was not at hand, so what ${sidesWords(sides)} cut is not held against the part: nothing was looked for there, so it is not a finding of none. The files are still given.`,
+      text: `${head(sides)} · Not checked: the part from ${sides.length === 1 ? `this ${one}` : `their ${many}`} was not at hand`,
+      title: `The part as the ${one} sees it was not at hand, so what ${sidesWords(sides)} cut is not held against the part: nothing was looked for there, so it is not a finding of none. The files are still given.`,
     });
   }
   if (slant.length > 0) {
@@ -62,18 +65,25 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
     });
   }
   if (part.betweenUnsaid === "hasSlant") {
+    // Two lines, as an edge would have the two rows they stand for. The tabs held are said by the core's warning on their step.
     rows.push({
       key: "between-unsaid",
       tone: toneOf("between", tones),
-      text: "Left between the sides: not said, the list turns to a slant",
-      title: "What is left between the sides, what still joins and the tabs held are not said: the list turns the bar to a slant.",
+      text: "Left between the sides: not worked out at a slant",
+      title: "What is left standing between the cuts of the sides is not worked out: the list turns the bar to a slant. It is not a finding of none.",
+    });
+    rows.push({
+      key: "joined-unsaid",
+      tone: toneOf("between", tones),
+      text: "Still joined: not worked out at a slant",
+      title: "Whether material still joins the part to the rest of the stock is not worked out: the list turns the bar to a slant. It is not a finding of none.",
     });
   } else if (part.betweenUnsaid) {
     rows.push({
       key: "between-unsaid",
       tone: toneOf("between", tones),
-      text: "Left between the sides: not worked out across an edge",
-      title: "The list ends with the material standing on an edge, so what is left between the sides, what still joins the part and the tabs held are not worked out.",
+      text: `Left between the sides: not worked out across ${onAxis ? "a face" : "an edge"}`,
+      title: `The list ends with the material ${onAxis ? "turned to a face" : "standing on an edge"}, so what is left between the sides, what still joins the part and the tabs held are not worked out.`,
     });
   }
   return rows;

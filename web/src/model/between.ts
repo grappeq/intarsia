@@ -5,9 +5,8 @@
 
 import type { Found, Joint, LeftBetween, PartChecked, ShortOf, SideChecked, StillJoined, TabsHeld } from "../core/types";
 import type { CardLine, Go } from "./partCard";
-import { faceShort } from "./lie";
 import { isEdgeFace } from "./shapeFaces";
-import { placeWords, splitLeft, type EdgeParts } from "./sideLeft";
+import { placeWords, sideFace, splitLeft, type EdgeParts } from "./sideLeft";
 
 /** What the words of the rows need from the card: the steps' names, how a name and a depth are said, and where a click leads. */
 export interface Say {
@@ -164,8 +163,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         facts.push({
           key: `side${side.side}-left`,
           tone: "quiet",
-          text: `${label} · Uncut over the edge: up to ${mmShort(rest.most)} mm`,
-          title: `Seen from the ${faceShort(side.face!)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest, side.angle)}. The outline is not cut yet, so most of it is the stock around the part.`,
+          text: `${label} · Uncut over the ${side.angle === undefined ? "edge" : "face"}: up to ${mmShort(rest.most)} mm`,
+          title: `Seen from the ${sideFace(side.face!, side.angle)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest, side.angle)}. The outline is not cut yet, so most of it is the stock around the part.`,
           go: say.toEnd,
         });
       } else if (rest) {

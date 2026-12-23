@@ -91,7 +91,8 @@ describe("a slant", () => {
     // Why the side was not checked, which is true of it, apart: of an edge the same words would be untrue here.
     expect(text.replaceAll("the part or the bar as seen from there was not at hand", "")).not.toMatch(UNTRUE);
     expect(text).toContain("Side 2 · Not checked: the part or the bar as seen from there was not at hand");
-    expect(text).toContain("Left between the sides: not said, the list turns to a slant");
+    expect(text).toContain("Left between the sides: not worked out at a slant");
+    expect(text).toContain("Still joined: not worked out at a slant");
   });
 
   it("has a card that stands where a slant side has findings", () => {

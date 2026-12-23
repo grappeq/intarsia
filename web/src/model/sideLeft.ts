@@ -108,6 +108,9 @@ export function splitLeft(side: Pick<SideChecked, "face" | "end" | "places">, dr
   };
 }
 
+/** A face with an edge up, as it is said: "back edge" on the bed, "back face" for a bar on the 4th axis, whose side has an angle. */
+export const sideFace = (face: Face, angle: number | undefined): string => (angle === undefined ? faceShort(face) : `${face} face`);
+
 /**
  * Where, for the end of a hover's clause: ", deepest at X 55.0 Y 9.0 mm", and with an edge up "on the front edge as it stands" after it,
  * the place being on that edge's page, and at a slant (no face) the angle the bar is at, `angle`, its page being that of the bar as
@@ -116,5 +119,6 @@ export function splitLeft(side: Pick<SideChecked, "face" | "end" | "places">, dr
 export function placeWords(at: readonly number[] | undefined, face: Face | null, deepest = true, angle?: number): string {
   const [x, y] = at ?? [];
   if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return "";
-  return `, ${deepest ? "deepest " : ""}at X ${x.toFixed(1)} Y ${y.toFixed(1)} mm${isEdgeFace(face) ? ` on the ${faceShort(face)} as it stands` : ""}${face === null ? ` ${turnedWords(angle)}` : ""}`;
+  // On the 4th axis, where the side has an angle, it is a face of the bar that is up; on the bed, an edge of the plate.
+  return `, ${deepest ? "deepest " : ""}at X ${x.toFixed(1)} Y ${y.toFixed(1)} mm${isEdgeFace(face) ? ` on the ${sideFace(face, angle)} as it stands` : ""}${face === null ? ` ${turnedWords(angle)}` : ""}`;
 }
