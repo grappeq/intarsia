@@ -27,7 +27,7 @@ if (built) {
 }
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { EdgePage } from "../components/EdgePage";
+import { EdgePage, shapeOnPage, wholeOnPage } from "../components/EdgePage";
 import { createAngleCalls } from "../core/angleCalls";
 import type { Design, PlacedModel, Project, SeenAtAngle, Step, StepSide, Tool } from "../core/types";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject, newStepOn } from "../state/model";
@@ -195,5 +195,23 @@ describe("an edge's page", () => {
 describe("the footer of a slant's page", () => {
   it("rounds as the heading does, to a tenth", () => {
     expect(slantSize([120, 44.641016, 37.32], "rectangular")).toBe("120 mm long, 44.6 wide, 37.3 tall as it stands");
+  });
+});
+
+describe("shapes on a page that are lines, and the part taken whole", () => {
+  const ring: [number, number][] = [[0, 0], [20, 0], [20, 10], [0, 10]];
+  const of = (id: number, key: string, kind: string, more: object = {}) => ({ id, outer: ring, holes: [], feature: { model: 1, key, kind, floor: 0, ...more } }) as unknown as Design["regions"][number];
+
+  it("draws a bevel along part of a rim as a line, so that nothing under it is covered", () => {
+    const stretch = shapeOnPage(of(2, "a30:edge@1", "edge", { edge: { along: [0, 1] } }), 10);
+    expect(stretch.line).toBe(true);
+    expect(stretch.d.endsWith("Z")).toBe(false);
+    expect(shapeOnPage(of(1, "a30:outline@1", "outline"), 10).line).toBe(false);
+  });
+
+  it("takes the outline of the page's own shapes, and none where the page shows none", () => {
+    const shown = [of(3, "front:hole@1", "area"), of(4, "front:outline@1", "outline")];
+    expect(wholeOnPage(shown, 3)).toBe(4);
+    expect(wholeOnPage([shown[0]], 3)).toBeNull();
   });
 });

@@ -10,8 +10,9 @@ import { regionOwners, stepColor, stockColor } from "../state/model";
 import { layerOf, layersOf } from "../state/layers";
 import { ofShown, slantShown, type ShownFace } from "../model/shapeFaces";
 import { drawnArea, shapeHidden } from "../model/tiedLook";
-import { isLevelPicked, levelLabel, levelsOf, pointedLevel, pointedWhole, pointingAt, stepPicked, wholePartOf, type Picked } from "../model/levels";
+import { isLevelPicked, levelLabel, levelsOf, pointedLevel, pointedWhole, pointingAt, stepPicked, type Picked } from "../model/levels";
 import { drawOrder, ringArea } from "../model/drawOrder";
+import { alongOf, stretchPoints } from "../model/stretch";
 import { useApp, useDispatch } from "../state/store";
 import { inkOn } from "../util/colour";
 import "./edgePage.css";
@@ -24,6 +25,21 @@ const INK_LIGHT = "#f3e7d0";
 export function shapesOnPage(design: Design, face: ShownFace, open: { type: string } | undefined): DesignRegion[] {
   const hidden = new Set(layersOf(design).filter((layer) => layer.hidden).map((layer) => layer.id));
   return design.regions.filter((region) => region.feature && ofShown(region.feature, face) && !hidden.has(layerOf(region)) && !shapeHidden(region.feature, open, false, face));
+}
+
+/** The outline of the part whose shape `id` is among the shapes this page shows: two clicks on a shape take that whole, never the outline of another face. */
+export function wholeOnPage(shapes: readonly DesignRegion[], id: number): number | null {
+  const model = shapes.find((region) => region.id === id)?.feature?.model;
+  if (model === undefined) return null;
+  return shapes.find((region) => region.feature?.model === model && region.feature.kind === "outline" && !region.feature.lost)?.id ?? null;
+}
+
+/** A shape's path on the page: a bevel or a rounding along part of a rim, and an open line, are lines that nothing fills, as in the drawing. */
+export function shapeOnPage(region: DesignRegion, depth: number): { d: string; line: boolean } {
+  const along = alongOf(region.feature);
+  if (along) return { d: pagePath([stretchPoints(region.outer, along)], depth).replace(/Z$/, ""), line: true };
+  if (region.open) return { d: pagePath([region.outer], depth).replace(/Z$/, ""), line: true };
+  return { d: pagePath([region.outer, ...region.holes], depth), line: false };
 }
 
 /** The page of an edge, or with `slant` that of the bar turned so: its size the core's, none until it has said it. */
@@ -76,14 +92,15 @@ export function EdgePage({ design, face, slant }: { design: Design; face: Face; 
           const label = slant ? `Shape ${id}, seen with the bar at ${slant.angle}°` : `Shape ${id} of the ${face} ${bar === undefined ? "edge" : "face"}`;
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
           const point = (key?: string) => (active ? pointingAt((t) => dispatch({ type: "hoverTarget", target: t }), key === undefined ? { shape: id } : { shape: id, key }) : {});
+          const { d, line } = shapeOnPage(region, page.depth);
           return (
             <Fragment key={id}>
               <path
                 data-region={id}
-                d={pagePath([region.outer, ...region.holes], page.depth)}
+                d={d}
                 fillRule="evenodd"
-                className={`region${on ? (active ? " active used" : " selected") : ""}${owner ? " owned" : ""}${marked ? " hovered" : ""}${region.feature?.lost ? " lost" : ""}`}
-                style={owner && !on ? { fill: stepColor(owner, project.steps) } : undefined}
+                className={`region${line ? " line" : ""}${on ? (active ? " active used" : " selected") : ""}${owner ? " owned" : ""}${marked ? " hovered" : ""}${region.feature?.lost ? " lost" : ""}`}
+                style={owner && !on && !line ? { fill: stepColor(owner, project.steps) } : undefined}
                 tabIndex={0}
                 role="button"
                 aria-label={label}
@@ -92,7 +109,7 @@ export function EdgePage({ design, face, slant }: { design: Design; face: Face; 
                 onClick={(e) => click(e.shiftKey)}
                 onDoubleClick={() => {
                   // Two clicks anywhere on a part take it whole: its outline, with all its levels.
-                  const whole = wholePartOf(design, id);
+                  const whole = wholeOnPage(shapes, id);
                   if (whole !== null) dispatch({ type: "clickWholePart", shape: whole, sure: true });
                 }}
                 onKeyDown={(e) => {
