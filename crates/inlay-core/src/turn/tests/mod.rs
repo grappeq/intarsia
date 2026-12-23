@@ -8,6 +8,7 @@ use crate::project::{FromModel, PassDirection, Pattern, Side, TabAt, Task};
 pub(crate) mod file;
 mod across;
 mod builds;
+mod hangs_out;
 mod kept_place;
 mod list;
 pub(crate) mod place;

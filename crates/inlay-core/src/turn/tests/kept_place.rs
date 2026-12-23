@@ -17,7 +17,7 @@ use crate::turn::Slant;
 type Part = (Vec<Triangle>, Vec<PartFace>);
 
 /// The parts, each with a placing in a bar 100 deep and 100 thick or across.
-fn parts() -> Vec<(Part, PlacedModel)> {
+pub(super) fn parts() -> Vec<(Part, PlacedModel)> {
     let flat = flat_part(30.0);
     let inside = |p: PlacedModel, up: f64| PlacedModel { at: [p.at[0], 25.0 + p.at[1]], lift: p.lift + up, ..p };
     let mut out: Vec<(Part, PlacedModel)> = placings().into_iter().map(|p| ((recessed(), Vec::new()), inside(p, 40.0))).collect();

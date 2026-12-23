@@ -33,6 +33,7 @@ mod says_its_angle;
 pub(crate) mod slant;
 mod slant_beside;
 mod slant_file;
+mod slant_hangs_out;
 mod slant_holder;
 mod slant_kept;
 mod slant_list;
