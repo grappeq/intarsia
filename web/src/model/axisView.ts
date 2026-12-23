@@ -10,6 +10,7 @@
 // far outward they reach is the page's.
 
 import type { MaterialHeld, Project } from "../core/types";
+import { isSlantAngle } from "./slant";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 
 /** How far the chuck's body is drawn outward from the bar's low end, mm. */
@@ -160,6 +161,10 @@ export function boxDistance(direction: Point, size: Point, fov: number, aspect: 
   }
   return distance;
 }
+
+/** What the 3D view of the parts says while a turn to a slant is open: it has no slant to draw, and faces are picked on the bar as it first lay. */
+export const slantDrawn = (task: { type: string; to?: number } | undefined): string | null =>
+  task?.type === "turn" && task.to !== undefined && isSlantAngle(task.to) ? "Drawn as the bar first lay" : null;
 
 /** The line under the view: what the marks drawn are. `stockShown`: the marks on the stock are hidden with it. */
 export function axisCaption(view: AxisView, stockShown = true): string {

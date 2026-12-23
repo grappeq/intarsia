@@ -145,7 +145,7 @@ import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf }
 import { letterWords } from "../model/groups";
 import { depthsHeld, depthsOf, withStaleLevelCutsDropped, depthsProblem, endTyped, isShapeKey, levelCutsOf, levelCutsProblem, MOST_PAST, notAShapeKey, startsOf, startsProblem, toThousandths, withOwnDepthsDropped } from "../model/depths";
 import { withDepthFollowing, withDepthToPart } from "../model/facingDepth";
-import { thicknessAtStep, thicknessLying } from "../model/lyingAt";
+import { thicknessLying } from "../model/lyingAt";
 import { PAGE_LIE } from "../model/lie";
 import { stepWhereBy, stepWhereNew } from "../state/stepWhere";
 import { MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withToModelNumber, type ToModelKey } from "../model/downToPart";
@@ -161,7 +161,7 @@ import type { Host } from "./host";
 import { AXIS_SAID, axisStepSaid, axisTurnHasNoFile, coreRefuses, coreWords, guarded, holdingSaid, isOnAxis, isTurnOnAxis, stepsGivenIn, turnSettings, turnsOfFile } from "./axis";
 import { AXIS_STOCK_FIELDS, axisStock, touchesAxis } from "./axisStock";
 import { machineCommands } from "./machine";
-import { boardSaid, fileBoardSaid, seenAtAngleSaid, shapeAngleSaid, shapesKept, withFaceAngle } from "./slant";
+import { boardSaid, fileBoardSaid, seenAtAngleSaid, shapeAngleSaid, shapesKept, thicknessSaid, withFaceAngle } from "./slant";
 import { isAxisTurn } from "../state/axisTurn";
 import { differencesSaid, settingsOf, setupDifferences } from "./defaults";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
@@ -601,7 +601,7 @@ function describeStep(step: Step, state: AppState, said: SidesSaid = UNASKED) {
     ...waitsSaid(waits),
     /** What has to be chosen before its files can be made, or null. */
     missing:
-      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), thicknessAtStep(said.sides, step.id, project.design, project.base.thickness), waits) ??
+      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project), thicknessSaid(said.sides, step.id, project), waits) ??
       lostLevelsSaid(step, project.design) ??
       missingSettings(step, everyTool(state), state.lists, project),
   };

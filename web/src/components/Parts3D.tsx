@@ -17,6 +17,7 @@ import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
+import { slantDrawn } from "../model/axisView";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
 import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
@@ -981,7 +982,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     if (poseIsReset(swingLive, turnOpen)) view.current?.resetPose();
   });
 
-  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading);
+  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null);
   return (
     <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts in it">
       {note && <p className="parts-3d-note">{note}</p>}

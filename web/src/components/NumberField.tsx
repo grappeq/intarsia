@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { fmt } from "../state/model";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
-import { commitNumber, parseNumber as parse } from "./numberEntry";
+import { commitNumber, entryKind, parseNumber as parse } from "./numberEntry";
 
 interface Props {
   label: string;
@@ -32,13 +32,15 @@ interface Props {
   readOnly?: boolean;
   /** Told when the field gets and loses the cursor, for a drawing that marks what the number moves. */
   onFocusChange?: (focused: boolean) => void;
+  /** Told when a deferred field puts back or refuses what was typed as no number it takes, for a line by the field. */
+  onUnusable?: () => void;
 }
 
 /**
  * A number input that only reports complete, in-range numbers. While the text
  * is not a usable number the field is marked invalid and the last good value stays.
  */
-export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, placeholder, help, deferred, disabled, readOnly, onFocusChange }: Props) {
+export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, placeholder, help, deferred, disabled, readOnly, onFocusChange, onUnusable }: Props) {
   const id = useId();
   const unusable = (n: number) => Number.isNaN(n) || n < min || n > max || (whole === true && !Number.isInteger(n));
   const [text, setText] = useState(value === undefined ? "" : fmt(value));
@@ -75,6 +77,7 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
 
   /** Deferred fields: hands over what was typed, if it is a usable number and a new one. */
   function commit(leaving: boolean) {
+    if (onUnusable && entryKind(text, value, { min, max, whole, optional }, (v) => (v === undefined ? "" : fmt(v))) === "unusable") onUnusable();
     const entry = commitNumber(text, value, { min, max, whole, optional }, (v) => (v === undefined ? "" : fmt(v)), onChange, leaving);
     setText(entry.text);
     setInvalid(entry.invalid);

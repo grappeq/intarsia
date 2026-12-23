@@ -88,6 +88,9 @@ export function lookStatus(look: Look, seen: Seen | null | undefined, bar: BarSh
   return seen === null ? "No view of that face is kept here: work the stock out again." : "Looking at it from that face…";
 }
 
+/** Why "Compare with the part" is greyed in a view: a view of an angle comes with no difference from the parts. */
+export const notComparedWords = (view: Seen | null | undefined): string | undefined => (view?.page ? "not from an angle" : undefined);
+
 /**
  * The line of the stock's detail in a list with a slant: how much fuller than it is the stock may be said, about a cell and a half of the
  * view shown (`cell`, mm), rounded up to a tenth.

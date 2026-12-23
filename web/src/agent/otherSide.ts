@@ -9,9 +9,10 @@ import { unreachedNotes } from "../model/live";
 import { newStepPlace } from "../model/newStepPlace";
 import { fromOtherSides } from "../model/otherSides";
 import { partShapesTaken } from "../model/partShapeKinds";
-import { faceOfShape, isEdgeFace, isEdgeShape, sidesWithFace } from "../model/shapeFaces";
+import { angleOfKey, faceOfShape, isEdgeFace, isEdgeShape, sidesWithFace } from "../model/shapeFaces";
 import { heldFor, stepWaiting, type Waiting } from "../model/undersideWaits";
-import { unreachedRows } from "../model/unreachedRows";
+import { coreAngle, hasSlantTurn } from "../model/slant";
+import { SLANTS_NOT_COUNTED, unreachedRows } from "../model/unreachedRows";
 import { hasTurnCounted, sidesFor } from "./turn";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -55,12 +56,12 @@ export function partOtherSide(design: Design, model: Pick<PlacedModel, "id">, si
 }
 
 /** What no side reaches of a part, as an agent is told it: the faces, with where, how high and how large, and their total. */
-export function unreachedAs(unreached: Unreached) {
+export function unreachedAs(unreached: Unreached, slants = false) {
   const rows = unreachedRows(unreached);
   return {
     count: unreached.faces.length,
     area: r3(unreached.area),
-    says: "No side of the list reaches these faces of the part, from any face that comes up: read from the part's own geometry, not from what the steps cut. The files are still given.",
+    says: "No side of the list reaches these faces of the part, from any face that comes up: read from the part's own geometry, not from what the steps cut. The files are still given." + (slants ? ` ${SLANTS_NOT_COUNTED}` : ""),
     faces: rows.map((row, i) => ({
       label: row.label,
       ...(row.face !== undefined ? { faceOfFile: row.face } : {}),
@@ -81,7 +82,7 @@ export async function noSideReaches(project: Project, model: PlacedModel, sides:
   const notes = from ?? unreachedNotes;
   await notes.ask(project, model);
   const unreached = notes.get(project, model);
-  if (unreached && unreached.faces.length > 0) return { noSideReaches: unreachedAs(unreached) };
+  if (unreached && unreached.faces.length > 0) return { noSideReaches: unreachedAs(unreached, hasSlantTurn(project)) };
   const failed = notes.failure(project, model);
   return failed ? { noSideReachesNote: `Not worked out: ${failed}` } : {};
 }
@@ -123,7 +124,8 @@ export type Placing = { refused: string } | { index?: number };
  */
 export function placeNewStep(type: StepType, design: Design, steps: readonly Step[], sides: readonly StepSide[], shapeIds: readonly number[], after?: string): Placing {
   const picked = partsOf(design, shapeIds);
-  if (picked.length === 0 || !hasTurnCounted([...sides])) return {};
+  if (!hasTurnCounted([...sides])) return {};
+  if (picked.length === 0) return placeAtSlant(type, design, steps, sides, shapeIds, after);
   const mixed = oneFace(picked);
   if (mixed) return { refused: mixed };
   // Never null: `partsOf` gives shapes of a face.
@@ -134,6 +136,23 @@ export function placeNewStep(type: StepType, design: Design, steps: readonly Ste
   const takes = partShapesTaken(type, standsOn > 1 || face !== "top", standsOnEdge(sides, standsOn, picked));
   if (!takes.ok) return { refused: takes.why };
   return after === undefined ? { index: place.index([...steps]) } : {};
+}
+
+/**
+ * The same for shapes of a slant: to the end of the first side the bar is at their angle on, as the page puts it with the switch there.
+ * Nothing changes where the shapes are of no one angle, or no side of the list is at it: the step goes to the end and waits.
+ */
+function placeAtSlant(type: StepType, design: Design, steps: readonly Step[], sides: readonly StepSide[], shapeIds: readonly number[], after?: string): Placing {
+  const picked = design.regions.filter((r) => shapeIds.includes(r.id));
+  const angles = new Set(picked.map((r) => (r.feature ? angleOfKey(r.feature.key) : null)));
+  const [angle] = angles;
+  if (angles.size !== 1 || angle === null || angle === undefined) return {};
+  const there = sides.find((s) => s.face === null && s.angle !== undefined && coreAngle(s.angle) === angle);
+  if (!there) return {};
+  const standsOn = after === undefined ? there.side : (sides.find((s) => s.stepId === after)?.side ?? 1);
+  const takes = partShapesTaken(type, standsOn > 1, false);
+  if (!takes.ok) return { refused: takes.why };
+  return after === undefined ? { index: newStepPlace(sides, there.side, design, shapeIds, steps).index(steps) } : {};
 }
 
 /** Why step_update cannot give a step these shapes: shapes of two faces, or a kind the core does not build on a part's shapes where the step stands. */

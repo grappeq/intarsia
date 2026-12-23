@@ -98,6 +98,8 @@ interface Props {
    */
   againstOn?: boolean;
   onAgainst?: (on: boolean) => void;
+  /** Why the difference is not coloured in this view: the tick is greyed and this said beside it. */
+  notCompared?: string;
   /** The difference from the parts at this point of the list, per cell of `preview`'s grid (see `StockTimeline.snapshots`), and the smallest said, mm. */
   difference?: Float32Array;
   differenceKinds?: Uint8Array;
@@ -127,7 +129,7 @@ interface Props {
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -642,8 +644,9 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
         )}
         {onAgainst && (
           <label className="check">
-            <input type="checkbox" checked={againstOn} onChange={(e) => onAgainst(e.target.checked)} />
+            <input type="checkbox" checked={againstOn} disabled={notCompared !== undefined} onChange={(e) => onAgainst(e.target.checked)} />
             Compare with the part
+            {notCompared && <span className="muted"> ({notCompared})</span>}
           </label>
         )}
         {onAgainst && againstOn && (against || againstBelow) && (

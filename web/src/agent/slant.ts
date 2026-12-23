@@ -11,6 +11,7 @@ import { angleKeeper } from "../model/live";
 import { angleOfKey } from "../model/shapeFaces";
 import { coreAngle, hasSlantTurn, isSlantAngle, saidOfStep, sizeSaid } from "../model/slant";
 import { barAngle } from "../state/axisTurn";
+import { stepWhereBy } from "../state/stepWhere";
 import { bringToAngle, type Vec3 } from "../state/bringAsk";
 import { stockColor } from "../state/model";
 import { coreWords, isOnAxis } from "./axis";
@@ -79,6 +80,15 @@ export function fileBoardSaid(project: Project, stepIds: readonly string[], buil
   const cutting = project.steps.flatMap((step, i) => (stepIds.includes(step.id) && step.task.type !== "turn" ? [{ id: step.id, angle: barAngle(project.steps, i) }] : []));
   if (cutting.length === 0 || cutting.some((c) => c.angle !== cutting[0].angle)) return {};
   return boardSaid(project, cutting[0].id, built, sides);
+}
+
+/**
+ * The stock's thickness as it lies at a step, for what a step still lacks: at a slant the core's size, and none while it has not said it,
+ * so that no line is worked out from the bar as it first lay.
+ */
+export function thicknessSaid(sides: readonly StepSide[], stepId: string, project: Project): number | undefined {
+  const where = stepWhereBy(sides, stepId, project);
+  return where.sized === false ? undefined : where.thickness;
 }
 
 const round = (stock: Built["stock"]): Built["stock"] => Object.fromEntries(Object.entries(stock).map(([k, v]) => [k, typeof v === "number" ? r3(v) : v])) as Built["stock"];

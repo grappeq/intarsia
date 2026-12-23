@@ -2,6 +2,7 @@ import { detailsActions, type PartLine } from "../model/partCard";
 import { runGo } from "./runGo";
 import { unreachedMark } from "../model/unreachedRows";
 import { useUnreached } from "../model/useUnreached";
+import { hasSlantTurn } from "../model/slant";
 import { partAsk } from "../model/partRow";
 import { useApp, useDispatch } from "../state/store";
 import { Tip } from "./HelpTip";
@@ -10,7 +11,7 @@ import { Tip } from "./HelpTip";
 function Unreached({ model }: { model: number }) {
   const { project } = useApp();
   const placed = project.design?.models?.find((one) => one.id === model);
-  const mark = unreachedMark(useUnreached(project, placed));
+  const mark = unreachedMark(useUnreached(project, placed), hasSlantTurn(project));
   return mark ? <span className="mark warn unreached-short">{mark} </span> : null;
 }
 

@@ -56,6 +56,12 @@ export function axisFacts(to: number, bar: BarShape, size: readonly [number, num
   ];
 }
 
+/**
+ * The bounds of "Turn to": any angle from 0 up to, not at, 360. One within a thousandth of 360 is taken, and is 0 as the core keeps it.
+ */
+export const TURN_TO = { min: 0, max: 360 - 1e-9 };
+export const TURN_TO_UNUSABLE = "Type an angle from 0 to 359.999.";
+
 const round = (value: number) => String(Math.round(value * 1000) / 1000);
 
 export const SECTION = { width: 300, height: 220, cx: 150, cy: 122 };

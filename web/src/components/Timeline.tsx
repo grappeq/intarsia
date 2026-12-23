@@ -13,7 +13,7 @@ import { partsAtAngle, partsInStock } from "../model/lookParts";
 import { sidesNow } from "../model/sidesNow";
 import { lieOf, shownLying } from "../model/lying";
 import { boardSize, lieShownKey } from "../model/boardLying";
-import { fullerWords, lookButtons, lookStatus, type Look } from "../model/lookViews";
+import { fullerWords, lookButtons, lookStatus, type Look, notComparedWords } from "../model/lookViews";
 import { useSeenFrom } from "../state/useSeenFrom";
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { snapshotGrid } from "../model/snapshotGrid";
@@ -386,6 +386,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         parts={parts}
         againstOn={stockAgainst}
         onAgainst={checked ? onAgainst : undefined}
+        notCompared={notComparedWords(faceView)}
         difference={faceView ? undefined : seen?.difference}
         differenceKinds={faceView ? undefined : seen?.kinds}
         differenceBelow={faceView ? undefined : seenBelow?.difference}

@@ -9,7 +9,7 @@ import { coreAngle, isSlantAngle, saidOfStep } from "../model/slant";
 import { turnTo } from "../state/axis";
 import { bringAsk, bringToAngle, useBringAsked, type Vec3 } from "../state/bringAsk";
 import { QUARTER_ANGLES, barAngle, lieOfAngle } from "../state/axisTurn";
-import { axisFacts, sectionOf, sideOfTurn, SECTION, type SectionSizes } from "../state/axisTurnPanel";
+import { axisFacts, sectionOf, sideOfTurn, SECTION, TURN_TO, TURN_TO_UNUSABLE, type SectionSizes } from "../state/axisTurnPanel";
 import { withSuppressed, withoutStep } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { lieBefore, sizeNow } from "../state/turnPanel";
@@ -85,9 +85,14 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
   const swept = held?.sweptDiameter;
   const sizes: SectionSizes | null = swept ? { bar, width: stock[1], thickness: stock[2], swept } : null;
 
+  // What was typed is no angle: said by the field for as long as the angle it left stands.
+  const [unusable, setUnusable] = useState<number | null>(null);
+  // The field is made anew after a typed angle, so that one the core keeps as another number (359.9999 is 0) shows as it is kept.
+  const [typed, setTyped] = useState(0);
   const turn = (angle: number): string | null => {
     bringAsk.stop();
     setWarned(null);
+    setUnusable(null);
     const no = edit((p) => turnTo(p, step.id, angle));
     setRefused(no);
     return no;
@@ -153,7 +158,20 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
             </div>
           )}
           <div className="axis-turn-to">
-            <NumberField label="Turn to" unit="°" value={to} max={359.999} deferred onChange={(angle) => (angle === undefined || turn(angle) ? NOT_TAKEN : undefined)} />
+            <NumberField
+              key={typed}
+              label="Turn to"
+              unit="°"
+              value={to}
+              {...TURN_TO}
+              deferred
+              onUnusable={() => setUnusable(to)}
+              onChange={(angle) => {
+                if (angle === undefined || turn(angle)) return NOT_TAKEN;
+                if (angle !== coreAngle(angle)) setTyped((n) => n + 1);
+                return undefined;
+              }}
+            />
             <div className="field">
               <span className="field-label">Or</span>
               <div className="axis-angles" role="group" aria-label="Quarter angles">
@@ -172,6 +190,11 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
                 Pick a face of the part in 3D ◎
               </button>
             </div>
+          )}
+          {unusable === to && (
+            <p className="callout warn" role="status">
+              {TURN_TO_UNUSABLE}
+            </p>
           )}
           {warned && warned.at === to && (
             <p className="callout warn" role="status">

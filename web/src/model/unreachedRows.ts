@@ -42,22 +42,26 @@ export function unreachedRows(unreached: Unreached | null | undefined): Unreache
   }));
 }
 
+/** What is said of the count in a list with a slant: the core does not ask from a slant what it reaches. */
+export const SLANTS_NOT_COUNTED = "Slants are not counted: a face a slant reaches is in this count.";
+const slantsSaid = (slants: boolean): string => (slants ? " (slants not counted)" : "");
+
 /** "No side reaches: 2 faces, 145 mm²", or null where every side that is needed reaches everything. */
-export function unreachedTotal(unreached: Unreached | null | undefined): string | null {
+export function unreachedTotal(unreached: Unreached | null | undefined, slants = false): string | null {
   if (!unreached || unreached.faces.length === 0) return null;
   const n = unreached.faces.length;
-  return `No side reaches: ${n} ${n === 1 ? "face" : "faces"}, ${areaWords(unreached.area)}`;
+  return `No side reaches: ${n} ${n === 1 ? "face" : "faces"}, ${areaWords(unreached.area)}${slantsSaid(slants)}`;
 }
 
 /** What follows a part's name on its line: "▲ No side reaches: 145 mm²", or null where there is nothing to say. */
-export function unreachedMark(unreached: Unreached | null | undefined): string | null {
+export function unreachedMark(unreached: Unreached | null | undefined, slants = false): string | null {
   if (!unreached || unreached.faces.length === 0) return null;
-  return `▲ No side reaches: ${areaWords(unreached.area)}`;
+  return `▲ No side reaches: ${areaWords(unreached.area)}${slantsSaid(slants)}`;
 }
 
 /** For the part's line in Export and the stock view: `"name" ▲ No side reaches: 145 mm²`, or null where there is nothing to say. */
-export function unreachedShort(name: string, unreached: Unreached | null | undefined): string | null {
-  const mark = unreachedMark(unreached);
+export function unreachedShort(name: string, unreached: Unreached | null | undefined, slants = false): string | null {
+  const mark = unreachedMark(unreached, slants);
   return mark === null ? null : `"${name}" ${mark}`;
 }
 
