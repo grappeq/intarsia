@@ -3,7 +3,7 @@
 //! worked out by hand from the bar's size: `run`'s bar is 44.03 deep and
 //! 16.02 thick, 2 mm of it in the chuck, and the jaws' face 44 mm from X0.
 
-use super::run::{turned_bar, BACK, DRAWN, UNDER, WIDE};
+use super::run::{turned_bar, BACK, DRAWN, FRONT, UNDER, WIDE};
 use super::*;
 use crate::build::{build, join_at, Built, Part};
 use crate::gcode::{interpret_on_axis, Interpreted, Segment};
@@ -86,6 +86,51 @@ fn each_sides_cuts_are_counted_from_the_axis() {
         let height = |y: f64| f64::from(shot.heights[((y + half) / t.cell) as usize * shot.nx + (27.0 / t.cell) as usize]) + thick / 2.0;
         assert!((height(across + 1.0) - floor).abs() < 1e-3, "{at}: {}", height(across + 1.0));
         assert!((height(across - 1.0) - thick / 2.0).abs() < 1e-3, "{at}");
+    }
+}
+
+/// The two sides the first test leaves. At 180 the page is seen from
+/// underneath: a shape from 2 to 10 up the drawing lies from 44.03 - 10 to
+/// 44.03 - 2 there, its floor 8.01 - 6 from the axis. At 270 the front's page
+/// begins at the face first underneath: one from 5 to 13 up it lies from
+/// 5 - 8.01, its floor 22.015 - 12 from the axis.
+#[test]
+fn the_cuts_at_180_and_270_are_counted_from_the_axis() {
+    let mut p = turned_bar(vec![to("t180", 180.0), pocket("under", UNDER, 6.0), to("t270", 270.0), pocket("front", FRONT, 12.0)]);
+    for region in &mut p.design.as_mut().unwrap().regions {
+        match region.id {
+            UNDER => region.outer = rect(20.0, 2.0, 40.0, 10.0),
+            FRONT => region.outer = rect(20.0, 5.0, 35.0, 13.0),
+            _ => {}
+        }
+    }
+    let r = p.tools[0].diameter / 2.0;
+    let text = text_of(&file_of(&p), 30.0);
+    let turn = text.turns[1].before;
+    let (under, front) = (build(&p, "under", Part::Pocket).unwrap(), build(&p, "front", Part::Pocket).unwrap());
+    let (at_180, at_270) = ((12.015, 20.015, 2.01), (-3.01, 4.99, 10.015));
+    for (segments, (from, to, floor)) in [
+        (&text.segments[..turn], at_180),
+        (&text.segments[turn..], at_270),
+        (&text_of(&under, 30.0).segments[..], at_180),
+        (&text_of(&front, 30.0).segments[..], at_270),
+    ] {
+        close(span(segments, 1), (from + r, to - r));
+        assert!((span(segments, 2).0 - floor).abs() < 1e-9, "{:?} {floor}", span(segments, 2));
+    }
+    // Where the simulation of each side has them: at the floor a millimetre
+    // inside either wall, not cut a millimetre outside.
+    let t = timeline(&p).unwrap();
+    for (at, half, thick, (from, to, floor)) in [(2, 22.015, 16.02, at_180), (4, 8.01, 44.03, at_270)] {
+        let shot = &t.snapshots[at];
+        assert_eq!(shot.thickness, thick);
+        let height = |y: f64| f64::from(shot.heights[((y + half) / t.cell) as usize * shot.nx + (27.0 / t.cell) as usize]) + thick / 2.0;
+        for y in [from + 1.0, to - 1.0] {
+            assert!((height(y) - floor).abs() < 1e-3, "{at}: {}", height(y));
+        }
+        for y in [from - 1.0, to + 1.0] {
+            assert!((height(y) - thick / 2.0).abs() < 1e-3, "{at}: {}", height(y));
+        }
     }
 }
 
@@ -184,8 +229,9 @@ fn the_height_of_travel_is_over_the_widest_that_turns_or_stands() {
 }
 
 /// No rapid goes across lower than the height of travel, lying flat and
-/// standing, one shape after another in a step and from step to step; with a
-/// step that travels higher the bar is turned at its height.
+/// standing: from step to step it is the file's, the highest of its steps',
+/// and from one shape to the next within a step the step's own. With a step
+/// that travels higher the bar is turned at its height.
 #[test]
 fn no_rapid_goes_across_below_the_height_of_travel() {
     let mut top = pocket("top", DRAWN, 4.0);
@@ -201,11 +247,23 @@ fn no_rapid_goes_across_below_the_height_of_travel() {
         let text = text_of(&file, highest);
         let across: Vec<&Segment> = text.segments.iter().filter(|s| s.rapid && s.from[..2] != s.to[..2]).collect();
         assert!(across.len() >= 4, "{}", across.len());
-        assert!(across.iter().all(|s| s.from[2] >= 30.0 && s.from[2] == s.to[2]), "{across:?}");
+        assert!(across.iter().all(|s| s.from[2] == s.to[2]), "{across:?}");
+        let line_of = |k: usize| file.gcode.lines().position(|l| l.starts_with(&format!("(Step {k}: "))).unwrap() as u32 + 1;
+        for (k, own) in [30.0, if higher { 37.0 } else { 30.0 }, 30.0, 30.0].into_iter().enumerate() {
+            let to = if k < 3 { line_of(k + 2) } else { u32::MAX };
+            let mine: Vec<f64> = across.iter().filter(|s| s.line > line_of(k + 1) && s.line < to).map(|s| s.from[2]).collect();
+            // The first step comes from the change of tool, over a place not
+            // known; each after it from the step before.
+            let (between, within) = mine.split_at(usize::from(k > 0));
+            assert!(between.iter().all(|z| *z == highest) && within.iter().all(|z| *z == own), "{k}: {mine:?}");
+            assert!(k == 0 || between.len() == 1, "{k}: {mine:?}");
+            assert!(k > 0 || within.len() >= 2, "{mine:?}");
+        }
         assert_eq!(text.turns.len(), 3);
         for id in ["top", "back", "deeper", "again"] {
-            let own = text_of(&build(&p, id, Part::Pocket).unwrap(), if id == "back" { highest } else { 30.0 });
-            assert!(own.segments.iter().filter(|s| s.rapid && s.from[..2] != s.to[..2]).all(|s| s.from[2] >= 30.0 && s.to[2] >= 30.0), "{id}");
+            let height = if id == "back" { highest } else { 30.0 };
+            let own = text_of(&build(&p, id, Part::Pocket).unwrap(), height);
+            assert!(own.segments.iter().filter(|s| s.rapid && s.from[..2] != s.to[..2]).all(|s| s.from[2] == height && s.to[2] == height), "{id}");
         }
         assert_eq!(file.gcode, file_of(&p).gcode);
     }

@@ -89,7 +89,9 @@ pub struct Program {
 
 impl Program {
     /// Whether the program is for the 4th axis: it turns A. Every program
-    /// on the axis does, A0 too, and none on the bed.
+    /// on the axis that puts a tool in does, to A0 too, and none on the bed.
+    /// One of a step that finds nothing to cut has no A on the axis either,
+    /// and is none to run ([`crate::axis::not_to_run`]).
     pub fn on_axis(&self) -> bool {
         self.moves.iter().any(|m| matches!(m, Move::Turn { .. }))
     }

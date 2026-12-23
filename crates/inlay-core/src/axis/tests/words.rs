@@ -16,7 +16,7 @@ fn ids(ids: &[&str]) -> Vec<String> {
 }
 
 /// The file of the whole list.
-fn whole(p: &Project) -> Built {
+pub(super) fn whole(p: &Project) -> Built {
     let t = timeline(p).unwrap();
     assert!(t.files.len() == 1 && t.files[0].complete, "{:?}", t.files[0].errors);
     t.files[0].built.clone().unwrap()
@@ -30,7 +30,7 @@ fn header_of(built: &Built) -> Vec<&str> {
 /// The lines an A word stands on outside a comment, which is how the
 /// Controller tells a file for the 4th axis: an A and a number, in what is
 /// left of a line with what is between brackets taken out.
-fn a_words(gcode: &str) -> Vec<&str> {
+pub(super) fn a_words(gcode: &str) -> Vec<&str> {
     let holds = |line: &&str| {
         let mut left = String::new();
         let mut rest = *line;
@@ -135,8 +135,9 @@ fn the_lines_before_a_run_are_short_and_written_as_they_are() {
     }
 }
 
-/// The four come first, before what the steps themselves ask, once for the
-/// file; nothing of the bed's is among them, wherever the stock's origin is.
+/// The four come first, once for the file; nothing of the bed's is among
+/// them, wherever the stock's origin is, a spoilboard under the stock
+/// neither.
 #[test]
 fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
     let mut steps = all_round();
@@ -147,9 +148,8 @@ fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
         let (file, alone) = (whole(&p), build(&p, "top", Part::Pocket).unwrap());
         for built in [&file, &alone] {
             assert_eq!(built.before[..4], BEFORE_RUN);
-            // What the step asks is after them.
-            assert_eq!(built.before.len(), 5, "{:?}", built.before);
-            assert!(built.before[4].contains("goes down to its bottom"), "{:?}", built.before);
+            // The pocket goes to the bar's bottom, and nothing goes under it.
+            assert_eq!(built.before.len(), 4, "{:?}", built.before);
             for words in ["on the bed", "automatic", "exactly", "Check that", " thick"] {
                 assert!(!built.before.iter().any(|line| line.contains(words)), "{words}: {:?}", built.before);
             }
@@ -159,6 +159,9 @@ fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
             let built = went.built.as_ref().unwrap();
             assert!(!built.before.iter().any(|line| line == KEEP_A0 || BEFORE_RUN.contains(&line.as_str())));
             assert_eq!(built.before.iter().any(|line| line.contains("Z0 is on the bed")), origin.z == OriginZ::Bed);
+            // The pocket goes right through in the first of them.
+            let top = went.step_ids.iter().any(|id| id == "top");
+            assert_eq!(built.before.iter().any(|line| line.contains("spoilboard")), top);
         }
     }
 }
@@ -247,51 +250,6 @@ fn a_file_is_named_by_a_side_where_all_its_steps_are_cut_from_it() {
     // The list cut from side 2 alone.
     let second = whole(&turned_bar(vec![to("t90", 90.0), pocket("back", BACK, 9.0), pocket("deeper", BACK, 11.0)]));
     assert_eq!(second.file_name, "Test-board-02-side-2-stock.cnc");
-}
-
-/// X0 is a place on the machine: a cut further from it than the machine
-/// travels is refused, though the file spans no more than it did. On the bed
-/// the same moves pass, wherever the board lies.
-#[test]
-fn a_cut_further_from_the_axis_s_zero_than_the_machine_travels_is_refused() {
-    let steps = vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 9.0)];
-    let mut p = turned_bar(steps);
-    let at = |p: &mut Project, jaws: f64| p.machine.axis.as_mut().unwrap().jaws_face = Some(jaws);
-    let refused = |p: &Project| {
-        let t = timeline(p).unwrap();
-        assert!(t.files[0].built.is_none() || !t.files[0].complete);
-        build(p, "back", Part::Pocket).unwrap_err()
-    };
-    p.machine.travel = [300.0, 200.0];
-    whole(&p);
-    // The back's pocket ends at 39 along the bar, less the tool's radius.
-    let end = 39.0 - 2.0 - p.tools[0].diameter / 2.0;
-    at(&mut p, 299.0 - end);
-    build(&p, "back", Part::Pocket).unwrap();
-    at(&mut p, 302.0 - end);
-    let said = refused(&p);
-    assert!(said.len() == 1 && said[0].contains("mm in X from the Controller's point by the headstock, further than") && said[0].contains("(300 mm)"), "{said:?}");
-    build(&by_hand(&p), "back", Part::Pocket).unwrap();
-    // And across, from the axis: a shape 14 to 20 mm off it, spanning 6.
-    at(&mut p, 44.0);
-    p.design.as_mut().unwrap().regions[0].outer = vec![[8.0, 2.0], [21.0, 2.5], [24.0, 7.0], [12.0, 8.0]];
-    p.machine.travel = [300.0, 15.0];
-    let said = build(&p, "top", Part::Pocket).unwrap_err();
-    assert!(said.len() == 1 && said[0].contains("mm in Y from the 4th axis, further than"), "{said:?}");
-    build(&by_hand(&p), "top", Part::Pocket).unwrap();
-}
-
-/// A file that puts a tool in and cuts nothing is one the Controller sends no
-/// Z probe for.
-#[test]
-fn a_file_that_cuts_nothing_is_past_the_machine() {
-    let p = turned_bar(all_round());
-    let built = build(&p, "top", Part::Pocket).unwrap();
-    let mut read = built.interpreted.clone();
-    let zero = InFile::of(&p).unwrap().unwrap().zero([60.04, 44.03, 16.02]);
-    assert_eq!(past_the_machine(&read, zero, &p.machine, "pocket"), None);
-    read.segments.retain(|s| s.rapid);
-    assert!(past_the_machine(&read, zero, &p.machine, "pocket").unwrap().contains("cuts nothing"));
 }
 
 /// A step that finds nothing to cut has no A in its file. Picked alone it is

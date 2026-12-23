@@ -1379,7 +1379,7 @@ pub(crate) fn build_lying(
         before.extend(exact_board_before(project, width, height, blank));
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
-    let before = crate::axis::before_run_first(before);
+    let before = crate::axis::before_run_first(crate::axis::true_of_the_bar(project, before));
 
     let built = Built {
         part,

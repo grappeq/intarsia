@@ -13,8 +13,7 @@
 //! read in the file as it stands here.
 
 use super::{module_of, said, step_angles, Bar, BarShape, Module};
-use crate::gcode::Interpreted;
-use crate::project::{Machine, Project};
+use crate::project::Project;
 
 /// Before a run: the Controller's Z probe, which is off until it is ticked.
 pub const TICK_Z_PROBE: &str = "Tick the Z probe in the Controller: it touches the module and puts Z0 on the axis.";
@@ -60,6 +59,18 @@ pub(crate) fn before_run_first(lines: Vec<String>) -> Vec<String> {
     let (mut first, rest): (Vec<String>, Vec<String>) = lines.into_iter().partition(|line| is_before_run(line));
     first.extend(rest);
     first
+}
+
+/// How every line begins that asks for a spoilboard under the stock, of
+/// whatever kind of step cuts to its bottom or past it.
+pub(crate) const SPOILBOARD: &str = "Put a spoilboard under ";
+
+/// What a step of `project` says before a run, `lines`, less what is not
+/// true of a bar on the axis: nothing goes under one held in a chuck. The
+/// lines of a file on the bed are as they were.
+pub(crate) fn true_of_the_bar(project: &Project, mut lines: Vec<String>) -> Vec<String> {
+    lines.retain(|line| !project.base.held.on_axis() || !line.starts_with(SPOILBOARD));
+    lines
 }
 
 /// The lines of the header of the file that holds the steps at `places` in
@@ -114,27 +125,4 @@ fn of_the_sides(project: &Project, places: &[usize]) -> Vec<String> {
         lines.push(format!("{side}: the bar at {} degrees{a}", said(degrees)));
     }
     lines
-}
-
-/// Why a file on the axis, `read` back with its zero at `zero`, is none the
-/// Controller would set up and the machine could cut, in words: it cuts
-/// nothing, or it goes further from its zero than the machine travels. The
-/// Controller sends nothing before such a file, the Z probe neither. X0 is a
-/// place on the machine here, not on the material, so how far the file spans
-/// does not tell it. `name` is what the file cuts.
-pub(crate) fn past_the_machine(read: &Interpreted, zero: [f64; 3], machine: &Machine, name: &str) -> Option<String> {
-    if read.segments.iter().all(|s| s.rapid) {
-        return Some(format!("Internal error: the {name} on the 4th axis puts a tool in and cuts nothing."));
-    }
-    [(0, "X from the Controller's point by the headstock"), (1, "Y from the 4th axis")].into_iter().find_map(|(k, along)| {
-        let furthest = read.segments.iter().flat_map(|s| [s.from[k], s.to[k]]).map(|v| (v - zero[k]).abs()).fold(0.0, f64::max);
-        (furthest > machine.travel[k] + 1e-6).then(|| {
-            format!(
-                "The {name} goes to {} mm in {along}, further than the {} can travel ({} mm).",
-                said(furthest.ceil()),
-                machine.name,
-                said(machine.travel[k])
-            )
-        })
-    })
 }

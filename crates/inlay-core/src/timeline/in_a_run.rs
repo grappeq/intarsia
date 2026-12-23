@@ -82,6 +82,7 @@ mod tests {
     use crate::axis::{Bar, Held, MachineAxis};
     use crate::build::{build, Part};
     use crate::turn::tests::{board, pocket, step};
+    use crate::timeline::{timeline_with, Cache};
     use crate::turn::Turn;
 
     /// The bar turned to `degrees` and pocketed there.
@@ -107,5 +108,40 @@ mod tests {
         assert!(at_its_angle(&over, 1, stretch(), Some(&file), &mut went).is_none());
         assert_eq!(went.errors.len(), 1);
         assert!(went.errors[0].starts_with("Internal error: ") && went.errors[0].contains("A180.000"), "{:?}", went.errors);
+    }
+
+    /// Through a whole list, a step whose own file, kept from before, turns
+    /// the bar to another side than it lies at: there is no joined file, the
+    /// step says the internal error, and the stock after it is the stock
+    /// before it. The step before it cuts as it did.
+    #[test]
+    fn a_list_with_a_file_at_another_angle_gives_no_file_and_no_cut() {
+        let mut p = turned_to(180.0);
+        p.steps.insert(0, pocket("first", 1, 2.0));
+        let mut elsewhere = p.clone();
+        elsewhere.steps[1].task = Task::Turn(Turn::to(0.0).unwrap());
+        let wrong = build(&elsewhere, "a", Part::Pocket).unwrap();
+        let mut cache = Cache::default();
+        let right = timeline_with(&p, &mut cache, None).unwrap();
+        assert!(right.files[0].complete && right.snapshots[3] != right.snapshots[2]);
+        // The list taken through anew, from the files of its steps kept, the
+        // step's own changed for the wrong one.
+        let mut changed = 0;
+        for kept in cache.builds.values_mut() {
+            if kept.as_ref().as_ref().is_ok_and(|built| built.program.name == wrong.program.name) {
+                *kept = Rc::new(Ok(wrong.clone()));
+                changed += 1;
+            }
+        }
+        assert!(changed > 0);
+        cache.outcomes.clear();
+        let t = timeline_with(&p, &mut cache, None).unwrap();
+        let said = |errors: &[String]| errors.len() == 1 && errors[0].starts_with("Internal error: ") && errors[0].contains("A0.000, and the step lies at A180.000");
+        assert!(t.files[0].built.is_none() && !t.files[0].complete && said(&t.files[0].errors), "{:?}", t.files[0].errors);
+        assert!(said(&t.steps[2].errors), "{:?}", t.steps[2].errors);
+        assert!(t.steps[2].segments.is_empty());
+        assert_eq!(t.snapshots[3], t.snapshots[2]);
+        assert_eq!((&t.snapshots[1], &t.snapshots[2]), (&right.snapshots[1], &right.snapshots[2]));
+        assert!(t.steps[0].errors.is_empty() && t.snapshots[1] != t.snapshots[0]);
     }
 }
