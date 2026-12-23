@@ -22,10 +22,12 @@
 //!   Of a round bar on the 4th axis less than that: what of it lies beside
 //!   the bar never stood. A tab that lies beside it whole is none.
 //! - **What is left**: the least thickness over its cells that still stand
-//!   (`super::stands`); nothing where none does. A tab cut into of which
-//!   nothing is left is a warning on the step that made it, and so is one
-//!   that still stands but is perhaps cut through: what is left is no more
-//!   than what it is said to. Any other tab thinned is a fact.
+//!   (`super::stands`), of a round bar with what each was thinner as cut
+//!   added, and no more than the thickest; nothing where none does. A tab
+//!   cut into of which nothing is left is a warning on the step that made
+//!   it, and so is one that still stands but is perhaps cut through: what is
+//!   left is no more than what it is said to. Any other tab thinned is a
+//!   fact.
 //! - **A tab made standing on an edge** is not held: it is no column of a
 //!   face's view. The parts say so, and its step is warned of it
 //!   (`super::end`).
@@ -249,8 +251,13 @@ fn held(tabs: &mut [Tab], list: &List, stock: &Stands, end: Lie) {
             named.or_else(|| edges.only().filter(|_| cut.iter().any(|&(_, c)| stock.taken_whole(c))))
         };
         tab.cut_on_edge = if cut_by.is_none() { from_edge() } else { None };
-        // The least, of those as thin the one said to the furthest.
-        let read = tab.cells.iter().filter(|&&c| stock.stands(c)).map(|&c| (stock.thick(c), stock.said_to(c)));
+        // The least, of those as thin the one said to the furthest. Of a
+        // round bar each cell counts what it was thinner as cut, so that a
+        // sliver at the bar's side is not what a cut left; but never more
+        // than the thickest that stands.
+        let there = || tab.cells.iter().enumerate().filter(|&(_, &c)| stock.stands(c));
+        let most = there().map(|(_, &c)| stock.thick(c)).fold(0.0, f32::max);
+        let read = there().map(|(k, &c)| ((stock.thick(c) + tab.thinner_there[k]).min(most), stock.said_to(c)));
         let left = read.reduce(|m, r| if r.0 < m.0 || (r.0 == m.0 && r.1 > m.1) { r } else { m });
         (tab.cut, tab.cut_by) = (!cut.is_empty(), cut_by);
         (tab.left, tab.said_to) = (left.map(|(v, _)| rounded(f64::from(v), 4)), left.and_then(|(_, to)| some_to(to)));

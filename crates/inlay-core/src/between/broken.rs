@@ -66,11 +66,12 @@ impl Web {
             .reduce(f32::min);
         let (z, under) = stands.faces(b);
         let face = self.deep(if self.up { z } else { under });
-        // The arch of a round bar begins below the crown: not cut there, it
-        // has broken into nothing.
+        // The arch of a round bar begins below the crown. Where it begins no
+        // higher than the edge's cut, no material stood over that for the
+        // face's cut to break, whatever the turn lowered the column to.
         let (top, bottom) = stands.fresh(b, self.thick);
-        let uncut = stands.round() && if self.up { z >= top } else { under <= bottom };
-        !uncut && near.is_some_and(|near| face >= near - THROUGH as f32)
+        let arch = self.deep(if self.up { top } else { bottom });
+        near.is_some_and(|near| face >= near - THROUGH as f32 && (!stands.round() || arch < near - THROUGH as f32))
     }
 }
 

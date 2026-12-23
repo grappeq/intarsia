@@ -46,6 +46,12 @@ impl Shape {
             Shape::Round { diameter } => diameter,
         }
     }
+
+    /// How far above the axis the bar as it first lay reaches at a place
+    /// `off` the middle, mm: 0 beside it.
+    pub(crate) fn roof_at(&self, off: f64) -> f64 {
+        self.roof(0.0, off, off)
+    }
 }
 
 impl Section for Shape {

@@ -83,7 +83,7 @@ fn a_round_bars_underside_reaches_the_page_from_the_first_stock() {
     }
     // Cut 4 below the crown.
     assert!(timeline.heights(1).iter().any(|z| *z == -4.0));
-    assert_eq!(timeline.left(3, 0.0, 0.0, 80.0, 40.0).contains("\"open\":0"), true);
+    assert!(timeline.left(3, 0.0, 0.0, 80.0, 40.0).contains("\"open\":0"));
 }
 
 /// With no `machine.axis` written the sizes are the Air's, each said not to

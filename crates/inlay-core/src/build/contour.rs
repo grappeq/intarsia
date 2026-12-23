@@ -757,6 +757,7 @@ pub(super) fn contour(
     let mut left = 0;
     let mut tabs_at: Vec<Vec<Point>> = Vec::new();
     let mut thick: Vec<f64> = Vec::new();
+    let mut on_round = crate::axis::RoundTabs::of(ctx.project);
     let mut gone: Option<Gone> = None;
     for (i, (band, its)) in bands.iter().zip(&tracks).enumerate() {
         let (depth, start, regions) = (band.depth, band.start, &band.regions);
@@ -833,6 +834,8 @@ pub(super) fn contour(
             thick.push(tab_thickness);
         }
         left += these;
+        let top = depth - params.tabs.as_ref().map_or(0.0, |t| t.height);
+        on_round.add(&report.tabs_at, radius, [depth, top], tab_thickness);
         tabs_at.extend(report.tabs_at);
         // Where the tool runs, down to where it starts. A hair wider than
         // the tool: the file's places are rounded to a thousandth, and a
@@ -874,6 +877,7 @@ pub(super) fn contour(
     }
     let held = bands.iter().any(|b| tabbed(b) && !b.regions.is_empty());
     said.say(&mut ctx.warnings);
+    ctx.warnings.extend(on_round.said());
     ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
     if tabs && left > 0 {
         thick.sort_by(f64::total_cmp);

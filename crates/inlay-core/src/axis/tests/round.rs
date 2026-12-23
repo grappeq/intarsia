@@ -175,3 +175,32 @@ fn a_parts_shape_at_90_on_a_round_bar_is_cut_from_the_crown_now_up() {
     assert_eq!(lowest, -9.0);
     assert!(!cut.is_empty() && cut.iter().all(|z| *z == -9.0));
 }
+
+/// A step's file made alone is the text it has as it stands in the list, on
+/// a round bar as on any: a pocket, a contour whose tabs lie partly below the
+/// bar, and a hole, at 0 and turned over.
+#[test]
+fn a_steps_file_on_a_round_bar_is_the_same_alone_and_in_the_list() {
+    let circle = crate::geom::fixtures::circle(48.0, 22.0, 4.0, 48);
+    let mut drill = pocket("drill", 1, 1.0);
+    drill.task = serde_json::from_value(json!({"type": "drill", "depth": 5.0, "toolId": "t-endmill"})).unwrap();
+    let through = |id: &str| {
+        let mut cut = crate::turn::tests::contour(id, 0, vec![crate::project::TabAt { shape: 0, ring: 0, at: 0.5 }]);
+        if let Task::Contour { depth, .. } = &mut cut.task {
+            *depth = None;
+        }
+        cut
+    };
+    let steps = vec![pocket("a", 0, 6.0), through("b"), drill, to("t", 180.0), pocket("c", 1, 4.0), through("d")];
+    let mut p = round_bar(38.13, vec![vec![[8.0, 9.0], [36.0, 13.0], [34.0, 27.0], [10.0, 24.0]], circle], steps);
+    for tool in &mut p.tools {
+        (tool.flute_length, tool.length) = (Some(60.0), Some(90.0));
+    }
+    let (t, again) = (timeline(&p).unwrap(), timeline(&p).unwrap());
+    for (k, went) in t.steps.iter().enumerate().filter(|(_, went)| went.step_id != "t") {
+        let of = |t: &crate::timeline::Timeline| t.steps[k].part.as_ref().unwrap().as_ref().as_ref().unwrap().gcode.clone();
+        let alone = build(&p, &went.step_id, Part::Pocket).unwrap().gcode;
+        assert!(alone.lines().count() > 10);
+        assert!(alone == of(&t) && of(&t) == of(&again), "{}", went.step_id);
+    }
+}

@@ -12,7 +12,8 @@ mod lock;
 mod module;
 mod part_way;
 pub(crate) mod round;
-mod run;
+mod round_tabs;
+pub(crate) mod run;
 mod steps;
 mod stick_out;
 

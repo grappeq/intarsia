@@ -418,12 +418,12 @@ impl Workpiece {
         }
 
         // The underside: the face underneath, mirrored into this frame, `-t`
-        // where it was never cut (of a round bar, its arch from below). One pass over the cells gives it, how high
-        // material stands on that face, and where a piece glued in from it
-        // is reached; then, where a view at right angles has cut, the face
-        // up is lowered and the underside raised by the cubes (`cubes`); a
-        // second pass gives the cells open, and the underside thinned for
-        // drawing.
+        // where it was never cut (of a round bar, its arch from below). One
+        // pass over the cells gives it, how high material stands on that
+        // face, and where a piece glued in from it is reached; then, where a
+        // view at right angles has cut, the face up is lowered and the
+        // underside raised by the cubes (`cubes`); a second pass gives the
+        // cells open, and the underside thinned for drawing.
         let down = opposite(up);
         let below = views.iter().find(|view| view.face == down).map(|view| (view, Flip::between(view.lie, to, &view.map)));
         debug_assert!(below.as_ref().is_none_or(|(_, flip)| flip.over));
