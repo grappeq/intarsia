@@ -197,7 +197,7 @@ fn closer(material: &Material<impl Section>, angle: f64, [u, v]: [f64; 2], x: us
 /// Holds the view `said`, which was `before` until it was read, against the
 /// material `cuts` leave, slab by slab; how far off it lies only where it is
 /// to `measure` that. The distances come sorted.
-pub fn hold(bar: &Bar<Rectangle>, cuts: &[View], before: &View, said: &View, fine: usize, measure: bool) -> Held {
+pub fn hold(bar: &Bar<impl Section>, cuts: &[View], before: &View, said: &View, fine: usize, measure: bool) -> Held {
     let map = &said.map;
     let half = bar.section.half(said.angle);
     let high = half[1];

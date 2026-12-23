@@ -174,8 +174,9 @@ mod tests {
         assert_eq!(spin["moves"], serde_json::json!([{ "about": "z", "angle": 90, "words": "Spin it a quarter left: the left edge comes to the front." }]));
     }
 
-    /// At a slant no face is up, and the page is told so; the stock seen from
-    /// a face is not given from there on.
+    /// At a slant no face is up, and the page is told so: the stock is seen
+    /// from none there, and back at a quarter angle from the face up and the
+    /// one underneath.
     #[test]
     fn a_step_at_a_slant_has_no_face_up() {
         let text = include_str!("../../inlay-core/tests/fixtures/project-v21-turns.json");
@@ -194,7 +195,12 @@ mod tests {
         let project: Project = serde_json::from_value(project).unwrap();
         let ran = crate::StockTimeline::of(inlay_core::timeline::timeline(&project).unwrap(), &project);
         assert!(ran.seen_from(1, "bottom").is_some());
-        assert!((2..=3).all(|at| ran.seen_from(at, "bottom").is_none() && ran.seen_from(at, "top").is_none()));
+        assert!(ran.seen_from(2, "bottom").is_none() && ran.seen_from(2, "top").is_none());
+        for (face, from) in [("bottom", "above"), ("top", "below")] {
+            let seen: serde_json::Value = serde_json::from_str(&ran.seen_from(3, face).unwrap()).unwrap();
+            assert_eq!((seen["face"].as_str(), seen["from"].as_str()), (Some(face), Some(from)));
+        }
+        assert!(["front", "back", "left"].iter().all(|face| ran.seen_from(3, face).is_none()));
     }
 
     /// One turn step of two moves, as the file writes it: its moves in words

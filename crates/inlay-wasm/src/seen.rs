@@ -53,7 +53,8 @@ impl StockTimeline {
     ///
     /// Before the first turn only the top is seen, and of a round bar on the
     /// 4th axis the bottom too, `below`; after turns over alone, the face up
-    /// and the one underneath.
+    /// and the one underneath. In a list with a slant the same two at a
+    /// quarter angle, and no face at a slant, where none is up.
     #[wasm_bindgen(js_name = seenFrom)]
     pub fn seen_from(&self, at: usize, face: &str) -> Option<String> {
         let seen = self.seen(at, face)?;
@@ -83,16 +84,13 @@ impl StockTimeline {
 impl StockTimeline {
     /// How the material lies at a point of the list, the face up and the
     /// rotation: as it first lay for the fresh stock, and after step `n` as
-    /// that step leaves it. None for a point the list does not have, and from
-    /// a turn to a slant on, where the stock is not worked out yet.
+    /// that step leaves it. None for a point the list does not have, and at a
+    /// slant, where no face is up.
     fn lie_at(&self, at: usize) -> Option<(Face, [[i8; 3]; 3])> {
         if at == 0 {
             return Some((Face::Top, Lie::FIRST.rotation()));
         }
-        let (last, before) = self.sides.get(..at)?.split_last()?;
-        if before.iter().any(|side| side.side.face.is_none()) {
-            return None;
-        }
+        let last = self.sides.get(..at)?.last()?;
         match (last.side.face, last.side.rotation) {
             (Some(face), Rotation::Whole(rotation)) => Some((face, rotation)),
             _ => None,

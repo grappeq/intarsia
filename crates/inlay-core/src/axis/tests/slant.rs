@@ -7,7 +7,7 @@ use super::run::{turned_bar, BACK, DRAWN};
 use super::*;
 use crate::geom::fixtures::circle;
 use crate::project::{project_from_file_json, project_to_file_json, FacingStop, PassDirection, Pattern};
-use crate::timeline::{export, timeline, timeline_with, Cache};
+use crate::timeline::Cache;
 use crate::turn::{as_it_lies, has_slant, lies, lyings, refusals, side_numbers, step_refusals, step_sides, stretches, Axis, Face, Lie, Lying, Rotation, Slant};
 use crate::views::size_of;
 
@@ -182,75 +182,16 @@ fn shapes_wait_at_a_slant_with_their_reason_and_not_after_it() {
         assert_eq!(refusals(&p, index), [why]);
         assert_eq!(step_refusals(&p, index), [why]);
     }
-    // The lie refuses none of the others: only the stock does, which is not
-    // built from a slant on.
+    // Nothing refuses the others: a facing of the whole bar at the slant, and
+    // what stands back at a quarter angle.
     for index in [0, 3, 4, 5, 6, 7] {
         assert!(step_refusals(&p, index).is_empty(), "{index}: {:?}", step_refusals(&p, index));
-        let said = refusals(&p, index);
-        assert!(said.len() == 1 && said[0].starts_with("The bar is turned to 30° at or above this step. The stock is not worked out yet"), "{said:?}");
+        assert!(refusals(&p, index).is_empty(), "{index}: {:?}", refusals(&p, index));
     }
     // Back at 90 drawn shapes are refused as on any edge.
     let mut wrong = p.clone();
     wrong.steps[7] = pocket("at 90", DRAWN, 2.0);
     assert!(step_refusals(&wrong, 7)[0].starts_with("An edge has no page to draw on yet"));
-}
-
-/// From the first slant on no step has a file or changes the stock, back at a
-/// quarter angle either; what stands above it is what it is without the
-/// slant's steps. The same twice, and taken up from a cache.
-#[test]
-fn a_list_has_no_stock_and_no_file_from_its_first_slant_on() {
-    let above = vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 3.0)];
-    let mut steps = above.clone();
-    steps.extend([to("t30", 30.0), facing("f", 1.0), pocket("drawn", DRAWN, 2.0), to("again", 30.0), to("t180", 180.0), facing("under", 1.0), pocket("deep", DRAWN, 2.0)]);
-    let p = turned_bar(steps);
-    p.validate().unwrap();
-    let first = above.len();
-    let mut cache = Cache::default();
-    let t = timeline_with(&p, &mut cache, None).unwrap();
-    for (index, went) in t.steps.iter().enumerate() {
-        assert_eq!(went.errors.len(), usize::from(index >= first), "{}: {:?}", went.step_id, went.errors);
-        assert_eq!(went.segments.is_empty(), index >= first || index == 1);
-    }
-    assert!(t.snapshots[first + 1..].iter().all(|shot| *shot == t.snapshots[first]));
-    assert_ne!(t.snapshots[first], t.snapshots[first - 1]);
-    assert_eq!(t.files.len(), 1);
-    assert!(!t.files[0].complete);
-    assert!(!t.files[0].built.as_ref().unwrap().gcode.contains("G0 A30"));
-    let ids = |of: &[&str]| of.iter().map(|id| id.to_string()).collect::<Vec<_>>();
-    assert!(export(&p, &ids(&["f"]), &mut Cache::default()).is_err());
-    assert!(crate::build::build(&p, "f", crate::build::Part::Pocket).is_err());
-    assert!(crate::build::build(&p, "deep", crate::build::Part::Pocket).is_err());
-    // Twice, and from what was kept.
-    let same = |other: &crate::timeline::Timeline| {
-        assert_eq!(t.snapshots, other.snapshots);
-        assert_eq!(t.files[0].built.as_ref().unwrap().gcode, other.files[0].built.as_ref().unwrap().gcode);
-        assert!(t.steps.iter().zip(&other.steps).all(|(a, b)| a.errors == b.errors && a.warnings == b.warnings));
-    };
-    same(&timeline(&p).unwrap());
-    same(&timeline_with(&p, &mut cache, None).unwrap());
-    // One step more, gone on with from the stock kept after the slant.
-    let mut longer = p.clone();
-    longer.steps.push(facing("last", 2.0));
-    let more = timeline_with(&longer, &mut cache, None).unwrap();
-    assert_eq!(more.snapshots, timeline(&longer).unwrap().snapshots);
-}
-
-/// What was refused under a slant is not kept for the same steps under a
-/// quarter angle, nor the other way round.
-#[test]
-fn no_answer_of_a_slant_is_kept_for_a_quarter_angle() {
-    let list = |degrees: f64| turned_bar(vec![to("t", degrees), to("0", 0.0), pocket("a", DRAWN, 2.0)]);
-    // On the same cell, so that nothing else tells the two apart.
-    assert_eq!(crate::against::Grid::of(&list(90.0)), crate::against::Grid::of(&list(90.001)));
-    let mut cache = Cache::default();
-    for _ in 0..2 {
-        let slant = timeline_with(&list(90.001), &mut cache, None).unwrap();
-        assert_eq!(slant.steps[2].errors.len(), 1);
-        let quarter = timeline_with(&list(90.0), &mut cache, None).unwrap();
-        assert!(quarter.steps[2].errors.is_empty() && !quarter.steps[2].segments.is_empty());
-        assert_ne!(quarter.snapshots[3], quarter.snapshots[2]);
-    }
 }
 
 /// The project at a slant: the page and the thickness of the box round the
@@ -274,19 +215,14 @@ fn the_project_as_it_lies_at_a_slant_is_the_box_round_the_bar() {
     assert_eq!((stretches(&p)[4], lyings(&p)[4]), (2, at(90.0)));
 }
 
-/// How the stock lies stops at the first slant; before it, and in a list
-/// with none, it is how the list has it.
+/// Of the 24 lies, at a slant the last before it; back at a quarter angle the
+/// lie there. The first turn that begins a side is one to a slant too.
 #[test]
-fn the_stock_is_left_as_it_lay_before_the_first_slant() {
+fn of_the_24_lies_a_slant_has_the_last_before_it() {
     let up = |degrees: &[f64]| lies(&bar(degrees.iter().map(|d| to("t", *d)).collect())).iter().map(|l| l.up()).collect::<Vec<_>>();
-    assert_eq!(up(&[90.0, 30.0, 180.0]), [Face::Back; 3]);
-    assert_eq!(up(&[30.0, 180.0]), [Face::Top; 2]);
-    assert_eq!(up(&[90.0, 180.0]), [Face::Back, Face::Bottom]);
-    let p = bar(vec![to("a", 30.0), to("b", 90.0)]);
-    assert_eq!(crate::turn::first_turn(&p), None);
-    let p = bar(vec![to("a", 90.0), to("b", 30.0)]);
-    assert_eq!(crate::turn::first_turn(&p), Some(0));
-    assert_eq!(crate::turn::stretches_of_the_stock(&p), [1, 1]);
+    assert_eq!(up(&[90.0, 30.0, 180.0]), [Face::Back, Face::Back, Face::Bottom]);
+    assert_eq!(up(&[30.0, 180.0]), [Face::Top, Face::Bottom]);
+    assert_eq!(crate::turn::first_turn(&bar(vec![to("a", 0.0), to("b", 30.0)])), Some(1));
 }
 
 /// Nothing a page asks of a list with a slant breaks on it.

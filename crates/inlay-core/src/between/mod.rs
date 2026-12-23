@@ -373,13 +373,28 @@ enum Up<'m> {
     Missing(Rc<ModelMap>),
 }
 
+/// Whether anything is said of what a list leaves between its sides, of what
+/// still joins, of the tabs held, and of the parts it is held against: not
+/// in one that turns the bar to a slant. Its stock is laid from the axis and
+/// read by the walk, and what says those things reads one laid on the one
+/// sheet, by the 24 lies. **The one gate**: the timeline checks no part of
+/// such a list, [`seen`] sees no turn in it, so that its end says nothing,
+/// and [`edge_maps::edge_lies`] asks no map of an edge.
+pub(crate) fn says(project: &Project) -> bool {
+    !crate::turn::has_slant(project)
+}
+
 /// The parts `checked` as each stretch of the list sees them, kept in
 /// `cache` from the last time; with an edge up, their maps `edges` holds
 /// for that lie. In a list with no turn that counts, the parts' own maps and
 /// nothing made.
 pub(crate) fn seen<'m>(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &'m ModelMap)], edges: &edge_maps::EdgeMaps<'m>) -> Kept<'m> {
-    let stretches = crate::turn::stretches_of_the_stock(project);
-    let step_lies = crate::turn::lies(project);
+    let mut stretches = crate::turn::stretches(project);
+    let mut step_lies = crate::turn::lies(project);
+    if !says(project) {
+        stretches.fill(0);
+        step_lies.fill(Lie::FIRST);
+    }
     let count = stretches.last().map_or(1, |last| last + 1);
     let mut lies = vec![Lie::FIRST; count];
     for (stretch, lie) in stretches.iter().zip(&step_lies) {
@@ -648,9 +663,10 @@ fn said_to(to: Option<f64>) -> String {
 
 /// The stock at the end of the list as the face first up sees it, in the
 /// drawing's frame, a cell open where every view has it open: the stock's
-/// own map before any turn.
+/// own map before any turn, and in a list with a slant, where no part is held
+/// against it ([`says`]).
 pub(crate) fn first_face(stock: &crate::timeline::Workpiece) -> Cow<'_, crate::sim::HeightMap> {
-    if stock.underside().is_none() || stock.lie() == Lie::FIRST {
+    if stock.underside().is_none() || stock.lie() == Lie::FIRST || stock.laid_from_the_axis() {
         return Cow::Borrowed(&stock.map);
     }
     let Some((lie, map, _)) = stock.seen_from(Face::Top) else {

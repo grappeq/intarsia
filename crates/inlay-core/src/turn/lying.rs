@@ -58,6 +58,15 @@ impl Lying {
         }
     }
 
+    /// The angle a bar is turned to that lies so; None for a lie no turn about
+    /// X alone comes to.
+    pub fn angle(self) -> Option<Angle> {
+        match self {
+            Lying::Lie(lie) => [0.0, 90.0, 180.0, 270.0].into_iter().filter_map(Angle::of).find(|angle| angle.lie() == Some(lie)),
+            Lying::Slant(slant) => Some(slant.angle()),
+        }
+    }
+
     /// The material as it lies once `turn` is done to it as it lies now. No
     /// hand turns a bar that lies at a slant: a turn by hand, which the axis
     /// refuses, leaves it.
@@ -126,6 +135,12 @@ impl Lying {
             Lying::Lie(lie) => format!("{:?}", lie.rotation()),
             Lying::Slant(slant) => format!("to {}", slant.angle()),
         }
+    }
+}
+
+impl From<Lie> for Lying {
+    fn from(lie: Lie) -> Lying {
+        Lying::Lie(lie)
     }
 }
 

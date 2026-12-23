@@ -82,9 +82,9 @@ use crate::turn::Lie;
 /// order of the list: the lie of each step that cuts (not done by hand, no turn
 /// on the 4th axis, not suppressed) with an edge up. A stretch on an edge where no step cuts took
 /// nothing of the part and wants no map. None in a list that never stands
-/// the material on an edge.
+/// the material on an edge, nor in one with a slant ([`super::says`]).
 pub fn edge_lies(project: &Project) -> Vec<Lie> {
-    let lies = crate::turn::lies(project);
+    let lies = if super::says(project) { crate::turn::lies(project) } else { Vec::new() };
     let mut out: Vec<Lie> = Vec::new();
     for (step, lie) in project.steps.iter().zip(&lies) {
         if on_edge(*lie) && step.task.cuts() && !project.is_suppressed(step) && !out.contains(lie) {

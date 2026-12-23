@@ -776,12 +776,13 @@ fn keys_of(project: &Project, parts: &Parts) -> Keys {
         serde_json::to_string(&cut).unwrap_or_default() + &crate::heights::hangs_on(project, step)
     };
     // Nothing of the check: what the stock and the files are hangs on
-    // nothing of it. And the grid, which the lies of the list choose.
+    // nothing of it. And the grid, which the lies of the list choose, and
+    // whether a slant among them has it laid from the axis.
     let base = {
         let mut bare = project.clone();
         bare.steps.clear();
         bare.check = Check::default();
-        hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default(), &format!("{:?}", Grid::of(project).map(|g| g.cell))])
+        hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default(), &format!("{:?}{}", Grid::of(project).map(|g| g.cell), crate::turn::laying_key(project))])
     };
     // A step after a turn is cut as the material then lies.
     let texts: Vec<String> =
@@ -845,6 +846,7 @@ fn taken_through(
     let grid = Grid::of(project).expect("a project with a design has a grid");
     let simulated_cell = grid.cell;
     let thickness = project.base.thickness;
+    let check = check.filter(|_| crate::between::says(project));
     // The parts, each with its map, or why it has none. A part that does
     // not fit in the stock is not checked, though its map be at hand.
     let refused = project.model_checks();
@@ -1779,8 +1781,8 @@ impl Pass<'_> {
             Task::Turn(_) if crate::axis::stays(project, index) => {}
             // The view of the side now up comes up: see `crate::views`.
             Task::Turn(_) => {
-                let lie = crate::turn::lies(project)[index];
-                went.problems.extend(self.stock.turn(lie, crate::views::size_of(project), self.stride));
+                let lying = crate::turn::lyings(project)[index];
+                went.problems.extend(self.stock.turn_to(lying, crate::views::size_of(project), self.stride));
                 went.problems.extend(crate::locate::at_turn(project, index, &self.stock));
                 let sides = self.sides;
                 (self.turned, self.now, self.checked) = (true, sides.stretch(index), sides.list(index));

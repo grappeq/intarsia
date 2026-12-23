@@ -25,8 +25,8 @@
 //!
 //! On the 4th axis a bar is turned to any angle, a slant too. A step on drawn
 //! shapes or on a part's shapes waits at a slant ([`at_a_slant`]): the bar
-//! has no page to lay them on there yet. And the stock is not turned to a
-//! slant yet: from the first on every step waits ([`stock_waits`]).
+//! has no page to lay them on there yet. A step that holds none, as a facing
+//! of the whole stock, is built.
 
 use super::{lies, lyings, turn_of, Face, Lie};
 use crate::locate::With;
@@ -62,7 +62,7 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
     if let Some(refused) = crate::axis::refusal(project, index) {
         return Some(refused);
     }
-    if let Some(waits) = at_a_slant(project, index).or_else(|| stock_waits(project, index)) {
+    if let Some(waits) = at_a_slant(project, index) {
         return Some(waits);
     }
     let inlay = matches!(step.task, Task::Glue { .. } | Task::Saw { .. }) || step.task.is_inlay();
@@ -73,20 +73,6 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         return Some(ON_EDGE.to_string());
     }
     edge_cut(project, index).then(|| AFTER_EDGE.to_string())
-}
-
-/// **The one refusal of a stock at a slant**, until the stock of such a list
-/// is built: for step `index`, where a turn to a slant that counts stands at
-/// or above it, that the stock is not worked out from there on, so that no
-/// step has a stock or a file. None in every list with no slant, and before
-/// the first. Steps back at a quarter angle wait too: what a slant's steps
-/// cut would be missing from their stock.
-pub(crate) fn stock_waits(project: &Project, index: usize) -> Option<String> {
-    let slant = lyings(project).into_iter().take(index + 1).find_map(|lying| lying.slant())?;
-    Some(format!(
-        "The bar is turned to {} at or above this step. The stock is not worked out yet from a turn to any angle but 0°, 90°, 180° and 270° on, so there is no file from there on.",
-        slant.angle()
-    ))
 }
 
 /// For a step at `index` that holds drawn shapes or a part's shapes, where

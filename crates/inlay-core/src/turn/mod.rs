@@ -124,33 +124,30 @@ pub fn has_slant(project: &Project) -> bool {
     lyings(project).iter().any(|lying| lying.slant().is_some())
 }
 
-/// For each step of the list, how the stock lies as it is cut, one of the
-/// 24: [`lyings`] in a list with no slant. The stock is not turned to a slant
-/// yet, nor by any turn after one ([`unbuilt::stock_waits`]): from the first
-/// slant on this is the lie before it, the one the stock is left in.
+/// What tells a list whose stock is laid from the axis, one with a slant,
+/// from one laid on the one sheet: nothing for the latter.
+pub(crate) fn laying_key(project: &Project) -> &'static str {
+    if has_slant(project) { "|laid from the axis" } else { "" }
+}
+
+/// For each step of the list, how the material lies as it is cut, one of the
+/// 24: [`lyings`] in a list with no slant. A slant is none of them: there it
+/// is the last lie before it, which is **not** how the bar lies. What can be
+/// asked at a slant asks [`lyings`].
 pub fn lies(project: &Project) -> Vec<Lie> {
-    let mut lies = lyings(project).into_iter().map_while(Lying::lie).collect::<Vec<Lie>>();
-    let left = lies.last().copied().unwrap_or(Lie::FIRST);
-    lies.resize(project.steps.len(), left);
-    lies
+    let mut last = Lie::FIRST;
+    lyings(project)
+        .into_iter()
+        .map(|lying| {
+            last = lying.lie().unwrap_or(last);
+            last
+        })
+        .collect()
 }
 
-/// [`stretches`] as the stock is turned: from the first slant on the stretch
-/// before it, as [`lies`] has the lie before it.
-pub(crate) fn stretches_of_the_stock(project: &Project) -> Vec<usize> {
-    let mut stretches = stretches(project);
-    if let Some(at) = lyings(project).iter().position(|lying| lying.slant().is_some()) {
-        let left = at.checked_sub(1).map_or(0, |before| stretches[before]);
-        stretches[at..].fill(left);
-    }
-    stretches
-}
-
-/// The place of the first turn that begins a side and turns the stock, if
-/// any.
+/// The place of the first turn that begins a side, if any.
 pub fn first_turn(project: &Project) -> Option<usize> {
-    let at = walked(project).iter().position(|(begins, _)| *begins)?;
-    unbuilt::stock_waits(project, at).is_none().then_some(at)
+    walked(project).iter().position(|(begins, _)| *begins)
 }
 
 /// Where the stretch of step `index` begins: the place of the last turn at
@@ -169,10 +166,6 @@ pub fn key(project: &Project, index: usize) -> String {
     // A step refused as the stock is held is not one that is built.
     if let Some(refused) = crate::axis::refusal(project, index) {
         return format!("{turned}|{refused}");
-    }
-    // Nor is one from the first slant on.
-    if let Some(waits) = unbuilt::stock_waits(project, index) {
-        return format!("{turned}|{waits}");
     }
     // And where its file is measured from, and what pin holes mirror about:
     // nothing for a step the lie refuses, where no file is made.

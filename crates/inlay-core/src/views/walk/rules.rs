@@ -107,7 +107,7 @@ type Face = ([f64; 2], f64);
 /// [`Rules::gone`] for each column that stops at it.
 pub(super) struct Rules<'a, S> {
     bar: &'a Bar<S>,
-    views: &'a [View],
+    views: &'a [&'a View],
     turned: &'a [Turned],
     /// The angle of the view that comes up, and how high above the middle its
     /// heights are counted from.
@@ -137,7 +137,7 @@ pub(super) struct Rules<'a, S> {
 }
 
 impl<'a, S: Section> Rules<'a, S> {
-    pub(super) fn new(bar: &'a Bar<S>, views: &'a [View], turned: &'a [Turned], angle: f64) -> Self {
+    pub(super) fn new(bar: &'a Bar<S>, views: &'a [&'a View], turned: &'a [Turned], angle: f64) -> Self {
         let high = bar.section.half(angle)[1];
         let faces = [0.0, 90.0, 180.0, 270.0, 0.0].map(|to| face(bar, angle, to));
         Rules {

@@ -54,10 +54,6 @@ impl Pass<'_> {
             if !self.project.steps[index].task.turns_on_axis() || !crate::turn::begins_side(self.project, index) {
                 continue;
             }
-            // Nor is it turned from the first slant on.
-            if crate::turn::unbuilt::stock_waits(self.project, index).is_some() {
-                break;
-            }
             if let Some((stock, outcome)) = self.cut_already(index) {
                 shots.push((index, outcome.snapshot.clone()));
                 *ahead = Some((*stock).clone());
@@ -65,7 +61,7 @@ impl Pass<'_> {
             }
             let stock = ahead.get_or_insert_with(|| self.stock.clone());
             // What the turn says is said where the list makes it.
-            stock.turn(crate::turn::lies(self.project)[index], crate::views::size_of(self.project), self.stride);
+            stock.turn_to(crate::turn::lyings(self.project)[index], crate::views::size_of(self.project), self.stride);
             shots.push((index, Rc::new(stock.snapshot(self.stride, self.project.base.thickness))));
         }
     }

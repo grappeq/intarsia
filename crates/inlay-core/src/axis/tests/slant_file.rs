@@ -1,5 +1,4 @@
-//! A file cut at a slant, built past the refusals that hold one back until
-//! the stock at a slant is built: where it is measured from, how high the
+//! A file cut at a slant, built by itself, with no list taken through: where it is measured from, how high the
 //! tool travels, and how near the chuck's stretch of the bar it comes. The
 //! bar is 60.04 long, 44.03 deep and 16.02 thick, not square in section.
 
@@ -30,7 +29,7 @@ fn faced(degrees: f64) -> Project {
     p
 }
 
-/// Step 2 built at its slant, the refusals aside.
+/// Step 2 built at its slant.
 fn at_the_slant(p: &Project) -> Built {
     let (lying, side) = (as_it_lies(p, 2), FileSide::of(p, 2));
     build_lying(&lying, "f", Part::Pocket, None, None, &Parts::none(), &side, None).map(|(built, _)| built).unwrap()

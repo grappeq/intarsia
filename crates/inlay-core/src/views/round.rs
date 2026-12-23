@@ -137,7 +137,7 @@ pub(super) fn laid(rows: &[f32], nx: usize) -> Vec<f32> {
 }
 
 /// An underside thinned for drawing: of each block of cells its highest.
-fn shown(under: &[f32], [nx, ny]: [usize; 2], stride: usize) -> Vec<f32> {
+pub(super) fn shown(under: &[f32], [nx, ny]: [usize; 2], stride: usize) -> Vec<f32> {
     let (dx, dy) = (nx.div_ceil(stride), ny.div_ceil(stride));
     let mut out = vec![f32::NEG_INFINITY; dx * dy];
     for (at, &height) in under.iter().enumerate() {
@@ -180,8 +180,12 @@ impl Workpiece {
     /// The first stock of a project's list on its grid, before any step, with
     /// the byte of who cut into a part where `parts` are checked: a block, or
     /// a round bar, with its underside from the start, thinned by `stride`
-    /// for drawing.
+    /// for drawing. Of a list with a slant the bar laid from the axis, the
+    /// whole list through ([`super::by_angle`]), on the cell of `grid` alone.
     pub(crate) fn first(project: &Project, grid: Grid, parts: bool, stride: usize) -> Workpiece {
+        if let Some(section) = Shape::of(project).filter(|_| crate::turn::has_slant(project)) {
+            return Workpiece::first_by_angle(section, super::size_of(project), grid.cell, parts, stride);
+        }
         let map = grid.block();
         let n = map.z.len();
         let mut stock = Workpiece { map, owner: vec![0; n], cut_by: if parts { vec![0; n] } else { Vec::new() }, bodies: Vec::new(), aside: None };
@@ -192,7 +196,7 @@ impl Workpiece {
             stock.map.z = laid(&top, grid.nx);
             let (thick, under) = (lie.size(size)[2], laid(&under, grid.nx));
             stock.aside = Some(Rc::new(Aside {
-                lie,
+                lying: lie.into(),
                 side: 1,
                 glued_on: Vec::new(),
                 thickness: thick as f32,
@@ -207,16 +211,21 @@ impl Workpiece {
                 runs: None,
                 lowered: Default::default(),
                 round: Some(round),
+                by_angle: None,
             }));
         }
         stock
     }
 
     /// The fresh round bar as the side up sees it; None of a stock that is
-    /// not one, which is flat above and underneath.
+    /// not one, which is flat above and underneath. In a list with a slant
+    /// the fresh bar as it is seen, of either shape.
     pub(crate) fn fresh(&self) -> Option<Fresh> {
+        if self.laid_from_the_axis() {
+            return self.fresh_by_angle();
+        }
         let aside = self.aside.as_ref()?;
-        let block = Block::seen(aside.size, self.map.cell, aside.lie, [self.map.nx, self.map.ny]);
-        aside.round.map(|round| round.fresh(&block, aside.lie))
+        let block = Block::seen(aside.size, self.map.cell, self.lie(), [self.map.nx, self.map.ny]);
+        aside.round.map(|round| round.fresh(&block, self.lie()))
     }
 }
