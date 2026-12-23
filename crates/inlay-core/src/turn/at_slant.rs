@@ -125,7 +125,26 @@ pub(super) fn refusal(project: &Project, index: usize, angle: Angle) -> Option<S
             face.words()
         ));
     }
-    not_built(step, angle).or_else(|| elsewhere(project, step, design, &held, angle))
+    not_built(step, angle)
+        .or_else(|| lost(design, &held))
+        .or_else(|| elsewhere(project, step, design, &held, angle))
+        .or_else(|| super::beside::refusal(design, step, &held, angle))
+}
+
+/// Why shapes of a direction that are marked lost are not cut. They come to be
+/// so in two ways: the page cannot carry them along as their part is moved
+/// across the bar, lifted or turned in its place, and a new file of the part
+/// may not have them.
+fn lost(design: &Design, held: &[(&DesignRegion, &Feature)]) -> Option<String> {
+    // Of a part that is gone there is nothing to write anew: `elsewhere` says so.
+    let ids: Vec<String> =
+        held.iter().filter(|(_, f)| f.lost && design.models.iter().any(|m| m.id == f.model)).map(|(r, _)| r.id.to_string()).collect();
+    let (shapes, them) = match ids.as_slice() {
+        [] => return None,
+        [one] => (format!("Shape {one} was"), "it"),
+        [first @ .., last] => (format!("Shapes {} and {last} were", first.join(", ")), "them"),
+    };
+    Some(format!("{shapes} found before the part was moved or turned, or its file replaced. Write the part's shapes anew, or take {them} out of the step."))
 }
 
 /// Why a step of this kind is not cut on a part's shapes at a slant.
@@ -153,7 +172,7 @@ fn not_built(step: &Step, angle: Angle) -> Option<String> {
 ///
 /// The outline of a part whose shapes are held is asked too: the part is laid
 /// by it, and a pocket's ring of waste. So is that of every other part for a
-/// pocket, which is kept off it.
+/// pocket that is kept off it ([`super::beside`]).
 fn elsewhere(project: &Project, step: &Step, design: &Design, held: &[(&DesignRegion, &Feature)], angle: Angle) -> Option<String> {
     let first = crate::views::size_of(project);
     let slant = Slant::of(angle)?;
@@ -164,15 +183,15 @@ fn elsewhere(project: &Project, step: &Step, design: &Design, held: &[(&DesignRe
         .filter_map(|r| Some((r, r.feature.as_ref()?)))
         .filter(|(_, f)| f.kind == FeatureKind::Outline && is_of(f, angle))
         .collect();
-    let round_it = matches!(step.task, Task::Pocket { .. });
-    let known = |f: &Feature| f.lost || design.models.iter().any(|m| m.id == f.model);
+    let kept_off = super::beside::kept_off(step, held);
+    let known = |f: &Feature| design.models.iter().any(|m| m.id == f.model);
     if let Some((shape, _)) = held.iter().find(|(_, f)| !known(f)) {
         return Some(format!("The part of shape {} is no longer in the drawing, so where the shape is to be cut is not known. Choose shapes of a part that is there.", shape.id));
     }
     design.models.iter().find_map(|placed| {
         let of_it = |(_, f): &&(&DesignRegion, &Feature)| f.model == placed.id && !f.lost;
         let holds = held.iter().any(|shape| of_it(&shape));
-        let its: Vec<_> = held.iter().filter(of_it).chain(outlines.iter().filter(of_it).filter(|_| holds || round_it)).collect();
+        let its: Vec<_> = held.iter().filter(of_it).chain(outlines.iter().filter(of_it).filter(|_| holds || kept_off)).collect();
         if its.is_empty() {
             return None;
         }
@@ -188,7 +207,29 @@ fn elsewhere(project: &Project, step: &Step, design: &Design, held: &[(&DesignRe
         // Where they are the part's they say where it is: past what is seen of
         // the bar it is out of it.
         let (low, high) = round(its.iter().flat_map(|(r, _)| &r.outer));
-        past(low[1], high[1], seen[1]).then(|| super::direction::outside(placed, angle))
+        let outline = outline_of(&design.regions, placed.id, angle);
+        let out = past(low[1], high[1], seen[1])
+            || outline.is_some_and(|(low, high, floor)| past_front_or_back(placed, slant, first, seen, [low[1], high[1]], floor));
+        out.then(|| super::direction::outside(placed, angle))
+    })
+}
+
+/// Whether the part surely stands out of the front or the back of the bar, a
+/// rectangular one: its outline is seen from `across[0]` to `across[1]` across the page
+/// and its bottom is `floor` up there.
+///
+/// The part has a point at each end of what is seen of it, no lower than its
+/// bottom and no higher than its box. Wherever between the two that point is,
+/// it is then past the front or the back. A part that hangs out by less than
+/// what those heights leave open is not told: that hangs on its triangles,
+/// which are not at hand here.
+fn past_front_or_back(placed: &PlacedModel, slant: Slant, first: [f64; 3], seen: [f64; 3], across: [f64; 2], floor: f64) -> bool {
+    // Back from the page to how the bar first lay.
+    let [_, [_, c, _], [_, s, _]] = slant.rotation();
+    let [_, high] = turned_box(placed, slant, first, seen);
+    across.into_iter().any(|y| {
+        let deep = [floor, high[2]].map(|z| (y - seen[1] / 2.0) * c + (z - seen[2] / 2.0) * s + first[1] / 2.0);
+        deep.iter().all(|&y| y < -PAST) || deep.iter().all(|&y| y > first[1] + PAST)
     })
 }
 

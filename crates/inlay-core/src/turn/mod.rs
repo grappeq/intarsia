@@ -24,6 +24,7 @@
 //! given to the step as they stand there ([`tabs`]).
 
 mod at_slant;
+mod beside;
 pub mod brought_up;
 pub mod direction;
 mod kept_place;

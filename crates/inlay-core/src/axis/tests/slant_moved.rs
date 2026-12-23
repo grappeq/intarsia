@@ -254,9 +254,10 @@ fn what_moves_no_shape_is_built() {
     assert_eq!(cuts(&p), cuts(&was));
 }
 
-/// A second part beside the first: a pocket is kept off it by its outline, so
-/// that it is not built where that part has moved since; a drilling, which is
-/// not, is built. A part whose shapes are lost is none.
+/// A second part beside the first: a pocket on the outline is kept off it by
+/// its outline, so that it is not built where that part has moved since, nor
+/// where its shapes are lost and nothing says where it is (`slant_beside`). A
+/// drilling and a pocket of the hole, which are not, are built.
 #[test]
 fn a_pocket_is_not_built_beside_a_part_that_has_moved() {
     let one = held(PLAIN, BAR);
@@ -280,13 +281,16 @@ fn a_pocket_is_not_built_beside_a_part_that_has_moved() {
         made(&p, &id);
         p.design.as_mut().unwrap().models[1].at[0] -= 3.0;
         match build(&p, &id, Part::Pocket) {
-            Ok(_) => assert_eq!(id, "drill"),
-            Err(said) => assert!(id != "drill" && said == [why], "{id}: {said:?}"),
+            Ok(_) => assert_ne!(id, "clear"),
+            Err(said) => assert!(id == "clear" && said == [why], "{id}: {said:?}"),
         }
         for r in p.design.as_mut().unwrap().regions.iter_mut().filter(|r| r.id >= 200) {
             r.feature.as_mut().unwrap().lost = true;
         }
-        made(&p, &id);
+        match build(&p, &id, Part::Pocket) {
+            Ok(_) => assert_ne!(id, "clear"),
+            Err(said) => assert!(id == "clear" && said[0].starts_with("\"other.step\" has no shapes seen with the bar turned to 30°"), "{id}: {said:?}"),
+        }
     }
 }
 
