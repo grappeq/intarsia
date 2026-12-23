@@ -10,7 +10,8 @@
 //! at the back.
 //!
 //! **What is sure** is a point seen at an end of the part, wherever between the
-//! part's bottom and the height of its box it is. **What may be** is as far as
+//! part's bottom and the height of its box it is, and all of the part, by its
+//! outline and the areas that keeps. **What may be** is as far as
 //! the box goes and what is seen across and over the bottom allows.
 
 use super::slant_tied::{drilling, held, made, with, Way, PLAIN};
@@ -191,8 +192,10 @@ fn sides(degrees: f64) -> [(bool, f64, f64); 2] {
     let heights = [0.0, 18.0].into_iter().flat_map(|y: f64| [0.0, 10.0].map(|z| z * c - y * s));
     let (low, high) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
     let up = [true_front - excess(), true_back + excess()].into_iter().flat_map(|y| [low, high].map(|z| y * s + z * c)).fold(f64::NEG_INFINITY, f64::max);
-    let sure_front = least(0.0).max(least(up));
-    let sure_back = most(0.0).min(most(up));
+    // Or once all of the part is out: with its outline's areas at hand it is
+    // known whole.
+    let sure_front = least(0.0).max(least(up)).min(true_back);
+    let sure_back = most(0.0).min(most(up)).max(true_front);
     let further = |back: bool, y: f64, z: f64| {
         // The end of the part, and whether what is seen lets it go on.
         if z == 0.0 {
@@ -232,10 +235,12 @@ fn a_part_hanging_out_at_30_is_refused_or_says_so() {
 }
 
 /// The cosine below 0: the back is a corner 10 up the page, hidden by
-/// 10 sin 120, and the front one at the bottom.
+/// 10 sin 120, and the front one at the bottom. By an end of it the front is
+/// sure from 26.2 on, and all of the part is out before that, by its depth,
+/// 18 cos 60 + 10 sin 60 = 17.66.
 #[test]
 fn a_part_hanging_out_at_120_is_refused_or_says_so() {
-    at(120.0, [26.2, 8.66], [0.0, 14.39]);
+    at(120.0, [17.66, 8.66], [0.0, 14.39]);
 }
 
 /// Both below 0: as at 30, front and back changed.
@@ -244,10 +249,11 @@ fn a_part_hanging_out_at_210_is_refused_or_says_so() {
     at(210.0, [5.0, 12.49], [5.2, 0.0]);
 }
 
-/// The sine below 0: the front is a corner 10 up the page.
+/// The sine below 0: the front is a corner 10 up the page, and the back is as
+/// the front at 120.
 #[test]
 fn a_part_hanging_out_at_300_is_refused_or_says_so() {
-    at(300.0, [8.66, 26.2], [14.39, 0.0]);
+    at(300.0, [8.66, 17.66], [14.39, 0.0]);
 }
 
 /// A part turned by 23 whose box is past the back and which itself is not, by

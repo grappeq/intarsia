@@ -14,7 +14,7 @@ use crate::turn::direction::features_of_direction;
 use crate::turn::kept_place::is_there;
 use crate::turn::Slant;
 
-type Part = (Vec<Triangle>, Vec<PartFace>);
+pub(super) type Part = (Vec<Triangle>, Vec<PartFace>);
 
 /// The parts, each with a placing in a bar 100 deep and 100 thick or across.
 pub(super) fn parts() -> Vec<(Part, PlacedModel)> {

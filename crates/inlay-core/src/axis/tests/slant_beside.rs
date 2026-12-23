@@ -162,9 +162,16 @@ fn a_ring_is_not_cut_beside_a_part_with_no_shapes_there() {
     assert_eq!(refused(&ringed(&p, 6.0)), [NOT_KNOWN]);
 }
 
-/// Without a ring nothing is cut past the part: a hole drilled or pocketed, the
-/// flat cleared alone, and of a ring asked for where no level cleared is open
-/// to the waste. Each is the file it is with no other part in the bar.
+/// What is said once the file of a step that stays inside its part is made, of
+/// another whose box alone is known: `slant_in_the_way` has when.
+const IN_THE_WAY: &str = "This cut could go into \"other.step\", which may be in its way with the bar turned to 30°: it has no shapes seen from there where it is now. ";
+
+/// Without a ring nothing is cut past the part: a hole drilled or pocketed, and
+/// of a ring asked for where no level cleared is open to the waste. Each is the
+/// file it is with no other part in the bar. So is the flat cleared alone with
+/// the other 30 behind. At 22 the box round the other, which is all that is
+/// known of it, stands 4.33 in front of it, 3.28 over the flat's back edge: that
+/// is refused.
 #[test]
 fn what_stays_inside_the_part_is_cut_beside_another() {
     let alone = held(FIRST, WIDE);
@@ -178,7 +185,7 @@ fn what_stays_inside_the_part_is_cut_beside_another() {
     let tie = picked.from_model.as_mut().unwrap();
     tie.levels.insert(outline.id, floors);
     assert!(tie.margin > 0.0);
-    let steps = [drilling(&alone), tied(pocket("p", hole(&alone), 1.0)), inside, picked];
+    let steps = [drilling(&alone), tied(pocket("p", hole(&alone), 1.0)), picked];
     let moves = |p: &Project, id: &str| cut_at(&made(p, id).gcode, 30.0).iter().map(|s| (s.from, s.to)).collect::<Vec<_>>();
     for change in [lose as fn(&mut Project), bare] {
         let mut p = beside(FOUND);
@@ -188,6 +195,11 @@ fn what_stays_inside_the_part_is_cut_beside_another() {
             let list = |p: &Project| with(p, vec![turn_to("t", 30.0), cut.clone()]);
             assert_eq!(moves(&list(&p), &cut.id), moves(&list(&alone), &cut.id), "{}", cut.id);
         }
+        let mut flat = with(&p, vec![turn_to("t", 30.0), inside.clone()]);
+        let why = refused(&flat);
+        assert!(why.len() == 1 && why[0].starts_with(IN_THE_WAY), "{why:?}");
+        other(&mut flat).at = FOUND.at;
+        assert_eq!(moves(&flat, "clear"), moves(&with(&alone, vec![turn_to("t", 30.0), inside.clone()]), "clear"));
         drills(&cut_at(&made(&with(&p, vec![turn_to("t", 30.0), drilling(&alone)]), "drill").gcode, 30.0), FIRST.in_the_file(FLOOR, WIDE), "beside");
     }
 }
@@ -214,7 +226,8 @@ fn a_ring_of_picked_levels_is_not_cut_where_one_of_them_is_open() {
     made(&of(closed), "clear");
 }
 
-/// What is said to do is what mends it. No ring round the part always does;
+/// What is said to do is what mends it. No ring round the part always does
+/// away with this refusal;
 /// the other part's shapes written for the angle do where it stands inside the
 /// bar, and there are none to write where it stands out of it: over the face
 /// first up, or past the back by its box, turned by quarter turns. Of one
@@ -241,7 +254,16 @@ fn what_is_said_of_a_part_beside_a_ring_can_be_done() {
         let ((part, faces), _) = way.part();
         let found = features_of_direction(&part, Some(&faces), other(&mut p), WIDE, BarShape::Rectangular, Angle::of(30.0).unwrap());
         assert_eq!(found.is_ok(), has_shapes, "{way:?} {lift} {back}");
-        made(&ringed(&p, 0.0), "clear");
+        // With no ring it is cut where the other's box is surely clear of the
+        // flat, as 52 behind; 22 behind the box, not the part, stands over the
+        // flat's back edge, and once it is moved along the bar it is clear.
+        let mut p = ringed(&p, 0.0);
+        if back == 0.0 {
+            let why = refused(&p);
+            assert!(why.len() == 1 && why[0].starts_with(IN_THE_WAY), "{why:?}");
+            other(&mut p).at[0] += 45.0;
+        }
+        made(&p, "clear");
         if lift == 0.0 && back == 0.0 {
             made(&ringed(&beside(way), 6.0), "clear");
         }
