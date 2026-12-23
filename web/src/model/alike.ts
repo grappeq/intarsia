@@ -7,7 +7,7 @@ import { chooseShape } from "./tie";
 import { levelRows } from "./levels";
 import { onOtherFace, shapeHidden } from "./tiedLook";
 import { isPlainEdge } from "./features";
-import type { ShownFace } from "./shapeFaces";
+import { angleOfKey, type ShownFace } from "./shapeFaces";
 import { stretchLength } from "./stretch";
 
 /** How far two lengths may differ and still be one, mm. */
@@ -53,6 +53,8 @@ function sameSize(p: { length: number; area: number }, q: { length: number; area
 function measuresAlike(a: Measured, b: Measured): boolean {
   const [x, y] = [a.feature, b.feature];
   if (x.kind !== y.kind || x.model !== y.model) return false;
+  // A shape of a direction on the 4th axis lies on the page of its angle: alike to those of that angle alone.
+  if (angleOfKey(x.key) !== angleOfKey(y.key)) return false;
   if (x.kind === "edge") {
     if (!x.edge || !y.edge) return false;
     if (x.edge.side !== y.edge.side || !near(x.edge.width, y.edge.width, ALIKE_MM)) return false;

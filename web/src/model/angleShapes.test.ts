@@ -125,6 +125,22 @@ describe("the keeper", () => {
     expect(app.get().design!.regions[0].outer[0][0]).toBe(0);
   });
 
+  it("hands a find that is out to whoever asks next, so that it can be waited for", async () => {
+    let answer = (_: FoundShape[]) => {};
+    const find = vi.fn(() => new Promise<FoundShape[]>((resolve) => void (answer = resolve)));
+    let now: Project = { ...bar([turnStep(30)]), id: "waited" };
+    const look = createAngleKeeper(find);
+    const apply = (update: (p: Project) => Project) => void (now = update(now));
+    const first = look(now, apply);
+    const second = look(now, apply);
+    expect(second).toEqual(first);
+    expect(second).toHaveLength(1);
+    answer([shape(K, 0)]);
+    await Promise.all(second);
+    expect(now.design!.regions).toHaveLength(1);
+    expect(find).toHaveBeenCalledTimes(1);
+  });
+
   it("says why where none are found, and marks what a step holds lost", async () => {
     const had = withAngleWritten(design, 1, 30, [shape(K, 0)], []);
     const project = { ...bar([turnStep(30), holding([0])], had), id: "failing" };

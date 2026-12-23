@@ -173,7 +173,7 @@ const KEPT = 200;
  */
 export function createAngleKeeper(find: (model: PlacedModel, project: Project, angle: number) => Promise<FoundShape[]>, failed?: (model: PlacedModel, message: string) => void) {
   // By stamp: what was found, or null for none that could be had.
-  const finds = new Map<string, { found: FoundShape[] | null } | "asked">();
+  const finds = new Map<string, { found: FoundShape[] | null } | Promise<void>>();
   let latest: Project | null = null;
 
   const write = (stamp: string, modelId: number, angle: number, found: readonly FoundShape[]) => (now: Project): Project => {
@@ -195,14 +195,14 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
       asked.flatMap((angle) => {
         const stamp = angleStamp(project, model, angle);
         const had = finds.get(stamp);
-        if (had === "asked") return [];
+        // Asked already: handed on, so that who must wait for the shapes can.
+        if (had instanceof Promise) return [had];
         if (had) {
           // As after an undo: the drawing is held to what was found for this stamp.
           const update = write(stamp, model.id, angle, had.found ?? []);
           if ((had.found || failures.has(stamp)) && update(project) !== project) apply(update);
           return [];
         }
-        finds.set(stamp, "asked");
         for (const old of finds.keys()) {
           if (finds.size <= KEPT) break;
           finds.delete(old);
@@ -213,8 +213,7 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
           if ((found || mark) && latest) apply(write(stamp, model.id, angle, found ?? []));
           told();
         };
-        return [
-          find(model, project, angle).then(
+        const asking = find(model, project, angle).then(
             (found) => {
               failures.delete(stamp);
               settle(found, false);
@@ -226,8 +225,9 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
               settle(null, !away);
               failed?.(model, message);
             },
-          ),
-        ];
+          );
+        finds.set(stamp, asking);
+        return [asking];
       }),
     );
   }
@@ -235,7 +235,7 @@ export function createAngleKeeper(find: (model: PlacedModel, project: Project, a
   /** Forgets what failed, so that it is asked again: for when a model's file has been brought. */
   return Object.assign(look, {
     again: () => {
-      for (const [stamp, had] of finds) if (had !== "asked" && had.found === null) finds.delete(stamp);
+      for (const [stamp, had] of finds) if (!(had instanceof Promise) && had.found === null) finds.delete(stamp);
       failures.clear();
       told();
     },

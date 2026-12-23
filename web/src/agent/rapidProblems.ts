@@ -8,6 +8,7 @@ import { hasRapid } from "../model/rapid";
 import { rapidMoves, type RapidMoves } from "../model/rapidMoves";
 import { isTied } from "../model/tie";
 import { sidesKey } from "../state/turn";
+import { sidesQuestion } from "../state/sidesAsked";
 
 /** The most problems of a file told one by one. */
 export const PROBLEMS_MOST = 20;
@@ -31,7 +32,7 @@ export async function rapidAbout(problems: readonly SimProblem[], project: Proje
   let sides: StepSide[] = [];
   if (sidesKey(project.steps) !== "") {
     try {
-      sides = await core.call("stepSides", { ...project, design: null });
+      sides = await core.call("stepSides", sidesQuestion(project));
     } catch {
       sides = [];
     }

@@ -32,6 +32,7 @@ export const TURN_NOTES: Record<string, string> = {
   up: "The way the material is to lie, instead of moves: the face that is up, as the material first lay (top, bottom, front, back, left, right). Given with front.",
   front: "The face that is at the front, as the material first lay. It meets the face up at an edge, so not the same face nor the opposite one.",
   to: "On the 4th axis, and there only: the angle the bar is turned to, degrees from how it first lay, any angle (one that is not 0, 90, 180 or 270 is a slant, where less is built). The machine makes the turn in the file.",
+  face: "Give the face to bring up as the direction it looks out to in the material as it first lay, [x, y, z] (x along the bar from the chuck, y to the back, z up), as the normal of a flat of a part as placed. The core says the angle; a face that leans along the bar is refused with the nearest angle and how far off it stays.",
 };
 
 /** What a turn is, for step_settings. */
@@ -46,7 +47,7 @@ const TAKEN_UPDATED = new Set(["id", "name", "task", "suppressed"]);
 /** What a turn is called in a refusal, and why it has no tools: on the bed it is by hand, on the axis the machine makes it. */
 const turnSubject = (axis: boolean) => (axis ? ["A turn on the 4th axis", "the machine makes it in the file"] : ["A turn over", "it is done by hand"]);
 const noShapes = (axis: boolean) => `${turnSubject(axis)[0]} is done ${axis ? "by the machine in the file" : "by hand"}: it has no shapes. Leave shapeIds out.`;
-const takenTask = (axis: boolean) => (axis ? "to" : "about, angle, moves, up, front");
+const takenTask = (axis: boolean) => (axis ? "to or face" : "about, angle, moves, up, front");
 
 /** Why the input of step_add for a turn is refused, or null. */
 export function turnAddRefused(input: Record<string, any>, axis = false): Refusal {
@@ -57,7 +58,7 @@ export function turnAddRefused(input: Record<string, any>, axis = false): Refusa
   for (const key of ["material", "color", "levels"]) if (input[key] !== undefined) return `${turn} has no ${key}: ${why}, with no tool and no inlay.`;
   const other = Object.keys(input).find((key) => !TAKEN_ADDED.has(key));
   if (other) return `${other} is not for ${axis ? "a turn on the 4th axis" : "a turn over"}. It takes name, after and task (${takenTask(axis)}).`;
-  return turnTaskRefused(input.task);
+  return turnTaskRefused(input.task, axis);
 }
 
 /** Why the input of step_update for a turn is refused, or null. */
@@ -68,8 +69,8 @@ export function turnUpdateRefused(input: Record<string, any>, axis = false): Ref
   for (const key of ["material", "color", "levels"]) if (input[key] !== undefined) return `${turn} has no ${key}: ${why}, with no tool and no inlay.`;
   const other = Object.keys(input).find((key) => !TAKEN_UPDATED.has(key));
   if (other) return `${other} is not for ${axis ? "a turn on the 4th axis" : "a turn over"}. It takes name, suppressed and task (${takenTask(axis)}).`;
-  if (input.task === null || (input.task !== undefined && typeof input.task !== "object")) return axis ? "task must be an object: { to }." : "task must be an object: { about, angle }, { moves }, or { up, front }.";
-  return turnTaskRefused(input.task);
+  if (input.task === null || (input.task !== undefined && typeof input.task !== "object")) return axis ? "task must be an object: { to } or { face }." : "task must be an object: { about, angle }, { moves }, or { up, front }.";
+  return turnTaskRefused(input.task, axis);
 }
 
 /** Whether a task names the way of a turn by hand. */
