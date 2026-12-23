@@ -30,6 +30,7 @@
 //! keeps its place in the material, each outline the order of its points,
 //! so that tabs put on it stay where they were put.
 
+use super::seen_from::SeenFrom;
 use super::shapes::{face_of, is_edge, lie_of};
 use super::{lyings, Face, Lie};
 use crate::geom::Point;
@@ -157,7 +158,7 @@ pub(crate) fn lay(design: &mut Design, lie: Lie, size: [f64; 3]) {
         let face = region.feature.as_ref().map(|f| face_of(&f.key));
         match face {
             None => each_point(region, &drawn),
-            Some(Face::Top | Face::Bottom) => each_point(region, &of_part),
+            Some(SeenFrom::Face(Face::Top | Face::Bottom)) => each_point(region, &of_part),
             Some(_) => {}
         }
     }

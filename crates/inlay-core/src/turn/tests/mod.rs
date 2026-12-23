@@ -25,6 +25,9 @@ pub(crate) mod edges;
 mod moves;
 mod moves_file;
 mod nearest;
+mod brought_up;
+pub(crate) mod direction;
+pub(crate) mod flat;
 pub(crate) mod turned;
 
 /// A file of side 1 in a list with a turn, as the same file is in the list

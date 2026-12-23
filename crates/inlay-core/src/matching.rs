@@ -498,9 +498,9 @@ fn level(floor: f64) -> Feature {
 struct Measured<'a> {
     region: &'a Region,
     sort: Sort,
-    /// The face of the material it is seen from, by its key: shapes of two
-    /// faces are never one.
-    face: crate::turn::Face,
+    /// The face of the material it is seen from, or the direction, by its key:
+    /// shapes of two are never one.
+    face: crate::turn::SeenFrom,
     floor: f64,
     /// Where its material begins: its top, or its floor where it has none.
     top: f64,

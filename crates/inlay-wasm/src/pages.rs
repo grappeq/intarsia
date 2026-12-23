@@ -4,7 +4,7 @@
 
 use inlay_core::project::Project;
 use inlay_core::turn::shapes::{is_edge, lie_of};
-use inlay_core::turn::Lie;
+use inlay_core::turn::{Lie, Lying};
 use wasm_bindgen::prelude::*;
 
 /// The page of `face` of the project's material, as `FacePage` JSON:
@@ -53,6 +53,47 @@ pub(crate) fn page(project_json: &str, face: &str) -> Result<String, String> {
         "depth": depth,
         "thickness": thickness,
         "rotation": lie.rotation(),
+    })))
+}
+
+/// The page of the bar on the 4th axis turned to `angle`, degrees from how it
+/// first lay, any angle, as `AnglePage` JSON:
+/// `{ angle, width, depth, thickness, rotation }`, each as `facePage` has it
+/// with the angle in place of the face: the bar seen from above once it is
+/// turned there, X from 0 along it, Y from the edge of the bar as it is seen;
+/// `width` as long as the bar, `depth` as wide as it is seen, `thickness` as
+/// high; `rotation` whole at 0, 90, 180 and 270 and at no other. The bar's
+/// middle is the page's, and turned about it by `rotation` the material as it
+/// first lay is as it lies there. `modelFeaturesOfAngle` gives a part's shapes
+/// on it.
+///
+/// Refused in words for material held on the bed and for a project with no
+/// drawing; an angle that is no number is an internal error.
+#[wasm_bindgen(js_name = anglePage)]
+pub fn angle_page(project_json: &str, angle: f64) -> Result<String, JsError> {
+    page_at(project_json, angle).map_err(|e| JsError::new(&e))
+}
+
+/// [`angle_page`], its error in words.
+pub(crate) fn page_at(project_json: &str, angle: f64) -> Result<String, String> {
+    let project: Project = serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    let angle = crate::directions::angle_of(angle)?;
+    if !project.base.held.on_axis() {
+        return Err(crate::directions::ON_THE_BED.into());
+    }
+    if project.design.is_none() {
+        return Err(format!(
+            "The project has no drawing, so the bar's size is not known: its page turned to {angle} cannot be laid. Bring in a drawing or a part first."
+        ));
+    }
+    let lying = Lying::at(angle);
+    let [width, depth, thickness] = lying.size_in(&project);
+    Ok(crate::to_json(&serde_json::json!({
+        "angle": angle,
+        "width": width,
+        "depth": depth,
+        "thickness": thickness,
+        "rotation": lying.rotation(),
     })))
 }
 
@@ -128,5 +169,34 @@ mod tests {
         );
         assert!(page(&project().to_string(), "side").unwrap_err().starts_with("Internal error"));
         assert!(page("not json", "top").unwrap_err().starts_with("Internal error"));
+    }
+
+    /// Turned to an angle the page is as wide as the bar is seen: of a bar 90
+    /// by 44 by 30 at 30 degrees 44 · cos 30 + 30 · sin 30 wide, and as wide as
+    /// it is across of a round one. At 90 it is the back edge's.
+    #[test]
+    fn each_angle_says_its_page() {
+        use crate::directions::tests::{project, rectangular, round};
+        let said = |p: &serde_json::Value, angle: f64| -> serde_json::Value { serde_json::from_str(&page_at(&p.to_string(), angle).unwrap()).unwrap() };
+        let of = |s: &serde_json::Value| ["width", "depth", "thickness"].map(|k| s[k].as_f64().unwrap());
+        let s = said(&rectangular(), 390.0);
+        let c = 0.75f64.sqrt();
+        assert_eq!(s["angle"], 30);
+        for (got, want) in of(&s).into_iter().zip([90.0, 44.0 * c + 15.0, 22.0 + 30.0 * c]) {
+            assert!((got - want).abs() < 1e-9, "{s}");
+        }
+        assert!((s["rotation"][2][1].as_f64().unwrap() - 0.5).abs() < 1e-12, "{s}");
+        assert_eq!(of(&said(&round(), 30.0)), [90.0, 44.0, 44.0]);
+        let (mut quarter, back) = (said(&rectangular(), 90.0), serde_json::from_str::<serde_json::Value>(&page(&rectangular().to_string(), "back").unwrap()).unwrap());
+        assert_eq!(quarter["angle"], 90);
+        quarter.as_object_mut().unwrap().remove("angle");
+        quarter["face"] = "back".into();
+        assert_eq!(quarter, back);
+        // On the bed, with no drawing, and at no angle.
+        assert_eq!(page_at(&project(serde_json::json!({}), [44.0, 30.0]).to_string(), 30.0).unwrap_err(), crate::directions::ON_THE_BED);
+        let mut undrawn = rectangular();
+        undrawn.as_object_mut().unwrap().remove("design");
+        assert!(page_at(&undrawn.to_string(), 30.0).unwrap_err().starts_with("The project has no drawing, so the bar's size is not known"));
+        assert!(page_at(&rectangular().to_string(), f64::NAN).unwrap_err().starts_with("Internal error: bad angle"));
     }
 }

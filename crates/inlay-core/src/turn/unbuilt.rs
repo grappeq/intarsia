@@ -89,6 +89,10 @@ pub(crate) fn at_a_slant(project: &Project, index: usize) -> Option<String> {
             "Drawn shapes are not cut with the bar turned to {angle} yet: they are cut with it at 0° or at 180°. Move the step to such a side."
         ));
     }
+    // The part's shapes of a direction, here or at another angle.
+    if let Some(of_a_direction) = super::direction::refusal(project, index) {
+        return Some(of_a_direction);
+    }
     (holds(true) || step.from_model.is_some()).then(|| {
         format!("A part's shapes are not cut with the bar turned to {angle} yet: they are cut with it at 0°, 90°, 180° or 270°. Move the step to the side they are seen from.")
     })

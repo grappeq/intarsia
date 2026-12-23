@@ -23,19 +23,24 @@
 //! one. Tabs laid by spacing are worked out as the material first lay, and
 //! given to the step as they stand there ([`tabs`]).
 
+pub mod brought_up;
+pub mod direction;
 mod lie;
 mod lying;
 pub mod moves;
 pub mod nearest;
 pub(crate) mod page;
 pub mod place;
+mod seen_from;
 pub mod shapes;
 mod slant;
+pub(crate) mod stood;
 pub mod unbuilt;
 pub mod unreached;
 pub use lie::{Axis, Face, Lie, Turn};
 pub use lying::{Lying, Rotation};
 pub use moves::{Move, MoveSaid, TurnSaid};
+pub use seen_from::{keyed_at, SeenFrom};
 pub use slant::Slant;
 pub(crate) mod tabs;
 
@@ -329,7 +334,8 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 /// contours, drillings, threads and chamfers), and a step on the shapes of
 /// a part that cannot be placed as the material lies; anywhere, a
 /// part's shapes of a face of the material that is not up where the step
-/// stands ([`shapes::face_of`]), as a step dragged across a turn holds; and
+/// stands ([`shapes::face_of`]), as a step dragged across a turn holds, and
+/// those of a direction ([`direction::refusal`]); and
 /// a locator hole its file cannot be measured from. Empty for every other
 /// step, and for every step of a list with no turn whose shapes are of the
 /// face first up, as every shape written before slice 3 is.
@@ -359,7 +365,7 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let mut others: Vec<Face> = Vec::new();
     for region in project.design.iter().flat_map(|d| &d.regions).filter(|r| step.region_ids.contains(&r.id)) {
         let Some(feature) = &region.feature else { continue };
-        let face = shapes::face_of(&feature.key);
+        let SeenFrom::Face(face) = shapes::face_of(&feature.key) else { continue };
         if face != up && !others.contains(&face) {
             others.push(face);
         }
@@ -380,6 +386,7 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
             up.words()
         ));
     }
+    out.extend(direction::refusal(project, index));
     // A locator hole its file is to be measured from that cannot be.
     if after {
         out.extend(crate::locate::origin_refusals(project, index));
