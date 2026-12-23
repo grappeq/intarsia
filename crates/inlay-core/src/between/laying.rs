@@ -8,6 +8,7 @@
 //! and kept by keys of their own.
 
 use crate::against::Grid;
+use crate::axis::BarShape;
 use crate::project::Project;
 use crate::turn::Lying;
 use crate::views::Shape;
@@ -56,6 +57,20 @@ impl Laying {
             (None, Lying::Lie(lie)) => self.first.as_lying(lie, self.size),
             (None, Lying::Slant(_)) => self.first,
         }
+    }
+
+    /// How the bar's section is shaped, in a list laid from the axis; else a
+    /// rectangle, whose box is what is seen of it.
+    pub(super) fn shape(&self) -> BarShape {
+        match self.bar {
+            Some(Shape::Round { .. }) => BarShape::Round,
+            Some(Shape::Rectangular { .. }) | None => BarShape::Rectangular,
+        }
+    }
+
+    /// The material's size as it is seen lying as `lying`.
+    pub(super) fn size_at(&self, lying: Lying) -> [f64; 3] {
+        lying.size(self.size, self.shape())
     }
 
     /// Whether the list is laid from the axis: one with a slant.

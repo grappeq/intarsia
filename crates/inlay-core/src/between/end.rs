@@ -7,6 +7,7 @@ use super::edge_cuts::EdgeCuts;
 use super::freed::Freed;
 use super::joins::{still_joined, Joins};
 use super::slant;
+use super::slant_end;
 use super::stands::{EndAt, Stands, Stretch};
 use super::tabs::{self, TabsHeld};
 use super::web::{self, List, Place};
@@ -200,6 +201,9 @@ fn made(sides: &Sides, at: &End) -> Ends {
         .filter(|&face| crate::turn::shapes::is_edge(face) && unsaid.stood.iter().any(|&s| sides.up(s - 1) == Some(face)))
         .map(|face| (face, stock.as_last_up(face).or_else(|| stock.as_passed(face))))
         .collect();
+    // And from each slant a step cut on, as the bar stood when it was last
+    // turned there.
+    let slants = slant_end::slants(sides, &unsaid.stood, now, stock);
     let found = if quiet { Vec::new() } else { left_between(sides, at, now, &list, &stands, &tabs::mask(&tabs, stock.map.z.len())) };
     let tab_of: std::collections::HashMap<usize, usize> =
         tabs.iter().enumerate().flat_map(|(k, tab)| tab.cells.iter().map(move |&c| (c, k))).collect();
@@ -243,8 +247,18 @@ fn made(sides: &Sides, at: &End) -> Ends {
                 None => {}
             }
         }
+        // The same of each slant a step cut on, by its last side; and the sides,
+        // by number, of those that could not be read.
+        let mut blind_sides: Vec<usize> = Vec::new();
+        for one in &slants {
+            match one.read(sides, at, k, model) {
+                Some((read_on, Ok((end, places)))) => edge_ends.push((read_on, end, places)),
+                Some((_, Err(()))) => blind_sides.extend((0..=now).filter(|&s| one.is_at(sides, s)).map(|s| s + 1)),
+                None => {}
+            }
+        }
         for stretch in 0..=now {
-            // None at a slant: there nothing is checked.
+            // None at a slant, whose end is among `edge_ends`.
             let face = sides.up(stretch);
             let worst = |tied: bool| {
                 at.steps
@@ -307,8 +321,9 @@ fn made(sides: &Sides, at: &End) -> Ends {
         }
         // The sides on an edge whose cuts this part was not checked against:
         // its map for that lie not at hand, or that edge blind at the end;
-        // and those at a slant.
-        let not_checked_on: Vec<usize> = unsaid.stood.iter().copied().filter(|&s| sides.missing(s - 1, k) || sides.up(s - 1).is_some_and(|up| blind.contains(&up))).collect();
+        // and those at a slant of which the same holds.
+        let blind_at = |s: usize| blind_sides.contains(&s) || sides.up(s - 1).is_some_and(|up| blind.contains(&up));
+        let not_checked_on: Vec<usize> = unsaid.stood.iter().copied().filter(|&s| sides.missing(s - 1, k) || blind_at(s)).collect();
         for side in side_checks.iter_mut().filter(|side| not_checked_on.contains(&side.side)) {
             side.not_checked = true;
         }
@@ -335,7 +350,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
 
 /// What an edge's end comes to and its places, or Err where it could not be
 /// read ([`edge_end`]).
-type EdgeRead = Result<(Compared, Places), ()>;
+pub(super) type EdgeRead = Result<(Compared, Places), ()>;
 
 /// What the stock holds over part `k`, of id `model`, seen from the edge
 /// `face` at the end of the list: `view` is the stock as that edge stood
@@ -409,9 +424,9 @@ fn joined_nowhere(name: &str) -> String {
 /// stock up to a cell fuller than it is where that cut shows
 /// ([`crate::views`]), and nothing of it where it does not. A side on an
 /// edge where no step cuts (none but turns, or every step suppressed) took
-/// nothing, and is not named. A side at a slant is one of them, and is not
-/// checked at all; and in a list with a slant those three go unsaid whatever
-/// it ends on.
+/// nothing, and is not named. A side at a slant is one of them, named where
+/// the part's map for that slant was not at hand; and in a list with a slant
+/// those three go unsaid whatever it ends on.
 fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
     use crate::turn::unbuilt::on_edge;
     let project = at.project;

@@ -980,7 +980,9 @@ is for the drawing: in the 3D view, switch **3D** off first.
   the *Face beyond the shapes*. Give a *depth below the surface* to flatten the stock, and *start above the
   surface* to remove what stands on it, such as a glued-in plug. A new facing over a part
   whose top lies below the stock's starts with the depth of that top (of several parts, the
-  highest), and follows the shapes you add or take out, and the margin, until you type a depth. With a start above the
+  highest), and follows the shapes you add or take out, and the margin, until you type a depth. After a turn
+  that top is the part's as the material then lies: turned over, what was its underside, and with an edge up
+  the side of the part that looks to that edge. With a start above the
   surface, the depth may be less than 0: the cut then ends that far above the surface. A
   start under 0 begins the facing below the surface instead, for one in the floor of
   another: nothing is cut above it, and the material there must be gone over the area. The

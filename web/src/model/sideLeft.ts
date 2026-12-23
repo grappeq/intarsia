@@ -8,6 +8,7 @@ import type { Face, Project, Ring, SideChecked } from "../core/types";
 import { drillPoint } from "../state/model";
 import { faceShort } from "./lie";
 import { faceOfShape, isEdgeFace } from "./shapeFaces";
+import { turnedWords } from "./slant";
 import { stockOf } from "./undersideThickness";
 
 /** A hole with a flat floor that a drill cuts: its outline on the edge's page, and how long the drill's point is. */
@@ -109,10 +110,11 @@ export function splitLeft(side: Pick<SideChecked, "face" | "end" | "places">, dr
 
 /**
  * Where, for the end of a hover's clause: ", deepest at X 55.0 Y 9.0 mm", and with an edge up "on the front edge as it stands" after it,
- * the place being on that edge's page. Nothing where the core gave no place.
+ * the place being on that edge's page, and at a slant (no face) the angle the bar is at, `angle`, its page being that of the bar as
+ * it lies so. Nothing where the core gave no place.
  */
-export function placeWords(at: readonly number[] | undefined, face: Face | null, deepest = true): string {
+export function placeWords(at: readonly number[] | undefined, face: Face | null, deepest = true, angle?: number): string {
   const [x, y] = at ?? [];
   if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return "";
-  return `, ${deepest ? "deepest " : ""}at X ${x.toFixed(1)} Y ${y.toFixed(1)} mm${isEdgeFace(face) ? ` on the ${faceShort(face)} as it stands` : ""}`;
+  return `, ${deepest ? "deepest " : ""}at X ${x.toFixed(1)} Y ${y.toFixed(1)} mm${isEdgeFace(face) ? ` on the ${faceShort(face)} as it stands` : ""}${face === null ? ` ${turnedWords(angle)}` : ""}`;
 }

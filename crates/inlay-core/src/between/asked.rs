@@ -7,8 +7,8 @@
 //! the step's shapes where the side up has them, its depths below the face
 //! now up, held against the parts as that side sees them and the stock of
 //! that side, cell for cell on the one sheet; then kept as
-//! [`crate::asked::Asked`] keeps the face up, so that every later check from
-//! that face, and the end of the list, reads them where they lie then.
+//! [`crate::asked::Asked`] keeps the face up or the slant, so that every later
+//! check from there, and the end of the list, reads them where they lie then.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -17,6 +17,7 @@ use crate::against::ModelMap;
 use crate::asked::{bevels_of, rings_of, Asked};
 use crate::project::{Project, Task};
 use crate::sim::HeightMap;
+use crate::turn::Lying;
 
 /// Whether step `index` is of a kind that can ask anything of a part: a
 /// chamfer or a thread tied to one.
@@ -32,7 +33,7 @@ pub(crate) fn asks(project: &Project, index: usize) -> bool {
 /// stock of that side: see `Pass::ask` in the timeline. `before` is the stock
 /// over each part checked before the step, in the order of `checked`. A part
 /// `missing` says of by its place among them is not checked on the step's
-/// side (an edge up with no map for it: `super::Sides::missing`) and has
+/// side (an edge up or a slant with no map for it: `super::Sides::missing`) and has
 /// nothing asked of it.
 pub(crate) fn take_in(
     project: &Project,
@@ -82,7 +83,16 @@ pub(crate) fn take_in(
         into.add_rings(&rings, stock, part, earlier);
     }
     if after {
-        let lie = crate::turn::lies(project)[index];
-        Rc::make_mut(asked).add_seen(&seen, lie, stock.nx, stock.ny);
+        keep(Rc::make_mut(asked), &seen, crate::turn::lyings(project)[index], stock);
+    }
+}
+
+/// Keeps in `asked` what a step cut with the material lying as `lying` asked of
+/// the parts, `seen`, on the cells of `stock`, the stock of that side: as of
+/// the face up, or as of the slant.
+pub(super) fn keep(asked: &mut Asked, seen: &Asked, lying: Lying, stock: &HeightMap) {
+    match lying {
+        Lying::Lie(lie) => asked.add_seen(seen, lie, stock.nx, stock.ny),
+        Lying::Slant(slant) => asked.add_seen_at(seen, slant),
     }
 }

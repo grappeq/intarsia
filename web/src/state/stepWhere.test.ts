@@ -65,15 +65,17 @@ describe("where a step is cut", () => {
 });
 
 describe("a facing's depth from the part, where the material lies", () => {
-  it("is as ever in the first lie and with the material turned over: 4 mm of a 10 stock", () => {
+  it("is as ever in the first lie, 4 mm of a 10 stock, and none with the material turned over, where the part lies at the top", () => {
     expect(withDepthToPart(facing([11]), design(), 10, null).task).toMatchObject({ depth: 4 });
-    expect(withDepthToPart(facing([11]), design(), 10, FLIPPED).task).toMatchObject({ depth: 4 });
     expect(withDepthToPart(facing([11]), design(), 10, FIRST).task).toMatchObject({ depth: 4 });
-  });
-  it("does not follow the part with an edge up, where the page cannot say which of its faces comes up", () => {
-    // Held to the stock's depth of 70, the part's 6 would give 64: the part is not 6 high there.
+    // The part lies on the stock's bottom: turned over it reaches the top, and 4 mm would be cut out of it.
     const step = facing([11]);
-    expect(withDepthToPart(step, design(), 70, BACK_UP)).toBe(step);
+    expect(withDepthToPart(step, design(), 10, FLIPPED)).toBe(step);
+  });
+  it("is down to the part's side with an edge up, never its height taken from the stock's depth", () => {
+    // Held to the stock's depth of 70, the part's 6 would give 64. The part's side lies 10 below the edge that is up.
+    expect(withDepthToPart(facing([11]), design(), 70, BACK_UP).task).toMatchObject({ depth: 10 });
+    // A depth of 0.5 there is one somebody typed: it stays when the shapes change.
     const follow = withDepthFollowing(facing([], 0.5), { ...facing([11], 0.5) }, design(), 70, 0.5, BACK_UP);
     expect((follow.task as FacingOp).depth).toBe(0.5);
   });

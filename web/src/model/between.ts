@@ -119,6 +119,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
   const worst = (found: (Found & { stepId: string }) | null | undefined) => (found && usable(found.most) ? found : null);
   for (const side of sides) {
     const label = sideLabel(side.side);
+    // At a slant no face is up: the side is seen from, and its places are on the page of the bar turned to its angle.
+    const seen = side.face === null ? `Seen from ${side.sideName}` : `Seen from the face of ${side.sideName}`;
     const tied = worst(side.tied);
     const drawn = worst(side.drawn);
     const tiedName = tied ? say.names.get(tied.stepId) : undefined;
@@ -128,7 +130,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-tied`,
         tone: "check",
         text: `${label} · Cut into by ${tiedName !== undefined ? say.quoted(tiedName) : "an operation with depths from the part"}: up to ${mmShort(tied.most)} mm`,
-        title: `${tiedName !== undefined ? say.quoted(tiedName, false) : "An operation with depths from the part"}, cut from ${side.sideName}, took ${mmShort(tied.most)} mm out of the part${placeWords(tied.at, side.face)}. The picture after that step shows it. The file is still given.`,
+        title: `${tiedName !== undefined ? say.quoted(tiedName, false) : "An operation with depths from the part"}, cut from ${side.sideName}, took ${mmShort(tied.most)} mm out of the part${placeWords(tied.at, side.face, true, side.angle)}. The picture after that step shows it. The file is still given.`,
         go: say.toStep(tied.stepId),
       });
     }
@@ -138,7 +140,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-cut`,
         tone: "check",
         text: `${label} · Cut into, by no step known: up to ${mmShort(standing.most)} mm`,
-        title: `Seen from the face of ${side.sideName}, the stock stands below the part${placeWords(standing.at, side.face)}, deeper than any step named took it.`,
+        title: `${seen}, the stock stands below the part${placeWords(standing.at, side.face, true, side.angle)}, deeper than any step named took it.`,
         go: say.toEnd,
       });
     }
@@ -147,7 +149,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-drawn`,
         tone: "plain",
         text: `${label} · Cut as drawn${drawnName !== undefined ? ` by ${say.quoted(drawnName)}` : ""}: up to ${mmShort(drawn.most)} mm`,
-        title: `${drawnName !== undefined ? say.quoted(drawnName, false) : "An operation on drawn shapes"}, cut from ${side.sideName}, took ${mmShort(drawn.most)} mm out of the part${placeWords(drawn.at, side.face)}: an inlay or an engraving over it, as meant.`,
+        title: `${drawnName !== undefined ? say.quoted(drawnName, false) : "An operation on drawn shapes"}, cut from ${side.sideName}, took ${mmShort(drawn.most)} mm out of the part${placeWords(drawn.at, side.face, true, side.angle)}: an inlay or an engraving over it, as meant.`,
         go: say.toStep(drawn.stepId),
       });
     }
@@ -163,7 +165,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
           key: `side${side.side}-left`,
           tone: "quiet",
           text: `${label} · Uncut over the edge: up to ${mmShort(rest.most)} mm`,
-          title: `Seen from the ${faceShort(side.face!)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest)}. The outline is not cut yet, so most of it is the stock around the part.`,
+          title: `Seen from the ${faceShort(side.face!)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest, side.angle)}. The outline is not cut yet, so most of it is the stock around the part.`,
           go: say.toEnd,
         });
       } else if (rest) {
@@ -171,7 +173,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
           key: `side${side.side}-left`,
           tone: "plain",
           text: `${label} · Material left: up to ${mmShort(rest.most)} mm${rest.places ? ` in ${plural(rest.places, "place", "places")}` : ""}`,
-          title: `Seen from the face of ${side.sideName}, material stands over the part's level faces by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest)}.`,
+          title: `${seen}, material stands over the part's level faces by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest, side.angle)}.`,
           go: say.toEnd,
         });
       }
@@ -191,7 +193,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-sloped`,
         tone: "plain",
         text: `${label} · Material left on slopes: up to ${mmShort(sloped.most)} mm`,
-        title: `Seen from the face of ${side.sideName}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm${placeWords(sloped.at, side.face)}. A pocket down to the part cuts it, as stairs.`,
+        title: `${seen}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm${placeWords(sloped.at, side.face, true, side.angle)}. A pocket down to the part cuts it, as stairs.`,
         go: say.toEnd,
       });
     }

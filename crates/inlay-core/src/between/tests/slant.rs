@@ -1,13 +1,13 @@
-//! A part checked in a list that turns the bar to a slant: at its quarter
-//! angles it is held against the stock laid from the axis, at a slant it is
-//! named as not checked, and nothing is said of what is left between the
+//! A part checked in a list that turns the bar to a slant, its maps for the
+//! slants not at hand: at its quarter angles it is held against the stock laid
+//! from the axis, at a slant it is named as not checked, and nothing is said of what is left between the
 //! sides, of what joins and of the tabs. The bar is 60.04 long, 44.03 deep and
 //! 16.02 thick.
 
 use super::*;
 use crate::axis::tests::run::{turned_bar, BACK, DRAWN, UNDER, WIDE};
 use crate::axis::tests::slant::facing;
-use crate::between::edge_maps::{edge_lies, give, least_said_with_a_slant};
+use crate::between::edge_maps::{edge_lies, give, keys, least_said_with_a_slant};
 use crate::between::laying::Laying;
 use crate::timeline::tests::{maps_of, stock_after};
 use crate::turn::lyings;
@@ -42,8 +42,18 @@ pub(super) fn with_part(size: [f64; 3], turn: f64, lift: f64, steps: Vec<Step>) 
     p.validate().unwrap();
     let block = plate(size[0], size[1], size[2]);
     let mut maps = maps_of(&p, &[(1, block.clone())]);
-    give(&mut maps, &p, &block, &p.design.as_ref().unwrap().models[0]);
+    give_edges(&mut maps, &p, &block, &p.design.as_ref().unwrap().models[0]);
     (p, maps)
+}
+
+/// Gives `maps` those the list wants of the part for its edges, and none for
+/// its slants, which are refused: what each test here and in `slant_cuts` is
+/// of. With those too, `slant_checked`.
+pub(super) fn give_edges(maps: &mut Maps, p: &Project, block: &[Triangle], placed: &PlacedModel) {
+    for key in keys(p, placed).into_iter().filter(|key| key.contains("|to ")) {
+        maps.refuse(key, "kept out by the test".into());
+    }
+    give(maps, p, block, placed);
 }
 
 /// Runs the list, every step built with no problem.
@@ -127,7 +137,7 @@ fn a_cut_from_an_edge_is_checked_in_a_list_with_a_slant() {
         let block = plate(size[0], size[1], size[2]);
         let own = maps_of(&p, &[(1, block.clone())]);
         let mut maps = own.clone();
-        give(&mut maps, &p, &block, &p.design.as_ref().unwrap().models[0]);
+        give_edges(&mut maps, &p, &block, &p.design.as_ref().unwrap().models[0]);
         assert_eq!((edge_lies(&p).len(), maps.len()), (1, 2));
         let t = run(&p, &maps);
         assert!(t.steps[2].errors.is_empty(), "{:?}", t.steps[2].errors);
@@ -195,7 +205,7 @@ fn a_list_with_a_slant_says_in_a_line_what_it_does_not_say() {
         assert_eq!(serde_json::to_value(turned).unwrap()["betweenUnsaid"], "hasSlant");
         assert!(turned.left_between.is_none() && turned.still_joined.is_none());
         assert_eq!(turned.not_checked_on, [3]);
-        assert_eq!(turned.not_said, ["What was cut with the bar at a slant is not checked against the part: side 3.", NOT_SAID]);
+        assert_eq!(turned.not_said, ["What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 3.", NOT_SAID]);
         let side = serde_json::to_value(&turned.sides[2]).unwrap();
         assert_eq!((&side["face"], &side["angle"], &side["notChecked"]), (&serde_json::Value::Null, &serde_json::json!(30), &serde_json::json!(true)));
         assert!(side.get("end").is_none() && side["tied"].is_null() && side["drawn"].is_null());
@@ -205,8 +215,8 @@ fn a_list_with_a_slant_says_in_a_line_what_it_does_not_say() {
         assert!(t.snapshots.iter().all(|shot| shot.against_kinds.iter().all(|kind| kind & THIN_BETWEEN == 0)));
     }
     // Of many sides how many there are, not their numbers.
-    assert_eq!(crate::between::slant::not_checked(&[2, 3, 4, 5]).unwrap(), "What was cut with the bar at a slant is not checked against the part: side 2, side 3, side 4, side 5.");
-    assert_eq!(crate::between::slant::not_checked(&(2..38).collect::<Vec<_>>()).unwrap(), "What was cut with the bar at a slant is not checked against the part: 36 sides.");
+    assert_eq!(crate::between::slant::not_checked(&[2, 3, 4, 5]).unwrap(), "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 2, side 3, side 4, side 5.");
+    assert_eq!(crate::between::slant::not_checked(&(2..38).collect::<Vec<_>>()).unwrap(), "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: 36 sides.");
     assert_eq!(crate::between::slant::not_checked(&[]), None);
 }
 

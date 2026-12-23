@@ -90,19 +90,24 @@ fn a_list_of_quarter_angles_is_seen_from_no_angle() {
     assert!(refused("not json", 0.0).contains("bad project data"));
 }
 
-/// The map the page gives of a part in a list with a slant is the one the
-/// check looks for, and what the list does not say is in its JSON: the fact,
-/// the sides, the lines, and the warning of a list cut from many directions.
+/// The maps the page gives of a part in a list with a slant, in its one call,
+/// are the ones the check looks for; and what the list does not say is in its
+/// JSON: the fact, the sides, the lines. The part given before a step cut at
+/// the slant is named again as lacking, and until it is given its side is named
+/// as not checked.
 #[test]
 fn what_a_list_with_a_slant_does_not_say_reaches_the_page() {
     // 80 by 40 by 20, the block 60 by 24 through it; 2 off at 30.
     let project = bar(json!([turn("t30", 30.0), facing("f", 2.0), turn("t0", 0.0), facing("g", 0.5)]));
     let placed = project["design"]["models"][0].to_string();
     let block: Vec<f32> = crate::held::plate(60.0, 24.0, 20.0);
+    let uncut = bar(json!([turn("t30", 30.0), turn("t0", 0.0), facing("g", 0.5)])).to_string();
+    assert_eq!(model_maps_lacking_of(&uncut).unwrap(), "[1]");
+    model_map_of(&block, &placed, &uncut).unwrap();
+    assert_eq!(model_maps_lacking_of(&uncut).unwrap(), "[]");
     assert_eq!(model_maps_lacking_of(&project.to_string()).unwrap(), "[1]");
-    model_map_of(&block, &placed, &project.to_string()).unwrap();
-    assert_eq!(model_maps_lacking_of(&project.to_string()).unwrap(), "[]");
-    let info: Value = serde_json::from_str(&taken_through(&project).info()).unwrap();
+    let given_out = || -> Value { serde_json::from_str(&taken_through(&project).info()).unwrap() };
+    let info = given_out();
     let part = &info["models"][0];
     assert!(part["unchecked"].is_null(), "{part}");
     assert_eq!(part["betweenUnsaid"], "hasSlant", "{part}");
@@ -110,7 +115,7 @@ fn what_a_list_with_a_slant_does_not_say_reaches_the_page() {
     assert_eq!(
         part["notSaid"],
         json!([
-            "What was cut with the bar at a slant is not checked against the part: side 2.",
+            "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 2.",
             "What is left between the sides, what still joins and the tabs held are not said: the list turns the bar to a slant."
         ])
     );
@@ -120,4 +125,19 @@ fn what_a_list_with_a_slant_does_not_say_reaches_the_page() {
     // The facing at 0 goes half a millimetre into the block's top.
     assert_eq!(info["steps"][3]["against"][0]["cutInto"]["most"], 0.5);
     assert!(info["steps"][1]["against"].as_array().is_none_or(|said| said.is_empty()));
+
+    model_map_of(&block, &placed, &project.to_string()).unwrap();
+    assert_eq!(model_maps_lacking_of(&project.to_string()).unwrap(), "[]");
+    let info = given_out();
+    let part = &info["models"][0];
+    assert!(part["notCheckedOn"].is_null(), "{part}");
+    assert_eq!(part["notSaid"].as_array().unwrap().len(), 1, "{part}");
+    // The facing takes the bar's upper edge alone, 16.66 over the axis, and the
+    // block's highest is 14.66. Beside its long side the bar goes on for 8 mm,
+    // which seen at 30 stand 8 / sin 30 = 16 high over that side.
+    let side = &part["sides"][1];
+    assert!(side["notChecked"].is_null() && side["end"]["cutInto"].is_null(), "{side}");
+    let left = side["end"]["leftSloped"]["most"].as_f64().unwrap();
+    assert!((left - 16.0).abs() < 0.1, "{side}");
+    assert_eq!(info["steps"][1]["against"][0]["model"], 1);
 }
