@@ -1,6 +1,6 @@
 // What the check does not say once the material has stood on an edge, as the part's card says it. The core gives two facts, not warnings:
 // the sides whose cuts were not held against the part, the part as their edge sees it not being at hand (`notCheckedOn`; a cut made
-// standing on an edge is otherwise checked from that edge), and why what is left between the sides, what still joins the part and the
+// standing on an edge is otherwise checked from that edge, and one at a slant from that angle), and why what is left between the sides, what still joins the part and the
 // tabs held are not worked out (`betweenUnsaid`). The owner's pick is a quiet line for each, never a ▲ and never worded as "nothing
 // found": it says plainly that it was not checked. Whether such a line is quiet or a warning is decided in one place, `TONES`, so that
 // turning it into a warning is the change of a word there. Free of the window.
@@ -57,8 +57,8 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
     rows.push({
       key: sides.length > 0 ? `${NOT_CHECKED_KEY}-slant` : NOT_CHECKED_KEY,
       tone: toneOf("notChecked", tones),
-      text: `${head(slant)} · Not checked: cut with the bar at a slant`,
-      title: `What was cut with the bar at a slant is not checked against the part: ${sidesWords(slant)}.`,
+      text: `${head(slant)} · Not checked: the part or the bar as seen from there was not at hand`,
+      title: `What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: ${sidesWords(slant)}. Nothing was looked for there, so it is not a finding of none.`,
     });
   }
   if (part.betweenUnsaid === "hasSlant") {

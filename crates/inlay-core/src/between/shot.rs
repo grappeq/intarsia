@@ -20,14 +20,14 @@ use crate::views::opposite;
 /// with them too. `stock` is the stock after the step, of stretch `now`,
 /// `asked` the floors the steps asked of the parts.
 /// In a list with a slant the difference of the face underneath alone.
-/// Nothing before a turn, nor with an edge up: the part is not seen from
-/// the edge underneath ([`super::Kept`]), and nothing is left between.
+/// Nothing before a turn, nor with an edge up or at a slant: the part is not
+/// seen from underneath there ([`super::Kept`]), and nothing is left between.
 pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize) {
     let Some((under, t)) = stock.underside() else {
         return;
     };
     // A round bar has its underside before any turn.
-    if now == 0 || crate::turn::unbuilt::on_edge(sides.lie(now)) {
+    if now == 0 || sides.slant(now).is_some() || crate::turn::unbuilt::on_edge(sides.lie(now)) {
         return;
     }
     let list = &sides.lists[now];

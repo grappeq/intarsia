@@ -68,7 +68,7 @@ const part: PartChecked = {
   ] as never,
   notCheckedOn: [2],
   betweenUnsaid: "hasSlant",
-  notSaid: ["What was cut with the bar at a slant is not checked against the part: side 2.", "What is left between the sides, what still joins and the tabs held are not said: the list turns the bar to a slant."],
+  notSaid: ["What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 2.", "What is left between the sides, what still joins and the tabs held are not said: the list turns the bar to a slant."],
 };
 
 const timelineStep = (stepId: string, side: StepSide): TimelineStep => ({ stepId, side, against: [{ model: 1, held: none, cutInto: null }], errors: [], warnings: [], suppressed: false, byHand: false, file: 0 }) as unknown as TimelineStep;
@@ -88,8 +88,9 @@ describe("a slant", () => {
   it("has a part card that names what was not checked in true words", () => {
     const card = cardOf({ project, result: result }, project, model);
     const text = JSON.stringify(card);
-    expect(text).not.toMatch(UNTRUE);
-    expect(text).toContain("Side 2 · Not checked: cut with the bar at a slant");
+    // Why the side was not checked, which is true of it, apart: of an edge the same words would be untrue here.
+    expect(text.replaceAll("the part or the bar as seen from there was not at hand", "")).not.toMatch(UNTRUE);
+    expect(text).toContain("Side 2 · Not checked: the part or the bar as seen from there was not at hand");
     expect(text).toContain("Left between the sides: not said, the list turns to a slant");
   });
 
@@ -102,29 +103,29 @@ describe("a slant", () => {
 
   it("is told to an agent in true words", () => {
     const sides = betweenAs(part, project).sides!;
-    expect(sides[1]).toMatchObject({ side: 2, angle: 30, says: "not checked: what was cut with the bar at a slant is not checked against the part" });
+    expect(sides[1]).toMatchObject({ side: 2, angle: 30, says: "not checked: the part or the bar as seen from there was not at hand; what was cut at that slant is not held against it" });
     expect(sides[1]).not.toHaveProperty("face");
     const uncut = betweenAs({ ...part, sides: [{ side: 2, sideName: "side 2", face: null, angle: 30, tied: null, drawn: null }] as never }, project).sides![0];
-    expect(uncut.says).toBe("not checked against the part: the bar is at a slant on this side");
+    expect(uncut.says).toBe("nothing cut into the part is found of this side");
 
     const told = notCheckedAs(part).notChecked!;
     expect(told).toMatchObject({ onSides: [2], betweenSidesUnsaid: "hasSlant" });
-    expect(told.says).toBe("What was cut with the bar at a slant is not checked against the part: Side 2.");
+    expect(told.says).toBe("What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: Side 2.");
     expect(told.betweenSidesSays).toContain("the list turns the bar to a slant");
-    expect(notCheckedLine(part)).toBe("what was cut with the bar at a slant is not checked against the part: Side 2; what is left between the sides, what still joins the part and the tabs held are not said: the list turns the bar to a slant");
+    expect(notCheckedLine(part)).toBe("what was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: Side 2; what is left between the sides, what still joins the part and the tabs held are not said: the list turns the bar to a slant");
 
     const said = describeAgainst(result, project);
     expect(said.againstModels![0].says).toMatch(/^nothing found in what was checked; what was cut with the bar at a slant/);
-    expect(describeHeldAt(result, project, 2).heldAtThisPoint![0].says).toBe("not checked against the part: the bar is at a slant at this step");
+    expect(describeHeldAt(result, project, 2).heldAtThisPoint![0].says).toBe("not checked against the part: the part or the bar as seen from there was not at hand");
     const last = describeLastStep(result, project, 2).lastStepTook![0];
-    expect(last).toMatchObject({ says: "not checked against the part: the bar is at a slant at this step" });
+    expect(last).toMatchObject({ says: "not checked against the part: the part or the bar as seen from there was not at hand" });
     expect(last).not.toHaveProperty("tookOutOfThePart");
   });
 
   it("keeps the edge's words for a side on an edge beside a slant one", () => {
     const mixed = { ...part, notCheckedOn: [2, 3], sides: [...part.sides!, { side: 3, sideName: "side 3", face: "back", tied: null, drawn: null, notChecked: true }] as never };
     expect(notCheckedAs(mixed).notChecked!.says).toContain("so the cuts of Side 3 are not checked");
-    expect(notCheckedAs(mixed).notChecked!.says).toContain("not checked against the part: Side 2.");
+    expect(notCheckedAs(mixed).notChecked!.says).toContain("was not at hand: Side 2.");
   });
 
   it("says how the bar lies by the core's words and its size, or neither", () => {

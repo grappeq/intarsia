@@ -9,7 +9,6 @@ use crate::against::{Found, Verdict};
 use crate::axis::tests::round::{rect as corners, round_bar};
 use crate::axis::tests::run::{BACK, DRAWN, FRONT, UNDER, WIDE};
 use crate::axis::tests::slant::facing;
-use crate::between::edge_maps::give;
 use crate::project::{Feature, FeatureKind};
 use crate::timeline::tests::maps_of;
 use crate::turn::tests::{contour, pocket};
@@ -26,7 +25,7 @@ fn block_at(mut p: Project, size: [f64; 3], turn: f64, middle: [f64; 2], lift: f
     p.validate().unwrap();
     let block = plate(size[0], size[1], size[2]);
     let mut maps = maps_of(&p, &[(1, block.clone())]);
-    give(&mut maps, &p, &block, &p.design.as_ref().unwrap().models[0]);
+    give_edges(&mut maps, &p, &block, &p.design.as_ref().unwrap().models[0]);
     (p, maps)
 }
 
@@ -105,7 +104,7 @@ fn the_parts_of_a_list_changed_from_90_to_a_slant_are_checked_anew() {
         let placed = &p.design.as_ref().unwrap().models[0];
         let grid = crate::between::laying::Laying::of(&p).unwrap().first();
         maps.keep(ModelMap::new(&block, placed, grid, THICK).unwrap()).unwrap();
-        give(&mut maps, &p, &block, placed);
+        give_edges(&mut maps, &p, &block, placed);
     }
     // Of each its own; the list to 90 cuts on two edges, the other on one.
     assert_eq!(maps.len(), 5);
@@ -173,7 +172,7 @@ fn a_cut_at_a_slant_into_the_part_is_said_at_the_end_and_on_no_other_step() {
         // The slant's side is named, and its step was held against nothing.
         assert_eq!((part.turned.not_checked_on.as_slice(), side(&t, 2).not_checked), (&[2][..], true));
         assert!(side(&t, 2).end.is_none() && side(&t, 2).drawn.is_none() && t.steps[1].against.is_empty());
-        assert!(part.turned.not_said.contains(&"What was cut with the bar at a slant is not checked against the part: side 2.".to_string()));
+        assert!(part.turned.not_said.contains(&"What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 2.".to_string()));
         assert!(t.snapshots.last().unwrap().against.iter().any(|v| *v < -3.0), "the picture shows it");
         if n < 6 {
             // Over the block and beside it, neither took anything of it.

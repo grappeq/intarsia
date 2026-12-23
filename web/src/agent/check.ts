@@ -5,12 +5,11 @@ import type { Compared, Found, PartChecked, Project, ShapeJudged, StepSide, Stoc
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
 import { isPlainEdge } from "../model/features";
-import { faceShort } from "../model/lie";
-import { isEdgeFace, isOtherFace } from "../model/shapeFaces";
+import { isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
-import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns } from "./between";
+import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns, pageSaid, SLANT_MEANING } from "./between";
 import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -56,17 +55,18 @@ function byStep(found: (Found & { stepId: string }) | null | undefined, project:
     stepId: found.stepId,
     step: project.steps.find((s) => s.id === found.stepId)?.name ?? found.stepId,
     ...(side ? { side: side.side } : {}),
-    ...(side && said.at && isEdgeFace(side.face) ? { atIsOn: `the ${faceShort(side.face)}'s page` } : {}),
+    ...(said.at && pageSaid(side) ? { atIsOn: pageSaid(side) } : {}),
   };
 }
 
 /** A part cut loose: the step, where and how much. Null where it is not. */
-function looseAs(loose: PartChecked["cutLoose"], project: Project) {
+function looseAs(loose: PartChecked["cutLoose"], project: Project, result: StockTimeline) {
   if (!loose || typeof loose.stepId !== "string") return null;
+  const side = result.steps.find((s) => s.stepId === loose.stepId)?.side;
   return {
     stepId: loose.stepId,
     step: project.steps.find((s) => s.id === loose.stepId)?.name ?? loose.stepId,
-    ...(Array.isArray(loose.at) && usable(loose.at[0]) && usable(loose.at[1]) ? { at: [r3(loose.at[0]), r3(loose.at[1])] } : {}),
+    ...(Array.isArray(loose.at) && usable(loose.at[0]) && usable(loose.at[1]) ? { at: [r3(loose.at[0]), r3(loose.at[1])], ...(side?.face === null ? { atIsOn: pageSaid(side) } : {}) } : {}),
     ...(usable(loose.area) ? { area: r3(loose.area) } : {}),
   };
 }
@@ -141,21 +141,31 @@ function heldAs(held: Compared | undefined, side: StepSide | null | undefined) {
   return { left: placeAs(held.left, side), leftSloped: placeAs(held.leftSloped, side), cutInto: placeAs(held.cutInto, side) };
 }
 
-/** A found place as `foundAs` says it, with `atIsOn` where its step is cut with an edge up: the place is then on that edge's page. */
+/** A found place as `foundAs` says it, with `atIsOn` where its step is cut with an edge up or at a slant: the place is then on that page. */
 function placeAs(found: Found | null | undefined, side: StepSide | null | undefined) {
   const said = foundAs(found);
-  return said && said.at && side && isEdgeFace(side.face) ? { ...said, atIsOn: `the ${faceShort(side.face)}'s page` } : said;
+  return said && said.at && pageSaid(side) ? { ...said, atIsOn: pageSaid(side) } : said;
+}
+
+/** What a step at a slant is told where the core names the part as not checked on its side. */
+const NOT_AT_STEP = "not checked against the part: the part or the bar as seen from there was not at hand";
+
+/** True where the step is cut at a slant and the core names part `model` as not checked on its side. */
+function uncheckedAtSlant(result: StockTimeline, model: number, side: StepSide | null | undefined): boolean {
+  if (side?.face !== null) return false;
+  const part = result.models?.find((m) => m.model === model);
+  return !!part && ((part.notCheckedOn ?? []).includes(side.side) || (part.sides ?? []).some((s) => s.side === side.side && !!s.notChecked));
 }
 
 /** A line of what the stock holds over a part at a point of the list. */
-function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, slant = false): string {
+function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, unchecked = false): string {
   const bits: string[] = [];
   if (held?.cutInto && usable(held.cutInto.most)) bits.push(`the stock stands up to ${r3(held.cutInto.most)} mm below the part`);
   if (cutByStep && usable(cutByStep.most)) bits.push(`this step took up to ${r3(cutByStep.most)} mm out of the part`);
   if (held?.left && usable(held.left.most)) bits.push(`material left up to ${r3(held.left.most)} mm`);
   if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
   if (bits.length > 0) return bits.join("; ");
-  return slant ? "not checked against the part: the bar is at a slant at this step" : "the stock is as the part has it";
+  return unchecked ? NOT_AT_STEP : "the stock is as the part has it";
 }
 
 /** What the end of the list came to for a part, as a line. A cut that was made is told in the past: a later step may have filled it. */
@@ -191,7 +201,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
   if (!models || models.length === 0) return {};
   const smallest = usable(result.smallest) ? result.smallest : smallestSaid(project);
   return {
-    againstMeaning: listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING + (models.some((m) => notCheckedAs(m).notChecked) ? NOT_CHECKED_MEANING : "") : AGAINST_MEANING,
+    againstMeaning: listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING + (models.some((m) => m.sides?.some((s) => s.face === null)) ? SLANT_MEANING : "") + (models.some((m) => notCheckedAs(m).notChecked) ? NOT_CHECKED_MEANING : "") : AGAINST_MEANING,
     smallestDifference: smallest,
     againstModels: models.map((part) => {
       if (typeof part.unchecked === "string") {
@@ -217,7 +227,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
           : {}),
         ...betweenAs(part, project),
         ...notCheckedAs(part),
-        cutLooseByStep: looseAs(part.cutLoose, project),
+        cutLooseByStep: looseAs(part.cutLoose, project, result),
         tookOutByStepTiedToTheModel: byStep(part.tied, project, listTurns(result) ? result : undefined),
         tookOutByDrawnStep: byStep(part.drawn, project, listTurns(result) ? result : undefined),
         cutIntoAtTheEnd: foundAs(part.end?.cutInto),
@@ -245,7 +255,7 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
     heldAtThisPoint: step.against.map((a) => ({
       model: a.model,
       name: modelName(result, project, a.model),
-      says: heldSays(a.held, a.cutInto, step.side?.face === null),
+      says: heldSays(a.held, a.cutInto, uncheckedAtSlant(result, a.model, step.side)),
       ...(side ? { side: side.side } : {}),
       ...heldAs(a.held, side),
       cutIntoByThisStep: placeAs(a.cutInto, side),
@@ -268,8 +278,8 @@ export function describeLastStep(result: StockTimeline, project: Project, at: nu
       name: modelName(result, project, a.model),
       step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
       ...(side ? { side: side.side } : {}),
-      // Null would read as nothing taken, which at a slant is not known.
-      ...(step.side?.face === null && !a.cutInto ? { says: "not checked against the part: the bar is at a slant at this step" } : { tookOutOfThePart: placeAs(a.cutInto, side) }),
+      // Null would read as nothing taken, which is not known of a side not checked.
+      ...(!a.cutInto && uncheckedAtSlant(result, a.model, step.side) ? { says: NOT_AT_STEP } : { tookOutOfThePart: placeAs(a.cutInto, side) }),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };

@@ -21,6 +21,7 @@ import { otherFaceComesUp } from "./shapeFaces";
 import { NOT_CHECKED_KEY, somethingUnsaid, unsaidRows } from "./notChecked";
 import { sidesOf } from "./undersideWaits";
 import { drilledHoles, type EdgeParts } from "./sideLeft";
+import { turnedWords } from "./slant";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -148,11 +149,14 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     const name = names.get(loose.stepId);
     const index = result.steps.findIndex((s) => s.stepId === loose.stepId);
     const near = Array.isArray(loose.at) && usable(loose.at[0]) && usable(loose.at[1]) ? ` near X ${loose.at[0].toFixed(1)} Y ${loose.at[1].toFixed(1)} mm` : "";
+    // Of a step at a slant the place is on the page of the bar turned so, not in the drawing's frame.
+    const side = result.steps[index]?.side;
+    const turnedTo = near && side?.face === null ? ` ${turnedWords(side.angle)}` : "";
     faults.push({
       key: "loose",
       tone: "check",
       text: `Cut loose by ${name !== undefined ? quoted(name) : "a step"}: nothing holds it`,
-      title: `${name !== undefined ? quoted(name, false) : "A step"} cuts the part free of the stock, about ${area(loose.area)}${near}, and nothing holds it at the end of the list: it is loose once cut and can be thrown by the tool.`,
+      title: `${name !== undefined ? quoted(name, false) : "A step"} cuts the part free of the stock, about ${area(loose.area)}${near}${turnedTo}, and nothing holds it at the end of the list: it is loose once cut and can be thrown by the tool.`,
       go: { to: "stock", at: index >= 0 ? index + 1 : end, colours },
     });
   }
