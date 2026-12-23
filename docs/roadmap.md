@@ -51,6 +51,36 @@ Within a section the order is the order to take things in, where there is one.
   - **The side view under a drawing shown as it lies** does not flip: against a mirrored
     drawing it reads the other way round, and its label marks the true end. Flip it too,
     or leave it?
+  - **Slice 6, found while building (2026-12-23)**:
+    - "92 mm across": the bar's sides, or the circle it sweeps? Built: a side, or a round
+      bar's diameter, over 92 mm is refused; the diagonal is held against nothing.
+    - The stretch in the jaws not given: refuse? Built: the step is refused in a line that
+      names it; never taken as 0.
+    - Which point is "how far the axis lies below the top of Z" measured to? Built: the
+      holder's nose with Z fully up, while the words say only "below the top of Z". It
+      decides whether a file is given, and the owner measures it.
+    - Safe height on the axis: which holds? Built: the setup's, 5 mm by default; the
+      owner's default of 2026-12-22 was 3 mm.
+    - A through cut on the bar: what should be said? Built: the spoilboard line is not
+      said and nothing is in its place; "Hold what the cut frees down with tape" is still
+      said.
+    - How tight should the bound on the machine's size be? Built: X from the Controller's
+      point and Y from the axis, each against the machine's travel.
+    - A safe height under the 2 mm kept: keep refusing it? Built: refused wherever the
+      chuck or the tailstock is the widest.
+    - A bit with a shank wider than its edges and no flute or shoulder length typed: keep?
+      Built: refused once its shank is over the stretch the jaws hold.
+    - Where do a contour's tabs go on a round bar? Built: at the bottom of the square
+      round the bar, thin or in air off the middle, with a warning. Move them onto the
+      bar? A contour off the middle that cuts through the bar without reaching the bottom
+      of the square gets no tabs and no tape advice from its own step.
+    - A step on a part's edge shapes at 90 degrees on a round bar: refuse until 6h, or
+      leave? Built: it is built.
+    - A part that reaches outside the bar's circle: refuse, or other words? Built: no step
+      is said to cut into it there.
+    - A step that cuts only air: say more? Built: nothing but the crown note.
+    - From how little does a tab count as holding nothing? Built: anything over 0.0001 mm
+      counts as holding, so a few hundredths of a mm do.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
@@ -242,13 +272,14 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
 
 - **Slice 6, the 4th axis locked at any angle: the priority** (the owner, 2026-12-22).
   Designed that day in the plan's "Slice 6, as designed", which begins with a brief for
-  a builder; every choice of the owner's is made and is there, and the page's mockup is
-  approved and kept as `design/mockups/slice6-axis.html`.
-  - To build, in the plan's order: sub-slices 6a to 6j, the two try files (6t), and 6k,
-    which turns the lock. At most two builders of the core at once: 6a with 6b, then two
-    of 6c, 6d and 6e, then 6f, then 6g with 6h. None is built yet.
+  a builder; the choices of the design are made and are there, and the page's mockup is
+  approved and kept as `design/mockups/slice6-axis.html`. 13 points found while building
+  are open: under "To decide" here, and in the plan's "Open, for the owner".
+  - 6a to 6e are on main (2026-12-23). To build, in the plan's order: 6f, 6g, 6h, 6i,
+    6j, the two try files (6t), and 6k, which turns the lock. 6f and 6i are being built.
+    At most two builders of the core at once: 6f, then 6g with 6h.
   - **No file with an A is given out before the tries on the machine**, listed in the
-    plan as a checklist. 6a to 6j can be built and merged before them; 6k cannot.
+    plan as a checklist. 6f to 6j can be built and merged before them; 6k cannot.
   - What the firmware and the Controller do with the axis is read in the community's
     code and tried on no machine. Read at the second try: whether the module has a home
     switch, and which version of the firmware runs.
@@ -256,12 +287,56 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     and Makera's limits, not measured. How far the axis lies below the top of Z has no
     default, and a step on the axis is refused until it is typed; the owner measures it
     and what the jaws sweep later.
-  - Left of the three measurements ("Measured" in the plan): the time in the page, a bar
-    with most of it cut away, a turn as the list makes it (the prototype only reads),
-    and how thick a skin that is not there can be.
+  - Left of the measurements ("Measured" in the plan): the time in the page, and a turn
+    as the list makes it (the walk only reads).
   - Taken by the design's session while mending, for the owner to overrule: the try
     files are a piece of work of their own, never committed; the tailstock is one
     cylinder from the bar's free end; the jaws' sweep is taken as 50 mm until measured.
+  - **Left by 6a** (the bar at quarter angles):
+    - Nothing was looked at in the page.
+    - The page can still save an empty file for a project on the axis, with no reason
+      shown: the download with a whole run ticked, each part's download, and
+      `gcode_export` of a whole run. Read in the code, not tried; 6i's.
+    - The lock's guard test can miss contrived spellings, as a test module closed with a
+      trailing comment.
+    - Refusals say "stock", and those of a file as it is read begin "The file is damaged
+      or incomplete:", as elsewhere.
+  - **Left by 6b** (the walk):
+    - The time in the page was not measured, and the memory not again. The upright bar's
+      timing was not rerun after the mends.
+    - A bar mostly cut away takes about 1.0 to 1.7 s for the view up and 6 to 7 s for all
+      a turn reads at a 0.1 mm cell: passing through air was not tuned.
+    - One test does not assert that the limit of 24 corners was reached; the
+      sliver-column case is tested at 90 and 270 degrees only.
+  - **Left by 6c** (the A word):
+    - Nothing was opened in the page. Thread steps and 3D part steps on the axis were not
+      tried.
+    - The Controller's test for an A word is written from the plan, not run against its
+      code.
+    - The bound on the machine's size is loose: it does not know where X0 stands in the
+      machine.
+    - In one test a step's own height within the joined file is proven for the first
+      step only.
+  - **Left by 6d** (the chuck, the tailstock, the reach):
+    - A rapid with the shank low over the stretch the jaws hold is said by nothing. A
+      reviewer suspects no file the app makes has one, but did not check every kind of
+      step: to settle before the lock is turned (6k).
+    - V-carve, thread and large 3D steps on the axis were not tried.
+    - Arcs are checked on chords up to 0.005 mm inside the true arc.
+    - With a large clearance and a low safe height, "raise the safe height" hides the
+      cut's own error until the height is raised.
+    - How the spindle goes at a change of tool follows the plan's guess; the first try
+      shows it.
+    - The comparison of four bed projects was not run again after the mends.
+    - The last commit (words and tests) was read by the sessions, by no reviewer.
+  - **Left by 6e** (the round bar):
+    - Nothing was looked at in the page.
+    - A single step's preview still shows a flat block on a round bar: more material than
+      stands, never less.
+    - Older than 6e: where a later cut takes a tab's neck away whole, the tab is said to
+      hold what the rest of it does (read, not tested, to be the same on the bed).
+    - The underside of an open cell differs between two visits to an angle; no effect was
+      found.
 - **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
   it was looked at in the page, and its last two commits had the suites only:
   - It says what is left between and what still joins only where the list ends with a
@@ -339,7 +414,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
 - **`mcp/tests/relay.test.js`** still has a 300 ms and a 600 ms wait that look
   timing-sensitive; neither was seen failing. Its fixed ports, which made two runs at
   once fail, are mended: that may be the test seen unsteady once before, which was
-  not found again then.
+  not found again then. On 2026-12-23 it failed once under load in a tester's run and
+  passed alone.
 
 ### Thread milling
 
