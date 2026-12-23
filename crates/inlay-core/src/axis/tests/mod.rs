@@ -7,6 +7,7 @@ use crate::turn::tests::{board, pocket, step};
 use crate::turn::Turn;
 
 mod a_word;
+mod air;
 mod clearance;
 mod directions;
 pub(crate) mod file;

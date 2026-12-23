@@ -12,7 +12,7 @@ use crate::axis::tests::slant::facing;
 use crate::between::edge_maps::give;
 use crate::project::{Feature, FeatureKind};
 use crate::timeline::tests::maps_of;
-use crate::turn::tests::pocket;
+use crate::turn::tests::{contour, pocket};
 use crate::views::tests::round::to;
 
 /// The bar with a block `size` large in it, its middle at `middle` of the
@@ -260,11 +260,66 @@ fn a_part_in_a_round_bar_is_checked_at_the_quarter_angles_of_a_list_with_a_slant
     }
 }
 
-/// A shape of the part is judged cut from as much as material left is said
-/// from: 0.075 over it is nothing left in a list with a slant, and is in one of
-/// quarter angles alone; past two cells it is left in both.
+/// The outline of a block, or a window through it, cut to `skin` above the
+/// bar's bottom at 0, in a list that turns to `slant` and back: as it is judged.
+/// The block stands askew on the bar's bottom.
+fn wall_judged(kind: FeatureKind, skin: f64, slant: f64) -> crate::against::Judged {
+    let (size, window, turn) = ([20.0, 17.0, 9.0], [9.0, 8.0], 20.0);
+    let [w, h] = if kind == FeatureKind::Outline { [size[0], size[1]] } else { window };
+    // Turned about the block's middle.
+    let (sin, cos) = f64::to_radians(turn).sin_cos();
+    let outer = [[-w, -h], [w, -h], [w, h], [-w, h]].map(|[x, y]| [43.0 + (x * cos - y * sin) / 2.0, 31.0 + (x * sin + y * cos) / 2.0]);
+    let mut cut = if kind == FeatureKind::Outline { contour("cut", 9, Vec::new()) } else { pocket("cut", 9, THICK - skin) };
+    if let Task::Contour { depth, .. } = &mut cut.task {
+        *depth = (skin > 0.0).then_some(THICK - skin);
+    }
+    let mut p = held_free(vec![to("t", slant), to("t0", 0.0)]);
+    p.steps.insert(0, cut);
+    let design = p.design.as_mut().unwrap();
+    design.models = vec![askew(size, turn, 0.0)];
+    let feature = Feature { model: 1, key: "wall".into(), kind, top: None, floor: 0.0, open: None, hole: None, edge: None, lost: false, areas: Vec::new() };
+    design.regions.push(DesignRegion { feature: Some(feature), outer: outer.to_vec(), ..shape(9, [0.0, 0.0, 1.0, 1.0]) });
+    p.validate().unwrap();
+    let [x, y] = [(size[0] - window[0]) / 2.0, (size[1] - window[1]) / 2.0];
+    let maps = maps_of(&p, &[(1, plate_with_window(size[0], size[1], size[2], [x, y, x + window[0], y + window[1]]))]);
+    let t = went(&p, &maps);
+    if skin > 0.0 {
+        assert!(skin < 2.0 * t.simulated_cell + 1e-4 && skin > t.smallest, "{} {}", t.simulated_cell, t.smallest);
+    }
+    let [one] = t.models[0].shapes.as_slice() else { panic!("{:?}", t.models[0].shapes) };
+    one.clone()
+}
+
+/// A skin of no more than the two cells material left is said from holds the
+/// part all round, and nothing else says so in a list with a slant.
 #[test]
-fn a_shape_is_judged_by_the_material_left_that_is_said() {
+fn an_outline_left_with_a_skin_is_not_judged_cut_in_a_list_with_a_slant() {
+    for slant in [30.0, 180.0] {
+        assert_eq!(wall_judged(FeatureKind::Outline, 0.0, slant).verdict, Verdict::Cut, "{slant}");
+        for skin in [0.075, 0.1] {
+            let held = wall_judged(FeatureKind::Outline, skin, slant);
+            assert_eq!(held.verdict, Verdict::NotCut, "{slant} {skin}: {held:?}");
+            assert!(!held.wall.unwrap().at.is_empty(), "{slant} {skin}");
+        }
+    }
+}
+
+#[test]
+fn a_way_through_left_with_a_skin_is_not_judged_open_in_a_list_with_a_slant() {
+    for slant in [30.0, 180.0] {
+        assert_eq!(wall_judged(FeatureKind::Area, 0.0, slant).verdict, Verdict::Cut, "{slant}");
+        for skin in [0.075, 0.1] {
+            let held = wall_judged(FeatureKind::Area, skin, slant);
+            assert_eq!(held.verdict, Verdict::NotCut, "{slant} {skin}: {held:?}");
+        }
+    }
+}
+
+/// An area's floor is judged from the smallest difference, as in a list of
+/// quarter angles alone. Up to two cells over it the end says nothing left,
+/// where the shape is not judged cut: that is known, and the safe side.
+#[test]
+fn a_floor_left_a_cell_high_is_judged_as_in_a_list_of_quarter_angles() {
     let size = [9.0, 7.0, 9.0];
     let judged = |short: f64, slant: f64| {
         let steps = vec![pocket("top", WIDE, 4.0 - short), to("t", slant), to("t0", 0.0)];
@@ -277,8 +332,13 @@ fn a_shape_is_judged_by_the_material_left_that_is_said() {
         let [one] = t.models[0].shapes.as_slice() else { panic!("{:?}", t.models[0].shapes) };
         (one.verdict, t.models[0].end.left.is_some())
     };
-    assert_eq!(judged(0.0, 30.0), (Verdict::Cut, false));
-    assert_eq!(judged(0.075, 30.0), (Verdict::Cut, false));
-    assert_eq!(judged(0.075, 180.0), (Verdict::InPart, true));
-    assert_eq!(judged(0.125, 30.0), (Verdict::InPart, true));
+    for (short, verdict, left, left_at_quarters) in [
+        (0.0, Verdict::Cut, false, false),
+        (0.05, Verdict::InPart, false, true),
+        (0.075, Verdict::InPart, false, true),
+        (0.125, Verdict::InPart, true, true),
+    ] {
+        assert_eq!(judged(short, 30.0), (verdict, left), "{short}");
+        assert_eq!(judged(short, 180.0), (verdict, left_at_quarters), "{short}");
+    }
 }

@@ -22,6 +22,7 @@
 //! ([`crate::turn::unbuilt`]): a kind of step the axis does not take is
 //! read, and refused where it stands.
 
+mod air;
 mod angle;
 mod angles;
 mod crown;
@@ -39,6 +40,7 @@ mod swept;
 mod round_tabs;
 mod words;
 
+pub(crate) use air::runs_in_air;
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
 pub(crate) use crown::crown_said;

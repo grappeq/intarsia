@@ -439,19 +439,19 @@ pub const AIR_MINUTES: f64 = 5.0;
 /// already, with [`AIR_MINUTES`], to say so.
 pub const AIR_SHARE: f64 = 0.6;
 
-/// What a step says whose moves go mostly through material that is gone already:
-/// see [`AIR_MINUTES`]. A pocket that does not clear only what is left is
-/// told that it can.
-fn air_warning(step: &Step, feeding: sim::Feeding) -> Option<String> {
+/// What step `index` says whose moves go mostly through material that is gone, or
+/// never was there ([`AIR_MINUTES`], [`crate::axis::runs_in_air`]). A pocket that
+/// does not clear only what is left is told that it can.
+fn air_warning(project: &Project, index: usize, feeding: sim::Feeding) -> Option<String> {
     if feeding.air < AIR_MINUTES || feeding.air < AIR_SHARE * feeding.minutes {
         return None;
     }
     let mut said = format!(
-        "{} of its {} minutes of cutting run where the material is gone already when the list gets here.",
-        num(feeding.air),
-        num(feeding.minutes)
+        "{} of its {} minutes of cutting run {} when the list gets here.",
+        num(feeding.air), num(feeding.minutes),
+        crate::axis::runs_in_air(project, index)
     );
-    if matches!(step.task, Task::Pocket { rest: false, .. }) {
+    if matches!(project.steps[index].task, Task::Pocket { rest: false, .. }) {
         said.push_str(" Set to Only what is left, the pocket goes only where material stands.");
     }
     Some(said)
@@ -1118,7 +1118,7 @@ fn taken_through(
                 debug_assert!(map.grid().fits(&first_face), "a part not on the grid of the face first up");
                 let mut places = against::places(&first_face, map, sides.least(0, smallest, simulated_cell));
                 against::place_shapes(&mut places, map, thickness, &shapes);
-                (places, against::judge(&first_face, map, sides.least(0, smallest, simulated_cell), thickness, &shapes))
+                (places, against::judge(&first_face, map, smallest, thickness, &shapes))
             })
             .collect();
         pass.cache.named = Some((named_key, named));
@@ -2178,7 +2178,7 @@ impl Pass<'_> {
                         let names: Vec<&str> = without[k].iter().map(|&i| project.steps[i].name.as_str()).collect();
                         went.warnings.push(rest_without_warning(&names));
                     }
-                    went.warnings.extend(air_warning(step, feeding));
+                    went.warnings.extend(air_warning(project, index, feeding));
                     if let Some(material_before) = material_before {
                         let map = &self.stock.map;
                         let (freed, found) = sim::cut_free_found(&material_before, &map.material(bottom), map.nx, map.cell, map.start);

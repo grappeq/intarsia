@@ -2005,7 +2005,9 @@ adds:
   (`edge_maps::least_said_with_a_slant`). A side at a slant is named as not checked, and what is
   cut there is said where a quarter angle sees it at its end. An edge whose steps found the
   material already gone is checked as any edge is, on how it stood when it was last up. A
-  part's shape is judged cut from the same two cells. 6g opens it at
+  part's shape is judged from the smallest difference, not from the two cells: a skin that
+  thin still holds an outline or closes a way through, and nothing else in such a list says
+  so. So the end may say nothing left where a shape reads partly cut. 6g opens it at
   `edge_maps::edge_lies`, which passes a slant over, `between::seen`, which gives it no
   maps, and `Sides::up`, which has no face for it.
 - **A part's map for each direction a step cuts on**, made from its triangles turned
