@@ -9,6 +9,18 @@
   font-size: 12px;
   line-height: 1.4;
 }
-.axis-signs button {
-  white-space: nowrap;
+/* The two answers are longer than the column is wide: one above the other, joined as a switch is. */
+.seg.axis-signs {
+  flex-direction: column;
+}
+.seg.axis-signs button {
+  margin: -1px 0 0;
+  border-radius: 0;
+}
+.seg.axis-signs button:first-child {
+  margin-top: 0;
+  border-radius: 4px 4px 0 0;
+}
+.seg.axis-signs button:last-child {
+  border-radius: 0 0 4px 4px;
 }

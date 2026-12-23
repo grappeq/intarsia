@@ -10,8 +10,6 @@ import { notMeasured, SIZE_ROWS, sizeSaid } from "./axisSettingsRows";
 import { Num } from "./Cells";
 import "./axisSettings.css";
 
-const SMALL = 0.001;
-
 /** The core's line for a value of the machine a step on the axis lacks, by the field where it is typed. */
 export function MissingLine({ missing }: { missing: MissingValue }) {
   const { project } = useApp();
@@ -37,6 +35,8 @@ export function AxisSettings() {
   const { machine } = useApp();
   const dispatch = useDispatch();
   const [refused, setRefused] = useState<{ size: AxisSize; line: string } | null>(null);
+  // A field left with a refused number in it is made anew, so that it shows what is kept.
+  const [left, setLeft] = useState(0);
   const set = (size: AxisSize, value: number | undefined) => {
     const made = withAxisSize(machine, size, value);
     if ("refused" in made) return setRefused({ size, line: made.refused });
@@ -72,7 +72,7 @@ export function AxisSettings() {
           <Row label="Module" what={null}>
             Carvera Air 4th axis
           </Row>
-          {SIZE_ROWS.map(({ size, label, unit, max }) => {
+          {SIZE_ROWS.map(({ size, label, unit }) => {
             const said = sizeSaid(machine.axis, size);
             const sized = (
               <Row
@@ -86,13 +86,14 @@ export function AxisSettings() {
                 }
               >
                 {/* Emptied, the one size with no default is not typed; the others keep what they had. */}
-                <Num label={label} unit={unit} optional={size === "axisBelowTop"} min={SMALL} max={max} value={said.value} onChange={(v) => set(size, v)} />
+                {/* No range here: a value out of it is refused in the module's own line. */}
+                <Num key={`${size} ${left}`} label={label} unit={unit} optional={size === "axisBelowTop"} value={said.value} onChange={(v) => set(size, v)} onBlur={() => refused?.size === size && setLeft(left + 1)} />
               </Row>
             );
             if (size !== "turnRate") return sized;
             return [
               <Row key="aSign" label="At A90" what={mark("aSign", "the default")}>
-                <span className="seg wrap axis-signs" role="group" aria-label="At A90">
+                <span className="seg axis-signs" role="group" aria-label="At A90">
                   {signs.map(([value, text]) => (
                     <button key={value} type="button" aria-pressed={sign.value === value} onClick={() => set("aSign", value)}>
                       {text}
