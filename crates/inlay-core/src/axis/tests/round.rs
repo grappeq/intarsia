@@ -68,7 +68,12 @@ fn a_pocket_off_the_middle_is_cut_at_its_depth_below_the_crown() {
     let built = build(&p, "a", Part::Pocket).unwrap();
     let lowest = |segments: &[crate::gcode::Segment]| segments.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
     assert_eq!(lowest(&built.interpreted.segments), -4.0);
-    assert!(built.gcode.contains("Z-4.000") && !built.gcode.contains("Z-5"), "{}", built.gcode);
+    // The file's Z is counted from the axis: the crown is at 20, and 4 mm
+    // below it is the lowest the file says.
+    let moves = built.gcode.lines().filter(|line| line.starts_with('G'));
+    let said: Vec<f64> = moves.flat_map(str::split_whitespace).filter_map(|word| word.strip_prefix('Z')?.parse().ok()).collect();
+    assert!(built.gcode.contains("Z16.000"), "{}", built.gcode);
+    assert_eq!(said.iter().copied().fold(f64::INFINITY, f64::min), 16.0, "{}", built.gcode);
     // The same file twice.
     assert_eq!(built.gcode, build(&p, "a", Part::Pocket).unwrap().gcode);
 
