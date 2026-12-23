@@ -747,6 +747,7 @@ fn contour_reach(project: &Project, step: &Step, cuts: &[crate::heights::ShapeCu
         step,
         material: project.cut_material(step, false),
         machine: &project.machine,
+        travel: None,
         depth: 0.0,
         start: 0.0,
         pattern: Pattern::Offset,

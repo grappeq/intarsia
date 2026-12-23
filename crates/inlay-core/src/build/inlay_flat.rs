@@ -997,6 +997,8 @@ pub(super) fn cut_piece_out(
             Move::ToolChange { .. }
             | Move::SpindleOn { .. }
             | Move::SpindleOff
+            | Move::RapidZ { .. }
+            | Move::Turn { .. }
             | Move::Dwell { .. }
             | Move::Comment { .. } => {}
         }

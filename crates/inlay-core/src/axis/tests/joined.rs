@@ -5,7 +5,7 @@
 use super::run::{all_round, cuts, turned_bar};
 use super::*;
 use crate::build::{build, join, join_at, Built, Joined, Part};
-use crate::gcode::{interpret, Segment};
+use crate::gcode::{interpret_on_axis, Segment};
 use crate::project::{OriginX, OriginY, OriginZ, WorkOrigin};
 use crate::turn::lies;
 use crate::turn::tests::edges::SIZE;
@@ -33,15 +33,16 @@ fn part<'a>(joined: &Joined, segments: &'a [Segment], k: usize) -> Vec<&'a Segme
 }
 
 /// Read back, each part cuts the very moves its own file cuts, in the frame
-/// of its side; in the text they are those moves less where the work origin
-/// lies on the material as it lies there, worked out by hand from its size.
+/// of its side; in the text they are those moves less where the axis lies in
+/// that frame and X0 along the bar, worked out by hand from its size,
+/// whatever the stock's origin says.
 #[test]
 fn each_part_is_in_the_frame_of_its_own_side() {
     for origin in ORIGINS {
         let mut p = turned_bar(all_round());
         p.base.origin = origin;
         let (joined, own) = joined(&p);
-        let raw = interpret(&joined.built.gcode).unwrap();
+        let raw = interpret_on_axis(&joined.built.gcode, [0.0; 3], 30.0).unwrap();
         let [w, d, t] = SIZE;
         for (k, (at, built)) in own.iter().enumerate() {
             let (deep, thick) = if k % 2 == 0 { (d, t) } else { (t, d) };
@@ -51,11 +52,8 @@ fn each_part_is_in_the_frame_of_its_own_side() {
             let read: Vec<Segment> = part(&joined, &joined.built.interpreted.segments, k).into_iter().cloned().collect();
             assert!(cuts(&read).len() > 10);
             assert_eq!(cuts(&read), cuts(&built.interpreted.segments), "{origin:?} {k}");
-            let zero = [
-                match origin.x { OriginX::Left => 0.0, OriginX::Middle => w / 2.0, OriginX::Right => w },
-                match origin.y { OriginY::Bottom => 0.0, OriginY::Middle => deep / 2.0, OriginY::Top => deep },
-                if origin.z == OriginZ::Bed { -thick } else { 0.0 },
-            ];
+            // 2 mm in the chuck, whose jaws' face is 44 mm from X0.
+            let zero = [2.0 - 44.0, deep / 2.0, -thick / 2.0];
             for (text, own) in part(&joined, &raw.segments, k).iter().filter(|s| !s.rapid).zip(built.interpreted.segments.iter().filter(|s| !s.rapid)) {
                 for i in 0..3 {
                     assert!((text.to[i] + zero[i] - own.to[i]).abs() < 6e-4, "{origin:?} {k}: {text:?} {own:?} {zero:?}");
@@ -76,11 +74,10 @@ fn the_tool_is_up_before_the_bar_is_turned() {
         let (joined, own) = joined(&p);
         assert_eq!(joined.built.interpreted.tool_changes.len(), 1);
         assert_eq!(joined.built.gcode.matches("M5").count(), 1);
-        let raw = interpret(&joined.built.gcode).unwrap();
-        let high = own.iter().map(|(_, b)| {
-            let zero = if origin.z == OriginZ::Bed { b.stock.thickness } else { 0.0 };
-            b.program.safe_z + zero
-        }).fold(0.0, f64::max);
+        // 5 mm over the chuck, which is wider than the bar's circle.
+        let high = 30.0;
+        assert!(own.iter().all(|(_, b)| (b.program.safe_z + b.stock.thickness / 2.0 - high).abs() < 1e-9));
+        let raw = interpret_on_axis(&joined.built.gcode, [0.0; 3], high).unwrap();
         for k in 1..own.len() {
             let (left, come) = (part(&joined, &raw.segments, k - 1), part(&joined, &raw.segments, k));
             let (last, first) = (left.last().unwrap(), come[0]);

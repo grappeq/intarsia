@@ -20,6 +20,18 @@ pub fn is_plain_number(text: &str) -> bool {
     all(whole) && fraction.is_none_or(all)
 }
 
+/// The furthest from 0 an A may be, degrees: A never winds up.
+pub(crate) const ONE_TURN: f64 = 360.0;
+
+/// The angle a line of the file turns the 4th axis to, where it is one as
+/// the post writes it: `G0 A` and a number of three places, nothing else,
+/// and never `-0.000`.
+pub(crate) fn turn_line(line: &str) -> Option<f64> {
+    let number = line.strip_prefix("G0 A").filter(|n| is_plain_number(n) && *n != "-0.000")?;
+    let a: f64 = number.parse().ok()?;
+    (format!("{a:.3}") == number).then_some(a)
+}
+
 /// Height the tool is taken to be at after a tool change: well above any work.
 pub const TOOL_CHANGE_Z: f64 = 100.0;
 
@@ -51,6 +63,20 @@ impl Segment {
     }
 }
 
+/// A turn of the 4th axis, as the file says it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turned {
+    /// The angle turned to, as the file has it: degrees, the machine's sign in it.
+    pub a: f64,
+    /// Where it falls among the segments: the number of them made before
+    /// it. The segments from this one to the next turn's are at `a`.
+    pub before: usize,
+    /// The tool in the spindle.
+    pub tool: u32,
+    /// Line of the file, starting at 1.
+    pub line: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Interpreted {
     pub segments: Vec<Segment>,
@@ -59,6 +85,8 @@ pub struct Interpreted {
     /// Every wait in the file (`G4`): the tool in the spindle and how long,
     /// in seconds.
     pub dwells: Vec<(u32, f64)>,
+    /// Every turn of the 4th axis, in order. None in a file on the bed.
+    pub turns: Vec<Turned>,
     pub lines: u32,
 }
 
@@ -90,6 +118,27 @@ impl Interpreted {
             .map(|(_, seconds)| seconds / 60.0)
             .sum()
     }
+
+    /// The angle the file last said before segment `index`, or None where
+    /// it had said none.
+    pub fn angle_at(&self, index: usize) -> Option<f64> {
+        let after = self.turns.partition_point(|t| t.before <= index);
+        after.checked_sub(1).map(|last| self.turns[last].a)
+    }
+
+    /// How long the file turns the 4th axis, in minutes, at `turn_rate`
+    /// degrees a minute: with one tool in, or with any. Each turn goes
+    /// straight from the angle before it, the first from 0. It is not in
+    /// [`Interpreted::minutes`].
+    pub fn turn_minutes(&self, turn_rate: f64, tool: Option<u32>) -> f64 {
+        let from = std::iter::once(0.0).chain(self.turns.iter().map(|t| t.a));
+        self.turns
+            .iter()
+            .zip(from)
+            .filter(|(turn, _)| tool.is_none_or(|t| t == turn.tool))
+            .map(|(turn, from)| (turn.a - from).abs() / turn_rate)
+            .sum()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,6 +161,9 @@ struct State {
     x: Option<f64>,
     y: Option<f64>,
     z: Option<f64>,
+    /// The Z the file last said since the last change of tool, as it is
+    /// written there; None where it has said none.
+    said_z: Option<f64>,
     tool: Option<u32>,
     rpm: u32,
     spindle_on: bool,
@@ -139,6 +191,30 @@ pub fn interpret(text: &str) -> Result<Interpreted, GcodeError> {
 /// is each X, Y and Z read with it: what is read is then the very number a
 /// file measured from the corner would have given.
 pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
+    read(text, origin, None)
+}
+
+/// As [`interpret_at`], for a file on the 4th axis, where the tool travels
+/// at `travel`, a Z of the file as it is written, whatever `origin` is.
+///
+/// A turn is taken as the post writes it, and given back in
+/// [`Interpreted::turns`]. It is refused where the tool is below `travel`,
+/// and where the file has not itself said a height since the last change of
+/// tool: the height a change leaves the tool at is a guess.
+///
+/// After a change of tool the file may say that height before X and Y: a
+/// rapid in Z alone, to `travel` or higher. No segment is made of it, as
+/// none is of the first move sideways, since where it stands is not known.
+///
+/// The work coordinates are those in use, so no `G54` is asked for, and one
+/// is refused.
+pub fn interpret_on_axis(text: &str, origin: P3, travel: f64) -> Result<Interpreted, GcodeError> {
+    // To the micrometre, as the file says it.
+    read(text, origin, Some((travel * 1000.0).round() / 1000.0))
+}
+
+/// Reads a file, on the 4th axis where it has a height of `travel`.
+fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, GcodeError> {
     let mut out = Interpreted::default();
     let mut s = State::default();
 
@@ -179,7 +255,8 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
                     }
                     if letter == 'G' { &mut g } else { &mut m }.push(value as u32);
                 }
-                'X' | 'Y' | 'Z' | 'I' | 'J' | 'F' | 'S' | 'T' => {
+                'A' if travel.is_none() => return Err(fail(format!("{word} is not supported"))),
+                'X' | 'Y' | 'Z' | 'I' | 'J' | 'F' | 'S' | 'T' | 'A' => {
                     let slot = &mut words[(letter as u8 - b'A') as usize];
                     if slot.replace(value).is_some() {
                         return Err(fail(format!("{letter} appears twice")));
@@ -188,6 +265,7 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
                 _ => return Err(fail(format!("{word} is not supported"))),
             }
         }
+        let written_z = words[(b'Z' - b'A') as usize];
         for (letter, by) in ['X', 'Y', 'Z'].into_iter().zip(origin) {
             if let Some(v) = words[(letter as u8 - b'A') as usize].as_mut().filter(|_| by != 0.0) {
                 let r = ((*v + by) * 1000.0).round() / 1000.0;
@@ -206,16 +284,54 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
                 17 | 94 => {}
                 21 => s.millimetres = true,
                 90 => s.absolute = true,
+                54 if travel.is_some() => {
+                    return Err(fail("G54 in a file on the 4th axis, which is cut by the work coordinates in use".into()));
+                }
                 54 => s.work_offset = true,
                 28 => {
                     if s.spindle_on {
                         return Err(fail("G28 while the spindle is running".into()));
                     }
                     // The machine goes to its clearance position: off the work.
-                    (s.x, s.y, s.z) = (None, None, None);
+                    (s.x, s.y, s.z, s.said_z) = (None, None, None, None);
                 }
                 other => return Err(fail(format!("G{other} is not supported"))),
             }
+        }
+
+        // A turn of the 4th axis: `G0 A` and three places, alone on its line,
+        // with the tool where the file has taken it above all that turns.
+        if let (Some(_), Some(travel)) = (word('A'), travel) {
+            match motion {
+                Some(1) => return Err(fail("an A on a cut".into())),
+                Some(2 | 3) => return Err(fail("an A on an arc".into())),
+                _ => {}
+            }
+            if "XYZ".chars().any(|c| word(c).is_some()) {
+                return Err(fail("an A beside X, Y or Z: a turn is alone on its line".into()));
+            }
+            let Some(a) = turn_line(raw) else {
+                return Err(fail("a turn must be G0 A and a number of three places, alone on its line".into()));
+            };
+            if a.abs() > ONE_TURN {
+                return Err(fail(format!("A{a:.3} is further than one turn from 0")));
+            }
+            if !(s.millimetres && s.absolute) {
+                return Err(fail("a turn before G21 (millimetres) and G90 (absolute) were set".into()));
+            }
+            let Some(tool) = s.tool else {
+                return Err(fail("a turn before a tool was loaded".into()));
+            };
+            let Some(z) = s.said_z else {
+                return Err(fail("a turn before the file has said the height of travel since the last change of tool".into()));
+            };
+            if z.is_nan() || travel.is_nan() || z < travel {
+                return Err(fail(format!("a turn with the tool at Z{z:.3}, below the height of travel, Z{travel:.3}")));
+            }
+            // A rapid, whose speed does not carry over to the next cut.
+            s.feed = None;
+            out.turns.push(Turned { a, before: out.segments.len(), tool, line });
+            continue;
         }
 
         // A wait: `G4 S` and whole seconds, alone on its line. Its S is the
@@ -276,6 +392,7 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
                     out.tool_changes.push(t as u32);
                     // The machine measures the tool and parks it high above the work.
                     (s.x, s.y, s.z, s.feed) = (None, None, Some(TOOL_CHANGE_Z), None);
+                    s.said_z = None;
                     tool_changed = true;
                 }
                 3 => {
@@ -319,7 +436,7 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
         let Some(tool) = s.tool else {
             return Err(fail("motion before a tool was loaded".into()));
         };
-        if !s.work_offset {
+        if !s.work_offset && travel.is_none() {
             return Err(fail(
                 "motion before the work offset (G54) was selected".into(),
             ));
@@ -338,6 +455,17 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
             return Err(fail("the tool's height is unknown here".into()));
         };
         let (Some(x0), Some(y0)) = (s.x, s.y) else {
+            // On the 4th axis the file may first say the height of travel,
+            // over a place it does not know: it cuts nothing there.
+            if let (Some(travel), true, None, None, Some(z)) = (travel, rapid, word('X'), word('Y'), written_z) {
+                if travel.is_nan() || z < travel {
+                    return Err(fail(format!(
+                        "Z{z:.3} after a tool change, over a place not known, is below the height of travel, Z{travel:.3}"
+                    )));
+                }
+                (s.z, s.said_z) = (word('Z'), Some(z));
+                continue;
+            }
             let (Some(x), Some(y)) = (word('X'), word('Y')) else {
                 return Err(fail(
                     "the first move after a tool change must give both X and Y".into(),
@@ -432,6 +560,7 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
             }
         }
         (s.x, s.y, s.z) = (Some(to[0]), Some(to[1]), Some(to[2]));
+        s.said_z = written_z.or(s.said_z);
     }
 
     if !s.ended {

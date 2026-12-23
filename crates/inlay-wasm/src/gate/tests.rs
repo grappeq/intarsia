@@ -259,6 +259,48 @@ fn an_inlays_own_file_is_behind_the_gate() {
     }
 }
 
+/// With the lock's answer set aside, as it is once files are given out: a
+/// step that finds nothing left to cut has a file with no A, which no call
+/// gives the text of, and why stands beside it as the lock's line does. The
+/// list builds and simulates it, and the files that turn A are given.
+#[test]
+fn a_file_on_the_axis_with_no_a_is_not_given_out_without_the_lock_either() {
+    let mut project = on_axis();
+    // As deep as the step before cut it: nothing is left.
+    project["steps"][1]["task"]["depth"] = json!(4.0);
+    let text = project.to_string();
+    let of: Project = serde_json::from_value(project.clone()).unwrap();
+    let open = Gate { shut: None, ..Gate::of(&of) };
+    assert_eq!(open.passed(), Ok(()));
+    let none = "None of its steps finds anything to cut: there is no file to run.";
+    for id in CUTS {
+        let preview = preview_part_now(&text, id, "pocket").ok().unwrap();
+        let built = parsed(&crate::PocketPreview { gate: open, ..preview }.info())["built"].clone();
+        if id == "left" {
+            assert_eq!((&built["gcode"], &built["notGivenOut"]), (&json!(""), &json!(none)));
+        } else {
+            assert!(built["gcode"].as_str().unwrap().contains("\nG0 A") && built.get("notGivenOut").is_none(), "{id}");
+        }
+    }
+    let timeline = stock_timeline_now(&text).ok().unwrap();
+    let info = parsed(&StockTimeline { gate: open, ..timeline }.info());
+    assert_eq!((&info["files"][0]["complete"], &info["steps"][1]["errors"]), (&json!(true), &json!([])));
+    assert!(info["files"][0]["built"]["gcode"].as_str().unwrap().contains("\nG0 A90.000"));
+    // A file of the list with no A, were there one: the text is held back
+    // there too.
+    let mut timeline = inlay_core::timeline::timeline(&of).unwrap();
+    timeline.files[0].built = timeline.steps[1].part.as_ref().unwrap().as_ref().as_ref().ok().cloned();
+    let info = parsed(&StockTimeline { gate: open, ..StockTimeline::of(timeline, &of) }.info());
+    let built = &info["files"][0]["built"];
+    assert_eq!((&built["gcode"], &built["notGivenOut"]), (&json!(""), &json!(none)));
+    // The export refuses it in the same words, and gives what turns A.
+    let export = |ids: &[&str]| inlay_core::timeline::export(&of, &ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(), &mut Default::default());
+    assert_eq!(export(&["left"]).unwrap_err(), [none]);
+    assert!(open.built(&export(&["left", "back"]).unwrap())["gcode"].as_str().unwrap().contains("\nG0 A90.000"));
+    // While the lock is on its line is the one said.
+    assert_eq!(parsed(&preview_part_now(&text, "left", "pocket").ok().unwrap().info())["built"]["notGivenOut"], NOT_GIVEN_OUT);
+}
+
 /// The other calls that take a project, or are of its timeline, and answer
 /// in words: none has a line of a file in its answer.
 #[test]

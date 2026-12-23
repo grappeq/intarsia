@@ -32,6 +32,7 @@ mod open_ring;
 mod turned;
 mod sheet;
 mod from_version_24;
+mod bar;
 use self::clearing::*;
 use self::inlay_vcarve::*;
 use self::levels::*;

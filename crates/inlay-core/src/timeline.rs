@@ -2128,6 +2128,7 @@ impl Pass<'_> {
                     None
                 }
             };
+            let stretch = self.at_its_angle(index, stretch, record.built.as_ref().or(parts[k].as_ref().as_ref().ok()), &mut went);
             let start = stretch.as_ref().map_or(0, |s| s.3);
             let snapshot = if index < self.resume {
                 let snapshot = self.known(index, &mut went, start);
