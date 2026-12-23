@@ -121,13 +121,14 @@ impl Places {
         let hit = chuck.as_ref().is_some_and(|pass| pass.near <= SAME);
         let held = format!("the {} mm of the bar that the chuck's jaws hold", said(self.in_chuck));
         let cut = |tool: &Tool| format!("\"{}\" would cut {held}, and no step may cut there.", tool.name);
-        // What the edges cut is said before what the rest reaches into. Of a
-        // round bar the shank is said in the words of a cut.
+        // What the edges cut is said before what the rest reaches into. A
+        // shank of a tool that names neither length may begin higher than it
+        // is taken to, and is said no more surely than that.
         let of_the_chuck = match (in_the_jaws, over_the_jaws) {
             (Some(tool), _) if !hit => Some(cut(tool)),
-            (None, Some((part, tool))) if !hit => Some(match self.shape {
-                Shape::Round { .. } => cut(tool),
-                Shape::Rectangular { .. } => format!("The {part} of \"{}\" would reach into {held}.", tool.name),
+            (None, Some((part, tool))) if !hit => Some(match (part, tool.flute_length, tool.shoulder_length) {
+                ("shank", None, None) => format!("The shank of \"{}\" may reach into {held}: where it begins is not known. Give its flute length or shoulder length in the tool list.", tool.name),
+                _ => format!("The {part} of \"{}\" would reach into {held}.", tool.name),
             }),
             _ => chuck.map(|pass| self.words(&pass, "the chuck's jaws", "them")),
         };

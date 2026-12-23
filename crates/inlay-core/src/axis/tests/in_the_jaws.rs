@@ -1,8 +1,10 @@
 //! The stretch of the bar in the chuck's jaws is not cut, and only what
-//! reaches below the bar's own surface there is said to cut it: on a round
-//! bar that falls away from the crown. The bars are wider than the chuck, 50
-//! across, and are cut over it, so that the chuck itself is not in the way.
+//! reaches below the bar's own surface there is said to cut it, or for a neck
+//! or a shank to reach into it: on a round bar that falls away from the crown.
+//! The bars are wider than the chuck, 50 across, and are cut over it, so that
+//! the chuck itself is not in the way.
 
+use super::in_the_jaws_shank::{may_reach, would_reach};
 use super::places::{from_x, moves, name, up_to_x};
 use super::round::round_bar;
 use super::*;
@@ -109,12 +111,13 @@ fn with_a_wide_shank(mut p: Project) -> Project {
 /// over the axis, it is in the bar. With the tip at 26.9 the shank begins at
 /// 29.9 and passes.
 #[test]
-fn a_shank_that_meets_a_round_bar_beside_the_edges_is_a_cut_in_the_jaws() {
+fn a_shank_that_meets_a_round_bar_beside_the_edges_is_refused() {
     let low = vec![[2.0, 5.0], [9.0, 6.0], [8.0, 8.5], [3.0, 8.5]];
     let high = low.iter().map(|[x, y]| [*x, 92.0 - y]).collect::<Vec<_>>();
     for outer in [low, high] {
         let at = |tip: f64| with_a_wide_shank(round(92.0, 10.0, 46.0 - tip, outer.clone()));
-        is_refused(&at(26.8), 10);
+        let is_reached = |p: &Project| assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), [would_reach(p, 10.0)]);
+        is_reached(&at(26.8));
         is_built(&at(26.9));
         // The edges alone pass as deep.
         let mut p = at(26.8);
@@ -127,7 +130,7 @@ fn a_shank_that_meets_a_round_bar_beside_the_edges_is_a_cut_in_the_jaws() {
         // Where it begins is not known: as low as the tip.
         let mut p = at(26.9);
         p.tools[0].shoulder_length = None;
-        is_refused(&p, 10);
+        assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [may_reach(&p, 10.0)]);
         // With no shoulder said it begins where the edges end. The moves are
         // given to the check: the bit comes down 38 off the bar's middle and
         // goes along it.
@@ -140,7 +143,9 @@ fn a_shank_that_meets_a_round_bar_beside_the_edges_is_a_cut_in_the_jaws() {
             Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap().too_near(&along, &tools)
         };
         assert_eq!((hits(26.9, 3.0), hits(26.8, 3.1)), (Vec::new(), Vec::new()));
-        assert!(matches!(&hits(26.8, 3.0)[..], [why] if why.contains("the bar that the chuck's jaws hold")));
+        let mut named = at(26.8);
+        (named.tools[0].flute_length, named.tools[0].shoulder_length) = (Some(3.0), None);
+        assert_eq!(hits(26.8, 3.0), [would_reach(&named, 10.0)]);
     }
 }
 
@@ -148,24 +153,53 @@ fn a_shank_that_meets_a_round_bar_beside_the_edges_is_a_cut_in_the_jaws() {
 /// reaches 2.5 further back. Over the crown it is in the bar once the cut is
 /// deeper than where it begins.
 #[test]
-fn a_shank_that_reaches_back_over_the_jaws_is_a_cut_there_below_the_crown() {
+fn a_shank_that_reaches_back_over_the_jaws_is_refused_below_the_crown() {
     let at = |x: f64, depth: f64| with_a_wide_shank(round(92.0, 10.0, depth, across_the_page(from_x(x), 38.0)));
     is_built(&at(10.0, 2.9));
-    is_refused(&at(10.0, 3.1), 10);
+    let p = at(10.0, 3.1);
+    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [would_reach(&p, 10.0)]);
     is_built(&at(12.51, 3.1));
 }
 
 /// A V-bit's shank begins no lower than its cone ends, also where the length
 /// of its edges is not known: 3 over the tip of one 6 across at 90 degrees.
+/// Its shank is 12 across here, and the bit comes along the crown of a bar 92
+/// across with its middle at least 14 along it, 10 of it in the jaws. The
+/// edges reach back 3 at the most, to 11, and are never over the jaws. The
+/// shank reaches back to 8, and it is in the bar where it begins below the
+/// crown, 46 over the axis: with the tip 2.99 deep it begins at 46.01 and
+/// passes, 3.01 deep at 45.99. One that began at the tip would be in the bar
+/// at 2.99, and one that began higher than the cone ends would pass at 3.01.
 #[test]
 fn the_shank_of_a_v_bit_begins_where_its_cone_ends() {
     let mut tool = crate::tools::Tool::new("V", crate::tools::ToolKind::VBit, 6.0);
     tool.tip_angle = Some(90.0);
-    let p = round(92.0, 10.0, 1.0, across_the_page(from_x(12.0), 38.0));
+    tool.shank_diameter = 12.0;
+    let mut p = round(92.0, 10.0, 1.0, across_the_page(from_x(12.0), 38.0));
+    p.tools[0] = tool.clone();
     let places = Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool }];
-    let along = |tip: f64| places.too_near(&moves(&[[12.0, 40.0, tip], [30.0, 47.0, tip]], false), &tools);
-    // As wide as 1.9 at the crown, 2 from the jaws, and as 2.1.
-    assert_eq!(along(-1.9), Vec::<String>::new());
-    assert_eq!(along(-2.1).len(), 1);
+    let along = |deep: f64| places.too_near(&moves(&[[14.0, 40.0, -deep], [30.0, 47.0, -deep]], false), &tools);
+    assert_eq!(along(2.99), Vec::<String>::new());
+    assert_eq!(along(3.01), [may_reach(&p, 10.0)]);
+}
+
+/// A neck on a round bar, of a bit 1 across with its middle 38 off the bar's:
+/// the neck, 4 across, reaches in to 36, where the bar is sqrt(46^2 - 36^2) =
+/// 28.64 over the axis. It is taken from the tip, so a tip at 28.6 has it in
+/// the bar and one at 28.7 does not. The edges, in to 37.5, are over the bar
+/// at both, and the shank, from 20 up, is over the crown. A neck wider than
+/// the edges is no tool the list takes: it is given to the check as it is.
+#[test]
+fn a_neck_that_reaches_into_a_round_bar_in_the_jaws_is_said_as_the_neck() {
+    let p = with_a_wide_shank(round(92.0, 10.0, 1.0, across_the_page(from_x(12.0), 38.0)));
+    let mut tool = p.tools[0].clone();
+    (tool.shoulder_length, tool.neck_diameter) = (Some(20.0), Some(4.0));
+    let places = Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap();
+    let tools = [ProgramTool { number: 1, tool }];
+    for y in [8.0, 84.0] {
+        let at = |tip: f64| places.too_near(&moves(&[[3.0, y, tip - 46.0], [8.0, y, tip - 46.0]], false), &tools);
+        assert_eq!(at(28.7), Vec::<String>::new());
+        assert_eq!(at(28.6), [format!("The neck of {} would reach into the 10 mm of the bar that the chuck's jaws hold.", name(&p))]);
+    }
 }
