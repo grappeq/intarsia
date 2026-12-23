@@ -168,6 +168,8 @@ export function lineFor(design: Design | null | undefined, member: Member | null
   const rings = member && ringsOf(design, member);
   if (!rings) return null;
   const face = faceOfShape(design!.regions.find((r) => r.id === member.shape)!.feature);
+  // A shape of a direction lies on no face's page: no line across it.
+  if (face === null) return null;
   const [width, height] = sizeLying(PAGE_LIE[face], [stock.width, stock.height, thickness]);
   return chooseLine(rings, { width, height });
 }

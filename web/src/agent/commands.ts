@@ -686,7 +686,9 @@ function describeProject(state: AppState, said: SidesSaid = UNASKED) {
           .map((r) => {
             const alike = alikes.get(r.id) ?? [];
             // A shape's heights are measured with its own face up: an edge's, against the stock's size that way.
-            const thickness = thicknessLying(PAGE_LIE[faceOfShape(r.feature)], design, project.base.thickness);
+            const face = faceOfShape(r.feature);
+            // How high the material is seen at a shape's direction is not the page's to say: no depths for it.
+            const thickness = face === null ? undefined : thicknessLying(PAGE_LIE[face], design, project.base.thickness);
             return { ...describeShape(r, owners, thickness, said.sides), ...(alike.length > 0 ? { alike } : {}) };
           })
       : [],

@@ -39,7 +39,7 @@ export function newStepPlace(said: readonly StepSide[], choice: number | null, d
   const sides = sidesNow(said, list);
   // Shapes of an edge go to the side that has that edge up, whatever side the switch is on: the switch offers the sides a drawing is cut on.
   const edge = design.regions.find((region) => selection.includes(region.id) && isEdgeShape(region.feature));
-  const edgeSide = edge ? (sidesWithFace(sides, faceOfShape(edge.feature))[0] ?? null) : null;
+  const edgeSide = edge ? (sidesWithFace(sides, faceOfShape(edge.feature)!)[0] ?? null) : null;
   const side = partShapesPicked(design, selection) ? (edgeSide ?? newStepSide(sides, choice)) : null;
   // Shapes of the underside picked stand for a side after a turn however the picking came about, as a selection kept from another view.
   const below = design.regions.some((region) => selection.includes(region.id) && isOtherFace(region.feature));

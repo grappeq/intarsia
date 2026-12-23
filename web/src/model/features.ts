@@ -124,6 +124,9 @@ export function carrying(before: PlacedModel, after: PlacedModel): (<S extends S
   };
   return (shape) => {
     const face = shape.feature ? faceOfShape(shape.feature) : "top";
+    // A shape of a direction moves with the part along the bar only: any other move, and a turn in place, is not one the page can
+    // work out on its page, and it is marked lost.
+    if (face === null && !(same && a[1] === b[1] && lifted === 0)) return { ...shape, feature: { ...shape.feature!, lost: true } };
     // A shape of an edge's page moves by what the part's move is on that page: its place along the page's axes and its height.
     if (isEdgeFace(face)) return same ? edgeShifted(shape, onPage(face, [b[0] - a[0], b[1] - a[1], lifted])) : { ...shape, feature: { ...shape.feature!, lost: true } };
     return { ...shape, outer: ring(shape.outer), holes: shape.holes.map(ring), ...(shape.feature ? { feature: raised(shape.feature) } : {}) };

@@ -37,7 +37,7 @@ export function withStockCarried(before: Project, next: Project): Project {
   const regions = next.design.regions.map((region) => {
     if (!region.feature) return region;
     const face = faceOfShape(region.feature);
-    const made = face === "bottom" ? (by === 0 ? region : { ...region, feature: featureRaised(region.feature, by) }) : moved(face) ? edgeShifted(region, shifts.get(face)!) : region;
+    const made = face === "bottom" ? (by === 0 ? region : { ...region, feature: featureRaised(region.feature, by) }) : face !== null && moved(face) ? edgeShifted(region, shifts.get(face)!) : region;
     changed ||= made !== region;
     return made;
   });

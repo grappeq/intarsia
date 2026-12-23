@@ -68,7 +68,7 @@ export function seenOnly(design: Pick<Design, "regions">, modelId: number, face:
  */
 export function recessLevels(design: Pick<Design, "regions">, modelId: number, face: "top" | "bottom"): { outline: DesignRegion; areas: FlatArea[] }[] {
   const mine = design.regions.filter((region) => region.feature?.model === modelId);
-  const keys = new Set(mine.filter((region) => region.feature!.kind !== "outline").map((region) => keyWithoutFace(region.feature!.key)));
+  const keys = new Set(mine.filter((region) => region.feature!.kind !== "outline" && faceOfShape(region.feature) !== null).map((region) => keyWithoutFace(region.feature!.key)));
   const out: { outline: DesignRegion; areas: FlatArea[] }[] = [];
   for (const outline of mine) {
     const feature = outline.feature!;
