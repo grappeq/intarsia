@@ -14,8 +14,15 @@ describe("a slant's marks", () => {
         <SlantMarks angle={30} depthMm={44} across={100} />
       </svg>,
     );
-    // A cross about the place, its two strokes meeting there; no ring, which would read as a hole.
-    expect(out).toContain('<path class="slant-mark check" d="M11.4 13.4L12.6 14.6M12.6 13.4L11.4 14.6"');
+    // Four arms about the place, none reaching it, so that a click there is the shape's; no ring, which would read as a hole.
+    const d = out.match(/<path class="slant-mark check" d="([^"]+)"/)![1];
+    const points = [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]) - 12, Number(m[2]) - 14]);
+    expect(points).toHaveLength(8);
+    for (const [x, y] of points) {
+      expect(Math.abs(x)).toBeCloseTo(Math.abs(y), 6);
+      expect(Math.abs(x)).toBeGreaterThan(0.3);
+      expect(Math.abs(x)).toBeLessThan(0.91);
+    }
     expect(out).not.toContain("<circle");
     expect(out).toContain("<title>Side 2 at 30° · Cut into</title>");
     expect(out).toContain('aria-label="Side 2 at 30° · Cut into"');
