@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SlantMarks } from "./SlantMarks";
 
 vi.mock("../state/store", () => ({ useApp: () => ({ project: {}, timeline: null }) }));
-vi.mock("../model/slantMarks", () => ({ slantMarks: () => [{ x: 12, y: 30, tone: "check", text: "Side 2 at 30° · Cut into" }] }));
+vi.mock("../model/slantMarks", () => ({ slantMarks: () => [{ x: 12, y: 30, tone: "check", text: "Side 2 at 30° · Cut into" }, { x: 12, y: 31, tone: "plain", text: "Side 2 at 30° · Material left" }] }));
 
 describe("a slant's marks", () => {
   it("draws each at its place on the page, with its words", () => {
@@ -26,6 +26,15 @@ describe("a slant's marks", () => {
     expect(out).not.toContain("<circle");
     expect(out).toContain("<title>Side 2 at 30° · Cut into</title>");
     expect(out).toContain('aria-label="Side 2 at 30° · Cut into"');
+  });
+
+  it("draws a fault over a fact beside it, whichever the list gives first", () => {
+    const out = renderToStaticMarkup(
+      <svg>
+        <SlantMarks angle={30} depthMm={44} across={100} />
+      </svg>,
+    );
+    expect(out.indexOf('class="slant-mark check"')).toBeGreaterThan(out.indexOf('class="slant-mark plain"'));
   });
 
   it("lets only its strokes take the pointer, so that a click beside them reaches the shape", async () => {
