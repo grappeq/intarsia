@@ -1,0 +1,158 @@
+//! The two places no tool goes with a bar on the 4th axis, the chuck and the
+//! tailstock, and what is wrong with a file whose tool comes too near one.
+//!
+//! Each is a cylinder about the axis ([`Place`]), as wide as the machine's
+//! module says: the chuck from the bar's end in it outward, and in as far as
+//! the bar is in the jaws; the tailstock from the bar's free end outward, as
+//! wide as its body, its point not taken apart. They lie the same whichever
+//! side is up, in the frame a step is built in and its file is read back in:
+//! X from the bar's end in the chuck, the axis through the middle of the
+//! section ([`InFile::zero`]).
+//!
+//! Every move is held against both, rapids too, the tool as wide as its
+//! widest, shank and all, from its tip up. The stretch of the bar in the
+//! chuck is material no step may cut, also where the bar is wider than the
+//! chuck and the tool passes well over the jaws.
+
+use super::{said, InFile};
+use crate::gcode::Segment;
+use crate::project::Project;
+use crate::sim::{Place, SAME};
+use crate::toolpath::ProgramTool;
+use crate::tools::Tool;
+
+/// The two places of a bar as it lies with a side up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Places {
+    pub(crate) chuck: Place,
+    /// None where the bar's free end is on none.
+    pub(crate) tailstock: Option<Place>,
+    /// How much is kept off both, mm.
+    pub(crate) keep: f64,
+    /// How much of the bar is in the chuck, mm, and how wide it lies.
+    in_chuck: f64,
+    across: f64,
+}
+
+/// The nearest a file's tools come to a place.
+struct Pass<'a> {
+    near: f64,
+    tool: &'a Tool,
+    /// Going across after a change of tool, from where is not known.
+    arriving: bool,
+}
+
+impl Places {
+    /// Of the bar of `project`, `size` large as it lies: its length, how
+    /// deep it is seen and how high it lies. None on the bed.
+    pub(crate) fn of(project: &Project, size: [f64; 3]) -> Result<Option<Places>, String> {
+        let (Some(bar), Some(file)) = (project.base.held.bar(), InFile::of(project)?) else {
+            return Ok(None);
+        };
+        let in_chuck = bar.in_chuck.ok_or(super::IN_CHUCK)?;
+        let module = super::module_of(project);
+        let [_, y, z] = file.zero(size);
+        let place = |from: f64, to: f64, wide: f64| Place { from, to, middle: [y, z], radius: wide / 2.0 };
+        Ok(Some(Places {
+            chuck: place(f64::NEG_INFINITY, in_chuck, module.chuck_diameter),
+            tailstock: bar.tailstock.then(|| place(size[0], f64::INFINITY, module.tailstock_diameter)),
+            keep: module.clearance,
+            in_chuck,
+            across: size[1],
+        }))
+    }
+
+    /// What is wrong with a file, or a part of one, that makes the moves
+    /// `segments` with `tools`, in words: at most one of the chuck and one of
+    /// the tailstock, each of the nearest pass. Empty where it keeps off both.
+    pub(crate) fn too_near<'a>(&self, segments: impl IntoIterator<Item = &'a Segment>, tools: &[ProgramTool]) -> Vec<String> {
+        let places = [Some(self.chuck), self.tailstock];
+        let mut nearest: [Option<Pass>; 2] = [None, None];
+        let mut in_the_jaws: Option<&Tool> = None;
+        let mut last = None;
+        for s in segments {
+            let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
+                return vec![format!("Internal error: line {} moves with a tool the file does not name.", s.line)];
+            };
+            let radius = widest(tool) / 2.0;
+            let arriving = last.replace(s.tool) != Some(s.tool);
+            for (place, nearest) in places.iter().zip(&mut nearest) {
+                let Some(place) = place else { continue };
+                let than = |nearest: &Option<Pass>| nearest.as_ref().map_or(self.keep - SAME, |pass| pass.near);
+                let over = place.over(s.from[2]);
+                if arriving && over < than(nearest) {
+                    *nearest = Some(Pass { near: over, tool, arriving });
+                }
+                // Once it is hit nothing is nearer.
+                if than(nearest) > SAME {
+                    if let Some(near) = place.nearer(than(nearest), radius, s.from, s.to) {
+                        *nearest = Some(Pass { near, tool, arriving: false });
+                    }
+                }
+            }
+            if in_the_jaws.is_none() && self.cuts_in_the_jaws(s, tool) {
+                in_the_jaws = Some(tool);
+            }
+        }
+        let [chuck, tailstock] = nearest;
+        let hit = chuck.as_ref().is_some_and(|pass| pass.near <= SAME);
+        let of_the_chuck = match in_the_jaws {
+            Some(tool) if !hit => Some(format!(
+                "\"{}\" would cut the {} mm of the bar that the chuck's jaws hold, and no step may cut there.",
+                tool.name,
+                said(self.in_chuck)
+            )),
+            _ => chuck.map(|pass| self.words(&pass, "the chuck's jaws", "them")),
+        };
+        of_the_chuck.into_iter().chain(tailstock.map(|pass| self.words(&pass, "the tailstock", "it"))).collect()
+    }
+
+    fn words(&self, pass: &Pass, what: &str, it: &str) -> String {
+        let (name, keep) = (&pass.tool.name, said(self.keep));
+        if pass.near <= SAME {
+            return format!("\"{name}\" would hit {what}: {keep} mm are kept off {it}.");
+        }
+        // Down, so that it is never said to pass as far off as is kept.
+        let tenths = ((pass.near + SAME) * 10.0).floor() / 10.0;
+        let near = if tenths > 0.0 { said(tenths) } else { "less than 0.1".to_string() };
+        if pass.arriving {
+            return format!("\"{name}\" goes across {near} mm over {what} after it is put in, and {keep} mm are kept off {it}: raise the safe height.");
+        }
+        format!("\"{name}\" passes {near} mm from {what}, and {keep} mm are kept off {it}.")
+    }
+
+    /// Whether the move `s` cuts below the top of the bar where the chuck
+    /// holds it, with `tool` as wide as it is at the bar's top.
+    fn cuts_in_the_jaws(&self, s: &Segment, tool: &Tool) -> bool {
+        let deepest = -s.from[2].min(s.to[2]);
+        if s.rapid || deepest <= SAME {
+            return false;
+        }
+        let r = tool.profile().radius_at(deepest) - SAME;
+        // The stretch of the move, from 0 to 1, that is within every bound.
+        let bounds = [
+            (s.from[2], s.to[2], -SAME),
+            (s.from[0], s.to[0], self.in_chuck + r),
+            (s.from[1], s.to[1], self.across + r),
+            (-s.from[1], -s.to[1], r),
+        ];
+        let within = bounds.into_iter().try_fold((0.0f64, 1.0f64), |(a, b), (from, to, below)| {
+            let by = to - from;
+            let (a, b) = if by.abs() < 1e-12 {
+                if from < below { (a, b) } else { return None }
+            } else if by > 0.0 {
+                (a, b.min((below - from) / by))
+            } else {
+                (a.max((below - from) / by), b)
+            };
+            (a <= b).then_some((a, b))
+        });
+        within.is_some()
+    }
+}
+
+/// How wide a tool is at its widest, mm: its cutting edges, its neck or its
+/// shank.
+fn widest(tool: &Tool) -> f64 {
+    tool.diameter.max(tool.shank_diameter).max(tool.neck_diameter.unwrap_or(0.0))
+}

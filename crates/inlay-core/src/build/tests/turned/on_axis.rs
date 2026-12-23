@@ -52,6 +52,7 @@ fn both_of(mut bed: Project, entries: Vec<Entry>) -> (Project, Project) {
     let mut axis = bed.clone();
     axis.base.held = Held::Axis(Bar { in_chuck: Some(1.0), ..Bar::default() });
     axis.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+    axis.machine.holder_diameter = Some(20.0);
     let mut at = 0;
     for (k, entry) in entries.into_iter().enumerate() {
         let id = format!("turn {k}");

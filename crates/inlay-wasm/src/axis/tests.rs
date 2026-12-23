@@ -36,6 +36,27 @@ fn how_a_bar_is_held_reaches_the_page() {
     assert!(held("not json").unwrap_err().starts_with("Internal error"));
 }
 
+/// The two places no tool goes, as sizes to draw: the machine's, where the
+/// bar has them. No tailstock is said to be there where the bar has none, and
+/// nothing of either on the bed.
+#[test]
+fn the_places_no_tool_goes_reach_the_page() {
+    let mut project = on_axis();
+    project["design"]["width"] = json!(80.03);
+    project["base"]["inChuck"] = json!(15.01);
+    let chuck = json!({ "diameter": 50.0, "reachesTo": 15.01 });
+    assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": null, "clearance": 2.0 }));
+    project["base"]["tailstock"] = json!(true);
+    let tailstock = json!({ "diameter": 70.0, "beginsAt": 80.03 });
+    assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": tailstock, "clearance": 2.0 }));
+    // As typed, and where the chuck ends not said where it is not known.
+    project["machine"]["axis"] = json!({ "chuckDiameter": 61.0, "tailstockDiameter": 72.5, "clearance": 3.0 });
+    project["base"].as_object_mut().unwrap().remove("inChuck");
+    let typed = json!({ "chuck": { "diameter": 61.0, "reachesTo": null }, "tailstock": { "diameter": 72.5, "beginsAt": 80.03 }, "clearance": 3.0 });
+    assert_eq!(said(&project)["noToolGoes"], typed);
+    assert!(said(&on_bed()).get("noToolGoes").is_none());
+}
+
 /// With no `machine.axis` written the sizes are the Air's, each said not to
 /// be typed, and the one with no default is null.
 #[test]

@@ -13,6 +13,7 @@ use crate::turn::{as_it_lies, FileSide, Turn};
 fn on_axis(mut p: Project) -> Project {
     p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
     p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+    p.machine.holder_diameter = Some(20.0);
     p
 }
 
@@ -27,6 +28,9 @@ fn no_cut_through_a_bar_asks_for_a_spoilboard() {
     to_the_bottom.base.thickness = 8.0;
     let mut around = op_project(contour_task(Side::Outside, None, 0.0, false, "t-endmill"));
     around.base.thickness = 8.0;
+    // Round a shape from 5 along the bar the tool would come within the 2 mm
+    // kept off the jaws.
+    around.design.as_mut().unwrap().regions[0].outer = vec![[9.0, 5.0], [35.0, 5.0], [35.0, 25.0], [9.0, 25.0]];
     let mut milled = drill_project(None, 0.0);
     if let Task::Drill { tool_id, .. } = &mut milled.steps[0].task {
         *tool_id = Some("t-endmill".into());
@@ -37,7 +41,7 @@ fn no_cut_through_a_bar_asks_for_a_spoilboard() {
         }
     }
     let of_a_model = with_holes_and_edges(vec![tied_drilling("j", vec![12], "t-drill")]);
-    for (what, bed) in [
+    for (what, mut bed) in [
         ("pocket", pocketed),
         ("pocket to the bottom", to_the_bottom),
         ("contour", around),
@@ -46,6 +50,8 @@ fn no_cut_through_a_bar_asks_for_a_spoilboard() {
         ("thread", thread_project(None, Hand::Right)),
         ("drill of a model's hole", of_a_model),
     ] {
+        // How far the bits stick out is said of both.
+        bed.machine.holder_diameter = Some(20.0);
         let axis = on_axis(bed.clone());
         let said = |p: &Project| build(p, "j", Part::Pocket).unwrap_or_else(|e| panic!("{what}: {e:?}")).before;
         let (on_bed, on_the_axis) = (said(&bed), said(&axis));

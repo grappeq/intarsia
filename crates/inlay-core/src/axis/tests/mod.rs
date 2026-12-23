@@ -16,6 +16,7 @@ mod no_a;
 mod other_steps;
 mod part_way;
 mod past_machine;
+mod places;
 mod run;
 mod says_its_angle;
 mod steps;
@@ -35,9 +36,10 @@ fn bar(steps: Vec<Step>) -> Project {
     p
 }
 
-/// `p` with the one size of the module that has no default typed: without
-/// it no step that cuts is built on the axis.
+/// `p` with the one size of the module that has no default typed, and the
+/// holder's diameter: without either no step that cuts is built on the axis.
 fn sized(mut p: Project) -> Project {
     p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+    p.machine.holder_diameter = Some(20.0);
     p
 }

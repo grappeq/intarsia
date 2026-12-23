@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 mod holder;
 pub use holder::{Holder, Least, CLEARANCE};
+mod places;
+pub use places::{Place, SAME};
 mod problem;
 pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID};
 

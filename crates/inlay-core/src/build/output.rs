@@ -307,6 +307,15 @@ pub fn join_at(
         if let Some(why) = crate::axis::misturned_at(project, place, &gcode, &interpreted, own) {
             return Err(vec![why]);
         }
+        // Nor nearer the chuck or the tailstock, on the way from the part
+        // before it too.
+        if let Some(places) = crate::axis::Places::of(project, size_at(place)).map_err(|why| vec![why])? {
+            let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
+            let too_near = places.too_near(own, &program.tools);
+            if !too_near.is_empty() {
+                return Err(too_near.into_iter().map(|why| format!("{}: {why}", parts[k].0)).collect());
+            }
+        }
     }
     // How far the bits stick out, each part on the material as it lies there.
     let thick_from: Vec<(u32, f64)> = starts.iter().zip(places).map(|(&start, &place)| (start, size_at(place)[2])).collect();

@@ -1371,7 +1371,8 @@ pub(crate) fn build_lying(
         Some(on) => on.frames(&program.moves),
         None => Frames::one(side.offset(&project.base.origin, [width, height, thickness], blank)),
     };
-    let (gcode, interpreted, stats, stick_out) = finish(&program, machine, name, &frames, thickness, blank)?;
+    let places = crate::axis::Places::of(project, [width, height, thickness]).map_err(|why| vec![why])?;
+    let (gcode, interpreted, stats, stick_out) = finish(&program, machine, name, &frames, thickness, blank, places.as_ref())?;
     before.extend(origin_before(project, thickness, blank));
     before.extend(origin_probe_before(project, blank));
     before.extend(side.before(blank));
@@ -1557,7 +1558,8 @@ fn exact_board_before(project: &Project, width: f64, height: f64, blank: bool) -
 /// The file is cut on a board `thickness` thick (`blank`: a board of its
 /// own, not the stock): with the machine's holder known, how far each bit
 /// must stick out is worked out from the file's heights, and the file is
-/// refused where no seating of a bit can work.
+/// refused where no seating of a bit can work. On the 4th axis it is refused
+/// too where a tool comes too near one of `places`.
 fn finish(
     program: &Program,
     machine: &Machine,
@@ -1565,8 +1567,13 @@ fn finish(
     frames: &Frames,
     thickness: f64,
     blank: bool,
+    places: Option<&crate::axis::Places>,
 ) -> Result<(String, Interpreted, Stats, Vec<crate::stick_out::StickOut>), Vec<String>> {
     let (mut gcode, interpreted, stats) = written(program, machine, name, frames)?;
+    let too_near = places.map_or_else(Vec::new, |places| places.too_near(&interpreted.segments, &program.tools));
+    if !too_near.is_empty() {
+        return Err(too_near);
+    }
     let thick = crate::stick_out::Thick { whole: thickness, from: &[] };
     let stick_out = crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thick, blank)?;
     Ok((gcode, interpreted, stats, stick_out))

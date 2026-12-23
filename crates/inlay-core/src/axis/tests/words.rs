@@ -22,6 +22,10 @@ pub(super) fn whole(p: &Project) -> Built {
     t.files[0].built.clone().unwrap()
 }
 
+/// How far the bar's bit must stick out: what its length leaves, 45 mm, and
+/// said after what is to be done before any file on the axis is run.
+pub(super) const STICK_OUT: &str = "\"Ø3.175×22 1F Downcut\" must stick out at most 45 mm.";
+
 /// The comments a file begins with.
 fn header_of(built: &Built) -> Vec<&str> {
     built.gcode.lines().take_while(|line| line.starts_with('(')).collect()
@@ -73,6 +77,7 @@ fn the_header_says_how_the_bar_is_held_and_each_side() {
             "(Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.)",
             "(Clear any levelling kept in the machine.)",
             "(Have A0 set with the bar as it first lay, the face first up level.)",
+            "(T1 stick out at most 45 mm)",
         ]
     );
     assert!(header[1].starts_with("(T"), "{}", header[1]);
@@ -149,7 +154,7 @@ fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
         for built in [&file, &alone] {
             assert_eq!(built.before[..4], BEFORE_RUN);
             // The pocket goes to the bar's bottom, and nothing goes under it.
-            assert_eq!(built.before.len(), 4, "{:?}", built.before);
+            assert_eq!(built.before[4..], [STICK_OUT]);
             for words in ["on the bed", "automatic", "exactly", "Check that", " thick"] {
                 assert!(!built.before.iter().any(|line| line.contains(words)), "{words}: {:?}", built.before);
             }
@@ -181,7 +186,9 @@ fn a_file_that_does_not_begin_the_list_keeps_a0() {
         let header = header_of(built);
         assert_eq!(header.iter().filter(|line| line.contains(KEEP_A0)).count(), said);
         if said > 0 {
-            assert_eq!((built.before[4].as_str(), header.last().unwrap().trim_matches(['(', ')'])), (KEEP_A0, KEEP_A0));
+            // The last of them, before how far the bit must stick out.
+            let last = header.iter().rfind(|line| !line.contains("stick out")).unwrap();
+            assert_eq!((built.before[4].as_str(), last.trim_matches(['(', ')'])), (KEEP_A0, KEEP_A0));
         }
         assert!(said <= 1);
         said == 1

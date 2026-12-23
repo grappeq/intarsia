@@ -55,7 +55,11 @@ fn a_contour_with_tabs_on_a_side_is_where_the_list_by_hand_has_it() {
         };
         step(id, vec![region], task)
     };
-    let (p, t) = held_to_hand(turned_bar(vec![to("t90", 90.0), around("back", BACK, 6.0), to("t270", 270.0), around("front", FRONT, 4.0)]));
+    let mut p = turned_bar(vec![to("t90", 90.0), around("back", BACK, 6.0), to("t270", 270.0), around("front", FRONT, 4.0)]);
+    // Round the front's shape, from 6 along the bar, the tool comes to 2.7 of
+    // its end: 2 mm off the jaws only where they hold less than that.
+    p.base.held = Held::Axis(Bar { in_chuck: Some(0.5), ..Bar::default() });
+    let (p, t) = held_to_hand(p);
     for id in ["back", "front"] {
         assert!(!build(&p, id, Part::Pocket).unwrap().tabs.is_empty(), "{id}");
     }
