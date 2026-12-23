@@ -1,0 +1,65 @@
+/* The panel of a turn on the 4th axis: the bar's section and the quarter angles. */
+.axis-pic {
+  margin: 8px 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.axis-pic svg {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  margin: 0 auto;
+}
+.axis-pic text {
+  font-size: 11px;
+  fill: var(--muted);
+}
+.axis-chuck {
+  fill: var(--surface-2);
+  stroke: var(--line);
+}
+.axis-swept {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-dasharray: 4 4;
+}
+/* The stock is tan in both themes, as the turn by hand's picture has it. */
+.axis-bar {
+  fill: var(--turn-top, #dcbd8e);
+  stroke: #8f6f3c;
+}
+.axis-face {
+  stroke: var(--accent);
+  stroke-width: 4;
+}
+.axis-mark {
+  fill: var(--accent);
+}
+.axis-centre {
+  fill: var(--text);
+}
+.axis-tool {
+  fill: #b4b9c1;
+  stroke: #6b727d;
+}
+.axis-way {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.axis-way-head {
+  fill: var(--accent);
+}
+.axis-angles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+button.chip.axis-angle[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}

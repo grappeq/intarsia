@@ -16,6 +16,8 @@ import { setLiveSwing } from "../state/turnSwingLive";
 import { planSwing, queued, type Swing, type Tail } from "../state/turnSwing";
 import { StepIcon } from "./icons";
 import { HelpTip } from "./HelpTip";
+import { isAxisTurn } from "../state/axisTurn";
+import { AxisTurnPanel } from "./AxisTurnPanel";
 
 /** The material as it lies, with the six arrows round it. `rotation` may be a lie or one in the middle of a turn. */
 function TurnPicture({ rotation, stock, press }: { rotation: Mat; stock: [number, number, number]; press: (arrow: Arrow) => void }) {
@@ -65,6 +67,12 @@ function TurnPicture({ rotation, stock, press }: { rotation: Mat; stock: [number
 }
 
 export function TurnPanel({ step }: { step: Step & { task: TurnStep } }) {
+  // A turn on the 4th axis is made by the machine, to an angle: its panel is another.
+  const task = step.task;
+  return isAxisTurn(task) ? <AxisTurnPanel step={{ ...step, task }} /> : <HandTurnPanel step={step} />;
+}
+
+function HandTurnPanel({ step }: { step: Step & { task: TurnStep } }) {
   const { project } = useApp();
   const dispatch = useDispatch();
   const sides = useStepSides();
