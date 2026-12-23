@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Built, Face, Step, PocketPreview, Project, StockTimeline, TimelineStep } from "../core/types";
+import type { Built, Step, PocketPreview, Project, StockTimeline, TimelineStep } from "../core/types";
 import { aboveOrBelow, fmt, isInlayBound, stepColor, stockColor } from "../state/model";
 import { originOf } from "../state/origin";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
@@ -8,13 +8,14 @@ import { StepIcon } from "./icons";
 import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
-import { lieAt, partsAtStep, sizeOfStock } from "../model/lyingAt";
+import { lieAt, sizeOfStock } from "../model/lyingAt";
+import { partsAtAngle, partsInStock } from "../model/lookParts";
 import { sidesNow } from "../model/sidesNow";
 import { lieOf, shownLying } from "../model/lying";
 import { boardSize, lieShownKey } from "../model/boardLying";
-import { lookChoices, seenFromNote } from "../model/lookFaces";
+import { fullerWords, lookButtons, lookStatus, type Look } from "../model/lookViews";
 import { useSeenFrom } from "../state/useSeenFrom";
-import { FIRST_LIE, lieKey, sizeLying } from "../model/lie";
+import { FIRST_LIE, sizeLying } from "../model/lie";
 import { snapshotGrid } from "../model/snapshotGrid";
 import { lieToShow, type LieShown } from "../model/turnCamera";
 import { useSidesOf } from "../state/useStepSides";
@@ -166,6 +167,9 @@ function noFile(project: Project, thickness: number, size?: [number, number]): B
   };
 }
 
+/** A file's board at the size the material lies at the point shown. */
+const stockAsItLies = (built: Built, width: number, height: number, thickness: number): Built => ({ ...built, stock: { ...built.stock, width, height, thickness } });
+
 /** The stock in 3D at one point of the list, with the list to step through above it. */
 export function TimelineView({ timeline, result }: { timeline: Timeline; result: StockTimeline }) {
   const { project, timelineAt, panelPage, activeStepId, stockAgainst, ringedPlace, lists } = useApp();
@@ -187,9 +191,9 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const shownId = step?.stepId;
   const lieHere = lieAt(sides, shownId);
   const partsHere = useMemo(
-    () => (made.design ? partsAtStep(firstParts, sides, shownId, sizeOfStock(made.design, result.thickness)) : firstParts),
+    () => (made.design ? partsInStock(firstParts, step?.side, sides, shownId, sizeOfStock(made.design, result.thickness)) : firstParts),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [firstParts, lieHere, shownId, made.design?.width, made.design?.height, made.design?.scale, result.thickness],
+    [firstParts, step?.side, lieHere, shownId, made.design?.width, made.design?.height, made.design?.scale, result.thickness],
   );
 
   // The stock's colour, then that of each glued-in inlay, by its number in the snapshots.
@@ -203,17 +207,20 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     ],
     [result, made, lists],
   );
-  // A face the stock is looked at from besides above: one the list has cut from, whose view holds what the view from above does not.
-  const choices = useMemo(() => lookChoices(result.steps, at), [result, at]);
-  const [looked, setLooked] = useState<Face | null>(null);
-  const chosen = looked !== null && choices.some((c) => c.face === looked) ? looked : null;
+  // What the stock is looked at from besides above: a face the list has cut from, or in a list with a slant an angle it has cut at.
+  const choices = useMemo(() => lookButtons(result.steps, at, made), [result, at, made]);
+  const [looked, setLooked] = useState<Look | null>(null);
+  const chosen = looked !== null && choices.some((c) => c.look === looked) ? looked : null;
   const seenFace = useSeenFrom(made, at, chosen);
-  // The view of that face as it is to be drawn; none while it is asked for, or where none is kept (the stock is looked at from above then).
+  // The view chosen as it is to be drawn; none while it is asked for, or where none is to be had (the stock is looked at from above then).
   const faceView = chosen !== null && seenFace ? seenFace : null;
   // The part lies in that view as the material lay there.
   const parts = useMemo(() => {
-    const lie = faceView ? lieOf(faceView.seen.rotation) : null;
-    return faceView && made.design && lie ? shownLying(firstParts, lie, sizeOfStock(made.design, result.thickness)) : partsHere;
+    if (!faceView || !made.design) return partsHere;
+    const size = sizeOfStock(made.design, result.thickness);
+    if (faceView.page) return partsAtAngle(firstParts, faceView.seen.rotation, size, faceView.page.depth, faceView.page.thickness);
+    const lie = lieOf(faceView.seen.rotation);
+    return lie ? shownLying(firstParts, lie, size) : partsHere;
   }, [faceView, firstParts, partsHere, made.design, result.thickness]);
   // How the stock lies as it is drawn, by the point of the list or by the face it is looked at from: the camera is fitted anew where it
   // changes. While a face's view is asked for, it stays as it was.
@@ -222,8 +229,9 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     lieHeld.current,
     result,
     chosen !== null,
-    seenFace && lieKey(lieOf(seenFace.seen.rotation)),
-    lieShownKey(sides.find((s) => s.stepId === result.steps[at - 1]?.stepId)?.rotation),
+    seenFace && lieShownKey(seenFace.seen.rotation),
+    // On the axis by the step's own, which the snapshot drawn goes with.
+    lieShownKey((barOf(made) ? step?.side?.rotation : undefined) ?? sides.find((s) => s.stepId === result.steps[at - 1]?.stepId)?.rotation),
   );
   const lieShown = lieHeld.current.lie;
   const preview = useMemo<PocketPreview>(() => {
@@ -232,14 +240,16 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     const file = shown && shown.file !== null ? result.files[shown.file] : undefined;
     // The snapshot's own grid and thickness: after a quarter spin or with an edge up they are not the first lie's.
     const own = snapshotGrid(result, at);
-    const [width, depth] = boardSize(sides.find((s) => s.stepId === shown?.stepId)?.rotation, shown?.side?.size, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
+    const rotation = (barOf(made) ? shown?.side?.rotation : undefined) ?? sides.find((s) => s.stepId === shown?.stepId)?.rotation;
+    const [width, depth] = boardSize(rotation, shown?.side?.size, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
     if (faceView) {
       // The stock as that face saw it, on its own grid and thickness, in the lie the view is in: no tool path of another face's lie is drawn on it.
-      const [w, d] = sizeLying(lieOf(faceView.seen.rotation) ?? FIRST_LIE, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
+      const [w, d] = faceView.page ? [faceView.page.width, faceView.page.depth] : sizeLying(lieOf(faceView.seen.rotation) ?? FIRST_LIE, made.design ? sizeOfStock(made.design, result.thickness) : [0, 0, result.thickness]);
       return { built: noFile(made, faceView.seen.thickness, made.design ? [w, d] : undefined), problems: [], checks: [], cell: faceView.seen.cell, nx: faceView.seen.nx, ny: faceView.seen.ny, start: faceView.seen.start, heights: faceView.heights, path: NO_PATH };
     }
     return {
-      built: file?.built ?? noFile(made, own.thickness, made.design ? [width, depth] : undefined),
+      // On the axis one file holds every side, and its board is the bar as it first lay: the dimensions and the zero are the bar's as it lies.
+      built: file?.built ? (barOf(made) && made.design ? stockAsItLies(file.built, width, depth, own.thickness) : file.built) : noFile(made, own.thickness, made.design ? [width, depth] : undefined),
       problems: shown?.problems ?? [],
       checks: [],
       cell: result.cell,
@@ -262,6 +272,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     [result, made, at],
   );
 
+  const fuller = fullerWords(made, preview.cell);
   // The panel follows to the entry shown, unless it stays.
   const go = (to: number) => dispatch({ type: "setTimelineAt", at: to, open: !stay });
   const stale = made !== project;
@@ -354,9 +365,10 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         <StepNote step={step} at={at} result={result} made={made} />
         {chosen !== null && (
           <p className="status-line" role="status">
-            {faceView ? seenFromNote(chosen) : seenFace === null ? "No view of that face is kept here: work the stock out again." : "Looking at it from that face…"}
+            {lookStatus(chosen, seenFace, barOf(made))}
           </p>
         )}
+        {fuller && <p className="status-line muted">{fuller}</p>}
         <PartLines lines={partLinesFor({ timeline, project }, calledOff)} workOut={() => workOut(at)} busy={busy} prefix={endNote(at, count)} />
       </div>
       <Viewer3D
@@ -379,7 +391,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         differenceBelow={faceView ? undefined : seenBelow?.difference}
         differenceBelowKinds={faceView ? undefined : seenBelow?.kinds}
         rings={faceView ? undefined : rings}
-        lookFaces={choices.length > 0 ? { choices, chosen, onChoose: setLooked } : undefined}
+        lookFaces={choices.length > 0 ? { choices, chosen: typeof chosen === "number" && !faceView ? null : chosen, onChoose: setLooked } : undefined}
         ringed={ringedPlace}
         smallest={result.smallest}
         scope={step ? `tl:${step.stepId}` : undefined}

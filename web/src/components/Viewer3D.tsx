@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { Face, PocketPreview } from "../core/types";
+import type { PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, gridBox, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
 import "./axis3d.css";
-import { axisCaption, axisView, axisZero, boxDistance } from "../model/axisView";
+import { axisCaption, axisView, axisZero, boxDistance, isSlantLie } from "../model/axisView";
 import { barOf } from "../state/axisWords";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { addAxisLabels } from "./axisLabels";
 import { AXIS_METAL, buildAxis } from "./axisScene";
-import type { LookChoice } from "../model/lookFaces";
+import type { Look, LookButton } from "../model/lookViews";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
 import { cameraPlan, fittedCamera, keepAt, type V3 } from "../model/turnCamera";
@@ -118,10 +118,10 @@ interface Props {
   /** Where the work origin lies on the board shown: the default is bottom left, on the top face. */
   origin?: Origin;
   /**
-   * Beside Above and Below, the faces the stock can be looked at from where the list has cut from them (`lookChoices`): one choice each,
-   * the one chosen pressed (null: Above or Below, the camera's). The view shown is then that face's (`seenFrom`), made by the caller.
+   * Beside Above and Below, the faces or angles the stock can be looked at from where the list has cut from them (`lookButtons`): one
+   * choice each, the one chosen pressed (null: Above or Below, the camera's). The view shown is then that one, made by the caller.
    */
-  lookFaces?: { choices: LookChoice[]; chosen: Face | null; onChoose: (face: Face | null) => void };
+  lookFaces?: { choices: LookButton[]; chosen: Look | null; onChoose: (look: Look | null) => void };
   /** Which file this is, as the alert that lists its rapid moves names it (`AppState.rapidHand`): without it no move is put in hand from here. */
   scope?: string;
 }
@@ -174,7 +174,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
   const designDepth = made.design ? made.design.height * made.design.scale : 0;
   const axisKey =
-    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie)) : "null";
+    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height)) : "null";
   // The same sizes give the same object, so that the view is not made anew for nothing.
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof axisView>, [axisKey]);
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);
@@ -359,7 +359,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // Dimensions: lines in the scene, with labels laid over the canvas so that they stay upright.
     // On the axis the zero is the axis', X0 by the headstock, and not a corner of the stock.
     const zero = axisZero(made, preview.built.stock.height, thickness);
-    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness, zero && axis && axis.x0 !== null ? [axis.x0, axis.y, axis.z] : zero, barOf(made) === "round");
+    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness, zero && axis && axis.x0 !== null ? [axis.x0, axis.y, axis.z] : zero, barOf(made) === "round", isSlantLie(lie));
     dims.group.visible = dimensionsOn.current;
     scene.add(dims.group);
     const overlay = document.createElement("div");
@@ -697,7 +697,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
         {(hasUnder || (lookFaces?.choices.length ?? 0) > 0) && (
           <span className="look-from">
             Look from
-            <span className="seg wrap" role="group" aria-label="Look at the stock from above, from below or from a face it was cut from">
+            <span className="seg wrap" role="group" aria-label={`Look at the stock from above, from below or from ${typeof lookFaces?.choices[0]?.look === "number" ? "an angle it was cut at" : "a face it was cut from"}`}>
               {(["above", "below"] as const)
                 .filter((side) => side === "above" || hasUnder)
                 .map((side) => (
@@ -715,12 +715,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
                 ))}
               {lookFaces?.choices.map((choice) => (
                 <button
-                  key={choice.face}
+                  key={choice.look}
                   type="button"
-                  aria-pressed={lookFaces.chosen === choice.face}
-                  title={`The stock as it stood when the ${choice.label.toLowerCase()} was up, with what was cut from it`}
+                  aria-pressed={lookFaces.chosen === choice.look}
+                  title={choice.title}
                   onClick={() => {
-                    lookFaces.onChoose(choice.face);
+                    lookFaces.onChoose(choice.look);
                     look.current("above");
                   }}
                 >
@@ -804,9 +804,9 @@ const AXIS_COLORS ={ x: "#c0392b", y: "#1d8a4c", z: "#2f5fd0" } as const;
  * The dimension lines of the part and the axes at the work origin. Drawn over
  * everything else, so that the stock never hides them.
  */
-/** `zero`: the work origin where it is not the board's (`axisZero`), null for none shown. `roundBar`: said across, and no Y. */
-function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number, zero?: Vec3 | null, roundBar = false): DimensionView {
-  const { marks, outlines } = dimensionMarks(preview.built, roundBar);
+/** `zero`: the work origin where it is not the board's (`axisZero`), null for none shown. `roundBar`: said across, and no Y. `slant`: see `dimensionMarks`. */
+function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number, zero?: Vec3 | null, roundBar = false, slant = false): DimensionView {
+  const { marks, outlines } = dimensionMarks(preview.built, roundBar, slant);
   const gap = reach * 0.07;
   const points: number[] = [];
   const labels: DimensionView["labels"] = [];
