@@ -24,6 +24,10 @@ describe("the air mark", () => {
     const warnings = ["9 of its 10 minutes of cutting run where the material is gone already when the list gets here."];
     expect(airMark({ feedMinutes: 10.2, airMinutes: 8.6, warnings })).toEqual({ text: "9 of 10 min in the air", title: warnings[0] });
   });
+  it("takes the core's sentence of a bar at a slant, where there was no material", () => {
+    const said = ["25.31 of its 28.12 minutes of cutting run where there is no material when the list gets here."];
+    expect(airMark({ feedMinutes: 28.12, airMinutes: 25.31, warnings: said })?.title).toBe(said[0]);
+  });
   it("is not there under the rule, or without numbers", () => {
     expect(airMark({ feedMinutes: 10, airMinutes: 4, warnings: [] })).toBeNull();
     expect(airMark({ warnings: [] })).toBeNull();

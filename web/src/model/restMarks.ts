@@ -21,7 +21,8 @@ const minutes = (n: number) => String(Math.round(n));
 /** "9 of 10 min in the air" on a step that carries the air warning; the core's sentence is its title. */
 export function airMark(step: Pick<TimelineStep, "feedMinutes" | "airMinutes" | "warnings">): RowMark | null {
   if (!airHeavy(step.feedMinutes, step.airMinutes)) return null;
-  const said = step.warnings.find((w) => w.includes("where the material is gone already"));
+  // The core's sentence: at a slant and on a round bar it says there is no material, not that it is gone.
+  const said = step.warnings.find((w) => w.includes("where the material is gone already") || w.includes("where there is no material"));
   return { text: `${minutes(step.airMinutes!)} of ${minutes(step.feedMinutes!)} min in the air`, title: said ?? "Most of its cutting runs where the material is gone already." };
 }
 
