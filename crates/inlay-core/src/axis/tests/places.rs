@@ -51,7 +51,7 @@ pub(super) fn refused(p: &Project) -> Vec<String> {
 }
 
 /// The step and its list give a file, the same one made again.
-fn is_built(p: &Project) {
+pub(super) fn is_built(p: &Project) {
     let text = || {
         let t = timeline(p).unwrap();
         assert!(t.steps[1].errors.is_empty() && t.files[0].complete && t.files[0].errors.is_empty(), "{:?} {:?}", t.steps[1].errors, t.files[0].errors);
@@ -161,14 +161,14 @@ fn the_stretch_in_the_jaws_is_not_cut_where_the_tool_passes_over_them() {
 }
 
 /// The places of the bar as it lies at `degrees`, and its bit in the holder.
-fn places_at(degrees: f64) -> (Places, Vec<ProgramTool>, f64) {
+pub(super) fn places_at(degrees: f64) -> (Places, Vec<ProgramTool>, f64) {
     let p = pocketed(degrees, DRAWN, from_x(30.0), true);
     let size = crate::turn::lies(&p)[1].size(SIZE);
     let tools = vec![ProgramTool { number: 1, tool: p.tools[0].clone() }];
     (Places::of(&p, size).unwrap().unwrap(), tools, size[2])
 }
 
-fn moves(through: &[P3], rapid: bool) -> Vec<Segment> {
+pub(super) fn moves(through: &[P3], rapid: bool) -> Vec<Segment> {
     let line = |k: usize| k as u32 + 1;
     through.windows(2).enumerate().map(|(k, w)| Segment { from: w[0], to: w[1], rapid, feed: 600.0, tool: 1, rpm: 12000, line: line(k) }).collect()
 }

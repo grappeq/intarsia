@@ -10,6 +10,7 @@ use std::collections::HashMap;
 mod holder;
 pub use holder::{Holder, Least, CLEARANCE};
 mod places;
+pub(crate) use places::{kept, least, over_a_bit};
 pub use places::{Place, SAME};
 mod problem;
 pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID};

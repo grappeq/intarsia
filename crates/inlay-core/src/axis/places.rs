@@ -12,14 +12,17 @@
 //! Every move is held against both, rapids too, the tool as wide as its
 //! widest, shank and all, from its tip up. The stretch of the bar in the
 //! chuck is material no step may cut, also where the bar is wider than the
-//! chuck and the tool passes well over the jaws.
+//! chuck and the tool passes well over the jaws. It is cut where the tool
+//! reaches below the bar's own surface ([`Shape`]), which on a round bar
+//! falls away from the crown.
 
-use super::{said, InFile, Widest};
+use super::{said, BarShape, InFile, Widest};
 use crate::gcode::Segment;
 use crate::project::Project;
-use crate::sim::{Place, SAME};
+use crate::sim::{kept, least, Place, SAME};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
+use crate::views::Shape;
 
 /// The two places of a bar as it lies with a side up.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,9 +37,12 @@ pub(crate) struct Places {
     pub(crate) widest: (Widest, f64),
     /// How far over the axis the holder's underside is with Z fully up, mm.
     pub(crate) top: f64,
-    /// How much of the bar is in the chuck, mm, and how wide it lies.
+    /// How much of the bar is in the chuck, mm, how wide and how high it
+    /// lies, and its shape as it lies.
     in_chuck: f64,
     across: f64,
+    high: f64,
+    shape: Shape,
 }
 
 /// The nearest a file's tools come to a place.
@@ -66,6 +72,11 @@ impl Places {
             top: module.axis_below_top.ok_or(super::AXIS_BELOW_TOP)?,
             in_chuck,
             across: size[1],
+            high: size[2],
+            shape: match bar.shape {
+                BarShape::Rectangular => Shape::Rectangular { deep: size[1], thick: size[2] },
+                BarShape::Round => Shape::Round { diameter: size[2] },
+            },
         }))
     }
 
@@ -85,13 +96,13 @@ impl Places {
             let arriving = last.replace(s.tool) != Some(s.tool);
             for (place, nearest) in places.iter().zip(&mut nearest) {
                 let Some(place) = place else { continue };
-                let than = |nearest: &Option<Pass>| nearest.as_ref().map_or(self.keep - SAME, |pass| pass.near);
+                let than = |nearest: &Option<Pass>| nearest.as_ref().map_or(kept(self.keep), |pass| pass.near);
                 let over = place.over(s.from[2]);
                 if arriving && over < than(nearest) {
                     *nearest = Some(Pass { near: over, tool, arriving });
                 }
                 // Once it is hit nothing is nearer.
-                if than(nearest) > SAME {
+                if nearest.as_ref().is_none_or(|pass| pass.near > SAME) {
                     if let Some(near) = place.nearer(than(nearest), radius, s.from, s.to) {
                         *nearest = Some(Pass { near, tool, arriving: false });
                     }
@@ -121,25 +132,33 @@ impl Places {
         }
         // Down, so that it is never said to pass as far off as is kept.
         let tenths = ((pass.near + SAME) * 10.0).floor() / 10.0;
-        let near = if tenths > 0.0 { said(tenths) } else { "less than 0.1".to_string() };
+        let near = if tenths > 0.0 {
+            said(tenths)
+        } else if self.keep < 0.1 {
+            said((pass.near * 1000.0 + 1e-6).floor() / 1000.0)
+        } else {
+            "less than 0.1".to_string()
+        };
         if pass.arriving {
             return format!("\"{name}\" goes across {near} mm over {what} after it is put in, and {keep} mm are kept off {it}: raise the safe height.");
         }
         format!("\"{name}\" passes {near} mm from {what}, and {keep} mm are kept off {it}.")
     }
 
-    /// Whether the move `s` cuts below the top of the bar where the chuck
-    /// holds it, with `tool` as wide as it is at the bar's top.
+    /// Whether the move `s` cuts below the bar's own surface where the chuck
+    /// holds it, with `tool` as wide all the way down as it is at the top of
+    /// the bar: that errs to the safe side by less than its width.
     fn cuts_in_the_jaws(&self, s: &Segment, tool: &Tool) -> bool {
         let deepest = -s.from[2].min(s.to[2]);
-        if s.rapid || deepest <= SAME {
+        if s.rapid || deepest <= SAME || self.in_chuck <= SAME {
             return false;
         }
         let r = tool.profile().radius_at(deepest) - SAME;
-        // The stretch of the move, from 0 to 1, that is within every bound.
+        // The stretch of the move, from 0 to 1, that is within every bound:
+        // over the bar's stretch in the jaws, of which none is before X 0.
         let bounds = [
-            (s.from[2], s.to[2], -SAME),
             (s.from[0], s.to[0], self.in_chuck + r),
+            (-s.from[0], -s.to[0], r),
             (s.from[1], s.to[1], self.across + r),
             (-s.from[1], -s.to[1], r),
         ];
@@ -154,7 +173,18 @@ impl Places {
             };
             (a <= b).then_some((a, b))
         });
-        within.is_some()
+        let Some((first, last)) = within else {
+            return false;
+        };
+        // How far the tip is over the highest of the bar's surface under the
+        // tool. That surface is highest at its middle and curves down to both
+        // sides, or is level, so along the move this has one least.
+        let over = |t: f64| {
+            let [y, z] = [1, 2].map(|k| s.from[k] + (s.to[k] - s.from[k]) * t);
+            let off = ((y - self.across / 2.0).abs() - r).max(0.0);
+            z + self.high / 2.0 - self.shape.roof_at(off)
+        };
+        least(first, last, over).1 < -SAME
     }
 }
 

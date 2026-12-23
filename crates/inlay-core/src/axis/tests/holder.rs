@@ -18,21 +18,21 @@ use crate::turn::tests::edges::SIZE;
 /// the bar turned to `degrees`: seen 44.03 across at 0 and 180, its middle
 /// 22.015 up the page, and 16.02 at 90 and 270, its middle at 8.01, where
 /// the ends of `from_x` and `up_to_x`, from 3 to 13, are already.
-fn over_the_middle(degrees: f64, outer: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+pub(super) fn over_the_middle(degrees: f64, outer: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     let by = if degrees % 180.0 == 0.0 { 14.0 } else { 0.0 };
     outer.into_iter().map(|[x, y]| [x, y + by]).collect()
 }
 
 /// `p` with a bit `length` long of which nothing else is known, gripped by
 /// 10 mm, in a holder 20 across, and the axis `top` under the top of Z.
-fn bit(mut p: Project, length: f64, top: f64) -> Project {
+pub(super) fn bit(mut p: Project, length: f64, top: f64) -> Project {
     (p.tools[0].flute_length, p.tools[0].length) = (None, Some(length));
     p.machine.min_grip = Some(10.0);
     p.machine.axis.as_mut().unwrap().axis_below_top = Some(top);
     p
 }
 
-fn one(list: &[StickOut]) -> (Option<f64>, Option<f64>, bool) {
+pub(super) fn one(list: &[StickOut]) -> (Option<f64>, Option<f64>, bool) {
     let [StickOut { least, most, fits, .. }] = list else { panic!("{list:?}") };
     (*least, *most, *fits)
 }
@@ -98,11 +98,11 @@ fn a_bit_too_short_for_its_holder_to_keep_off_them_gives_no_file() {
         let chuck = |length: f64| bit(pocketed(degrees, region, over_the_middle(degrees, from_x(HELD + 3.0)), false), length, 120.0);
         let (length, least) = if flat { (42.0, 33) } else { (28.0, 19) };
         let p = tailstock(length);
-        assert_eq!(refused(&p), [format!("The holder of {} would hit the tailstock, or pass nearer than the 2 mm kept off it: the bit must stick out at least {least} mm, but it is {length} mm long and the holder grips at least 10 mm.", name(&p))]);
+        assert_eq!(refused(&p), [format!("The holder of {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least {least} mm, but it is {length} mm long and the holder grips at least 10 mm.", name(&p))]);
         build(&tailstock(length + 1.0), "cut", Part::Pocket).unwrap();
         let (length, least) = if flat { (32.0, 23) } else { (18.0, 9) };
         let p = chuck(length);
-        assert_eq!(refused(&p), [format!("The holder of {} would hit the chuck's jaws, or pass nearer than the 2 mm kept off them: the bit must stick out at least {least} mm, but it is {length} mm long and the holder grips at least 10 mm.", name(&p))]);
+        assert_eq!(refused(&p), [format!("The holder of {} would pass nearer than the 2 mm kept off the chuck's jaws: the bit must stick out at least {least} mm, but it is {length} mm long and the holder grips at least 10 mm.", name(&p))]);
         build(&chuck(length + 1.0), "cut", Part::Pocket).unwrap();
     }
 }
@@ -113,7 +113,7 @@ fn a_bit_too_short_for_its_holder_to_keep_off_them_gives_no_file() {
 fn a_machine_too_low_for_the_holder_to_keep_off_the_tailstock_gives_no_file() {
     let at = |top: f64| bit(pocketed(180.0, UNDER, over_the_middle(180.0, up_to_x(SIZE[0] - 3.0)), true), 60.0, top);
     let p = at(72.0);
-    assert_eq!(refused(&p), [format!("The holder of {} would hit the tailstock, or pass nearer than the 2 mm kept off it: the bit must stick out at least 33 mm, and at most 32 mm for the Carvera Air to lift it 40 mm over the 4th axis, clear of the tailstock, with Z fully up.", name(&p))]);
+    assert_eq!(refused(&p), [format!("The holder of {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 33 mm, and at most 32 mm for the Carvera Air to lift it 40 mm over the 4th axis, clear of the tailstock, with Z fully up.", name(&p))]);
     says(&at(73.0), Some(32.99), 33.0, "33 to 33");
 }
 
@@ -127,6 +127,34 @@ fn the_spindle_over_the_holder_is_kept_off_them_too() {
     assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(0.0), Some(50.0), true));
     (p.machine.holder_height, p.machine.spindle_diameter) = (Some(20.0), Some(60.0));
     assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(12.99), Some(50.0), true));
+}
+
+/// What would hit is said, and that it would, by how far the bit can stick
+/// out. The holder's underside must be 35 - 4.01 = 30.99 over the tip not to
+/// hit the tailstock, and 32.99 to keep 2 off it; the spindle, 20 further
+/// up, asks 10.99 and 12.99.
+#[test]
+fn it_is_said_which_of_the_two_would_hit_and_which_would_pass_too_near() {
+    let at = |beside: f64, holder: f64, spindle: bool, length: f64| {
+        let mut p = bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - beside)), true), length, 120.0);
+        p.machine.holder_diameter = Some(holder);
+        if spindle {
+            (p.machine.holder_height, p.machine.spindle_diameter) = (Some(20.0), Some(60.0));
+        }
+        let [why] = refused(&p).try_into().unwrap();
+        let (said, rest) = why.split_once(": ").unwrap();
+        assert!(rest.starts_with("the bit must stick out at least "), "{why}");
+        said.replace(&name(&p), "it")
+    };
+    // 10 of each length is gripped.
+    let near = " would pass nearer than the 2 mm kept off the tailstock";
+    assert_eq!(at(3.0, 20.0, false, 40.0), "The holder of it would hit the tailstock");
+    assert_eq!(at(3.0, 20.0, false, 41.5), format!("The holder of it{near}"));
+    // Out of the holder's reach, 5 in radius, and in the spindle's, 30.
+    assert_eq!(at(13.0, 10.0, true, 20.0), "The spindle over it would hit the tailstock");
+    assert_eq!(at(13.0, 10.0, true, 22.0), format!("The spindle over it{near}"));
+    // Both reach it, and the holder is what asks the most.
+    assert_eq!(at(3.0, 20.0, true, 20.0), "The holder of it would hit the tailstock");
 }
 
 /// What the simulation asks of the bar is held beside what the tailstock

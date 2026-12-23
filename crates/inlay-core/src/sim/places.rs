@@ -19,6 +19,21 @@ use crate::toolpath::P3;
 /// file is written to the micrometre.
 pub const SAME: f64 = 0.001;
 
+/// Nearer than this a pass does not keep `keep`: that much less [`SAME`], or
+/// half of it where so little is kept. More than nothing for any `keep`, so
+/// that what hits a place never keeps off it.
+pub(crate) fn kept(keep: f64) -> f64 {
+    keep - SAME.min(keep / 2.0)
+}
+
+/// What stands over a bit held in `holder`, as upright cylinders: how wide
+/// each is from its middle, and how far over the holder's underside it
+/// begins. The holder, never narrower than the bit's `shank` across, and the
+/// spindle over it.
+pub(crate) fn over_a_bit(holder: Holder, shank: f64) -> [Option<(f64, f64)>; 2] {
+    [Some((holder.radius.max(shank / 2.0), 0.0)), holder.spindle.map(|(height, radius)| (radius, height))]
+}
+
 /// A cylinder along X that no tool goes near.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {
@@ -86,20 +101,14 @@ impl Place {
         (z - self.middle[1] - self.radius).max(0.0)
     }
 
-    /// How far a bit must stick out of `holder` for the holder, never
-    /// narrower than the bit's `shank` across, and the spindle over it to pass the place
-    /// by `keep` on the straight move of the tip from `from` to `to`, mm:
-    /// said only where that is more than `than`. None where they pass beside
-    /// it, however far the bit sticks out.
-    pub fn least_out(&self, keep: f64, holder: Holder, shank: f64, from: P3, to: P3, than: f64) -> Option<f64> {
-        let own = self.asked(keep, holder.radius.max(shank / 2.0), 0.0, from, to, than.max(0.0));
-        let spindle = holder.spindle.and_then(|(height, radius)| self.asked(keep, radius, height, from, to, own.unwrap_or(than).max(0.0)));
-        spindle.or(own)
-    }
-
-    /// As [`Self::least_out`], of one cylinder of `radius` that begins `up`
-    /// over the holder's underside.
-    fn asked(&self, keep: f64, radius: f64, up: f64, from: P3, to: P3, than: f64) -> Option<f64> {
+    /// How far a bit must stick out of its holder for one of what stands
+    /// [`over_a_bit`], `radius` from its middle and `up` over the holder's
+    /// underside, to pass the place by `keep` on the straight move of the
+    /// tip from `from` to `to`, mm: said only where that is more than `than`
+    /// and than 0. None where it passes beside the place, however far the
+    /// bit sticks out.
+    pub fn least_out(&self, keep: f64, (radius, up): (f64, f64), from: P3, to: P3, than: f64) -> Option<f64> {
+        let than = than.max(0.0);
         let all = self.of_all(from, to);
         let lowest = from[2].min(to[2]) - self.middle[1];
         let round = (self.radius + keep).powi(2) - (all.beside - radius).max(0.0).powi(2);
@@ -116,7 +125,7 @@ impl Place {
         let low = |t: f64| Stand { over: 0.0, ..self.stand(on(from, to, t)) };
         let near = |t: f64| self.nearest_round(low(t), radius).1;
         let (nearest, by) = least(0.0, 1.0, near);
-        let kept = keep - SAME;
+        let kept = kept(keep);
         if by >= kept {
             return None;
         }
@@ -169,7 +178,7 @@ fn on(from: P3, to: P3, t: f64) -> P3 {
 
 /// Where between `low` and `high` `f` is least, and that least: `f` falls to
 /// it and rises after, level nowhere else.
-fn least(low: f64, high: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
+pub(crate) fn least(low: f64, high: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
     const GOLDEN: f64 = 0.618_033_988_749_894_9;
     let (mut a, mut b) = (low, high);
     let (mut c, mut d) = (b - GOLDEN * (b - a), a + GOLDEN * (b - a));

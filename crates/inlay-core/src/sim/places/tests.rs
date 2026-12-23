@@ -113,7 +113,10 @@ fn holder(radius: f64) -> Holder {
 
 #[test]
 fn a_holder_over_a_place_asks_what_is_worked_out_by_hand() {
-    let out = |holder: Holder, shank: f64, from: P3, to: P3| TAILSTOCK.least_out(2.0, holder, shank, from, to, 0.0);
+    let out = |holder: Holder, shank: f64, from: P3, to: P3| {
+        let each = over_a_bit(holder, shank).into_iter().flatten().filter_map(|one| TAILSTOCK.least_out(2.0, one, from, to, 0.0));
+        each.fold(None, |most: Option<f64>, one| Some(most.map_or(one, |most| most.max(one))))
+    };
     // The tip 12 below the top of the tailstock's round, at Z 27, and 10 mm
     // before it: the holder reaches over it, and must be 2 over it.
     let at = |x: f64, z: f64| [x, 20.0, z];
@@ -133,7 +136,7 @@ fn a_holder_over_a_place_asks_what_is_worked_out_by_hand() {
     // A spindle 8 over the holder's underside, said only past what is asked.
     let spindle = Holder { radius: 5.0, spindle: Some((8.0, 30.0)) };
     is(out(spindle, 3.0, at(60.0, 15.0), at(60.0, 15.0)).unwrap(), 6.0);
-    assert_eq!(TAILSTOCK.least_out(2.0, spindle, 3.0, at(60.0, 15.0), at(60.0, 15.0), 6.5), None);
+    assert_eq!(TAILSTOCK.least_out(2.0, (30.0, 8.0), at(60.0, 15.0), at(60.0, 15.0), 6.5), None);
     // High over it a bit that sticks out nothing passes.
     assert_eq!(out(holder(12.5), 3.0, at(90.0, 30.0), at(90.0, 30.0)), None);
 }
@@ -151,7 +154,7 @@ fn what_a_holder_asks_is_enough_and_no_more_than_that() {
             let lift = |p: P3| [p[0], p[1], p[2] + by];
             near(CHUCK, radius, lift(from), lift(to))
         };
-        match CHUCK.least_out(2.0, holder(radius), 3.0, from, to, 0.0) {
+        match CHUCK.least_out(2.0, (radius, 0.0), from, to, 0.0) {
             Some(least) => {
                 asked += 1;
                 assert!(up(least) >= 2.0 - SAME - 1e-6, "{k}: {}", up(least));
@@ -161,4 +164,26 @@ fn what_a_holder_asks_is_enough_and_no_more_than_that() {
         }
     }
     assert!(asked > 150, "{asked}");
+}
+
+/// However little is kept, a holder that would hit a place is asked to be
+/// out of it, and is then: the clearance it keeps is more than nothing.
+#[test]
+fn a_holder_that_would_hit_is_asked_out_however_little_is_kept() {
+    let mut chance = Chance(23);
+    let mut asked = 0;
+    for k in 0..300 {
+        let (from, to) = (chance.point(), chance.point());
+        let radius = chance.between(4.0, 15.0);
+        let keep = [0.002, 0.001, 0.0004][k % 3];
+        let up = |by: f64| near(CHUCK, radius, [from[0], from[1], from[2] + by], [to[0], to[1], to[2] + by]);
+        match CHUCK.least_out(keep, (radius, 0.0), from, to, 0.0) {
+            Some(least) => {
+                asked += 1;
+                assert!(up(least) >= keep / 2.0 - 1e-6, "{k}: {}", up(least));
+            }
+            None => assert!(up(0.0) >= keep / 2.0 - 1e-6, "{k}: {}", up(0.0)),
+        }
+    }
+    assert!(asked > 80, "{asked}");
 }

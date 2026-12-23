@@ -106,7 +106,7 @@ enum Why {
     Edges { neck: bool },
     /// On the 4th axis, the holder or the spindle kept off the chuck or the
     /// tailstock.
-    Place(on_axis::Off),
+    Place,
 }
 
 /// What sets the most.
@@ -416,7 +416,7 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
             grips(length, grip)
         ),
         // Neither bounds a bit on the bed, and on the axis it is said there.
-        (Why::Place(_), _) | (_, Cap::Change) => {
+        (Why::Place, _) | (_, Cap::Change) => {
             format!("Internal error: no seating of \"{name}\" works, for what holds on the 4th axis alone.")
         }
     })
@@ -530,7 +530,7 @@ pub(crate) fn of_heights(
         let heights = heights(interpreted, t.number, &thick, axis.is_some());
         let b = bounds(machine, &t.tool, heights, None, axis.map(|axis| (axis, t.number)));
         faults.extend(match axis {
-            Some(axis) => axis.fault(&b, &t.tool, machine),
+            Some(axis) => axis.fault(&b, t, machine),
             None => fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word),
         });
         lines.push((t.number, header_line(t.number, Some((&b, &t.tool)))));
@@ -590,7 +590,7 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
         let heights = heights(&built.interpreted, t.number, &thick, axis.is_some());
         let b = bounds(machine, &t.tool, heights, Some(holder), axis.map(|axis| (axis, t.number)));
         let why = match axis {
-            Some(axis) => axis.fault(&b, &t.tool, machine),
+            Some(axis) => axis.fault(&b, t, machine),
             None => fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word),
         };
         if let Some(message) = why {
