@@ -4,7 +4,7 @@
 // core's `facePage`.
 
 import type { BarShape, Face, Ring } from "../core/types";
-import { axisLieWords } from "../state/axisList";
+import { axisLieWords, slantMm } from "../state/axisList";
 import { fmt } from "../state/model";
 import { PAGE_LIE, sizeLying } from "./lie";
 import { faceShort } from "./lie";
@@ -79,7 +79,7 @@ export const slantNote = (side: number, angle: number): string => `Side ${side}:
 
 /** The sizes under the page of a slant, which are the core's. */
 export const slantSize = (size: readonly [number, number, number], bar: BarShape): string =>
-  bar === "round" ? `${fmt(size[0])} mm long, ${fmt(size[1])} across` : `${fmt(size[0])} mm long, ${fmt(size[1])} wide, ${fmt(size[2])} tall as it stands`;
+  bar === "round" ? `${slantMm(size[0])} mm long, ${slantMm(size[1])} across` : `${slantMm(size[0])} mm long, ${slantMm(size[1])} wide, ${slantMm(size[2])} tall as it stands`;
 
 /** Why Edit is greyed at a slant. */
 export const slantGreyed = (angle: number): string => `Drawing at ${angle}° comes later`;

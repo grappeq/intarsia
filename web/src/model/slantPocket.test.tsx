@@ -34,6 +34,7 @@ import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject, newStepOn } from "../state/
 import { sidesQuestion } from "../state/sidesAsked";
 import { stepWhereBy } from "../state/stepWhere";
 import { initial, reducer, type AppState } from "../state/store";
+import { slantSize } from "./edgeView";
 import { createAngleKeeper } from "./angleShapes";
 import { blockPart } from "./edgeMesh";
 import { levelsOf } from "./levels";
@@ -188,5 +189,11 @@ describe("an edge's page", () => {
     } finally {
       seen.app = null;
     }
+  });
+});
+
+describe("the footer of a slant's page", () => {
+  it("rounds as the heading does, to a tenth", () => {
+    expect(slantSize([120, 44.641016, 37.32], "rectangular")).toBe("120 mm long, 44.6 wide, 37.3 tall as it stands");
   });
 });
