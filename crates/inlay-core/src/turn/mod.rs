@@ -147,14 +147,16 @@ pub fn key(project: &Project, index: usize) -> String {
 /// beside what [`key`] says: "part", and before the first turn of a list
 /// that has one, the side too, which the file's name and header say
 /// ([`FileSide`]) though its cuts are the same. After the first turn [`key`]
-/// holds the side already.
+/// holds the side already. On the 4th axis, whether the step is the first
+/// that cuts as well, which its file says too ([`crate::axis::KEEP_A0`]).
 pub fn part_key(project: &Project, index: usize) -> String {
     let stretches = stretches(project);
     let turned = stretches.last().is_some_and(|last| *last > 0);
-    match stretches.get(index) {
+    let word = match stretches.get(index) {
         Some(0) if turned => format!("part|{}", side_name(1)),
         _ => "part".to_string(),
-    }
+    };
+    if project.base.held.on_axis() && crate::axis::is_first_cut(project, index) { word + "|first" } else { word }
 }
 
 /// The project as the material lies at step `index`, to build that step
@@ -379,31 +381,38 @@ pub fn one_stretch(project: &Project, step_ids: &[String]) -> Result<(), Vec<Str
 ///
 /// After a turn whose origin is a locator hole, the file of the stock is
 /// measured from the hole in X and Y, and says so ([`crate::locate`]).
+///
+/// A file on the 4th axis says what is true of a bar there instead, in a
+/// list with no turn too ([`crate::axis::header`]), and what is to be done
+/// before it is run ([`crate::axis::BEFORE_RUN`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileSide {
     lines: Vec<String>,
     name: Option<String>,
     origin: Option<crate::locate::SideOrigin>,
+    /// Of a file on the 4th axis whose steps are all cut from one side: the
+    /// angle the bar is at.
+    angle: Option<crate::axis::Angle>,
+    /// Of a file on the 4th axis: what is to be done before it is run.
+    before_run: Vec<String>,
 }
 
 impl FileSide {
     /// Of the file whose first step stands at `index`.
     pub fn of(project: &Project, index: usize) -> FileSide {
+        if project.base.held.on_axis() {
+            return FileSide::on_axis(project, &[index]);
+        }
         let stretches = stretches(project);
         if stretches.last().is_none_or(|last| *last == 0) {
             return FileSide::default();
         }
         let stretch = stretches.get(index).copied().unwrap_or(0);
         let side = side_name(stretch + 1);
-        // On the 4th axis a file is named by its side; nothing of a turn by
-        // hand, nor of an origin taken anew, is true of it.
-        if project.base.held.on_axis() {
-            return FileSide { name: Some(side), ..FileSide::default() };
-        }
         let up = format!("{} up", crate::heights::capital(&side));
         // Nothing of a turn is true of the first side.
         if stretch == 0 {
-            return FileSide { lines: vec![up], name: Some(side), origin: None };
+            return FileSide { lines: vec![up], name: Some(side), ..FileSide::default() };
         }
         let lies = lies(project);
         let lie = lies[index];
@@ -438,18 +447,35 @@ impl FileSide {
             });
         }
         lines.extend(crate::locate::on_pins(project, index));
-        FileSide { lines, name: Some(side), origin }
+        FileSide { lines, name: Some(side), origin, ..FileSide::default() }
+    }
+
+    /// Of the file on the 4th axis that holds the steps at `places`: named by
+    /// their side where all are cut from one and the list has a turn that
+    /// counts. Nothing of a turn by hand, nor of an origin taken anew, is
+    /// true of it.
+    fn on_axis(project: &Project, places: &[usize]) -> FileSide {
+        let stretches = stretches(project);
+        let turned = stretches.last().is_some_and(|last| *last > 0);
+        let mut sides = places.iter().filter_map(|&at| stretches.get(at));
+        let one = sides.next().filter(|first| sides.all(|side| side == *first));
+        let angles = crate::axis::step_angles(project);
+        FileSide {
+            lines: crate::axis::header(project, places),
+            name: one.filter(|_| turned).map(|side| side_name(side + 1)),
+            origin: None,
+            angle: one.and_then(|_| angles?.get(*places.first()?).map(|step| step.angle)),
+            before_run: crate::axis::before_run(project, places),
+        }
     }
 
     /// Of the file that holds the steps at `places` in the list: that of its
-    /// first ([`FileSide::of`]) where all are cut from one side. A file on
-    /// the 4th axis with steps of several says none.
+    /// first ([`FileSide::of`]), all cut from one side. A file on the 4th
+    /// axis may hold steps of several: it says each in its header, and none
+    /// in its name.
     pub fn of_steps(project: &Project, places: &[usize]) -> FileSide {
-        let stretches = stretches(project);
-        let mut sides = places.iter().filter_map(|&at| stretches.get(at));
-        let first = sides.next();
-        if sides.any(|side| Some(side) != first) {
-            return FileSide::default();
+        if project.base.held.on_axis() {
+            return FileSide::on_axis(project, places);
         }
         FileSide::of(project, places.first().copied().unwrap_or(0))
     }
@@ -457,7 +483,13 @@ impl FileSide {
     /// The file of a board of its own that is measured as the stock's files
     /// are: with these lines in its header and no side, its origin `origin`.
     pub(crate) fn of_board(lines: Vec<String>, origin: crate::locate::SideOrigin) -> FileSide {
-        FileSide { lines, name: None, origin: Some(origin) }
+        FileSide { lines, origin: Some(origin), ..FileSide::default() }
+    }
+
+    /// The angle the bar is at as the file's steps are cut, on the 4th axis:
+    /// None on the bed, and for a file with steps of several sides.
+    pub fn angle(&self) -> Option<crate::axis::Angle> {
+        self.angle
     }
 
     /// The origin's own line of the header, `Z0 = ..., X0 Y0 = ...`, of a
@@ -472,7 +504,8 @@ impl FileSide {
 
     /// Where the file's zero lies on a board `size` large, in the board's
     /// frame, as [`crate::project::WorkOrigin::offset`] has it: in X and Y
-    /// at the place the origin is moved to, where it is.
+    /// at the place the origin is moved to, where it is. Of a file on the bed:
+    /// one on the 4th axis is measured from the axis ([`crate::axis::InFile::zero`]).
     pub fn offset(&self, origin: &crate::project::WorkOrigin, [w, h, t]: [f64; 3], blank: bool) -> [f64; 3] {
         let mut at = origin.offset(w, h, t);
         if let Some(place) = self.origin.as_ref().filter(|_| !blank).and_then(|moved| moved.at) {
@@ -487,6 +520,9 @@ impl FileSide {
 
     /// What is to be done before the file is run of where its origin is.
     pub fn before(&self, blank: bool) -> Vec<String> {
+        if !blank && !self.before_run.is_empty() {
+            return self.before_run.clone();
+        }
         self.origin.as_ref().filter(|_| !blank).map_or_else(Vec::new, |moved| moved.before.clone())
     }
 

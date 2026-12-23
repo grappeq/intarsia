@@ -15,6 +15,10 @@
 //! - Comments on their own line: text after a comment is dropped.
 //! - `F` on the first cutting move after a rapid: a rapid's feed does not carry over.
 //! - No homing, probing or offset commands: the controller does those before the step.
+//! - On the 4th axis (a program that holds a [`Move::Turn`]): a turn is `G0 A`
+//!   and three places, alone on its line, and there is no `G54`, since the
+//!   controller sets the origin in the work coordinates in use, whichever they
+//!   are. [`lint_on_axis`] checks a file of one.
 //!
 //! The header has one comment line per tool, laid out as the Fusion 360 post for
 //! the Carvera writes it. The community controller reads those lines to draw each
@@ -100,14 +104,18 @@ pub fn comment_line(text: &str) -> String {
     format!("({})", clean.trim_end())
 }
 
+/// The program as text. One that holds a [`Move::Turn`] is on the 4th axis
+/// ([`Program::on_axis`]) and is written with no `G54`.
 pub fn write(program: &Program) -> String {
     let mut out = Writer {
         text: String::new(),
         x: None,
         y: None,
         z: None,
+        a: None,
         feed: None,
     };
+    let on_axis = program.on_axis();
 
     out.comment(&program.name);
     for t in &program.tools {
@@ -132,10 +140,12 @@ pub fn write(program: &Program) -> String {
                 out.line(&format!("M6 T{number}"));
                 // The machine moved on its own: position and feed are unknown again.
                 (out.x, out.y, out.z, out.feed) = (None, None, None, None);
+                // Said again after a change, which is read to leave A as it was, not tried.
+                out.a = None;
             }
             Move::SpindleOn { rpm } => {
                 out.line(&format!("S{rpm} M3"));
-                if !work_offset_selected {
+                if !work_offset_selected && !on_axis {
                     out.line("G54");
                     work_offset_selected = true;
                 }
@@ -144,6 +154,8 @@ pub fn write(program: &Program) -> String {
             // Kept to whole seconds, which is all a drilling asks for.
             Move::Dwell { seconds } => out.line(&format!("G4 S{seconds}")),
             Move::RapidXy { to } => out.motion("G0", Some(to[0]), Some(to[1]), None, None, None),
+            Move::RapidZ { z } => out.motion("G0", None, None, Some(z), None, None),
+            Move::Turn { a } => out.turn(a),
             Move::Rapid { to } => {
                 out.motion("G0", Some(to[0]), Some(to[1]), Some(to[2]), None, None)
             }
@@ -186,6 +198,8 @@ struct Writer {
     x: Option<f64>,
     y: Option<f64>,
     z: Option<f64>,
+    /// The angle the file last said, since the last change of tool.
+    a: Option<f64>,
     feed: Option<f64>,
 }
 
@@ -199,6 +213,19 @@ impl Writer {
     /// Writes a comment line. Only characters that cannot upset the parser are kept.
     fn comment(&mut self, text: &str) {
         self.line(&comment_line(text));
+    }
+
+    /// Writes a turn of the 4th axis on a line of its own, unless it is to
+    /// the angle the file last said.
+    fn turn(&mut self, a: f64) {
+        let a = round3(a);
+        if self.a == Some(a) {
+            return;
+        }
+        self.a = Some(a);
+        // A rapid, whose speed does not carry over to the next cut.
+        self.feed = None;
+        self.line(&format!("G0 A{}", fixed3(a)));
     }
 
     /// Writes one motion line with only the axes that change. Arcs always
@@ -269,7 +296,49 @@ fn number(v: f64) -> String {
 
 /// Checks text against the firmware's parsing rules, whatever produced it.
 /// Returns one message per problem, with the line number.
+/// For a file on the bed; one on the 4th axis is [`lint_on_axis`]'s.
 pub fn lint(gcode: &str) -> Vec<String> {
+    lint_lines(gcode, false)
+}
+
+/// As [`lint`], for a file on the 4th axis: an A only as `G0 A` and a number
+/// of three places, alone on its line, within one turn of 0; at least one of
+/// them, since the controller runs a file with none as a flat job and probes
+/// Z on the bar; no choice of work coordinates; and comments of only the
+/// characters [`comment_line`] writes, so that none ends early for another
+/// reader and leaves what could be read as an A.
+pub fn lint_on_axis(gcode: &str) -> Vec<String> {
+    let mut problems = lint_lines(gcode, true);
+    if !gcode.lines().any(|line| crate::gcode::turn_line(line).is_some()) {
+        problems.push("the file has no A word: the controller would run it as a flat job and probe Z on the bar".into());
+    }
+    problems
+}
+
+/// What a line of a file on the 4th axis may not hold, beside what no line may.
+fn axis_problem(line: &str) -> Option<&'static str> {
+    if line.contains('(') {
+        let plain = |c: char| c.is_ascii_alphanumeric() || " .,=+-_/:()".contains(c);
+        return (!line.chars().all(plain)).then_some("a comment on the 4th axis holds a character the post does not write");
+    }
+    let words = || line.split(' ');
+    if words().any(|w| ["G54", "G55", "G56", "G57", "G58", "G59"].iter().any(|g| w.starts_with(g))) {
+        return Some("a file on the 4th axis is cut by the work coordinates in use: no G54 and none like it");
+    }
+    if words().any(|w| w.starts_with("G92.")) {
+        return Some("G92 is not supported or not safe on this firmware");
+    }
+    if line.contains('A') {
+        return match crate::gcode::turn_line(line) {
+            None => Some("an A must be G0 A and a number of three places, alone on its line"),
+            Some(a) if a.abs() > crate::gcode::ONE_TURN => Some("an A must be within one turn of 0"),
+            Some(_) => None,
+        };
+    }
+    None
+}
+
+fn lint_lines(gcode: &str, on_axis: bool) -> Vec<String> {
     let mut problems = Vec::new();
     for (index, line) in gcode.lines().enumerate() {
         let n = index + 1;
@@ -279,6 +348,9 @@ pub fn lint(gcode: &str) -> Vec<String> {
         }
         if !line.is_ascii() {
             fail("contains a non-ASCII character");
+        }
+        if let Some(what) = axis_problem(line).filter(|_| on_axis) {
+            fail(what);
         }
         if let Some(start) = line.find('(') {
             if start != 0 || !line.ends_with(')') || line[1..line.len() - 1].contains(['(', ')']) {

@@ -35,10 +35,15 @@ pub const MEASURED: &str = "This side's files are measured from a locator hole, 
 /// machine's module with no default is not typed.
 pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the top of Z is not known, and it has no default: type it in the machine's settings. No step is cut on the axis without it.";
 
+/// What refuses a step that cuts on the axis where how much of the bar is in
+/// the chuck is not said: where a cut lies along the machine hangs on it.
+pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and it has no default: say how far the bar sticks out of the jaws. No step is cut on the axis without it.";
+
 /// What keeps step `index` from being done as the stock is held, in words:
 /// a turn of the kind the stock does not take, a step under one, and on the
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
-/// step that cuts while a size of the module is missing. None
+/// step that cuts while a size of the module is missing, or how much of the
+/// bar is in the chuck. None
 /// for every step of a project on the bed with no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
@@ -66,6 +71,7 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         (true, Some(_)) => UNDER_BY_HAND,
         (false, Some(_)) => UNDER_TO,
         (true, None) if step.task.cuts() && module_of(project).axis_below_top.is_none() => AXIS_BELOW_TOP,
+        (true, None) if step.task.cuts() && project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none()) => IN_CHUCK,
         (_, None) => return None,
     };
     Some(why.to_string())

@@ -6,6 +6,7 @@
 //! `Built`, in its answer but through [`Gate`]. The tests hold every call to it, and a call added later is
 //! refused by them until it is said to carry a file's text or not.
 
+use inlay_core::axis::Held;
 use inlay_core::build::Built;
 use inlay_core::project::Project;
 use serde_json::Value;
@@ -16,11 +17,14 @@ use serde_json::Value;
 pub(crate) struct Gate {
     /// Why it is not, in words.
     shut: Option<&'static str>,
+    /// How the project's material is held: on the 4th axis a file with no A
+    /// is none to run, whether the text of the others is given out or not.
+    held: Held,
 }
 
 impl Gate {
     pub(crate) fn of(project: &Project) -> Gate {
-        Gate { shut: inlay_core::axis::not_given_out(project) }
+        Gate { shut: inlay_core::axis::not_given_out(project), held: project.base.held }
     }
 
     /// Refuses, with why in one line, where the text is not given out: asked
@@ -29,12 +33,13 @@ impl Gate {
         self.shut.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
-    /// `Built` as JSON. Where the text is not given out `gcode` is empty and
+    /// `Built` as JSON. Where the text is not given out, or the file is none
+    /// to run (`inlay_core::axis::not_to_run`), `gcode` is empty and
     /// `notGivenOut`, which is left out otherwise, says why in one line; all
     /// else of it is as it was built.
     pub(crate) fn built(self, built: &Built) -> Value {
         let mut said = serde_json::to_value(built).expect("core values always serialize");
-        if let Some(why) = self.shut {
+        if let Some(why) = self.shut.or_else(|| inlay_core::axis::not_to_run(self.held, built)) {
             said["gcode"] = "".into();
             said["notGivenOut"] = why.into();
         }

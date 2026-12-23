@@ -6,14 +6,21 @@ use crate::project::{Project, Step, Task};
 use crate::turn::tests::{board, pocket, step};
 use crate::turn::Turn;
 
+mod a_word;
 pub(crate) mod file;
+mod from_the_axis;
 mod joined;
 mod lock;
 mod module;
+mod no_a;
+mod other_steps;
 mod part_way;
+mod past_machine;
 mod run;
+mod says_its_angle;
 mod steps;
 mod stick_out;
+mod words;
 
 /// A turn to an angle, as a step.
 fn to(id: &str, degrees: f64) -> Step {

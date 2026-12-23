@@ -26,6 +26,18 @@ fn range(file: &StockFile) -> (Option<f64>, Option<f64>, bool) {
     (*least, *most, *fits)
 }
 
+/// The list turned by hand, its tool travelling where the one on the axis
+/// does: 30 mm over the axis, 5 over the chuck, which over the face that is
+/// up is that less half of how thick the bar lies.
+fn as_high_by_hand(p: &Project) -> Project {
+    let mut hand = by_hand(p);
+    for (step, lie) in hand.steps.iter_mut().zip(crate::turn::lies(p)) {
+        let safe_height = 30.0 - lie.size(crate::turn::tests::edges::SIZE)[2] / 2.0;
+        step.setup = Some(crate::project::Setup { safe_height, ..Default::default() });
+    }
+    hand
+}
+
 /// The most of the leasts and the least of the mosts of the files by hand:
 /// what one seating of the bit has to keep through all of them.
 fn of_all(files: &[StockFile]) -> (Option<f64>, Option<f64>, bool) {
@@ -51,7 +63,7 @@ fn a_file_of_several_sides_asks_what_the_files_by_hand_ask_together() {
                 }
                 let mut p = held_so(steps, above, travel, length);
                 p.base.origin.z = z;
-                let (axis, hand) = (timeline(&p).unwrap(), timeline(&by_hand(&p)).unwrap());
+                let (axis, hand) = (timeline(&p).unwrap(), timeline(&as_high_by_hand(&p)).unwrap());
                 assert_eq!((axis.files.len(), hand.files.len()), (1, 4));
                 let asked = range(&axis.files[0]);
                 assert_eq!(asked, of_all(&hand.files), "{above} {z:?} {turned_first}");
@@ -83,18 +95,18 @@ fn a_deep_pocket_on_the_deep_side_raises_no_false_fault() {
 }
 
 /// The other way, a bit that fits each side and not both: the pocket at 0
-/// asks 51.98 mm of it, and at 90, 5 mm over 44.03 of material, the holder
-/// 100 over the bed gives 50.97. By hand each file has a seating; the one
-/// file has none, and says so.
+/// asks 51.98 mm of it, and at 90, 7.985 mm over 44.03 of material, the
+/// holder 100 over the bed gives 47.98. By hand each file has a seating; the
+/// one file has none, and says so.
 #[test]
 fn a_bit_that_no_one_seating_takes_round_the_bar_is_refused() {
     let p = held_so(vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 9.0)], 100.0, 36.0, None);
-    let hand = timeline(&by_hand(&p)).unwrap();
+    let hand = timeline(&as_high_by_hand(&p)).unwrap();
     let each: Vec<_> = hand.files.iter().map(range).collect();
-    assert_eq!(each, [(Some(51.98), Some(78.98), true), (Some(28.97), Some(50.97), true)]);
+    assert_eq!(each, [(Some(51.98), Some(61.99), true), (Some(28.97), Some(47.98), true)]);
     let file = &timeline(&p).unwrap().files[0];
     assert!(!file.complete && file.built.is_none());
     let [why] = file.errors.as_slice() else { panic!("{:?}", file.errors) };
     assert!(why.contains("must stick out at least 52 mm for its tip to reach 4 mm below the top of the stock"), "{why}");
-    assert!(why.contains("at most 50.9 mm for the Carvera Air to lift it 5 mm above the stock"), "{why}");
+    assert!(why.contains("at most 47.9 mm for the Carvera Air to lift it 7.9"), "{why}");
 }

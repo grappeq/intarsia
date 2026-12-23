@@ -371,7 +371,8 @@ fn a_file_of_several_sides_says_none_in_its_name() {
     let t = timeline(&p).unwrap();
     let all = t.files[0].built.as_ref().unwrap();
     assert_eq!(all.file_name, "Test-board-01-stock.cnc");
-    assert!(!all.gcode.to_lowercase().contains("side") && !all.gcode.contains("by hand"), "{}", all.gcode);
+    let title = all.gcode.lines().next().unwrap();
+    assert!(!title.to_lowercase().contains("side") && !all.gcode.contains("by hand"), "{}", all.gcode);
     assert_eq!(name(&["top", "back", "under", "front"]).unwrap(), all.file_name);
     assert_eq!(name(&["top", "t90", "back", "t180", "under", "t270", "front"]).unwrap(), all.file_name);
     assert_eq!(name(&["back", "front"]).unwrap(), "Test-board-03-back-and-1-more.cnc");

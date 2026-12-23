@@ -23,6 +23,19 @@ pub enum Move {
     RapidXy {
         to: [f64; 2],
     },
+    /// Straight up or down at full speed to `z`, X and Y as the machine has
+    /// them: straight after a tool change, where the program does not know
+    /// them. In a file on the 4th axis it is how the file itself says the
+    /// height of travel before it turns the bar.
+    RapidZ {
+        z: f64,
+    },
+    /// Turn the 4th axis to `a`, the number the file says: degrees, the
+    /// machine's sign in it, within one turn of 0. Nothing moves in X, Y
+    /// or Z. A program that holds one is on the axis ([`Program::on_axis`]).
+    Turn {
+        a: f64,
+    },
     /// Move at full speed, not cutting.
     Rapid {
         to: P3,
@@ -75,6 +88,14 @@ pub struct Program {
 }
 
 impl Program {
+    /// Whether the program is for the 4th axis: it turns A. Every program
+    /// on the axis that puts a tool in does, to A0 too, and none on the bed.
+    /// One of a step that finds nothing to cut has no A on the axis either,
+    /// and is none to run ([`crate::axis::not_to_run`]).
+    pub fn on_axis(&self) -> bool {
+        self.moves.iter().any(|m| matches!(m, Move::Turn { .. }))
+    }
+
     pub fn tool(&self, number: u32) -> Option<&Tool> {
         self.tools
             .iter()
@@ -304,10 +325,12 @@ pub fn measured_from(moves: &[Move], origin: P3) -> Vec<Move> {
                 at(to);
                 at(center);
             }
+            Move::RapidZ { z } => *z = (*z * 1000.0).round() / 1000.0 - origin[2],
             Move::ToolChange { .. }
             | Move::SpindleOn { .. }
             | Move::SpindleOff
             | Move::Dwell { .. }
+            | Move::Turn { .. }
             | Move::Comment { .. } => {}
         }
     }
@@ -328,9 +351,11 @@ pub fn fit_arcs(moves: &[Move], tolerance: f64) -> Vec<Move> {
             match &moves[i] {
                 Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => at = Some(*to),
                 Move::ToolChange { .. } | Move::RapidXy { .. } => at = None,
+                Move::RapidZ { z } => at = at.map(|[x, y, _]| [x, y, *z]),
                 Move::SpindleOn { .. }
                 | Move::SpindleOff
                 | Move::Comment { .. }
+                | Move::Turn { .. }
                 | Move::Dwell { .. } => {}
             }
             out.push(moves[i].clone());
@@ -443,9 +468,11 @@ pub fn thin(moves: &[Move], tolerance: f64) -> Vec<Move> {
             match &moves[i] {
                 Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => at = Some(*to),
                 Move::ToolChange { .. } | Move::RapidXy { .. } => at = None,
+                Move::RapidZ { z } => at = at.map(|[x, y, _]| [x, y, *z]),
                 Move::SpindleOn { .. }
                 | Move::SpindleOff
                 | Move::Comment { .. }
+                | Move::Turn { .. }
                 | Move::Dwell { .. } => {}
             }
             out.push(moves[i].clone());
