@@ -9,7 +9,8 @@
 // The chuck and the tailstock are drawn as the core says no tool goes (`MaterialHeld.noToolGoes`), so as large as they are checked. How
 // far outward they reach is the page's.
 
-import type { MaterialHeld } from "../core/types";
+import type { MaterialHeld, Project } from "../core/types";
+import { AXIS_DEFAULTS } from "../state/machineAxis";
 
 /** How far the chuck's body is drawn outward from the bar's low end, mm. */
 export const CHUCK_BODY = 46;
@@ -77,7 +78,35 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
     tailstock: tail,
     band,
     circle,
-    x0: held.inChuck === null || held.inChuck === undefined ? null : held.inChuck - held.module.jawsFace.value,
+    x0: axisX0(held.inChuck, held.module.jawsFace.value),
     box: { centre: [(from + to) / 2, y, z], size: [to - from, across, across] },
   };
+}
+
+/** Where the file's X0 stands along the bar, mm from its end in the jaws: the Controller's point, `jawsFace` before the jaws' face. Null where the stretch in the jaws is not said. */
+export const axisX0 = (inChuck: number | null | undefined, jawsFace: number): number | null => (inChuck === null || inChuck === undefined ? null : inChuck - jawsFace);
+
+/** `axisX0` of a project on the 4th axis: undefined on the bed, null where the place is not known. */
+export function axisOriginX(project: Project): number | null | undefined {
+  if (project.base.held !== "axis") return undefined;
+  return axisX0(project.base.inChuck, project.machine.axis?.jawsFace ?? AXIS_DEFAULTS.jawsFace);
+}
+
+/**
+ * The work origin of a bar on the axis in the 3D view's frame, on the axis, for a stock `depth` deep and `thickness` high as it lies.
+ * Undefined on the bed, whose origin is the project's; null where it is not known, and then none is shown: never a corner.
+ */
+export function axisZero(project: Project, depth: number, thickness: number): [number, number, number] | null | undefined {
+  const x = axisOriginX(project);
+  return x === undefined || x === null ? x : [x, depth / 2, -thickness / 2];
+}
+
+/**
+ * The work origin of a bar on the axis in the drawing from above, `depth` mm deep, in the drawing's picture (mm, y downward).
+ * Undefined on the bed, null where it is not known.
+ */
+export function axisDrawingMark(project: Project, depth: number): [number, number] | null | undefined {
+  const x = axisOriginX(project);
+  if (x === undefined || x === null) return x;
+  return [x, depth / 2];
 }

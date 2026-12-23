@@ -137,15 +137,20 @@ export const BEFORE_AXIS = [
   { title: "A0 left where it was", strong: "", begins: /^Leave A0 where it was for the cuts before/, glyph: "M4 8V5a4 4 0 0 1 8 0v3M3 8h10v6H3z" },
 ];
 
+/** The kinds of the lines before a run for this bar: a round one has no face to level, and its A0 is said without it. */
+export function beforeAxisOf(roundBar: boolean): typeof BEFORE_AXIS {
+  return roundBar ? BEFORE_AXIS.map((k) => (k.title.startsWith("A0 set.") ? { ...k, title: "A0 set" } : k)) : BEFORE_AXIS;
+}
+
 /** The lines before a run that are the axis's, each with its kind, in the order they come, and the others. */
-export function splitBeforeAxis(texts: string[], names: string[] = []): { lines: { kind: (typeof BEFORE_AXIS)[number]; sentence: string }[]; rest: string[] } {
+export function splitBeforeAxis(texts: string[], names: string[] = [], roundBar = false): { lines: { kind: (typeof BEFORE_AXIS)[number]; sentence: string }[]; rest: string[] } {
   const lines: { kind: (typeof BEFORE_AXIS)[number]; sentence: string }[] = [];
   const rest: string[] = [];
   for (const text of texts) {
     const sentence = bare(text, names);
-    const kind = BEFORE_AXIS.find((k) => k.begins.test(sentence));
+    const kind = beforeAxisOf(roundBar).find((k) => k.begins.test(sentence));
     if (!kind) rest.push(text);
-    else if (!lines.some((l) => l.kind === kind)) lines.push({ kind, sentence });
+    else if (!lines.some((l) => l.kind.title === kind.title)) lines.push({ kind, sentence });
   }
   return { lines, rest };
 }

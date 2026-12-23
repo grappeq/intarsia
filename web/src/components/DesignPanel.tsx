@@ -73,7 +73,8 @@ import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
 import { isTurn, sideHeadings, tailHeading } from "../state/turn";
-import { addedTurn } from "../state/axis";
+import { addedTurn, largerStock } from "../state/axis";
+import { stockThrough, turnOffer } from "../state/axisWords";
 import { useStepSides } from "../state/useStepSides";
 import { usePickSide } from "../state/pickSide";
 import { insertAt, newStepPlace } from "../model/newStepPlace";
@@ -273,6 +274,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
   const count = drawn.length;
   const box = boxOf(drawn);
   const outside = box !== null && (box[0] < -1e-6 || box[1] < -1e-6 || box[2] > design.width + 1e-6 || box[3] > design.height + 1e-6);
+  const larger = box && largerStock(project, box);
   const machine = project.machine;
   const tooLarge = design.width > machine.travel[0] || design.height > machine.travel[1];
 
@@ -302,9 +304,13 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
           {box && box[0] >= -1e-6 && box[1] >= -1e-6 && (
             <>
               {" "}
-              <button type="button" className="link" onClick={() => setDesign({ width: Math.max(design.width, Math.ceil(box[2])), height: Math.max(design.height, Math.ceil(box[3])) })}>
-                Make the stock large enough
-              </button>
+              {"why" in larger! ? (
+                larger.why
+              ) : (
+                <button type="button" className="link" onClick={() => setDesign(larger!.size)}>
+                  Make the stock large enough
+                </button>
+              )}
             </>
           )}
         </p>
@@ -596,7 +602,7 @@ function StepsSection({ design }: { design: Design }) {
           {(["pocket", "contour", "chamfer", "drill", "thread"] as const).map((type) => choice(type, STEP_LABELS[type], design.regions.length === 0))}
           {choice("facing", "Facing", !facingTaken.ok, facingTaken.ok ? undefined : facingTaken.why)}
         </div>
-        <h4 className="choice-group">By hand</h4>
+        <h4 className="choice-group">{turnOffer(project).group}</h4>
         <div className="choices">
           {project.steps.some((j) => isInlay(j.task)) && (
             <>
@@ -632,7 +638,7 @@ function StepsSection({ design }: { design: Design }) {
           )}
           <button
             className="choice"
-            title={OPERATION_HINTS.turn}
+            title={turnOffer(project).about ?? OPERATION_HINTS.turn}
             onClick={addTurn}
             onPointerEnter={() => setAbout("turn")}
             onPointerLeave={() => setAbout(null)}
@@ -676,7 +682,7 @@ function StepsSection({ design }: { design: Design }) {
         )}
         <p className="hint choice-about">
           {about
-            ? OPERATION_HINTS[about]
+            ? (about === "turn" ? turnOffer(project).about : undefined) ?? OPERATION_HINTS[about]
             : none
               ? "Facing needs no shapes: without any it covers the whole stock. Point at a kind to read what it does."
               : "Point at a kind to read what it does."}
@@ -1471,7 +1477,7 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
       )}
       {past && (
         <p className="hint warn">
-          {fmt(round2(bottom))} mm deep, and the stock is {fmt(thickness)} mm thick.
+          {fmt(round2(bottom))} mm deep, and {stockThrough(project, thickness)}.
         </p>
       )}
       <StartDepthNote start={inlay.startDepth} end={Math.min(bottom, thickness)} what="holes" />
@@ -1591,7 +1597,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
       )}
       {past && inlay.depth !== null && (
         <p className="hint warn">
-          {fmt(inlay.depth)} mm deep, and the stock is {fmt(thickness)} mm thick.
+          {fmt(inlay.depth)} mm deep, and {stockThrough(project, thickness)}.
         </p>
       )}
       <StartDepthNote start={inlay.startDepth} end={inlay.depth ?? thickness} what="cut" />

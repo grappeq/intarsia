@@ -25,6 +25,7 @@ import { DoNotRun } from "./StopMark";
 import { BeforeRun } from "./BeforeRun";
 import { axisFileSummary, takeFiles, whyNotGiven } from "./givenOut";
 import { splitBeforeAxis } from "./noteKinds";
+import { barOf } from "../state/axisWords";
 import { isAxisTurn } from "../state/axisTurn";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import "./givenOut.css";
@@ -331,7 +332,7 @@ export function ExportList() {
   const card = (key: string, lines: Cut[], out: Out | undefined) => {
     // Where the file's stretch lies: the side of its first step, said once a turn counts in the list. Not for a board of its own.
     const why = out?.built ? whyNotGiven(out.built) : null;
-    const before = out?.built && onAxis ? splitBeforeAxis(out.built.before, made.steps.map((s) => s.name)) : null;
+    const before = out?.built && onAxis ? splitBeforeAxis(out.built.before, made.steps.map((s) => s.name), barOf(made) === "round") : null;
     const marked = before ? before.rest : (out?.built?.before ?? []);
     const said = out && out.built && !onAxis && lines[0].run !== null ? fileSideLines(sides.find((s) => s.stepId === lines[0].stepId), sides, originOf(made.base.origin), made.base.thickness, made.design ? [made.design.width * made.design.scale, made.design.height * made.design.scale, made.base.thickness] : undefined) : null;
     return (

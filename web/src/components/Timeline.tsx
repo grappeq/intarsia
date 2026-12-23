@@ -27,6 +27,7 @@ import { PartLines } from "./PartLines";
 import { RapidAlert } from "./RapidAlert";
 import { ChipStop } from "./StopMark";
 import { chipLabels, sideSentence } from "../model/stockSides";
+import { barOf, stockSizeWords } from "../state/axisWords";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
 export function troubled(step: TimelineStep): boolean {
@@ -392,7 +393,7 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
   if (!step) {
     return (
       <p className="status-line" role="status">
-        The stock before anything is done to it: {fmt(made.design?.width ?? 0)} × {fmt(made.design?.height ?? 0)} mm, {fmt(result.thickness)} mm thick.
+        The stock before anything is done to it: {stockSizeWords(made, result.thickness)}.
       </p>
     );
   }
@@ -425,7 +426,7 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
     <>
       <p className="status-line" role="status">
         {stepNoteHead(at, result.steps.length, name, (made.design?.models?.length ?? 0) > 0)}{" "}
-        {sideSentence(result.steps, step) && `${sideSentence(result.steps, step)} `}
+        {sideSentence(result.steps, step, barOf(made)) && `${sideSentence(result.steps, step, barOf(made))} `}
         {seat
           ? `Glued in by hand, its top is ${aboveOrBelow(seat.above)} the surface${
               Math.abs(seat.proud) >= 0.02 ? `, ${fmt(Math.round(Math.abs(seat.proud) * 100) / 100)} mm ${seat.proud > 0 ? "higher" : "lower"} than designed` : ""

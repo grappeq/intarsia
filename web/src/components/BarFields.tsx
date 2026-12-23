@@ -3,22 +3,24 @@
 
 import { useState } from "react";
 import type { Design, Project } from "../core/types";
-import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sticksOut, holdOn, type AxisResult } from "../state/axis";
+import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
 import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
 import { barNote, barPicture, barSizes, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
+import { NOT_TAKEN } from "./numberEntry";
 import "./barFields.css";
 
 /** A change of the bar, and the line it was refused with: said until the project changes. */
-function useTried(): [string | null, (change: (project: Project) => AxisResult) => void] {
+function useTried(): [string | null, (change: (project: Project) => AxisResult) => typeof NOT_TAKEN | void] {
   const { project } = useApp();
   const edit = useAxisEdit();
   const [said, setSaid] = useState<{ line: string; of: Project } | null>(null);
   const tried = (change: (project: Project) => AxisResult) => {
     const line = edit(change);
     setSaid(line === null ? null : { line, of: project });
+    return line === null ? undefined : NOT_TAKEN;
   };
   return [said?.of === project ? said.line : null, tried];
 }
@@ -85,23 +87,31 @@ export function HeldFields() {
 export function BarSizes(props: { design: Design; onDesign: (change: Partial<Design>) => void; onThickness: (thickness: number) => void }) {
   const { project } = useApp();
   const [line, tried] = useTried();
+  const [refused, setRefused] = useState<{ line: string; of: Project } | null>(null);
   const round = (v: number) => Math.round(v * 100) / 100;
+  // A size the bar cannot have is said here and not handed on.
+  const take = (size: Parameters<typeof sized>[1], apply: () => void) => {
+    const made = sized(project, size);
+    setRefused("refused" in made ? { line: made.refused, of: project } : null);
+    if ("refused" in made) return NOT_TAKEN;
+    apply();
+  };
   const field = (size: BarSize) => {
     switch (size) {
       case "length":
-        return <NumberField key={size} deferred label="Length (X)" unit="mm" min={1} value={round(props.design.width)} onChange={(v) => v !== undefined && props.onDesign({ width: v })} />;
+        return <NumberField key={size} deferred label="Length (X)" unit="mm" min={1} value={round(props.design.width)} onChange={(v) => v !== undefined && take({ width: v }, () => props.onDesign({ width: v }))} />;
       case "width":
-        return <NumberField key={size} deferred label="Width (Y)" unit="mm" min={1} value={round(props.design.height)} onChange={(v) => v !== undefined && props.onDesign({ height: v })} />;
+        return <NumberField key={size} deferred label="Width (Y)" unit="mm" min={1} value={round(props.design.height)} onChange={(v) => v !== undefined && take({ height: v }, () => props.onDesign({ height: v }))} />;
       case "thickness":
-        return <NumberField key={size} label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && props.onThickness(v)} />;
+        return <NumberField key={size} deferred label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && take({ thickness: v }, () => props.onThickness(v))} />;
       case "diameter":
-        return <NumberField key={size} deferred label="Diameter" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && tried((p) => setBarDiameter(p, v))} />;
+        return <NumberField key={size} deferred label="Diameter" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => (v === undefined ? undefined : tried((p) => setBarDiameter(p, v)))} />;
     }
   };
   return (
     <>
       <div className="row">{barSizes(project.base.bar === "round" ? "round" : "rectangular").map(field)}</div>
-      <Refused line={line} />
+      <Refused line={line ?? (refused?.of === project ? refused.line : null)} />
     </>
   );
 }

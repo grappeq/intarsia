@@ -74,6 +74,35 @@ export function axisKept(before: Project, after: Project): AxisResult {
   return why && !axisRefusal(before) ? { refused: why } : { project };
 }
 
+/**
+ * The project with its page sized anew (`width`, `height`: of the drawing; `thickness`: of the stock), as the store would keep it, or
+ * why it would not.
+ */
+export function sized(project: Project, size: { width?: number; height?: number; thickness?: number }): AxisResult {
+  const { thickness, ...page } = size;
+  return axisKept(project, {
+    ...project,
+    design: project.design ? { ...project.design, ...page } : project.design,
+    base: thickness === undefined ? project.base : { ...project.base, thickness },
+  });
+}
+
+const ROUND_PAGE = "A round bar's page is as deep as its diameter.";
+
+/**
+ * "Make the stock large enough" for drawn shapes that reach to `box` (their x0, y0, x1, y1, of the drawing): the page's new size, or
+ * why there is none that would hold them: a round bar's page cannot be made deeper, and a bar is at most what the module takes.
+ */
+export function largerStock(project: Project, box: readonly [number, number, number, number]): { size: { width: number; height: number } } | { why: string } {
+  const design = project.design;
+  if (!design) return { why: "There is no drawing yet." };
+  const size = { width: Math.max(design.width, Math.ceil(box[2])), height: Math.max(design.height, Math.ceil(box[3])) };
+  const tried = sized(project, size);
+  if ("refused" in tried) return { why: tried.refused };
+  const made = tried.project.design!;
+  return made.width < box[2] - 1e-6 || made.height < box[3] - 1e-6 ? { why: ROUND_PAGE } : { size };
+}
+
 /** A changed project, or why the core would refuse it. */
 function made(project: Project): AxisResult {
   const why = axisRefusal(project);

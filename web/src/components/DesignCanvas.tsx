@@ -38,12 +38,14 @@ import { onOtherFace } from "../model/tiedLook";
 import { usePickView } from "../state/pickingNow";
 import { turnIsOpen } from "../model/pickingFace";
 import { thicknessLying } from "../model/lyingAt";
+import { axisDrawingMark, axisOriginX } from "../model/axisView";
+import { AXIS_ORIGIN } from "../state/axisList";
 import { useSelectionOfFace } from "../state/useSelectionOfFace";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { PickingFor } from "./PickingFor";
 import { ShownAs } from "./ShownAs";
 import { useShownAs } from "../state/shownAs";
-import { asLiesMatrix, asLiesNote, cutLabel, drawnSide, laidPlace, laidRect, offersAsLies, originMark, pickedPlace, svgMatrix, unlaid, upright, zoomIn, type KeptZoom } from "../model/asLies";
+import { asLiesMatrix, asLiesNote, cutLabel, drawnSide, laidPlace, laidRect, offersAsLies, lyingPlan, originMark, pickedPlace, svgMatrix, unlaid, upright, zoomIn, type KeptZoom } from "../model/asLies";
 import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
@@ -356,7 +358,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const laidKey = laid ? laid.join(" ") : "";
   // A zoom holds for the frame it was made in: the 3D view and Edit, which show the drawing as drawn, do not throw it away.
   const zoomed = zoomIn(keptZoom, laidKey);
-  // The stock and every shape, on it or beside it, in the picture's own millimetres (Y down).
+  // The stock, every shape, on it or beside it, and the origin of a bar on the axis, in the picture's own millimetres (Y down).
+  const axisX = axisOriginX(project);
   const whole: View = useMemo(() => {
     const s = design.scale;
     const box = boxOf(design.regions);
@@ -368,12 +371,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       xs.push(x0, x1);
       ys.push(height - y0, height - y1);
     }
+    // The origin of a bar on the axis lies by the headstock, mostly off the bar's end.
+    if (typeof axisX === "number") xs.push(axisX);
     const [left, top, right, bottom] = laidRect(laid, [Math.min(0, ...xs), Math.min(0, ...ys), Math.max(width, ...xs), Math.max(height, ...ys)]);
     // More room where the work origin's arrows and their labels reach beyond the board.
     const o = originOf(project.base.origin);
     const pad = Math.max(right - left, bottom - top) * (o.x === "right" || o.y === "top" ? 0.1 : 0.04);
     return { x: left - pad, y: top - pad, w: right - left + 2 * pad, h: bottom - top + 2 * pad };
-  }, [design, width, height, project.base.origin, laidKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [design, width, height, project.base.origin, laidKey, axisX]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = zoomed ?? whole;
   // A part is taken hold of only while the drawing is edited and nothing is being drawn.
   const gripping = arranging && !drawTool;
@@ -1211,8 +1216,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           // Where the files count from: X and Y always run the same way, only the point moves.
           <g className="origin-marker" aria-hidden="true" pointerEvents="none">
             {(() => {
-              const [ox, cy] = originMark(originOf(project.base.origin), lies, [width, height]);
-              const o = originOf(project.base.origin);
+              // On the 4th axis the origin is on the axis, X0 by the headstock, and none is shown while its place is not known.
+              const axis = axisDrawingMark(project, lies ? lyingPlan(lies, [width, height])[1] : height);
+              if (axis === null) return null;
+              const [ox, cy] = axis ?? originMark(originOf(project.base.origin), lies, [width, height]);
+              const o = axis ? ({ x: "left", y: "bottom", z: "top" } as const) : originOf(project.base.origin);
               const size = markerSizes(pixel);
               const len = size.arrow;
               // The labels go on the board's side of the point.
@@ -1220,7 +1228,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               const head = size.head;
               return (
                 <>
-                  <title>{`Work origin: ${originShort(originOf(project.base.origin))}`}</title>
+                  <title>{`Work origin: ${axis ? AXIS_ORIGIN : originShort(originOf(project.base.origin))}`}</title>
                   <path className="axis axis-x" d={`M${ox} ${cy}H${ox + len}`} />
                   <path className="axis-head-x" d={`M${ox + len + head} ${cy}l${-head * 1.4} ${-head * 0.55}v${head * 1.1}Z`} />
                   <path className="axis axis-y" d={`M${ox} ${cy}V${cy - len}`} />

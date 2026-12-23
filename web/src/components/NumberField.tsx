@@ -2,11 +2,13 @@ import { useEffect, useId, useState } from "react";
 import { fmt } from "../state/model";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
+import { commitNumber, parseNumber as parse } from "./numberEntry";
 
 interface Props {
   label: string;
   value: number | undefined;
-  onChange: (value: number | undefined) => void;
+  /** A deferred field may give back `NOT_TAKEN` (`numberEntry.ts`): the number is then put back when the field is left. */
+  onChange: (value: number | undefined) => unknown;
   unit?: string;
   min?: number;
   max?: number;
@@ -52,19 +54,12 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  function parse(raw: string): number | undefined {
-    const trimmed = raw.trim().replace(",", ".");
-    if (trimmed === "") return undefined;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? n : NaN;
-  }
-
   function change(raw: string) {
     setText(raw);
     const parsed = parse(raw);
     if (parsed === undefined) {
       setInvalid(!optional);
-      if (optional) onChange(undefined);
+      if (optional && !deferred) onChange(undefined);
     } else if (unusable(parsed)) {
       setInvalid(true);
     } else {
@@ -79,11 +74,10 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
   }
 
   /** Deferred fields: hands over what was typed, if it is a usable number and a new one. */
-  function commit() {
-    const parsed = parse(text);
-    if (parsed === undefined || unusable(parsed)) return revert();
-    if (parsed !== value && fmt(parsed) !== (value === undefined ? "" : fmt(value))) onChange(parsed);
-    else revert();
+  function commit(leaving: boolean) {
+    const entry = commitNumber(text, value, { min, max, whole, optional }, (v) => (v === undefined ? "" : fmt(v)), onChange, leaving);
+    setText(entry.text);
+    setInvalid(entry.invalid);
   }
 
   return (
@@ -106,13 +100,13 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
           onFocus={onFocusChange && (() => onFocusChange(true))}
           onBlur={() => {
             onFocusChange?.(false);
-            if (deferred) commit();
+            if (deferred) commit(true);
             else if (invalid) revert();
           }}
           onKeyDown={
             deferred
               ? (e) => {
-                  if (e.key === "Enter") commit();
+                  if (e.key === "Enter") commit(false);
                   else if (e.key === "Escape") {
                     revert();
                     e.stopPropagation();

@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { round6 } from "../state/feedsView";
+import { commitNumber } from "./numberEntry";
 
 /** A line of text in a cell; empty means none. */
 export function Text(p: { label: string; value: string | undefined; onChange: (value: string | undefined) => void; placeholder?: string }) {
@@ -14,10 +15,12 @@ export function Text(p: { label: string; value: string | undefined; onChange: (v
  * text is not one, the field is marked and the last good value stays, and
  * comes back when the field is left.
  */
-export function Num(p: { label: string; value: number | undefined; onChange: (value: number | undefined) => void; unit?: string; min?: number; max?: number; whole?: boolean; optional?: boolean; disabled?: boolean; hint?: string; onBlur?: () => void }) {
+export function Num(p: { label: string; value: number | undefined; /** May give back `NOT_TAKEN` when `deferred`. */ onChange: (value: number | undefined) => unknown; /** Report the number on Enter or on leaving the field only. */ deferred?: boolean; unit?: string; min?: number; max?: number; whole?: boolean; optional?: boolean; disabled?: boolean; hint?: string; onBlur?: () => void }) {
   const shown = (v: number | undefined) => (v === undefined ? "" : String(round6(v)));
   const [text, setText] = useState(shown(p.value));
   const [bad, setBad] = useState(false);
+  // A number a deferred field's `onChange` would not take: marked, with the line said by whoever refused it.
+  const [off, setOff] = useState(false);
   const focused = useRef(false);
   // Plain decimal numbers only: no exponents, no hexadecimal, no "Infinity".
   const parse = (t: string) => (t.trim() === "" ? undefined : /^\d+([.,]\d*)?$|^[.,]\d+$/.test(t.trim()) ? Number(t.trim().replace(",", ".")) : NaN);
@@ -30,6 +33,12 @@ export function Num(p: { label: string; value: number | undefined; onChange: (va
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.value]);
+  const commit = (leaving: boolean) => {
+    const entry = commitNumber(Number.isNaN(parse(text)) ? "?" : text, p.value, p, shown, p.onChange, leaving);
+    setText(entry.text);
+    setBad(false);
+    setOff(entry.invalid);
+  };
   const range = [p.min !== undefined && p.min > 0 ? (p.min <= 0.001 ? "a number above 0" : `at least ${p.min}`) : null, p.max !== undefined && p.max !== Infinity ? `at most ${round6(p.max)}` : null, p.whole ? "a whole number" : null].filter(Boolean).join(", ");
   // In range when typed, out of it since: a stepover wider than a diameter made smaller, say.
   const outside = !bad && p.value !== undefined && ((p.max !== undefined && p.value > p.max * (1 + 1e-9)) || (p.min !== undefined && p.value < p.min));
@@ -41,24 +50,31 @@ export function Num(p: { label: string; value: number | undefined; onChange: (va
         inputMode="decimal"
         aria-label={p.label}
         disabled={p.disabled}
-        aria-invalid={bad || outside}
+        aria-invalid={bad || off || outside}
         placeholder={p.hint}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
+          setOff(false);
           const n = parse(e.target.value);
           const usable = n === undefined ? p.optional === true : Number.isFinite(n) && n >= (p.min ?? 0) && n <= (p.max ?? Infinity) && (!p.whole || Number.isInteger(n));
           setBad(!usable);
-          if (usable) p.onChange(n);
+          if (usable && !p.deferred) p.onChange(n);
         }}
         onFocus={() => (focused.current = true)}
         onKeyDown={(e) => {
           // Enter must not save a sheet whose field shows something that was not kept.
           if (e.key === "Enter" && bad) e.preventDefault();
+          if (e.key === "Enter" && p.deferred) commit(false);
+          if (e.key === "Escape" && p.deferred) {
+            setText(shown(p.value));
+            setBad(false);
+          }
         }}
         onBlur={() => {
           focused.current = false;
           p.onBlur?.();
+          if (p.deferred) return commit(true);
           if (bad) {
             setText(shown(p.value));
             setBad(false);

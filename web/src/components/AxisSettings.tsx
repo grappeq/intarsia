@@ -8,6 +8,7 @@ import { useApp, useDispatch } from "../state/store";
 import { useMissingLine, type MissingValue } from "./axisLines";
 import { notMeasured, SIZE_ROWS, sizeSaid } from "./axisSettingsRows";
 import { Num } from "./Cells";
+import { NOT_TAKEN } from "./numberEntry";
 import "./axisSettings.css";
 
 /** The core's line for a value of the machine a step on the axis lacks, by the field where it is typed. */
@@ -35,11 +36,12 @@ export function AxisSettings() {
   const { machine } = useApp();
   const dispatch = useDispatch();
   const [refused, setRefused] = useState<{ size: AxisSize; line: string } | null>(null);
-  // A field left with a refused number in it is made anew, so that it shows what is kept.
-  const [left, setLeft] = useState(0);
   const set = (size: AxisSize, value: number | undefined) => {
     const made = withAxisSize(machine, size, value);
-    if ("refused" in made) return setRefused({ size, line: made.refused });
+    if ("refused" in made) {
+      setRefused({ size, line: made.refused });
+      return NOT_TAKEN;
+    }
     setRefused(null);
     dispatch({ type: "setMachine", machine: made.machine });
   };
@@ -87,7 +89,7 @@ export function AxisSettings() {
               >
                 {/* Emptied, the one size with no default is not typed; the others keep what they had. */}
                 {/* No range here: a value out of it is refused in the module's own line. */}
-                <Num key={`${size} ${left}`} label={label} unit={unit} optional={size === "axisBelowTop"} value={said.value} onChange={(v) => set(size, v)} onBlur={() => refused?.size === size && setLeft(left + 1)} />
+                <Num key={size} deferred label={label} unit={unit} optional={size === "axisBelowTop"} value={said.value} onChange={(v) => set(size, v)} />
               </Row>
             );
             if (size !== "turnRate") return sized;

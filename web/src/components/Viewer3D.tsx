@@ -8,7 +8,8 @@ import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
 import "./axis3d.css";
-import { axisView } from "../model/axisView";
+import { axisView, axisZero } from "../model/axisView";
+import { barOf } from "../state/axisWords";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { AXIS_METAL, buildAxis } from "./axisScene";
@@ -354,7 +355,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
 
     // Dimensions: lines in the scene, with labels laid over the canvas so that they stay upright.
     // On the axis the zero is the axis', X0 by the headstock, and not a corner of the stock.
-    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness, axis && axis.x0 !== null ? [axis.x0, axis.y, axis.z] : undefined);
+    const zero = axisZero(made, preview.built.stock.height, thickness);
+    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness, zero && axis && axis.x0 !== null ? [axis.x0, axis.y, axis.z] : zero, barOf(made) === "round");
     dims.group.visible = dimensionsOn.current;
     scene.add(dims.group);
     const overlay = document.createElement("div");
@@ -794,8 +796,9 @@ const AXIS_COLORS ={ x: "#c0392b", y: "#1d8a4c", z: "#2f5fd0" } as const;
  * The dimension lines of the part and the axes at the work origin. Drawn over
  * everything else, so that the stock never hides them.
  */
-function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number, zero?: Vec3): DimensionView {
-  const { marks, outlines } = dimensionMarks(preview.built);
+/** `zero`: the work origin where it is not the board's (`axisZero`), null for none shown. `roundBar`: said across, and no Y. */
+function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number, zero?: Vec3 | null, roundBar = false): DimensionView {
+  const { marks, outlines } = dimensionMarks(preview.built, roundBar);
   const gap = reach * 0.07;
   const points: number[] = [];
   const labels: DimensionView["labels"] = [];
@@ -833,6 +836,7 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string, ori
 
   // The work origin: a point of the board, on its top face or on the bed under it. The directions of X, Y and Z never turn.
   const { width: stockWidth, height: stockHeight } = preview.built.stock;
+  if (zero === null) return { group, labels };
   const [ox, oy, oz] = zero ?? originPoint(origin, stockWidth, stockHeight, thickness);
   const at = new THREE.Vector3(ox, oy, oz);
   const length = reach * 0.16;

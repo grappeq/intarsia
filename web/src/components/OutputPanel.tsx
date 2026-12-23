@@ -11,6 +11,7 @@ import { saveGiven, whyNotGiven } from "./givenOut";
 import "./givenOut.css";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
 import { cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
+import { barOf } from "../state/axisWords";
 import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
@@ -255,7 +256,7 @@ function PartCard(props: { stepId: string; part: Part; name: string; board: stri
         </button>
       </header>
       <p className="hint file-facts">
-        {board} {fileFacts(built.stock, built.stats)}
+        {board} {fileFacts(built.stock, built.stats, barOf(project) === "round")}
       </p>
 
       {hasRapid(preview.problems) && (
@@ -335,7 +336,7 @@ export function FileNotes({ built, checks, stepId }: { built: Built; checks?: st
       <CheckLines texts={fileChecks(built.warnings, checks)} />
       {(built.before.length > 0 || notes.length > 0) && (
         <p className="file-marks">
-          <BeforeCut texts={built.before} />
+          <BeforeCut texts={built.before} roundBar={barOf(project) === "round"} />
           <NoteMarks texts={notes} />
         </p>
       )}

@@ -14,6 +14,7 @@ import { sidesKey } from "./turn";
 import { bothLacking, withBuildParts } from "../model/buildParts";
 import type { GivenMaps } from "../model/maps";
 import { withMaps } from "../model/maps";
+import { whyNotGiven } from "../components/givenOut";
 import { partName, partsOf } from "./model";
 import type { Output } from "./store";
 import { tasks, type Actor, type Task, type TaskHandle } from "./tasks";
@@ -373,10 +374,13 @@ export async function recordBuilt(project: Project, stepIds: readonly string[], 
   if (Object.keys(built).length > 0) await apply({ type: "recordBuilt", projectId: project.id, built, builtLevels, stock, begun });
 }
 
-/** The steps an output made the files of: its step, where every part of it was made and nothing was refused. */
+/** The steps an output made the files of: its step, where every part of it was made and given out, and nothing was refused. */
 export function builtByOutput(out: Output): string[] {
   const step = out.project.steps.find((s) => s.id === out.stepId);
-  return step && out.errors.length === 0 && partsOf(step).every((part) => out.parts[part]) ? [step.id] : [];
+  return step && out.errors.length === 0 && partsOf(step).every((part) => {
+    const preview = out.parts[part];
+    return preview !== undefined && !(preview.built && whyNotGiven(preview.built) !== null);
+  }) ? [step.id] : [];
 }
 
 /** Records what the tied steps cut that a taking of the stock through the list, asked for to make files, made the files of: see `recordBuilt`. */

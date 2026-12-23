@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 import { Tip } from "./HelpTip";
-import { BEFORE_AXIS, CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind, splitChecks } from "./noteKinds";
+import { BEFORE_AXIS, beforeAxisOf, CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind, splitChecks } from "./noteKinds";
 
 /** A picture's frame, as the help cards have it: 160 by 90. */
 function Frame(props: { children: ReactNode }) {
@@ -115,8 +115,9 @@ function Marks<K extends { title: string; glyph: string; picture?: ReactNode }>(
 }
 
 /** `names`: the steps' names a joined file says each thing after. */
-export function BeforeCut({ texts, names }: { texts: string[]; names?: string[] }) {
-  return <Marks name="Before cutting" className="before-mark" texts={texts} kinds={KINDS} other={OTHER} names={names} />;
+export function BeforeCut({ texts, names, roundBar }: { texts: string[]; names?: string[]; roundBar?: boolean }) {
+  const kinds = roundBar ? [...beforeAxisOf(true), ...KINDS.slice(BEFORE_AXIS.length)] : KINDS;
+  return <Marks name="Before cutting" className="before-mark" texts={texts} kinds={kinds} other={OTHER} names={names} />;
 }
 
 /** What may not come out as drawn or meant, as marks. */
