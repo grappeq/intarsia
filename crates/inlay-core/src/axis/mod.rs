@@ -32,6 +32,7 @@ mod no_a;
 mod past_machine;
 mod places;
 mod refused;
+mod swept;
 mod words;
 
 pub use angle::Angle;
@@ -44,6 +45,7 @@ pub use module::{module_of, MachineAxis, Module};
 pub use no_a::not_to_run;
 pub(crate) use past_machine::past_the_machine;
 pub(crate) use places::Places;
+pub(crate) use swept::Widest;
 pub use refused::{refusal, takes, validate};
 pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub use words::{BEFORE_RUN, CLEAR_LEVELLING, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};

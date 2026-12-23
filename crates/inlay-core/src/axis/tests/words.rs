@@ -23,8 +23,11 @@ pub(super) fn whole(p: &Project) -> Built {
 }
 
 /// How far the bar's bit must stick out: what its length leaves, 45 mm, and
-/// said after what is to be done before any file on the axis is run.
-pub(super) const STICK_OUT: &str = "\"Ø3.175×22 1F Downcut\" must stick out at most 45 mm.";
+/// for its holder to pass the chuck beside the pocket 4 deep at 0. Right over
+/// the chuck's top that would be 25 + 2 - 4.01 = 22.99; a little beside it it
+/// is 22.17, past the 22 of its cutting edges. Said after what is to be done
+/// before any file on the axis is run.
+pub(super) const STICK_OUT: &str = "\"Ø3.175×22 1F Downcut\" must stick out 23 to 45 mm.";
 
 /// The comments a file begins with.
 fn header_of(built: &Built) -> Vec<&str> {
@@ -77,7 +80,7 @@ fn the_header_says_how_the_bar_is_held_and_each_side() {
             "(Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.)",
             "(Clear any levelling kept in the machine.)",
             "(Have A0 set with the bar as it first lay, the face first up level.)",
-            "(T1 stick out at most 45 mm)",
+            "(T1 stick out 23 to 45 mm)",
         ]
     );
     assert!(header[1].starts_with("(T"), "{}", header[1]);
@@ -154,7 +157,8 @@ fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
         for built in [&file, &alone] {
             assert_eq!(built.before[..4], BEFORE_RUN);
             // The pocket goes to the bar's bottom, and nothing goes under it.
-            assert_eq!(built.before[4..], [STICK_OUT]);
+            // It is 12.02 deeper than the one of `STICK_OUT`: 34.19 asked.
+            assert_eq!(built.before[4..], [STICK_OUT.replace("23 to", "35 to")]);
             for words in ["on the bed", "automatic", "exactly", "Check that", " thick"] {
                 assert!(!built.before.iter().any(|line| line.contains(words)), "{words}: {:?}", built.before);
             }

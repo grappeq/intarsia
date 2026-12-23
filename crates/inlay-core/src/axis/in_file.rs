@@ -10,7 +10,7 @@
 //! at every angle ([`InFile::travel`]), and is taken to it by the file itself
 //! before every turn ([`InFile::turned`]).
 
-use super::{module_of, Angle, BarShape, Module, IN_CHUCK};
+use super::{module_of, swept::swept, Angle, Module, Widest, IN_CHUCK};
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::toolpath::Move;
@@ -28,6 +28,8 @@ pub struct InFile {
     /// Half of the widest that turns or stands about the axis, mm: the
     /// circle the bar sweeps, the chuck, and the tailstock where it is on.
     widest: f64,
+    /// Which of them that is.
+    what: Widest,
     module: Module,
 }
 
@@ -42,14 +44,11 @@ impl InFile {
         let in_chuck = bar.in_chuck.ok_or(IN_CHUCK)?;
         let module = module_of(project);
         let [_, deep, thick] = crate::views::size_of(project);
-        let bar_sweeps = match bar.shape {
-            BarShape::Rectangular => deep.hypot(thick) / 2.0,
-            BarShape::Round => thick / 2.0,
-        };
-        let tailstock = if bar.tailstock { module.tailstock_diameter / 2.0 } else { 0.0 };
+        let (what, widest) = Widest::of(swept(bar.shape, deep, thick), &module, bar.tailstock);
         Ok(Some(InFile {
             x0: in_chuck - module.jaws_face,
-            widest: bar_sweeps.max(module.chuck_diameter / 2.0).max(tailstock),
+            widest,
+            what,
             module,
         }))
     }
@@ -70,6 +69,11 @@ impl InFile {
     /// angle. To the micrometre, upwards.
     pub fn travel(&self, safe: f64) -> f64 {
         ((self.widest + safe) * 1000.0 - 1e-6).ceil() / 1000.0
+    }
+
+    /// What reaches the furthest from the axis, and how far, mm.
+    pub(crate) fn widest(&self) -> (Widest, f64) {
+        (self.what, self.widest)
     }
 
     /// The number the file says for the bar's `angle`: the machine's sign in

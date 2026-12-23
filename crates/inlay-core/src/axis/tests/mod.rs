@@ -9,6 +9,7 @@ use crate::turn::Turn;
 mod a_word;
 pub(crate) mod file;
 mod from_the_axis;
+mod holder;
 mod joined;
 mod lock;
 mod module;
@@ -38,8 +39,10 @@ fn bar(steps: Vec<Step>) -> Project {
 
 /// `p` with the one size of the module that has no default typed, and the
 /// holder's diameter: without either no step that cuts is built on the axis.
+/// The axis is far enough down for the bits of these tests to be lifted over
+/// the tailstock and the largest bar.
 fn sized(mut p: Project) -> Project {
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(60.0), ..MachineAxis::default() });
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
     p.machine.holder_diameter = Some(20.0);
     p
 }

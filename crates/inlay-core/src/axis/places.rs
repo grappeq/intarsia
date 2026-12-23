@@ -14,7 +14,7 @@
 //! chuck is material no step may cut, also where the bar is wider than the
 //! chuck and the tool passes well over the jaws.
 
-use super::{said, InFile};
+use super::{said, InFile, Widest};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::sim::{Place, SAME};
@@ -29,6 +29,11 @@ pub(crate) struct Places {
     pub(crate) tailstock: Option<Place>,
     /// How much is kept off both, mm.
     pub(crate) keep: f64,
+    /// What reaches the furthest from the axis, the bar as it turns or one of
+    /// the two, and how far, mm.
+    pub(crate) widest: (Widest, f64),
+    /// How far over the axis the holder's underside is with Z fully up, mm.
+    pub(crate) top: f64,
     /// How much of the bar is in the chuck, mm, and how wide it lies.
     in_chuck: f64,
     across: f64,
@@ -57,6 +62,8 @@ impl Places {
             chuck: place(f64::NEG_INFINITY, in_chuck, module.chuck_diameter),
             tailstock: bar.tailstock.then(|| place(size[0], f64::INFINITY, module.tailstock_diameter)),
             keep: module.clearance,
+            widest: file.widest(),
+            top: module.axis_below_top.ok_or(super::AXIS_BELOW_TOP)?,
             in_chuck,
             across: size[1],
         }))

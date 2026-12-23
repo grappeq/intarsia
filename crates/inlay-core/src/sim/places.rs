@@ -106,6 +106,12 @@ impl Place {
         if all.past - radius >= keep || round <= 0.0 || round.sqrt() - lowest - up <= than {
             return None;
         }
+        // No more than standing nowhere but where the move is nearest each
+        // way: it tells most moves apart that pass as near as one before.
+        let all = Stand { over: 0.0, ..all };
+        if self.nearest_round(all, radius).1 >= keep || self.clear_at(all, radius, keep) - lowest - up <= than {
+            return None;
+        }
         // Where along the move it is not past the place beside it.
         let low = |t: f64| Stand { over: 0.0, ..self.stand(on(from, to, t)) };
         let near = |t: f64| self.nearest_round(low(t), radius).1;

@@ -14,15 +14,15 @@ use crate::turn::refusals;
 use crate::turn::tests::edges::SIZE;
 
 /// How much of the bar is in the chuck here.
-const HELD: f64 = 12.0;
+pub(super) const HELD: f64 = 12.0;
 
 /// A pocket 4 deep at each quarter, and its shape. Its floor is 4 to 18 mm
 /// over the axis, under the round of the chuck, 25, and of the tailstock, 35.
-const SIDES: [(f64, u32); 4] = [(0.0, DRAWN), (90.0, BACK), (180.0, UNDER), (270.0, FRONT)];
+pub(super) const SIDES: [(f64, u32); 4] = [(0.0, DRAWN), (90.0, BACK), (180.0, UNDER), (270.0, FRONT)];
 
 /// The bar turned to `degrees` and the shape `region` pocketed there, the
 /// shape with the outline `outer`.
-fn pocketed(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
+pub(super) fn pocketed(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = turned_bar(vec![to("t", degrees), pocket("cut", region, 4.0)]);
     p.base.held = Held::Axis(Bar { in_chuck: Some(HELD), tailstock, ..Bar::default() });
     p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == region).unwrap().outer = outer;
@@ -31,17 +31,17 @@ fn pocketed(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) ->
 }
 
 /// A shape that begins straight across at `x` along the bar.
-fn from_x(x: f64) -> Vec<[f64; 2]> {
+pub(super) fn from_x(x: f64) -> Vec<[f64; 2]> {
     vec![[x, 3.0], [x + 14.0, 4.5], [x + 11.0, 12.0], [x, 13.0]]
 }
 
 /// A shape that ends straight across at `x`.
-fn up_to_x(x: f64) -> Vec<[f64; 2]> {
+pub(super) fn up_to_x(x: f64) -> Vec<[f64; 2]> {
     vec![[x - 14.0, 4.5], [x, 3.0], [x, 13.0], [x - 11.0, 12.0]]
 }
 
 /// What the step says instead of a file, built alone and in the list.
-fn refused(p: &Project) -> Vec<String> {
+pub(super) fn refused(p: &Project) -> Vec<String> {
     let why = build(p, "cut", Part::Pocket).unwrap_err();
     let t = timeline(p).unwrap();
     assert_eq!(t.steps[1].errors, why);
@@ -60,7 +60,7 @@ fn is_built(p: &Project) {
     assert_eq!(text(), text());
 }
 
-fn name(p: &Project) -> String {
+pub(super) fn name(p: &Project) -> String {
     format!("\"{}\"", p.tools[0].name)
 }
 
