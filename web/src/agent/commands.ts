@@ -39,7 +39,7 @@ import type {
   ToolKind,
   ToolLists,
 } from "../core/types";
-import { buildBegins, exportStepsOf, isCancelled, recordBuilt, recordTimeline, stockOf } from "../state/work";
+import { buildBegins, exportStepsOf, isCancelled, recordBuilt, stockOf } from "../state/work";
 import { changedCuts, changedSinceBuilt } from "../model/built";
 import {
   addLine,
@@ -158,7 +158,7 @@ import { faceOfShape, isEdgeShape } from "../model/shapeFaces";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
-import { AXIS_SAID, axisStepSaid, axisTurnHasNoFile, coreRefuses, coreWords, guarded, holdingSaid, isOnAxis, isTurnOnAxis, turnsOfFile } from "./axis";
+import { AXIS_SAID, axisStepSaid, axisTurnHasNoFile, coreRefuses, coreWords, guarded, holdingSaid, isOnAxis, isTurnOnAxis, stepsGivenIn, turnSettings, turnsOfFile } from "./axis";
 import { AXIS_STOCK_FIELDS, axisStock, touchesAxis } from "./axisStock";
 import { machineCommands } from "./machine";
 import { isAxisTurn } from "../state/axisTurn";
@@ -1763,8 +1763,10 @@ export const COMMANDS: Command[] = [
         const asked = make(host.state().project);
         if ("refused" in asked) throw new CommandError("invalid_input", asked.refused);
         if (!host.state().project.design) await host.apply({ type: "addDrawing", design: emptyDesign(), replace: false });
+        const now = host.state().project;
+        const made = make(now);
+        const drawn = "project" in made && made.project.design !== now.design;
         const update = (p: Project) => { const made = make(p); return "project" in made ? made.project : p; };
-        const drawn = asked.project.design !== host.state().project.design;
         await change(host, drawn ? editDrawing(update) : { type: "updateProject", update });
         return { stock: describeProject(host.state()).stock, ...(await holdingSaid(host.state().project)) };
       }
@@ -3192,7 +3194,7 @@ export const COMMANDS: Command[] = [
     readOnly: true,
     run: async (input, host) => ({
       types: (input.type ? [input.type as StepType] : STEP_TYPES).map(
-        (type) => ({
+        (type) => type === "turn" && isOnAxis(host.state().project) ? turnSettings(STEP_LABELS[type], SETTING_NOTES.to) : ({
           type,
           what: STEP_LABELS[type],
           ...(type === "turn" ? { note: TURN_WHAT } : {}),
@@ -3578,7 +3580,7 @@ export const COMMANDS: Command[] = [
     name: "step_log_run",
     title: "Log a run of a step's files",
     description:
-      "Logs that one step's files were run on the machine, with each cutting row of the tool list that cut in them: one entry in the row's log (see tool_get) with the minutes it ran (moves between cuts included), the numbers it cut at, and `run`, the names of the project, the step and the files. The same row in both files of an inlay is one entry, its minutes summed. The minutes are the simulation's unless `minutes` gives the user's own for a row. The numbers are the row's with the step's changes (cutOverrides) worked in, so a run at numbers the step changed says nothing about the row as it is (`stepChanged` names them). Makes the step's files first, as step_build does, unless those shown are of the project as it is. A file that could not be made, or whose simulation found problems, is refused, unless `files` names only the other part. A row whose tool is only in the project, or that the tool list's tool lacks, is skipped and said in `skipped`. Answers each logged row with its tool, row, files, minutes as logged and as simulated, and `entry`, its place in the row's log, which tool_log_cut's `entry` names to correct it. Log only what the user tells you was run. With dryRun, answers the same and changes no log: it is how to see the rows first. It still makes the files when those shown are not of the project as it is, as step_build would. A run logged without an outcome does not hide an earlier failed or provisional result of the row: ask the user how it went.",
+      "Logs that one step's files were run on the machine, with each cutting row of the tool list that cut in them: one entry in the row's log (see tool_get) with the minutes it ran (moves between cuts included), the numbers it cut at, and `run`, the names of the project, the step and the files. The same row in both files of an inlay is one entry, its minutes summed. The minutes are the simulation's unless `minutes` gives the user's own for a row. The numbers are the row's with the step's changes (cutOverrides) worked in, so a run at numbers the step changed says nothing about the row as it is (`stepChanged` names them). Makes the step's files first, as step_build does, unless those shown are of the project as it is. A file that could not be made, or whose simulation found problems, is refused, unless `files` names only the other part." + AXIS_SAID.logRun + " A row whose tool is only in the project, or that the tool list's tool lacks, is skipped and said in `skipped`. Answers each logged row with its tool, row, files, minutes as logged and as simulated, and `entry`, its place in the row's log, which tool_log_cut's `entry` names to correct it. Log only what the user tells you was run. With dryRun, answers the same and changes no log: it is how to see the rows first. It still makes the files when those shown are not of the project as it is, as step_build would. A run logged without an outcome does not hide an earlier failed or provisional result of the row: ask the user how it went.",
     inputSchema: object(
       {
         id: { type: "string", description: "The step." },
@@ -3701,7 +3703,8 @@ export const COMMANDS: Command[] = [
       // Asked to build: its files are generated, and what each tied step cut is recorded.
       const begun = buildBegins();
       const { result, timeline } = await workOut(host);
-      await recordTimeline(timeline, (action) => host.apply(action), begun);
+      // Nothing is recorded as made of a file that is not given out.
+      await recordBuilt(timeline.project, stepsGivenIn(result), (action) => host.apply(action), begun);
       await host.apply({ type: "setTimelineAt", at: result.steps.length });
       await host.apply({ type: "setStage", stage: "timeline" });
       const tools = host.state().tools;

@@ -304,3 +304,88 @@ describe.skipIf(!built)("a change the store would not make", () => {
     expect(host.now().project.design!.width).toBe(185);
   });
 });
+
+describe.skipIf(!built)("stock_set on the path that keeps the axis", () => {
+  it("applies an origin given with the bed, on the bed and when leaving the axis", async () => {
+    const host = app();
+    expect((await run(host, "stock_set", { held: "bed", origin: { z: "bed" } })).stock.origin).toMatchObject({ x: "left", y: "bottom", z: "bed" });
+    expect(host.now().project.base.origin).toEqual({ z: "bed" });
+    await run(host, "stock_set", { held: "axis", height: 60 });
+    expect((await run(host, "stock_set", { held: "bed", origin: { x: "middle" } })).stock.origin).toMatchObject({ x: "middle", z: "bed" });
+    await run(host, "stock_set", { held: "bed", origin: { x: "left", z: "top" } });
+    expect(host.now().project.base).not.toHaveProperty("origin");
+  });
+
+  it("adds nothing to undo for the drawing where the drawing is not changed", async () => {
+    for (const round of [false, true]) {
+      const host = app();
+      await list(host, round);
+      const before = host.now();
+      for (const input of [{ tailstock: false }, { sticksOut: 160 }, { material: "softwood" }, { width: 185 }, { held: "axis" }]) {
+        expect((await run(host, "stock_set", input)).refused).toBeUndefined();
+      }
+      expect(host.now().undo, String(round)).toBe(before.undo);
+      expect(host.now().project.design).toBe(before.project.design);
+      await run(host, "stock_set", { width: 190 });
+      expect(host.now().undo).toHaveLength(before.undo.length + 1);
+    }
+  });
+});
+
+describe.skipIf(!built)("how a bar lies, as an agent is told it", () => {
+  it("says the angle and the face up of a rectangular bar, and no words of the bed", async () => {
+    const host = app();
+    await list(host);
+    const got = await run(host, "project_get");
+    expect(got.sides.map((s: any) => s.lie)).toEqual(["at 0°, as it first lay", "at 90°, back face up", "at 180°, face first underneath up"]);
+    expect(got.steps.map((s: any) => s.lie)).toEqual(["at 0°, as it first lay", "at 90°, back face up", "at 90°, back face up", "at 180°, face first underneath up", "at 180°, face first underneath up"]);
+    expect(got.steps[1]).toMatchObject({ turn: "turned to 90°", up: "back" });
+    const timeline = await run(host, "timeline_build");
+    const added = await run(host, "step_add", { type: "turn", task: { to: 270 } });
+    expect(added.step.lie).toBe("at 270°, front face up");
+    for (const said of [got, timeline, added]) expect(JSON.stringify(said)).not.toMatch(/"ends"|"moves":\[|stood on an edge|turned over|as laid down/);
+    // One file of three sides says none of them as its own.
+    expect(timeline.files[0]).not.toHaveProperty("side");
+    expect(timeline.files[0]).not.toHaveProperty("lie");
+  });
+
+  it("says the angle alone of a round bar, which has no faces", async () => {
+    const host = app();
+    await list(host, true);
+    const got = await run(host, "project_get");
+    expect(got.steps.map((s: any) => s.lie)).toEqual(["at 0°", "at 90°", "at 90°", "at 180°", "at 180°"]);
+    expect(got.sides.map((s: any) => s.lie)).toEqual(["at 0°", "at 90°", "at 180°"]);
+    for (const step of got.steps) expect(step).not.toHaveProperty("up");
+    for (const step of got.steps) expect(step).not.toHaveProperty("front");
+  });
+
+  it("describes the turn of the axis in step_settings, not the turn by hand", async () => {
+    const host = app();
+    const bed = (await run(host, "step_settings", { type: "turn" })).types[0];
+    expect(bed.note).toContain("by hand to another way");
+    await run(host, "stock_set", { held: "axis", height: 60 });
+    const axis = (await run(host, "step_settings", { type: "turn" })).types[0];
+    expect(axis.note).toContain("4th axis");
+    expect(axis.note).not.toContain("turned by hand to another way");
+    expect(Object.keys(axis.settings)).toEqual(["to"]);
+    expect(axis.defaults).not.toHaveProperty("about");
+  });
+
+  it("gives an inlay the core's line as its error, as the descriptions say", async () => {
+    const host = app();
+    await list(host);
+    expect((await run(host, "step_add", { type: "flat", shapeIds: [1] })).refused).toBeUndefined();
+    const inlay = (await run(host, "timeline_build")).steps.at(-1);
+    expect(inlay.errors.join(" ")).toContain("an inlay's steps are made with the stock on the bed");
+    expect(inlay).not.toHaveProperty("minutes");
+  });
+});
+
+describe.skipIf(!built)("a run of a file that was not given out", () => {
+  it("is not logged, dry run or not, and the line is the core's", async () => {
+    const host = app();
+    await list(host);
+    for (const dryRun of [true, false]) expect((await run(host, "step_log_run", { id: steps(host)[0].id, dryRun })).refused).toBe(`Nothing was logged. ${LOCK}`);
+    expect(host.now().tools).toEqual([mill, drill]);
+  });
+});

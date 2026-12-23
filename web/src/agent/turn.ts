@@ -4,7 +4,7 @@
 // carries it into the answers.
 
 import { core } from "../core/client";
-import type { Built, BuiltTab, Project, Step, StepSide, StockTimeline } from "../core/types";
+import type { BarShape, Built, BuiltTab, Project, Step, StepSide, StockTimeline } from "../core/types";
 import { drawnLieOfStep, tabsOfFile, type Board } from "../state/lieFrame";
 import { stockColor } from "../state/model";
 import { isTurn, sidesKey, turnStepOf } from "../state/turn";
@@ -13,6 +13,7 @@ import { snapshotGrid } from "../model/snapshotGrid";
 import { faceShort, sizeLying } from "../model/lie";
 import { sizeOfStock } from "../model/lyingAt";
 import { reliefPng } from "./render";
+import { axisLieWords } from "../state/axisList";
 import { lieBefore, turnFieldsOf, turnTaskRefused } from "./turnTask";
 import { newAxisTurn } from "../state/axis";
 import { barAngle } from "../state/axisTurn";
@@ -112,7 +113,9 @@ export async function sidesFor(project: Project): Promise<SidesSaid> {
   if (sidesKey(project.steps) === "") return { sides: [] };
   try {
     // Without the drawing, which the sides do not read.
-    return { sides: await core.call("stepSides", { ...project, design: null }) };
+    const sides = await core.call("stepSides", { ...project, design: null });
+    // On the axis the words of how the bar lies hang on its shape, which the core's sides do not say.
+    return { sides: project.base.held === "axis" ? sides.map((s) => ({ ...s, bar: project.base.bar ?? "rectangular" })) : sides };
   } catch (e) {
     return { sides: [], error: e instanceof Error ? e.message : String(e) };
   }
@@ -192,12 +195,25 @@ export const stockSizeOf = (project: Pick<Project, "design" | "base">): [number,
 /** What the core says of how the material lies at a step, with the size as it lies worked out from the stock's (the core is asked without the drawing). */
 export function lieSaid(said: StepSide, stock?: readonly [number, number, number]): LieSaid {
   const size = stock && Array.isArray(said.rotation) && said.rotation.length === 3 ? sizeLying(said.rotation, stock as [number, number, number]) : null;
+  // A bar on the axis: the angle, and the face up as the list's headings say it. A round bar has no faces.
+  const { angle, bar } = said as AxisSide;
+  const round = angle !== undefined && bar === "round";
   return {
-    up: said.up ?? said.face,
-    ...(said.front ? { front: said.front } : {}),
+    ...(round ? {} : { up: said.up ?? said.face }),
+    ...(said.front && !round ? { front: said.front } : {}),
     ...(size ? { size: { width: r3(size[0]), depth: r3(size[1]), thickness: r3(size[2]) } } : {}),
-    lie: said.lie ?? "as laid down",
+    lie: lieWords(said),
   };
+}
+
+/** A side as `sidesFor` gives it on the axis. */
+type AxisSide = StepSide & { bar?: BarShape };
+
+/** How the material lies, in words: the core's, and of a bar on the axis the angle, since the core's words there are the bed's. */
+function lieWords(said: AxisSide): string {
+  if (said.angle === undefined) return said.lie ?? "as laid down";
+  // The heading's own words for the face, asked as of a later side: of side 1 it says only that it lies as it first did.
+  return said.bar === "round" ? `at ${said.angle}°` : `at ${said.angle}°, ${axisLieWords(2, said.angle, "rectangular")}`;
 }
 
 /**
@@ -216,8 +232,9 @@ export function sideSaid(step: Step, sides: StepSide[], stock?: readonly [number
     ...(isTurn(step.task)
       ? {
           turn: turnInWords(step.task, said),
-          ...(said.moves && said.moves.length > 0 && !said.turnsOnAxis ? { moves: said.moves.map((m) => m.words) } : {}),
-          ...(said.ends ? { ends: said.ends } : {}),
+          // Where the material ends up is said in the bed's words: left out on the axis, whose `lie` says it.
+          ...(said.moves && said.moves.length > 0 && said.angle === undefined ? { moves: said.moves.map((m) => m.words) } : {}),
+          ...(said.ends && said.angle === undefined ? { ends: said.ends } : {}),
         }
       : {}),
   };
@@ -233,7 +250,7 @@ export function withSide<D extends { id: string }>(described: D, steps: Step[], 
 export function sidesOfList(sides: StepSide[]): { side: number; name: string; lie: string }[] | undefined {
   if (!hasTurnCounted(sides)) return undefined;
   const seen = new Map<number, string>();
-  for (const s of sides) if (!seen.has(s.side)) seen.set(s.side, s.lie ?? "as laid down");
+  for (const s of sides) if (!seen.has(s.side)) seen.set(s.side, lieWords(s));
   // A side a turn begins is first told by that turn's own words: the lie of the step after it is the same.
   return [...seen.entries()].map(([side, lie]) => ({ side, name: sideName(side), lie }));
 }
@@ -260,8 +277,13 @@ export function fileSide(steps: Step[], sides: StepSide[], stepIds: readonly str
   const at = steps.findIndex((s) => s.id === stepIds[0]);
   const said = sides.find((s) => s.stepId === stepIds[0]);
   if (at < 0 || !said) return {};
-  // On the axis one file holds the turns: none stands before it, and the bar is not said to stand on an edge.
-  if (said.angle !== undefined) return { side: said.side, sideName: sideName(said.side), ...lieSaid(said, stock) };
+  // On the axis one file holds the turns: none stands before it, and the bar is not said to stand on an edge. A file of more than one
+  // side has no side or lie of its own.
+  if (said.angle !== undefined) {
+    const by = (id: string) => sides.find((s) => s.stepId === id);
+    const cut = new Set(steps.filter((s) => stepIds.includes(s.id) && !isTurn(s.task)).map((s) => by(s.id)?.side));
+    return cut.size > 1 ? {} : { side: said.side, sideName: sideName(said.side), ...lieSaid(said, stock) };
+  }
   const turn = turnBefore(steps, sides, at);
   return {
     side: said.side,

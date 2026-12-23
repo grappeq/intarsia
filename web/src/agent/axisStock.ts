@@ -5,6 +5,7 @@ import type { Project, ToolLists } from "../core/types";
 import { trimBoard } from "../state/arrange";
 import { axisKept, setSticksOut } from "../state/axis";
 import { emptyDesign, pickedStockColor } from "../state/model";
+import { originOf, originToKeep } from "../state/origin";
 import type { Schema } from "./schema";
 
 /** The fields stock_set takes for the axis. */
@@ -38,8 +39,10 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     if (design.regions.length === 0) return { refused: "There are no shapes to fit the stock to." };
     design = trimBoard(design, input.fitToShapes);
   }
+  // What is set to what it already is leaves the drawing as it was, and nothing of it to undo.
+  if (before.design && JSON.stringify(design) === JSON.stringify(before.design)) design = before.design;
   const thickness = (round ? (input.diameter ?? input.thickness) : input.thickness) ?? before.base.thickness;
-  if (round) design = { ...design, height: thickness / design.scale };
+  if (round && design.height !== thickness / design.scale) design = { ...design, height: thickness / design.scale };
 
   const base: Project["base"] = { ...before.base, thickness, ...(input.material !== undefined ? { material: input.material } : {}) };
   if (input.color !== undefined) {
@@ -52,6 +55,11 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     delete base.bar;
     delete base.inChuck;
     delete base.tailstock;
+    if (input.origin !== undefined) {
+      const kept = originToKeep({ ...originOf(before.base.origin), ...input.origin });
+      if (kept) base.origin = kept;
+      else delete base.origin;
+    }
   } else {
     base.held = "axis";
     if (round) base.bar = "round";

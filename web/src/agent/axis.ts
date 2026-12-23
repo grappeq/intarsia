@@ -3,10 +3,11 @@
 // the few lines that join it.
 
 import { core } from "../core/client";
-import type { Project, Step } from "../core/types";
+import type { Project, Step, StockTimeline } from "../core/types";
 import { barAngle, isAxisTurn } from "../state/axisTurn";
 import { heldAsked } from "../state/heldCache";
 import type { Action } from "../state/store";
+import { stepsBuiltIn } from "../model/built";
 import type { Host } from "./host";
 
 export const isOnAxis = (project: Pick<Project, "base">): boolean => project.base.held === "axis";
@@ -89,21 +90,40 @@ export function guarded(host: Host, refused: (why: string) => Error): Host {
   };
 }
 
+/** The steps a taking of the stock made files of that are given out: a file that is not was made of nothing, and nothing is recorded. */
+export function stepsGivenIn(result: Pick<StockTimeline, "steps" | "files" | "parts">): string[] {
+  return stepsBuiltIn(result).filter(
+    (id) => !result.files.some((f) => f.built?.notGivenOut && f.stepIds.includes(id)) && !result.parts.some((p) => p.stepId === id && p.built?.notGivenOut),
+  );
+}
+
+/** What step_settings says of a turn for a bar on the axis: a turn to an angle, not the one by hand. */
+export const turnSettings = (what: string, to: string) => ({
+  type: "turn" as const,
+  what,
+  note: "The bar is turned on the 4th axis to task.to degrees, counted from how it first lay: 0, 90, 180 or 270. The machine makes the turn inside the file, with no tool; it is not done by hand and ends no file. With no task, step_add turns to the next quarter from where the bar is. Takes no shapes, no tools and no setup.",
+  defaults: { type: "turn" as const },
+  optional: ["to"],
+  settings: { to },
+  setupUsed: [] as string[],
+});
+
 /** What the commands' descriptions say of the 4th axis, appended to each. */
 export const AXIS_SAID = {
   project:
-    " On the 4th axis (stock_set held: \"axis\") the material is a bar along X: `holding` says how it is held (bar rectangular or round, diameter of a round one, sweptDiameter, length, inChuck, sticksOut of the jaws, tailstock, and the two places no tool goes, noToolGoes), inChuck and sticksOut null while not said; a round bar's thickness and height are its diameter; the stock has no origin (X0 is by the headstock, Y0 and Z0 are on the axis); each step says the `angle` the bar is at as it is cut (degrees from how it first lay), and a turn there is kind \"turn on the axis\" with `turnsTo`: the machine makes it inside the file, it is not done by hand and does not end a file. The module's sizes and the holder's diameter are machine_get's.",
+    " On the 4th axis (stock_set held: \"axis\") the material is a bar along X: `holding` says how it is held (bar rectangular or round, diameter of a round one, sweptDiameter, length, inChuck, sticksOut of the jaws, tailstock, and the two places no tool goes, noToolGoes), inChuck and sticksOut null while not said; a round bar's thickness and height are its diameter; the stock has no origin (X0 is by the headstock, Y0 and Z0 are on the axis); each step says the `angle` the bar is at as it is cut (degrees from how it first lay), and its `lie` (in `sides` too) says that angle and, of a rectangular bar, the face up (\"at 90°, back face up\"); a round bar has no `up` or `front`; a turn says no `moves` or `ends`; a turn there is kind \"turn on the axis\" with `turnsTo`: the machine makes it inside the file, it is not done by hand and does not end a file. The module's sizes and the holder's diameter are machine_get's.",
   stockSet:
-    " The material may be held on the 4th axis as a bar along X, whose length is width: held \"axis\" (or \"bed\"), bar \"rectangular\" (height deep, thickness thick) or \"round\" (diameter, which is its thickness and page depth; leave height out), sticksOut (how far the bar sticks out of the chuck's jaws, mm, measured with a rule; null takes it back), tailstock (the free end on the tailstock, or free). Held on the axis there is no work origin. A change the core would not read (a turn by hand in the list, a bar too long or too wide) is refused in words and nothing is changed. A new project's page is 150 mm deep: give height 92 or less, or a round bar, when it goes on the axis.",
+    " The material may be held on the 4th axis as a bar along X, whose length is width: held \"axis\" (or \"bed\"), bar \"rectangular\" (height deep, thickness thick) or \"round\" (diameter, which is its thickness and page depth; leave height out), sticksOut (how far the bar sticks out of the chuck's jaws, mm, measured with a rule; null takes it back), tailstock (the free end on the tailstock, or free). Held on the axis there is no work origin (one given with held \"bed\" is set). A change the core would not read (a turn by hand in the list, a bar too long or too wide) is refused in words and nothing is changed. A new project's page is 150 mm deep: give height 92 or less, or a round bar, when it goes on the axis.",
   stepTurn:
-    " On the 4th axis a turn is task.to, the angle the bar is turned to, counted from how it first lay: 0, 90, 180 or 270 (a slant is not built yet, and is refused; a turn to a face of a part is not built either). The machine makes it inside the file; it is not by hand. With no task it turns to the next quarter from where the bar is. A turn by hand is refused on the axis, and task.to on the bed.",
+    " On the 4th axis a turn is task.to, the angle the bar is turned to, counted from how it first lay: 0, 90, 180 or 270 (a slant is not built yet, and is refused; a turn to a face of a part is not built either). The machine makes it inside the file; it is not by hand. With no task it turns to the next quarter from where the bar is. A turn by hand is refused on the axis, and task.to on the bed. The answer of a turn there has no `ends` and no `moves`. On the axis an inlay, a glue-up, a sawing off and locating or pin holes have the core's line as their error and give no file.",
   build:
-    " On the 4th axis: each step and file says the `angle` the bar is at, a file the angles it is turned to (`turns`); a turn on the axis is made by the machine in the file, so it ends no file. A step that would hit the chuck's jaws or the tailstock, or pass too near, or that lacks the holder's diameter, the size of the axis below the top of Z or how far the bar sticks out, has that line as its error, and no file. Each file's `before` begins with what is to be done at the Controller. While the 4th axis has not been tried on the machine no file's text is given out: `notGivenOut` says so.",
+    " On the 4th axis: each step says the `angle` the bar is at, a file the angles it is turned to (`turns`); a file of more than one side says no `side` or `lie`; a turn on the axis is made by the machine in the file, so it ends no file. A step that would hit the chuck's jaws or the tailstock, or pass too near, or that lacks the holder's diameter, the size of the axis below the top of Z or how far the bar sticks out, has that line as its error, and no file. Each file's `before` begins with what is to be done at the Controller. While the 4th axis has not been tried on the machine no file's text is given out: `notGivenOut` says so, and nothing is recorded as made of such a file.",
   stepBuild:
-    " On the 4th axis a turn has no file of its own; a file whose text is not given out says so in `notGivenOut`.",
+    " On the 4th axis a turn has no file of its own; a file whose text is not given out says so in `notGivenOut`, and nothing is recorded as made of it.",
   export:
-    " On the 4th axis there is one file for all the sides, turning the bar by itself. While the 4th axis has not been tried on the machine nothing is written: each file is listed in `notGivenOut` with the core's line, its steps, the angles it is turned to (`turns`) and, where the file is a whole run of the list, its name; `files` is empty.",
+    " On the 4th axis there is one file for all the sides, turning the bar by itself. While the 4th axis has not been tried on the machine nothing is written: each file is listed in `notGivenOut` with the core's line, its steps, the angles it is turned to (`turns`) and, where the file is a whole run of the list, its name; `files` is empty, and nothing is recorded as made.",
   render:
     " On the 4th axis a round bar has an underside from the start, at 0; a rectangular one only once it has been turned.",
+  logRun: " On the 4th axis a file that is not given out cannot have been run: it is refused with the core's line.",
   move: " A turn on the 4th axis is not done by hand and ends no file.",
 } as const;
