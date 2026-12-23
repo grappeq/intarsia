@@ -27,6 +27,8 @@ mod round_places;
 mod round_tabs;
 pub(crate) mod run;
 mod says_its_angle;
+pub(crate) mod slant;
+mod slant_file;
 mod steps;
 mod stick_out;
 mod words;

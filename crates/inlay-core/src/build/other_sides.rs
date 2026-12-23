@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::*;
-use crate::turn::{as_it_lies, lies, stretches, Face, Lie};
+use crate::turn::{as_it_lies, lyings, stretches, Face, Lying};
 
 use super::mouths::{clears_shapes, shapes_cleared_by, ClearedShape};
 
@@ -80,8 +80,8 @@ pub(super) fn the_list(step: &Step) -> Option<(Rc<Project>, usize)> {
 /// from above, their depths below the face up there (see the module).
 pub(super) fn cleared_on_other_sides(list: &Project, index: usize, model: u32, size: (f64, f64)) -> Vec<ClearedShape<'_>> {
     let sides = stretches(list);
-    let lie = lies(list);
-    let (Some(&mine), Some(&here)) = (sides.get(index), lie.get(index)) else {
+    let lie = lyings(list);
+    let (Some(&mine), Some(here)) = (sides.get(index), lie.get(index).copied().and_then(Lying::lie)) else {
         return Vec::new();
     };
     let Some(flips_here) = here.plan_flips() else {
@@ -93,8 +93,7 @@ pub(super) fn cleared_on_other_sides(list: &Project, index: usize, model: u32, s
         if sides[j] == mine || list.is_suppressed(s) || !clears_shapes(s) {
             continue;
         }
-        let there: Lie = lie[j];
-        let Some(flips) = there.plan_flips() else {
+        let Some((there, flips)) = lie[j].lie().and_then(|there| Some((there, there.plan_flips()?))) else {
             continue;
         };
         let same = there.up() == here.up();

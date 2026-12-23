@@ -26,6 +26,8 @@ use serde::Serialize;
 
 use crate::sim::{cells_along, HeightMap};
 
+mod lyings;
+
 /// The most cells the stock is simulated on, about, and the finest cell, mm:
 /// what the list of steps is taken through on, and what a file is simulated
 /// on by itself. The one place they are used is [`Grid::of_stock`].
@@ -89,11 +91,12 @@ impl Grid {
 
     /// The grid of a project's stock: that of its drawing's page as placed,
     /// on the cell of the largest face any lie of the list brings up, edges
-    /// among them ([`Grid::of_lies`]). None for a project without a drawing.
+    /// among them ([`Grid::of_lies`]), and of the widest a bar is seen at any
+    /// slant ([`Grid::of_lyings`]). None for a project without a drawing.
     pub fn of(project: &Project) -> Option<Grid> {
         project.design.as_ref()?;
-        let lies = crate::turn::lies(project);
-        Some(Grid::of_lies(crate::views::size_of(project), lies))
+        let shape = project.base.held.bar().map_or(crate::axis::BarShape::Rectangular, |bar| bar.shape);
+        Some(Grid::of_lyings(crate::views::size_of(project), shape, crate::turn::lyings(project)))
     }
 
     pub fn centre(&self, ix: usize, iy: usize) -> [f64; 2] {

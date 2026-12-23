@@ -378,7 +378,7 @@ enum Up<'m> {
 /// for that lie. In a list with no turn that counts, the parts' own maps and
 /// nothing made.
 pub(crate) fn seen<'m>(cache: &mut Seen, project: &Project, checked: &[(u32, &str, &'m ModelMap)], edges: &edge_maps::EdgeMaps<'m>) -> Kept<'m> {
-    let stretches = crate::turn::stretches(project);
+    let stretches = crate::turn::stretches_of_the_stock(project);
     let step_lies = crate::turn::lies(project);
     let count = stretches.last().map_or(1, |last| last + 1);
     let mut lies = vec![Lie::FIRST; count];

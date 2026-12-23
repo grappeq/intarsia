@@ -42,7 +42,7 @@ use serde::Serialize;
 
 use super::place::{placed_as_lying, point_as_lying, triangles_as_lying};
 use super::shapes::{is_edge, lie_of};
-use super::{lies, stretches, Face, Lie};
+use super::{lyings, stretches, Face, Lie};
 use crate::holes::{norm, unit, PartFace, Solid, UPRIGHT};
 use crate::model::Triangle;
 use crate::project::Project;
@@ -120,7 +120,9 @@ pub fn unreached(project: &Project, model: u32, triangles: &[Triangle], faces: O
     }
     let size = crate::views::size_of(project);
     let mut from = vec![Face::Top];
-    for lie in lies(project) {
+    // What a tool reaches from a slant is not looked for yet: such a side is
+    // not among those asked from.
+    for lie in lyings(project).into_iter().filter_map(super::Lying::lie) {
         let up = lie.up();
         // An edge up reaches only a part that can be placed with it up:
         // one turned in its place by a whole number of quarter turns.

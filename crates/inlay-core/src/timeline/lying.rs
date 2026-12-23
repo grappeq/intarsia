@@ -21,14 +21,15 @@ pub(super) struct Lying<'a> {
 }
 
 impl<'a> Lying<'a> {
-    /// Of the step at `index`. None for a step after a turn that the lie
+    /// Of the step at `index`. None from a turn to a slant on, where the stock
+    /// is not worked out yet, and for a step after a turn that the lie
     /// refuses ([`crate::turn::step_refusals`]): its shapes are not where
     /// they would be read.
     pub(super) fn of(project: &'a Project, index: usize) -> Option<Lying<'a>> {
         if crate::turn::stretches(project)[index] == 0 {
             return Some(Lying { project: Cow::Borrowed(project), start: 0, turned: None });
         }
-        if !crate::turn::step_refusals(project, index).is_empty() {
+        if crate::turn::unbuilt::stock_waits(project, index).is_some() || !crate::turn::step_refusals(project, index).is_empty() {
             return None;
         }
         Some(Lying {

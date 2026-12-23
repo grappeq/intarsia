@@ -342,8 +342,8 @@ fn steps_a_turn_stands_between_are_not_one_file() {
 fn each_step_says_its_side() {
     let p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y), pocket("b", 1, 1.0)]);
     let sides = step_sides(&p);
-    let said: Vec<(usize, &str, Face, usize)> = sides.iter().map(|s| (s.side, s.side_name.as_str(), s.face, s.stretch)).collect();
-    assert_eq!(said, vec![(1, "side 1", Face::Top, 0), (2, "side 2", Face::Bottom, 1), (2, "side 2", Face::Bottom, 1)]);
+    let said: Vec<(usize, &str, Option<Face>, usize)> = sides.iter().map(|s| (s.side, s.side_name.as_str(), s.face, s.stretch)).collect();
+    assert_eq!(said, vec![(1, "side 1", Some(Face::Top), 0), (2, "side 2", Some(Face::Bottom), 1), (2, "side 2", Some(Face::Bottom), 1)]);
     assert_eq!(sides[0].lie, None);
     assert_eq!(sides[1].turn.as_deref(), Some("turned over about Y"));
     assert_eq!(sides[2].lie.as_deref(), Some("turned over about Y: the left edge is now on the right"));

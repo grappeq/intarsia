@@ -1329,9 +1329,10 @@ nothing before the inlay's glue-up.
 angle the bar is turned to, in degrees counted from how it first lay, whatever turns stand
 above it, right-handed about X: at 90 the face first at the back is up, at 180 the face first
 underneath, at 270 the face first at the front. It is kept from 0 up to 360 and to a
-thousandth of a degree (360 is 0, and -90 is 270), and written so. 0, 90, 180 and 270 are
-taken; any other angle is refused as the file is read, as not built yet, and so are a `to`
-that is no number, `about`, `angle`, `moves` or `origin` beside it, and any other field. It
+thousandth of a degree (360 is 0, and -90 is 270), and written so. Any angle is read; from
+the first turn to one that is none of 0, 90, 180 and 270 on, the list gives no file yet.
+Refused as the file is read are a `to` that is no number, `about`, `angle`, `moves` or
+`origin` beside it, and any other field. It
 stands only in a project whose stock is held on the axis (`base.held`), and a turn by hand
 only in one held on the bed.
 

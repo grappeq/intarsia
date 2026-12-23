@@ -31,6 +31,12 @@ use wasm_bindgen::prelude::*;
 /// underneath."), after "The material lies as it lay." for a turn of no
 /// change. A turn's side, face, lie and size are those once it is done.
 ///
+/// Where a bar on the 4th axis lies at a slant, any angle but 0, 90, 180 and
+/// 270, no face is up: `face`, `up` and `front` are null, the numbers of
+/// `rotation` are not whole, `size` is as wide and as thick as the bar is
+/// seen, `lie` says the angle and the two faces nearest, and a turn to it or
+/// from it has no `moves`.
+///
 /// On the 4th axis alone, three more, left out on the bed: `angle`, the
 /// angle the bar is at as the step is cut, degrees from how it first lay, 0
 /// up to 360 (of a turn, once it is done; a suppressed turn leaves it);
@@ -166,6 +172,29 @@ mod tests {
         assert_eq!(spin["turn"], "spun a quarter on the bed: the edge on the right goes to the back");
         assert_eq!((spin["up"].as_str(), spin["front"].as_str()), (Some("front"), Some("left")));
         assert_eq!(spin["moves"], serde_json::json!([{ "about": "z", "angle": 90, "words": "Spin it a quarter left: the left edge comes to the front." }]));
+    }
+
+    /// At a slant no face is up, and the page is told so; the stock seen from
+    /// a face is not given from there on.
+    #[test]
+    fn a_step_at_a_slant_has_no_face_up() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v21-turns.json");
+        let mut project = serde_json::to_value(inlay_core::project::project_from_file_json(text).unwrap()).unwrap();
+        let turn = |id: &str, to: f64| serde_json::json!({"id": id, "name": id, "material": "hardwood", "regionIds": [], "task": {"type": "turn", "to": to}});
+        project["base"]["held"] = "axis".into();
+        project["steps"] = serde_json::json!([turn("q", 180.0), turn("s", 30.0), turn("b", 180.0)]);
+        let said: serde_json::Value = serde_json::from_str(&sides(&project.to_string()).unwrap()).unwrap();
+        for key in ["face", "up", "front"] {
+            assert!(said[1][key].is_null() && said[1].get(key).is_some() && said[0][key].is_string(), "{key}: {said}");
+        }
+        assert_eq!((said[1]["angle"].as_f64(), said[1]["turnsTo"].as_f64()), (Some(30.0), Some(30.0)));
+        assert_eq!(said[1]["lie"], "turned to 30°, between the face first up and the back face");
+        assert!((said[1]["rotation"][2][1].as_f64().unwrap() - 0.5).abs() < 1e-12);
+        assert_eq!(said[0]["rotation"].to_string(), "[[1,0,0],[0,-1,0],[0,0,-1]]");
+        let project: Project = serde_json::from_value(project).unwrap();
+        let ran = crate::StockTimeline::of(inlay_core::timeline::timeline(&project).unwrap(), &project);
+        assert!(ran.seen_from(1, "bottom").is_some());
+        assert!((2..=3).all(|at| ran.seen_from(at, "bottom").is_none() && ran.seen_from(at, "top").is_none()));
     }
 
     /// One turn step of two moves, as the file writes it: its moves in words

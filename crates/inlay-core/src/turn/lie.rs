@@ -54,9 +54,9 @@ pub(crate) enum Way {
     /// By hand, by a change of lie: the rotation, in the machine's axes, of
     /// the material as it lies before the turn into how it lies after it.
     ByHand(Lie),
-    /// On the 4th axis, to an angle: one that is a lie ([`Angle::lie`]),
-    /// since a slant is not built yet.
-    To(Angle, Lie),
+    /// On the 4th axis, to any angle: one of the 24 lies, or a slant
+    /// ([`super::Lying::at`]).
+    To(Angle),
 }
 
 /// How a turn of no change is written, since a turn has one move or more:
@@ -180,7 +180,7 @@ fn read_moves(moves: &serde_json::Value) -> Result<Vec<Move>, String> {
 }
 
 /// A turn on the 4th axis as the file writes it, refused in words where
-/// anything stands beside its angle, or the angle is not one that is built.
+/// anything stands beside its angle, or the angle is no number.
 fn read_to(to: &serde_json::Value, file: &TurnInFile) -> Result<Turn, String> {
     if file.about.is_some() || file.angle.is_some() || file.moves.is_some() {
         return Err("a turn has \"to\", an angle on the 4th axis, or \"about\" and \"angle\" or \"moves\", by hand, not both".into());
@@ -275,32 +275,30 @@ impl Turn {
     }
 
     /// The turn on the 4th axis to `degrees`, counted from how the bar first
-    /// lay, right-handed about X. Refused in words where it is no number, or
-    /// comes to none of 0, 90, 180 and 270 within one turn.
+    /// lay, right-handed about X. Refused in words where it is no number.
     pub fn to(degrees: f64) -> Result<Turn, String> {
         let angle = Angle::of(degrees).ok_or("a turn's \"to\" is a number of degrees")?;
-        let lie = angle.lie().ok_or_else(|| {
-            format!("a turn of the 4th axis to {angle} is not built yet: a bar is turned to 0, 90, 180 or 270 degrees")
-        })?;
-        Ok(Turn { way: Way::To(angle, lie), origin: None })
+        Ok(Turn { way: Way::To(angle), origin: None })
     }
 
     /// The angle a turn on the 4th axis goes to; None for a turn by hand.
     pub fn on_axis(self) -> Option<Angle> {
         match self.way {
             Way::ByHand(_) => None,
-            Way::To(angle, _) => Some(angle),
+            Way::To(angle) => Some(angle),
         }
     }
 
     /// The change of lie the turn comes to: the material as it lies before
     /// it turned into how it lies after, as a lie of the first. A turn on
     /// the axis comes to another from each lie ([`Turn::moves_from`]): its
-    /// change here is from how the bar first lay.
+    /// change here is from how the bar first lay. One to a slant comes to
+    /// none of the 24 and makes no change here: how the bar then lies is
+    /// [`super::Lying::turned`].
     pub fn change(self) -> Lie {
         match self.way {
             Way::ByHand(change) => change,
-            Way::To(_, lie) => lie,
+            Way::To(angle) => angle.lie().unwrap_or(Lie::FIRST),
         }
     }
 
@@ -441,12 +439,14 @@ impl Lie {
     pub const FIRST: Lie = Lie { m: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 
     /// The material as it lies once `turn` is done to it as it lies now.
+    /// None of the 24 is a slant: a turn to one leaves it as it is here, and
+    /// where a list may hold one [`super::Lying::turned`] is asked.
     pub fn turned(self, turn: Turn) -> Lie {
         match turn.way {
             Way::ByHand(change) => self.then(change),
             // To an angle, however it lay: a bar on the axis is turned about
             // X alone, from how it first lay.
-            Way::To(_, lie) => lie,
+            Way::To(angle) => angle.lie().unwrap_or(self),
         }
     }
 

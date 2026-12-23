@@ -21,7 +21,7 @@
 //! along, and it says that some of its tabs are spaced anew; a ring as it
 //! first lay with tabs that is found along no ring is said the same way.
 
-use super::{as_first_lay, lies, stretches};
+use super::{as_first_lay, lyings, stretches};
 use crate::build::{laid_tabs, Built, Part};
 use crate::ops::profile::LaidRing;
 use crate::project::{Project, TabsBy, Task};
@@ -99,7 +99,10 @@ pub(crate) fn as_first_laid(project: &Project, index: usize, part: Part) -> Firs
     if of_another_face(project, step) {
         return FirstLaid::Not;
     }
-    let lie = lies(project)[index];
+    // Nor has a slant the places of the first lie on its page.
+    let Some(lie) = lyings(project)[index].lie() else {
+        return FirstLaid::Not;
+    };
     let Some((w, h)) = project.design.as_ref().map(|design| design.placed_size()) else {
         return FirstLaid::Failed;
     };

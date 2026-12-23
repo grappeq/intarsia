@@ -2,7 +2,7 @@
 //! the page's 3D view: the views are kept in `inlay_core::views`; this only
 //! hands them out with what places them on the material.
 
-use inlay_core::turn::{Face, Lie};
+use inlay_core::turn::{Face, Lie, Rotation};
 use wasm_bindgen::prelude::*;
 
 use crate::StockTimeline;
@@ -83,13 +83,20 @@ impl StockTimeline {
 impl StockTimeline {
     /// How the material lies at a point of the list, the face up and the
     /// rotation: as it first lay for the fresh stock, and after step `n` as
-    /// that step leaves it. None for a point the list does not have.
+    /// that step leaves it. None for a point the list does not have, and from
+    /// a turn to a slant on, where the stock is not worked out yet.
     fn lie_at(&self, at: usize) -> Option<(Face, [[i8; 3]; 3])> {
         if at == 0 {
             return Some((Face::Top, Lie::FIRST.rotation()));
         }
-        let side = self.sides.get(at - 1)?;
-        Some((side.side.face, side.side.rotation))
+        let (last, before) = self.sides.get(..at)?.split_last()?;
+        if before.iter().any(|side| side.side.face.is_none()) {
+            return None;
+        }
+        match (last.side.face, last.side.rotation) {
+            (Some(face), Rotation::Whole(rotation)) => Some((face, rotation)),
+            _ => None,
+        }
     }
 
     fn seen(&self, at: usize, face: &str) -> Option<Seen<'_>> {

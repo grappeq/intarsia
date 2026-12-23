@@ -52,6 +52,13 @@ impl Shape {
     pub(crate) fn roof_at(&self, off: f64) -> f64 {
         self.roof(0.0, off, off)
     }
+
+    /// The highest above the axis the bar reaches, turned by `angle` degrees,
+    /// over the stretch `from` to `to` across, counted from the axis, mm;
+    /// beside it, as high as its edge there.
+    pub(crate) fn roof_over(&self, angle: f64, from: f64, to: f64) -> f64 {
+        self.roof(angle, from, to)
+    }
 }
 
 impl Section for Shape {

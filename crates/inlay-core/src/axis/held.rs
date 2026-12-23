@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::Slanted;
+
 /// How the material is held: flat on the bed, as every project before
 /// version 25 has it, or as a bar on the 4th axis.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -25,6 +27,10 @@ pub struct Bar {
     pub in_chuck: Option<f64>,
     /// The bar's free end is on the tailstock.
     pub tailstock: bool,
+    /// Of a project as its bar lies at a slant ([`crate::turn::as_it_lies`])
+    /// alone: the bar's own section, whose page and thickness are then those
+    /// of the box round it. Never read from a file nor written.
+    pub slanted: Option<Slanted>,
 }
 
 /// The section of a bar on the 4th axis.
@@ -40,6 +46,13 @@ pub enum BarShape {
 impl Held {
     /// The bar, where the material is held on the 4th axis.
     pub fn bar(&self) -> Option<&Bar> {
+        match self {
+            Held::Bed => None,
+            Held::Axis(bar) => Some(bar),
+        }
+    }
+
+    pub(crate) fn bar_mut(&mut self) -> Option<&mut Bar> {
         match self {
             Held::Bed => None,
             Held::Axis(bar) => Some(bar),
@@ -102,7 +115,7 @@ impl TryFrom<HeldInFile> for Held {
                     None => false,
                     Some(on) => on.as_bool().ok_or("whether the bar's free end is on the tailstock is true or false")?,
                 };
-                return Ok(Held::Axis(Bar { shape, in_chuck, tailstock }));
+                return Ok(Held::Axis(Bar { shape, in_chuck, tailstock, slanted: None }));
             }
             Some(_) => return Err("the stock is held on the \"bed\" or on the \"axis\"".into()),
         }

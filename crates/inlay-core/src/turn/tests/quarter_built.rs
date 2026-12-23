@@ -365,7 +365,7 @@ fn each_step_says_the_size_of_the_material_as_it_lies() {
     assert_eq!(sides[3].size, [40.0, 6.0, 60.0]);
     assert_eq!(sides[1].turn.as_deref(), Some("turned a quarter about Y: the edge on the left comes up"));
     assert_eq!(sides[2].lie.as_deref(), Some("stood on an edge: the left edge up, the front edge now at the front"));
-    assert_eq!(sides[2].face, Face::Left);
+    assert_eq!(sides[2].face, Some(Face::Left));
     assert_eq!(sides[3].turn.as_deref(), Some("spun a quarter on the bed: the edge on the right goes to the back"));
     let json = serde_json::to_value(&sides[2]).unwrap();
     assert_eq!(json["size"], serde_json::json!([6.0, 40.0, 60.0]));

@@ -234,9 +234,9 @@ fn each_step_says_the_faces_up_and_at_the_front_and_a_turn_its_moves() {
     let onto = Turn::of_moves(&[mv(Axis::X, 270), mv(Axis::Z, 90)]);
     let p = board(vec![pocket("a", 0, 1.0), step("t", Vec::new(), Task::Turn(onto)), pocket("b", 0, 1.0), turn("o", Axis::Y)]);
     let sides = step_sides(&p);
-    assert_eq!((sides[0].up, sides[0].front), (Face::Top, Face::Front));
-    assert_eq!((sides[1].up, sides[1].front, sides[1].face), (Face::Front, Face::Left, Face::Front));
-    assert_eq!((sides[2].up, sides[2].front), (Face::Front, Face::Left));
+    assert_eq!((sides[0].up, sides[0].front), (Some(Face::Top), Some(Face::Front)));
+    assert_eq!((sides[1].up, sides[1].front, sides[1].face), (Some(Face::Front), Some(Face::Left), Some(Face::Front)));
+    assert_eq!((sides[2].up, sides[2].front), (Some(Face::Front), Some(Face::Left)));
     assert!(sides[0].moves.is_none() && sides[0].ends.is_none());
     let json = serde_json::to_value(&sides[1]).unwrap();
     assert_eq!(

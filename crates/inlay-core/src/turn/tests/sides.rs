@@ -77,7 +77,7 @@ fn three_turns_make_four_sides_in_headers_names_and_for_the_page() {
     assert_eq!(numbers, side_numbers(&p));
     let names: Vec<&str> = sides.iter().map(|s| s.side_name.as_str()).collect();
     assert_eq!(names, vec!["side 1", "side 2", "side 2", "side 3", "side 3", "side 4", "side 4"]);
-    let faces: Vec<Face> = sides.iter().map(|s| s.face).collect();
+    let faces: Vec<Face> = sides.iter().map(|s| s.face.unwrap()).collect();
     use Face::{Bottom, Top};
     assert_eq!(faces, vec![Top, Bottom, Bottom, Top, Top, Bottom, Bottom]);
 }
@@ -132,7 +132,7 @@ fn a_suppressed_turn_does_not_count() {
         assert!(!now.file_name.contains("side"), "{}", now.file_name);
     }
     assert_eq!(build(&p, "c", Part::Pocket).unwrap().file_name, "Test-board-05-c.cnc");
-    assert!(step_sides(&p).iter().all(|s| s.side == 1 && s.face == Face::Top));
+    assert!(step_sides(&p).iter().all(|s| s.side == 1 && s.face == Some(Face::Top)));
 }
 
 /// A turn added at the end of a list with the cache warm from it gives the
