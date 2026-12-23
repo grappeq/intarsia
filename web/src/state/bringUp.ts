@@ -2,7 +2,7 @@
 // the window: where a face looks out in the material as it first lay, which turn step it goes to, the step it makes, and the words of
 // the refusal for a face that is at a slope. Which face is nearest, and the turn that brings it up, are the core's (`nearestFace`).
 
-import type { Face, Nearest, Step, StepSide } from "../core/types";
+import type { Face, Nearest, Step, StepSide, Project } from "../core/types";
 import { faceShort, FIRST_LIE, moved, turnFields, type Move, type Rot } from "../model/lie";
 import { insertionIndex } from "../model/pickingFace";
 import { sidesNow } from "../model/sidesNow";
@@ -46,6 +46,9 @@ export function refusalWords(nearest: Pick<Nearest, "face" | "degreesOff">): str
 
 /** Said where a face is up already, so that no turn is made. */
 export const UP_ALREADY = "This face is up already.";
+
+/** Whether "Bring this face up" is offered: not on the 4th axis, where a turn goes to an angle and none is made of a face. */
+export const bringsUp = (project: Pick<Project, "base">): boolean => project.base.held !== "axis";
 
 /** Where the turn goes: the open turn, or a new one in the list; and how the material lies there, before the turn. */
 export type Place = { kind: "edit"; stepId: string; before: Rot } | { kind: "new"; index: number; before: Rot };

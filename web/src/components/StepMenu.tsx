@@ -10,6 +10,7 @@ import { duplicateStep, glueOf, glueStep, insertAfter, isByHand, isInlay, isInla
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { downloadText } from "../util/files";
 import { fileChecks } from "./fileStatus";
+import { notGivenLines, saveGiven, whyNotGiven } from "./givenOut";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 import { useLogRun } from "./LogRunDialog";
 import { logRunItem } from "../state/runForm";
@@ -133,9 +134,10 @@ export function useStepFiles() {
         else if (cut.problems.length > 0) why.push(found(cut.problems.length, isInlay(step.task) ? "the pocket" : "it"));
         else {
           try {
-            files.push(await exportStepsOf(made, [step.id]));
-            // The file asked for: what the step cut is recorded.
-            await recordBuilt(made, [step.id], dispatch, begun);
+            const file = await exportStepsOf(made, [step.id]);
+            files.push(file);
+            // The file asked for: what the step cut is recorded. Not of one that is not given out.
+            if (whyNotGiven(file) === null) await recordBuilt(made, [step.id], dispatch, begun);
           } catch (e) {
             why.push(...message(e).split("\n"));
           }
@@ -150,11 +152,12 @@ export function useStepFiles() {
           notes.push(...fileChecks([], second.checks));
         }
       }
+      why.push(...notGivenLines(files));
       if (why.length > 0 || files.length === 0) {
         dispatch({ type: "notice", notice: { kind: "error", text: `The G-code of "${step.name}" was not saved. ${[...new Set(why)].join(" ")}`.trim() } });
         return;
       }
-      for (const file of files) downloadText(file.fileName, file.gcode, "text/plain");
+      saveGiven(files, downloadText);
       dispatch({ type: "notice", notice: { kind: "info", text: [`Saved ${files.map((f) => f.fileName).join(" and ")}.`, ...notes].join(" ") } });
     }));
 

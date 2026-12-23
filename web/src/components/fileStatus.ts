@@ -44,7 +44,7 @@ const two = (v: number) => String(Math.round(v * 100) / 100);
  * 3 min, plus loading the tool · T1 Ø3 drill`. With more than one tool,
  * each is given its time; a file that cuts past the board's bottom says how far.
  */
-export function fileFacts(stock: Built["stock"], stats: BuildStats): string {
+export function fileFacts(stock: Built["stock"], stats: BuildStats, roundBar = false): string {
   const changes = stats.toolChanges === 1 ? "loading the tool" : `${stats.toolChanges} tool changes`;
   const time =
     stats.toolChangeMinutes > 0
@@ -53,5 +53,6 @@ export function fileFacts(stock: Built["stock"], stats: BuildStats): string {
   const many = stats.perTool.length > 1;
   const tools = stats.perTool.map((t) => `T${t.number} ${t.name}${many ? ` (${formatMinutes(t.minutes)})` : ""}`).join(", ");
   const through = stock.through > 0 ? `cuts ${two(stock.through)} mm past the bottom` : "";
-  return [`${two(stock.width)} × ${two(stock.height)} × ${two(stock.thickness)} mm`, time, tools, through].filter(Boolean).join(" · ");
+  const size = roundBar ? `${two(stock.width)} mm long, ${two(stock.thickness)} mm across` : `${two(stock.width)} × ${two(stock.height)} × ${two(stock.thickness)} mm`;
+  return [size, time, tools, through].filter(Boolean).join(" · ");
 }

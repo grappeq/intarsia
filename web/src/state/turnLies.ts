@@ -11,7 +11,9 @@ import { lieOf } from "../model/lying";
  * material, `before` where it lies above the step. A suppressed turn leaves the material as it lies, but says where it would take it.
  * Null where the core has not given a lie.
  */
-export function turnLies(task: Pick<TurnStep, "about" | "angle" | "moves">, side: Partial<Pick<StepSide, "rotation">> | undefined, suppressed = false): { before: Rot; after: Rot } | null {
+export function turnLies(task: Pick<TurnStep, "about" | "angle" | "moves" | "to">, side: Partial<Pick<StepSide, "rotation">> | undefined, suppressed = false): { before: Rot; after: Rot } | null {
+  // A turn on the 4th axis says where it ends, not what it changes: the lie before it cannot be told from it.
+  if (task.to !== undefined) return null;
   const given = lieOf(side?.rotation);
   if (!given) return null;
   const change = changeOfTask(task);

@@ -31,7 +31,7 @@ import { OFFSET_DEFAULT, OFFSET_MOST, OFFSET_WAY_DEFAULT, signedDistance, type O
 import { useShapeActions } from "./shapeActions";
 import { usePickView } from "../state/pickingNow";
 import { isEdgeFace } from "../model/shapeFaces";
-import { EDIT_GREYED } from "../model/edgeView";
+import { editGreyed } from "../model/edgeView";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
 
@@ -48,7 +48,7 @@ const DRAW_TOOLS: { tool: DrawTool; label: string; how: string }[] = [
  * for inlays and operations, or edit the drawing), and bringing in drawings.
  */
 export function StageBar() {
-  const { arranging } = useApp();
+  const { arranging, project } = useApp();
   const dispatch = useDispatch();
   const addDrawing = useImportSvg();
   // With an edge's page shown nothing is drawn or edited: its Edit is greyed, with why.
@@ -60,7 +60,7 @@ export function StageBar() {
           <ToolIcon name="pick" />
           Pick shapes
         </button>
-        <button aria-pressed={arranging} disabled={onEdge} onClick={() => !arranging && dispatch({ type: "setArranging", on: true })} title={onEdge ? EDIT_GREYED : "Draw shapes, and move, resize, turn, copy or delete them"}>
+        <button aria-pressed={arranging} disabled={onEdge} onClick={() => !arranging && dispatch({ type: "setArranging", on: true })} title={onEdge ? editGreyed(project.base.held === "axis") : "Draw shapes, and move, resize, turn, copy or delete them"}>
           <ToolIcon name="edit" />
           Edit
         </button>

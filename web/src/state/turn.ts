@@ -2,8 +2,10 @@
 // the turn does. Nothing here knows of the window, so that it can be tried without one. Which side a step is cut from is the
 // core's to say (`stepSides`); this only shows it.
 
-import type { Material, Step, StepSide, Task, TurnAxis, TurnStep } from "../core/types";
+import type { BarShape, Material, Step, StepSide, Task, TurnAxis, TurnStep } from "../core/types";
+import { axisHeading } from "./axisList";
 import { movesKey, overAbout, turnFields, type Rot } from "../model/lie";
+import { axisTurnWords, isAxisTurn } from "./axisTurn";
 import { turnLies } from "./turnLies";
 import { newId, isByHand } from "./model";
 import { lieOf } from "../model/lying";
@@ -53,7 +55,7 @@ export const turnStepFor = (existing: Step[], change: Rot, material: Material = 
 
 /** The same step turned over about the other line, or the one said: a turn over by 180, whatever it was. */
 export function turnedAbout(step: Step, about: TurnAxis): Step {
-  return isTurn(step.task) ? { ...step, task: { type: "turn", about, angle: 180 } } : step;
+  return isTurn(step.task) && !isAxisTurn(step.task) ? { ...step, task: { type: "turn", about, angle: 180 } } : step;
 }
 
 /** Which two edges of the plate swap places: the one marked before the turn, and where it is after it. For a turn over about X or Y. */
@@ -85,6 +87,8 @@ export function turnSentence(about: TurnAxis, side: StepSide | undefined): strin
  * one after the other (`StepSide.moves`). Null where the core has not said it: nothing is made up.
  */
 export function turnSaid(task: TurnStep, side: StepSide | undefined, suppressed = false): string | null {
+  // The core's moves are words to a hand: of a turn the machine makes, only where it ends up is said.
+  if (isAxisTurn(task)) return side?.ends ?? axisTurnWords(task.to);
   const over = overAbout(task);
   const lies = side ? turnLies(task, side, suppressed) : null;
   if (over && (!side || !lies || keepsEdges(lies.before))) return turnSentence(over, side);
@@ -106,7 +110,7 @@ export interface SideHeading {
   lie: string;
   /** For a side on an edge: its size as it lies, "110 × 10, 70 tall"; null for any other side. */
   size: string | null;
-  /** Where the origin is, as `originShort` says it. */
+  /** Where the origin is, as `originShort` says it. On the 4th axis said over side 1 alone, and empty after it. */
   origin: string;
 }
 
@@ -126,12 +130,15 @@ export function sidesKey(steps: Step[]): string {
   return steps.map((s) => `${s.id}${isTurn(s.task) ? `:${movesKey(s.task)}` : ""}${s.suppressed ? "!" : ""}`).join("|");
 }
 
+/** A side as the headings read it: on the 4th axis with the bar's shape, which the core's side does not say (`useStepSides`). */
+export type SideShown = StepSide & { bar?: BarShape };
+
 /**
  * The heading to show over each step of the list, in its order: null for a step that has none. A list has headings when a turn
  * counts in it (the core's `stretch`). A turn stays in the side it ends, so the heading of the next side comes after it. A step
  * the sides do not know yet, as one just added, is taken to lie as the one above it, until the core has said.
  */
-export function sideHeadings(steps: Step[], sides: StepSide[], origin: string, stock?: Stock): (SideHeading | null)[] {
+export function sideHeadings(steps: Step[], sides: SideShown[], origin: string, stock?: Stock): (SideHeading | null)[] {
   return walkSides(steps, sides, origin, stock).heads;
 }
 
@@ -139,12 +146,14 @@ export function sideHeadings(steps: Step[], sides: StepSide[], origin: string, s
  * The heading of the side a turn at the end of the list begins, to show after the last step with nothing under it; null where
  * the last step is not a turn that counts.
  */
-export function tailHeading(steps: Step[], sides: StepSide[], origin: string, stock?: Stock): SideHeading | null {
+export function tailHeading(steps: Step[], sides: SideShown[], origin: string, stock?: Stock): SideHeading | null {
   return walkSides(steps, sides, origin, stock).tail;
 }
 
 /** The heading of a side: its number, how the material lies, for an edge how large it is as it lies, and where the origin is. */
-function headingOf(side: number, of: StepSide | undefined, origin: string, stock?: Stock): SideHeading {
+function headingOf(side: number, of: SideShown | undefined, origin: string, stock?: Stock, bar?: BarShape): SideHeading {
+  // On the 4th axis the core gives each step its angle. Side 1, of which it may have no step, is at 0.
+  if (bar !== undefined) return { side, name: `Side ${side}`, ...axisHeading(side, of?.angle ?? 0, bar, stock) };
   const edge = onEdge(of);
   return { side, name: `Side ${side}`, lie: lieHeading(of?.lie ?? null, edge), size: headingSize(of, of ? lieOf(of.rotation) : null, stock), origin };
 }
@@ -152,10 +161,11 @@ function headingOf(side: number, of: StepSide | undefined, origin: string, stock
 /** The stock's size as it first lay: width, depth, thickness, mm. */
 type Stock = readonly [number, number, number];
 
-function walkSides(steps: Step[], sides: StepSide[], origin: string, stock?: Stock): { heads: (SideHeading | null)[]; tail: SideHeading | null } {
+function walkSides(steps: Step[], sides: SideShown[], origin: string, stock?: Stock): { heads: (SideHeading | null)[]; tail: SideHeading | null } {
   if (!sides.some((s) => s.stretch > 0)) return { heads: steps.map(() => null), tail: null };
   const by = new Map(sides.map((s) => [s.stepId, s]));
-  let before: StepSide | undefined;
+  const bar = sides.some((s) => s.angle !== undefined) ? (sides[0].bar ?? "rectangular") : undefined;
+  let before: SideShown | undefined;
   let shown = 0;
   const heads = steps.map((step) => {
     const said = by.get(step.id) ?? before ?? sides[0];
@@ -166,11 +176,11 @@ function walkSides(steps: Step[], sides: StepSide[], origin: string, stock?: Sto
     before = said;
     if (side === shown) return null;
     shown = side;
-    return headingOf(side, ownSide, origin, stock);
+    return headingOf(side, ownSide, origin, stock, bar);
   });
   // A turn last in the list begins a side nothing is in yet.
   const last = before;
-  const tail = last && last.side !== shown ? headingOf(last.side, last, origin, stock) : null;
+  const tail = last && last.side !== shown ? headingOf(last.side, last, origin, stock, bar) : null;
   return { heads, tail };
 }
 

@@ -1,0 +1,54 @@
+/* A file that is not given out, and what is to be done at the Controller before a file of a bar on the 4th axis. */
+.not-given {
+  margin: 6px 0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+}
+.export-file > .export-notes.not-given {
+  margin: 0;
+  padding: 5px 9px;
+}
+.export-held {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.before-run {
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.before-run h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.before-run ol {
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+.before-run li {
+  padding: 1px 0;
+}
+.before-run-line {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: help;
+}
+.before-run-line:hover:not(:disabled),
+.before-run-line[aria-expanded="true"] {
+  background: none;
+  text-decoration: underline dotted;
+}
+.before-run p {
+  margin: 6px 0 0;
+}

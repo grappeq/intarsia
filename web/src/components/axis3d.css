@@ -1,0 +1,18 @@
+/* The metal of the chuck and the tailstock in the 3D view (components/axisScene.ts), as the mockup of the 4th axis has it. */
+:root {
+  --metal: #b4b9c1;
+  --metal-dark: #8b929c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --metal: #6b727d;
+    --metal-dark: #4d535c;
+  }
+}
+
+/* The line under the view that says what its marks are. */
+.axis-note {
+  margin: 4px 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+}

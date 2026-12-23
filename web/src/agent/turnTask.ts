@@ -11,7 +11,7 @@ import { lieAtIndex } from "../state/turnPanel";
 export type Refusal = string | null;
 
 /** The keys a turn's task has. */
-export const TURN_TASK_KEYS = ["about", "angle", "moves", "up", "front"] as const;
+export const TURN_TASK_KEYS = ["about", "angle", "moves", "up", "front", "to"] as const;
 
 const AXES = ["x", "y", "z"];
 const ANGLES = [90, 180, 270];
@@ -40,8 +40,9 @@ export function turnTaskRefused(task: Record<string, unknown> | undefined): Refu
   }
   const one = task.about !== undefined || task.angle !== undefined;
   const faces = task.up !== undefined || task.front !== undefined;
-  const forms = [one, task.moves !== undefined, faces].filter(Boolean).length;
-  if (forms > 1) return "Give a turn one way only: about and angle (one move), moves (in order), or up and front (the way the material is to lie). Not two of them together.";
+  const forms = [one, task.moves !== undefined, faces, task.to !== undefined].filter(Boolean).length;
+  if (forms > 1) return "Give a turn one way only: about and angle (one move), moves (in order), or up and front (the way the material is to lie), or on the 4th axis to (an angle). Not two of them together.";
+  if (task.to !== undefined && !(typeof task.to === "number" && Number.isFinite(task.to))) return `task.to is the angle the bar is turned to, in degrees: ${JSON.stringify(task.to)} is no number.`;
   if (task.about !== undefined && !AXES.includes(task.about as string)) return aboutRefused(task.about);
   if (task.angle !== undefined && !ANGLES.includes(task.angle as number)) return angleRefused(task.angle);
   if (task.moves !== undefined) {
@@ -74,7 +75,10 @@ export function lieOfFaces(up: Face, front: Face): Rot | null {
 /** How the material lies before the step at `index`: the turns above it that count (the panel's own working, `lieAtIndex`). */
 export const lieBefore = (steps: readonly Step[], index: number): Rot => lieAtIndex(steps, index);
 
-type Fields = Pick<TurnStep, "about" | "angle" | "moves">;
+type Fields = Pick<TurnStep, "about" | "angle" | "moves" | "to">;
+
+/** An angle of the axis from 0 up to 360, as the core keeps it. */
+export const angleOf = (degrees: number): number => ((degrees % 360) + 360) % 360;
 
 /**
  * The turn a task comes to, written as the page writes it: its fewest moves. `before` is how the material lies before the step. For a
@@ -82,6 +86,7 @@ type Fields = Pick<TurnStep, "about" | "angle" | "moves">;
  * The caller has run `turnTaskRefused`.
  */
 export function turnFieldsOf(task: Record<string, any> | undefined, before: Rot): Fields {
+  if (task?.to !== undefined) return { to: angleOf(task.to) };
   if (task?.up !== undefined) return turnFields(changeTo(before, lieOfFaces(task.up, task.front)!));
   if (task?.moves !== undefined) return turnFields(changeOfTask({ moves: task.moves as Move[] }));
   const move: Move = { about: task?.about ?? "y", angle: task?.angle ?? 180 };

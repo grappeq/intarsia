@@ -57,8 +57,10 @@ export function byHandWords(task: {
   about?: TurnAxis;
   angle?: number;
   moves?: TurnStep["moves"];
+  to?: number;
 }, side?: Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>, suppressed = false): string {
   if (task.type !== "turn") return "by hand";
+  if (task.to !== undefined) return `on the axis, to ${task.to}°`;
   const what = turnWhat(task, side, suppressed);
   return what ? `by hand, ${what}` : "by hand";
 }

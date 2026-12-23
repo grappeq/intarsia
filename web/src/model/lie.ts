@@ -210,14 +210,25 @@ export function movesOfTask(task: Pick<TurnStep, "about" | "angle" | "moves">): 
 /** The change of lie a turn step comes to from its own moves: the rotation of the material as it lies before it into how it lies after. */
 export const changeOfTask = (task: Pick<TurnStep, "about" | "angle" | "moves">): Rot => movesOfTask(task).reduce((lie, move) => moved(lie, move), FIRST_LIE);
 
-/** How the material lies after a turn step, from how it lay before it. For the panel's picture before the core has answered: the words are the core's. */
-export const lieAfter = (before: Rot, task: Pick<TurnStep, "about" | "angle" | "moves">): Rot => after(before, changeOfTask(task));
+/** How a bar on the 4th axis turned to a quarter angle lies against how it first lay: a turn about X. */
+export function lieOfAngle(to: number): Rot {
+  return to === 90 || to === 180 || to === 270 ? moved(FIRST_LIE, { about: "x", angle: to }) : FIRST_LIE;
+}
+
+/**
+ * How the material lies after a turn step, from how it lay before it: a turn on the 4th axis says the angle it turns to, whatever the
+ * bar lay at before; a turn by hand changes how it lay. The one place that reads a turn of either kind: whatever works out how the
+ * material lies after the turns asks it.
+ */
+export const lieAfter = (before: Rot, task: Pick<TurnStep, "about" | "angle" | "moves" | "to">): Rot => (task.to !== undefined ? lieOfAngle(task.to) : after(before, changeOfTask(task)));
 
 /**
  * A text that changes with any change of a turn's moves, for what is asked again when they change. The moves as they are written,
  * so that a turn over about Y is "y180" as it always was.
  */
-export function movesKey(task: Pick<TurnStep, "about" | "angle" | "moves">): string {
+export function movesKey(task: Pick<TurnStep, "about" | "angle" | "moves" | "to">): string {
+  // A turn on the 4th axis: the angle it turns to.
+  if (task.to !== undefined) return `to${task.to}`;
   if (task.moves !== undefined) return `[${(task.moves as Move[]).map((m) => `${m?.about}${m?.angle}`).join("+")}]`;
   return `${task.about}${task.angle}`;
 }

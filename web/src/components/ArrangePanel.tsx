@@ -1,12 +1,15 @@
 import { useState } from "react";
 import type { Design } from "../core/types";
-import { heldByPart, trimBoard } from "../state/arrange";
+import { heldByPart } from "../state/arrange";
+import { sized } from "../state/axis";
 import { pickable } from "../state/layers";
 import { partsIn, partsKept, selectionWords } from "../state/arrangeParts";
 import { useApp, useDispatch } from "../state/store";
 import { keysFor } from "./editKeys";
 import { KeysHelp } from "./KeysHelp";
 import { NumberField } from "./NumberField";
+import { NOT_TAKEN } from "./numberEntry";
+import { useFit } from "./useFit";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
 
@@ -15,9 +18,20 @@ const mm = (v: number) => Math.round(v * 100) / 100;
  * selecting works, and the stock. The tools themselves are above the drawing.
  */
 export function ArrangePanel({ design }: { design: Design }) {
-  const { selection, selectedParts, drawTool } = useApp();
+  const { project, selection, selectedParts, drawTool } = useApp();
   const dispatch = useDispatch();
   const [margin, setMargin] = useState(5);
+  const [fitSaid, fit] = useFit();
+  // A size the bar on the axis cannot take is said here, by its field, and not handed on.
+  const [refused, setRefused] = useState<{ line: string; of: typeof project } | null>(null);
+  const axis = project.base.held === "axis";
+  const round = axis && project.base.bar === "round";
+  const resize = (size: { width?: number; height?: number }) => {
+    const made = axis ? sized(project, size) : null;
+    setRefused(made && "refused" in made ? { line: made.refused, of: project } : null);
+    if (made && "refused" in made) return NOT_TAKEN;
+    edit((d) => ({ ...d, ...size }));
+  };
 
   const edit = (update: (d: Design) => Design) => dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: update(p.design) } : p) });
   // The parts selected are counted with the shapes, each as one.
@@ -65,14 +79,28 @@ export function ArrangePanel({ design }: { design: Design }) {
         <section>
           <h3>Stock</h3>
           <div className="row">
-            <NumberField deferred label="Width (X)" unit="mm" min={1} value={mm(design.width * design.scale)} onChange={(v) => v !== undefined && edit((d) => ({ ...d, width: v / d.scale }))} />
-            <NumberField deferred label="Height (Y)" unit="mm" min={1} value={mm(design.height * design.scale)} onChange={(v) => v !== undefined && edit((d) => ({ ...d, height: v / d.scale }))} />
+            <NumberField deferred label={axis ? "Length (X)" : "Width (X)"} unit="mm" min={1} value={mm(design.width * design.scale)} onChange={(v) => (v === undefined ? undefined : resize({ width: v / design.scale }))} />
+            {round ? (
+              <NumberField readOnly label="Diameter" unit="mm" value={project.base.thickness} onChange={() => undefined} />
+            ) : (
+              <NumberField deferred label={axis ? "Width (Y)" : "Height (Y)"} unit="mm" min={1} value={mm(design.height * design.scale)} onChange={(v) => (v === undefined ? undefined : resize({ height: v / design.scale }))} />
+            )}
           </div>
-          <p className="hint">Shapes may lie beside it or run over its edges. The work origin stays where it is set under Stock.</p>
+          {refused?.of === project && (
+            <p className="hint warn" role="alert">
+              {refused.line}
+            </p>
+          )}
+          <p className="hint">Shapes may lie beside it or run over its edges.{!axis && " The work origin stays where it is set under Stock."}</p>
           <div className="row tools">
             <NumberField label="Margin" unit="mm" value={margin} onChange={(v) => v !== undefined && setMargin(v)} />
-            <button onClick={() => edit((d) => trimBoard(d, margin / d.scale))}>Fit stock to shapes</button>
+            <button onClick={() => fit(margin)}>Fit stock to shapes</button>
           </div>
+          {fitSaid && (
+            <p className={fitSaid.refused ? "hint warn" : "hint"} role={fitSaid.refused ? "alert" : "status"}>
+              {fitSaid.line}
+            </p>
+          )}
         </section>
 
         <section>

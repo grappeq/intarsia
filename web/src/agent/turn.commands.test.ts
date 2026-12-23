@@ -103,7 +103,7 @@ describe("step_add for a turn", () => {
     const host = app();
     expect((await run(host, "step_add", { type: "turn", task: { angle: 45 } })).refused).toBe("A move of a turn is by 90, 180 or 270 degrees: 45 is none of them.");
     expect((await run(host, "step_add", { type: "turn", task: { about: "up" } })).refused).toContain('about "x", "y" or "z"');
-    expect((await run(host, "step_add", { type: "turn", task: { depth: 3 } })).refused).toBe("task.depth is not a setting of a turn. It has: about, angle, moves, up, front.");
+    expect((await run(host, "step_add", { type: "turn", task: { depth: 3 } })).refused).toBe("task.depth is not a setting of a turn. It has: about, angle, moves, up, front, to.");
     expect(host.now().project.steps).toHaveLength(1);
   });
 
@@ -147,8 +147,8 @@ describe("step_settings, step_move and step_remove", () => {
   it("names the turn and its two settings", async () => {
     const said = await run(app(), "step_settings", { type: "turn" });
     expect(said.types).toHaveLength(1);
-    expect(said.types[0]).toMatchObject({ type: "turn", what: "Turn over", defaults: { type: "turn", about: "y", angle: 180 }, optional: ["moves", "up", "front"], setupUsed: "Nothing: it is done by hand." });
-    expect(Object.keys(said.types[0].settings)).toEqual(["about", "angle", "moves", "up", "front"]);
+    expect(said.types[0]).toMatchObject({ type: "turn", what: "Turn over", defaults: { type: "turn", about: "y", angle: 180 }, optional: ["moves", "up", "front", "to"], setupUsed: "Nothing: a turn has no setup." });
+    expect(Object.keys(said.types[0].settings)).toEqual(["about", "angle", "moves", "up", "front", "to"]);
     expect(said.types[0].note).toContain("turned by hand");
     // And it is among the types when none is asked for.
     expect((await run(app(), "step_settings")).types.map((t: { type: string }) => t.type)).toContain("turn");

@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
-import { boxOf, linesOf, removeShapes, trimBoard, unusedLines } from "../state/arrange";
+import { boxOf, linesOf, removeShapes, unusedLines } from "../state/arrange";
+import { useFit } from "./useFit";
 import {
   STEP_LABELS,
   allMaterials,
@@ -73,11 +74,13 @@ import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
 import { isTurn, sideHeadings, tailHeading } from "../state/turn";
-import { newTurn } from "../state/turnPanel";
+import { addedTurn, largerStock } from "../state/axis";
+import { stockThrough, turnOffer } from "../state/axisWords";
 import { useStepSides } from "../state/useStepSides";
 import { usePickSide } from "../state/pickSide";
 import { insertAt, newStepPlace } from "../model/newStepPlace";
 import { StepLineText, WaitingNote } from "./StepWaiting";
+import { AxisFileLine } from "./AxisFileLine";
 import { originOf, originShort } from "../state/origin";
 import { InlayDiagram, type InlayHot } from "./InlayDiagram";
 import { Grip, useSortable } from "./sortable";
@@ -105,6 +108,7 @@ import { ShortOfNote } from "./AfterNotes";
 import { withTabsWay, type TabsWay } from "../state/tabPlaces";
 import type { HelpTopic } from "./help";
 import { OriginField } from "./OriginField";
+import { BarBelow, BarSizes, HeldFields } from "./BarFields";
 import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
@@ -253,6 +257,7 @@ export function ReportNotes({ report }: { report: ImportReport }) {
 function StockSection({ design, report }: { design: Design; report: ImportReport | null }) {
   const { project, lists } = useApp();
   const dispatch = useDispatch();
+  const [fitSaid, fit] = useFit();
   const { replaceDrawing } = useFileActions();
   const setDesign = (change: Partial<Design>) =>
     dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: { ...p.design, ...change } } : p) });
@@ -271,27 +276,43 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
   const count = drawn.length;
   const box = boxOf(drawn);
   const outside = box !== null && (box[0] < -1e-6 || box[1] < -1e-6 || box[2] > design.width + 1e-6 || box[3] > design.height + 1e-6);
+  const larger = box && largerStock(project, box);
   const machine = project.machine;
   const tooLarge = design.width > machine.travel[0] || design.height > machine.travel[1];
 
   return (
     <section>
       <h2>Stock and drawings</h2>
-      <div className="row">
-        <NumberField deferred label="Width (X)" unit="mm" min={1} value={round2(design.width)} onChange={(v) => v !== undefined && setDesign({ width: v })} />
-        <NumberField deferred label="Height (Y)" unit="mm" min={1} value={round2(design.height)} onChange={(v) => v !== undefined && setDesign({ height: v })} />
-        <NumberField label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && setBase({ thickness: v })} />
-      </div>
-      <OriginField value={project.base.origin} onChange={(origin) => setBase({ origin })} />
+      <HeldFields />
+      {project.base.held === "axis" ? (
+        <>
+          <BarSizes design={design} onDesign={setDesign} onThickness={(thickness) => setBase({ thickness })} />
+          <BarBelow />
+        </>
+      ) : (
+        <>
+          <div className="row">
+            <NumberField deferred label="Width (X)" unit="mm" min={1} value={round2(design.width)} onChange={(v) => v !== undefined && setDesign({ width: v })} />
+            <NumberField deferred label="Height (Y)" unit="mm" min={1} value={round2(design.height)} onChange={(v) => v !== undefined && setDesign({ height: v })} />
+            <NumberField label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && setBase({ thickness: v })} />
+          </div>
+          {/* On the axis Y0 and Z0 are on the axis and X0 is the Controller's: the stock's origin says nothing there. */}
+          <OriginField value={project.base.origin} onChange={(origin) => setBase({ origin })} />
+        </>
+      )}
       {outside && (
         <p className="status-line warn" role="status">
           Some shapes lie outside the stock. A step that uses them cuts there too.
           {box && box[0] >= -1e-6 && box[1] >= -1e-6 && (
             <>
               {" "}
-              <button type="button" className="link" onClick={() => setDesign({ width: Math.max(design.width, Math.ceil(box[2])), height: Math.max(design.height, Math.ceil(box[3])) })}>
-                Make the stock large enough
-              </button>
+              {"why" in larger! ? (
+                larger.why
+              ) : (
+                <button type="button" className="link" onClick={() => setDesign(larger!.size)}>
+                  Make the stock large enough
+                </button>
+              )}
             </>
           )}
         </p>
@@ -315,7 +336,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
       <details className="more">
         <summary>More</summary>
         <div className="row">
-          <button disabled={count === 0 && !design.models?.length} onClick={() => dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: trimBoard(p.design, 5) } : p) })}>
+          <button disabled={count === 0 && !design.models?.length} onClick={() => fit(5)}>
             Fit the stock to the shapes
           </button>
           <button
@@ -327,6 +348,11 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
             Replace the drawing…
           </button>
         </div>
+        {fitSaid && (
+          <p className={fitSaid.refused ? "hint warn" : "hint"} role={fitSaid.refused ? "alert" : "status"}>
+            {fitSaid.line}
+          </p>
+        )}
         <p className="hint">Fitting moves the shapes to 5 mm from the stock's left and bottom edges and trims it to 5 mm beyond them.</p>
       </details>
     </section>
@@ -447,7 +473,7 @@ function StepsSection({ design }: { design: Design }) {
     });
   // A turn goes at the end of the list, about Y, and is dragged to where the material is turned.
   const addTurn = () => {
-    const step = newTurn(project.steps, project.base.material);
+    const step = addedTurn(project);
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
@@ -467,7 +493,7 @@ function StepsSection({ design }: { design: Design }) {
       <h3 className="side-name">{h.name}</h3>
       <span>{h.lie}</span>
       {h.size && <span>{h.size}</span>}
-      <span>origin {h.origin}</span>
+      {h.origin && <span>origin {h.origin}</span>}
     </>
   );
   // The line a right click opened the menu of, and where in the window.
@@ -554,6 +580,7 @@ function StepsSection({ design }: { design: Design }) {
           {tail && <li className="side-head side-head-empty">{headingOf(tail)}</li>}
         </ul>
       )}
+      <AxisFileLine />
       {menuStep && menu && <StepMenu key={`${menu.id} ${menu.x} ${menu.y}`} step={menuStep} x={menu.x} y={menu.y} files={files} close={() => setMenu(null)} />}
       <ProgressLine task={files.busy} />
 
@@ -582,7 +609,7 @@ function StepsSection({ design }: { design: Design }) {
           {(["pocket", "contour", "chamfer", "drill", "thread"] as const).map((type) => choice(type, STEP_LABELS[type], design.regions.length === 0))}
           {choice("facing", "Facing", !facingTaken.ok, facingTaken.ok ? undefined : facingTaken.why)}
         </div>
-        <h4 className="choice-group">By hand</h4>
+        <h4 className="choice-group">{turnOffer(project).group}</h4>
         <div className="choices">
           {project.steps.some((j) => isInlay(j.task)) && (
             <>
@@ -618,7 +645,7 @@ function StepsSection({ design }: { design: Design }) {
           )}
           <button
             className="choice"
-            title={OPERATION_HINTS.turn}
+            title={turnOffer(project).about ?? OPERATION_HINTS.turn}
             onClick={addTurn}
             onPointerEnter={() => setAbout("turn")}
             onPointerLeave={() => setAbout(null)}
@@ -662,7 +689,7 @@ function StepsSection({ design }: { design: Design }) {
         )}
         <p className="hint choice-about">
           {about
-            ? OPERATION_HINTS[about]
+            ? (about === "turn" ? turnOffer(project).about : undefined) ?? OPERATION_HINTS[about]
             : none
               ? "Facing needs no shapes: without any it covers the whole stock. Point at a kind to read what it does."
               : "Point at a kind to read what it does."}
@@ -1457,7 +1484,7 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
       )}
       {past && (
         <p className="hint warn">
-          {fmt(round2(bottom))} mm deep, and the stock is {fmt(thickness)} mm thick.
+          {fmt(round2(bottom))} mm deep, and {stockThrough(project, thickness)}.
         </p>
       )}
       <StartDepthNote start={inlay.startDepth} end={Math.min(bottom, thickness)} what="holes" />
@@ -1562,7 +1589,8 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
       )}
       {!bit && inlay.depth === null && (
         <p className="derived">
-          {fmt(thickness + setup.throughCut)} mm deep: the stock's {fmt(thickness)} mm and {fmt(setup.throughCut)} mm past its bottom. Put a spoilboard under it.
+          {fmt(thickness + setup.throughCut)} mm deep: the stock's {fmt(thickness)} mm and {fmt(setup.throughCut)} mm past its bottom.
+          {project.base.held !== "axis" && " Put a spoilboard under it."}
         </p>
       )}
       {bit && heldWidth !== null && (
@@ -1576,7 +1604,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
       )}
       {past && inlay.depth !== null && (
         <p className="hint warn">
-          {fmt(inlay.depth)} mm deep, and the stock is {fmt(thickness)} mm thick.
+          {fmt(inlay.depth)} mm deep, and {stockThrough(project, thickness)}.
         </p>
       )}
       <StartDepthNote start={inlay.startDepth} end={inlay.depth ?? thickness} what="cut" />
