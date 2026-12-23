@@ -1404,9 +1404,13 @@ not at hand, the side is named to the end of the list, in words and in `notCheck
 edge up at the end of the list, what is left between the sides, what still joins and the tabs
 held are not said, in words and as `betweenUnsaid` (`endsOnEdge`). Nor are they in a list on the
 4th axis that turns the bar to a slant, wherever it ends (`hasSlant`): each step with tabs says
-that they are not checked, material left is said only where more than two cells of it stand, and
-a side at a slant is named in `notCheckedOn`, its `face` null and its `angle` beside it, as the
-`angle` of every side of such a list is. In any other list, with a face up they are said,
+that they are not checked, and material left is said only where more than two cells of it stand.
+A side at a slant has its `face` null and its `angle` beside it, as the `angle` of every side of
+such a list is, and its cuts are held against the part as it is seen from there. Each place (`at`)
+of it, on its steps too, is on the page of the bar as it lies turned to that angle, the one
+`seenAtAngle` gives the stock on: X along the bar from its left end, Y to the back from the front of
+the bar as it is seen there, mm. Where the part's map for that slant is not at hand, or no step cut
+anything from it, the side is named in `notCheckedOn`. In any other list, with a face up they are said,
 also after a cut on an edge: a thickness with an end that such a cut made is known to a cell, and
 is given with what it is said to (`saidTo`; `thickestSaidTo` for a joint's thickest, `leftSaidTo`
 for what is left of a tab) and, where it is no more than that, as `perhapsCutThrough`. A place

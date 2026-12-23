@@ -67,8 +67,9 @@
 //! - **In a list with a slant** the same is made at 90 and 270 degrees, on the
 //!   grids of a stock laid from the axis ([`super::laying`]), and material left
 //!   is said, there and at 0 and 180, only where more than
-//!   [`least_said_with_a_slant`] of it stands. At a slant no map is made yet:
-//!   what is cut there is named as not checked.
+//!   [`least_said_with_a_slant`] of it stands. The map for each slant a step
+//!   cuts on is wanted, given and found here with those for the edges, and is
+//!   made in [`super::slant_maps`].
 //!
 //! What is left between the sides, what still joins and the tabs held are
 //! said after a cut on an edge once a face is up again, and are not with an
@@ -77,13 +78,13 @@
 //! (`crate::turn::unbuilt`).
 
 use super::laying::Laying;
+use super::slant_maps::{lyings_cut_on, slant_key, slant_map};
 use crate::against::{self, map_key, valid_key, Compared, Grid, Maps, ModelMap, Window};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project};
 use crate::sim::HeightMap;
 use crate::turn::place::{point_as_lying, triangles_turned};
-use crate::turn::unbuilt::on_edge;
-use crate::turn::Lie;
+use crate::turn::{Lie, Lying};
 
 /// The lies with an edge up the list of `project` cuts on, each once, in the
 /// order of the list: the lie of each step that cuts (not done by hand, no turn
@@ -91,14 +92,7 @@ use crate::turn::Lie;
 /// nothing of the part and wants no map. None in a list that never stands
 /// the material on an edge; a slant is none of them.
 pub fn edge_lies(project: &Project) -> Vec<Lie> {
-    let mut out: Vec<Lie> = Vec::new();
-    for (step, lying) in project.steps.iter().zip(crate::turn::lyings(project)) {
-        let Some(lie) = lying.lie() else { continue };
-        if on_edge(lie) && step.task.cuts() && !project.is_suppressed(step) && !out.contains(&lie) {
-            out.push(lie);
-        }
-    }
-    out
+    lyings_cut_on(project).into_iter().filter_map(Lying::lie).collect()
 }
 
 /// The key the map of a part placed as `placed` is kept by, as the material
@@ -122,13 +116,20 @@ pub fn edge_map(triangles: &[Triangle], placed: &PlacedModel, grid: Grid, size: 
 /// [`edge_map`] on `grid`, the grid as the material lies as `lie`, kept by
 /// `key`.
 fn map_on(triangles: &[Triangle], placed: &PlacedModel, grid: Grid, size: [f64; 3], lie: Lie, key: String) -> Result<ModelMap, String> {
+    let part = set_in_the_stock(triangles, placed)?;
+    let rotation = lie.rotation().map(|row| row.map(f64::from));
+    Ok(turned_map(&part, rotation, size, grid, lie.size(size)[2], key))
+}
+
+/// The triangles of a part placed as `placed`, set in the stock as it first
+/// lay. Fails as [`ModelMap::new`] does.
+pub(super) fn set_in_the_stock(triangles: &[Triangle], placed: &PlacedModel) -> Result<Vec<Triangle>, String> {
     placed.validate()?;
     let part = placed.place(triangles);
     if part.is_empty() && !triangles.is_empty() {
         return Err(format!("part \"{}\": a corner of its triangles is not a number, so it has no map", placed.name));
     }
-    let rotation = lie.rotation().map(|row| row.map(f64::from));
-    Ok(turned_map(&part, rotation, size, grid, lie.size(size)[2], key))
+    Ok(part)
 }
 
 /// The map of `part`, triangles set in the stock mm above its bottom as the
@@ -140,17 +141,21 @@ pub fn turned_map(part: &[Triangle], rotation: [[f64; 3]; 3], size: [f64; 3], gr
     ModelMap::of_placed(&triangles_turned(part, rotation, size), grid, thickness, key)
 }
 
-/// The key of the map a list laid as `laying` wants of a part for `lie`:
-/// [`edge_key`], and in a list with a slant one of its own, its grid being
-/// another.
-fn key_in(laying: &Laying, placed: &PlacedModel, lie: Lie) -> String {
+/// The key of the map a list laid as `laying` wants of a part as the material
+/// lies as `lying`: of an edge [`edge_key`], and in a list with a slant one of
+/// its own, its grid being another; of a slant [`slant_key`].
+fn key_in(laying: &Laying, placed: &PlacedModel, lying: Lying) -> String {
+    let lie = match lying {
+        Lying::Lie(lie) => lie,
+        Lying::Slant(slant) => return slant_key(laying, placed, slant),
+    };
     let key = edge_key(placed, laying.first(), laying.size(), lie);
     if laying.from_the_axis() { key + "|laid from the axis" } else { key }
 }
 
 /// The keys of the maps a part placed as `placed` wants for the list of
-/// `project`: one for each lie of [`edge_lies`]. None for a part that is not
-/// a valid one, and in a project with no drawing.
+/// `project`: one for each edge and each slant of [`lyings_cut_on`]. None for a
+/// part that is not a valid one, and in a project with no drawing.
 pub fn keys(project: &Project, placed: &PlacedModel) -> Vec<String> {
     let Some(laying) = Laying::of(project) else {
         return Vec::new();
@@ -158,11 +163,11 @@ pub fn keys(project: &Project, placed: &PlacedModel) -> Vec<String> {
     if valid_key(placed, laying.first(), laying.size()[2]).is_err() {
         return Vec::new();
     }
-    edge_lies(project).into_iter().map(|lie| key_in(&laying, placed, lie)).collect()
+    lyings_cut_on(project).into_iter().map(|lying| key_in(&laying, placed, lying)).collect()
 }
 
-/// Whether a part placed as `placed` lacks a map its list wants for an edge
-/// that can still be given: one neither kept in `maps` nor known to be
+/// Whether a part placed as `placed` lacks a map its list wants for an edge or
+/// a slant that can still be given: one neither kept in `maps` nor known to be
 /// impossible to have.
 pub fn lacking(maps: &Maps, project: &Project, placed: &PlacedModel) -> bool {
     let keys = keys(project, placed);
@@ -170,7 +175,7 @@ pub fn lacking(maps: &Maps, project: &Project, placed: &PlacedModel) -> bool {
 }
 
 /// Makes and keeps in `maps` each map a part placed as `placed` wants for an
-/// edge of the list of `project`, `triangles` being the model's, that `maps`
+/// edge or a slant of the list of `project`, `triangles` being the model's, that `maps`
 /// neither keeps nor knows it cannot have. One that cannot be made is
 /// remembered as refused, with why; one that finds no room is not kept, and
 /// `maps` says so where it is wanted.
@@ -178,12 +183,16 @@ pub fn give(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: 
     let Some(laying) = Laying::of(project) else {
         return;
     };
-    for lie in edge_lies(project) {
-        let key = key_in(&laying, placed, lie);
+    for lying in lyings_cut_on(project) {
+        let key = key_in(&laying, placed, lying);
         if maps.get(&key).is_some() || maps.why_none(&key).is_some() {
             continue;
         }
-        match map_on(triangles, placed, laying.at(lie.into()), laying.size(), lie, key.clone()) {
+        let made = match lying {
+            Lying::Lie(lie) => map_on(triangles, placed, laying.at(lying), laying.size(), lie, key.clone()),
+            Lying::Slant(slant) => slant_map(triangles, placed, &laying, slant, key.clone()),
+        };
+        match made {
             Ok(map) => {
                 // No room is remembered by `maps` itself.
                 let _ = maps.keep(map);
@@ -193,11 +202,11 @@ pub fn give(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: 
     }
 }
 
-/// The maps of the parts checked for the lies with an edge up a list cuts
+/// The maps of the parts checked for the edges and the slants a list cuts
 /// on, those at hand, found by their keys.
 #[derive(Default)]
 pub(crate) struct EdgeMaps<'m> {
-    found: Vec<(u32, Lie, &'m ModelMap)>,
+    found: Vec<(u32, Lying, &'m ModelMap)>,
 }
 
 impl<'m> EdgeMaps<'m> {
@@ -207,27 +216,27 @@ impl<'m> EdgeMaps<'m> {
     }
 
     /// Of the parts `checked` of `project`, by their ids, the maps `maps`
-    /// keeps for each lie of [`edge_lies`].
+    /// keeps for each edge and each slant of [`lyings_cut_on`].
     pub(crate) fn given(project: &Project, maps: Option<&'m Maps>, checked: &[(u32, &str, &ModelMap)]) -> EdgeMaps<'m> {
         let (Some(maps), Some(laying), Some(design)) = (maps, Laying::of(project), project.design.as_ref()) else {
             return EdgeMaps::none();
         };
         let mut found = Vec::new();
-        for lie in edge_lies(project) {
+        for lying in lyings_cut_on(project) {
             for (id, _, _) in checked {
                 let Some(placed) = design.models.iter().find(|m| m.id == *id) else { continue };
-                if let Some(map) = maps.get(&key_in(&laying, placed, lie)) {
-                    found.push((*id, lie, map));
+                if let Some(map) = maps.get(&key_in(&laying, placed, lying)) {
+                    found.push((*id, lying, map));
                 }
             }
         }
         EdgeMaps { found }
     }
 
-    /// The map of part `model` as the material lying as `lie` sees it, where
+    /// The map of part `model` as the material lying as `lying` sees it, where
     /// it is at hand.
-    pub(crate) fn of(&self, model: u32, lie: Lie) -> Option<&'m ModelMap> {
-        self.found.iter().find(|(id, l, _)| *id == model && *l == lie).map(|(_, _, map)| *map)
+    pub(crate) fn of(&self, model: u32, lying: Lying) -> Option<&'m ModelMap> {
+        self.found.iter().find(|(id, l, _)| *id == model && *l == lying).map(|(_, _, map)| *map)
     }
 
     /// What the check hangs on of them: each at hand, by its part and its

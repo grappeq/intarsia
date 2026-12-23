@@ -1,7 +1,8 @@
 //! What is not said of a list that turns the bar to a slant, in words: that
-//! what is cut at a slant is not checked against the part, that what is left
-//! between the sides goes unsaid, at the quarter angles of such a list too,
-//! and that no tabs are held against the stock. The facts beside them are
+//! what was cut at a slant is not checked against the part where the part's map
+//! for it ([`super::slant_maps`]) or how the bar stood there is not at hand,
+//! that what is left between the sides goes unsaid, at the quarter angles of
+//! such a list too, and that no tabs are held against the stock. The facts beside them are
 //! `notCheckedOn` and [`super::Unsaid::HasSlant`].
 
 use crate::timeline::StepRun;
@@ -14,7 +15,7 @@ pub const NOT_SAID: &str = "What is left between the sides, what still joins and
 pub const OWN_TABS: &str = "Its tabs are not checked: the list turns the bar to a slant.";
 
 /// What a part says of the sides at a slant it was not checked on.
-pub const NOT_CHECKED: &str = "What was cut with the bar at a slant is not checked against the part";
+pub const NOT_CHECKED: &str = "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand";
 
 /// The most sides named one by one; of more, how many there are.
 const MOST_NAMED: usize = 4;

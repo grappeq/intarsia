@@ -1,4 +1,4 @@
-//! A part's maps for the edges its list cuts on, given and asked for beside
+//! A part's maps for the edges and the slants its list cuts on, given and asked for beside
 //! its own map: made in the same call the page makes its own map with
 //! (`model_map`), from the same triangles, and asked for by the same list of
 //! ids (`modelMapsLacking`). The page needs no change. What they are and how
@@ -10,14 +10,14 @@ use inlay_core::model::Triangle;
 use inlay_core::project::{PlacedModel, Project};
 
 /// Makes and keeps in `maps` the maps of a part placed as `placed` for each
-/// edge the list of `project` cuts on, those neither kept nor refused, from
-/// the model's `triangles`. None for a list that never cuts on an edge.
+/// edge and each slant the list of `project` cuts on, those neither kept nor refused, from
+/// the model's `triangles`. None for a list that never cuts on either.
 pub(crate) fn give(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: &PlacedModel) {
     edge_maps::give(maps, project, triangles, placed);
 }
 
-/// The keys of the maps every part of `project` wants for an edge, by its
-/// id: none in a list that never cuts on an edge.
+/// The keys of the maps every part of `project` wants for an edge or a slant,
+/// by its id: none in a list that never cuts on either.
 pub(crate) fn keys(project: &Project) -> Vec<(u32, Vec<String>)> {
     let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
     models
@@ -27,8 +27,8 @@ pub(crate) fn keys(project: &Project) -> Vec<(u32, Vec<String>)> {
         .collect()
 }
 
-/// Whether part `id`, its own map kept by `own`, lacks a map for an edge it
-/// can still be given, of those `keys` names: only where its own map is
+/// Whether part `id`, its own map kept by `own`, lacks a map for an edge or a
+/// slant it can still be given, of those `keys` names: only where its own map is
 /// kept, since the call that gives them makes its own map first and fails
 /// where that cannot be made.
 pub(crate) fn lacking(maps: &Maps, keys: &[(u32, Vec<String>)], id: u32, own: &str) -> bool {
@@ -40,6 +40,8 @@ pub(crate) fn lacking(maps: &Maps, keys: &[(u32, Vec<String>)], id: u32, own: &s
 
 #[cfg(test)]
 mod room;
+#[cfg(test)]
+mod slant;
 
 #[cfg(test)]
 mod tests {

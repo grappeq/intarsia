@@ -258,11 +258,14 @@ pub fn ring_said(project: &Project, step: &Step) -> Option<String> {
 /// (`parts`). Of another face, asked by a step after a turn, as the side
 /// with that face up sees the part (`faces`): its cells as the material
 /// lies when [`crate::turn::shapes::lie_of`] lays it with that face up, its
-/// heights below that face, as the stock of that side has them.
+/// heights below that face, as the stock of that side has them. Of a slant of
+/// a bar on the 4th axis (`slants`), its cells and its heights as the stock
+/// has them with the bar turned there, the one grid of every side at it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Asked {
     parts: Vec<(u32, Vec<f32>)>,
     faces: Vec<(u32, crate::turn::Face, Vec<f32>)>,
+    slants: Vec<(u32, crate::turn::Slant, Vec<f32>)>,
 }
 
 impl Asked {
@@ -279,6 +282,29 @@ impl Asked {
             return self.of(model);
         }
         self.faces.iter().find(|(m, f, _)| *m == model && *f == face).map_or(&[], |(_, _, floors)| &floors[..])
+    }
+
+    /// The floors asked of part `model` with the bar turned to `slant`; empty
+    /// where none is.
+    pub(crate) fn of_slant(&self, model: u32, slant: crate::turn::Slant) -> &[f32] {
+        self.slants.iter().find(|(m, s, _)| *m == model && *s == slant).map_or(&[], |(_, _, floors)| &floors[..])
+    }
+
+    /// Takes in `seen`, the floors asked of the parts by a step cut with the
+    /// bar turned to `slant`, as they are, the lowest kept where both ask.
+    pub(crate) fn add_seen_at(&mut self, seen: &Asked, slant: crate::turn::Slant) {
+        for (model, floors) in &seen.parts {
+            match self.slants.iter_mut().find(|(m, s, _)| m == model && *s == slant) {
+                Some((_, _, kept)) => {
+                    for (here, &new) in kept.iter_mut().zip(floors) {
+                        if !new.is_nan() && (here.is_nan() || new < *here) {
+                            *here = new;
+                        }
+                    }
+                }
+                None => self.slants.push((*model, slant, floors.clone())),
+            }
+        }
     }
 
     /// Takes in `seen`, the floors asked of the parts by a step cut with the
@@ -674,6 +700,24 @@ mod tests {
             angle: 45.0,
             stretch: None,
         }
+    }
+
+    /// What is asked of a part at a slant is kept as of that slant and that part
+    /// alone, the lowest where two steps ask, and is given of no face. If this
+    /// fails, a cut into the part from one direction is taken as asked for by
+    /// a step cut from another.
+    #[test]
+    fn what_is_asked_at_a_slant_is_of_that_slant_alone() {
+        let slant = |degrees: f64| crate::turn::Slant::of(crate::axis::Angle::of(degrees).unwrap()).unwrap();
+        let of = |floors: [f32; 3]| Asked { parts: vec![(1, floors.to_vec())], ..Asked::default() };
+        let mut asked = Asked::default();
+        asked.add_seen_at(&of([f32::NAN, -2.0, -1.0]), slant(30.0));
+        asked.add_seen_at(&of([-3.0, -1.0, f32::NAN]), slant(30.0));
+        asked.add_seen_at(&of([f32::NAN, -9.0, f32::NAN]), slant(30.001));
+        assert_eq!(asked.of_slant(1, slant(30.0)), [-3.0, -2.0, -1.0]);
+        assert_eq!(asked.of_slant(1, slant(30.001))[1], -9.0);
+        assert!(asked.of_slant(2, slant(30.0)).is_empty() && asked.of_slant(1, slant(210.0)).is_empty());
+        assert!(asked.of(1).is_empty() && crate::turn::Face::ALL.iter().all(|&face| asked.of_face(1, face).is_empty()));
     }
 
     /// A bevel asks for the band of its width beside the edge's line, on the
