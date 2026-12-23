@@ -1,0 +1,14 @@
+/* The "4th axis" group of the machine's settings. In a sheet of its own: app.css is on the size guard's list. */
+.axis-unmeasured {
+  color: var(--muted);
+  font-size: 12px;
+}
+.axis-line {
+  display: block;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.axis-signs button {
+  white-space: nowrap;
+}

@@ -105,6 +105,7 @@ import { ShortOfNote } from "./AfterNotes";
 import { withTabsWay, type TabsWay } from "../state/tabPlaces";
 import type { HelpTopic } from "./help";
 import { OriginField } from "./OriginField";
+import { BarBelow, BarSizes, HeldFields } from "./BarFields";
 import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
@@ -277,12 +278,23 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
   return (
     <section>
       <h2>Stock and drawings</h2>
-      <div className="row">
-        <NumberField deferred label="Width (X)" unit="mm" min={1} value={round2(design.width)} onChange={(v) => v !== undefined && setDesign({ width: v })} />
-        <NumberField deferred label="Height (Y)" unit="mm" min={1} value={round2(design.height)} onChange={(v) => v !== undefined && setDesign({ height: v })} />
-        <NumberField label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && setBase({ thickness: v })} />
-      </div>
-      <OriginField value={project.base.origin} onChange={(origin) => setBase({ origin })} />
+      <HeldFields />
+      {project.base.held === "axis" ? (
+        <>
+          <BarSizes design={design} onDesign={setDesign} onThickness={(thickness) => setBase({ thickness })} />
+          <BarBelow />
+        </>
+      ) : (
+        <>
+          <div className="row">
+            <NumberField deferred label="Width (X)" unit="mm" min={1} value={round2(design.width)} onChange={(v) => v !== undefined && setDesign({ width: v })} />
+            <NumberField deferred label="Height (Y)" unit="mm" min={1} value={round2(design.height)} onChange={(v) => v !== undefined && setDesign({ height: v })} />
+            <NumberField label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && setBase({ thickness: v })} />
+          </div>
+          {/* On the axis Y0 and Z0 are on the axis and X0 is the Controller's: the stock's origin says nothing there. */}
+          <OriginField value={project.base.origin} onChange={(origin) => setBase({ origin })} />
+        </>
+      )}
       {outside && (
         <p className="status-line warn" role="status">
           Some shapes lie outside the stock. A step that uses them cuts there too.
@@ -1562,7 +1574,8 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
       )}
       {!bit && inlay.depth === null && (
         <p className="derived">
-          {fmt(thickness + setup.throughCut)} mm deep: the stock's {fmt(thickness)} mm and {fmt(setup.throughCut)} mm past its bottom. Put a spoilboard under it.
+          {fmt(thickness + setup.throughCut)} mm deep: the stock's {fmt(thickness)} mm and {fmt(setup.throughCut)} mm past its bottom.
+          {project.base.held !== "axis" && " Put a spoilboard under it."}
         </p>
       )}
       {bit && heldWidth !== null && (

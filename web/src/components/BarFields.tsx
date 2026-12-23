@@ -1,0 +1,182 @@
+// The stock's settings for material held on the 4th axis: where it is held, the bar's shape and sizes, its picture from the side,
+// how far it sticks out of the jaws and what its free end is on.
+
+import { useState } from "react";
+import type { Design, Project } from "../core/types";
+import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sticksOut, holdOn, type AxisResult } from "../state/axis";
+import { useApp } from "../state/store";
+import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
+import { useMissingLine } from "./axisLines";
+import { barNote, barPicture, barSizes, PICTURE, type BarSize, type Box } from "./barPicture";
+import { NumberField } from "./NumberField";
+import "./barFields.css";
+
+/** A change of the bar, and the line it was refused with: said until the project changes. */
+function useTried(): [string | null, (change: (project: Project) => AxisResult) => void] {
+  const { project } = useApp();
+  const edit = useAxisEdit();
+  const [said, setSaid] = useState<{ line: string; of: Project } | null>(null);
+  const tried = (change: (project: Project) => AxisResult) => {
+    const line = edit(change);
+    setSaid(line === null ? null : { line, of: project });
+  };
+  return [said?.of === project ? said.line : null, tried];
+}
+
+const Refused = ({ line }: { line: string | null }) =>
+  line === null ? null : (
+    <p className="hint warn bar-line" role="alert">
+      {line}
+    </p>
+  );
+
+function Choice<T extends string>(props: { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
+  return (
+    <div className="field">
+      <span className="field-label">{props.label}</span>
+      <span className="seg wrap" role="group" aria-label={props.label}>
+        {props.options.map(([value, text]) => (
+          <button key={value} type="button" aria-pressed={value === props.value} onClick={() => value !== props.value && props.onChange(value)}>
+            {text}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** "Held", and on the axis the bar's shape. */
+export function HeldFields() {
+  const { project } = useApp();
+  const [heldLine, hold] = useTried();
+  const [barLine, shape] = useTried();
+  const axis = project.base.held === "axis";
+  return (
+    <>
+      <Choice
+        label="Held"
+        value={axis ? "axis" : "bed"}
+        options={[
+          ["bed", "On the bed"],
+          ["axis", "On the 4th axis"],
+        ]}
+        onChange={(held) => hold((p) => holdOn(p, held))}
+      />
+      <Refused line={heldLine} />
+      {axis && (
+        <>
+          <Choice
+            label="Bar"
+            value={project.base.bar === "round" ? "round" : "rectangular"}
+            options={[
+              ["rectangular", "Rectangular"],
+              ["round", "Round"],
+            ]}
+            onChange={(bar) => shape((p) => setBarShape(p, bar))}
+          />
+          <Refused line={barLine} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** The sizes of the bar on the axis, in place of those of a board. */
+export function BarSizes(props: { design: Design; onDesign: (change: Partial<Design>) => void; onThickness: (thickness: number) => void }) {
+  const { project } = useApp();
+  const [line, tried] = useTried();
+  const round = (v: number) => Math.round(v * 100) / 100;
+  const field = (size: BarSize) => {
+    switch (size) {
+      case "length":
+        return <NumberField key={size} deferred label="Length (X)" unit="mm" min={1} value={round(props.design.width)} onChange={(v) => v !== undefined && props.onDesign({ width: v })} />;
+      case "width":
+        return <NumberField key={size} deferred label="Width (Y)" unit="mm" min={1} value={round(props.design.height)} onChange={(v) => v !== undefined && props.onDesign({ height: v })} />;
+      case "thickness":
+        return <NumberField key={size} label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && props.onThickness(v)} />;
+      case "diameter":
+        return <NumberField key={size} deferred label="Diameter" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && tried((p) => setBarDiameter(p, v))} />;
+    }
+  };
+  return (
+    <>
+      <div className="row">{barSizes(project.base.bar === "round" ? "round" : "rectangular").map(field)}</div>
+      <Refused line={line} />
+    </>
+  );
+}
+
+const Rect = ({ box, className }: { box: Box; className: string }) => <rect {...box} className={className} />;
+
+function BarSide() {
+  const held = useMaterialHeld();
+  const { project } = useApp();
+  if (!held || held.held !== "axis" || held.length == null) return null;
+  const picture = barPicture({ length: held.length, inChuck: held.inChuck, across: held.diameter ?? project.base.thickness, tailstock: !!held.tailstock });
+  if (!picture) return null;
+  const { chuck, jaws, bar, tailstock } = picture;
+  return (
+    <svg className="bar-side" viewBox={`0 0 ${PICTURE.width} ${PICTURE.height}`} role="img" aria-label="The bar from the side, between the chuck and the tailstock">
+      <Rect box={chuck} className="bar-metal" />
+      <Rect box={jaws} className="bar-metal" />
+      <Rect box={bar} className="bar-stock" />
+      {picture.held && <Rect box={picture.held} className="bar-held" />}
+      {tailstock && (
+        <>
+          <path d={tailstock.centre} className="bar-metal" />
+          <Rect box={tailstock.body} className="bar-metal" />
+        </>
+      )}
+      <line x1={10} y1={PICTURE.axis} x2={PICTURE.width - 10} y2={PICTURE.axis} className="bar-axis" />
+      <text x={chuck.x + chuck.width / 2} y={22} textAnchor="middle">
+        chuck
+      </text>
+      <text x={jaws.x + jaws.width / 2} y={jaws.y - 4} textAnchor="middle">
+        jaws
+      </text>
+      {tailstock && (
+        <text x={tailstock.body.x + tailstock.body.width / 2} y={76} textAnchor="middle">
+          tailstock
+        </text>
+      )}
+      {picture.dimensions.map((d) => (
+        <g key={d.label} className="bar-dim">
+          <line x1={d.x0} y1={d.y} x2={d.x1} y2={d.y} />
+          <line x1={d.x0} y1={d.y - 4} x2={d.x0} y2={d.y + 4} />
+          <line x1={d.x1} y1={d.y - 4} x2={d.x1} y2={d.y + 4} />
+          <text x={(d.x0 + d.x1) / 2} y={d.y - 3} textAnchor="middle">
+            {d.label}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** Under the sizes of a bar on the axis: its picture, what sticks out, the free end, and the note. */
+export function BarBelow() {
+  const { project } = useApp();
+  const [outLine, out] = useTried();
+  const [endLine, end] = useTried();
+  const missing = useMissingLine(project, "inChuck");
+  return (
+    <>
+      <BarSide />
+      <div className="row bar-row">
+        <NumberField deferred optional label="Sticks out of the jaws" unit="mm" value={sticksOut(project) ?? undefined} onChange={(v) => out((p) => setSticksOut(p, v))} />
+        <Choice
+          label="Free end"
+          value={project.base.tailstock ? "tailstock" : "free"}
+          options={[
+            ["tailstock", "On the tailstock"],
+            ["free", "Free"],
+          ]}
+          onChange={(to) => end((p) => setTailstock(p, to === "tailstock"))}
+        />
+      </div>
+      <Refused line={outLine ?? missing} />
+      <Refused line={endLine} />
+      <p className="hint">{barNote(project.base.inChuck)}</p>
+    </>
+  );
+}

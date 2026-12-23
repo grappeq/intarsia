@@ -8,6 +8,7 @@ import { DEFAULT_PORT, STATUS_TEXT, getLink, setPrefs, subscribeLink, validPort,
 import type { Machine, Setup } from "../core/types";
 import { DEFAULT_SETUP, FEED_MATERIALS, MACHINE_HOLDING, MACHINE_PRESETS, MAX_TOOL_CHANGE_SECONDS, SETUP_LIMITS, allMaterials, fmt, mergeSetup, sameSetup, withMachineChange, type SetupNumberKey } from "../state/model";
 import { useApp, useDispatch, type SettingsPage } from "../state/store";
+import { AxisSettings, MissingLine } from "./AxisSettings";
 import { Num, PageHead } from "./Cells";
 import { HELP } from "./help";
 import { MaterialsPage } from "./MaterialsView";
@@ -239,7 +240,7 @@ function MachinePage() {
         </Row>
       </Rows>
       <Rows title="Holder">
-        <Row label="Size" what="The collet and what is around it. Until its width is set, files do not say how far a bit must stick out.">
+        <Row label="Size" what="The collet and what is around it. Until its width is set, files do not say how far a bit must stick out." own={<MissingLine missing="holder" />}>
           <span className="pair">
             <Num label="Holder width" unit="mm wide" optional min={SMALL} max={hold.holderDiameter.max} value={machine.holderDiameter} onChange={(v) => set({ holderDiameter: v })} />
             <Num label="Holder height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />
@@ -252,6 +253,7 @@ function MachinePage() {
           <Num label="Grips at least" unit="mm" optional min={SMALL} max={hold.minGrip.max} value={machine.minGrip} onChange={(v) => set({ minGrip: v })} />
         </Row>
       </Rows>
+      <AxisSettings />
       <Rows title="Time estimates">
         <Row label="Rapid speed" what="How fast the tool travels between cuts.">
           <Num label="Rapid speed" unit="mm/min" min={1} value={machine.rapidRate} onChange={(v) => v !== undefined && set({ rapidRate: v })} />
