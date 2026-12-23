@@ -8,6 +8,7 @@
 import type { PartChecked } from "../core/types";
 import type { CardLine } from "./partCard";
 import { sidesWords } from "./undersideWaits";
+import { coreAngle } from "./slant";
 
 /** The two facts the core gives. */
 export type Unsaid = "notChecked" | "between";
@@ -20,6 +21,15 @@ export const TONES: Readonly<Record<Unsaid, Tone>> = { notChecked: "quiet", betw
 
 /** The tone of a line of `fact`, by `tones` (the pick, unless a test asks for another). */
 export const toneOf = (fact: Unsaid, tones: Readonly<Record<Unsaid, Tone>> = TONES): Tone => tones[fact];
+
+/** "Side 2 at 30°", "Sides 2 at 30° and 3 at 45°": sides at a slant, each with the angle the bar is at. */
+function slantHead(sides: readonly number[], of: Pick<PartChecked, "sides">["sides"]): string {
+  const named = sides.map((number) => {
+    const angle = of?.find((side) => side.side === number)?.angle;
+    return angle === undefined ? `${number}` : `${number} at ${coreAngle(angle)}°`;
+  });
+  return named.length === 1 ? `Side ${named[0]}` : `Sides ${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+}
 
 /** "Side 2", "Sides 2 and 4". */
 const head = (sides: readonly number[]): string => sidesWords(sides).replace(/^./, (c) => c.toUpperCase());
@@ -60,7 +70,7 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
     rows.push({
       key: sides.length > 0 ? `${NOT_CHECKED_KEY}-slant` : NOT_CHECKED_KEY,
       tone: toneOf("notChecked", tones),
-      text: `${head(slant)} · Not checked: the part or the bar as seen from there was not at hand`,
+      text: `${slantHead(slant, part.sides)} · Not checked: the part or the bar as seen from there was not at hand`,
       title: `What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: ${sidesWords(slant)}. Nothing was looked for there, so it is not a finding of none.`,
     });
   }

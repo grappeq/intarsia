@@ -112,7 +112,9 @@ import { BarBelow, BarSizes, HeldFields } from "./BarFields";
 import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
+import { FacingSlantDiagram } from "./FacingSlantDiagram";
 import { withDepthFollowing } from "../model/facingDepth";
+import { DEPTH_BEFORE_TURN, facingDepthBeforeTurn } from "../model/facingDepthBefore";
 import { DrillDiagram, type DrillHot } from "./DrillDiagram";
 import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
 import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, FACING_STOP_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
@@ -1264,8 +1266,12 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
 
   return (
     <>
-      {/* At a slant only a corner comes off: a flat section would say otherwise. */}
-      {!slant && <FacingDiagram above={start > 0 ? 0 : above} start={start} depth={inlay.depth} margin={whole ? null : margin} beyond={facingBeyond(inlay.stop, inlay.stopPast, radius)} hot={hot} />}
+      {/* At a slant only a corner comes off: a flat section would say otherwise, so the bar's own is drawn. */}
+      {slant ? (
+        <FacingSlantDiagram step={step} above={start > 0 ? 0 : above} start={start} depth={inlay.depth} hot={hot} />
+      ) : (
+        <FacingDiagram above={start > 0 ? 0 : above} start={start} depth={inlay.depth} margin={whole ? null : margin} beyond={facingBeyond(inlay.stop, inlay.stopPast, radius)} hot={hot} />
+      )}
       <label className="check">
         <input
           type="checkbox"
@@ -1292,6 +1298,11 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
         <NumberField label="Depth below the surface" unit="mm" min={facingDepthMin(listed, height, start, above)} value={inlay.depth} onChange={(v) => v !== undefined && onChange({ depth: v })} help="facingDepth" onFocusChange={mark("depth")} />
         {!whole && <NumberField {...FIELD.facingMargin} unit="mm" min={0} value={margin} disabled={follows} onChange={(v) => v !== undefined && onChange({ margin: v })} onFocusChange={mark("margin")} />}
       </div>
+      {facingDepthBeforeTurn(project, step, DEFAULT_FACING_DEPTH) && (
+        <p className="hint warn" role="status">
+          {DEPTH_BEFORE_TURN}
+        </p>
+      )}
       {start > 0 && (listed || inlay.above > 0) ? (
         // Only a file written elsewhere has both: typing the start, or ticking the box, keeps one.
         <p className="hint warn">This facing has both material above the surface and a start {fmt(start)} mm below it, which cannot be cut: type where it starts.</p>

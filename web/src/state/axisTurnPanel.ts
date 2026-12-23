@@ -51,7 +51,7 @@ export function axisFacts(to: number, bar: BarShape, size: readonly [number, num
   return [
     done,
     { label: "Up", text: upWords(to, bar) },
-    ...(size ? [{ label: "As it lies", text: `${mm(size[0])} long, ${mm(size[1])} wide, ${mm(size[2])} tall` }] : []),
+    ...(size ? [{ label: "As it lies", text: bar === "round" ? `${mm(size[0])} long, ${mm(size[1])} across` : `${mm(size[0])} long, ${mm(size[1])} wide, ${mm(size[2])} tall` }] : []),
     { label: "Tool travels", text: tailstock ? "above the bar's circle, the chuck and the tailstock" : "above the bar's circle and the chuck" },
   ];
 }

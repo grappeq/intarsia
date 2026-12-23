@@ -69,7 +69,8 @@ export function lowPart(project: Pick<Project, "steps" | "design" | "base">, ste
   if (faced) return null;
   // A thinner stock is advice only where it means the same: the face first up is up, and no part of the project would then stand higher than it.
   const tallest = Math.max(...(design.models ?? []).map(topOf));
-  const thinner = !lie || upOf(lie) === "top";
+  // A round bar has no thickness to set: its diameter is the bar that is bought.
+  const thinner = (!lie || upOf(lie) === "top") && !(project.base.held === "axis" && project.base.bar === "round");
   return { below: Math.round(gap * 100) / 100, thin: thinner && tallest <= top + 1e-6 ? Math.round(top * 100) / 100 : null, model: lowest.id };
 }
 

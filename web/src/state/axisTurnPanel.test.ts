@@ -74,6 +74,10 @@ describe("the facts of a turn on the axis", () => {
     expect(axisFacts(90, "rectangular", null, false, false)[2].text).toBe("above the bar's circle and the chuck");
   });
 
+  it("says a round bar's length and how far across it is, at a quarter angle and at a slant", () => {
+    for (const angle of [90, 30]) expect(axisFacts(angle, "round", [200, 50, 50], true, false)[2]).toEqual({ label: "As it lies", text: "200 long, 50 across" });
+  });
+
   it("says only who does a suppressed turn", () => {
     expect(axisFacts(90, "round", [200, 50, 50], true, true)).toEqual([{ label: "Done", text: "by the machine, in the file" }]);
   });

@@ -15,6 +15,7 @@ import { drawOrder, ringArea } from "../model/drawOrder";
 import { alongOf, stretchPoints } from "../model/stretch";
 import { useApp, useDispatch } from "../state/store";
 import { inkOn } from "../util/colour";
+import { SlantMarks } from "./SlantMarks";
 import "./edgePage.css";
 
 /** The ink of the shapes' lines on the stock, as the drawing has it. */
@@ -166,6 +167,7 @@ export function EdgePage({ design, face, slant }: { design: Design; face: Face; 
             </Fragment>
           );
         })}
+        {slant && <SlantMarks angle={slant.angle} depthMm={page.depth} across={Math.max(frame.w, frame.h)} />}
       </svg>
       <p className="edge-page-size muted">
         {slant?.size ? slantSize(slant.size, bar!) : pageSize(page, bar)}

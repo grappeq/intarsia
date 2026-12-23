@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { PocketPreview } from "../core/types";
+import type { PocketPreview, Project } from "../core/types";
 import { dimensionMarks, edgeMarks, gridBox, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
 import "./axis3d.css";
-import { axisCaption, axisView, axisZero, boxDistance, isSlantLie } from "../model/axisView";
+import { axisCaption, axisOriginX, axisView, axisZero, boxDistance, isSlantLie } from "../model/axisView";
+import { placeWords } from "../model/axisReadout";
 import { barOf } from "../state/axisWords";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
@@ -22,6 +23,8 @@ import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
 import { rapidOf } from "../model/rapid";
 import { useApp, useDispatch } from "../state/store";
+import type { Walls } from "../state/useWalls";
+import { wallMesh, type WallSide } from "../model/walls";
 import "./between3d.css";
 import { isRinged, ringVisible, straightDown, type JoinRing, type RingedPlace } from "../model/joinedRings";
 import { mapFor } from "../model/againstSeen";
@@ -126,10 +129,14 @@ interface Props {
   lookFaces?: { choices: LookButton[]; chosen: Look | null; onChoose: (look: Look | null) => void };
   /** Which file this is, as the alert that lists its rapid moves names it (`AppState.rapidHand`): without it no move is put in hand from here. */
   scope?: string;
+  /** The project the preview was made of, where it is not the open one or the timeline's: its zero and its bar are drawn and said. */
+  of?: Project;
+  /** Of a rectangular bar on the 4th axis: the views its front and back faces are drawn from (`useWalls`), of this very point. */
+  walls?: Walls;
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -171,6 +178,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   // A bar on the 4th axis, in the view of the stock step by step: the chuck and the tailstock about the axis, as the project was when the
   // stock was worked out; the circle swept while a turn on the axis is open in the list.
   const made = stage === "timeline" ? (timeline?.project ?? project) : project;
+  const filed = of ?? made;
   const held = useMaterialHeldOf(made);
   const open = project.steps.find((s) => s.id === activeStepId);
   const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
@@ -320,7 +328,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       controls.update();
     };
 
-    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside, againstBelow ?? undefined);
+    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside, againstBelow ?? undefined, walls);
     // The grid's cells begin where the core says, off the corner by under half a cell after some turns.
     const [startX, startY] = preview.start ?? [0, 0];
     stock.position.set(startX, startY, 0);
@@ -360,8 +368,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
 
     // Dimensions: lines in the scene, with labels laid over the canvas so that they stay upright.
     // On the axis the zero is the axis', X0 by the headstock, and not a corner of the stock.
-    const zero = axisZero(made, preview.built.stock.height, thickness);
-    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness, zero && axis && axis.x0 !== null ? [axis.x0, axis.y, axis.z] : zero, barOf(made) === "round", isSlantLie(lie));
+    const zero = axisZero(filed, preview.built.stock.height, thickness);
+    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness, zero && axis && axis.x0 !== null ? [axis.x0, axis.y, axis.z] : zero, barOf(filed) === "round", isSlantLie(lie));
     dims.group.visible = dimensionsOn.current;
     scene.add(dims.group);
     const overlay = document.createElement("div");
@@ -476,7 +484,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       const hit = surfaceHit(preview, origin.toArray() as Vec3, direction.toArray() as Vec3);
       if (!hit) return;
       const said: string[] = [];
-      if (dimensionsOn.current) said.push(`X ${hit.x.toFixed(1)}   Y ${hit.y.toFixed(1)}   Z ${hit.z === 0 ? "0, surface" : hit.z.toFixed(2)}`);
+      if (dimensionsOn.current) said.push(placeWords(filed, hit, preview.built.stock.height, thickness));
       // From above the side up's difference is read, from below the face underneath's.
       const read = mapFor(sideOfCamera(camera.position.z, thickness), against, againstBelow, hasUnder);
       const off = read ? againstText(cellUnder(read, preview.cell, preview.start, hit.x, hit.y)) : null;
@@ -485,7 +493,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       readout.textContent = said.join("   ");
       // Beside the cursor, flipped to its other side near the right and bottom edges.
       const [x, y] = [e.clientX - rect.left, e.clientY - rect.top];
-      const flipX = x > rect.width - 190 ? "translate(-100%, 0) translate(-14px, 0)" : "translate(14px, 0)";
+      // The words are longer on the 4th axis.
+      const flipX = x > rect.width - (axisOriginX(filed) === undefined ? 190 : 320) ? "translate(-100%, 0) translate(-14px, 0)" : "translate(14px, 0)";
       const flipY = y > rect.height - 50 ? "translate(0, -100%) translate(0, -10px)" : "translate(0, 16px)";
       readout.style.transform = `translate(${x}px, ${y}px) ${flipX} ${flipY}`;
       readout.style.display = "";
@@ -553,13 +562,13 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       stockGroup.current = null;
       modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis]);
+  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis, walls]);
 
   useEffect(() => {
     modelOn.current = showModel;
     if (modelGroup.current) modelGroup.current.visible = showModel;
     redraw.current();
-  }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts, axis]);
+  }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts, axis, walls]);
 
   // The rings are drawn as the camera moves; a change of the comparison or of the row asked for draws them again.
   useEffect(() => {
@@ -583,7 +592,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     if (at) aim.current([at.x, at.y, at.bit]);
     // Once for each move put in hand, and again where the view is made anew.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, axis]);
+  }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, axis, walls]);
 
   useEffect(() => {
     const path = pathView.current;
@@ -610,7 +619,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
     edges.current(showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMoves)) : []);
     redraw.current();
-  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera, hand, axis]);
+  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls]);
 
   useEffect(() => {
     dimensionsOn.current = showDimensions;
@@ -620,7 +629,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       view.labels.style.display = showDimensions ? "" : "none";
     }
     redraw.current();
-  }, [showDimensions, preview, thickness, axis]);
+  }, [showDimensions, preview, thickness, axis, walls]);
 
   const last = shownMoves > 0 ? (shownMoves - 1) * PIECE : -1;
   const lastTool = last >= 0 ? tools.find((t) => t.number === preview.path[last + 7]) : undefined;
@@ -734,7 +743,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
           </span>
         )}
       </div>
-      {axis && <p className="axis-note">{axisCaption(axis, !(showPath && hideStock))}</p>}
+      {axis && <p className="axis-note">{[axisCaption(axis, !(showPath && hideStock)), walls?.note && !(showPath && hideStock) ? walls.note : ""].filter(Boolean).join(" ")}</p>}
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>
@@ -887,6 +896,7 @@ function buildStock(
   smallest?: number,
   underside?: Float32Array,
   againstBelow?: AgainstMap,
+  walls?: Walls,
 ): THREE.Group {
   // Cut surfaces are drawn darker the deeper they lie; the sides a shade darker than the top.
   const top = new THREE.Color(color);
@@ -978,19 +988,22 @@ function buildStock(
   for (let j = 1; j < dy; j++) edge.push(j * dx + dx - 1);
   for (let i = dx - 2; i >= 0; i--) edge.push((dy - 1) * dx + i);
   for (let j = dy - 2; j >= 1; j--) edge.push(j * dx);
+  // The front and back faces drawn from their own views stand in for the plain strips along those two edges.
+  const walled = (["front", "back"] as const).filter((face) => walls?.views[face]);
+  const walledRow = (k: number, next: number) => walled.some((face) => Math.floor(k / dx) === (face === "front" ? 0 : dy - 1) && Math.floor(next / dx) === Math.floor(k / dx));
   const sidePositions = new Float32Array(edge.length * 6);
-  const sideIndex = new Uint32Array(edge.length * 6);
+  const sideIndex: number[] = [];
   edge.forEach((k, e) => {
     const [x, y, top] = [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]];
     // Where a hole reaches the edge, the side is cut away there too.
     const [from, to] = wallSpan(top, footAt(foots, k, thickness));
     sidePositions.set([x, y, from, x, y, to], e * 6);
     const next = (e + 1) % edge.length;
-    sideIndex.set([e * 2, e * 2 + 1, next * 2, next * 2, e * 2 + 1, next * 2 + 1], e * 6);
+    if (!walledRow(k, edge[next])) sideIndex.push(e * 2, e * 2 + 1, next * 2, next * 2, e * 2 + 1, next * 2 + 1);
   });
   const sides = new THREE.BufferGeometry();
   sides.setAttribute("position", new THREE.BufferAttribute(sidePositions, 3));
-  sides.setIndex(new THREE.BufferAttribute(sideIndex, 1));
+  sides.setIndex(sideIndex);
   sides.computeVertexNormals();
 
   // The walls of the holes: from the surface's edge round each down to the bottom of the board.
@@ -1001,9 +1014,9 @@ function buildStock(
     const [pf, qf] = [footAt(foots, rims[r], thickness), footAt(foots, rims[r + 1], thickness)];
     wallPositions.set([px, py, pz, px, py, pf, qx, qy, qz, qx, qy, qz, px, py, pf, qx, qy, qf], r * 9);
   }
-  const walls = new THREE.BufferGeometry();
-  walls.setAttribute("position", new THREE.BufferAttribute(wallPositions, 3));
-  walls.computeVertexNormals();
+  const rimWalls = new THREE.BufferGeometry();
+  rimWalls.setAttribute("position", new THREE.BufferAttribute(wallPositions, 3));
+  rimWalls.computeVertexNormals();
 
   // Pushed back a little in depth, so that the tool path lying on the cut surface shows through cleanly.
   const behind = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
@@ -1011,7 +1024,8 @@ function buildStock(
   group.add(new THREE.Mesh(surface, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, ...behind })));
   const sideMaterial = new THREE.MeshStandardMaterial({ color: side, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, ...behind });
   group.add(new THREE.Mesh(sides, sideMaterial));
-  if (rims.length > 0) group.add(new THREE.Mesh(walls, sideMaterial));
+  if (rims.length > 0) group.add(new THREE.Mesh(rimWalls, sideMaterial));
+  if (walls && walled.length > 0) group.add(...buildFaces(walls, walled, { dx, dy, positions, foots, thickness, step: step * cell, start: preview.start ?? [0, 0], side, deep: top.clone().multiplyScalar(0.45), behind }));
   if (foots) {
     // The under surface, seen from below and through the open places: the colour of the top, a shade darker for each cut, the further
     // from the under face the darker, as the top is by depth.
@@ -1039,6 +1053,40 @@ function buildStock(
   }
   if (bodies) group.add(buildBodies({ dx, dy, z, whose, under, lowest, xAt, yAt, tones, deeps, behind, against: against && against.dx === dx && against.dy === dy ? against : undefined, smallest, stock: color }));
   return group;
+}
+
+/** The front and back faces of a bar, cut as their views say, darker the deeper; along the stock's own edge rows (model/walls.ts). */
+function buildFaces(
+  walls: Walls,
+  faces: readonly WallSide[],
+  grid: { dx: number; dy: number; positions: Float32Array; foots: Float32Array | null; thickness: number; step: number; start: readonly [number, number]; side: THREE.Color; deep: THREE.Color; behind: object },
+): THREE.Mesh[] {
+  const { dx, dy, positions, foots, thickness, step, start, side, deep, behind } = grid;
+  const across = positions[(dy - 1) * dx * 3 + 1] - positions[1];
+  const meshes = faces.map((face) => {
+    const row = face === "front" ? 0 : dy - 1;
+    const columns = Array.from({ length: dx }, (_, i) => {
+      const k = row * dx + i;
+      return { x: positions[k * 3], top: positions[k * 3 + 2], foot: footAt(foots, k, thickness) };
+    });
+    return wallMesh(walls.views[face]!, walls.lying, face, columns, positions[row * dx * 3 + 1], start[0], thickness, step, across);
+  });
+  // The deepest of both is the darkest.
+  const deepest = Math.max(0, ...meshes.map((mesh) => mesh.depths.reduce((a, b) => Math.max(a, b), 0)));
+  const shade = new THREE.Color();
+  return meshes.map((mesh) => {
+    const colors = new Float32Array(mesh.depths.length * 3);
+    mesh.depths.forEach((d, k) => {
+      shade.copy(side).lerp(deep, deepest > 0 ? (d / deepest) * 0.85 : 0);
+      colors.set([shade.r, shade.g, shade.b], k * 3);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geometry.setIndex(new THREE.BufferAttribute(mesh.index, 1));
+    geometry.computeVertexNormals();
+    return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, flatShading: true, ...behind }));
+  });
 }
 
 /**

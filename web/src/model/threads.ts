@@ -169,7 +169,7 @@ export function circleOf(cutter: ThreadCutter | null | undefined): { circle: Thr
  * wide as the thread, and a thread deeper than the tool reaches. `numbers` is the core's answer for the thread and the tool.
  * `thickness` and `throughCut` say how deep a thread right through goes.
  */
-export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number, throughCut: number, numbers: ThreadNumbers | null, opts: { noReach?: boolean } = {}): string[] {
+export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number, throughCut: number, numbers: ThreadNumbers | null, opts: { noReach?: boolean; roundBar?: boolean } = {}): string[] {
   const out: string[] = [];
   const name = threadName(task.diameter, task.pitch);
   const num = (v: number) => thousandths(v);
@@ -196,7 +196,7 @@ export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number
   const reach = tool.shoulderLength ?? tool.fluteLength;
   const length = threadLength(task, thickness, throughCut);
   if (!opts.noReach && task.startDepth >= Math.min(task.startDepth + length, thickness) - 1e-9) {
-    out.push(`The holes start ${num(task.startDepth)} mm deep, but ${task.depth === null ? `the stock is only ${num(thickness)} mm thick` : `the thread ends ${hundredths(threadBottom(task, thickness, throughCut))} mm deep`}. Start them higher.`);
+    out.push(`The holes start ${num(task.startDepth)} mm deep, but ${task.depth === null ? (opts.roundBar ? `the bar is only ${num(thickness)} mm across` : `the stock is only ${num(thickness)} mm thick`) : `the thread ends ${hundredths(threadBottom(task, thickness, throughCut))} mm deep`}. Start them higher.`);
   }
   if (!opts.noReach && reach !== undefined && length > reach + 1e-9) out.push(`The thread goes ${hundredths(length)} mm deep, but "${tool.name}" reaches only ${num(reach)} mm.`);
   return out;
@@ -507,11 +507,11 @@ export function answerFor<T>(key: string, answer: { key: string; numbers: T | nu
  * What keeps the tool out of a thread step's holes, in the build's words. A tied step is judged hole by hole, each at its own width,
  * start and end where the core has given them; where it has not, the reach is not judged. Each sentence once.
  */
-export function threadProblemsFor(task: ThreadOp, tool: Tool, thickness: number, throughCut: number, numbers: ThreadNumbers | null, tied: TiedHole[] | null): string[] {
-  if (tied === null) return threadToolProblems(task, tool, thickness, throughCut, numbers);
-  if (tied.length === 0) return threadToolProblems(task, tool, thickness, throughCut, numbers, { noReach: true });
+export function threadProblemsFor(task: ThreadOp, tool: Tool, thickness: number, throughCut: number, numbers: ThreadNumbers | null, tied: TiedHole[] | null, roundBar = false): string[] {
+  if (tied === null) return threadToolProblems(task, tool, thickness, throughCut, numbers, { roundBar });
+  if (tied.length === 0) return threadToolProblems(task, tool, thickness, throughCut, numbers, { noReach: true, roundBar });
   return [...new Set(tied.flatMap((h) => {
     const own = tiedTask(task, h);
-    return threadToolProblems(own ?? { ...task, hole: h.width }, tool, thickness, throughCut, numbers, { noReach: own === null });
+    return threadToolProblems(own ?? { ...task, hole: h.width }, tool, thickness, throughCut, numbers, { noReach: own === null, roundBar });
   }))];
 }

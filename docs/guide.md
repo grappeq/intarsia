@@ -1777,7 +1777,8 @@ rule: the length starts at the end inside the jaws. **Free end** is **On the tai
 **Free**. Y0 and Z0 are on the axis and X0 is by the headstock, so there is no work origin to
 pick. A bar too long or too wide for the module is refused, and so is the switch while the list
 holds a turn of the other kind: turns are never converted. A new project's page is 150 mm deep,
-so make it 92 mm or less first, or pick a round bar.
+so make it 92 mm or less first, or pick a round bar. The list and a turn's panel say a round
+bar's size as how long it is and how far across: "200 long, 50 across".
 
 **Turns.** **Turn** adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
 any angle, counted from how the bar first lay, the chips give 0°, 90°, 180° and 270°, and **Bring a
@@ -1791,14 +1792,29 @@ an inlay and locating holes are cut with the material on the bed.
 
 - Built: a facing of all of the bar, and a drilling or a pocket on a part's shapes seen at that
   angle, with depths from the part. Every other step is refused in words.
+- A facing's picture is the bar's section as it stands, with 0 at the highest the uncut bar
+  reaches. A depth taken from a part before a turn was put above the facing stays as it was, and
+  the panel says so under it.
 - The part's shapes of that angle are written by themselves, and written again when the part, the
   bar or the material's size changes.
 - Headings and a step's file say how large the bar is as it lies. **Look from** offers each angle
   that was cut. The material may be shown a little fuller than it is, and the view says how much.
+- In the stock view from above, the front and back faces of a rectangular bar show what was cut
+  from them, where the bar lies at a quarter angle. In a list with no slant each face is as it was
+  when last up. A round bar, and any bar at a slant, is drawn with plain sides.
 - The part is checked at the angle where its shapes and the bar as seen from there are at hand;
   else the side is named as not checked.
+  A part's rows for such a side name the angle ("Side 2 at 30°"), and a checked side with nothing to
+  report says it is as the part has it.
+  The page of that angle, where its shapes are picked, has a small mark at each place the check found
+  something there, and the mark says what on hover.
 - In a list with a slant, what is left between the sides, what still joins and the tabs held are
   not worked out.
+
+**In 3D.** With **Show dimensions** ticked, the numbers under the pointer are as the file counts
+them: X from its zero by the headstock, Y and Z from the axis. A step's own view shows the bar as
+it lies where the step stands, as a plain block: a round bar is not drawn round there, and at a
+slant the block is the box round the bar.
 
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds the module's sizes. All but
 one are filled for the Carvera Air's module from the Controller's drawing and marked **not

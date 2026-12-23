@@ -6,6 +6,7 @@
 import type { Found, Joint, LeftBetween, PartChecked, ShortOf, SideChecked, StillJoined, TabsHeld } from "../core/types";
 import type { CardLine, Go } from "./partCard";
 import { isEdgeFace } from "./shapeFaces";
+import { coreAngle } from "./slant";
 import { placeWords, sideFace, splitLeft, type EdgeParts } from "./sideLeft";
 
 /** What the words of the rows need from the card: the steps' names, how a name and a depth are said, and where a click leads. */
@@ -62,8 +63,8 @@ export function furthest(a: number | undefined, b: number | undefined): number |
 }
 
 /** A side as the screen names it, from its number: "Side 2". */
-export function sideLabel(side: number): string {
-  return `Side ${side}`;
+export function sideLabel(side: number, slant?: number): string {
+  return slant === undefined ? `Side ${side}` : `Side ${side} at ${coreAngle(slant)}°`;
 }
 
 /** Where, for a hover or a row: "X 30.0 Y 10.0". */
@@ -110,14 +111,17 @@ export function leftBetweenRow(between: LeftBetween | undefined, say: Say): Card
  * by a step tied to the model (a fault), a cut no step named accounts for (a fault), a cut as drawn, material left, material left on
  * slopes. `faults` and `facts` are kept apart so that the card sets faults first. `between` is what stands between the sides: material
  * left that is only that is not said again for a side. On a side with an edge up, `edge` makes the material left quiet while the part's
- * outline is not cut, and says apart what a drill's point left (`sideLeft.ts`).
+ * outline is not cut, and says apart what a drill's point left (`sideLeft.ts`). A side at a slant is named with its angle, and one
+ * the core checked and found nothing on says so in a quiet row, as no row for all the sides is said of a list with a slant;
+ * `unchecked` are the sides the core names as not checked (`notCheckedOn`).
  */
-export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, edge?: EdgeParts): { faults: CardLine[]; facts: CardLine[] } {
+export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, edge?: EdgeParts, unchecked: readonly number[] = []): { faults: CardLine[]; facts: CardLine[] } {
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
   const worst = (found: (Found & { stepId: string }) | null | undefined) => (found && usable(found.most) ? found : null);
   for (const side of sides) {
-    const label = sideLabel(side.side);
+    const label = sideLabel(side.side, side.face === null ? side.angle : undefined);
+    const rowsBefore = faults.length + facts.length;
     // At a slant no face is up: the side is seen from, and its places are on the page of the bar turned to its angle.
     const seen = side.face === null ? `Seen from ${side.sideName}` : `Seen from the face of ${side.sideName}`;
     const tied = worst(side.tied);
@@ -196,8 +200,21 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         go: say.toEnd,
       });
     }
+    if (side.face === null && faults.length + facts.length === rowsBefore && cleanSlant(side, sides, unchecked)) {
+      facts.push({ key: `side${side.side}-clean`, tone: "quiet", text: `${label} · As the part has it`, title: `${seen}, nothing is found cut into the part or left over it.` });
+    }
   }
   return { faults, facts };
+}
+
+/**
+ * True where the core's answer for a slant side is that nothing differs: it has the end of that side with nothing in it, and neither
+ * it nor another side at the same angle is named as not checked. A side with no answer is not clean.
+ */
+function cleanSlant(side: SideChecked, sides: readonly SideChecked[], unchecked: readonly number[]): boolean {
+  const { end, tied, drawn } = side;
+  if (!end || tied || drawn || end.left || end.leftSloped || end.cutInto) return false;
+  return !sides.some((one) => one.face === null && one.angle === side.angle && (one.notChecked || unchecked.includes(one.side)));
 }
 
 /** The one quiet row for sides that have nothing to say. */

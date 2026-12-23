@@ -21,13 +21,14 @@ export function axisLieWords(side: number, angle: number, bar: BarShape): string
   return angle === 0 ? "as it first lay" : (FACE_UP[angle] ?? `at ${angle}°`);
 }
 
-/** "200 × 40, 60 tall": how large the bar is as it lies at `angle`, from its size as it first lay; null where that is not known. */
-export function axisSizeWords(angle: number, stock: readonly [number, number, number] | undefined, said?: readonly [number, number, number] | null): string | null {
+/** "200 × 40, 60 tall", of a round bar "200 long, 50 across": how large the bar is as it lies at `angle`, from its size as it first lay; null where that is not known. */
+export function axisSizeWords(angle: number, stock: readonly [number, number, number] | undefined, said?: readonly [number, number, number] | null, bar?: BarShape): string | null {
+  // A round bar has a length and is so far across, however it is turned.
+  const words = ([long, wide, tall]: readonly [number, number, number], mm: (v: number) => string) => (bar === "round" ? `${mm(long)} long, ${mm(wide)} across` : `${mm(long)} × ${mm(wide)}, ${mm(tall)} tall`);
   // At a slant the page does not work the size out: it is said as the core says it, or not at all.
-  if (isSlantAngle(angle)) return said ? `${slantMm(said[0])} × ${slantMm(said[1])}, ${slantMm(said[2])} tall` : null;
+  if (isSlantAngle(angle)) return said ? words(said, slantMm) : null;
   if (!stock || !(stock[0] > 0 && stock[1] > 0)) return null;
-  const [width, depth, tall] = sizeLying(lieOfAngle(angle), stock);
-  return `${fmt(width)} × ${fmt(depth)}, ${fmt(tall)} tall`;
+  return words(sizeLying(lieOfAngle(angle), stock), fmt);
 }
 
 /** A length of a bar at a slant, to a tenth of a millimetre, as the mockup writes it. */
@@ -35,7 +36,7 @@ export const slantMm = (value: number): string => String(Math.round(value * 10) 
 
 /** The fields of a side's heading on the axis: the size and the origin are said of later sides and of side 1, one each. */
 export function axisHeading(side: number, angle: number, bar: BarShape, stock?: readonly [number, number, number], said?: readonly [number, number, number] | null): { lie: string; size: string | null; origin: string } {
-  return { lie: axisLieWords(side, coreAngle(angle), bar), size: side > 1 ? axisSizeWords(angle, stock, said) : null, origin: side > 1 ? "" : AXIS_ORIGIN };
+  return { lie: axisLieWords(side, coreAngle(angle), bar), size: side > 1 ? axisSizeWords(angle, stock, said, bar) : null, origin: side > 1 ? "" : AXIS_ORIGIN };
 }
 
 const COUNTS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];

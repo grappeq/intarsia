@@ -1,0 +1,11 @@
+/* A place the check against the part found, on a slant's page: a ring, filled where the card's row is a fault. */
+.slant-mark {
+  fill: transparent;
+  stroke: var(--shape-edge);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.slant-mark.check {
+  fill: var(--check);
+  stroke: var(--check-on);
+}
