@@ -193,24 +193,25 @@ fn a_round_bar_is_faced_at_a_slant() {
     assert!(t.snapshots[2].heights == t.snapshots[4].heights);
 }
 
-/// Of the parts, of what is left between the sides, of what joins and of the
-/// tabs nothing is said in a list with a slant, and no map of an edge is asked
-/// for: the same list without its slant says of them.
+/// With no map of a part at hand nothing of it is said to be found in a list
+/// with a slant: it is named as not checked, as in the same list without its
+/// slant, and the maps of the edges cut on are asked for in both.
 #[test]
-fn nothing_is_held_against_a_part_in_a_list_with_a_slant() {
-    use crate::between::{edge_maps::edge_lies, says};
+fn a_part_with_no_map_is_named_as_not_checked_in_a_list_with_a_slant() {
+    use crate::between::edge_maps::edge_lies;
     let list = |degrees: f64| listed(vec![pocket("back at 0", DRAWN, 7.0), to("t", degrees), facing("f", 1.0), to("90", 90.0), pocket("back", BACK, 3.0)]);
     let maps = crate::against::Maps::default();
     let (slant, quarter) = (list(30.0), list(180.0));
-    assert!(!says(&slant) && says(&quarter));
-    assert!(edge_lies(&slant).is_empty() && edge_lies(&quarter).len() == 1);
+    assert!(edge_lies(&slant).len() == 1 && edge_lies(&slant) == edge_lies(&quarter));
     let t = timeline_with(&slant, &mut Cache::default(), Some(&maps)).unwrap();
     went_well(&t);
-    assert!(t.models.is_empty() && t.steps.iter().all(|went| went.against.is_empty() && went.short_of.is_none() && went.tabs_held.is_none()));
+    assert!(t.steps.iter().all(|went| went.against.is_empty() && went.short_of.is_none() && went.tabs_held.is_none()));
     assert!(t.snapshots.iter().all(|shot| shot.against.is_empty() && shot.below.is_none()));
-    // It is what comes with no check at all.
+    // The stocks and files are what comes with no check at all.
     same(&t, &timeline_with(&slant, &mut Cache::default(), None).unwrap());
-    assert_eq!(timeline_with(&quarter, &mut Cache::default(), Some(&maps)).unwrap().models.len(), 1);
+    let other = timeline_with(&quarter, &mut Cache::default(), Some(&maps)).unwrap();
+    let said = |t: &Timeline| t.models.iter().map(|m| m.unchecked.clone()).collect::<Vec<_>>();
+    assert!(said(&t).len() == 1 && said(&t)[0].is_some() && said(&t) == said(&other));
     // Nor is the material before a step asked of a step that has none.
     assert!(crate::timeline::wood_before(&slant, "f", None, &mut Cache::default(), &Parts::none()).is_none());
 }

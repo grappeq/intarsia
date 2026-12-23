@@ -54,7 +54,8 @@ impl StockTimeline {
     /// Before the first turn only the top is seen, and of a round bar on the
     /// 4th axis the bottom too, `below`; after turns over alone, the face up
     /// and the one underneath. In a list with a slant the same two at a
-    /// quarter angle, and no face at a slant, where none is up.
+    /// quarter angle, and no face at a slant, where none is up: from any angle
+    /// such a list is seen by `seenAtAngle`.
     #[wasm_bindgen(js_name = seenFrom)]
     pub fn seen_from(&self, at: usize, face: &str) -> Option<String> {
         let seen = self.seen(at, face)?;

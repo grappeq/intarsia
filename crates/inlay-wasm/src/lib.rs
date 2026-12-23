@@ -6,6 +6,7 @@
 mod axis;
 mod edge_maps;
 mod faces;
+mod from_angle;
 mod gate;
 mod held;
 mod nearest;
@@ -2174,7 +2175,8 @@ fn stock_of(project_json: &str) -> Result<(inlay_core::against::Grid, f64), Stri
 fn project_and_stock(project_json: &str) -> Result<(Project, inlay_core::against::Grid, f64), String> {
     let project: Project =
         serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
-    let grid = inlay_core::against::Grid::of(&project).ok_or_else(|| "The project has no design.".to_string())?;
+    let laying = inlay_core::between::laying::Laying::of(&project).ok_or_else(|| "The project has no design.".to_string())?;
+    let grid = laying.first();
     let thickness = project.base.thickness;
     Ok((project, grid, thickness))
 }
@@ -2258,7 +2260,7 @@ pub fn model_maps_lacking(project_json: &str) -> Result<String, JsError> {
 fn model_maps_lacking_of(project_json: &str) -> Result<String, String> {
     let project: Project =
         serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
-    let Some(grid) = inlay_core::against::Grid::of(&project) else {
+    let Some(grid) = inlay_core::between::laying::Laying::of(&project).map(|laying| laying.first()) else {
         return Ok("[]".into());
     };
     let thickness = project.base.thickness;

@@ -75,7 +75,7 @@ fn into_an_edge(face: Face) {
     let turned = &t.models[0].turned;
     assert!(turned.not_checked_on.is_empty(), "{face:?}: {:?}", turned.not_checked_on);
     let side = turned.sides.iter().find(|s| s.side == 2).unwrap();
-    assert_eq!(side.face, face);
+    assert_eq!(side.face, Some(face));
     let held = side.end.and_then(|end| end.cut_into).unwrap_or_else(|| panic!("{face:?}: the end does not hold the cut"));
     assert!(held.most > 0.2 && held.most < 0.31 && near(held.at), "{face:?}: {held:?} against the hole at {middle:?}");
     // Drilled to its depth: nothing.
@@ -121,7 +121,7 @@ fn turned_over_then_stood_on_an_edge() {
     assert!(cut.most > 0.2 && cut.most < 0.31 && near(cut.at), "{cut:?}");
     let turned = &t.models[0].turned;
     assert!(turned.not_checked_on.is_empty(), "{:?}", turned.not_checked_on);
-    let side = turned.sides.iter().find(|s| s.face == Face::Front).unwrap();
+    let side = turned.sides.iter().find(|s| s.face == Some(Face::Front)).unwrap();
     let held = side.end.and_then(|end| end.cut_into).expect("the end holds the cut");
     assert!(held.most > 0.2 && held.most < 0.31 && near(held.at), "{held:?}");
 }

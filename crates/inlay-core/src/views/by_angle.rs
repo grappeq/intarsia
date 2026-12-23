@@ -29,8 +29,9 @@ use std::rc::Rc;
 use super::own::{self, Lowered};
 use super::walk::{self, from_below, underside, walk, Bar};
 use super::{round, Aside, Fresh, Shape, THROUGH};
+use crate::against::Grid;
 use crate::axis::{Angle, BarShape};
-use crate::sim::HeightMap;
+use crate::sim::{cells_along, HeightMap};
 use crate::timeline::Workpiece;
 use crate::turn::{Face, Lie, Lying};
 
@@ -139,6 +140,14 @@ impl ByAngle {
         map
     }
 
+    /// The grid of the page of the bar lying as `lying`, of a bar `size` large
+    /// as it first lay: that of the map [`ByAngle::page`] gives.
+    fn grid(&self, lying: Lying, size: [f64; 3]) -> Grid {
+        let (ny, start) = self.bar.rows(lying.angle().unwrap_or(self.up).degrees());
+        let wide = self.size(lying, size)[1];
+        Grid { cell: self.bar.cell, nx: cells_along(self.bar.len, self.bar.cell), ny, start: [0.0, start + wide / 2.0] }
+    }
+
     /// The directions kept once the one up, its heights `z` and what the turn
     /// that brought it up lowered `lowered`, has gone aside at the end of side
     /// `side`. One never cut is not among them.
@@ -196,6 +205,16 @@ impl ByAngle {
 /// The views of `kept` by their own cuts, as the walk takes them.
 fn owns(kept: &[Rc<Kept>]) -> Vec<Rc<walk::View>> {
     kept.iter().map(|view| view.own.clone()).collect()
+}
+
+impl Shape {
+    /// The grid of the stock of a list with a slant as the bar lies turned to
+    /// `lying`, of a bar of this section, `size` large as it first lay, on
+    /// cells of `cell` mm: the page's, from its lower left corner, laid from
+    /// the axis. Its rows can begin a little beside the corner.
+    pub(crate) fn grid(self, size: [f64; 3], cell: f64, lying: Lying) -> Grid {
+        ByAngle::first(self, size, cell).grid(lying, size)
+    }
 }
 
 impl Workpiece {

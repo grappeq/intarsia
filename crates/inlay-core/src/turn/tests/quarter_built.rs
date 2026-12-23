@@ -228,11 +228,11 @@ fn a_part_is_not_checked_on_an_edge_and_says_so() {
             assert_eq!(got.turned.not_said, lines, "{why}");
             assert!(got.turned.left_between.is_none() && got.turned.still_joined.is_none(), "{why}");
             let sides = &got.turned.sides;
-            let edges = sides.iter().filter(|s| !matches!(s.face, Face::Top | Face::Bottom));
+            let edges = sides.iter().filter(|s| !matches!(s.face, Some(Face::Top | Face::Bottom)));
             assert!(edges.clone().count() > 0 && edges.into_iter().all(|s| s.tied.is_none() && s.drawn.is_none() && s.end.is_none()), "{why}");
             if at == 3 {
                 assert_eq!(sides[..2], was.turned.sides[..], "{why}");
-                assert!(!matches!(sides[2].face, Face::Top | Face::Bottom), "{why}");
+                assert!(!matches!(sides[2].face, Some(Face::Top | Face::Bottom)), "{why}");
             }
             // No step on the edge is checked.
             assert!(t.steps.iter().skip(at).all(|w| w.against.is_empty()), "{why}");

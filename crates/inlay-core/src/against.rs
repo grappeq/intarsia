@@ -137,7 +137,13 @@ pub fn map_key(placed: &PlacedModel, grid: Grid, thickness: f64) -> String {
         grid.nx,
         grid.ny,
         n(thickness),
-    )
+    ) + &begun_at(grid.start)
+}
+
+/// Where the first cell begins, in a key: nothing at the corner, where the
+/// grid of every list but one with a slant begins (`crate::between::laying`).
+fn begun_at(start: [f64; 2]) -> String {
+    if start == [0.0; 2] { String::new() } else { format!("|from {start:?}") }
 }
 
 /// [`map_key`] of a part that is a valid one, as the project would have it,

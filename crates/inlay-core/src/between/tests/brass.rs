@@ -13,7 +13,7 @@ fn holds_the_brass_case(about: Axis) {
     assert_eq!(part.turned.sides.len(), 2);
     for (k, side) in part.turned.sides.iter().enumerate() {
         assert_eq!((side.side, side.side_name.as_str()), (k + 1, ["side 1", "side 2"][k]));
-        assert_eq!(side.face, [Face::Top, Face::Bottom][k]);
+        assert_eq!(side.face, Some([Face::Top, Face::Bottom][k]));
         assert!(side.tied.is_none() && side.drawn.is_none(), "{side:?}");
         let end = side.end.expect("the last side of its face");
         assert!(end.left.is_none() && end.cut_into.is_none() && end.left_sloped.is_none(), "{side:?}");

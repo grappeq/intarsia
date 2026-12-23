@@ -25,6 +25,7 @@
 mod angle;
 mod angles;
 mod crown;
+mod directions;
 mod held;
 mod in_file;
 mod lock;
@@ -42,6 +43,8 @@ pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
 pub(crate) use crown::crown_said;
 pub use crown::FROM_THE_CROWN;
+pub use directions::MANY_DIRECTIONS;
+pub(crate) use directions::warn_of_many;
 pub use held::{Bar, BarShape, Held};
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};

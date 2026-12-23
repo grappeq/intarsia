@@ -28,8 +28,11 @@ use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
+mod from_angle;
 mod in_a_run;
 mod lying;
+
+pub use from_angle::{seen_at_angle, SeenAtAngle};
 
 /// Most cells per side of the stock as it is handed out for drawing. The
 /// steps are simulated on the finer grid a single file is simulated on.
@@ -846,7 +849,8 @@ fn taken_through(
     let grid = Grid::of(project).expect("a project with a design has a grid");
     let simulated_cell = grid.cell;
     let thickness = project.base.thickness;
-    let check = check.filter(|_| crate::between::says(project));
+    // What the parts' maps are made on: the stock's own cells as it first lies.
+    let first_grid = crate::between::laying::Laying::of(project).map_or(grid, |laying| laying.first());
     // The parts, each with its map, or why it has none. A part that does
     // not fit in the stock is not checked, though its map be at hand.
     let refused = project.model_checks();
@@ -865,7 +869,7 @@ fn taken_through(
                 if too_high(placed.id).is_some() {
                     return Err(Unchecked::TooHigh);
                 }
-                let key = against::map_key(placed, grid, thickness);
+                let key = against::map_key(placed, first_grid, thickness);
                 maps.get(&key).ok_or_else(|| maps.why_none(&key).unwrap_or(Unchecked::NotHere))
             })
             .collect(),
@@ -991,11 +995,11 @@ fn taken_through(
         let fresh = Workpiece::first(project, grid, false, stride);
         let mut first = fresh.snapshot(stride, thickness);
         if !parts_checked.is_empty() {
-            (first.against, first.against_kinds) = against::thinned(&fresh.map, &parts_checked, &[], &[], smallest, stride);
+            (first.against, first.against_kinds) = sides.thinned(0, &fresh.map, &parts_checked, &[], &[], smallest, stride, None);
         }
         let held = parts_checked
             .iter()
-            .map(|map| against::compare(&fresh.map, map, smallest).unwrap_or_default())
+            .map(|map| sides.held(0, &fresh.map, map, smallest, &[], against::compare(&fresh.map, map, smallest).unwrap_or_default()))
             .collect();
         cache.first = Some((first_key, Rc::new(first), held));
     }
@@ -1112,7 +1116,7 @@ fn taken_through(
                     })
                     .collect();
                 debug_assert!(map.grid().fits(&first_face), "a part not on the grid of the face first up");
-                let mut places = against::places(&first_face, map, smallest);
+                let mut places = against::places(&first_face, map, sides.least(0, smallest, simulated_cell));
                 against::place_shapes(&mut places, map, thickness, &shapes);
                 (places, against::judge(&first_face, map, smallest, thickness, &shapes))
             })
@@ -1139,6 +1143,7 @@ fn taken_through(
     let at_end = crate::between::end::End { project, stock: &pass.stock, first: &first_face, steps: &steps, files: &files, asked: &pass.asked, smallest };
     let ends = crate::between::end::ends(&mut pass.cache.seen, named_key, &sides, at_end);
     ends.tell(&mut steps);
+    crate::axis::warn_of_many(project, &mut steps);
 
     // What is not part of this list any more is let go.
     let Pass {
@@ -2399,24 +2404,8 @@ pub fn wood_before(
     }
     let lying = lying::Lying::of(project, index)?;
     let grid = Grid::of(project)?;
+    let stock = from_angle::stock_at(project, index, cache, parts)?;
     let keys = keys_of(project, parts).keys;
-    let stock = match index.checked_sub(1) {
-        None => Rc::new(Workpiece::first(project, grid, false, 1)),
-        Some(last) => {
-            let kept = |cache: &Cache| cache.outcomes.get(&keys[last]).and_then(|outcome| outcome.after.clone());
-            match kept(cache) {
-                Some(stock) => stock,
-                None => {
-                    // The fresh stock as it was checked stays.
-                    let first = cache.first.take();
-                    let gone = taken_through(project, cache, None, parts, index);
-                    cache.first = first.or(cache.first.take());
-                    gone.ok()?;
-                    kept(cache)?
-                }
-            }
-        }
-    };
     let whole = index == 0 || cache.outcomes.get(&keys[index - 1]).is_some_and(|last| last.whole);
     if !lying.is_of(&stock) {
         return None;
@@ -4367,7 +4356,7 @@ pub(crate) mod tests {
 
     /// The maps of `parts` of the project, each from its triangles.
     pub(crate) fn maps_of(p: &Project, parts: &[(u32, Vec<Triangle>)]) -> Maps {
-        let grid = Grid::of(p).unwrap();
+        let grid = crate::between::laying::Laying::of(p).unwrap().first();
         let mut maps = Maps::default();
         for (id, triangles) in parts {
             let placed = p.design.as_ref().unwrap().models.iter().find(|m| m.id == *id).unwrap();

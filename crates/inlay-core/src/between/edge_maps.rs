@@ -64,12 +64,19 @@
 //!   spun ([`page_point`]). Of the face first up and the one underneath, in
 //!   the drawing's frame, as before.
 //!
+//! - **In a list with a slant** the same is made at 90 and 270 degrees, on the
+//!   grids of a stock laid from the axis ([`super::laying`]), and material left
+//!   is said, there and at 0 and 180, only where more than
+//!   [`least_said_with_a_slant`] of it stands. At a slant no map is made yet:
+//!   what is cut there is named as not checked.
+//!
 //! What is left between the sides, what still joins and the tabs held are
 //! said after a cut on an edge once a face is up again, and are not with an
 //! edge up at the end (`crate::between::end`); a glue-up, a sawing off and an
 //! inlay's steps stay refused with an edge up and once an edge has been cut
 //! (`crate::turn::unbuilt`).
 
+use super::laying::Laying;
 use crate::against::{self, map_key, valid_key, Compared, Grid, Maps, ModelMap, Window};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project};
@@ -82,13 +89,13 @@ use crate::turn::Lie;
 /// order of the list: the lie of each step that cuts (not done by hand, no turn
 /// on the 4th axis, not suppressed) with an edge up. A stretch on an edge where no step cuts took
 /// nothing of the part and wants no map. None in a list that never stands
-/// the material on an edge, nor in one with a slant ([`super::says`]).
+/// the material on an edge; a slant is none of them.
 pub fn edge_lies(project: &Project) -> Vec<Lie> {
-    let lies = if super::says(project) { crate::turn::lies(project) } else { Vec::new() };
     let mut out: Vec<Lie> = Vec::new();
-    for (step, lie) in project.steps.iter().zip(&lies) {
-        if on_edge(*lie) && step.task.cuts() && !project.is_suppressed(step) && !out.contains(lie) {
-            out.push(*lie);
+    for (step, lying) in project.steps.iter().zip(crate::turn::lyings(project)) {
+        let Some(lie) = lying.lie() else { continue };
+        if on_edge(lie) && step.task.cuts() && !project.is_suppressed(step) && !out.contains(&lie) {
+            out.push(lie);
         }
     }
     out
@@ -109,13 +116,19 @@ pub fn edge_key(placed: &PlacedModel, grid: Grid, size: [f64; 3], lie: Lie) -> S
 /// below the face up, the material as thick as it lies. Fails as
 /// [`ModelMap::new`] does.
 pub fn edge_map(triangles: &[Triangle], placed: &PlacedModel, grid: Grid, size: [f64; 3], lie: Lie) -> Result<ModelMap, String> {
+    map_on(triangles, placed, grid.as_lying(lie, size), size, lie, edge_key(placed, grid, size, lie))
+}
+
+/// [`edge_map`] on `grid`, the grid as the material lies as `lie`, kept by
+/// `key`.
+fn map_on(triangles: &[Triangle], placed: &PlacedModel, grid: Grid, size: [f64; 3], lie: Lie, key: String) -> Result<ModelMap, String> {
     placed.validate()?;
     let part = placed.place(triangles);
     if part.is_empty() && !triangles.is_empty() {
         return Err(format!("part \"{}\": a corner of its triangles is not a number, so it has no map", placed.name));
     }
     let rotation = lie.rotation().map(|row| row.map(f64::from));
-    Ok(turned_map(&part, rotation, size, grid.as_lying(lie, size), lie.size(size)[2], edge_key(placed, grid, size, lie)))
+    Ok(turned_map(&part, rotation, size, grid, lie.size(size)[2], key))
 }
 
 /// The map of `part`, triangles set in the stock mm above its bottom as the
@@ -127,23 +140,25 @@ pub fn turned_map(part: &[Triangle], rotation: [[f64; 3]; 3], size: [f64; 3], gr
     ModelMap::of_placed(&triangles_turned(part, rotation, size), grid, thickness, key)
 }
 
-/// The grid of the stock as it first lies and its size: what an edge's map
-/// is keyed and made by. None for a project with no drawing.
-fn stock_of(project: &Project) -> Option<(Grid, [f64; 3])> {
-    Some((Grid::of(project)?, crate::views::size_of(project)))
+/// The key of the map a list laid as `laying` wants of a part for `lie`:
+/// [`edge_key`], and in a list with a slant one of its own, its grid being
+/// another.
+fn key_in(laying: &Laying, placed: &PlacedModel, lie: Lie) -> String {
+    let key = edge_key(placed, laying.first(), laying.size(), lie);
+    if laying.from_the_axis() { key + "|laid from the axis" } else { key }
 }
 
 /// The keys of the maps a part placed as `placed` wants for the list of
 /// `project`: one for each lie of [`edge_lies`]. None for a part that is not
 /// a valid one, and in a project with no drawing.
 pub fn keys(project: &Project, placed: &PlacedModel) -> Vec<String> {
-    let Some((grid, size)) = stock_of(project) else {
+    let Some(laying) = Laying::of(project) else {
         return Vec::new();
     };
-    if valid_key(placed, grid, size[2]).is_err() {
+    if valid_key(placed, laying.first(), laying.size()[2]).is_err() {
         return Vec::new();
     }
-    edge_lies(project).into_iter().map(|lie| edge_key(placed, grid, size, lie)).collect()
+    edge_lies(project).into_iter().map(|lie| key_in(&laying, placed, lie)).collect()
 }
 
 /// Whether a part placed as `placed` lacks a map its list wants for an edge
@@ -160,15 +175,15 @@ pub fn lacking(maps: &Maps, project: &Project, placed: &PlacedModel) -> bool {
 /// remembered as refused, with why; one that finds no room is not kept, and
 /// `maps` says so where it is wanted.
 pub fn give(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: &PlacedModel) {
-    let Some((grid, size)) = stock_of(project) else {
+    let Some(laying) = Laying::of(project) else {
         return;
     };
     for lie in edge_lies(project) {
-        let key = edge_key(placed, grid, size, lie);
+        let key = key_in(&laying, placed, lie);
         if maps.get(&key).is_some() || maps.why_none(&key).is_some() {
             continue;
         }
-        match edge_map(triangles, placed, grid, size, lie) {
+        match map_on(triangles, placed, laying.at(lie.into()), laying.size(), lie, key.clone()) {
             Ok(map) => {
                 // No room is remembered by `maps` itself.
                 let _ = maps.keep(map);
@@ -194,14 +209,14 @@ impl<'m> EdgeMaps<'m> {
     /// Of the parts `checked` of `project`, by their ids, the maps `maps`
     /// keeps for each lie of [`edge_lies`].
     pub(crate) fn given(project: &Project, maps: Option<&'m Maps>, checked: &[(u32, &str, &ModelMap)]) -> EdgeMaps<'m> {
-        let (Some(maps), Some((grid, size)), Some(design)) = (maps, stock_of(project), project.design.as_ref()) else {
+        let (Some(maps), Some(laying), Some(design)) = (maps, Laying::of(project), project.design.as_ref()) else {
             return EdgeMaps::none();
         };
         let mut found = Vec::new();
         for lie in edge_lies(project) {
             for (id, _, _) in checked {
                 let Some(placed) = design.models.iter().find(|m| m.id == *id) else { continue };
-                if let Some(map) = maps.get(&edge_key(placed, grid, size, lie)) {
+                if let Some(map) = maps.get(&key_in(&laying, placed, lie)) {
                     found.push((*id, lie, map));
                 }
             }
@@ -242,15 +257,30 @@ pub(crate) fn least_said_on_edge(smallest: f64, cell: f64) -> f64 {
     smallest.max(least_left_on_edge(cell))
 }
 
-/// What the stock holds over a part seen from an edge, `held` as the check
-/// found it with `smallest`: its cut into the part as found, its material
-/// left found again from [`least_said_on_edge`]. `floors` are those asked,
-/// as the check took them.
-pub(crate) fn held_on_edge(stock: &HeightMap, map: &ModelMap, smallest: f64, floors: &[f32], held: Compared) -> Compared {
+/// How many cells of material have to stand over a part to be said, in a list
+/// with a slant, whose views are read from one another by the walk. **A start
+/// that follows from nothing measured**: the sub-slice that makes the check at
+/// a slant measures it and sets it here.
+const CELLS_LEFT_WITH_A_SLANT: f64 = 2.0;
+
+/// The least material left over a part that is said or shown in a list with a
+/// slant, from any direction, `smallest` being the smallest difference said,
+/// on a grid of `cell` mm: more than two cells. There what
+/// [`least_said_on_edge`] is of an edge, and its quarter angles too, which are
+/// read by the walk as well.
+pub(crate) fn least_said_with_a_slant(smallest: f64, cell: f64) -> f64 {
+    smallest.max(CELLS_LEFT_WITH_A_SLANT * cell + 1e-4)
+}
+
+/// What the stock holds over a part where material left is said from `least`
+/// up ([`least_said_on_edge`], [`least_said_with_a_slant`]), `held` as the
+/// check found it with a smaller difference: its cut into the part as found,
+/// its material left found again. `floors` are those asked, as the check took
+/// them.
+pub(crate) fn held_from(stock: &HeightMap, map: &ModelMap, least: f64, floors: &[f32], held: Compared) -> Compared {
     if held.left.is_none() && held.left_sloped.is_none() {
         return held;
     }
-    let least = least_said_on_edge(smallest, stock.cell);
     let again = against::check_part(stock, map, least, floors, None, None, |_, _, _| {}).0;
     Compared { left: again.left, left_sloped: again.left_sloped, ..held }
 }
@@ -259,7 +289,8 @@ pub(crate) fn held_on_edge(stock: &HeightMap, map: &ModelMap, smallest: f64, flo
 /// from an edge, as [`against::thinned`] makes it, or [`against::rethinned`]
 /// over the region of `again` from the picture before: a cut into a part
 /// from `smallest`, as the check says it, and material left from `least`,
-/// [`least_said_on_edge`] (the argument is there for the tests), so that
+/// [`least_said_on_edge`], or in a list with a slant from any direction
+/// [`least_said_with_a_slant`], so that
 /// the picture shows no material the words do not say.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn thinned_on_edge(

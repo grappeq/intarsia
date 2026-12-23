@@ -42,7 +42,7 @@ fn spun(size: [f64; 3], spin: Spin, past: f64) -> (Project, PlacedModel) {
 
 /// The side the end of face `face` is said on: the last of that face.
 fn last_of(t: &Timeline, face: Face) -> SideCheck {
-    t.models[0].turned.sides.iter().filter(|s| s.face == face).last().cloned().unwrap_or_else(|| panic!("no side of {face:?}"))
+    t.models[0].turned.sides.iter().filter(|s| s.face == Some(face)).last().cloned().unwrap_or_else(|| panic!("no side of {face:?}"))
 }
 
 /// A hole drilled 0.3 too deep into the front edge, the material spun on

@@ -8,6 +8,7 @@ use crate::turn::Turn;
 
 mod a_word;
 mod clearance;
+mod directions;
 pub(crate) mod file;
 mod from_the_axis;
 mod holder;
