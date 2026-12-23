@@ -332,6 +332,7 @@ pub(super) fn facing(
             )
         });
     }
+    ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
     match (stop, whole) {
         (FacingStop::Inside, true) => ctx.notes.push(format!(
             "The tool stays on the stock: it leaves the stock's corners uncut, round to {} mm.",

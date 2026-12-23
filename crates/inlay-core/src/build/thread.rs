@@ -275,6 +275,7 @@ pub(super) fn thread(ctx: &mut Context, regions: &[Region], how: Threading, tool
         too_low,
         said,
     };
+    ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
     thread_cut(ctx, &holes, regions, how, Some(drawn), tool_id)
 }
 

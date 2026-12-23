@@ -804,6 +804,8 @@ pub(super) fn drill(
         }
     }
 
+    ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
+
     let number = ctx.project.machine.first_tool;
     let mut path = ctx.path();
     path.start_tool(number, cutting.rpm);

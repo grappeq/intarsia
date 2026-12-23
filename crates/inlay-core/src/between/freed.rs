@@ -39,7 +39,13 @@ impl Freed {
         let low = [end.up(), opposite(end.up())].map(|face| web::lowest(list, &open, end, face, (cell, nx, ny)));
         let mut before = after.clone();
         for (k, &c) in open.iter().enumerate() {
-            before[c] = f64::from(low[0][k]) + f64::from(low[1][k]) + thick > THROUGH;
+            let (above, beneath) = (f64::from(low[0][k]), f64::from(low[1][k]));
+            before[c] = above + beneath + thick > THROUGH;
+            if stands.round() {
+                // A round bar reaches less far than the faces a cut is counted from.
+                let (top, under) = stands.fresh(c, thick as f32);
+                before[c] = above.min(f64::from(top)) - (-thick - beneath).max(f64::from(under)) > THROUGH;
+            }
         }
         let (freed, found) = cut_free_found(&before, &after, nx, cell, [0.0; 2]);
         let labels = found.as_ref().map_or_else(Vec::new, |found| freed.iter().map(|piece| found.of[piece.first]).collect());

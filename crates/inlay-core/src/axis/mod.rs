@@ -22,6 +22,7 @@
 
 mod angle;
 mod angles;
+mod crown;
 mod held;
 mod in_file;
 mod lock;
@@ -29,10 +30,13 @@ mod module;
 mod no_a;
 mod past_machine;
 mod refused;
+mod round_tabs;
 mod words;
 
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
+pub(crate) use crown::crown_said;
+pub use crown::FROM_THE_CROWN;
 pub use held::{Bar, BarShape, Held};
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
@@ -41,6 +45,7 @@ pub use module::{module_of, MachineAxis, Module};
 pub use no_a::not_to_run;
 pub(crate) use past_machine::past_the_machine;
 pub use refused::{refusal, takes, validate};
+pub(crate) use round_tabs::RoundTabs;
 pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub use words::{BEFORE_RUN, CLEAR_LEVELLING, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};

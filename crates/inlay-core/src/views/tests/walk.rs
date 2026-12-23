@@ -7,7 +7,7 @@ use super::*;
 use crate::views::walk::rules::{Shape, ROOM};
 use crate::views::walk::{underside, walk, Bar, Rectangle, Section, View, SLIVER};
 
-pub(super) mod drawn;
+pub(crate) mod drawn;
 mod laid;
 mod opposite;
 
@@ -373,7 +373,7 @@ fn a_shape_with_no_room_for_a_corner_is_left_as_it_was() {
 fn a_box_with_more_corners_than_there_is_room_for_stands() {
     // An odd number of rows, so that one row of every view, and one box, lie
     // about the axis with the whole shape in them.
-    let bar = Bar { len: CELL, cell: CELL, section: Round(10.5 * CELL) };
+    let bar = Bar { len: CELL, cell: CELL, section: crate::views::Shape::Round { diameter: 21.0 * CELL } };
     // About a point none of the points asked first is near.
     let [y, z] = [0.2 * CELL, 0.2 * CELL];
     let views: Vec<View> = (0..40)
@@ -392,25 +392,10 @@ fn a_box_with_more_corners_than_there_is_room_for_stands() {
     }
 }
 
-/// A round section, as a later slice brings one: the walk asks no more of a
-/// bar's shape than its trait gives.
-#[derive(Clone, Copy)]
-struct Round(f64);
-
-impl Section for Round {
-    fn half(&self, _: f64) -> [f64; 2] {
-        [self.0; 2]
-    }
-
-    fn roof(&self, _: f64, u0: f64, u1: f64) -> f64 {
-        let u = 0f64.clamp(u0.min(self.0), u1.max(-self.0)).clamp(-self.0, self.0);
-        (self.0 * self.0 - u * u).sqrt()
-    }
-}
-
+/// The project's round bar gives the walk its section.
 #[test]
 fn a_round_bar_is_read_by_the_same_walk() {
-    let bar = Bar { len: 4.0 * 0.37, cell: 0.37, section: Round(7.7) };
+    let bar = Bar { len: 4.0 * 0.37, cell: 0.37, section: crate::views::Shape::Round { diameter: 15.4 } };
     let mut dice = Dice(4711);
     let views = pocketed(&bar, &[0.0, 140.0, 251.0], &mut dice);
     let material = Material::of(&bar, &views);

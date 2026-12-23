@@ -34,13 +34,15 @@ struct Web {
     up: bool,
     /// How deep the edge's cut begins from that face ([`Web::deep`]).
     end: f32,
+    /// How thick the material is as it lies.
+    thick: f32,
 }
 
 impl Web {
-    fn of(s: &Stretch) -> Option<Web> {
+    fn of(s: &Stretch, thick: f32) -> Option<Web> {
         match (s.over, s.beneath) {
-            (EndAt::Exact, EndAt::Cell(edge)) => Some(Web { edge, up: true, end: -s.bottom }),
-            (EndAt::Cell(edge), EndAt::Exact) => Some(Web { edge, up: false, end: s.top }),
+            (EndAt::Exact, EndAt::Cell(edge)) => Some(Web { edge, up: true, end: -s.bottom, thick }),
+            (EndAt::Cell(edge), EndAt::Exact) => Some(Web { edge, up: false, end: s.top, thick }),
             _ => None,
         }
     }
@@ -64,12 +66,18 @@ impl Web {
             .reduce(f32::min);
         let (z, under) = stands.faces(b);
         let face = self.deep(if self.up { z } else { under });
-        near.is_some_and(|near| face >= near - THROUGH as f32)
+        // The arch of a round bar begins below the crown. Where it begins no
+        // higher than the edge's cut, no material stood over that for the
+        // face's cut to break, whatever the turn lowered the column to.
+        let (top, bottom) = stands.fresh(b, self.thick);
+        let arch = self.deep(if self.up { top } else { bottom });
+        near.is_some_and(|near| face >= near - THROUGH as f32 && (!stands.round() || arch < near - THROUGH as f32))
     }
 }
 
 /// Whether the face's cut has broken into the edge's in a column beside that
-/// of cell `c`, where `left` is what is left between the two.
-pub(super) fn beside(stands: &Stands, c: usize, left: &Stretch) -> bool {
-    Web::of(left).is_some_and(|web| around(c, stands.nx, stands.ny).any(|b| web.broken_at(stands, b)))
+/// of cell `c`, where `left` is what is left between the two, of a material
+/// `thick` as it lies.
+pub(super) fn beside(stands: &Stands, c: usize, left: &Stretch, thick: f32) -> bool {
+    Web::of(left, thick).is_some_and(|web| around(c, stands.nx, stands.ny).any(|b| web.broken_at(stands, b)))
 }

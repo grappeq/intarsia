@@ -17,15 +17,15 @@ use crate::turn::{lies, refusals, side_numbers, stretches, Axis, Face};
 
 /// The shapes: drawn, and of the back and the front edge, each on the page
 /// of its face as `turn::page` has it.
-pub(super) const DRAWN: u32 = 0;
+pub(crate) const DRAWN: u32 = 0;
 pub(super) const UNDER: u32 = 1;
 pub(super) const WIDE: u32 = 2;
-pub(super) const BACK: u32 = 200;
+pub(crate) const BACK: u32 = 200;
 pub(super) const FRONT: u32 = 201;
 
 /// The bar on the axis with the shapes and the steps `steps`: each shape off
 /// the middle of the bar both ways, none its own mirror.
-pub(super) fn turned_bar(steps: Vec<Step>) -> Project {
+pub(crate) fn turned_bar(steps: Vec<Step>) -> Project {
     let mut p = with_block(&placed(0.0), &[Face::Back, Face::Front], steps);
     let like = |face: Face| {
         let id = ids_of(&p, face)[0];

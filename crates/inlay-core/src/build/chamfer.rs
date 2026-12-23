@@ -1449,6 +1449,7 @@ pub(super) fn chamfer(
             "Run this after the edge has been cut. The V-bit's tip runs {where_to}, where it expects the material to be gone already; in uncut material it leaves a V-groove instead."
         )
     });
+    ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
     if plan.layers > 1 {
         let instead = one_track_bit(ctx, bit, width, tip_clearance)
             .map(|t| format!(" \"{}\" would cut it from one track.", t.name))

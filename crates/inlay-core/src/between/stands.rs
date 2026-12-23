@@ -8,6 +8,11 @@
 //! it open, and nothing is taken from the cells beside it. A ledge or a lip
 //! one cell wide reads as thick as it is.
 //!
+//! **A face has cut a cell** where the stock stands lower there than it did
+//! fresh: than the face up at 0, or higher than the one underneath at the
+//! material's thickness; of a round bar than its arch over that cell, from
+//! above and from below ([`Stands::fresh`]).
+//!
 //! **Once a view at right angles has cut** a column can hold more than one
 //! stretch of material: above and below a hole into an edge. Its stretches
 //! are the runs of cubes those views leave of it ([`crate::views::runs`]),
@@ -19,6 +24,7 @@ use crate::sim::THROUGH;
 use crate::timeline::Workpiece;
 use crate::turn::Face;
 use crate::views::runs::{Run, Runs};
+use crate::views::Fresh;
 
 /// A top or an underside within this of a run's end, mm, lies on it.
 const SLIVER: f32 = 1e-4;
@@ -93,6 +99,8 @@ pub(crate) struct Stands<'a> {
     /// What the views at right angles leave of its columns; None where none
     /// has cut.
     runs: Option<&'a Runs>,
+    /// The fresh stock where it is a round bar; None of a flat one.
+    round: Option<Fresh>,
 }
 
 impl<'a> Stands<'a> {
@@ -100,7 +108,7 @@ impl<'a> Stands<'a> {
     pub(crate) fn of(stock: &'a Workpiece) -> Option<Stands<'a>> {
         let (under, _) = stock.underside()?;
         let map = &stock.map;
-        Some(Stands { z: &map.z, under, nx: map.nx, ny: map.ny, cell: map.cell, start: map.start, runs: stock.runs() })
+        Some(Stands { z: &map.z, under, nx: map.nx, ny: map.ny, cell: map.cell, start: map.start, runs: stock.runs(), round: stock.fresh() })
     }
 
     /// Of a top and an underside given cell by cell, on the grid of `part`:
@@ -109,7 +117,7 @@ impl<'a> Stands<'a> {
     pub(crate) fn given(z: &'a [f32], under: &'a [f32], part: &crate::against::ModelMap) -> Stands<'a> {
         let grid = part.grid();
         assert_eq!((z.len(), under.len()), (grid.nx * grid.ny, grid.nx * grid.ny));
-        Stands { z, under, nx: grid.nx, ny: grid.ny, cell: grid.cell, start: grid.start, runs: None }
+        Stands { z, under, nx: grid.nx, ny: grid.ny, cell: grid.cell, start: grid.start, runs: None, round: None }
     }
 
     /// The top and the underside at cell `c`: what lies between them is not
@@ -117,6 +125,29 @@ impl<'a> Stands<'a> {
     /// ([`Stands::stretches`]).
     pub(crate) fn faces(&self, c: usize) -> (f32, f32) {
         (self.z[c], self.under[c])
+    }
+
+    /// The top and the underside of the fresh stock at cell `c`, of a
+    /// material `t` thick as it lies.
+    pub(super) fn fresh(&self, c: usize, t: f32) -> (f32, f32) {
+        self.round.as_ref().map_or((0.0, -t), |fresh| (fresh.top[c / self.nx], fresh.under[c / self.nx]))
+    }
+
+    /// How much of the column of cell `c` between the heights `low` and
+    /// `high` lies beside the bar, of a material `t` thick as it lies: 0 of
+    /// a flat stock.
+    pub(super) fn beside_the_bar(&self, c: usize, t: f32, [low, high]: [f32; 2]) -> f32 {
+        if !self.round() {
+            return 0.0;
+        }
+        let (top, under) = self.fresh(c, t);
+        (high - low) - (high.min(top) - low.max(under)).max(0.0)
+    }
+
+    /// Whether the stock is a round bar, which stands lower than its crown
+    /// where no cut was made.
+    pub(super) fn round(&self) -> bool {
+        self.round.is_some()
     }
 
     /// What the views at right angles leave of the column of cell `c`; None

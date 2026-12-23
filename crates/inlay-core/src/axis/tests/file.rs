@@ -257,20 +257,6 @@ fn a_turn_of_the_kind_the_stock_does_not_take_is_refused_on_reading() {
     assert_eq!(refused(&project_to_file_json(&bed)), format!("step \"t\": {TO_ON_BED}"));
 }
 
-#[test]
-fn a_round_bar_is_refused_and_one_whose_page_is_not_its_diameter_says_so() {
-    let mut p = bar(Vec::new());
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(15.0), tailstock: false });
-    assert_eq!(
-        refused(&project_to_file_json(&p)),
-        "a round bar's page is as deep as its diameter: the page is 40 mm deep and the bar 6 mm across"
-    );
-    p.base.thickness = 40.0;
-    let text = project_to_file_json(&p);
-    assert!(text.contains("\"bar\": \"round\""));
-    assert_eq!(refused(&text), "a round bar on the 4th axis is not built yet: only a rectangular one is");
-}
-
 /// The bar is 60 mm long.
 #[test]
 fn a_stretch_in_the_chuck_that_leaves_nothing_out_is_refused() {
