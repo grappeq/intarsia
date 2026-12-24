@@ -1,0 +1,90 @@
+// The Scale mode's row, its handles in the flat drawing and what the drawing shows meanwhile, rendered to text.
+
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../core/client", () => ({ core: {} }));
+
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Design } from "../../core/types";
+import { KEEPS_SIZE } from "../../state/arrangeParts";
+import { setEditMode } from "../../state/editMode";
+import { MODES } from "../modes";
+import { ScaleHandles2D } from "./Handles2D";
+import { meanwhile } from "./mode";
+import { ScaleRow } from "./ScaleRow";
+import type { Scale } from "./useScale";
+
+const design: Design = { sourceName: "", width: 200, height: 120, scale: 1, mirror: false, regions: [], layers: [] };
+const made = (more: Partial<Scale["now"]> = {}, rest: Partial<Scale> = {}): Scale =>
+  ({
+    on: true,
+    linked: true,
+    preview: null,
+    revision: 0,
+    anchorIndex: 6,
+    setAnchor: () => undefined,
+    tall: null,
+    keeps: null,
+    why: null,
+    host: { edit: () => undefined },
+    now: { project: "p", design, shapes: [1], parts: [], box: { x: 10, y: 20, width: 40, height: 20 }, anchor: [0, 0], linked: rest.linked ?? true, base: [40, 20], ...more },
+    ...rest,
+  }) as Scale;
+
+const row = (scale: Scale) => renderToStaticMarkup(<ScaleRow scale={scale} />);
+const handles = (scale: Scale) => renderToStaticMarkup(<svg>{<ScaleHandles2D scale={scale} pixel={0.5} height={120} toPicture={() => null} />}</svg>);
+
+describe("the Scale mode", () => {
+  it("comes after Rotate, with S", () => {
+    expect(MODES.map((mode) => mode.name)).toEqual(["rotate", "scale"]);
+    expect([MODES[1].key, MODES[1].title]).toEqual(["s", "Scale"]);
+    setEditMode(null);
+  });
+
+  it("has one handle with the chain closed, three with it open, and none for a part", () => {
+    expect(handles(made()).match(/role="button"/g)).toHaveLength(1);
+    const open = handles(made({}, { linked: false }));
+    expect([...open.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Width and height", "Width", "Height"]);
+    expect(open).toContain("scale-cross");
+    const part = handles(made({ parts: [7] }));
+    expect(part).not.toContain('role="button"');
+    expect(part).toContain("selection-box");
+  });
+
+  it("has no height handle for a straight line, and its H greyed", () => {
+    const line = made({ box: { x: 10, y: 20, width: 40, height: 0 }, base: [40, 0] }, { linked: false });
+    expect(handles(line)).toContain('aria-label="Width"');
+    expect(handles(line)).not.toContain('aria-label="Height"');
+    expect(row(line)).not.toContain("NaN");
+    expect(row(line).match(/disabled=""/g)).toHaveLength(1);
+  });
+
+  it("shows the size and the percentage, and a dash's place where the sides went apart", () => {
+    expect(row(made())).toContain('value="100"');
+    const apart = row(made({ base: [20, 20] }));
+    expect(apart).toContain('placeholder="–"');
+    expect(apart).not.toContain('value="200"');
+  });
+
+  it("only shows a part's size, with why", () => {
+    const out = row(made({ parts: [7] }, { tall: 5, keeps: KEEPS_SIZE }));
+    expect(out).toContain(KEEPS_SIZE);
+    expect(out).toContain("Tall");
+    expect(out.match(/readOnly=""/g)).toHaveLength(3);
+    expect(out).not.toContain("Keep the proportions");
+  });
+
+  it("stretches the selected shapes in the drawing about the reference point, and no part's", () => {
+    const preview = { shapes: [1], box: { x: 10, y: 20, width: 40, height: 20 }, anchor: [1, 0] as const, fx: 2, fy: 1.5, handle: "both" as const, place: { u: 0, v: 1, out: [-1, 1] as const, off: 17, shift: [0, 0] as const }, label: "200%" };
+    const shown = meanwhile(design, { preview });
+    expect(shown.transform(1, undefined)).toBe("translate(50 100) scale(2 1.5) translate(-50 -100)");
+    expect(shown.transform(2, undefined)).toBeUndefined();
+    expect(shown.transform(1, 7)).toBeUndefined();
+    expect(shown.transform(-1, 7)).toBeUndefined();
+    // Meanwhile the frame at the start stays, and only the handle dragged, with its label.
+    const out = handles(made({}, { preview }));
+    expect(out).toContain("scale-start");
+    expect(out).toContain("200%");
+    expect(out.match(/role="button"/g)).toHaveLength(1);
+  });
+});

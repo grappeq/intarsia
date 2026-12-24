@@ -20,10 +20,12 @@ import type { Design } from "../../core/types";
 import { editMode, modeForProject, setEditMode, useEditMode } from "../../state/editMode";
 import { useApp } from "../../state/store";
 import { rotate } from "../rotate/mode";
+import { scale } from "../scale/mode";
 import type { Mode } from "./mode";
 
 export const MODES: readonly Mode[] = [
   rotate,
+  scale,
 ];
 
 /** The mode that is on, or undefined. */

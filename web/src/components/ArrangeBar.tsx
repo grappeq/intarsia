@@ -8,7 +8,6 @@ import { pressEscape, useModes } from "./modes";
 import { ModeButton } from "./modes/ModeButton";
 import { AlignButtons } from "./AlignButtons";
 import { PlaceFields } from "./PlaceFields";
-import { SizeFields } from "./SizeFields";
 import { ToolButton } from "./ToolButton";
 import { PartFileMenu } from "./PartFileMenu";
 import { hasPart } from "../model/choices";
@@ -66,7 +65,7 @@ export function StageBar() {
 /**
  * The tools for editing the drawing, above it: the shapes that can be
  * drawn, what can be done to the selected shapes and parts, and their
- * position and size as numbers. Also the keys that work while editing.
+ * position as numbers; the size is the Scale mode's. Also the keys that work while editing.
  *
  * A part is moved, centred and raised here as a whole; what it cannot have
  * done, as a change of size, is greyed with why. Z, Tall and the two buttons
@@ -80,9 +79,6 @@ export function StageBar() {
 export function ArrangeBar({ design }: { design: Design }) {
   const { selection, undo, redo, drawTool, drawOptions } = useApp();
   const dispatch = useDispatch();
-  // Where the bar is narrow, scaling by a percentage waits behind a button.
-  const [more, setMore] = useState(false);
-
   const turns = usePartTurns(design);
   const { parts, alone, grey } = turns;
   const modes = useModes(design);
@@ -181,7 +177,7 @@ export function ArrangeBar({ design }: { design: Design }) {
   const option = (change: Partial<typeof drawOptions>) => dispatch({ type: "setDrawOptions", options: { ...drawOptions, ...change } });
 
   return (
-    <div className={`arrange-tools${more ? " more" : ""}`} role="toolbar" aria-label="Draw shapes and change the selected ones">
+    <div className="arrange-tools" role="toolbar" aria-label="Draw shapes and change the selected ones">
       <div className="tool-row">
         <span className="tool-group">
           {tool("undo", "Undo (Ctrl+Z)", () => dispatch({ type: "undoDrawing" }), undo.length === 0)}
@@ -219,9 +215,6 @@ export function ArrangeBar({ design }: { design: Design }) {
           {tool("remove", `Delete ${count} (Delete)`, remove, nothing, " danger", refused)}
           {alone && <PartFileMenu design={design} model={alone} />}
         </span>
-        <button type="button" className="tool more-toggle" aria-pressed={more} aria-label="More: scale by a percentage" title="More: scale by a percentage" onClick={() => setMore(!more)}>
-          <ToolIcon name="more" />
-        </button>
       </div>
 
       <div className="tool-stack">
@@ -238,13 +231,12 @@ export function ArrangeBar({ design }: { design: Design }) {
             </span>
           </div>
         )}
-        {/* In a mode, its own row in place of the place and the size. */}
+        {/* In a mode, its own row in place of the place. */}
         {modes.on && !active && <Fragment key={modes.on.mode.name}>{modes.on.now.row(withParts)}</Fragment>}
         {/* Always there, so that the bar keeps its height: empty without a selection, and out of sight under a drawing tool's options
             or a mode's row. */}
-        <div className={`tool-row numbers${active || modes.on ? " unseen" : ""}`} inert={active !== undefined || !!modes.on} title={box ? undefined : withParts ? "Select a shape or a part to see and type its place and size" : "Select a shape to see and type its place and size"}>
+        <div className={`tool-row numbers${active || modes.on ? " unseen" : ""}`} inert={active !== undefined || !!modes.on} title={box ? undefined : withParts ? "Select a shape or a part to see and type its place" : "Select a shape to see and type its place"}>
           <PlaceFields design={design} turns={turns} />
-          <SizeFields design={design} turns={turns} />
           <OffsetButton offset={offset} off={none} why={offsetRefused} />
         </div>
       </div>
@@ -253,7 +245,7 @@ export function ArrangeBar({ design }: { design: Design }) {
 }
 
 /**
- * Offset, beside Scale: a button that opens a small form, the distance and which way, for new shapes outside or inside the
+ * Offset, beside the place: a button that opens a small form, the distance and which way, for new shapes outside or inside the
  * selected ones. The originals stay. Greyed with why for a selection that holds a line.
  */
 function OffsetButton({ offset, off, why }: { offset: (distance: number) => void; off: boolean; why: string | null }) {
