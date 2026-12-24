@@ -20,6 +20,8 @@ use crate::turn::tests::flat::{bar_with, flat_part};
 use crate::turn::tests::place::recessed;
 use crate::turn::Face;
 
+mod levels;
+
 /// The triangles of a part `by` times as large, as the page makes them.
 pub(super) fn larger(part: &[Triangle], by: f64) -> Vec<Triangle> {
     part.iter().map(|t| t.map(|p| p.map(|v| v * by))).collect()

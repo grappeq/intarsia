@@ -67,7 +67,7 @@ export function StageBar() {
  * position as numbers; the size is the Scale mode's. Also the keys that work while editing.
  *
  * A part is moved, centred and raised here as a whole; what it cannot have
- * done, as a change of size, is greyed with why. Z is there only when
+ * done, as being mirrored, is greyed with why. Z is there only when
  * the drawing has a part.
  *
  * The bar is as tall with a selection as without one, and with a drawing

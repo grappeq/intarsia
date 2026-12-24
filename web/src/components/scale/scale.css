@@ -16,6 +16,13 @@
   font-size: 12px;
 }
 
+/* A part has a number more: on a narrow screen the fields go on beside the grids and wrap one by one. */
+@container (max-width: 520px) {
+  .scale-row.of-part .number-pair {
+    display: contents;
+  }
+}
+
 /* In the drawing. */
 .scale-frame,
 .scale-start {

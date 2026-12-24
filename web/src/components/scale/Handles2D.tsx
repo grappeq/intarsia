@@ -32,11 +32,13 @@ export function ScaleHandles2D({ scale, pixel, height, toPicture }: FlatProps & 
   const box = preview ? stretchedBox(preview.box, preview.anchor, preview.fx, preview.fy) : now.box;
   const toView: ToView = (x, y) => [x, height - y];
   const rect = (of: Box, className: string) => <rect className={className} x={of.x} y={height - of.y - of.height} width={of.width} height={of.height} />;
-  if (parts.length > 0) return <g ref={group}>{rect(box, "selection-box")}</g>;
+  if (parts.length > 0 && !now.part) return <g ref={group}>{rect(box, "selection-box")}</g>;
 
-  const handles = preview ? [preview.handle] : handlesOf([box.width, box.height], linked);
+  const handles = preview ? (preview.handle ? [preview.handle] : []) : handlesOf([box.width, box.height], linked);
   const places: Partial<Record<HandleId, Place>> = preview
-    ? { [preview.handle]: preview.place }
+    ? preview.handle && preview.place
+      ? { [preview.handle]: preview.place }
+      : {}
     : placeScaleHandles({ handles, box, anchor, toView, unit: pixel, inside: room.inside, blocked: room.blocked, reach: REACH * pixel });
   const [px, py] = toView(box.x + anchor[0] * box.width, box.y + anchor[1] * box.height);
 

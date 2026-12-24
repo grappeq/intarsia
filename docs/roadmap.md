@@ -716,10 +716,8 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ### The screens
 
-- **Scaling a part of a 3D model.** Scale works on drawn shapes; a part shows its size and
-  has no handle. The core, the file and the page's data can do it: a part scales evenly, 100%
-  being the size in its file, and all follows as for a new version of its file. The handles
-  and the size fields for it are still to be built.
+- **Scaling several things at once with a part among them.** Scale takes one part of a 3D model,
+  or any number of drawn shapes; several parts, or a part with shapes, only show their size.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
 - **The alert for rapid moves, what is left**, from the session that built it on

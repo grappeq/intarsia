@@ -34,6 +34,7 @@ mod sheet;
 mod from_version_24;
 mod bar;
 mod scaled_holes;
+mod thread_wide_holes;
 use self::clearing::*;
 use self::inlay_vcarve::*;
 use self::levels::*;

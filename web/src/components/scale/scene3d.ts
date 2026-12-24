@@ -3,11 +3,11 @@
 // `model/scaleSums.ts`; this draws them, with what `modes/scene.ts` gives every mode.
 
 import * as THREE from "three";
-import { handlesOf, placeScaleHandles, spotOf, stretchedBox, type Box, type HandleId, type Place, type ToView } from "../../model/scaleSums";
+import { grownAbout, handlesOf, placeScaleHandles, spotOf, stretchedBox, type Box, type HandleId, type Place, type ToView } from "../../model/scaleSums";
 import type { Spot } from "../../model/turnAngles";
 import type { V3 } from "../../model/turnRings";
 import { dragHandle } from "../../state/scaleDrags";
-import { scaleState, subscribeScale } from "../../state/scaleMode";
+import { previewNow, scaleState, subscribeScale } from "../../state/scaleMode";
 import { blockersOf, watchRoom } from "../modes/room";
 import { AXIS_COLOURS, handlePointer, sceneKit, type ModeScene, type SceneParts } from "../modes/scene";
 import { NAMES } from "./Handles2D";
@@ -22,7 +22,7 @@ const DISC_MADE = 0.09;
 const DOT_MADE = 0.03;
 
 /** `scaling` is the mode as the page has it now. */
-export function scaleScene({ el, canvas, camera, controls, world, tip, page, render }: SceneParts, scaling: () => Scale): ModeScene {
+export function scaleScene({ el, canvas, camera, controls, world, poser, tip, page, render }: SceneParts, scaling: () => Scale): ModeScene {
   const kit = sceneKit({ el, canvas, camera });
   const { colour, local, sight, eyeFrom, clear, paint, add } = kit;
   const group = new THREE.Group();
@@ -46,13 +46,33 @@ export function scaleScene({ el, canvas, camera, controls, world, tip, page, ren
     group.add(line);
   };
 
+  let posed = false;
+  /** The part being scaled as large as it will be, until the scene is made anew of it; put back where it came to nothing. */
+  const pose = () => {
+    const { preview, ended } = scaleState();
+    if (preview?.part) {
+      const { id, pivot, lift } = preview.part;
+      // Written at its new size already: the mesh is left as it is.
+      if (!previewNow(page().design.models)) return;
+      posed = true;
+      poser.pose([id], (from) => ({ at: grownAbout(from.at, pivot, preview.fx, lift), size: from.size.map((v) => v * preview.fx) as V3 }));
+      return;
+    }
+    if (!posed) return;
+    posed = false;
+    poser.end(ended);
+  };
+
   const draw = () => {
+    pose();
     clear(group);
     spots = [];
     label.hide();
     const { design, stock } = page();
-    const { preview } = scaleState();
     const { on, now } = scaling();
+    // Only where it is of what is selected.
+    const live = previewNow(design.models);
+    const preview = live?.part && live.part.id !== now.part?.part?.id ? null : live;
     if (!on || !now.box) return render();
     const top = stock[2] + 0.05;
     const box = preview ? stretchedBox(preview.box, preview.anchor, preview.fx, preview.fy) : now.box;
@@ -62,15 +82,17 @@ export function scaleScene({ el, canvas, camera, controls, world, tip, page, ren
       kit.shapeLines(group, design, now.shapes, stock[2], (p) => (preview ? [pivot[0] + (p[0] - pivot[0]) * preview.fx, pivot[1] + (p[1] - pivot[1]) * preview.fy, p[2]] : p));
     if (preview) outline(preview.box, top, colour("--muted", "#5a6470"), true);
     outline(box, top, colour("--select", "#2447b8"), false);
-    if (now.parts.length > 0) return render();
+    if (now.parts.length > 0 && !now.part) return render();
 
     camera.updateMatrixWorld();
     const forward = camera.getWorldDirection(new THREE.Vector3());
     const toView: ToView = (x, y) => (new THREE.Vector3(x, y, top).sub(camera.position).dot(forward) > 0 ? kit.project([x, y, top]) : [NaN, NaN]);
-    const handles = preview ? [preview.handle] : handlesOf([box.width, box.height], now.linked);
+    const handles = preview ? (preview.handle ? [preview.handle] : []) : handlesOf([box.width, box.height], now.linked);
     const view = canvas.getBoundingClientRect();
     const places: Partial<Record<HandleId, Place>> = preview
-      ? { [preview.handle]: preview.place }
+      ? preview.handle && preview.place
+        ? { [preview.handle]: preview.place }
+        : {}
       : placeScaleHandles({
           handles,
           box,

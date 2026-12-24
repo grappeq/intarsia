@@ -14,7 +14,7 @@ import { stepsWithLevelsCarried } from "./levels";
 import type { Found } from "./notes";
 import { ownSize } from "./place";
 import type { ReadPart } from "./reader";
-import { partWords, replacedWords } from "./replace";
+import { partWords, replacedWords, seenBy } from "./replace";
 import { LEAST_SCALE, MOST_SCALE, scaleOf, withScale, type PartOf } from "./scaledPart";
 import type { About } from "./turnPart";
 
@@ -50,7 +50,7 @@ export type PartScaled =
   | { how: "scaled"; placed: PlacedModel; about: About; what: Rematched; notes: string[]; unreached?: number; text: string }
   /** The part is of that size already: nothing was changed. */
   | { how: "same"; placed: PlacedModel; about: About }
-  /** The part was changed or taken away meanwhile, or another project was opened: nothing was changed. */
+  /** The part, or the stock or the turns its shapes are seen by, was changed meanwhile, the part was taken away, or another project was opened: nothing was changed. */
   | { how: "dropped" }
   /** It could not be scaled: nothing was changed. */
   | { how: "failed"; why: string };
@@ -63,7 +63,7 @@ export const tidyScale = (scale: number): number => Math.round(scale * 1e9) / 1e
 
 /** Why a part cannot be made `scale` times its file's size, or null where it can. */
 export const scaleFault = (scale: number): string | null =>
-  Number.isFinite(scale) && scale >= LEAST_SCALE && scale <= MOST_SCALE ? null : `A part can be from ${LEAST_SCALE * 100} % to ${MOST_SCALE * 100} % of the size in its file.`;
+  Number.isFinite(scale) && scale >= LEAST_SCALE && scale <= MOST_SCALE ? null : `A part can be ${LEAST_SCALE * 100}% to ${MOST_SCALE * 100}% of the size in its file.`;
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -71,7 +71,7 @@ const said = (error: unknown) => (error instanceof Error ? error.message : Strin
  * Makes part `modelId` `scale` times the size in its file, 1 being that size and not what it is now, with the point `about` of the
  * stock kept where it is. A part that stands on the stock's bottom stands on it after, and none goes below it. The side up, the
  * tilt, the turn and the body stay. One step to undo; none for the size it has. A part changed while this was under way is left as
- * it is.
+ * it is, and so is one where the stock or the turns its shapes are seen by changed (`seenBy`).
  */
 export async function scalePart(to: Scaling, modelId: number, scale: number, about: About): Promise<PartScaled> {
   const fault = scaleFault(scale);
@@ -82,6 +82,7 @@ export async function scalePart(to: Scaling, modelId: number, scale: number, abo
   if (!before || !project.design) return { how: "failed", why: `There is no part ${modelId}.` };
   if (wanted === scaleOf(before)) return { how: "same", placed: before, about };
   const was = JSON.stringify(before);
+  const seen = seenBy(project);
   const drawing = normaliseDesign(project.design);
   const old = allShapesOf(drawing, modelId);
   let got: { placed: PlacedModel; about: About };
@@ -110,7 +111,7 @@ export async function scalePart(to: Scaling, modelId: number, scale: number, abo
   const after = await to.change((now) => {
     what = null;
     const there = now.design?.models?.find((model) => model.id === modelId);
-    if (now.id !== project.id || !now.design || !there || JSON.stringify(there) !== was) return now;
+    if (now.id !== project.id || !now.design || !there || JSON.stringify(there) !== was || seenBy(now) !== seen) return now;
     if (allShapesOf(now.design, modelId).map((region) => region.id).join(",") !== ids) return now;
     const laid = normaliseDesign(now.design);
     const placed = { ...laid, models: laid.models!.map((model) => (model.id === modelId ? got.placed : model)) };

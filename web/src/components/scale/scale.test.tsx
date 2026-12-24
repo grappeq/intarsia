@@ -5,9 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../../core/client", () => ({ core: {} }));
 
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Design } from "../../core/types";
-import { KEEPS_SIZE } from "../../state/arrangeParts";
+import type { Design, PlacedModel } from "../../core/types";
+import { SCALE_ONE_PART } from "../../state/arrangeParts";
 import { setEditMode } from "../../state/editMode";
+import { turnedNow } from "../../state/rotateTurned";
+import { newProject } from "../../state/model";
 import { MODES } from "../modes";
 import { ScaleHandles2D } from "./Handles2D";
 import { looksOf, meanwhile } from "./mode";
@@ -21,6 +23,10 @@ const made = (more: Partial<Scale["now"]> = {}, rest: Partial<Scale> = {}): Scal
     linked: true,
     preview: null,
     revision: 0,
+    taken: { w: 0, h: 0, percent: 0 },
+    factor: null,
+    zRef: "top",
+    setZRef: () => undefined,
     anchorIndex: 6,
     setAnchor: () => undefined,
     tall: null,
@@ -30,6 +36,14 @@ const made = (more: Partial<Scale["now"]> = {}, rest: Partial<Scale> = {}): Scal
     now: { project: "p", design, shapes: [1], parts: [], box: { x: 10, y: 20, width: 40, height: 20 }, anchor: [0, 0], linked: rest.linked ?? true, base: [40, 20], ...more },
     ...rest,
   }) as Scale;
+
+const bracket: PlacedModel = { id: 7, fingerprint: "a".repeat(64), name: "bracket.step", up: "+z", at: [10, 20], size: [48, 24, 6], scale: 1.2 };
+/** The one part selected, at 120 % of its file's size. */
+const ofPart = (rest: Partial<Scale> = {}): Scale => {
+  const project = { ...newProject(), design: { ...design, models: [bracket] } };
+  const part = turnedNow(project, { project: project.id, shapes: [], parts: [7], anchor: 6, zRef: "top" });
+  return made({ shapes: [], parts: [7], part, box: { x: 10, y: 20, width: 48, height: 24 }, base: [40, 20] }, { tall: 6, ...rest });
+};
 
 const row = (scale: Scale) => renderToStaticMarkup(<ScaleRow scale={scale} />);
 const handles = (scale: Scale) => renderToStaticMarkup(<svg>{<ScaleHandles2D scale={scale} pixel={0.5} height={120} toPicture={() => null} />}</svg>);
@@ -41,7 +55,7 @@ describe("the Scale mode", () => {
     setEditMode(null);
   });
 
-  it("has one handle with the chain closed, three with it open, and none for a part", () => {
+  it("has one handle with the chain closed, three with it open, one for a part alone, and none for several things with a part", () => {
     expect(handles(made()).match(/role="button"/g)).toHaveLength(1);
     const open = handles(made({}, { linked: false }));
     expect([...open.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Width and height", "Width", "Height"]);
@@ -49,6 +63,12 @@ describe("the Scale mode", () => {
     const part = handles(made({ parts: [7] }));
     expect(part).not.toContain('role="button"');
     expect(part).toContain("selection-box");
+    expect(handles(ofPart()).match(/role="button"/g)).toHaveLength(1);
+    const making = { shapes: [], part: { id: 7, was: 1.2, pivot: [10, 20, 6] as const, lift: 0 }, box: { x: 10, y: 20, width: 48, height: 24 }, anchor: [0, 0] as const, fx: 2, fy: 2, handle: null, place: null, label: "" };
+    // While the core makes it there is its frame at the new size, and no handle.
+    const out = handles(ofPart({ preview: making as unknown as Scale["preview"] }));
+    expect(out).not.toContain('role="button"');
+    expect(out).toContain('width="96"');
   });
 
   it("draws the 3D view anew when it is turned on or off", () => {
@@ -72,9 +92,20 @@ describe("the Scale mode", () => {
     expect(apart).not.toContain('value="200"');
   });
 
-  it("only shows a part's size, with why", () => {
-    const out = row(made({ parts: [7] }, { tall: 5, keeps: KEEPS_SIZE }));
-    expect(out).toContain(KEEPS_SIZE);
+  it("has a part's fields typed in, its height shown, the chain closed for good and 100 % the size in its file", () => {
+    const out = row(ofPart());
+    expect(out).toContain('value="120"');
+    expect(out.match(/readOnly=""/g)).toHaveLength(1);
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*aria-pressed="true"[^>]*title="A part scales evenly"/);
+    // A size typed and waiting is shown in every field.
+    const waiting = row(ofPart({ factor: 0.5 }));
+    for (const value of ["24", "12", "60", "3"]) expect(waiting).toContain(`value="${value}"`);
+    expect(row(ofPart({ keeps: "The core says no." }))).toContain("The core says no.");
+  });
+
+  it("only shows the size of several things with a part, with why", () => {
+    const out = row(made({ parts: [7] }, { tall: 5, keeps: SCALE_ONE_PART }));
+    expect(out).toContain(SCALE_ONE_PART);
     expect(out).toContain("Tall");
     expect(out.match(/readOnly=""/g)).toHaveLength(3);
     expect(out).not.toContain("Keep the proportions");

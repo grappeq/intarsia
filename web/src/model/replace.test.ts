@@ -210,6 +210,23 @@ describe("a new version of a part's file", () => {
     }
   });
 
+  it("is refused at a small size where the new file is read too coarsely to give every body, so that none is taken for another", async () => {
+    // Three bodies, the first thin: read for a tenth of the size it is left out, and the second and third are counted first and second.
+    const read = (scale: number | undefined, bodies = 3) => readPart([8, 6, 1.2], scale === 0.1 ? bodies : 3);
+    for (const body of [1, undefined]) {
+      const { to, state } = world(opened([part({ scale: 0.1, body })]));
+      const asked: (number | undefined)[] = [];
+      const coarse: Replacing = { ...to, read: async (of) => (asked.push(of.scale), read(of.scale, 2)) };
+      await expect(replaceModel(file(), 1, coarse)).rejects.toThrow("bracket-v2.step cannot be brought in at 10% of its size: read for so small a part, not every body of it is there. Make the part larger first.");
+      expect([state.changes, state.kept]).toEqual([0, []]);
+      expect(state.open.design!.models![0]).toMatchObject({ fingerprint: OLD, scale: 0.1 });
+      // All there: replaced, of the body it was.
+      const fine = world(opened([part({ scale: 0.1, body })]));
+      expect((await replaceModel(file(), 1, { ...fine.to, read: async (of) => read(of.scale) })).how).toBe("replaced");
+      expect(fine.state.open.design!.models![0].body).toBe(body);
+    }
+  });
+
   it("replaces only the part asked for, where two are of one file", async () => {
     const { to, state } = world(opened([part(), part({ id: 2, at: [120, 80] })]));
     await replaceModel(file(), 2, to);

@@ -534,8 +534,8 @@ selection alone.
 ### Scaling
 
 **Scale**, the toolbar's button with a small square growing into a large one, or the S key,
-changes the size of the selected drawn shapes. S, the button or Escape ends it; that Escape
-leaves the selection alone.
+changes the size of the selected drawn shapes, or of one part of a 3D model. S, the button or
+Escape ends it; that Escape leaves the selection alone.
 
 - **Chain.** Closed, as it is at first, the proportions are kept and there is one handle.
   Click it open: width, height and the corner each have a handle.
@@ -548,7 +548,13 @@ leaves the selection alone.
   width or height takes the other with it. No side goes under 0.5 mm.
 - **100%** is the size when Scale was turned on or the selection last changed. Type 100 to
   go back. With width and height scaled apart the field shows a dash.
-- **A part** keeps its size: W, H and Tall are only shown.
+- **A part** scales evenly: the chain stays closed, and its height is shown as Tall. 100% is
+  the size in its file, whatever it was when Scale was turned on, and it can be 10% to 1000%
+  of it. One that stands on the material's bottom stands on it after. One part at a time.
+- **A part's shapes and steps.** The part shows its new size while its shapes are worked
+  out, and a notice then says what became of them, as for a new version of its file. Steps
+  keep its shapes. What is typed in a step, such as a depth, stays as it is, and a step whose
+  tool no longer fits says so when it is made.
 
 ### Drawing shapes
 
@@ -1082,9 +1088,8 @@ with the part and cannot be changed one by one. **Add a part…**, under the **+
 #### Placing a part
 
 A part is placed under **Edit**, as drawn shapes are. A click on any of its shapes, its
-outline or its name selects the whole part: one box, its name and size beside it. A part
-keeps its size. Shift-click and a box dragged round it add it to
-what is selected, and a selection may hold parts and drawn shapes together; Ctrl+A takes
+outline or its name selects the whole part: one box, its name and size beside it. Shift-click
+and a box dragged round it add it to what is selected, and a selection may hold parts and drawn shapes together; Ctrl+A takes
 the parts too. A click on a part's name in **Layers** does the same, outside Edit too, where
 it opens Edit with the part selected (not while a step is open), and shows the part's layer
 first where it is hidden. On the drawing a part whose layer is hidden is not selected.
@@ -1093,7 +1098,8 @@ first where it is hidden. On the drawing a part whose layer is hidden is not sel
   the selection's box chosen in the 3 by 3 grid. **Z** is the part's height in the stock,
   0 at the stock's top and less below it, of its top, middle or bottom as its own three
   points choose: a part on the bottom of 12 mm stock is at Z −12 of its bottom. A part
-  goes no lower than the bottom. **W**, **H** and **Tall** are shown in **Scale** and not typed.
+  goes no lower than the bottom. Its size is changed in **Scale**
+  (see *Scaling*).
 - **Turning** is **Rotate** (see *Turning*). A part's row in **Layers** says the side that is
   up, or its three angles where it is tilted.
 - **Flush with the material's top** puts each part's top at Z 0; **Sit on the material's
@@ -1107,8 +1113,8 @@ first where it is hidden. On the drawing a part whose layer is hidden is not sel
   **Write the shapes anew** (for a project from before that had none, or shapes from an
   older app), and the choice of body where the file has several.
 
-Mirror and **Keep only** are greyed while a part is in the selection, and **Scale** has
-no handles then. Rotate is greyed for a part alone while its STEP file is not read and while its
+Mirror and **Keep only** are greyed while a part is in the selection, and **Scale** takes
+one part at a time. Rotate is greyed for a part alone while its STEP file is not read and while its
 shapes are being written: the title says why. In **Layers** a part's row is the part: its name, how many shapes it has, and its eye,
 which hides or shows it. The chevron before it opens the row on its size, where it lies in
 one line, its marks and what the stock came to for it; a part selected alone has its row

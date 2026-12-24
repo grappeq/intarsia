@@ -811,7 +811,7 @@ export interface ThreadFacts {
   fromTable: boolean;
   /** The smallest bore: the minor diameter. */
   minor: number;
-  /** The largest bore the standard allows; null where no tolerance is known (a pitch the table lacks, a unified thread). */
+  /** The largest bore the thread's class allows, 6H or 2B, or one worked out alike for a pitch of no standard; null for none known. */
   largest: number | null;
   /** How deep the thread is in the radius. */
   depth: number;

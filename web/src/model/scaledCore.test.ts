@@ -201,7 +201,7 @@ describe.skipIf(!existsSync(wasmFile))("a part of another size, by the reader an
       const app = await world.open("1");
       const was = app.now();
       expect((await scalePart(app.to, 1, 1, [0, 0, 0])).how).toBe("same");
-      for (const wrong of [0.09, 10.1, NaN, -1, 0]) expect(await scalePart(app.to, 1, wrong, [0, 0, 0])).toMatchObject({ how: "failed", why: "A part can be from 10 % to 1000 % of the size in its file." });
+      for (const wrong of [0.09, 10.1, NaN, -1, 0]) expect(await scalePart(app.to, 1, wrong, [0, 0, 0])).toMatchObject({ how: "failed", why: "A part can be 10% to 1000% of the size in its file." });
       expect((await scalePart(app.to, 7, 2, [0, 0, 0])).how).toBe("failed");
       expect(await scalePart({ ...app.to, partOf: async () => undefined }, 1, 2, [0, 0, 0])).toEqual({ how: "failed", why: 'The STEP file of "plate.step" is not here. Bring it first.' });
       expect(app.now()).toBe(was);

@@ -21,9 +21,13 @@
 
 use std::collections::HashMap;
 
-use crate::features::{hundredths, Found};
+use crate::features::{hundredths, Found, THIN};
+use crate::geom::boolean::difference;
+use crate::geom::offset::offset;
 use crate::geom::{Point, Region};
-use crate::matching::{carried_level_map, match_features, sort_of};
+use crate::matching::{carried_level_map, match_features, match_levels, sort_of};
+use crate::model::FLOOR_AREA;
+use crate::pieces::whole_of;
 use crate::project::{Feature, FlatArea, PlacedModel, Project};
 use crate::toolpath::P3;
 use crate::turn::shapes::{face_of, lie_of};
@@ -47,7 +51,9 @@ pub struct Carried {
     pub matches: Vec<Option<usize>>,
     /// For each old shape, what the keys of its levels are now, each to every
     /// new key of its level: those of the found outline, and for a level not
-    /// found again its key scaled. Empty for any shape but an outline.
+    /// found again its key scaled, marked [`LOST`] where the outline itself was
+    /// found, so that it is no key of a level there. Empty for any shape but an
+    /// outline.
     pub levels: Vec<Vec<(String, Vec<String>)>>,
 }
 
@@ -118,6 +124,16 @@ fn scaled_shape(project: &Project, scaling: &Scaling, by: f64, region: &Region, 
             open: area.open,
         })
         .collect();
+    // Small enough, two levels come to one key, by which one would be taken for the other.
+    for k in 1..now.areas.len() {
+        let (before, area) = now.areas.split_at_mut(k);
+        let own = area[0].key.clone();
+        let mut n = 1;
+        while !own.is_empty() && before.iter().any(|other| other.key == area[0].key) {
+            n += 1;
+            area[0].key = format!("{own}#{n}");
+        }
+    }
     (Region::with_holes(ring(&region.outer), region.holes.iter().map(ring).collect()), now)
 }
 
@@ -276,28 +292,77 @@ fn matched(old: &[(Region, Feature)], found: &[Found], by: f64) -> Vec<Option<us
     out
 }
 
+/// What a key of a level not found again ends in: no key of the core does, which
+/// numbers from 2, so that a step that picked the level says it lacks it, at this
+/// size and at every other, and never cuts one that comes to the same key.
+pub const LOST: &str = "#0";
+
+/// How far the outline of a level read may lie from the part's own, mm, at any
+/// size: the reader's triangles (`DEFLECTION` in `web/src/model/reader.ts`), the
+/// thinning, and the grid of microns of the merging.
+const READ: f64 = 0.01 + THIN + 0.001;
+
+/// Whether the new area `now` reaches nowhere past the old one, `scaled` to its
+/// size, by more than reading the two may put between them: the old one's error
+/// was made `by` times as large with it. Not by how much larger it is, as for a
+/// new file: a round notch grown to ten times is read so much finer that it is
+/// the larger by more than a small notch beside a large floor.
+fn within_its_own(now: &FlatArea, scaled: &FlatArea, by: f64) -> bool {
+    let past = difference(&now.region(), &offset(&[scaled.region()], READ * (1.0 + by)));
+    past.iter().map(Region::area).sum::<f64>() <= FLOOR_AREA
+}
+
 /// What the keys of an outline's levels are now: `was` the outline as it was,
 /// `scaled` it scaled, `found` as the part at its new size has it, if it has.
+///
+/// A level is known by its key where that tells it, and otherwise only by its
+/// height and place: a key that two may be, or that none is near to, is not
+/// trusted because it happens to be written the same. A piece of an area split by
+/// height is only ever a new area that lies [`within_its_own`].
 fn levels_of(was: &Feature, scaled: &Feature, found: Option<&Feature>, by: f64) -> Vec<(String, Vec<String>)> {
-    let new: &[FlatArea] = found.map_or(&[], |f| &f.areas);
+    let keyed = was.areas.iter().zip(&scaled.areas).filter(|(was, _)| !was.key.is_empty());
+    let Some(found) = found else {
+        return keyed.map(|(was, scaled)| (was.key.clone(), vec![scaled.key.clone()])).collect();
+    };
+    let new = &found.areas;
     let olds: Vec<&str> = scaled.areas.iter().map(|a| a.key.as_str()).collect();
     let news: Vec<&str> = new.iter().map(|a| a.key.as_str()).collect();
     let at = by_keys(&olds, &news, by, |_, _| true);
-    // Under the key the level has now, where its own tells it; the rest as of a new file.
+    // The areas now split, by the keys they would have whole.
+    let mut split: Vec<&str> = news.iter().filter_map(|key| whole_of(key)).filter(|whole| !news.contains(whole)).collect();
+    split.sort_unstable();
+    split.dedup();
+    let halved = by_keys(&olds, &split, by, |_, _| true);
+    // Under the key the level has now, where its own tells it; the rest under one that is none.
     let renamed: Vec<FlatArea> = scaled
         .areas
         .iter()
-        .zip(&at)
-        .map(|(area, j)| FlatArea { key: j.map_or(area.key.as_str(), |j| news[j]).to_string(), ..area.clone() })
+        .enumerate()
+        .map(|(i, area)| {
+            let key = match (at[i], halved[i]) {
+                _ if area.key.is_empty() => String::new(),
+                (Some(j), _) => news[j].to_string(),
+                (None, Some(j)) => split[j].to_string(),
+                (None, None) => format!("{}?{i}", taken(&area.key).0),
+            };
+            FlatArea { key, ..area.clone() }
+        })
         .collect();
     let map: HashMap<String, Vec<String>> = carried_level_map(&renamed, new).into_iter().collect();
-    was.areas
+    let one = match_levels(&renamed, new);
+    scaled
+        .areas
         .iter()
-        .zip(renamed.iter().zip(&olds))
-        .filter(|(was, _)| !was.key.is_empty())
-        .map(|(was, (now, scaled))| {
-            let keys = map.get(&now.key).filter(|keys| !keys.is_empty()).cloned();
-            (was.key.clone(), keys.unwrap_or_else(|| vec![scaled.to_string()]))
+        .enumerate()
+        .filter(|(i, _)| !was.areas[*i].key.is_empty())
+        .map(|(i, area)| {
+            let keys = if whole_of(&area.key).is_some() {
+                one[i].filter(|&j| within_its_own(&new[j], area, by)).map(|j| vec![news[j].to_string()])
+            } else {
+                map.get(&renamed[i].key).cloned()
+            };
+            let lost = || vec![format!("{}{LOST}", area.key.trim_end_matches(LOST))];
+            (was.areas[i].key.clone(), keys.filter(|keys| !keys.is_empty()).unwrap_or_else(lost))
         })
         .collect()
 }
