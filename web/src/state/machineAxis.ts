@@ -3,10 +3,12 @@
 // and of the model, which reads the machine with it.
 
 import type { Machine, MachineAxis } from "../core/types";
+import { farEndRefusal } from "./axisFarEnd";
 
-export type AxisSize = keyof MachineAxis;
+/** The module's sizes, which are numbers. What is at its far end is a word, and is `axisFarEnd.ts`'s. */
+export type AxisSize = Exclude<keyof MachineAxis, "farEnd">;
 
-/** The defaults the core reads a size left out as. `axisBelowTop` has none. */
+/** The defaults the core reads a size left out as. `axisBelowTop` has none, and `farChuckDiameter` follows the first chuck's. */
 export const AXIS_DEFAULTS = {
   jawsFace: 44,
   chuckDiameter: 50,
@@ -22,7 +24,14 @@ export const AXIS_DEFAULTS = {
 export const MOST_LENGTH = 1000;
 export const MOST_TURN_RATE = 100_000;
 
-const SIZES: readonly AxisSize[] = ["jawsFace", "chuckDiameter", "tailstockDiameter", "longestBar", "widestBar", "clearance", "aSign", "turnRate", "axisBelowTop"];
+/** What the core reads a size left out as; undefined where it has no default. A second chuck's sweep is the first's as that is read. */
+export function axisDefault(axis: MachineAxis | undefined, size: AxisSize): number | undefined {
+  if (size === "axisBelowTop") return undefined;
+  if (size === "farChuckDiameter") return axis?.chuckDiameter ?? AXIS_DEFAULTS.chuckDiameter;
+  return AXIS_DEFAULTS[size];
+}
+
+const SIZES: readonly AxisSize[] = ["jawsFace", "chuckDiameter", "tailstockDiameter", "farChuckDiameter", "longestBar", "widestBar", "clearance", "aSign", "turnRate", "axisBelowTop"];
 
 /** Why a size cannot be `value`, in one line; null where it can. */
 export function axisSizeRefusal(size: AxisSize, value: unknown): string | null {
@@ -38,12 +47,13 @@ export function readAxis(stored: unknown): MachineAxis | undefined {
   const from = stored as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const size of SIZES) if (from[size] !== undefined && from[size] !== null && !axisSizeRefusal(size, from[size])) out[size] = from[size];
+  if (!farEndRefusal(from.farEnd)) out.farEnd = from.farEnd;
   return Object.keys(out).length > 0 ? (out as MachineAxis) : undefined;
 }
 
 /**
  * The machine with a size of the module set, or cleared back to the default (`undefined`: left out). A value out of range is refused.
- * Dispatch the machine with `setMachine`; a longest or widest bar smaller than the open project's is refused there.
+ * Dispatch the machine with `setMachine`; a longest bar shorter than the open project's is refused there.
  */
 export function withAxisSize(machine: Machine, size: AxisSize, value: number | undefined): { machine: Machine } | { refused: string } {
   if (value !== undefined) {

@@ -175,7 +175,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   // The rapid moves through material among the pieces of the path, and the one in hand if it is of this file.
   const { rapidHand, stage, timeline, project, activeStepId } = useApp();
   const dispatch = useDispatch();
-  // A bar on the 4th axis, in the view of the stock step by step: the chuck and the tailstock about the axis, as the project was when the
+  // A bar on the 4th axis, in the view of the stock step by step: the chuck and what holds the far end about the axis, as the project was when the
   // stock was worked out; the circle swept while a turn on the axis is open in the list.
   const made = stage === "timeline" ? (timeline?.project ?? project) : project;
   const filed = of ?? made;

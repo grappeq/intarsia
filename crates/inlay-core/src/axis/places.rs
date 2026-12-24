@@ -1,25 +1,27 @@
 //! The two places no tool goes with a bar on the 4th axis, the chuck and the
-//! tailstock, and what is wrong with a file whose tool comes too near one.
+//! tailstock or second chuck, and what is wrong with a file whose tool comes
+//! too near one.
 //!
 //! Each is a cylinder about the axis ([`Place`]), as wide as the machine's
 //! module says: the chuck from the bar's end in it outward, and in as far as
 //! the bar is in the jaws; the tailstock from the bar's free end outward, as
-//! wide as its body, its point not taken apart. They lie the same whichever
-//! side is up, in the frame a step is built in and its file is read back in:
+//! wide as its body, its point not taken apart; a second chuck in its place
+//! from its jaws' tips outward, which lie in from the bar's far end by what it
+//! holds of the bar. They lie the same whichever side is up, in the frame a step is built in and its file is read back in:
 //! X from the bar's end in the chuck, the axis through the middle of the
 //! section ([`InFile::zero`]).
 //!
 //! Every move is held against both, rapids too, the tool as wide as its
 //! widest, shank and all, from its tip up. The stretch of the bar in the
-//! chuck is material no step may cut, also where the bar is wider than the
-//! chuck and the tool passes well over the jaws. It is cut where the tool
+//! chuck, or in either of two, is material no step may cut, also where the
+//! bar is wider than the chuck and the tool passes well over the jaws. It is cut where the tool
 //! reaches below the bar's own surface ([`Shape`]), which on a round bar
 //! falls away from the crown. Its neck and its shank reach into it the same,
 //! though they cut nothing, and no file is given for that either. Nor is one
 //! for a rapid that takes any of the tool there. No kind of step makes such a
 //! rapid (`tests/rapids.rs`): it is asked of the file all the same.
 
-use super::{said, said_kept, BarShape, InFile, Slanted, Widest};
+use super::{far_end, said, said_kept, BarShape, InFile, Slanted, Widest};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::sim::{kept, least, Place, SAME};
@@ -32,28 +34,55 @@ use crate::views::Shape;
 /// rapid: the tool is then said by its name alone.
 const EDGES: &str = "edges";
 
+/// The jaws of the chuck by the headstock, and those of a second one.
+pub(crate) const JAWS: &str = "the chuck's jaws";
+pub(crate) const SECOND_JAWS: &str = "the second chuck's jaws";
+
 /// The two places of a bar as it lies with a side up.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Places {
     pub(crate) chuck: Place,
-    /// None where the bar's free end is on none.
+    /// None where the bar's far end is on none.
     pub(crate) tailstock: Option<Place>,
-    /// How much is kept off both, mm.
+    /// None where the bar's far end is in none.
+    pub(crate) second_chuck: Option<Place>,
+    /// How much is kept off each, mm.
     pub(crate) keep: f64,
     /// What reaches the furthest from the axis, the bar as it turns or one of
-    /// the two, and how far, mm.
+    /// the others, and how far, mm.
     pub(crate) widest: (Widest, f64),
     /// How far over the axis the holder's underside is with Z fully up, mm.
     pub(crate) top: f64,
-    /// How much of the bar is in the chuck, mm, how wide and how high it
-    /// lies, and its shape as it lies.
-    in_chuck: f64,
+    /// What of the bar the jaws hold, the chuck's and a second one's.
+    held: [Option<Stretch>; 2],
+    /// How wide and how high the bar lies, mm, and its shape as it lies.
     across: f64,
     high: f64,
     shape: Shape,
     /// At a slant the bar's own section, whose surface is asked in the place
     /// of the box `shape` round it.
     slanted: Option<Slanted>,
+}
+
+/// A stretch of the bar that a chuck's jaws hold: no step cuts it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Stretch {
+    /// From where to where along the bar, and how long that is as it was
+    /// said, mm.
+    from: f64,
+    to: f64,
+    long: f64,
+    /// Whose jaws, in words.
+    jaws: &'static str,
+}
+
+/// What of a file reaches into one [`Stretch`], the first of each.
+#[derive(Default, Clone, Copy)]
+struct Reached<'a> {
+    /// A tool whose edges cut there.
+    cut: Option<&'a Tool>,
+    /// What reaches in and cuts nothing: which part of which tool.
+    reached: Option<(&'a str, &'a Tool)>,
 }
 
 /// The nearest a file's tools come to a place.
@@ -85,13 +114,28 @@ impl Places {
         let module = super::module_of(project);
         let [_, y, z] = file.zero(size);
         let place = |from: f64, to: f64, wide: f64| Place { from, to, middle: [y, z], radius: wide / 2.0 };
+        if let Some(why) = far_end::unsaid(project) {
+            return Err(why);
+        }
+        let long = size[0];
+        let (mut tailstock, mut second_chuck, mut in_second) = (None, None, None);
+        match far_end::standing(bar, &module) {
+            Some((Widest::SecondChuck, wide)) => {
+                let holds = bar.in_far_chuck.ok_or(super::IN_FAR_CHUCK)?;
+                second_chuck = Some(place(long - holds, f64::INFINITY, wide));
+                in_second = Some(Stretch { from: long - holds, to: long, long: holds, jaws: SECOND_JAWS });
+            }
+            Some((_, wide)) => tailstock = Some(place(long, f64::INFINITY, wide)),
+            None => {}
+        }
         Ok(Some(Places {
             chuck: place(f64::NEG_INFINITY, in_chuck, module.chuck_diameter),
-            tailstock: bar.tailstock.then(|| place(size[0], f64::INFINITY, module.tailstock_diameter)),
+            tailstock,
+            second_chuck,
             keep: module.clearance,
             widest: file.widest(),
             top: module.axis_below_top.ok_or(super::AXIS_BELOW_TOP)?,
-            in_chuck,
+            held: [Some(Stretch { from: 0.0, to: in_chuck, long: in_chuck, jaws: JAWS }), in_second],
             across: size[1],
             high: size[2],
             shape: match bar.shape {
@@ -104,12 +148,12 @@ impl Places {
 
     /// What is wrong with a file, or a part of one, that makes the moves
     /// `segments` with `tools`, in words: at most one of the chuck and one of
-    /// the tailstock, each of the nearest pass. Empty where it keeps off both.
+    /// the tailstock or second chuck, each of the nearest pass. Empty where it
+    /// keeps off them.
     pub(crate) fn too_near<'a>(&self, segments: impl IntoIterator<Item = &'a Segment>, tools: &[ProgramTool]) -> Vec<String> {
-        let places = [Some(self.chuck), self.tailstock];
-        let mut nearest: [Option<Pass>; 2] = [None, None];
-        let mut in_the_jaws: Option<&Tool> = None;
-        let mut over_the_jaws: Option<(&str, &Tool)> = None;
+        let places = [Some(self.chuck), self.tailstock, self.second_chuck];
+        let mut nearest: [Option<Pass>; 3] = [None, None, None];
+        let mut reached = [Reached::default(); 2];
         let mut last = None;
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
@@ -131,32 +175,44 @@ impl Places {
                     }
                 }
             }
-            let edges = self.edges_in_the_jaws(s, tool);
-            if in_the_jaws.is_none() && edges && !s.rapid {
-                in_the_jaws = Some(tool);
-            }
-            if over_the_jaws.is_none() {
-                let part = if edges && s.rapid { Some(EDGES) } else { self.body_in_the_jaws(s, tool) };
-                over_the_jaws = part.map(|part| (part, tool));
+            for (stretch, reached) in self.held.iter().zip(&mut reached) {
+                let Some(stretch) = stretch else { continue };
+                let edges = self.edges_in_the_jaws(stretch, s, tool);
+                if reached.cut.is_none() && edges && !s.rapid {
+                    reached.cut = Some(tool);
+                }
+                if reached.reached.is_none() {
+                    let part = if edges && s.rapid { Some(EDGES) } else { self.body_in_the_jaws(stretch, s, tool) };
+                    reached.reached = part.map(|part| (part, tool));
+                }
             }
         }
-        let [chuck, tailstock] = nearest;
+        let [chuck, tailstock, second_chuck] = nearest;
+        let ([first, second], [in_first, in_second]) = (self.held, reached);
+        let first = first.and_then(|stretch| self.of_a_chuck(&stretch, in_first, chuck));
+        let tailstock = tailstock.map(|pass| self.words(&pass, "the tailstock", "it"));
+        let second = second.and_then(|stretch| self.of_a_chuck(&stretch, in_second, second_chuck));
+        [first, tailstock, second].into_iter().flatten().collect()
+    }
+
+    /// What is said of the chuck that holds `stretch`, whose jaws `chuck` is
+    /// the nearest pass to.
+    fn of_a_chuck(&self, stretch: &Stretch, reached: Reached, chuck: Option<Pass>) -> Option<String> {
         let hit = chuck.as_ref().is_some_and(|pass| pass.near <= SAME);
-        let held = format!("the {} mm of the bar that the chuck's jaws hold", said(self.in_chuck));
+        let held = format!("the {} mm of the bar that {} hold", said(stretch.long), stretch.jaws);
         let cut = |tool: &Tool| format!("\"{}\" would cut {held}, and no step may cut there.", tool.name);
         // What the edges cut is said before what the rest reaches into. A
         // shank of a tool that names neither length may begin higher than it
         // is taken to, and is said no more surely than that.
-        let of_the_chuck = match (in_the_jaws, over_the_jaws) {
+        match (reached.cut, reached.reached) {
             (Some(tool), _) if !hit => Some(cut(tool)),
             (None, Some((part, tool))) if !hit => Some(match (part, tool.flute_length, tool.shoulder_length) {
                 (EDGES, ..) => format!("\"{}\" would reach into {held}.", tool.name),
                 ("shank", None, None) => format!("The shank of \"{}\" may reach into {held}: where it begins is not known. Give its flute length or shoulder length in the tool list.", tool.name),
                 _ => format!("The {part} of \"{}\" would reach into {held}.", tool.name),
             }),
-            _ => chuck.map(|pass| self.words(&pass, "the chuck's jaws", "them")),
-        };
-        of_the_chuck.into_iter().chain(tailstock.map(|pass| self.words(&pass, "the tailstock", "it"))).collect()
+            _ => chuck.map(|pass| self.words(&pass, stretch.jaws, "them")),
+        }
     }
 
     fn words(&self, pass: &Pass, what: &str, it: &str) -> String {
@@ -180,36 +236,37 @@ impl Places {
     }
 
     /// Whether the move `s` takes the edges of `tool` below the bar's own
-    /// surface where the chuck holds it: they are taken as wide all the way
-    /// down as they are at the top of the bar, which errs to the safe side by
+    /// surface in `stretch`, where a chuck holds it: they are taken as wide
+    /// all the way down as they are at the top of the bar, which errs to the safe side by
     /// less than their width. On a rapid too, which cuts nothing it is meant to.
-    fn edges_in_the_jaws(&self, s: &Segment, tool: &Tool) -> bool {
+    fn edges_in_the_jaws(&self, stretch: &Stretch, s: &Segment, tool: &Tool) -> bool {
         let deepest = -s.from[2].min(s.to[2]);
-        deepest > SAME && self.reaches_the_held(s, 0.0, tool.profile().radius_at(deepest) - SAME)
+        deepest > SAME && self.reaches_the_held(stretch, s, 0.0, tool.profile().radius_at(deepest) - SAME)
     }
 
     /// The part of `tool` over its edges, its shank or its neck, that the move
-    /// `s` takes below the bar's own surface where the chuck holds it, from
+    /// `s` takes below the bar's own surface where a chuck holds it, from
     /// where it begins. It is wider than the edges on many a bit, and reaches
     /// back over the jaws' stretch where they are clear of it.
-    fn body_in_the_jaws(&self, s: &Segment, tool: &Tool) -> Option<&'static str> {
+    fn body_in_the_jaws(&self, stretch: &Stretch, s: &Segment, tool: &Tool) -> Option<&'static str> {
         if -s.from[2].min(s.to[2]) <= SAME {
             return None;
         }
-        over_the_edges(tool).into_iter().flatten().find(|(_, up, r)| self.reaches_the_held(s, *up, r - SAME)).map(|(part, ..)| part)
+        over_the_edges(tool).into_iter().flatten().find(|(_, up, r)| self.reaches_the_held(stretch, s, *up, r - SAME)).map(|(part, ..)| part)
     }
 
     /// Whether a cylinder `r` in radius, its underside `up` over the tip,
-    /// goes below the bar's surface where the chuck holds it on the move `s`.
-    fn reaches_the_held(&self, s: &Segment, up: f64, r: f64) -> bool {
-        if self.in_chuck <= SAME {
+    /// goes below the bar's surface in `stretch` on the move `s`.
+    fn reaches_the_held(&self, stretch: &Stretch, s: &Segment, up: f64, r: f64) -> bool {
+        if stretch.long <= SAME {
             return false;
         }
         // The stretch of the move, from 0 to 1, that is within every bound:
-        // over the bar's stretch in the jaws, of which none is before X 0.
+        // over the stretch, past neither of its ends: none of the bar is before
+        // X 0, nor past its far end.
         let bounds = [
-            (s.from[0], s.to[0], self.in_chuck + r),
-            (-s.from[0], -s.to[0], r),
+            (s.from[0], s.to[0], stretch.to + r),
+            (-s.from[0], -s.to[0], r - stretch.from),
             (s.from[1], s.to[1], self.across + r),
             (-s.from[1], -s.to[1], r),
         ];

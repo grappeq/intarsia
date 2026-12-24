@@ -4,7 +4,7 @@
 use super::super::frames::OnAxis;
 use super::golden::contour_task;
 use super::*;
-use crate::axis::{Bar, Held, InFile, MachineAxis, SPOILBOARD};
+use crate::axis::{Bar, Held, InFile, MachineAxis, INTO_AIR, SPOILBOARD};
 use crate::project::FacingStop;
 use crate::turn::tests::{pocket, step};
 use crate::turn::{as_it_lies, FileSide, Turn};
@@ -18,10 +18,10 @@ fn on_axis(mut p: Project) -> Project {
 }
 
 /// Every kind of step that goes through the stock asks for a spoilboard on
-/// the bed, and none of them on the axis, alone or joined; all else each
-/// says before a run it says there too.
+/// the bed. On the axis each says once, in its place, that it comes out into
+/// air, alone or joined, and all else it says before a run it says there too.
 #[test]
-fn no_cut_through_a_bar_asks_for_a_spoilboard() {
+fn a_cut_through_a_bar_says_it_comes_out_into_air_and_asks_for_no_spoilboard() {
     let mut pocketed = op_project(pocket("j", 0, 8.2).task);
     pocketed.base.thickness = 8.0;
     let mut to_the_bottom = op_project(pocket("j", 0, 8.0).task);
@@ -58,12 +58,30 @@ fn no_cut_through_a_bar_asks_for_a_spoilboard() {
         let (on_bed, on_the_axis) = (said(&bed), said(&axis));
         assert_eq!(on_bed.iter().filter(|line| line.starts_with(SPOILBOARD)).count(), 1, "{what}: {on_bed:?}");
         let stick_out = |line: &&String| line.contains(" must stick out ");
-        let rest: Vec<&String> = on_bed.iter().filter(|line| !line.starts_with(SPOILBOARD) && !stick_out(line)).collect();
+        assert!(!on_bed.iter().any(|line| line == INTO_AIR), "{what}: {on_bed:?}");
+        let into_air = INTO_AIR.to_string();
+        let rest: Vec<&String> = on_bed.iter().filter(|line| !stick_out(line)).map(|line| if line.starts_with(SPOILBOARD) { &into_air } else { line }).collect();
         assert_eq!(on_the_axis[..4], crate::axis::BEFORE_RUN, "{what}");
         assert_eq!(on_the_axis[4..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
         assert_eq!(on_the_axis.iter().filter(stick_out).count(), 1, "{what}: {on_the_axis:?}");
         let joined = build_combined(&axis, &["j".to_string()]).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert!(!joined.before.iter().chain(&on_the_axis).any(|line| line.contains("spoilboard")), "{what}: {:?}", joined.before);
+        assert_eq!(joined.before.iter().filter(|line| line.ends_with(INTO_AIR)).count(), 1, "{what}: {:?}", joined.before);
+    }
+}
+
+/// A step that stays inside the bar says neither, on the bed or on the axis.
+#[test]
+fn a_cut_that_stays_inside_the_bar_says_nothing_of_what_is_under_it() {
+    let mut pocketed = op_project(pocket("j", 0, 7.9).task);
+    pocketed.base.thickness = 8.0;
+    let mut around = op_project(contour_task(Side::Inside, Some(5.0), 0.0, false, "t-endmill"));
+    around.base.thickness = 8.0;
+    for (what, bed) in [("pocket", pocketed), ("contour", around), ("drill", drill_project(Some(5.0), 0.0))] {
+        for p in [on_axis(bed.clone()), bed] {
+            let built = build(&p, "j", Part::Pocket).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert!(!built.before.iter().any(|line| line == INTO_AIR || line.starts_with(SPOILBOARD)), "{what}: {:?}", built.before);
+        }
     }
 }
 
