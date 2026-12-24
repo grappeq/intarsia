@@ -45,16 +45,52 @@ fn the_places_no_tool_goes_reach_the_page() {
     project["design"]["width"] = json!(80.03);
     project["base"]["inChuck"] = json!(15.01);
     let chuck = json!({ "diameter": 50.0, "reachesTo": 15.01 });
-    assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": null, "clearance": 2.0 }));
+    assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": null, "secondChuck": null, "clearance": 2.0 }));
     project["base"]["tailstock"] = json!(true);
     let tailstock = json!({ "diameter": 70.0, "beginsAt": 80.03 });
-    assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": tailstock, "clearance": 2.0 }));
+    assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": tailstock, "secondChuck": null, "clearance": 2.0 }));
     // As typed, and where the chuck ends not said where it is not known.
     project["machine"]["axis"] = json!({ "chuckDiameter": 61.0, "tailstockDiameter": 72.5, "clearance": 3.0 });
     project["base"].as_object_mut().unwrap().remove("inChuck");
-    let typed = json!({ "chuck": { "diameter": 61.0, "reachesTo": null }, "tailstock": { "diameter": 72.5, "beginsAt": 80.03 }, "clearance": 3.0 });
+    let typed = json!({ "chuck": { "diameter": 61.0, "reachesTo": null }, "tailstock": { "diameter": 72.5, "beginsAt": 80.03 }, "secondChuck": null, "clearance": 3.0 });
     assert_eq!(said(&project)["noToolGoes"], typed);
     assert!(said(&on_bed()).get("noToolGoes").is_none());
+}
+
+/// A second chuck in the tailstock's place: where its jaws' tips lie and how
+/// much of the bar they hold, as wide as the first until its own is typed.
+/// Neither is there where the machine has nothing at the far end.
+#[test]
+fn a_second_chuck_reaches_the_page() {
+    let mut project = on_axis();
+    project["design"]["width"] = json!(80.03);
+    project["base"]["tailstock"] = json!(true);
+    project["base"]["inFarChuck"] = json!(10.01);
+    project["machine"]["axis"] = json!({ "farEnd": "chuck", "chuckDiameter": 61.0 });
+    let bar = said(&project);
+    assert_eq!((&bar["tailstock"], &bar["inFarChuck"]), (&json!(true), &json!(10.01)));
+    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 61.0, "beginsAt": 70.02, "holds": 10.01 }));
+    assert_eq!(bar["noToolGoes"]["tailstock"], Value::Null);
+    assert_eq!(bar["module"]["farEnd"], json!({ "value": "chuck", "typed": true }));
+    assert_eq!(bar["module"]["farChuckDiameter"], json!({ "value": 61.0, "typed": false }));
+    project["machine"]["axis"]["farChuckDiameter"] = json!(48.5);
+    project["base"]["inFarChuck"] = json!(0.0);
+    let bar = said(&project);
+    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 48.5, "beginsAt": 80.03, "holds": 0.0 }));
+    assert_eq!(bar["module"]["farChuckDiameter"], json!({ "value": 48.5, "typed": true }));
+    // Not said is not 0, and is there as not said.
+    project["base"].as_object_mut().unwrap().remove("inFarChuck");
+    let bar = said(&project);
+    assert_eq!(bar.get("inFarChuck"), Some(&Value::Null));
+    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 48.5, "beginsAt": null, "holds": null }));
+    // The bar's far end free, and a machine with nothing there.
+    project["base"]["tailstock"] = json!(false);
+    assert_eq!(said(&project)["noToolGoes"]["secondChuck"], Value::Null);
+    project["base"]["tailstock"] = json!(true);
+    project["machine"]["axis"]["farEnd"] = json!("none");
+    let bar = said(&project);
+    assert_eq!((&bar["noToolGoes"]["secondChuck"], &bar["noToolGoes"]["tailstock"], &bar["tailstock"]), (&Value::Null, &Value::Null, &json!(true)));
+    assert_eq!(bar["module"]["farEnd"]["value"], "none");
 }
 
 /// A round bar is given its diameter, and each bar the circle it sweeps:
@@ -139,6 +175,8 @@ fn the_modules_defaults_are_said_not_to_be_typed() {
         "jawsFace": default(json!(44.0)),
         "chuckDiameter": default(json!(50.0)),
         "tailstockDiameter": default(json!(70.0)),
+        "farEnd": default(json!("tailstock")),
+        "farChuckDiameter": default(json!(50.0)),
         "longestBar": default(json!(200.0)),
         "widestBar": default(json!(92.0)),
         "clearance": default(json!(2.0)),

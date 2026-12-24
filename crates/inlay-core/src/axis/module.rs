@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::FarEnd;
 use crate::project::Project;
 
 /// The module as the file has it. A size left out is None, and is written
@@ -19,6 +20,10 @@ pub struct MachineAxis {
     pub chuck_diameter: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tailstock_diameter: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub far_end: Option<FarEnd>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub far_chuck_diameter: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub longest_bar: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -39,10 +44,18 @@ pub struct Module {
     /// How far the face of the chuck's jaws stands from X0, the
     /// Controller's own point by the headstock, mm.
     pub jaws_face: f64,
-    /// How wide the chuck and its jaws sweep as they turn, mm.
+    /// How wide the circle is that the chuck sweeps as it turns with its jaws
+    /// set on this bar, mm. The jaws stand out past the body, the more the
+    /// thicker the bar: it is the sweep, not how wide the body is.
     pub chuck_diameter: f64,
     /// How wide the tailstock's body is, mm.
     pub tailstock_diameter: f64,
+    /// What the module has at the bar's far end.
+    pub far_end: FarEnd,
+    /// How wide the second chuck sweeps, as `chuck_diameter` is of the first,
+    /// mm, where that is what is at the far end. Not typed it is taken as wide
+    /// as the first, typed or not.
+    pub far_chuck_diameter: f64,
     /// The longest bar the module takes, mm.
     pub longest_bar: f64,
     /// The widest circle a bar may sweep as it turns with nothing said of it,
@@ -63,11 +76,14 @@ pub struct Module {
 
 impl Module {
     /// The Carvera Air's module: the Controller's drawing and the maker's
-    /// own limits, none of them measured.
+    /// own limits, none of them measured. The chuck's is how wide its body is:
+    /// jaws that stand out past it sweep more, and are not covered by it.
     pub const AIR: Module = Module {
         jaws_face: 44.0,
         chuck_diameter: 50.0,
         tailstock_diameter: 70.0,
+        far_end: FarEnd::Tailstock,
+        far_chuck_diameter: 50.0,
         longest_bar: 200.0,
         widest_bar: 92.0,
         clearance: 2.0,
@@ -78,15 +94,18 @@ impl Module {
 }
 
 /// The sizes of the module of the project's machine: each as `machine.axis`
-/// has it, and the Carvera Air's where that says none. The one place that
-/// answers them.
+/// has it, and the Carvera Air's where that says none; how wide a second
+/// chuck sweeps, not typed, is the first's. The one place that answers them.
 pub fn module_of(project: &Project) -> Module {
     let axis = project.machine.axis.unwrap_or_default();
     let air = Module::AIR;
+    let chuck_diameter = axis.chuck_diameter.unwrap_or(air.chuck_diameter);
     Module {
         jaws_face: axis.jaws_face.unwrap_or(air.jaws_face),
-        chuck_diameter: axis.chuck_diameter.unwrap_or(air.chuck_diameter),
+        chuck_diameter,
         tailstock_diameter: axis.tailstock_diameter.unwrap_or(air.tailstock_diameter),
+        far_end: axis.far_end.unwrap_or(air.far_end),
+        far_chuck_diameter: axis.far_chuck_diameter.unwrap_or(chuck_diameter),
         longest_bar: axis.longest_bar.unwrap_or(air.longest_bar),
         widest_bar: axis.widest_bar.unwrap_or(air.widest_bar),
         clearance: axis.clearance.unwrap_or(air.clearance),
@@ -97,8 +116,9 @@ pub fn module_of(project: &Project) -> Module {
 }
 
 const JAWS_FACE: &str = "how far the jaws' face stands from X0";
-const CHUCK_DIAMETER: &str = "how wide the chuck and its jaws sweep";
+const CHUCK_DIAMETER: &str = "how wide the chuck sweeps as it turns, with its jaws set on the bar,";
 const TAILSTOCK_DIAMETER: &str = "how wide the tailstock is";
+const FAR_CHUCK_DIAMETER: &str = "how wide the second chuck sweeps as it turns, with its jaws set on the bar,";
 const LONGEST_BAR: &str = "the longest bar";
 const WIDEST_BAR: &str = "the largest bar across";
 const CLEARANCE: &str = "how much is kept off the chuck and the tailstock";
@@ -130,6 +150,8 @@ impl TryFrom<Value> for MachineAxis {
             jaws_face: number("jawsFace", "mm", JAWS_FACE)?,
             chuck_diameter: number("chuckDiameter", "mm", CHUCK_DIAMETER)?,
             tailstock_diameter: number("tailstockDiameter", "mm", TAILSTOCK_DIAMETER)?,
+            far_end: given("farEnd").map(FarEnd::read).transpose()?,
+            far_chuck_diameter: number("farChuckDiameter", "mm", FAR_CHUCK_DIAMETER)?,
             longest_bar: number("longestBar", "mm", LONGEST_BAR)?,
             widest_bar: number("widestBar", "mm", WIDEST_BAR)?,
             clearance: number("clearance", "mm", CLEARANCE)?,
@@ -153,6 +175,7 @@ impl MachineAxis {
             (self.jaws_face, length, "mm", JAWS_FACE),
             (self.chuck_diameter, length, "mm", CHUCK_DIAMETER),
             (self.tailstock_diameter, length, "mm", TAILSTOCK_DIAMETER),
+            (self.far_chuck_diameter, length, "mm", FAR_CHUCK_DIAMETER),
             (self.longest_bar, length, "mm", LONGEST_BAR),
             (self.widest_bar, length, "mm", WIDEST_BAR),
             (self.clearance, length, "mm", CLEARANCE),

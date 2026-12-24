@@ -2,7 +2,7 @@
 //! for the stock's and the machine's settings: worked out in
 //! `inlay_core::axis`; this only says it in JSON.
 
-use inlay_core::axis::{module_of, swing_warning, BarShape, Module};
+use inlay_core::axis::{module_of, swing_warning, BarShape, FarEnd, Module};
 use inlay_core::project::Project;
 use inlay_core::views::Shape;
 use serde_json::{json, Value};
@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 
 /// How the project's material is held, as `MaterialHeld` JSON:
 /// `{ held, bar?, diameter?, sweptDiameter?, swingWarning?, length?, inChuck?, sticksOut?,
-/// tailstock?, noToolGoes?, module }`.
+/// tailstock?, inFarChuck?, noToolGoes?, module }`.
 /// `held` is `bed` or `axis`, and what is optional is there on the axis
 /// alone: `bar` the bar's shape, `rectangular` or `round`; `diameter` how far
 /// across a round one is, mm, null for a rectangular one; `sweptDiameter` how
@@ -21,23 +21,36 @@ use wasm_bindgen::prelude::*;
 /// it is, mm, null for a project with no drawing; `inChuck` how much of it
 /// is in the chuck's jaws, mm, null where the project does not say it, which
 /// is not 0; `sticksOut` how far it sticks out of them, the length less
-/// `inChuck`, null where either is; `tailstock` whether its free end is on
-/// the tailstock. `diameter`, `sweptDiameter` and `length` are null for a
+/// `inChuck`, null where either is; `tailstock` whether its far end is held
+/// by what the machine has there (`module.farEnd`); `inFarChuck` how much of it
+/// is in the second chuck's jaws, mm from its far end, null where the project
+/// does not say it, which is not 0, and of no account where the far end is not
+/// in a second chuck. `diameter`, `sweptDiameter` and `length` are null for a
 /// project with no drawing.
 ///
-/// `noToolGoes` is the two places no tool goes, as sizes to draw, two
-/// cylinders about the axis: `{ chuck: { diameter, reachesTo }, tailstock:
-/// { diameter, beginsAt } | null, clearance }`, all mm. The chuck reaches
+/// `noToolGoes` is the places no tool goes, as sizes to draw, a cylinder
+/// about the axis at each end: `{ chuck: { diameter, reachesTo }, tailstock:
+/// { diameter, beginsAt } | null, secondChuck: { diameter, beginsAt, holds } |
+/// null, clearance }`, all mm. The chuck reaches
 /// from outside the bar's low end to `reachesTo` along the bar from that
 /// end, null where `inChuck` is; the tailstock from `beginsAt`, the bar's
-/// length, outward, and is null where the free end is on none. How far
-/// either is drawn outward is the page's. `clearance` is how much a tool
-/// keeps off both.
+/// length, outward, and is null where the far end is on none. The
+/// second chuck reaches from `beginsAt`, where its jaws' tips lie, outward past
+/// the bar's far end; `holds` is how much of the bar its jaws hold, the bar's
+/// length less `beginsAt`, both null where `inFarChuck` is; it is null where the
+/// far end is in none. Both are null where the machine has nothing at the far
+/// end, though `tailstock` says it is held: no step that cuts is then built.
+/// How far any is drawn outward is the page's. `clearance` is how much a tool
+/// keeps off each.
 ///
 /// `module` is there on the bed too, being the machine's: `{ jawsFace,
-/// chuckDiameter, tailstockDiameter, longestBar, widestBar, clearance, aSign,
+/// chuckDiameter, tailstockDiameter, farEnd, farChuckDiameter, longestBar, widestBar, clearance, aSign,
 /// turnRate, axisBelowTop }`, each `{ value, typed }`. `typed` is false for
 /// the default of the Carvera Air's module, which nobody has measured.
+/// `chuckDiameter` is the circle the chuck sweeps with its jaws set on the bar,
+/// not its body. `farEnd` is `tailstock`, `chuck` or `none`, and
+/// `farChuckDiameter` the second chuck's sweep, where not typed the first's as it
+/// is read.
 /// `widestBar` is held against `sweptDiameter`. `axisBelowTop` is how far the
 /// axis lies below the flat bottom of the nut that grips the tool, where the
 /// tool comes out, with Z fully up, and has no default: its `value` is null
@@ -75,15 +88,21 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
                 "inChuck": bar.in_chuck,
                 "sticksOut": sticks_out,
                 "tailstock": bar.tailstock,
+                "inFarChuck": bar.in_far_chuck,
             })
         }
     };
     if let Some(bar) = project.base.held.bar() {
-        let Module { chuck_diameter, tailstock_diameter, clearance, .. } = module_of(&project);
+        let Module { chuck_diameter, tailstock_diameter, far_end, far_chuck_diameter, clearance, .. } = module_of(&project);
+        let has = |what: FarEnd| bar.tailstock && far_end == what;
+        let long = said["length"].as_f64();
+        // To the thousandth, as `sticksOut` is.
+        let tips = long.zip(bar.in_far_chuck).map(|(long, holds)| ((long - holds) * 1000.0).round() / 1000.0);
         let (reaches_to, begins_at) = (said["inChuck"].clone(), said["length"].clone());
         said["noToolGoes"] = json!({
             "chuck": { "diameter": chuck_diameter, "reachesTo": reaches_to },
-            "tailstock": bar.tailstock.then(|| json!({ "diameter": tailstock_diameter, "beginsAt": begins_at })),
+            "tailstock": has(FarEnd::Tailstock).then(|| json!({ "diameter": tailstock_diameter, "beginsAt": begins_at })),
+            "secondChuck": has(FarEnd::Chuck).then(|| json!({ "diameter": far_chuck_diameter, "beginsAt": tips, "holds": bar.in_far_chuck })),
             "clearance": clearance,
         });
     }
@@ -99,6 +118,8 @@ fn module(project: &Project) -> Value {
         jaws_face,
         chuck_diameter,
         tailstock_diameter,
+        far_end,
+        far_chuck_diameter,
         longest_bar,
         widest_bar,
         clearance,
@@ -110,6 +131,8 @@ fn module(project: &Project) -> Value {
         "jawsFace": { "value": jaws_face, "typed": typed.jaws_face.is_some() },
         "chuckDiameter": { "value": chuck_diameter, "typed": typed.chuck_diameter.is_some() },
         "tailstockDiameter": { "value": tailstock_diameter, "typed": typed.tailstock_diameter.is_some() },
+        "farEnd": { "value": far_end, "typed": typed.far_end.is_some() },
+        "farChuckDiameter": { "value": far_chuck_diameter, "typed": typed.far_chuck_diameter.is_some() },
         "longestBar": { "value": longest_bar, "typed": typed.longest_bar.is_some() },
         "widestBar": { "value": widest_bar, "typed": typed.widest_bar.is_some() },
         "clearance": { "value": clearance, "typed": typed.clearance.is_some() },

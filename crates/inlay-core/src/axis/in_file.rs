@@ -10,7 +10,7 @@
 //! at every angle ([`InFile::travel`]), and is taken to it by the file itself
 //! before every turn ([`InFile::turned`]).
 
-use super::{module_of, swept, Angle, Module, Widest, IN_CHUCK};
+use super::{far_end, module_of, swept, Angle, Module, Widest, IN_CHUCK};
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::toolpath::Move;
@@ -26,7 +26,8 @@ pub struct InFile {
     /// where the jaws' face stands further from X0 than the bar is held.
     x0: f64,
     /// Half of the widest that turns or stands about the axis, mm: the
-    /// circle the bar sweeps, the chuck, and the tailstock where it is on.
+    /// circle the bar sweeps, the chuck, and what the
+    /// far end is on, a tailstock or a second chuck.
     widest: f64,
     /// Which of them that is.
     what: Widest,
@@ -46,7 +47,7 @@ impl InFile {
         let Some(sweeps) = swept::of(project) else {
             return Ok(None);
         };
-        let (what, widest) = Widest::of(sweeps, &module, bar.tailstock);
+        let (what, widest) = Widest::of(sweeps, &module, far_end::standing(bar, &module));
         Ok(Some(InFile {
             x0: in_chuck - module.jaws_face,
             widest,
@@ -67,8 +68,8 @@ impl InFile {
 
     /// The height of travel of a step whose safe height is `safe`, counted
     /// from the axis, a Z of the file: that much over the widest of the
-    /// circle the bar sweeps, the chuck and the tailstock, the same at every
-    /// angle. To the micrometre, upwards.
+    /// circle the bar sweeps, the chuck and what the far end is on, the same at
+    /// every angle. To the micrometre, upwards.
     pub fn travel(&self, safe: f64) -> f64 {
         ((self.widest + safe) * 1000.0 - 1e-6).ceil() / 1000.0
     }

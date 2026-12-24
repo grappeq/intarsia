@@ -14,7 +14,7 @@ use crate::views::Shape;
 /// with outlines to cut, by their place in the list, and steps.
 pub(crate) fn round_bar(across: f64, outlines: Vec<Vec<[f64; 2]>>, steps: Vec<Step>) -> Project {
     let mut p = sized(bar(steps));
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, slanted: None });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, in_far_chuck: None, slanted: None });
     p.base.thickness = across;
     let design = p.design.as_mut().unwrap();
     design.height = across;
@@ -163,7 +163,7 @@ fn a_bars_size_and_the_circle_it_sweeps() {
 #[test]
 fn a_parts_shape_at_90_on_a_round_bar_is_cut_from_the_crown_now_up() {
     let mut p = super::run::turned_bar(vec![to("t", 90.0), pocket("a", super::run::BACK, 9.0)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, slanted: None });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, in_far_chuck: None, slanted: None });
     p.base.thickness = p.design.as_ref().unwrap().height;
     p.validate().unwrap();
     let mut cache = Cache::default();

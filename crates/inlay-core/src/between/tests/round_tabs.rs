@@ -101,7 +101,7 @@ fn a_tab_of_a_round_bar_cut_into_at_90_names_that_side_whichever_face_is_up() {
         let mut cut = super::joins::contour("round", vec![DRAWN], vec![crate::project::TabAt { shape: DRAWN, ring: 0, at: 3.5 }]);
         cut.setup.as_mut().unwrap().tab_thickness = 6.0;
         let mut p = turned_bar(vec![cut, to("t", 90.0), pocket("back", vec![BACK], 24.0), to("u", last)]);
-        p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, slanted: None });
+        p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, in_far_chuck: None, slanted: None });
         p.base.thickness = p.design.as_ref().unwrap().height;
         let r = p.base.thickness / 2.0;
         // Its near end crosses the middle of the bar at X 30.
