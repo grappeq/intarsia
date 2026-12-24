@@ -19,7 +19,7 @@ fn over_bed(mut p: Project, over: Option<f64>) -> Project {
 /// `run`'s bar, 44.03 by 16.02, reaches 23.427 from the axis, cut at the
 /// quarter angles and faced at a slant, and a round one 40 across 20. A
 /// hundredth less than it needs gives no file; clear, the file is the one
-/// made with nothing typed.
+/// made with nothing typed. The chuck is small (`over_bed_chucks`).
 #[test]
 fn a_bar_that_would_hit_the_bed_as_it_turns_gives_no_file() {
     let mut steps = all_round();
@@ -27,7 +27,8 @@ fn a_bar_that_would_hit_the_bed_as_it_turns_gives_no_file() {
     let mut flat = turned_bar(steps);
     flat.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
     flat.machine.axis.as_mut().unwrap().chuck_diameter = Some(4.0);
-    let round = round_bar(40.0, vec![rect([20.0, 14.0, 40.0, 25.0])], vec![pocket("cut", 0, 4.0)]);
+    let mut round = round_bar(40.0, vec![rect([20.0, 14.0, 40.0, 25.0])], vec![pocket("cut", 0, 4.0)]);
+    round.machine.axis.as_mut().unwrap().chuck_diameter = Some(4.0);
     for (p, hits, clear, reaches, stands) in [(flat, 143.42, 143.43, "23.43", "23.42"), (round, 140.0, 140.01, "20", "20")] {
         let low = over_bed(p.clone(), Some(hits));
         low.validate().unwrap();

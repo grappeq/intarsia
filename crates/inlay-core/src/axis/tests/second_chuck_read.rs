@@ -60,19 +60,24 @@ fn how_much_is_in_the_second_chuck_is_not_said_on_the_bed() {
     assert!(refused(&file.to_string()).contains("the stock is held on the bed: \"inFarChuck\" is said of a bar on the 4th axis alone"));
 }
 
-/// Two stretches held that leave nothing between them, whatever the machine
-/// has there; of a bar whose far end is free it is not asked.
+/// Two stretches held that leave nothing between them, where the machine has
+/// a second chuck; with another thing there, or the far end free, the project
+/// is read (its steps are refused: `second_chuck_contradicted`).
 #[test]
 fn two_stretches_that_leave_nothing_between_them_are_refused() {
     for far_end in ["tailstock", "chuck", "none"] {
         let at = |far: f64, held: bool| with(json!({ "tailstock": held, "inFarChuck": far }), json!({ "farEnd": far_end }));
         assert!(project_from_file_json(&at(44.9, true)).is_ok());
         for far in [45.0, 70.0] {
+            assert!(project_from_file_json(&at(far, false)).is_ok());
+            if far_end != "chuck" {
+                assert!(project_from_file_json(&at(far, true)).is_ok());
+                continue;
+            }
             assert_eq!(
                 refused(&at(far, true)),
                 format!("15 mm of the bar are in the chuck and {far} mm in the second chuck, and the bar is 60 mm long: nothing of it is left between them to be cut")
             );
-            assert!(project_from_file_json(&at(far, false)).is_ok());
         }
     }
 }

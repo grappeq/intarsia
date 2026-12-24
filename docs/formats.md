@@ -492,11 +492,11 @@ Its length is the design's page's width.
 | `bar` | `round`: a round bar, its diameter the `thickness`, its page as deep. Missing (or `rectangular`): as deep as the page and as thick as `thickness`, and not written. |
 | `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
 | `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, the project is read and no step that cuts is built. |
-| `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. It says nothing where the far end is not in a second chuck. |
+| `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
 
 Refused as the file is read, in words: `bar`, `inChuck`, `tailstock` or `inFarChuck` on the
 bed; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
-nothing of the bar between them, where `tailstock` is `true` and whatever the machine has there; a bar longer than the module takes (the machine's `axis`, below; how wide the
+nothing of the bar between them, where `tailstock` is `true` and the machine has a second chuck there; a bar longer than the module takes (the machine's `axis`, below; how wide the
 bar is refuses nothing here, see `widestBar`); a round
 bar whose page is not as deep as its diameter; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
 `task`), a suppressed one too. A glue-up, a sawing off, an inlay and locating holes are read
@@ -629,8 +629,10 @@ top, and never from the bed:
   sweeps, the chuck and the tailstock or second chuck with Z fully up, as it goes across when it is put in.
 
 With `holderAboveBed` typed too, the axis stands `holderAboveBed` less `axisBelowTop` over
-the bed: a bar that reaches as far from the axis as it turns gives no file. With either
-missing that is not asked.
+the bed: a bar that reaches as far from the axis as it turns gives no file, nor does a chuck
+that sweeps as far, `chuckDiameter` or its default, or, where `farEnd` is `chuck`, a second
+one, `farChuckDiameter`, whether or not the bar is held in it. With either height missing
+that is not asked.
 
 The second chuck is taken from its jaws' tips, `inFarChuck` in from the bar's far end, outward
 past that end, as wide as `farChuckDiameter`; the stretch it holds is kept as the first's is.

@@ -256,6 +256,7 @@ fn a_step_is_refused_while_what_holds_the_far_end_is_not_said() {
     let p = in_second(turned_bar(all_round()), FAR);
     let mut nothing = p.clone();
     nothing.machine.axis.as_mut().unwrap().far_end = Some(FarEnd::Nothing);
+    nothing.base.held.bar_mut().unwrap().in_far_chuck = None;
     let mut unsaid = p.clone();
     unsaid.base.held.bar_mut().unwrap().in_far_chuck = None;
     assert!(!NO_FAR_END.contains('\n') && !IN_FAR_CHUCK.contains('\n'));
@@ -288,9 +289,8 @@ fn a_tailstock_said_and_left_out_give_the_same_file() {
         p.base.held.bar_mut().unwrap().tailstock = tailstock;
         let left_out = whole(&p);
         let axis = p.machine.axis.as_mut().unwrap();
-        // What is a second chuck's says nothing beside a tailstock.
+        // How wide a second chuck sweeps says nothing beside a tailstock.
         (axis.far_end, axis.far_chuck_diameter) = (Some(FarEnd::Tailstock), Some(90.0));
-        p.base.held.bar_mut().unwrap().in_far_chuck = Some(20.0);
         p.validate().unwrap();
         let said = whole(&p);
         assert_eq!((&said.gcode, &said.before, &said.stick_out), (&left_out.gcode, &left_out.before, &left_out.stick_out));

@@ -29,8 +29,8 @@ pub struct Bar {
     /// or a second chuck ([`super::FarEnd`]).
     pub tailstock: bool,
     /// How much of the bar is in the second chuck's jaws, mm, from its high
-    /// end in X. None where the file does not say it: it has no default. It
-    /// says nothing where the far end is not in a second chuck.
+    /// end in X. None where the file does not say it: it has no default. Said
+    /// where the far end is not in a second chuck, it refuses the steps.
     pub in_far_chuck: Option<f64>,
     /// Of a project as its bar lies at a slant ([`crate::turn::as_it_lies`])
     /// alone: the bar's own section, whose page and thickness are then those

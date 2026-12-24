@@ -115,7 +115,7 @@ impl Places {
         let [_, y, z] = file.zero(size);
         let place = |from: f64, to: f64, wide: f64| Place { from, to, middle: [y, z], radius: wide / 2.0 };
         if let Some(why) = far_end::unsaid(project) {
-            return Err(why.to_string());
+            return Err(why);
         }
         let long = size[0];
         let (mut tailstock, mut second_chuck, mut in_second) = (None, None, None);

@@ -48,8 +48,9 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
 /// step that cuts while a size of the module is missing, the holder's
 /// diameter, or how much of the bar is in the chuck, or where what holds its
-/// far end is not said ([`far_end::unsaid`]), or where the bar would hit the
-/// bed as it turns ([`over_bed`]). None
+/// far end is not said or contradicts itself ([`far_end::unsaid`]), or where
+/// the bar or a chuck would hit the bed as it turns ([`over_bed`]): the first
+/// of these alone, in this order. None
 /// for every step of a project on the bed with no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
@@ -79,7 +80,7 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         (true, None) if step.task.cuts() && module_of(project).axis_below_top.is_none() => AXIS_BELOW_TOP,
         (true, None) if step.task.cuts() && project.machine.holder_diameter.is_none() => HOLDER,
         (true, None) if step.task.cuts() && project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none()) => IN_CHUCK,
-        (true, None) if step.task.cuts() => return far_end::unsaid(project).map(str::to_string).or_else(|| over_bed::hits_the_bed(project)),
+        (true, None) if step.task.cuts() => return far_end::unsaid(project).or_else(|| over_bed::hits_the_bed(project)),
         (_, None) => return None,
     };
     Some(why.to_string())
@@ -128,5 +129,5 @@ pub fn validate(project: &Project) -> Result<(), String> {
             ));
         }
     }
-    far_end::validate(bar, project.design.as_ref().map(|d| d.placed_size().0))
+    far_end::validate(bar, module_of(project).far_end, project.design.as_ref().map(|d| d.placed_size().0))
 }

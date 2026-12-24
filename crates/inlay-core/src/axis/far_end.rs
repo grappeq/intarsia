@@ -5,9 +5,9 @@
 //! (`machine.axis.farEnd`, [`FarEnd`]), and whether this bar's far end is on
 //! it is the bar's (`base.tailstock`, [`super::Bar::tailstock`]). A second
 //! chuck holds a stretch of the bar as the first does, and how much is the
-//! bar's to say too (`base.inFarChuck`). No setting of the machine refuses a
-//! project as it is read: what the two do not agree on, or leave unsaid,
-//! refuses each step that cuts ([`unsaid`]).
+//! bar's to say too (`base.inFarChuck`). What the two do not agree on, or leave
+//! unsaid, refuses each step that cuts ([`unsaid`]), never the project as it
+//! is read.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -68,27 +68,55 @@ pub(super) fn in_two_chucks(project: &Project) -> bool {
 }
 
 /// Why no step is cut on the bar of `project` for what holds its far end, in
-/// words. None on the bed, and where all of it is said.
-pub(super) fn unsaid(project: &Project) -> Option<&'static str> {
+/// words. None on the bed, and where all of it is said and agrees. That the
+/// bar contradicts itself or the machine on a second chuck ([`contradicted`])
+/// is said before what is missing.
+pub(super) fn unsaid(project: &Project) -> Option<String> {
     let bar = project.base.held.bar()?;
-    if bar.tailstock && module_of(project).far_end == FarEnd::Nothing {
-        return Some(NO_FAR_END);
+    let has = module_of(project).far_end;
+    if let Some(why) = bar.in_far_chuck.and_then(|holds| contradicted(bar, has, holds)) {
+        return Some(why);
     }
-    (in_two_chucks(project) && bar.in_far_chuck.is_none()).then_some(IN_FAR_CHUCK)
+    if bar.tailstock && has == FarEnd::Nothing {
+        return Some(NO_FAR_END.to_string());
+    }
+    (in_two_chucks(project) && bar.in_far_chuck.is_none()).then(|| IN_FAR_CHUCK.to_string())
+}
+
+/// What refuses a step that cuts where the bar says `holds` mm of it are in a
+/// second chuck, 0 too, and its far end is not said to be held, or the
+/// machine `has` no second chuck there: the jaws may be there all the same,
+/// and nothing would be kept off them.
+fn contradicted(bar: &Bar, has: FarEnd, holds: f64) -> Option<String> {
+    let holds = said(holds);
+    if !bar.tailstock {
+        return Some(format!(
+            "The bar says {holds} mm of it are in a second chuck, and its far end is not said to be held: say it is held, or take the {holds} mm out. No step is cut on the axis until then."
+        ));
+    }
+    let there = match has {
+        FarEnd::Chuck => return None,
+        FarEnd::Tailstock => "a tailstock",
+        FarEnd::Nothing => "nothing",
+    };
+    Some(format!(
+        "The bar says {holds} mm of it are in a second chuck, and the machine's settings have {there} at the far end of the 4th axis: put one of the two right. No step is cut on the axis until then."
+    ))
 }
 
 /// What a bar `long` long (None with no drawing) cannot hold of its far end,
-/// refused as the project is read. The machine is not asked what it has
-/// there, so that none of its settings makes a project one that is not read:
-/// only a bar whose far end is said to be held is held to its length.
-pub(super) fn validate(bar: &Bar, long: Option<f64>) -> Result<(), String> {
+/// refused as the project is read. Only a bar in a second chuck of the
+/// machine is held to its length: with the far end free, or where the machine
+/// `has` no second chuck, the project is read, and its steps are refused for
+/// the stretch it says ([`contradicted`]).
+pub(super) fn validate(bar: &Bar, has: FarEnd, long: Option<f64>) -> Result<(), String> {
     let Some(far) = bar.in_far_chuck else { return Ok(()) };
     if !(far.is_finite() && far >= 0.0) {
         return Err("how much of the bar is in the second chuck must be 0 mm or more".into());
     }
     let near = bar.in_chuck.unwrap_or(0.0);
     match long {
-        Some(long) if bar.tailstock && near + far > long - super::refused::SAME => Err(format!(
+        Some(long) if bar.tailstock && has == FarEnd::Chuck && near + far > long - super::refused::SAME => Err(format!(
             "{} mm of the bar are in the chuck and {} mm in the second chuck, and the bar is {} mm long: nothing of it is left between them to be cut",
             said(near),
             said(far),
