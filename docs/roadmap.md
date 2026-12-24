@@ -96,8 +96,13 @@ Within a section the order is the order to take things in, where there is one.
       the face's shapes are named.
     - At a slant a pocket that clears round its part is refused while another part has no
       shapes of that angle, however far off. Built so.
-    - A face's stale shapes: refuse them as a slant's are? Every saved project's steps on
-      a part's shapes would wait until they are written anew. Built: not refused.
+    - A face's stale shapes, as a project saved while stale or edited by hand holds them:
+      refuse them as a slant's are, warn, or leave? Built: neither. Two ways were proposed
+      on 2026-12-23, neither built: the page finds the shapes anew where the part's file is
+      at hand and compares; or the core holds the other shapes to the top outline, which
+      pins the part's place (reasoned from the key format, not tried). A refusal of this
+      kind would hold those steps until the shapes are written anew; widening 6h's stamp to
+      a face's keys would hold every saved project's steps on a part's shapes.
     - A Facing that cuts into a part is filed as drawn "as meant", with no warning. Found
       three times. Built so.
     - A part with nothing over it still gets a 0.5 mm Facing by default.
@@ -113,8 +118,28 @@ Within a section the order is the order to take things in, where there is one.
       reading case by case, not word for word. Built so.
     - Axis to bed and back drops the stick-out and the tailstock without a word, and
       round to rectangular leaves the width at the diameter. Built so.
-    - A round bar's size in the turn's panel and a later side's heading reads "wide" and
-      "tall": "across" there? Built: "wide" and "tall".
+  - **Slice 6, from 6j and the page's views of a bar (2026-12-23)**:
+    - "Fuller by N mm": N is 1.5 cells of the picture shown (0.3 to 0.6 mm on test bars),
+      and the mockup says 0.2 mm. Built: 1.5 cells.
+    - A view from an angle shows the stock as it stands, and a face's view as it was when
+      that face was up. Keep both?
+    - A step's file card at a slant says the bar's size as it lies, not as it first lay:
+      keep?
+    - "Turn to" refuses -30 and 360 in a line, and an agent's `task.to` takes any number:
+      keep?
+    - The crosses on a slant's page, where the check found a place, are not in the mockup:
+      the owner's word is wanted.
+    - A round bar's size in the turn's panel and a later side's heading reads "long" and
+      "across", where the mockup says "tall": keep? Built: "long" and "across".
+  - **Slice 6, from the points shut before the lock (2026-12-24)**:
+    - A part over another's hole is refused at a slant, and drilled through with no word at
+      quarter angles and on the bed: refuse there too? Built: at a slant only.
+    - A flat cleared with no ring, close to a part with no shapes of that angle, is refused
+      by that part's box, which is larger than the part: keep? Built: refused.
+- **The download of a file marked "Do not run".** A step's card says so where the stock,
+  step by step, finds problems, and its download stays open; the Export tab marks the row
+  and still saves the file. Refuse it in both? A refusal would hold only where the stock
+  has been worked out.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
@@ -196,20 +221,36 @@ Within a section the order is the order to take things in, where there is one.
 
 ### Cutting
 
-- **A part's shapes left stale: a fault in files that can be cut today.** Not started.
-  - Shown by runs on 2026-12-23, of the page's store and the agent's commands with the
-    built core, not clicked in a browser.
-  - "Fit stock to shapes" (`trimBoard` in `web/src/state/arrange.ts`) moves a part's
-    shapes but not a pocket's levels (`feature.areas`), and moves the shapes of an edge's
-    page as if they lay flat. A pocket was cut 2 to 4 mm off its place, while a drilling
-    on the same part was right.
-  - Undo or redo across a change of the stock's thickness brings the underside's shapes
-    back with the old thickness's heights: a pocket was cut 4 mm too deep.
-  - A project saved so keeps the stale shapes.
-  - Moving, lifting and turning a part, the stock's size, the work origin and plain undo
-    were tried and cut right.
-  - The core builds from whatever shapes a project holds, with no word: one edited by
-    hand, or saved stale. To refuse them is under "To decide".
+- **A part's shapes left stale, what is left.** Fit stock to shapes, and undo or redo
+  across a change of the stock's thickness, carry a part's shapes since 2026-12-23. Left:
+  - A project saved while stale keeps its shapes, and is neither warned of nor refused;
+    the core builds from whatever shapes a project holds, one edited by hand too. Under
+    "To decide".
+  - A fit drops tabs placed on an edge's shape, and the page says so. Whether the screen
+    offers tabs there was not checked.
+  - Undo after a turn over is added can leave a step's shapes empty: the step waits and
+    cuts nothing wrong (seen by a tester in the page, not run on the code before the
+    mend).
+  - A step on a shape of an edge, after its part is turned in its place, is told that the
+    shape is "not in the part's new STEP file" where no file was replaced. Proposed:
+    "1 of its shapes is no longer on the part as it now stands (shape 8): take it out, or
+    choose another." The words are the core's (`heights.rs`), with a copy in the page
+    (`model/levels.ts`).
+  - A slant's shapes are written anew by the page after a move, a fit's too, an undo, or
+    a change of thickness or diameter. One a step holds stays lost where the shape found
+    is not surely the same (as with the part turned), and they cannot be found anew while
+    the part's file is missing.
+  - A real drag in the page, agent pairing, a round bar and typed depths across a fit
+    were not tried.
+- **A step's file card and the stock list, what is left.** Since 2026-12-23 a step's card
+  and an agent's `step_build` say what the stock, step by step, finds of the step. Left:
+  - Logging a run accepts a file the list says not to run.
+  - The V-carve Fit card checks pocket and plug alone, so it may say the plug seats where
+    the list's glue-up says otherwise (read, not shown by a run).
+  - Where two steps share a file, the list can find a move that is only in the joined
+    file, and a step's card then says not to run a file that may be fine alone.
+  - Not tried in the page: suppressed steps, a saw-off, a V-carve, steps tied to a 3D
+    part, clicking the download.
 - **A spring pass**, for contours and chamfers: the last pass run again at a feed of its
   own. Today it is a second step with its stepdown changed so that it cuts nothing new.
 - **A depth for the ring round a part.** A pocket on a part's outline with a margin takes
@@ -323,28 +364,14 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   a builder; the choices of the design are made and are there, and the page's mockup is
   approved and kept as `design/mockups/slice6-axis.html`. The points found while building
   are open: under "To decide" here, and in the plan's "Open, for the owner".
-  - 6a to 6i are on main (2026-12-23). To build: 6j, 6t and 6k.
-  - **6j, the page and the agent's commands at a slant.** Nothing it leans on is missing.
-    Left to it:
-    - A typed angle and "Bring a face up": the page offers quarter angles only, refuses a
-      typed slant and calls none of 6h's three new calls. An agent's `task.to` passes
-      the core's refusal on unwrapped.
-    - At a slant: the 3D view of a step shows the bar as it first lay, parts are hidden
-      in the stock view, headings and the turn's panel give no size, the Facing panel has
-      no section, and the part's card has no line of what is to cut.
-    - "Look from" a chip for each angle cut, and `stock_render` from an angle. With a
-      `stepId` it gives `board` as the box round the turned bar.
-    - A slant's own page has no marks, and a side checked and clean shows no line.
-    - `ModelCuts` offers top-face shapes on a slant step; a step on a slant's shapes may
-      show depths reckoned from the unturned thickness.
-    - Words of the bed on the axis. The page says "edge" of a face in the "Look from"
-      chips, `sideLeft.ts`, `lookFaces.ts` and `undersideWaits.ts`. The core's lines in
-      `axis/refused.rs` and `axis/words.rs` say "deep", and `turn/page.rs`,
-      `turn/lie.rs` and `between/mod.rs` hold more of the bed's words.
-  - **6t, the two try files.** Needs the owner's scrap bar's size and how far it sticks
-    out of the jaws.
+  - 6a to 6j are on main (2026-12-23). To build: 6t and 6k.
+  - **6t, the two try files.** Waits for the owner's scrap bar: its shape, its size and
+    how far it sticks out of the jaws.
   - **6k, the lock turned.** Needs the owner's tries on the machine, listed in the plan as
-    a checklist, and all above. **No file with an A is given out before them.**
+    a checklist, and all above. **No file with an A is given out before them.** A test
+    holds that no command's answer has G-code at a slant
+    (`web/src/agent/slant.commands.test.ts`): 6k turns it. Files at a slant have never
+    been looked at with the lock open (names, the joined file, the card).
   - What the firmware and the Controller do with the axis is read in the community's
     code and tried on no machine. Read at the second try: whether the module has a home
     switch, and which version of the firmware runs.
@@ -432,10 +459,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       A round bar is asked only at its widest.
     - "At the part's top" is not said at a slant. The words of a typed depth call one flat
       "Top" on a rectangular bar and "Level A" on a round one.
-    - No real STEP part was tried, no drilling at a slant was looked at in the page, and no
-      agent command was tried.
-    - The page cannot find a direction's shapes again once they are marked lost, which any
-      move of the part but along the bar does.
+    - No real STEP part was tried, and no agent command.
     - The second round of mends (`0e2aae4`) and the last round had no tester of their own.
     - `alike` in `project_get` may list a hole of an angle beside one of the top.
   - **Left by 6i** (the page at quarter angles):
@@ -443,8 +467,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       field is hidden on the axis; with a step unticked the Export card reads "No file"
       with no name or lines before a run; a turn with no cut after it is not listed.
     - A joined file of picked steps has no name while the lock is shut.
-    - The 3D view's pointer counts X Y Z from the stock's corner and top, not from the
-      file's zero on the axis. A rectangular bar's side faces are drawn plain.
     - A file of more than one side tells an agent no side, lie or size, only its turns.
     - The "too deep" lines of a drill and a groove on a round bar were not looked at.
     - `foundAgain` has no case for the axis: the page and an agent show none of it there.
@@ -458,6 +480,49 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       run" on the bed; a collision of the holder alone.
     - Not looked at in the page: the dark theme and the bed's Edit fields after the last
       mend, which had no independent tester.
+  - **Left by 6j** (the page and an agent's commands at a slant):
+    - A side at a slant has no "To cut" line on the part's card (`model/sideLines.ts` in
+      the page skips it). The mockup's slant card shows none either; not settled.
+    - Words of the bed on the axis, in the core: the lines of `axis/refused.rs` and
+      `axis/words.rs` say "deep" and "thick", and `turn/page.rs`, `turn/lie.rs` and
+      `between/mod.rs` hold more of them.
+    - A Facing at a slant has no line of what comes off (the core gives no sum), and a
+      Facing's depth typed before a slant stays.
+    - "No side reaches" counts faces a slant reaches (`turn/unreached.rs` in the core);
+      the row says "slants not counted".
+    - The core's error of a stale shape names the part, not the bar.
+    - A waiting step on a slant's shapes says why in three places.
+    - A double click on the underside's view, and an agent's pick of a whole part, still
+      take the face-up outline (older than 6j).
+    - A project opened on the bed that holds slant shapes, its part's file missing, then
+      given another thickness and put on the axis, keeps them unmarked (read, contrived).
+    - No test fits the stock with a step on a slant's shapes.
+    - Not tried: the live agent link (commands ran through tests only), a real STEP part,
+      a tailstock and a round bar after the mends, suppressing a slant turn in the page
+      (no control found), the dark theme after the mends, a "not checked" side at a slant
+      in the page, and the agent's "not checked" words.
+  - **Left by the page's views of a bar** (after 6j, against the mockup):
+    - A view from an angle has no compare colours, difference marks or "Below", and a
+      face's view has no difference either: the core gives heights alone from an angle.
+    - One step's preview draws a flat block for a round bar and for a slanted one, not
+      their true shape: it needs the core.
+    - A rectangular bar's side faces are drawn at quarter angles. Plain: a round bar, a
+      slant's point, the ends, and in a list of quarter angles a face never cut from.
+    - An agent is not told the line that a Facing's depth was filled before a turn. The
+      line is a match of numbers, as the project keeps no record of when a depth was
+      filled.
+    - `state/exportSide.ts` still says "thick" and "tall" of a round bar.
+    - A slant page's level tooltips give wrong heights (older).
+    - A drill typed past the tool's edge length turns the part card's "Cut into" line into
+      "Not checked: the part or the bar as seen from there was not at hand", while the
+      step cannot be made (older).
+    - The slant page's "could not be found" line can lie under the drawing's toolbar.
+    - The 3D pointer reads nothing from "Below" (seen on the axis, not tried on the bed).
+    - A face's view leaves "Compare with the part" on and colours nothing.
+    - In a list with a slant, a side at a quarter angle has no line when clean.
+    - Not seen in the page: the "Side faces not shown" line, a tooltip as it opens, delete
+      and undo of a turn, a leaning face's refusal, a free end, a clean checked side's
+      line, the crosses on a round bar. No agent command and no live agent link was tried.
   - **Left by the points shut before the lock** (2026-12-24: rapids by the jaws, another
     part in the way at a slant, a part wholly outside the bar):
     - A rapid: only going below the surface of the stretch in the jaws is refused, as
@@ -516,8 +581,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     tested on made-up results, not through a paired page.
   - That the core's places line up with the page's hole shapes is checked for the front
     edge only.
-  - For an edge drilling, the step's File box says "The simulation found no problems"
-    while "Stock, step by step" says "Do not run this file". The second is right.
 - **The drawing shown as it lies, what is left**, from the session that built it on
   2026-12-22:
   - A list whose turns only spin the material has the switch only with a step open.
@@ -814,8 +877,10 @@ From the original requirements' list of what version 1 would not do.
 **More than one setup**
 
 - **Slices 7 and 8** of [design/setups-plan.md](design/setups-plan.md): a drawing on a
-  side, carving all round. They come after slice 6, which is under "To build", and wait
-  for tries on the machine.
+  side, carving all round. They come after slice 6, which is under "To build". Both can be
+  designed and built behind the lock, and no file with an A is given out before the tries
+  on the machine. Slice 8 leans on what the tries show (an A word in a cutting move, the
+  feed while A turns).
 
 **Inlays**
 

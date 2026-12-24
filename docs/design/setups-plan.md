@@ -1321,8 +1321,8 @@ found of 36 to 180 parts, mm / cells, by how steep the part's walls are as they 
 
 Designed on 2026-12-22, before building, from the code as it is on main at `6e5a297` and
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
-**6a to 6i are built and on main (6a and 6b since 2026-12-22, 6c to 6i since
-2026-12-23); 6j, 6t and 6k are not built, and nothing is tried on the machine**; what is
+**6a to 6j are built and on main (6a and 6b since 2026-12-22, 6c to 6j since
+2026-12-23); 6t and 6k are not built, and nothing is tried on the machine**; what is
 reasoned and not measured says so. **The
 owner gave their word on the page's mockup on 2026-12-22**, after four comments that
 were taken into it: the page is built from it as it stands, in 6i and 6j, once the core
@@ -1418,7 +1418,7 @@ holds: build by it and say in the report which sentence was stale.
 
 **The code since this was designed**
 
-- 6a to 6i are on main (2026-12-23), the project file at version 25. A file
+- 6a to 6j are on main (2026-12-23), the project file at version 25. A file
   or a line named here is checked against main before it is leaned on.
 - The axis's own code is in the core's `axis/`; beside it `views/bar.rs` (the bar's
   shape; the circle swept is reckoned there alone, `Shape::swept`, and read through
@@ -2131,7 +2131,7 @@ One slice, one fresh builder. `builder-core` (opus) for all of the core; `builde
 merged. None splits a long file; `project.rs`, `timeline.rs` and `commands.ts` take only
 what cannot live elsewhere.
 
-6a to 6i are built and on main: 6a and 6b since 2026-12-22, 6c to 6i since 2026-12-23.
+6a to 6j are built and on main: 6a and 6b since 2026-12-22, 6c to 6j since 2026-12-23.
 
 | | What | Builder | Starts after |
 |---|---|---|---|
@@ -2144,7 +2144,7 @@ what cannot live elsewhere.
 | 6g | The check against the part by direction. Built 2026-12-23 | builder-core | 6f |
 | 6h | A part's shapes of a direction, and the face brought up. Built 2026-12-23 | builder-core | 6f; beside 6g, which it shares no file with |
 | 6i | The page and the agent's commands at quarter angles. Built 2026-12-23 | builder | 6a, 6c, 6d, 6e; the owner's word on the mockup is given |
-| 6j | The page and the agent's commands at a slant | builder | 6g, 6h, 6i |
+| 6j | The page and the agent's commands at a slant. Built 2026-12-23 | builder | 6g, 6h, 6i |
 | 6t | The two try files, written out and read line by line | builder-core | 6c; the owner's scrap bar's size |
 | 6k | The lock turned | builder-core | the tries, and all above |
 
@@ -2394,8 +2394,8 @@ refused in words.
 `build/tied.rs`, `inlay-wasm`'s `nearest.rs` and `pages.rs`.
 *Leaves alone*: `views/`, `between/`, `post/`, `gcode.rs`.
 
-**6i and 6j. The page and the agent's commands.** 6i is built and on main (2026-12-23);
-6j is not built. The owner's word on the mockup was
+**6i and 6j. The page and the agent's commands.** Both are built and on main
+(2026-12-23). The owner's word on the mockup was
 given on 2026-12-22 ("Slice 6 mockup, the bar on the 4th axis", an Artifact of the
 owner's, kept here as [mockups/slice6-axis.html](mockups/slice6-axis.html)): built as
 it stands, its pick on each screen taken as the owner's. The stock's settings ask how
@@ -2598,6 +2598,16 @@ meanwhile.
     0°, 90°, 180° and 270° and on the bed: refuse there too?
 27. A flat cleared with no ring, close to a part with no shapes of that angle, is refused
     by that part's box, which is larger than the part: keep?
+
+**From 6j, 2026-12-23.** Open, as above.
+
+28. "Fuller by N mm": N is 1.5 cells of the picture shown (0.3 to 0.6 mm on test bars), and
+    the mockup says 0.2 mm: keep?
+29. A view from an angle shows the stock as it stands, and a face's view as it was when
+    that face was up: keep both?
+30. A step's file card at a slant says the bar's size as it lies, not as it first lay: keep?
+31. "Turn to" refuses -30 and 360 in a line, and an agent's `task.to` takes any number:
+    keep?
 
 ## To decide
 
