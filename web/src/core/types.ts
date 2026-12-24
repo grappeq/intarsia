@@ -1125,6 +1125,11 @@ export interface Machine {
   holderHeight?: number;
   /** What is above the holder, as wide as this, mm. Absent: as wide as the holder. */
   spindleDiameter?: number;
+  /** How far the spindle's housing reaches from the tool's middle along X, seen from the front of the machine, mm: to the left, where the
+   *  first chuck is, and to the right, where the far end is. Read on the 4th axis alone. Absent: half of spindleDiameter, and where that is
+   *  not typed either the Carvera Air's housing, as measured on one machine. */
+  spindleLeft?: number;
+  spindleRight?: number;
   /** The least of a bit that must be inside the collet, mm. */
   minGrip?: number;
   /** The sizes of the 4th-axis module. Missing where none is typed. */

@@ -62,7 +62,7 @@ pub(crate) struct Places {
     pub(crate) top: f64,
     /// The walls of the chuck, the tailstock and the second chuck, and the
     /// collet that is kept off them beside the tool, with the housing over it,
-    /// which is not.
+    /// which is not: round, and as wide as its wider side.
     pub(super) walls: [Option<Wall>; 3],
     pub(super) holder: Holder,
     /// What of the bar the jaws hold, the chuck's and a second one's.
@@ -131,7 +131,7 @@ impl Places {
         if let Some(why) = super::unsaid_over_the_bit(&project.machine) {
             return Err(why.into());
         }
-        let holder = crate::stick_out::holder_of(&project.machine).ok_or(HOLDER)?;
+        let holder = crate::stick_out::round_on_axis(&project.machine).ok_or(HOLDER)?;
         let long = size[0];
         let (mut tailstock, mut second_chuck, mut in_second) = (None, None, None);
         let mut walls = [Some(Wall::chuck(in_chuck)), None, None];

@@ -570,8 +570,9 @@ bed stays clean.
 | `travelZ` | How far the tool can move in Z, over 0 and at most 1000. Default 130, the Carvera Air's; not written when it is 130. |
 | `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. For a bar on the 4th axis `axis.axisBelowTop` stands for it, and the two together say how far the axis stands over the bed. Not written when unset. |
 | `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock, and no step that cuts is built on the 4th axis. Not written when unset. |
-| `holderHeight` | That cylinder's height, over 0 and at most 500: how far the collet's flat bottom stands below the underside of the spindle's housing. Used only with `spindleDiameter`. Until both are set no step that cuts is built on the 4th axis. Not written when unset. |
-| `spindleDiameter` | What is above the holder, the spindle's housing, taken as a cylinder this wide, twice the furthest its underside reaches sideways from the tool's middle: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Until it is set no step that cuts is built on the 4th axis. Not written when unset. |
+| `holderHeight` | That cylinder's height, over 0 and at most 500: how far the collet's flat bottom stands below the underside of the spindle's housing. Until it is set no step that cuts is built on the 4th axis. On the bed it is used only with `spindleDiameter`. Not written when unset. |
+| `spindleDiameter` | What is above the holder, the spindle's housing, taken as a cylinder this wide, twice the furthest its underside reaches sideways from the tool's middle: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
+| `spindleLeft`, `spindleRight` | How far the spindle's housing reaches from the tool's middle along X, seen from the front of the machine, mm: to the left, towards the first chuck, and to the right, towards the bar's far end. Each over 0 and at most 250, any other refused. Used on the 4th axis alone, below. Each missing is half of `spindleDiameter` where that is set, and otherwise the Carvera Air's housing as measured on one machine: 35 to the left and 45 to the right. Not written when unset. |
 | `minGrip` | The least of a bit that must be inside the collet, over 0 and at most 100. Unset, a bit may stick out its whole length. Not written when unset. |
 | `axis` | The sizes of the machine's 4th-axis module, below. Not written when unset. |
 
@@ -629,10 +630,16 @@ top, and never from the bed:
 - `axisBelowTop` is how far the holder is over the axis with Z fully up. In place of the
   two bounds of `holderAboveBed`, a bit sticks out at least `axisBelowTop - travelZ` less
   its lowest point over the axis, and at most `axisBelowTop` less its highest.
-- Also at least, what keeps the spindle's housing (`spindleDiameter` wide, its underside
+- Also at least, what keeps the spindle's housing (its underside
   `holderHeight` over the holder's) `clearance` off the chuck and the tailstock, or the
   second chuck, on every move that has it over one, rapids as well. The holder is asked the
-  same, but the wall below keeps it from ever being over one.
+  same, but the wall below keeps it from ever being over one. The housing reaches
+  `spindleLeft` towards the first chuck and `spindleRight` towards the far end. A side that is
+  half of `spindleDiameter` is round about the tool. A side of its own, typed or the default,
+  is taken as an edge straight across the bar, so that the housing counts as over the middle of
+  what holds the bar wherever across the bar the tool stands. A side that reaches no further
+  than the holder counts as none. Where one round housing stands for both sides, in the
+  simulation and on the way to the back at the top of Z, it is as wide as the wider.
 - Also at most, what lets the bit pass `clearance` over the circle the bar sweeps as it goes
   to the back and comes from there, where a file lifts it to: 3 mm under the top of Z. What
   holds the bar does not count, as no file takes a tool over it.

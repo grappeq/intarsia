@@ -309,7 +309,7 @@ Carvera Air; "Fill in for" sets them for the Carvera.
   Empty to start with; until it is set, files are not checked against the travel in Z.
 - **Collet**: its **Size** (**Collet width** and **Collet height**), the **Housing width** of
   what is above it (under **Housing above it**; it needs the collet's height; empty: as wide
-  as the collet, on the bed; the 4th axis needs it typed), and **Grips at least**, the least
+  as the collet, on the bed, and the Carvera Air's housing on the 4th axis), and **Grips at least**, the least
   of a bit that must be inside the collet. All are empty to start with, and no length of a
   machine is filled in for you: measure them on yours. Until the collet's width or its height
   over the bed is set, files do not say how far a bit must stick out (see [How far a bit must
@@ -1906,8 +1906,10 @@ No step is cut on the axis until these are typed too. None has a default:
 - **Collet width**, under **Collet**: how wide the collet is.
 - **Collet height**: how far the collet's flat bottom stands below the underside of the spindle's
   housing.
-- **Housing width**: how wide the housing is. Take twice the furthest its underside reaches
-  sideways from the tool's middle.
+
+The spindle's housing has a default, the Carvera Air's as measured on one machine: seen from the
+front it reaches 35 mm to the left of the tool's middle and 45 mm to the right. On another machine
+type **Housing width**: twice the furthest its underside reaches sideways from the tool's middle.
 
 **What holds the bar** is a wall. No move brings the tool or the collet over the chuck's jaws, a
 second chuck's or the tailstock, or within 2 mm of them (the module's clearance), at any height.
@@ -1944,10 +1946,12 @@ looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the
 `project_get` says how the bar is held (`holding`), each step's `angle`, and the `angle` of a
 part's shape seen at a slant, whose place is on the page of that angle. `stock_render` takes
 `seenAtAngle` for an angle that was cut. `machine_get` and `machine_set` read and set the module's
-sizes, the collet's width and height (`holderDiameter`, `holderHeight`) and the housing's width
-(`spindleDiameter`); the page asks you to allow a change. Where the back is (`backY` of `axis`) has
-no field on the screen yet, so only an agent can set it. `gcode_export` writes nothing and lists
-each file in `notGivenOut` with the line, its steps and the angles it turns to.
+sizes, the collet's width and height (`holderDiameter`, `holderHeight`), the housing's width
+(`spindleDiameter`) and how far the housing reaches to the left and to the right of the tool's middle
+(`spindleLeft`, `spindleRight`); the page asks you to allow a change. Those two and where the back is
+(`backY` of `axis`) have no field on the screen yet, so only an agent can set them. `gcode_export`
+writes nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
+to.
 
 ### The stock, step by step
 

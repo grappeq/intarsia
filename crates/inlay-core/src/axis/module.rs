@@ -101,6 +101,14 @@ impl Module {
     };
 }
 
+/// How far the Carvera Air's spindle housing reaches from the tool's middle to
+/// the left, towards the first chuck, and to the right, towards the bar's far
+/// end, seen from the front of the machine, mm: what the machine's
+/// `spindleLeft` and `spindleRight` are where neither they nor its
+/// `spindleDiameter` is typed. Measured on one machine.
+pub const HOUSING_LEFT: f64 = 35.0;
+pub const HOUSING_RIGHT: f64 = 45.0;
+
 /// The sizes of the module of the project's machine: each as `machine.axis`
 /// has it, and the Carvera Air's where that says none; how wide a second
 /// chuck sweeps, not typed, is the first's. The one place that answers them.

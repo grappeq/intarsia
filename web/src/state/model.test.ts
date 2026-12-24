@@ -860,7 +860,19 @@ describe("the machine's holder and Z travel", () => {
     expect(withMachineChange(DEFAULT_MACHINE, { holderHeight: 25, spindleDiameter: 52 })).toMatchObject({ holderHeight: 25, spindleDiameter: 52 });
   });
 
+  it("keeps the housing's two sides, each on its own, and drops one out of the core's range", () => {
+    const set = { ...DEFAULT_MACHINE, spindleLeft: 30, spindleRight: 40.5 };
+    expect(readMachine(JSON.stringify(set))).toEqual(set);
+    expect(readMachine(JSON.stringify({ ...DEFAULT_MACHINE, spindleRight: 250 }))).toEqual({ ...DEFAULT_MACHINE, spindleRight: 250 });
+    for (const wrong of [0, -1, 250.1, "30", null]) {
+      expect(readMachine(JSON.stringify({ ...DEFAULT_MACHINE, spindleLeft: wrong, spindleRight: wrong }))).toEqual(DEFAULT_MACHINE);
+    }
+    // They need no height of the collet beside them, as the width does.
+    expect(withMachineChange({ ...set, holderHeight: 25, spindleDiameter: 52 }, { holderHeight: undefined })).toEqual(set);
+    expect(withMachineChange(set, { spindleLeft: undefined })).toEqual({ ...DEFAULT_MACHINE, spindleRight: 40.5 });
+  });
+
   it("is left alone by the presets", () => {
-    for (const preset of MACHINE_PRESETS) for (const key of ["holderAboveBed", "holderDiameter", "holderHeight", "spindleDiameter", "minGrip"]) expect(preset).not.toHaveProperty(key);
+    for (const preset of MACHINE_PRESETS) for (const key of ["holderAboveBed", "holderDiameter", "holderHeight", "spindleDiameter", "spindleLeft", "spindleRight", "minGrip"]) expect(preset).not.toHaveProperty(key);
   });
 });
