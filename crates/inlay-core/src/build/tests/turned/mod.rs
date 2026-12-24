@@ -26,6 +26,7 @@ use crate::turn::Axis;
 
 mod asked;
 mod asked_on_edge;
+mod bed_files;
 mod bevel_under;
 mod bevel_under_left;
 mod both_faces;
