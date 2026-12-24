@@ -1795,9 +1795,10 @@ list and a turn's panel say a round bar's size as how long it is and how far acr
 A module may have a second chuck in the tailstock's place. That is the browser's own machine
 setting, and the settings have no field for it yet: an agent sets it with `machine_set`
 (`farEnd`), and the bar has no field for how much of it that chuck holds (`stock_set`,
-`inFarChuck`). A project opened here takes this browser's machine, not the one in its file. A bar
-that says how much is in a second chuck is cut only where its far end is held and the machine has
-a second chuck there; otherwise each step that cuts says why.
+`inFarChuck`). A project opened here takes this browser's machine, not the one in its file. On a
+machine with a second chuck a bar is cut only where its far end is held in it, and a bar that
+says how much is in a second chuck only where the machine has one; otherwise each step that cuts
+says why.
 
 **Turns.** **Turn** adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
 any angle, counted from how the bar first lay, the chips give 0°, 90°, 180° and 270°, and **Bring a

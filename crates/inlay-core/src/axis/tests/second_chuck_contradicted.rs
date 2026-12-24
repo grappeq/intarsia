@@ -1,7 +1,8 @@
 //! A bar that says how much of it is in a second chuck, and whose far end is
 //! not said to be held or whose machine has no second chuck there: read, and
 //! no step of it that cuts is built, since nothing would be kept off jaws that
-//! may be there all the same. The round bar is 60 long and 30 across, 2 mm of
+//! may be there all the same. With a second chuck on the machine a far end not
+//! said to be held has a line of its own (`second_chuck_not_held`). The round bar is 60 long and 30 across, 2 mm of
 //! it in the chuck, with a shape that is no rectangle from 45 to its far end.
 
 use super::places::{from_x, pocketed, SIDES};
@@ -16,15 +17,16 @@ use crate::timeline::timeline;
 use crate::turn::refusals;
 use crate::turn::tests::edges::SIZE;
 
-const NOT_HELD: &str = "The bar says 10 mm of it are in a second chuck, and its far end is not said to be held: say it is held, or take the 10 mm out. No step is cut on the axis until then.";
+const NOT_HELD: &str = "The bar says 10 mm of it are in a second chuck, and its far end is not said to be held: say it is held, or clear the 10 mm said of the second chuck. No step is cut on the axis until then.";
 const ON_TAILSTOCK: &str = "The bar says 10 mm of it are in a second chuck, and the machine's settings have a tailstock at the far end of the 4th axis: put one of the two right. No step is cut on the axis until then.";
 const ON_NOTHING: &str = "The bar says 10 mm of it are in a second chuck, and the machine's settings have nothing at the far end of the 4th axis: put one of the two right. No step is cut on the axis until then.";
 
-const HAS: [Option<FarEnd>; 4] = [None, Some(FarEnd::Tailstock), Some(FarEnd::Chuck), Some(FarEnd::Nothing)];
+/// What a machine without a second chuck may have there.
+const HAS: [Option<FarEnd>; 3] = [None, Some(FarEnd::Tailstock), Some(FarEnd::Nothing)];
 
 /// `p` on a machine that has `has` at the far end, None not said, its bar's
 /// far end `held` or not and `holds` of it in a second chuck.
-fn said_of(mut p: Project, has: Option<FarEnd>, held: bool, holds: Option<f64>) -> Project {
+pub(super) fn said_of(mut p: Project, has: Option<FarEnd>, held: bool, holds: Option<f64>) -> Project {
     p.machine.axis.as_mut().unwrap().far_end = has;
     let bar = p.base.held.bar_mut().unwrap();
     (bar.tailstock, bar.in_far_chuck) = (held, holds);
@@ -33,12 +35,12 @@ fn said_of(mut p: Project, has: Option<FarEnd>, held: bool, holds: Option<f64>) 
 }
 
 /// The round bar with a pocket over its far end, to `x` along it.
-fn round(x: f64) -> Project {
+pub(super) fn round(x: f64) -> Project {
     round_bar(30.0, vec![vec![[x - 15.0, 9.0], [x, 11.0], [x - 1.0, 21.0], [x - 13.0, 19.0]]], vec![pocket("cut", 0, 4.0)])
 }
 
 /// Every step of `p` that cuts is refused with `line` alone, and no turn.
-fn is_refused(p: &Project, line: &str) {
+pub(super) fn is_refused(p: &Project, line: &str) {
     for (at, step) in p.steps.iter().enumerate() {
         let want: Vec<String> = if step.task.cuts() { vec![line.to_string()] } else { Vec::new() };
         assert_eq!(refusals(p, at), want, "{}", step.id);
@@ -68,7 +70,7 @@ fn a_stretch_in_a_second_chuck_the_machine_does_not_have_gives_no_file() {
 /// 0 is said too: the bar's far end is then between the jaws' tips.
 #[test]
 fn none_of_the_bar_in_a_second_chuck_is_said_of_one_all_the_same() {
-    for (has, held, line) in [(Some(FarEnd::Chuck), false, NOT_HELD), (None, true, ON_TAILSTOCK), (Some(FarEnd::Nothing), true, ON_NOTHING)] {
+    for (has, held, line) in [(Some(FarEnd::Nothing), false, NOT_HELD), (None, true, ON_TAILSTOCK), (Some(FarEnd::Nothing), true, ON_NOTHING)] {
         is_refused(&said_of(round(60.0), has, held, Some(0.0)), &line.replace("10 mm", "0 mm"));
     }
 }
@@ -81,7 +83,7 @@ fn a_step_at_any_angle_is_refused_where_the_bar_contradicts_itself() {
     steps.extend([to("t30", 30.0), facing("face", 0.2)]);
     let p = turned_bar(steps);
     let file = build(&p, "top", Part::Pocket).unwrap();
-    for (has, held, line) in [(Some(FarEnd::Chuck), false, NOT_HELD), (None, true, ON_TAILSTOCK), (Some(FarEnd::Nothing), true, ON_NOTHING)] {
+    for (has, held, line) in [(Some(FarEnd::Nothing), false, NOT_HELD), (None, true, ON_TAILSTOCK), (Some(FarEnd::Nothing), true, ON_NOTHING)] {
         let p = said_of(p.clone(), has, held, Some(10.0));
         is_refused(&p, line);
         assert_eq!(join_at(&p, &[("top", &file)], &[0], 0, "stock").unwrap_err(), [line]);

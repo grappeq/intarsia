@@ -135,11 +135,12 @@ fn the_height_of_travel_is_over_the_second_chuck_where_it_is_the_widest() {
         let gcode = build(&p, "cut", Part::Pocket).unwrap().gcode;
         assert!(gcode.contains(&format!("G0 Z{:.3}\nG0 A90.000", file.travel(5.0))), "{gcode}");
     }
-    // The bar's far end free, none of it counts.
+    // The bar's far end free, no height is over a chuck that stands who knows
+    // where: no step is cut.
     let mut p = up_to(90.0, BACK, TIPS - 3.0);
     p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(64.0);
     p.base.held.bar_mut().unwrap().tailstock = false;
-    assert_eq!(InFile::of(&p).unwrap().unwrap().widest(), (Widest::Chuck, 25.0));
+    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [NOT_IN_SECOND_CHUCK]);
 }
 
 /// After a change of tool the tool goes across from a place not known.
@@ -272,9 +273,14 @@ fn a_step_is_refused_while_what_holds_the_far_end_is_not_said() {
         assert_eq!(Places::of(&p, SIZE), Err(line.to_string()));
         let t = timeline(&p).unwrap();
         assert!(t.steps[0].errors == [line] && t.files[0].built.is_none());
-        // Of a bar whose far end is free neither is asked.
+        // Of a bar whose far end is free neither is asked: with nothing there
+        // it is built, and beside a second chuck refused for that.
         let mut free = p.clone();
         free.base.held.bar_mut().unwrap().tailstock = false;
+        if line == IN_FAR_CHUCK {
+            assert_eq!(refusals(&free, 0), [NOT_IN_SECOND_CHUCK]);
+            continue;
+        }
         assert_eq!(refusals(&free, 0), Vec::<String>::new());
         assert_eq!(whole(&free).gcode, whole(&turned_bar(all_round())).gcode);
     }

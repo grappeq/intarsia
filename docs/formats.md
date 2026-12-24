@@ -491,7 +491,7 @@ Its length is the design's page's width.
 | `held` | `axis`: a bar on the 4th axis. Missing (or `bed`): on the bed, and not written. |
 | `bar` | `round`: a round bar, its diameter the `thickness`, its page as deep. Missing (or `rectangular`): as deep as the page and as thick as `thickness`, and not written. |
 | `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
-| `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, the project is read and no step that cuts is built. |
+| `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, or a second chuck there and this is not `true`, the project is read and no step that cuts is built. |
 | `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
 
 Refused as the file is read, in words: `bar`, `inChuck`, `tailstock` or `inFarChuck` on the

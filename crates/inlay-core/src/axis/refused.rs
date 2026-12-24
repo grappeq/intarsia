@@ -48,7 +48,8 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
 /// step that cuts while a size of the module is missing, the holder's
 /// diameter, or how much of the bar is in the chuck, or where what holds its
-/// far end is not said or contradicts itself ([`far_end::unsaid`]), or where
+/// far end is not said, contradicts itself or is a second chuck the bar is not
+/// in ([`far_end::unsaid`]), or where
 /// the bar or a chuck would hit the bed as it turns ([`over_bed`]): the first
 /// of these alone, in this order. None
 /// for every step of a project on the bed with no turn to an angle.

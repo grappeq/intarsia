@@ -51,7 +51,7 @@ pub(crate) use crown::crown_said;
 pub use crown::FROM_THE_CROWN;
 pub use directions::MANY_DIRECTIONS;
 pub(crate) use directions::warn_of_many;
-pub use far_end::{FarEnd, IN_FAR_CHUCK, NO_FAR_END};
+pub use far_end::{FarEnd, IN_FAR_CHUCK, NOT_IN_SECOND_CHUCK, NO_FAR_END};
 pub use held::{Bar, BarShape, Held};
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};

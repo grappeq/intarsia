@@ -1427,7 +1427,8 @@ holds: build by it and say in the report which sentence was stale.
 - The second chuck and the stretch in its jaws are held as the first are, by every check
   of a cut, a rapid, the holder and the spindle, in the same words with "the second
   chuck's jaws". A change of tool goes over what stands at both ends. With the far end
-  free, what the machine has there is not in the way.
+  free, a tailstock is not in the way, and beside a second chuck no step that cuts is
+  built: where that chuck stands is then not known.
 - A rapid is held as a cut is: one that would take the tool, its neck or its shank
   below the surface of the stretch in the jaws is an error of its step. No kind of step
   makes one (`axis/tests/rapids.rs`): a rapid across is at the height of travel, and a

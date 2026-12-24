@@ -13,7 +13,7 @@ use crate::turn::refusals;
 
 /// The bar cut at the quarter angles and faced at a slant, on chucks that
 /// sweep `first` and `second`, not typed where None, with `has` at the far
-/// end, over an axis `stands` over the bed.
+/// end, over an axis `stands` over the bed. A second chuck holds 4 mm of it.
 fn on(first: Option<f64>, has: Option<FarEnd>, second: Option<f64>, stands: f64) -> Project {
     let mut steps = all_round();
     steps.extend([to("t30", 30.0), facing("face", 0.2)]);
@@ -21,6 +21,9 @@ fn on(first: Option<f64>, has: Option<FarEnd>, second: Option<f64>, stands: f64)
     p.machine.holder_above_bed = Some(120.0 + stands);
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.far_end, axis.far_chuck_diameter) = (first, has, second);
+    if has == Some(FarEnd::Chuck) {
+        p.base.held = in_second(p.clone(), 4.0).base.held;
+    }
     p.validate().unwrap();
     p
 }
@@ -66,17 +69,19 @@ fn a_chucks_sweep_not_typed_is_asked_as_the_default() {
     is_clear(&on(None, None, None, 48.0));
 }
 
-/// It is on the machine whether or not this bar is held in it, and turns.
+/// It turns with the bar it holds. A bar not in it is refused for that first.
 #[test]
 fn a_second_chuck_typed_to_sweep_down_to_the_bed_gives_no_file() {
     let p = |stands: f64| on(Some(60.0), Some(FarEnd::Chuck), Some(97.0), stands);
     let why = line("second chuck's", 48.5, 48.0);
     is_refused(&p(48.0), &why);
     is_clear(&p(48.51));
-    let held = in_second(turned_bar(all_round()), 4.0);
-    let mut low = p(48.0);
-    low.base.held = held.base.held;
-    is_refused(&low, &why);
+    for stands in [48.0, 48.51] {
+        let mut free = p(stands);
+        let bar = free.base.held.bar_mut().unwrap();
+        (bar.tailstock, bar.in_far_chuck) = (false, None);
+        is_refused(&free, NOT_IN_SECOND_CHUCK);
+    }
 }
 
 /// Taken as wide as the first, it is the first that is named.

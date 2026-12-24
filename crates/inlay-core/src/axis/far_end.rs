@@ -49,9 +49,14 @@ pub const NO_FAR_END: &str = "The bar's far end is said to be held, and the mach
 /// much of it is not said: how near a cut may come to its jaws hangs on it.
 pub const IN_FAR_CHUCK: &str = "How much of the bar is in the second chuck is not said, and it has no default: say how much of it the second chuck's jaws hold. No step is cut on the axis without it.";
 
+/// What refuses a step that cuts where the machine has a second chuck and the
+/// bar's far end is not said to be held, however much of it is said to be in
+/// that chuck: it stands somewhere along the axis, and could not be kept off.
+pub const NOT_IN_SECOND_CHUCK: &str = "The machine's settings have a second chuck at the far end of the 4th axis, and the bar is not said to be held in it: where that chuck stands is then not known. Hold the bar in it and say so, or set the far end to nothing if the chuck is taken off. No step is cut on the axis until then.";
+
 /// What stands at the far end of `bar` on `module`, and how wide it sweeps or
-/// is, mm. None where the bar's far end is free, or the machine has nothing
-/// there ([`unsaid`] then refuses).
+/// is, mm. None where the bar's far end is free, which beside a second chuck
+/// [`unsaid`] refuses, or the machine has nothing there.
 pub(super) fn standing(bar: &Bar, module: &Module) -> Option<(Widest, f64)> {
     match module.far_end {
         _ if !bar.tailstock => None,
@@ -68,12 +73,16 @@ pub(super) fn in_two_chucks(project: &Project) -> bool {
 }
 
 /// Why no step is cut on the bar of `project` for what holds its far end, in
-/// words. None on the bed, and where all of it is said and agrees. That the
-/// bar contradicts itself or the machine on a second chuck ([`contradicted`])
-/// is said before what is missing.
+/// words. None on the bed, and where all of it is said and agrees. That a
+/// second chuck stands there and the bar is not in it is said first, then that
+/// the bar contradicts itself or the machine on one ([`contradicted`]), and
+/// then what is missing.
 pub(super) fn unsaid(project: &Project) -> Option<String> {
     let bar = project.base.held.bar()?;
     let has = module_of(project).far_end;
+    if has == FarEnd::Chuck && !bar.tailstock {
+        return Some(NOT_IN_SECOND_CHUCK.to_string());
+    }
     if let Some(why) = bar.in_far_chuck.and_then(|holds| contradicted(bar, has, holds)) {
         return Some(why);
     }
@@ -84,14 +93,14 @@ pub(super) fn unsaid(project: &Project) -> Option<String> {
 }
 
 /// What refuses a step that cuts where the bar says `holds` mm of it are in a
-/// second chuck, 0 too, and its far end is not said to be held, or the
-/// machine `has` no second chuck there: the jaws may be there all the same,
+/// second chuck, 0 too, and the machine `has` none there, whether or not its
+/// far end is said to be held: the jaws may be there all the same,
 /// and nothing would be kept off them.
 fn contradicted(bar: &Bar, has: FarEnd, holds: f64) -> Option<String> {
     let holds = said(holds);
     if !bar.tailstock {
         return Some(format!(
-            "The bar says {holds} mm of it are in a second chuck, and its far end is not said to be held: say it is held, or take the {holds} mm out. No step is cut on the axis until then."
+            "The bar says {holds} mm of it are in a second chuck, and its far end is not said to be held: say it is held, or clear the {holds} mm said of the second chuck. No step is cut on the axis until then."
         ));
     }
     let there = match has {
@@ -107,8 +116,8 @@ fn contradicted(bar: &Bar, has: FarEnd, holds: f64) -> Option<String> {
 /// What a bar `long` long (None with no drawing) cannot hold of its far end,
 /// refused as the project is read. Only a bar in a second chuck of the
 /// machine is held to its length: with the far end free, or where the machine
-/// `has` no second chuck, the project is read, and its steps are refused for
-/// the stretch it says ([`contradicted`]).
+/// `has` no second chuck, the project is read, and its steps are refused
+/// ([`unsaid`]).
 pub(super) fn validate(bar: &Bar, has: FarEnd, long: Option<f64>) -> Result<(), String> {
     let Some(far) = bar.in_far_chuck else { return Ok(()) };
     if !(far.is_finite() && far >= 0.0) {

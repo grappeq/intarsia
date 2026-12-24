@@ -8,7 +8,8 @@
 //! is asked.
 //!
 //! What turns is the bar, the chuck, and a second chuck wherever the machine
-//! has one, whether or not this bar is held in it. The widest of them is held
+//! has one: a bar not held in it is refused before this is asked
+//! ([`super::far_end::unsaid`]). The widest of them is held
 //! against the bed, a sweep that is a default and not typed too. A tailstock
 //! does not turn.
 

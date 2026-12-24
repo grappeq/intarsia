@@ -46,6 +46,7 @@ mod second_chuck_contradicted;
 mod second_chuck_held;
 mod second_chuck_holder;
 mod second_chuck_mirrored;
+mod second_chuck_not_held;
 mod second_chuck_read;
 pub(crate) mod slant;
 mod slant_beside;

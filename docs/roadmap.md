@@ -127,7 +127,7 @@ Within a section the order is the order to take things in, where there is one.
       quarter angles and on the bed: refuse there too? Built: at a slant only.
     - A flat cleared with no ring, close to a part with no shapes of that angle, is refused
       by that part's box, which is larger than the part: keep? Built: refused.
-  - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 36 of the plan:
+  - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 37 of the plan:
     - A bar or a chuck that would hit the bed as it turns is refused, with no margin.
       Built on the careful side: confirm?
     - May a step be built without the height of the axis, with a warning? Built: no step
@@ -371,9 +371,9 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar or a chuck
     that would hit the bed is refused (the widest of the bar's circle and each chuck's
     sweep), a step is refused where what is said of a second chuck contradicts itself or
-    the machine, a cut right through says it comes out into air, the height of
-    the axis is said to the flat bottom of the nut that grips the tool, and the core knows
-    a second chuck.
+    the machine, or the machine has one and the bar is not said to be held in it, a cut
+    right through says it comes out into air, the height of the axis is said
+    to the flat bottom of the nut that grips the tool, and the core knows a second chuck.
   - **The second chuck on the screen.** Its settings and the bar's field wait on the
     owner's word on the mockup, and so does the picture by the height of the axis. If the
     page asks the bar's place as one number, the core is to refuse, with that screen, any
