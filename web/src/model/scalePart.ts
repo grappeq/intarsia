@@ -15,7 +15,7 @@ import type { Found } from "./notes";
 import { ownSize } from "./place";
 import type { ReadPart } from "./reader";
 import { partWords, replacedWords, seenBy } from "./replace";
-import { belowFault } from "./roomBelow";
+import { belowFault, SLACK } from "./roomBelow";
 import { LEAST_SCALE, MOST_SCALE, scaleOf, withScale, type PartOf } from "./scaledPart";
 import type { About } from "./turnPart";
 
@@ -55,9 +55,6 @@ export type PartScaled =
   | { how: "dropped" }
   /** It could not be scaled: nothing was changed. */
   | { how: "failed"; why: string };
-
-/** The least a lift is: the core's `SLACK` in `turn/place.rs`. A part lifted no more stands on the stock's bottom. */
-const SLACK = 1e-6;
 
 /** A scale without the last digits a sum or a division leaves, so that one size has one name. */
 export const tidyScale = (scale: number): number => Math.round(scale * 1e9) / 1e9;
@@ -100,6 +97,8 @@ export async function scalePart(to: Scaling, modelId: number, scale: number, abo
     const size = sizeFault(ownSize(part, before.body, before));
     if (size) return { how: "failed", why: `"${before.name}" cannot be this size: ${size}.` };
     got = await to.scaled(before, mine, part, wanted, about, (before.lift ?? 0) <= SLACK);
+    // Whatever the sum above left out, one that was off the bottom is not put down on it.
+    if ((before.lift ?? 0) > SLACK && (got.placed.lift ?? 0) <= SLACK) return { how: "failed", why: `"${before.name}" was not scaled. At this size it reaches the stock's bottom.` };
     found = await to.features(part, got.placed);
     const shapes = old.map(({ outer, holes, feature }) => ({ outer, holes, feature: feature! }));
     matched = await to.match(project, shapes, found.shapes, before, got.placed, about, got.about);

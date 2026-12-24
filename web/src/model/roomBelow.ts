@@ -5,11 +5,11 @@
 import type { PlacedModel } from "../core/types";
 import { scaleOf } from "./scaledPart";
 
-/** What is left under a part at the least, mm. */
-const LEFT = 0.001;
+/** What is left under a part at the least, mm: more than a round underside, read anew at each size, can lie lower by. */
+const LEFT = 0.02;
 
 /** A lift no larger is none: the core's `SLACK` in `turn/place.rs`. */
-const SLACK = 1e-6;
+export const SLACK = 1e-6;
 
 /** The scale at which a part, scaled about a point `z` above the stock's bottom, reaches the bottom; no end where it stands on it, or grows up only. */
 function reaches(model: PlacedModel, z: number): number {

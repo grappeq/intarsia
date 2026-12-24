@@ -198,6 +198,13 @@ describe.skipIf(!existsSync(wasmFile))("a part of another size, by the reader an
       expect(lifted.now()).toBe(was);
       for (const s of [1.99, 1]) scaled(await scalePart(lifted.to, 1, s, [80, 65, 10]));
       expect(lifted.model().lift).toBeCloseTo(5, 9);
+      // Nor where the core's own sum puts it on the bottom.
+      const down: Opened["to"]["scaled"] = async (...of) => {
+        const got = await lifted.to.scaled(...of);
+        return { ...got, placed: { ...got.placed, lift: 0 } };
+      };
+      expect(await scalePart({ ...lifted.to, scaled: down }, 1, 1.5, [80, 65, 10])).toMatchObject({ how: "failed", why: expect.stringContaining("reaches the stock's bottom") });
+      expect(lifted.model().lift).toBeCloseTo(5, 9);
       // From its bottom it grows up only.
       scaled(await scalePart(lifted.to, 1, 3, [80, 65, 5]));
       expect(lifted.model().lift).toBeCloseTo(5, 9);
