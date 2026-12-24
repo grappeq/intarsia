@@ -102,6 +102,7 @@ fn bar_of(part: &(Vec<Triangle>, Vec<PartFace>), at: P3, shape: BarShape, faces:
         name: "large.step".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at: [at[0] + from[0], at[1] + from[1]],
         lift: at[2] + from[2],

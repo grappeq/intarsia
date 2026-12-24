@@ -13,7 +13,7 @@ use std::rc::Rc;
 use crate::model::{Model, Triangle};
 #[cfg(test)]
 use crate::model::extent;
-use crate::project::{FeatureKind, PlacedModel, Project, Step, Task, Up};
+use crate::project::{FeatureKind, PlacedModel, Project, Step, Task};
 
 /// How far a part handed over may lie from where the project places it
 /// before it is taken for another placing of the part, mm.
@@ -190,19 +190,12 @@ pub(crate) fn sized(triangles: &[Triangle], placed: &PlacedModel) -> PlacedModel
 }
 
 /// What the triangles of a placed part, set in the stock, hang on: the
-/// file's fingerprint, the body, the side up, the turn, where it lies and
+/// file's fingerprint, the body, the side up, the tilt, the turn, where it lies and
 /// how high it is lifted. As [`crate::against::map_key`] is made, without
 /// the grid and the stock's thickness, which the triangles do not hang on.
 pub fn part_key(placed: &PlacedModel) -> String {
     let n = |v: f64| v + 0.0;
-    let up = match placed.up {
-        Up::PlusZ => "+z",
-        Up::MinusZ => "-z",
-        Up::PlusY => "+y",
-        Up::MinusY => "-y",
-        Up::PlusX => "+x",
-        Up::MinusX => "-x",
-    };
+    let up = crate::tilt::said(placed);
     let body = placed.body.map_or("all".to_string(), |b| b.to_string());
     format!(
         "{}|{body}|{up}|{:?}|{:?}|{:?}|{:?}",
@@ -283,6 +276,7 @@ pub fn not_at_hand(placed: &PlacedModel) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::Up;
     use crate::project::tests::sample_with_to_model;
 
     #[test]

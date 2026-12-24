@@ -14,12 +14,13 @@
 //!
 //! `a30:area@13.00,7.00,3.50/up+z,0,0,4.5,-7.794`
 //!
-//! which side of the file is up, how far the part is turned in its place,
+//! which side of the file is up, and after it the tilt of a tilted part
+//! (`+z~30~20`), how far the part is turned in its place,
 //! degrees, and where the lowest corner of its own box is in the same axes as
 //! the point, mm. None of it changes as the part is moved or lifted, nor as the
 //! bar is changed, so that a step keeps its shapes when they are written anew.
 //!
-//! **What follows from it** ([`is_there`]): the side up and the turn are the
+//! **What follows from it** ([`is_there`]): the side up, the tilt and the turn are the
 //! part's or are not, exactly. The placing says where the corner is in the bar,
 //! the bar and the angle where that is on the page and how high, and the point
 //! is as far from it as the key says. So all of the place is pinned by any one
@@ -29,7 +30,8 @@ use super::stood::on_page;
 use super::Slant;
 use crate::geom::Point;
 use crate::pieces::PIECE;
-use crate::project::{Feature, PlacedModel, Up};
+use crate::project::{Feature, PlacedModel};
+use crate::tilt::stands_as;
 
 /// How far a shape may be from where its part has it, along each axis, mm. Of
 /// it a key's hundredths are 0.005, and the thinning of its ring, which moves
@@ -37,29 +39,18 @@ use crate::project::{Feature, PlacedModel, Up};
 /// thousandth.
 const NEAR: f64 = 0.015;
 
-/// How far two turns in its place may differ and be one, degrees.
+/// How far two turns in its place, or two tilts, may differ and be one, degrees.
 const SAME_TURN: f64 = 1e-6;
 
 /// What stands before how a part stands, in a key.
 const STANDS: &str = "/up";
-
-fn up_said(up: Up) -> &'static str {
-    match up {
-        Up::PlusZ => "+z",
-        Up::MinusZ => "-z",
-        Up::PlusY => "+y",
-        Up::MinusY => "-y",
-        Up::PlusX => "+x",
-        Up::MinusX => "-x",
-    }
-}
 
 /// How the part placed as `placed` stands, as a key has it, the lowest corner
 /// of its own box at `corner` in the axes the key's point is in.
 pub(super) fn said(placed: &PlacedModel, corner: [f64; 3]) -> String {
     // Never "-0".
     let [x, y, z] = corner.map(|v| super::said((v * 1000.0).round() / 1000.0 + 0.0));
-    format!("{STANDS}{},{},{x},{y},{z}", up_said(placed.up), placed.turn.rem_euclid(360.0))
+    format!("{STANDS}{},{},{x},{y},{z}", crate::tilt::said(placed), placed.turn.rem_euclid(360.0))
 }
 
 /// `key` as `features` gives it with `stands` after what it says of the
@@ -96,7 +87,7 @@ pub(super) fn is_there(outer: &[Point], feature: &Feature, placed: &PlacedModel,
         return false;
     };
     let turned = (placed.turn - turn + 180.0).rem_euclid(360.0) - 180.0;
-    if up != up_said(placed.up) || turned.abs() > SAME_TURN {
+    if !stands_as(placed, up, SAME_TURN) || turned.abs() > SAME_TURN {
         return false;
     }
     // The corner the box is turned about, from the corner of the box round it

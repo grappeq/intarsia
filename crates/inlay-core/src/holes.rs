@@ -47,7 +47,8 @@ use serde::Deserialize;
 
 use crate::geom::Point;
 use crate::model::{Triangle, LEVEL};
-use crate::project::{PlacedModel, Up};
+use crate::project::PlacedModel;
+use crate::tilt::Stance;
 use crate::toolpath::P3;
 
 /// What a face of a part's file is.
@@ -152,7 +153,10 @@ pub fn fit(faces: &[PartFace], count: usize) -> bool {
 /// How a part is placed, as [`PlacedModel::place`] places its triangles,
 /// for the points and directions of its faces.
 pub struct Placing {
-    up: Up,
+    stance: Stance,
+    /// An axis is upright within this angle, radians: [`UPRIGHT`], or
+    /// [`UPRIGHT_TILTED`] for a part with a tilt.
+    pub(crate) upright: f64,
     sin: f64,
     cos: f64,
     low: P3,
@@ -165,14 +169,11 @@ impl Placing {
     /// The placing of `placed` for the file's `triangles`. None where there
     /// are none.
     pub fn of(placed: &PlacedModel, triangles: &[Triangle]) -> Option<Placing> {
-        let stood: Vec<Triangle> = triangles
-            .iter()
-            .map(|t| t.map(|p| placed.up.stand(p)))
-            .collect();
-        let (low, high) = crate::model::extent(&stood)?;
+        let (low, high) = placed.own_box(triangles)?;
         let (sin, cos, corner) = placed.turning(low, high);
         Some(Placing {
-            up: placed.up,
+            stance: placed.stance(),
+            upright: upright_within(placed),
             sin,
             cos,
             low,
@@ -184,7 +185,7 @@ impl Placing {
 
     /// A point of the file, where it lies in the stock.
     pub fn point(&self, p: P3) -> P3 {
-        let s = self.up.stand(p);
+        let s = self.stance.stand(p);
         let (x, y) = (s[0] - self.low[0], s[1] - self.low[1]);
         [
             x * self.cos - y * self.sin - self.corner[0] + self.at[0],
@@ -195,7 +196,7 @@ impl Placing {
 
     /// A direction of the file, as it points in the stock.
     pub fn direction(&self, d: P3) -> P3 {
-        let s = self.up.stand(d);
+        let s = self.stance.stand(d);
         [
             s[0] * self.cos - s[1] * self.sin,
             s[0] * self.sin + s[1] * self.cos,
@@ -235,6 +236,19 @@ pub struct Hole {
 /// A cylinder is upright, and a cone shares a hole's axis, within this
 /// angle, radians.
 pub(crate) const UPRIGHT: f64 = 0.5 * std::f64::consts::PI / 180.0;
+
+/// As [`UPRIGHT`], for a part with a tilt, whose holes lean by what it was
+/// turned by: a hole drilled upright through 100 mm is then under a
+/// hundredth of a millimetre off at its end. Wide enough for an angle typed
+/// to a hundredth of a degree that brings a sloping hole upright, and for one
+/// read from triangles of single precision.
+const UPRIGHT_TILTED: f64 = 0.005 * std::f64::consts::PI / 180.0;
+
+/// How near upright an axis or a wall of a part placed so must be to be so,
+/// radians.
+pub(crate) fn upright_within(placed: &PlacedModel) -> f64 {
+    if placed.tilt.is_some() { UPRIGHT_TILTED } else { UPRIGHT }
+}
 
 /// Two pieces of one hole's wall have their axes within this, and their
 /// radii, mm.
@@ -346,7 +360,7 @@ pub(crate) fn holes_in(reading: &Reading) -> (Vec<Hole>, Vec<String>) {
         };
         let d = unit(placing.direction(axis));
         let at = placing.point(at);
-        if d[2].abs() >= UPRIGHT.cos() {
+        if d[2].abs() >= placing.upright.cos() {
             // Its axis where it crosses the stock's bottom.
             let centre = [at[0] - d[0] / d[2] * at[2], at[1] - d[1] / d[2] * at[2]];
             match upright.iter_mut().find(|w| {
@@ -552,16 +566,23 @@ pub(crate) fn holes_in(reading: &Reading) -> (Vec<Hole>, Vec<String>) {
             }
         }
         if let Some(radius) = narrowest {
-            notes.push(format!(
-                "A hole {} mm wide at {}° to upright, near ({}, {}): it is not cut from above.",
-                mm(2.0 * radius),
-                mm(d[2].abs().acos().to_degrees()),
-                mm(line.at[0]),
-                mm(line.at[1])
-            ));
+            notes.push(leaning(radius, d[2].abs().min(1.0).acos(), [line.at[0], line.at[1]]));
         }
     }
     (found, notes)
+}
+
+/// What is said of a hole of `radius` whose axis is `lean` radians from
+/// upright, at `at` seen from above: it is no shape.
+pub(crate) fn leaning(radius: f64, lean: f64, at: Point) -> String {
+    let mm = millimetres;
+    format!(
+        "A hole {} mm wide at {}° to upright, near ({}, {}): it is not cut from above.",
+        mm(2.0 * radius),
+        mm(lean.to_degrees()),
+        mm(at[0]),
+        mm(at[1])
+    )
 }
 
 /// Whether a face agrees with its own triangles, `ts`, as placed: its
@@ -661,7 +682,7 @@ fn point_below(
             return None;
         };
         let d = unit(placing.direction(axis));
-        if d[2].abs() < UPRIGHT.cos() {
+        if d[2].abs() < placing.upright.cos() {
             return None;
         }
         let ts = &part[face.first..face.first + face.count];
@@ -1008,6 +1029,7 @@ impl<'a> Solid<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::Up;
     use crate::features::{features, features_with, Found};
     use crate::geom::fixtures::circle;
     use crate::model::fixtures::{band, cap, cap_down, counterbore, inside_out};
@@ -1021,6 +1043,7 @@ mod tests {
             name: "part.step".into(),
             body: None,
             up: Up::PlusZ,
+            tilt: None,
             turn,
             at,
             lift,

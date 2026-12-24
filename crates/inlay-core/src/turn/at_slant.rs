@@ -48,6 +48,7 @@ pub(super) fn lay(design: &mut Design, slant: Slant, first: [f64; 3], seen: [f64
         }
         *placed = PlacedModel {
             up: Up::PlusZ,
+            tilt: None,
             turn: 0.0,
             at: [low[0], low[1]],
             lift: low[2],

@@ -663,6 +663,7 @@ mod tests {
             name: "part.step".into(),
             body: None,
             up: Up::PlusZ,
+            tilt: None,
             turn: 0.0,
             at: [5.0, 5.0],
             lift: 0.0,

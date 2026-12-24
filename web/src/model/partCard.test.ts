@@ -619,6 +619,16 @@ describe("where a part lies, in one line of its card", () => {
     expect(partWhere({ up: "+x", at: [12.3456, -0.001], turn: -90 })).toBe("Right side up · X 12.35, Y 0 mm · turned -90° · on the bottom");
     expect(["-z", "+y", "-x"].map((up) => partWhere({ ...at, up: up as PlacedModel["up"] }).split(" · ")[0])).toEqual(["Bottom side up", "Back side up", "Left side up"]);
   });
+
+  it("says the simplest way of saying how a tilted part stands", () => {
+    // Y 120 is kept as X 180, Y 60, Z 180.
+    expect(partWhere({ ...at, tilt: [180, 60], turn: 180 }).split(" · ")[0]).toBe("Turned X 0°, Y 120°, Z 0°");
+  });
+
+  it("says a tilted part's three angles in place of the side up and the turn", () => {
+    expect(partWhere({ ...at, tilt: [0, 32.5], turn: 15 })).toBe("Turned X 0°, Y 32.5°, Z 15° · X 20, Y 30 mm · on the bottom");
+    expect(partWhere({ ...at, tilt: [12.3456, -0.001], lift: 3 })).toBe("Turned X 12.35°, Y 0°, Z 0° · X 20, Y 30 mm · 3 mm off the bottom");
+  });
 });
 
 describe("a click on a part's name in the layers", () => {

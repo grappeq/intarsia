@@ -9,7 +9,7 @@ use super::second_chuck::in_second;
 use super::words::whole;
 use super::*;
 use crate::post::carvera::{comment_line, lint_on_axis, MAX_LINE_LENGTH};
-use crate::project::{project_from_file_json, project_to_file_json};
+use crate::project::{project_from_file_json, project_to_file_json, PROJECT_FORMAT_VERSION};
 
 /// The bar of 60 mm, 15 of it in the chuck, with `base` and `axis` said too.
 fn with(base: Value, axis: Value) -> String {
@@ -21,7 +21,7 @@ fn with(base: Value, axis: Value) -> String {
     file.to_string()
 }
 
-/// Kept in version 25 as they are typed, and none of it written where none is
+/// Kept in the project's file as they are typed, and none of it written where none is
 /// said.
 #[test]
 fn what_is_said_of_the_far_end_is_read_and_written_back() {
@@ -30,7 +30,7 @@ fn what_is_said_of_the_far_end_is_read_and_written_back() {
         let read = project_from_file_json(&with(base, axis.clone())).unwrap();
         let text = project_to_file_json(&read);
         let written: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!((&written["formatVersion"], &written["project"]["machine"]["axis"]), (&json!(25), &axis));
+        assert_eq!((&written["formatVersion"], &written["project"]["machine"]["axis"]), (&json!(PROJECT_FORMAT_VERSION), &axis));
         assert_eq!((&written["project"]["base"]["inFarChuck"], &written["project"]["base"]["tailstock"]), (&json!(12.5), &json!(true)));
         assert_eq!(project_from_file_json(&text).unwrap(), read);
     }

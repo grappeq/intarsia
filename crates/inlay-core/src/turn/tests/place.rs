@@ -38,6 +38,7 @@ pub(crate) fn placings() -> Vec<PlacedModel> {
         name: "recessed".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 23.0,
         at: [7.013, 3.021],
         lift: 0.0,

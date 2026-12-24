@@ -81,6 +81,7 @@ fn checked() -> (Project, Maps) {
         name: "part 1".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at: [20.0, 10.0],
         lift: 0.0,

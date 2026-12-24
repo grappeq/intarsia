@@ -140,18 +140,33 @@ export function FilletIcon() {
 const ARRANGE_ICONS = {
   undo: <path d="M7 5L3 9l4 4M3 9h9a5 5 0 0 1 0 10h-2" transform="translate(0 -2)" />,
   redo: <path d="M13 5l4 4-4 4M17 9H8a5 5 0 0 0 0 10h2" transform="translate(0 -2)" />,
-  turnLeft: (
+  // The modes' icons: Move's goes above Rotate's, Scale's below it.
+  // Four ways out from a small square: the Move mode.
+  move: (
     <>
-      <path d="M4 9a6 6 0 1 1 2 6.5" />
-      <path d="M4 4.5V9h4.5" />
+      <rect x="7.5" y="7.5" width="5" height="5" rx=".8" fill="currentColor" fillOpacity=".25" />
+      <path d="M10 5V1.8M8 3.6l2-1.9 2 1.9M10 15v3.2M8 16.4l2 1.9 2-1.9M5 10H1.8M3.6 8l-1.9 2 1.9 2M15 10h3.2M16.4 8l1.9 2-1.9 2" />
     </>
   ),
-  turnRight: (
+  // A cube in a circular arrow: the Rotate mode.
+  rotate: (
     <>
-      <path d="M16 9a6 6 0 1 0-2 6.5" />
-      <path d="M16 4.5V9h-4.5" />
+      <path d="M10 5.8l3.7 2.1v4.2L10 14.2l-3.7-2.1V7.9z" fill="currentColor" fillOpacity=".25" />
+      <path d="M6.3 7.9L10 10l3.7-2.1M10 10v4.2" />
+      <path d="M17.5 7.2A8 8 0 1 0 17.5 12.8" />
+      <path d="M17.9 2.9v4.4h-4.4" />
     </>
   ),
+  // A small square growing into a large one: the Scale mode.
+  scale: (
+    <>
+      <rect x="2.5" y="10.5" width="7" height="7" rx="1" fill="currentColor" fillOpacity=".25" />
+      <path d="M2.5 7V4a1.5 1.5 0 0 1 1.5-1.5h12A1.5 1.5 0 0 1 17.5 4v12a1.5 1.5 0 0 1-1.5 1.5h-3" strokeDasharray="2.2 2.6" />
+      <path d="M10.5 9.5L15 5M11.5 5H15v3.5" />
+    </>
+  ),
+  chain: <path d="M8.5 11.5a3 3 0 0 0 4.3 0l3-3a3 3 0 0 0-4.3-4.3l-1 1M11.5 8.5a3 3 0 0 0-4.3 0l-3 3a3 3 0 0 0 4.3 4.3l1-1" />,
+  chainOpen: <path d="M13 11.3l2.8-2.8a3 3 0 0 0-4.3-4.3L8.7 7M7 8.7l-2.8 2.8a3 3 0 0 0 4.3 4.3L11.3 13M5 3v2M3 5h2M15 17v-2M17 15h-2" />,
   mirrorX: (
     <>
       <path d="M10 2v16" strokeDasharray="2 2.4" />
@@ -178,6 +193,14 @@ const ARRANGE_ICONS = {
       <path d="M2 10h16" />
       <rect x="5" y="4" width="4" height="12" rx="1" fill="currentColor" fillOpacity="0.3" />
       <rect x="11.5" y="6.5" width="4" height="7" rx="1" fill="currentColor" fillOpacity="0.3" />
+    </>
+  ),
+  // The material seen from the side, with a part in the middle of its height.
+  centreZ: (
+    <>
+      <path d="M2 4h16v12H2z" strokeOpacity="0.5" />
+      <path d="M2 10h3M15 10h3" />
+      <rect x="6.5" y="7" width="7" height="6" rx="0.5" fill="currentColor" fillOpacity="0.3" />
     </>
   ),
   // The stock seen from the side, with a part in it: its top on the stock's top, or its bottom on the stock's bottom.
@@ -297,13 +320,6 @@ const ARRANGE_ICONS = {
     </>
   ),
   plus: <path d="M10 4v12M4 10h12" />,
-  more: (
-    <>
-      <circle cx="4.5" cy="10" r="1.3" fill="currentColor" stroke="none" />
-      <circle cx="10" cy="10" r="1.3" fill="currentColor" stroke="none" />
-      <circle cx="15.5" cy="10" r="1.3" fill="currentColor" stroke="none" />
-    </>
-  ),
   grip: (
     <>
       <circle cx="7.5" cy="5" r="1.2" fill="currentColor" stroke="none" />

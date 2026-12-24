@@ -29,6 +29,25 @@ pub fn union(regions: &[Region]) -> Vec<Region> {
         .collect()
 }
 
+/// [`union`] of many lists of regions that lie nearly on one another, as what
+/// a tool sweeps at each of its levels does: neighbours in the order given
+/// are merged in twos, then the results in twos, until one is left.
+///
+/// All at once, every edge that runs a hair beside another is cut where they
+/// cross, and with a hundred levels down the walls of a part that is on the
+/// square nowhere, 18,000 edges take minutes and over a gigabyte. Two at a
+/// time, what lies inside is gone before the next is met. The area is the
+/// same to the rounding a union makes.
+pub fn union_by_twos(mut lists: Vec<Vec<Region>>) -> Vec<Region> {
+    if lists.len() < 2 {
+        return union(&lists.concat());
+    }
+    while lists.len() > 1 {
+        lists = lists.chunks(2).map(|two| if two.len() > 1 { union(&two.concat()) } else { two[0].clone() }).collect();
+    }
+    lists.concat()
+}
+
 /// What is left of `subject` after cutting `clips` out of it: none, one or
 /// several regions.
 pub fn difference(subject: &Region, clips: &[Region]) -> Vec<Region> {
@@ -153,6 +172,34 @@ mod tests {
         ]);
         assert_eq!(out.len(), 1);
         assert!((total(&out) - 150.0).abs() < 1e-6);
+    }
+
+    /// Lists merged in twos cover what they cover merged at once: turned
+    /// boxes that shrink as levels do, with a hole and one apart. If this
+    /// fails, the marks of what a pocket cuts are not what it cuts.
+    #[test]
+    fn lists_merged_by_twos_cover_what_they_do_at_once() {
+        let level = |k: usize| {
+            let (s, c) = 0.61f64.sin_cos();
+            let turned = |ring: Ring| -> Ring { ring.iter().map(|p| [p[0] * c - p[1] * s, p[0] * s + p[1] * c]).collect() };
+            let (k, off) = (k as f64, 40.0 + k as f64);
+            let mut level = vec![Region::with_holes(
+                turned(rect(0.0, 0.7 * k, 30.0 - 0.3 * k, 20.0)),
+                vec![turned(rect_cw(12.0, 15.0, 14.0, 17.0))],
+            )];
+            level.push(Region::new(turned(rect(off, 0.0, off + 3.0, 5.0 + 0.1 * k))));
+            level
+        };
+        for count in [0, 1, 2, 3, 7, 16] {
+            let lists: Vec<Vec<Region>> = (0..count).map(level).collect();
+            let (at_once, by_twos) = (union(&lists.concat()), union_by_twos(lists));
+            assert_eq!(at_once.len(), by_twos.len(), "{count}");
+            assert_eq!(at_once.iter().map(|r| r.holes.len()).sum::<usize>(), by_twos.iter().map(|r| r.holes.len()).sum::<usize>());
+            let beyond = |a: &[Region], b: &[Region]| a.iter().map(|r| total(&difference(r, b))).sum::<f64>();
+            assert!(beyond(&at_once, &by_twos) < 1e-3 && beyond(&by_twos, &at_once) < 1e-3, "{count}");
+        }
+        // One list alone is made one shape too.
+        assert_eq!(union_by_twos(vec![vec![Region::new(rect(0.0, 0.0, 2.0, 2.0)), Region::new(rect(1.0, 0.0, 3.0, 2.0))]]).len(), 1);
     }
 
     #[test]

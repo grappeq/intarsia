@@ -93,7 +93,7 @@ fn both(size: Size, stood: Stood, part: &(Vec<Triangle>, Vec<PartFace>), steps: 
     let lie = stood.lie();
     assert_eq!(lie.up(), Face::Front);
     let turned_size = lie.inverse().size(flat_size);
-    let placing = PlacedModel { id: 1, fingerprint: "6".repeat(64), name: "plate.step".into(), body: None, up: Up::PlusZ, turn: 0.0, at: [18.0, 9.0], lift: 1.5, size: [1.0; 3] };
+    let placing = PlacedModel { id: 1, fingerprint: "6".repeat(64), name: "plate.step".into(), body: None, up: Up::PlusZ, tilt: None, turn: 0.0, at: [18.0, 9.0], lift: 1.5, size: [1.0; 3] };
     let seen = crate::parts::sized(&part.0, &placing);
     let under = placed_as_lying(&seen, lie.inverse(), flat_size).unwrap();
     let template = crate::build::tests::project().steps[0].clone();

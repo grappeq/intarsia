@@ -2,6 +2,7 @@
 // reader and the core, so that it can be tested.
 
 import type { Design, PlacedModel, Ring } from "../core/types";
+import { stanceOf } from "./stance";
 
 /** One piece of a part's outline from above: an outer ring, and the ways right through it. */
 export interface Outline {
@@ -10,11 +11,11 @@ export interface Outline {
 }
 
 /**
- * What a part's outline depends on, but for where the part lies: the model, the body, which side is up and how far it is turned. The
+ * What a part's outline depends on, but for where the part lies: the model, the body, how it stands (side up and tilt) and how far it is turned. The
  * outline is worked out once for these and moved to where the part is, so that moving a part costs nothing.
  */
 export function outlineKey(model: PlacedModel): string {
-  return [model.fingerprint, model.body ?? "all", model.up, model.turn ?? 0].join("|");
+  return [model.fingerprint, model.body ?? "all", stanceOf(model), model.turn ?? 0].join("|");
 }
 
 /** The model as it would lie with the corner of its box on the stock's corner: what its outline is worked out for. */

@@ -391,15 +391,15 @@ whose size follows from the shapes and the inlay's settings.
 
 **Add drawing or part**, in the bar above the drawing, puts the shapes of further files on the
 same stock; so does dropping files on the window. The shapes come in at their own size, in
-the middle of the stock, selected and with "Edit" switched on: drag them to their
-place. The stock keeps its size: shapes too large for it reach over its edges. "Replace the drawing",
+the middle of the stock, selected and with "Edit" switched on: press M and drag them to
+their place (see *Moving*). The stock keeps its size: shapes too large for it reach over its edges. "Replace the drawing",
 under "More", starts over with one file; what was made from the old drawing is removed.
 
 "Start with an empty stock", on the start screen, gives a stock of 200 x 150 mm without a
 drawing, to face it, to draw shapes on or to add drawings to.
 
 If a DXF or an Illustrator SVG comes in at the wrong size, the file's unit was not what
-the app took it for: switch to "Edit", select its shapes and type the right width.
+the app took it for: switch to "Edit", select its shapes, press S and type the right width.
 
 ### Editing the drawing
 
@@ -410,7 +410,7 @@ on the stock, and moving, resizing, turning and deleting them.
 
 While editing, a toolbar above the drawing holds what can be done to the selected
 shapes, as buttons with a symbol each (point at one to read what it does) and, under them,
-the selection's position and size as numbers. The panel at the side shows what is
+the selection's position as numbers. The panel at the side shows what is
 selected, the stock's size and the keys. "Pick shapes", or "Done editing" in the panel,
 goes back.
 
@@ -424,26 +424,23 @@ Selecting:
 - Click a shape to select it: that one outline, without what lies inside it. To take a
   part with everything in it, drag a box around it, or Shift-click its shapes. Shapes
   selected together move together.
-- Shift-click adds to the selection or takes away from it. Drag across empty space to
-  select what the box encloses. Click empty space, or press Escape, to clear it.
-- The size and position of the selection are shown under the drawing, and in the fields
-  X, Y, W and H of the toolbar. X and Y are the distances of its bottom-left corner from
-  the stock's.
+- Shift-click adds to the selection or takes away from it. Drag to select what the box
+  encloses, also starting on a shape or a part (with **Move** on, on one that is not
+  selected); with Shift or Ctrl it adds. Click empty
+  space, or press Escape, to clear it.
+- The size and position of the selection are shown under the drawing. X and Y of the
+  toolbar are the distances of its reference point from the stock's bottom-left corner;
+  the small grid of nine squares beside them chooses that point. W and H are in **Scale**.
 
 Changing the selection:
 
-- Drag it; hold Shift to keep the move straight. The arrow keys move it by 1 mm, or by
-  0.1 mm with Shift. Or type X and Y.
-- Drag the squares on its frame to resize it. A corner keeps the proportions, unless
-  Shift is held; a side stretches it one way. The opposite corner or side stays where it
-  is; with Ctrl held, the middle does.
-- Type W or H, or a percentage under "Scale by", which scales what is selected as it is now. "Keep proportions" decides whether the
-  other size follows. The small grid of five squares beside it chooses which point of the
-  selection stays where it is: a corner, or the middle.
-- Turn it by 90° either way or by any angle, or mirror it.
-- Centre it on the stock, across or up and down.
+- A drag moves nothing until **Move** is on (see *Moving* below). The arrow keys move the
+  selection by 1 mm, or by 0.1 mm with Shift. Or type X and Y.
+- Turn it with **Rotate** (see *Turning* below), resize it with **Scale** (see *Scaling*),
+  or mirror it.
+- Centre it across the material, along X or Y: a button of **Move**.
 - Copy it (Ctrl+D): the copy lands to its right.
-- Offset it: the button beside W and H opens a small form, a distance (2 mm to start, at
+- Offset it: the button beside X and Y opens a small form, a distance (2 mm to start, at
   most 1000 mm) and **Outwards** or **Inwards**. **Offset** makes new shapes that far outside or inside each
   selected shape, and selects them; the originals stay, and it is one step to undo. Each
   shape is offset on its own, as a filled area: outwards its outline grows and its holes
@@ -481,10 +478,78 @@ inside another on its layer becomes a hole in it, as if it had been drawn there.
 partly on top of each other, and filled shapes of an imported drawing stay whole where
 one covers another: the app does not cut one around the other. Shapes of one inlay are
 merged; two inlays over the same material only work cut one after the other, the second into
-the first once it is glued in. There is no snapping or aligning of one part to another.
+the first once it is glued in.
 
-In a narrow window the toolbar is shorter: turning by a typed angle and scaling by a
-percentage are behind its **⋯** button, and the "mm" after the number boxes is left out.
+In a narrow window the "mm" after the number boxes is left out.
+
+### Moving
+
+**Move**, the toolbar's button with four arrows, or the M key, moves what is selected,
+parts and drawn shapes. M, the button or Escape ends it; that Escape leaves the selection
+alone. It works in the drawing and in 3D.
+
+- **Handles.** A line from the reference point to a round handle for each axis: X red, Y
+  green, Z blue. A drag goes along that axis. Z is for parts, in 3D; seen from above it has
+  none.
+- **The thing itself.** Drag a selected shape or part: it goes across the material, never
+  up or down. Seen nearly level, it goes along X or Y only. In 3D, drawn shapes are moved
+  by their handles. Any other drag draws a box to select with, or in 3D turns the view.
+- **Steps.** The place in the field goes by whole mm. Shift goes by 10, Ctrl goes free. To
+  drag the thing itself by 10, press Shift once the drag has begun: a press with Shift
+  selects. A label says how far. Escape while the drag is held puts it back. One drag is one step to
+  undo.
+- **Catching.** Sides catch on sides and middles on middles, of the material and of what is
+  not selected, within 7 pixels and at most 2.5 mm. A part's bottom, top and middle catch
+  on the material's. A dashed line shows what caught. None with Shift or Ctrl.
+- **Bottom.** A part goes no lower than the material's bottom. With parts and shapes
+  selected, Z moves the parts alone.
+- **Fields and buttons.** X, Y and Z of the reference point, then **Centre X**, **Centre Y**
+  and **Centre Z across the material**, **Flush with the material's top** and **Sit on the
+  material's bottom**. The last three are there where the drawing has a part.
+
+### Turning
+
+**Rotate**, the toolbar's button with a cube in a circular arrow, or the R key, turns what is
+selected, parts and drawn shapes. R, the button or Escape ends it; that Escape leaves the
+selection alone.
+
+- **Handles.** A ring about each axis has a round handle to drag, in the drawing and in 3D.
+  Seen from above, the X and Y rings are lines.
+- **Steps.** A drag goes by whole degrees and catches within 3° of every 45°. Shift goes by
+  15°, Ctrl goes free. A label by the handle says the change. Escape while a handle is held
+  puts the drag back.
+- **Fields.** X, Y and Z take the place's row, and any angle can be typed. They
+  are turns about the stock's X, then Y, then Z, from how the part's file has it.
+- **Reference point.** The rings are centred on it and things turn about it. It is taken when
+  Rotate is turned on and when the point or the selection changes, and stays between turns,
+  so that turns there and back end where they began.
+- **On the bottom.** A part that stands on the stock's bottom stands on it after a turn, and
+  none goes below it.
+- **Z only.** Drawn shapes, and several things at once, turn about Z only.
+- **Sit on a face.** In 3D, click a flat face of one part: it is turned the shortest way that
+  puts that face down, onto the stock's bottom.
+- **Shapes.** A part that stands another way has its shapes worked out anew; a step that held
+  one may then find it lost, which a notice says, and undo turns it back. A floor or a hole
+  that ends up tilted is not found as one.
+
+### Scaling
+
+**Scale**, the toolbar's button with a small square growing into a large one, or the S key,
+changes the size of the selected drawn shapes. S, the button or Escape ends it; that Escape
+leaves the selection alone.
+
+- **Chain.** Closed, as it is at first, the proportions are kept and there is one handle.
+  Click it open: width, height and the corner each have a handle.
+- **Handles.** A round handle to drag, in the drawing and in 3D. The reference point stays
+  where it is.
+- **Steps.** With the chain closed a drag goes by whole percent, with it open by whole mm.
+  Both catch at 50%, 100%, 150% and so on. Shift goes by 10, Ctrl goes free. Escape while a
+  handle is held puts the drag back.
+- **Fields.** W, H and a percentage take the place's row. With the chain closed a typed
+  width or height takes the other with it. No side goes under 0.5 mm.
+- **100%** is the size when Scale was turned on or the selection last changed. Type 100 to
+  go back. With width and height scaled apart the field shows a dash.
+- **A part** keeps its size: W, H and Tall are only shown.
 
 ### Drawing shapes
 
@@ -513,8 +578,8 @@ gives the shape's size as you drag.
 The panel beside the drawing shows the mouse and keys of what is being done: of the tool
 chosen, of the selection, or of picking shapes.
 
-The shape comes in selected and the tool is put away, so that its exact size and place
-can be typed in W, H, X and Y at once. Choose the tool again for the next one, or copy
+The shape comes in selected and the tool is put away, so that its place can be typed in X
+and Y at once, and its size in W and H after S (**Scale**). Choose the tool again for the next one, or copy
 the shape with Ctrl+D.
 
 A drawn shape is an outline like any imported one, and from then on it is nothing more:
@@ -1018,35 +1083,24 @@ with the part and cannot be changed one by one. **Add a part…**, under the **+
 #### Placing a part
 
 A part is placed under **Edit**, as drawn shapes are. A click on any of its shapes, its
-outline or its name selects the whole part: one box, its name and size beside it, and no
-handles, since a part keeps its size. Shift-click and a box dragged round it add it to
+outline or its name selects the whole part: one box, its name and size beside it. A part
+keeps its size. Shift-click and a box dragged round it add it to
 what is selected, and a selection may hold parts and drawn shapes together; Ctrl+A takes
 the parts too. A click on a part's name in **Layers** does the same, outside Edit too, where
 it opens Edit with the part selected (not while a step is open), and shows the part's layer
 first where it is hidden. On the drawing a part whose layer is hidden is not selected.
 
-- **Moving**: drag it, or nudge it with the arrow keys. **X** and **Y** are of the point of
+- **Moving**: with **Move** (see *Moving*), or nudge it with the arrow keys. **X** and **Y** are of the point of
   the selection's box chosen in the 3 by 3 grid. **Z** is the part's height in the stock,
   0 at the stock's top and less below it, of its top, middle or bottom as its own three
   points choose: a part on the bottom of 12 mm stock is at Z −12 of its bottom. A part
-  goes no lower than the bottom. **W**, **H** and **Tall** are shown and not typed.
-- **Turning** reads *about X, Y and Z*. About Z a part turns by quarter turns or by the
-  angle typed, alone or with drawn shapes, which then stay where they lie on it. About X
-  and Y one part alone turns by quarter turns, and its shapes are worked out anew; a step
-  that held one of them may then find it lost, which a notice says, and undo turns it back.
-  What stays put is the chosen point of the box, and for X and Y the chosen point of the
-  part's height too, but a part that stands on the stock's bottom stands on it after. A
-  lifted part that a turn would put under the bottom is held on the bottom, and stays there
-  after: four turns bring a part back to where it began only where none of them held it.
-- **In 3D**, under **Edit**, a click on a part selects it (Shift or Ctrl adds it, a click on
-  nothing clears the selection), and one part alone has three rings round it, red for X,
-  green for Y and blue for Z, each with two arrows on it. A click on an arrow turns the part a
-  quarter the way the arrow points, as the toolbar's button does, and the part is seen to swing
-  round first; hover on an arrow says which turn it is, or why it is greyed. The rings are for
-  the mouse: the toolbar is the way by keyboard.
-- **Flush with the stock's top** puts each part's top at Z 0; **Sit on the stock's
-  bottom** stands it on the bottom. Each is greyed where it is so already. The centre
-  buttons centre the whole selection.
+  goes no lower than the bottom. **W**, **H** and **Tall** are shown in **Scale** and not typed.
+- **Turning** is **Rotate** (see *Turning*). A part's row in **Layers** says the side that is
+  up, or its three angles where it is tilted.
+- **Flush with the material's top** puts each part's top at Z 0; **Sit on the material's
+  bottom** stands it on the bottom; **Centre Z** puts its middle at half the thickness, and
+  is greyed for a part taller than the material. Each is greyed where it is so already.
+  **Centre X** and **Centre Y** centre the whole selection. All are in **Move**'s row.
 - **Copy beside** (Ctrl+D) places the same STEP file again beside it, with its own shapes
   on its own layer; **Delete** takes the part away with its shapes, asking first where a
   step uses them. Delete is refused only where it would leave nothing on the stock.
@@ -1054,10 +1108,9 @@ first where it is hidden. On the drawing a part whose layer is hidden is not sel
   **Write the shapes anew** (for a project from before that had none, or shapes from an
   older app), and the choice of body where the file has several.
 
-Mirror, scale, the size fields and **Keep only** are greyed while a part is in the
-selection, and turning about X and Y while it holds more than one part or drawn shapes,
-while the STEP file is not read, and while the shapes are being written: the title says
-why. In **Layers** a part's row is the part: its name, how many shapes it has, and its eye,
+Mirror and **Keep only** are greyed while a part is in the selection, and **Scale** has
+no handles then. Rotate is greyed for a part alone while its STEP file is not read and while its
+shapes are being written: the title says why. In **Layers** a part's row is the part: its name, how many shapes it has, and its eye,
 which hides or shows it. The chevron before it opens the row on its size, where it lies in
 one line, its marks and what the stock came to for it; a part selected alone has its row
 opened, and several rows may be open. Closed, the row of a part with something to mend has a
@@ -1131,7 +1184,7 @@ that are alike and cut alike, and an edit of it is an edit of them all (below):
 - "nothing to cut", with why when you point at it: such a shape is left out, and the file
   says so;
 - "was 5", "was through" or "was 2 to 5 mm" after the numbers, where the shape is cut
-  otherwise than when the step was last generated, as when the part's file, its side up,
+  otherwise than when the step was last generated, as when the part's file, its side up or angles,
   a start or an end typed or the stock's thickness changed since; a chamfer's row says
   "changed", with what it was when you point at it. The step's line in the list says
   "changed" too. A shape added to the step since, or one that had nothing to cut then and
@@ -1428,7 +1481,7 @@ for a chamfer to bevel:
   **Write the shapes anew**, under **Its file**, finds them.
 
 **New version of the file…**, under **Its file** with the part selected in Edit, brings a changed STEP file of it. The part
-keeps its side up, turn, lift and body, and is placed so that the file's origin stays where
+keeps its side up or angles, turn, lift and body, and is placed so that the file's origin stays where
 it was on the stock; where the new file has no such body, the part is all of it, and the
 notice says so. Its shapes are worked out anew and matched to the old ones: a shape found
 again keeps its number, and a step that holds it cuts it as the new file has it. A shape not

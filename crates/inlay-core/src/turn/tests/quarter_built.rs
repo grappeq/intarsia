@@ -192,6 +192,7 @@ fn a_part_is_not_checked_on_an_edge_and_says_so() {
         name: "part 1".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at: [20.0, 10.0],
         lift: 0.0,

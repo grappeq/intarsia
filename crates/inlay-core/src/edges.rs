@@ -65,6 +65,11 @@
 //! concave corner, is the bottom of its triangles and never a piece, nor is
 //! an edge that looks down, nor one under something of the part.
 //!
+//! **Of a tilted part** ([`crate::tilt`]) an edge is upright, and its top
+//! level, only within what a hole of it is upright within: a bevel or a
+//! rounding that leans by more is no edge, and is named ([`lean`]), and a
+//! sharp rim of a wall that does is no plain edge.
+//!
 //! **Not reached from above**: what looks down, above the part's bottom,
 //! and what looks up under something of the part higher, by its area.
 //!
@@ -86,6 +91,9 @@ use crate::holes::{cross, dot, norm, unit, z_range, FaceKind, Reading, UPRIGHT};
 use crate::model::Triangle;
 use crate::project::{EdgeShape, Side};
 use crate::toolpath::P3;
+
+mod lean;
+pub use lean::leaning_note;
 
 /// A level edge, as it lies in the stock.
 #[derive(Debug, Clone, PartialEq)]
@@ -238,7 +246,8 @@ struct Candidate {
 /// reached from above and its sloped or curved faces.
 pub(crate) fn edges_in(reading: &Reading) -> Seen {
     let (faces, placing) = (reading.faces, reading.placing);
-    let sin = UPRIGHT.sin();
+    // What looks up, down or level, within what the part is upright within.
+    let sin = placing.upright.sin();
     // Which way each face's triangles look, as they are wound: out of the
     // part, or into it. None where the solid does not say.
     let looks: Vec<Option<f64>> = faces
@@ -300,12 +309,17 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     // the solid.
     let told = reading.told.borrow().clone();
     let mut candidates: Vec<Candidate> = Vec::new();
+    // Told of a tilted part as of any other, and then those that lean set
+    // aside, so that they can be named: how many, and by how much at most.
+    let leaning = lean::Leaning::of(reading);
+    let mut leant = (0usize, 0.0f64);
+    let nearly = UPRIGHT.sin();
     for (i, face) in faces.iter().enumerate() {
         if told[i] || looks[i].is_none() {
             continue;
         }
         let triangles = outward(i);
-        if triangles.is_empty() || triangles.iter().any(|(_, n, _)| n[2] < -sin) {
+        if triangles.is_empty() || triangles.iter().any(|(_, n, _)| n[2] < -nearly) {
             continue;
         }
         let ts: Vec<Triangle> = triangles.iter().map(|t| t.0).collect();
@@ -316,7 +330,7 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
         let axis = face.axis.map(|a| unit(placing.direction(a)));
         let at = face.at.map(|a| placing.point(a));
         let up = |d: &P3| d[2].abs() >= UPRIGHT.cos();
-        let level = |d: &P3| d[2].abs() <= sin;
+        let level = |d: &P3| d[2].abs() <= nearly;
         // The side of the face its centre of curvature is on, at a point.
         let convex = |centre: &dyn Fn(P3) -> P3| {
             triangles.iter().all(|(t, n, _)| {
@@ -329,11 +343,11 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
             FaceKind::Plane => {
                 let nz = triangles.iter().map(|(_, n, a)| n[2] * a).sum::<f64>()
                     / triangles.iter().map(|(_, _, a)| a).sum::<f64>();
-                (nz > sin && nz < UPRIGHT.cos()).then(|| Shaped::Bevel(nz.asin().to_degrees()))
+                (nz > nearly && nz < UPRIGHT.cos()).then(|| Shaped::Bevel(nz.asin().to_degrees()))
             }
             FaceKind::Cone => {
                 let upright = axis.is_some_and(|d| up(&d));
-                let all_up = triangles.iter().all(|(_, n, _)| n[2] > sin && n[2] < UPRIGHT.cos());
+                let all_up = triangles.iter().all(|(_, n, _)| n[2] > nearly && n[2] < UPRIGHT.cos());
                 (upright && all_up).then(|| {
                     let semi = face
                         .semi_angle
@@ -379,12 +393,22 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
         if matches!(shaped, Shaped::Bevel(a) if a < LEAST_BEVEL - 1e-9) {
             continue;
         }
+        let lean = leaning.as_ref().and_then(|l| l.lean(face, &triangles, top, floor));
+        // One that leans by more than a little ends as no level edge does.
+        if let Some(lean) = lean.as_ref().filter(|l| l.an_edge) {
+            leant = (leant.0 + 1, leant.1.max(lean.by));
+            continue;
+        }
         if let Shaped::Rounding(r) = shaped {
             if (top - floor - r).abs() > QUARTER {
                 continue;
             }
         }
         if !ends_as_an_edge(reading, &triangles, top, floor) {
+            continue;
+        }
+        if let Some(lean) = lean {
+            leant = (leant.0 + 1, leant.1.max(lean.by));
             continue;
         }
         candidates.push(Candidate {
@@ -562,7 +586,7 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
                 .map(unit)
                 .collect();
             let upright = normals.iter().all(|n| n[2].abs() <= sin);
-            let flat = normals.iter().all(|n| n[2].abs() >= UPRIGHT.cos());
+            let flat = normals.iter().all(|n| n[2].abs() >= placing.upright.cos());
             !normals.is_empty() && !upright && !flat
         })
         .map(|(i, _)| i)
@@ -572,6 +596,9 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     let mut notes = Vec::new();
     if in_part > 0 {
         notes.push(edge_in_part(in_part));
+    }
+    if leant.0 > 0 {
+        notes.push(leaning_note(leant.0, leant.1));
     }
     if unreached >= 0.01 {
         notes.push(unreached_note(unreached));
@@ -841,7 +868,7 @@ struct Piece {
 /// The plain edges of a part read by `reading`: see the module's words.
 fn plain_edges(reading: &Reading) -> Vec<Edge> {
     let solid = reading.solid();
-    let sin = UPRIGHT.sin();
+    let sin = reading.placing.upright.sin();
     let d = BESIDE;
     let mut pieces: Vec<Piece> = Vec::new();
     for t in reading.part {
@@ -1222,7 +1249,7 @@ fn rim_filled(reading: &Reading, top: f64, bands: &[(f64, Vec<Region>)]) -> Rim 
         }
         let n = winding(t);
         let l = norm(n);
-        if l < 1e-12 || n[2].abs() < cos * l {
+        if l < 1e-12 || n[2].abs() < cos * l || !lean::level(reading.placing, t) {
             continue;
         }
         let c = centroid(t);
@@ -1856,6 +1883,7 @@ pub(crate) mod tests {
     use crate::model::fixtures::{band, cap, cap_down, inside_out};
     use crate::project::{FeatureKind, PlacedModel, Up};
 
+    mod leaning;
     mod slopes;
 
     fn placing(up: Up, turn: f64, at: [f64; 2], lift: f64) -> PlacedModel {
@@ -1865,6 +1893,7 @@ pub(crate) mod tests {
             name: "part.step".into(),
             body: None,
             up,
+            tilt: None,
             turn,
             at,
             lift,
@@ -3272,6 +3301,7 @@ pub(crate) mod tests {
     fn every_note_of_edges_is_of_its_own_kind() {
         for (note, marker) in [
             (edge_in_part(2), "not cut by a chamfer"),
+            (leaning_note(2, 0.007), "lean"),
             (unreached_note(790.4), "Not reached from above:"),
             (unreached_note(0.2), "under 1 mm²"),
             (sloped_note(12, 0, 3, true), "Sloped or curved:"),
@@ -3703,10 +3733,11 @@ pub(crate) mod tests {
 
     /// [`chamfered`] with the part turned by `turn` degrees.
     fn chamfered_turned(made: &Made, thickness: f64, bit: crate::tools::Tool, turn: f64) -> Chamfered {
-        let placed = PlacedModel {
-            id: 1,
-            ..placing(Up::PlusZ, turn, [10.0, 10.0], 0.0)
-        };
+        chamfered_placed(made, thickness, bit, placing(Up::PlusZ, turn, [10.0, 10.0], 0.0))
+    }
+
+    /// [`chamfered`] with the part placed as `placed` says.
+    fn chamfered_placed(made: &Made, thickness: f64, bit: crate::tools::Tool, placed: PlacedModel) -> Chamfered {
         let found = made.found(&placed);
         let mut project = crate::project::tests::sample_with_model_shapes();
         project.base.thickness = thickness;
@@ -3751,7 +3782,11 @@ pub(crate) mod tests {
 
     /// [`carved`] with the part turned by `turn` degrees.
     fn carved_turned(made: &Made, built: &crate::build::Built, bit: &crate::tools::Tool, thickness: f64, edges: &[&Found], turn: f64) -> (f64, f64) {
-        let placed = placing(Up::PlusZ, turn, [10.0, 10.0], 0.0);
+        carved_placed(made, built, bit, thickness, edges, &placing(Up::PlusZ, turn, [10.0, 10.0], 0.0))
+    }
+
+    /// [`carved`] with the part placed as `placed` says.
+    fn carved_placed(made: &Made, built: &crate::build::Built, bit: &crate::tools::Tool, thickness: f64, edges: &[&Found], placed: &PlacedModel) -> (f64, f64) {
         let laid = placed.place(&made.triangles);
         let solid = crate::holes::Solid::new(&laid);
         // Where the axis is, every tenth of a millimetre along the moves.

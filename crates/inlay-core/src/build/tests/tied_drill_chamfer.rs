@@ -13,7 +13,7 @@ fn a_chamfer_or_a_drilling_tied_to_the_model_is_refused_for_what_its_shapes_cann
     p.steps.iter_mut().find(|s| s.id == "m-drill").unwrap().region_ids.push(16);
     let said = build(&p, "m-drill", Part::Pocket).unwrap_err();
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("not in the part's new STEP file (shape 16)"));
+    assert!(said[0].contains("not on the part as it now is (shape 16)"));
     let ids = vec!["m-drill".to_string()];
     assert!(build_combined(&p, &ids).is_err());
 }

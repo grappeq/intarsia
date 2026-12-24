@@ -2,7 +2,9 @@
 // triangles body by body, and a placed part is of all of them together or of
 // one. Free of the window, the reader and the core, so that it can be tested.
 
+import type { PlacedModel } from "../core/types";
 import type { ReadPart } from "./reader";
+import { stoodBoxOf } from "./stance";
 import { TURN, type Up } from "./turn";
 
 type Bodied = Pick<ReadPart, "triangles" | "starts" | "size">;
@@ -61,14 +63,23 @@ function stoodBox([low, high]: [P3, P3], up: Up): [[number, number], [number, nu
 
 /**
  * Where the corner of a body's box lies from the corner of the box of all of the part, along the stock's x and y, when the part
- * stands with `up` up and is turned by `turn` degrees: by so much a part that is made to be of that body alone is moved, so that the
+ * stands with `up` up, tilted by `tilt`, and is turned by `turn` degrees: by so much a part that is made to be of that body alone is moved, so that the
  * body stays where it lay among the others. Nothing for all of the part, and for a body without a triangle.
  */
-export function bodyOffset(part: Pick<ReadPart, "triangles" | "starts">, body: number | undefined, up: Up, turn = 0): [number, number] {
-  if (!bodyRange(part, body)) return [0, 0];
-  const [all, one] = [bodyBox(part, undefined), bodyBox(part, body)];
-  if (!all || !one) return [0, 0];
-  const [whole, mine] = [stoodBox(all, up), stoodBox(one, up)];
+export function bodyOffset(part: Pick<ReadPart, "triangles" | "starts">, body: number | undefined, up: Up, turn = 0, tilt?: PlacedModel["tilt"]): [number, number] {
+  const range = bodyRange(part, body);
+  if (!range) return [0, 0];
+  // Tilted, the triangles are stood: the corners of their box in the file's axes would stand for more than the part.
+  const stood = (which: readonly [number, number], name: number | undefined): [[number, number], [number, number]] | null => {
+    if (tilt) {
+      const box = stoodBoxOf(part.triangles, which, { up, tilt });
+      return box && [[box[0][0], box[0][1]], [box[1][0], box[1][1]]];
+    }
+    const box = bodyBox(part, name);
+    return box && stoodBox(box, up);
+  };
+  const [whole, mine] = [stood([0, part.triangles.length / 9], undefined), stood(range, body)];
+  if (!whole || !mine) return [0, 0];
   const angle = (turn * Math.PI) / 180;
   const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
   // The corners of a box, counted from the lowest corner of the whole as it stands, turned about that corner: the least of them

@@ -66,6 +66,7 @@ fn placed(part: &[Triangle]) -> PlacedModel {
         name: "part.step".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at: AT,
         lift: 0.0,

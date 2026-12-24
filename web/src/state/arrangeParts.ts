@@ -17,7 +17,6 @@
 import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
 import { allShapesOf, carrying, partLayer, shapesLost, withFeatures } from "../model/features";
 import { liftedTo, MOST_AWAY, movedBy, movedTo, removeModel, tidyTurn, withModel } from "../model/place";
-import { partTurnedAbout } from "../model/turnAbout";
 import { centreOnBoard, duplicateShapes, emptiedSteps, heldByPart, modelBox, moveOnBoard, placedBox, removeShapes, rotateOnBoard, type Box, type Placed } from "./arrange";
 
 /** Which point of the parts' height Z is of: their top, their middle or their bottom. */
@@ -84,7 +83,7 @@ export function selectionBox(design: Design, shapes: readonly number[], parts: r
 }
 
 /** A move of the parts held so that none goes further from the stock's corner than the core takes: one move that all of them make. */
-function heldMove(models: readonly PlacedModel[], dx: number, dy: number): [number, number] {
+export function heldMove(models: readonly PlacedModel[], dx: number, dy: number): [number, number] {
   for (const model of models) {
     dx = Math.min(MOST_AWAY - model.at[0], Math.max(-MOST_AWAY - model.at[0], dx));
     dy = Math.min(MOST_AWAY - model.at[1], Math.max(-MOST_AWAY - model.at[1], dy));
@@ -198,6 +197,12 @@ export function selectionTall(design: Design, parts: readonly number[]): number 
   return span && tidy(span[1] - span[0]);
 }
 
+/** A rise or fall of the parts held at the material's bottom and at the most the core takes: one that all of them make. */
+export function heldLift(models: readonly PlacedModel[], by: number): number {
+  const lifts = models.map((model) => model.lift ?? 0);
+  return Math.min(MOST_AWAY - Math.max(...lifts), Math.max(by, -Math.min(...lifts))) + 0;
+}
+
 /**
  * The selected parts raised or lowered so that their Z, of the point `ref`, is `z`: all by the same amount. They go no lower than
  * the stock's bottom, and no higher than the core takes: the lowest of them then sits on the bottom, or the highest at that height,
@@ -207,8 +212,7 @@ export function withSelectionZ(design: Design, parts: readonly number[], thickne
   const now = selectionZ(design, parts, thickness, ref);
   const models = partsIn(design, parts);
   if (now === null || !Number.isFinite(z)) return design;
-  const lifts = models.map((model) => model.lift ?? 0);
-  const by = Math.min(MOST_AWAY - Math.max(...lifts), Math.max(z - now, -Math.min(...lifts)));
+  const by = heldLift(models, z - now);
   if (by === 0) return design;
   let out = design;
   for (const model of models) out = withModel(out, model.id, (m) => liftedTo(m, (m.lift ?? 0) + by));
@@ -235,33 +239,29 @@ export function sitOnBottom(design: Design, parts: readonly number[]): Design {
   return out;
 }
 
-/** Whether every selected part is flush with the stock's top already, and whether every one sits on its bottom: both, for a part as tall as the stock. */
-export function alignHolds(design: Design, parts: readonly number[], thickness: number): { flush: boolean; sit: boolean } {
+/** The lift that puts a part's middle at half the material's thickness. */
+const centreLift = (model: PlacedModel, thickness: number) => tidy(Math.min(MOST_AWAY, Math.max(0, (thickness - model.size[2]) / 2)));
+
+/** Each selected part with its middle at half the material's thickness, each by itself. */
+export function centreInHeight(design: Design, parts: readonly number[], thickness: number): Design {
+  let out = design;
+  for (const model of partsIn(design, parts)) out = withModel(out, model.id, (m) => liftedTo(m, centreLift(m, thickness)));
+  return out;
+}
+
+/** Why a selection cannot be centred up and down: a part of it is taller than the material. Null where none is. */
+export const tallerThanMaterial = (design: Design, parts: readonly number[], thickness: number): string | null => (partsIn(design, parts).some((model) => model.size[2] > thickness) ? TALLER : null);
+
+/** Whether every selected part is flush with the material's top already, whether every one sits on its bottom (both, for a part as
+ * tall as the material), and whether every one is centred in its height. */
+export function alignHolds(design: Design, parts: readonly number[], thickness: number): { flush: boolean; sit: boolean; centre: boolean } {
   const models = partsIn(design, parts);
-  if (models.length === 0) return { flush: false, sit: false };
+  if (models.length === 0) return { flush: false, sit: false, centre: false };
   return {
     flush: models.every((model) => (model.lift ?? 0) === flushLift(model, thickness)),
     sit: models.every((model) => (model.lift ?? 0) === 0),
+    centre: models.every((model) => (model.lift ?? 0) === centreLift(model, thickness)),
   };
-}
-
-/**
- * A part turned a quarter about the stock's X or Y, ↺ for `sign` 1: another side up and its size anew (`partTurnedAbout`). What
- * stays put is the point `anchor` of its box, counted from the box's left and bottom, and the point `ref` of its height, held no
- * lower than the stock's bottom; but a part that stands on the stock's bottom stands on it after the turn too.
- */
-export function partTurnedInPlace(model: PlacedModel, axis: "x" | "y", sign: 1 | -1, anchor: readonly [number, number], ref: ZRef): PlacedModel {
-  const turned = partTurnedAbout(model, axis, sign);
-  const box = (m: PlacedModel): Placed => {
-    const b = partBox(m);
-    return { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1] };
-  };
-  const [x0, y0] = pointOf(box(model), anchor);
-  const [x1, y1] = pointOf(box(turned), anchor);
-  const placed = movedTo(turned, [turned.at[0] + x0 - x1, turned.at[1] + y0 - y1]);
-  // A part on the stock's bottom stays on it, whatever point of its height Z is of: four turns then come back to where they began.
-  const lift = model.lift ?? 0;
-  return lift === 0 ? placed : liftedTo(placed, lift + zFraction(ref) * (model.size[2] - turned.size[2]));
 }
 
 /** The parts that can be selected whose boxes lie wholly inside a box in the stock's millimetres: left, bottom, right, top. */
@@ -401,17 +401,18 @@ export const NOT_WITH_DRAWN = "Not with drawn shapes in the selection";
 export const NOT_READ = "Not while its STEP file is not read";
 export const WRITING = "Not while its shapes are being written";
 export const ALREADY = "Already so";
+export const TALLER = "Taller than the material";
 
 /** The tools of the bar that a part in the selection greys, each with why; null where it does not. */
 export interface PartGreyed {
-  /** W and H typed, Scale by, the handles of the box. */
+  /** The Scale mode: a part's size is only shown there. */
   size: string | null;
   mirror: string | null;
   keep: string | null;
   toLayer: string | null;
   /** Turning a quarter about the stock's X or Y: for one part alone, whose STEP file is read and whose shapes are not being written. */
   turnXY: string | null;
-  /** Flush with the stock's top, Sit on the stock's bottom, Z and Tall: for parts, greyed without one. */
+  /** Centre Z, Flush with the material's top, Sit on the material's bottom, Z and Tall: for parts, greyed without one. */
   align: string | null;
 }
 

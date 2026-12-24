@@ -40,14 +40,15 @@ export function edgeShifted<S extends Shape>(shape: S, by: Vec): S {
   return { ...out, feature };
 }
 
-/** Why a part has no shapes seen from an edge, as the core says it: turned in its place by other than whole quarter turns, or not standing inside the material with that edge up. */
-export type Unseen = "turned" | "outside";
+/** Why a part has no shapes seen from an edge, as the core says it: tilted, turned in its place by other than whole quarter turns, or not standing inside the material with that edge up. */
+export type Unseen = "tilted" | "turned" | "outside";
 
 /**
  * Whether the part, placed as `model` says in a material `size` large as it first lies, can be seen from `face`, an edge: the core's
  * `lying` for a lie that stands the material on an edge. Null where it can.
  */
-export function edgeUnseen(model: Pick<PlacedModel, "at" | "size" | "turn" | "lift">, face: Face, size: Vec): Unseen | null {
+export function edgeUnseen(model: Pick<PlacedModel, "at" | "size" | "turn" | "lift" | "tilt">, face: Face, size: Vec): Unseen | null {
+  if (model.tilt) return "tilted";
   const turn = model.turn ?? 0;
   if (Math.abs(turn - 90 * Math.round(turn / 90)) > 1e-9) return "turned";
   const lift = model.lift ?? 0;

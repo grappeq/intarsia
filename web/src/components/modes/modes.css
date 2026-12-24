@@ -1,0 +1,74 @@
+/* What every mode of the drawing's editing shares: its row in the toolbar, its round handles and labels in the drawing and in 3D,
+   and the reference point's dot. */
+
+/* A mode's row lies over the row of place and size, which is out of sight and gives it its height: the drawing does not move when
+   a mode is turned on. */
+.arrange-tools .mode-row {
+  align-content: flex-start;
+}
+
+.mode-handle {
+  cursor: grab;
+  touch-action: none;
+}
+.mode-handle:active {
+  cursor: grabbing;
+}
+.mode-handle .hit {
+  fill: transparent;
+}
+.mode-handle .disc {
+  fill: var(--surface);
+  stroke: var(--ring);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.mode-handle .arrow {
+  fill: var(--ring);
+}
+.mode-handle:hover .disc,
+.mode-handle.hot .disc {
+  fill: var(--ring);
+}
+.mode-handle:hover .arrow,
+.mode-handle.hot .arrow {
+  fill: var(--surface);
+}
+.mode-dot {
+  fill: var(--text);
+  pointer-events: none;
+}
+.mode-tag {
+  pointer-events: none;
+}
+.mode-tag rect {
+  fill: var(--text);
+}
+.mode-tag text {
+  fill: var(--surface);
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* In 3D. */
+.mode-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 600;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.mode-label[hidden] {
+  display: none;
+}
+
+.canvas-readout.under-handle {
+  visibility: hidden;
+}

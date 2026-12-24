@@ -1,0 +1,57 @@
+/* The Rotate mode: its row in the toolbar, and its rings in the drawing. The handles are `modes/modes.css`'s. */
+
+.rotate-angle {
+  display: inline-flex;
+}
+.rotate-angle.x .field-label {
+  color: var(--axis-x);
+  font-weight: 600;
+}
+.rotate-angle.y .field-label {
+  color: var(--axis-y);
+  font-weight: 600;
+}
+.rotate-angle.z .field-label {
+  color: var(--axis-z);
+  font-weight: 600;
+}
+.rotate-row .sit {
+  padding: 3px 9px;
+}
+.rotate-why {
+  font-size: 12px;
+}
+
+/* In the drawing. */
+.rotate-ring {
+  fill: none;
+  stroke: var(--ring);
+  stroke-width: 1.3px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.rotate-ring.hot {
+  stroke-width: 2.2px;
+}
+.rotate-rings .x {
+  --ring: var(--axis-x);
+}
+.rotate-rings .y {
+  --ring: var(--axis-y);
+}
+.rotate-rings .z {
+  --ring: var(--axis-z);
+}
+.rotate-sector {
+  fill: color-mix(in srgb, var(--ring) 16%, transparent);
+  pointer-events: none;
+}
+/* A part as it is shown while it is turned. */
+.rotate-shadow {
+  fill: color-mix(in srgb, var(--select) 30%, var(--surface));
+  stroke: var(--select);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+  pointer-events: none;
+}

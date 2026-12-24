@@ -638,10 +638,10 @@ input[aria-invalid="true"] {
   stroke: transparent;
   stroke-width: 12px;
   vector-effect: non-scaling-stroke;
-  cursor: move;
+  cursor: pointer;
 }
 .models .grip text {
-  cursor: move;
+  cursor: pointer;
 }
 .models .held > path:first-child {
   stroke-dasharray: 4 3;
@@ -819,9 +819,6 @@ input[aria-invalid="true"] {
 .canvas.sketching .line-hits path {
   cursor: crosshair;
 }
-.canvas.arranging .line-hits path {
-  cursor: move;
-}
 .region.line:hover {
   stroke-width: 4;
 }
@@ -859,7 +856,7 @@ input[aria-invalid="true"] {
   vector-effect: non-scaling-stroke;
 }
 .canvas.arranging .region.selected {
-  cursor: move;
+  cursor: pointer;
 }
 .canvas.dragging .region.selected {
   fill-opacity: 0.7;
@@ -2371,15 +2368,6 @@ button.pf-open:hover {
   vector-effect: non-scaling-stroke;
   pointer-events: none;
 }
-.handle {
-  fill: var(--surface);
-  stroke: var(--text);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-}
-.handle:hover {
-  fill: var(--select);
-}
 /* A shape while it is drawn */
 .canvas.sketching .region,
 .canvas.sketching .region.selected {
@@ -2693,9 +2681,6 @@ button.tool.danger {
   align-items: center;
   gap: 5px;
   margin-left: 6px;
-}
-.tool-number button {
-  padding: 3px 9px;
 }
 /* Which point of the selection stays put when it is resized */
 .anchor {
@@ -4048,11 +4033,6 @@ details.toolset[open] > summary {
 }
 .tool-row.numbers .field {
   margin: 0;
-}
-.tool-row.numbers button.ratio {
-  padding: 3px 7px;
-  font-size: 12px;
-  white-space: nowrap;
 }
 .tool-row.numbers .anchor {
   grid-template-columns: repeat(3, 10px);
@@ -6282,8 +6262,8 @@ button.layer-count.holds {
 }
 
 /* The editing toolbar in a narrow window. Beside the drawing the panel gives way while the drawing is edited: it
-   holds little then. The toolbar puts turning by an angle and scaling by a percentage behind a button, and, narrower
-   still, drops the "mm" and makes its number boxes smaller, so that it takes three rows where it took five. */
+   holds little then. The toolbar's buttons stand closer, and, narrower still, it drops the "mm" and makes its number
+   boxes smaller, so that it takes fewer rows. */
 @media (min-width: 801px) and (max-width: 1150px) {
   .panel.arrange-panel {
     flex-basis: clamp(260px, 30vw, 372px);
@@ -6292,19 +6272,7 @@ button.layer-count.holds {
 .arrange-tools {
   container-type: inline-size;
 }
-.arrange-tools .more-toggle {
-  display: none;
-}
 @container (max-width: 840px) {
-  .arrange-tools .more-toggle {
-    display: inline-flex;
-  }
-  .arrange-tools:not(.more) .tool-number {
-    display: none;
-  }
-  .arrange-tools .tool-number {
-    margin-left: 0;
-  }
   .arrange-tools > .tool-row {
     column-gap: 6px;
   }
@@ -6320,7 +6288,8 @@ button.layer-count.holds {
     display: none;
   }
   .arrange-tools .tool-row.numbers .field-input input {
-    width: 4em;
+    width: 4.6em;
+    padding-inline: 6px;
   }
   .arrange-tools .number-pair {
     gap: 4px;
@@ -7020,14 +6989,6 @@ button.check-line[aria-expanded="true"] {
   font-size: 13px;
 }
 
-/* Turning about X, Y and Z, where the drawing has a part: each pair of buttons after the axis it turns about. */
-.arrange-tools .axis-name {
-  align-self: center;
-  padding: 0 1px 0 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-}
 /* "Its file ▾", while one part alone is selected: a word, not a symbol. */
 .arrange-tools .tool.part-file {
   width: auto;

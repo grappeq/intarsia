@@ -5,10 +5,12 @@ import { sized } from "../state/axis";
 import { pickable } from "../state/layers";
 import { partsIn, partsKept, selectionWords } from "../state/arrangeParts";
 import { useApp, useDispatch } from "../state/store";
+import { useEditMode } from "../state/editMode";
 import { keysFor } from "./editKeys";
 import { KeysHelp } from "./KeysHelp";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
+import { howToDrag } from "./shapeDrag";
 import { useFit } from "./useFit";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
@@ -18,6 +20,8 @@ const mm = (v: number) => Math.round(v * 100) / 100;
  * selecting works, and the stock. The tools themselves are above the drawing.
  */
 export function ArrangePanel({ design }: { design: Design }) {
+  const mode = useEditMode();
+  const moving = mode === "move";
   const { project, selection, selectedParts, drawTool } = useApp();
   const dispatch = useDispatch();
   const [margin, setMargin] = useState(5);
@@ -56,7 +60,7 @@ export function ArrangePanel({ design }: { design: Design }) {
               ? "Drag on the stock to draw the shape. It comes in selected, so that its size and place can be typed."
               : !none
                 // A part may be selected on a stock with no drawn shapes.
-                ? `${count} selected. Drag ${selection.length + parts === 1 ? "it" : "them"}, or use the tools above the drawing.`
+                ? `${count} selected. ${howToDrag(moving, selection.length + parts === 1 ? "it" : "them")}, or use the tools above the drawing.`
                 : shapes === 0
                   ? "The stock has no shapes yet. Choose a shape under Draw, above the drawing, and drag it out on the stock."
                   : `Click a shape to select it. The drawing has ${shapes} shape${shapes === 1 ? "" : "s"}.`}
@@ -105,7 +109,7 @@ export function ArrangePanel({ design }: { design: Design }) {
 
         <section>
           <h3>Mouse and keys</h3>
-          <KeysHelp only={keysFor(drawTool, selection.length + parts)} />
+          <KeysHelp only={keysFor(drawTool, selection.length + parts, mode)} />
         </section>
       </div>
       <div className="generate-bar arrange-bar">

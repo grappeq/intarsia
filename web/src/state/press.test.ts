@@ -6,7 +6,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 
 import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
 import { newProject } from "./model";
-import { bandPicks, clickOf, dragBegins, pressDown, pressUp, pressedOn } from "./press";
+import { bandPicks, clickOf, pressDrags, pressHold, pressUp, pressedOn } from "./press";
 import { initial as start, reducer, type Action, type AppState } from "./store";
 
 const FP = "a".repeat(64);
@@ -64,42 +64,31 @@ describe("what a press takes", () => {
   });
 });
 
-describe("a press, a drag and letting go", () => {
-  it("selects what is not selected at once without Shift, so that it is dragged straight away", () => {
-    const down = pressDown({ id: 1, part: true }, false, [1], []);
-    expect(down.hold.was).toBe(false);
-    expect(down.now).toEqual([{ type: "clickPart", id: 1, add: undefined }]);
-    expect(run(editing(), down.now).selectedParts).toEqual([1]);
-    // Already selected, nothing is done until it is let go.
-    expect(pressDown({ id: 1, part: true }, false, [], [1]).now).toEqual([]);
+describe("a press and letting go", () => {
+  it("selects nothing at the press, only says whether what was pressed was selected", () => {
+    expect(pressHold({ id: 1, part: true }, false, [1], [])).toEqual({ on: { id: 1, part: true }, add: false, was: false });
+    expect(pressHold({ id: 1, part: true }, true, [], [1]).was).toBe(true);
+    expect(pressHold({ id: 1, part: false }, false, [1], []).was).toBe(true);
   });
 
-  it("with Shift does nothing until a drag, which adds what was pressed first", () => {
-    const down = pressDown({ id: 2, part: true }, true, [1], [1]);
-    expect(down.now).toEqual([]);
-    const begun = dragBegins(down.hold);
-    expect(begun.now).toEqual([{ type: "clickPart", id: 2, add: true }]);
-    expect(begun.hold.was).toBe(true);
-    // A second time it adds nothing more.
-    expect(dragBegins(begun.hold).now).toEqual([]);
+  it("let go unmoved is a click: what was pressed alone, with Shift added or taken away", () => {
+    const state = run(editing(), [{ type: "clickRegion", id: 1 }, { type: "clickPart", id: 2, add: true }]);
+    const click = (id: number, add: boolean) => run(state, pressUp(pressHold({ id, part: true }, add, state.selection, state.selectedParts)));
+    expect([click(1, false).selection, click(1, false).selectedParts]).toEqual([[], [1]]);
+    expect([click(1, true).selection, click(1, true).selectedParts]).toEqual([[1], [2, 1]]);
+    expect(click(2, true).selectedParts).toEqual([]);
+    expect(click(2, false).selectedParts).toEqual([2]);
+    // A click changes nothing of the drawing.
+    expect(click(1, false).undo.length).toBe(state.undo.length);
   });
 
-  it("let go after a drag moves the whole selection, shapes and parts, as one step", () => {
-    const state = run(editing(), [{ type: "clickRegion", id: 1 }, { type: "clickPart", id: 1, add: true }]);
-    const [move] = pressUp({ on: { id: 1, part: true }, add: false, was: true }, { dx: 5, dy: -2 }, state.selection, state.selectedParts);
-    const moved = run(state, [move]);
-    expect(moved.undo.length).toBe(state.undo.length + 1);
-    expect(moved.project.design!.models![0].at).toEqual([25, 28]);
-    expect(moved.project.design!.regions[0].outer[0]).toEqual([5, -2]);
-    expect(moved.project.design!.models![1]).toBe(plate);
-  });
-
-  it("let go without a drag: with Shift adds or takes away, without selects what was pressed alone", () => {
-    const hold = { on: { id: 2, part: true }, add: true, was: false };
-    expect(pressUp(hold, null, [], [])).toEqual([{ type: "clickPart", id: 2, add: true }]);
-    expect(pressUp({ ...hold, add: false, was: true }, null, [1], [1, 2])).toEqual([{ type: "clickPart", id: 2, add: undefined }]);
-    // Selected at the press, there is nothing more to do.
-    expect(pressUp({ ...hold, add: false, was: false }, null, [], [2])).toEqual([]);
+  it("dragged, drags the selection only where a mode drags and what was pressed was selected", () => {
+    const hold = (was: boolean, add: boolean) => ({ on: { id: 1, part: false }, add, was });
+    expect(pressDrags(hold(true, false), true)).toBe("selection");
+    expect(pressDrags(hold(true, true), true)).toBe("selection");
+    expect(pressDrags(hold(false, false), true)).toBe("box");
+    expect(pressDrags(hold(false, true), true)).toBe("box");
+    expect(pressDrags(hold(true, false), false)).toBe("box");
   });
 });
 

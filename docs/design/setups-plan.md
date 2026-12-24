@@ -1360,8 +1360,9 @@ holds: build by it and say in the report which sentence was stale.
 - With a second chuck, `base.inFarChuck` says how much of the bar its jaws hold, from
   the far end. It has no default, 0 is allowed, and no step that cuts is built while it
   is not said. With the bar said to be held and nothing at the far end, a step is refused.
-- The project file stays at version 25: the new fields are optional, and absent means
-  what it meant.
+- The second chuck, the wall and the back raise no version of the project file: the new
+  fields are optional, and absent means what it meant. (The file is at version 26 by
+  another line of work, the tilted part.)
 - `machine.axis` has defaults for the Air's module: the jaws' face 44 mm past X0, the
   chuck sweeping 50 mm, the tailstock 70 mm across, a bar up to 200 mm long sweeping
   92 mm,

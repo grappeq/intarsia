@@ -1,16 +1,21 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BuiltTab, Design, DesignRegion, Feature, Ring, Step } from "../core/types";
 import { clickRefusal, freeClicked, freeRun, modeOffered, onBoard, placeOnBoard, placesUsed, ringOutline, tabClicked, takesPlaces } from "../state/tabPlaces";
-import { addLine, addShape, boxOf, modelBox, partsLayer, stretchOnBoard, type Placed } from "../state/arrange";
+import { addLine, addShape, boxOf, modelBox, partsLayer, type Placed } from "../state/arrange";
 import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectionWords } from "../state/arrangeParts";
-import { bandPicks, bandShapes, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
+import { bandPicks, bandShapes, pressUp } from "../state/press";
 import { boxPath, outlinePath } from "../model/outline";
 import { shapeLabel } from "../model/features";
 import { isLevelPicked, levelLabel, levelsOf, pointedLevel, pointedWhole, pointingAt, stepPicked, wholePartOf, type Picked, type Target } from "../model/levels";
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { Parts3D } from "./Parts3D";
+import { MODES, useModeEnds, useModes } from "./modes";
+import { howToDrag, shapeDragBegins, shapePress, type EmptyPress, type ShapePress } from "./shapeDrag";
+import { keysOf } from "./modes/drag";
+import { flatSight, useDragHolder } from "./modes/Handle2D";
 import { useBringAsked } from "../state/bringAsk";
+import { useMovePreview } from "../state/moveMode";
 import { nothingClicked } from "../model/pickFace";
 import { SideView } from "./SideView";
 import type { Member } from "../model/depths";
@@ -124,11 +129,8 @@ interface View {
 type Press =
   /** The view dragged; `click` for a left press on nothing while shapes are picked, which clears them unless it `moved`. */
   | { kind: "pan"; x: number; y: number; view: View; click: boolean; moved: boolean }
-  /** A shape pressed, or while the drawing is edited a part: what it holds is in `hold`. */
-  | { kind: "shape"; x: number; y: number; hold: Hold; moved: boolean }
-  /** A handle of the selection's box: `hx`, `hy` say which, as fractions of the box from its left and bottom. */
-  | { kind: "handle"; x: number; y: number; hx: number; hy: number; box: Placed; moved: boolean }
-  | { kind: "empty"; x: number; y: number; add: boolean; moved: boolean; from: [number, number] }
+  | ShapePress
+  | EmptyPress
   /** Pressed with Shift while shapes are picked, on a shape or beside them: a drag draws a box, and a press let go at once is a click. */
   | { kind: "box"; x: number; y: number; moved: boolean; from: [number, number] }
   /** A drawing tool, pressed at `from` in the design's own millimetres. */
@@ -137,24 +139,10 @@ type Press =
   | { kind: "tabs"; x: number; y: number; moved: boolean; view: View };
 
 type Gesture =
-  | { kind: "move"; dx: number; dy: number }
-  /** Stretching by `fx`, `fy` about the point `anchor` of the box, counted from its left and bottom. */
-  | { kind: "resize"; fx: number; fy: number; anchor: [number, number]; box: Placed }
   | { kind: "band"; x0: number; y0: number; x1: number; y1: number }
   /** The outline being drawn, in the design's own millimetres; null while it is too small to be a shape. */
   | { kind: "draw"; ring: Ring | null };
 
-/** The handles of the selection's box, as fractions of the box from its left and bottom. */
-const HANDLES: [number, number][] = [
-  [0, 0],
-  [0.5, 0],
-  [1, 0],
-  [1, 0.5],
-  [1, 1],
-  [0.5, 1],
-  [0, 1],
-  [0, 0.5],
-];
 /** How near a point or a line the pointer has to be for a point of a line to snap to it, on the screen, px. */
 const SNAP = 8;
 /** The keys that change where a point of a line goes. */
@@ -164,22 +152,6 @@ const NOTHING = snapIndex([]);
 const NEAR_OUTLINE = 10;
 /** How near a placed tab's mark a click is to be on it, on the screen, px. */
 const ON_TAB_MARK = 8;
-/** Side of a handle on the screen, px. */
-const HANDLE = 9;
-/** The smallest a selection can be dragged to, mm. */
-const SMALLEST = 0.5;
-
-function handleCursor(hx: number, hy: number): string {
-  if (hx === 0.5) return "ns-resize";
-  if (hy === 0.5) return "ew-resize";
-  return hx === hy ? "nesw-resize" : "nwse-resize";
-}
-
-function handleName(hx: number, hy: number): string {
-  const side = [hy === 0 ? "bottom" : hy === 1 ? "top" : "", hx === 0 ? "left" : hx === 1 ? "right" : ""].filter(Boolean).join("-");
-  return `Resize from the ${side}${hx !== 0.5 && hy !== 0.5 ? " corner" : " side"}`;
-}
-
 const mm = (v: number) => fmt(Math.round(v * 100) / 100);
 
 export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
@@ -200,11 +172,16 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // The stock's thickness as the material lies for that side: the height its shapes' tops and floors are measured against.
   const lyingThick = thicknessLying(pickedLie, design, project.base.thickness);
   useSelectionOfFace();
+  const modes = useModes(design);
+  const canDrag = modes.on?.mode.name === "move";
+  useModeEnds();
   // A face that no side reaches, asked to be shown from a row of the part's detail, is shown in 3D.
   const unreachedShown = useUnreachedMark(project.id);
   const svg = useRef<SVGSVGElement>(null);
   const clip = useId();
   const press = useRef<Press | null>(null);
+  // A mode's drag of what is selected, begun by a press on it.
+  const body = useDragHolder();
   // A box was dragged while shapes are picked: the click that comes of letting go of it, on the shape it began and ended on, is none.
   const boxed = useRef(false);
   const [gesture, setGesture] = useState<Gesture | null>(null);
@@ -320,6 +297,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (unreachedShown) setPickSolid(true);
   }, [unreachedShown]);
   const camera = useRef<KeptCamera>({});
+  // A mode that waits for a click in 3D, as for a face to sit on, brings the 3D view.
+  const wants3d = modes.on?.now.wants3d ?? false;
+  useEffect(() => {
+    if (wants3d) setEditSolid(true);
+  }, [wants3d]);
   const hasModels = (design.models ?? []).length > 0;
   // A step of drawn shapes open shows the drawing, as long as it is open, unless 3D is asked for then: the choice kept stays.
   const drawnStep = drawnStepOpen(project.steps.find((j) => j.id === activeStepId), design);
@@ -336,6 +318,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
   const onEdgePage = edgePicked && !solid;
   const setSolid = (on: boolean) => {
+    MODES.forEach((mode) => mode.viewed?.(on));
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });
     if (edgePicked) return setEdgeSolid(on);
     if (arranging) return setEditSolid(on);
@@ -460,8 +443,6 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   }, [gesture]);
 
   const box = arranging ? selectionBox(design, selection, [...chosenParts]) : null;
-  // A part keeps its size: a selection that holds one has no handles to resize it by.
-  const resizable = chosenParts.size === 0;
 
   // What a point of a line snaps to: what is shown, looked up anew only when the drawing changes and a line is being drawn.
   const snaps = useMemo(() => {
@@ -544,12 +525,13 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   }, [drawing]);
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    // A second finger does nothing while what is selected is dragged.
+    if (body.held()) return;
     boxed.current = false;
     const hit = (e.target as Element).closest<SVGElement>("[data-region]");
     const id = hit ? Number(hit.dataset.region) : null;
     // While the drawing is edited a part is taken by its outline, its name or any of its shapes.
     const partHit = (e.target as Element).closest<SVGElement>("[data-part]");
-    const handle = (e.target as Element).closest<SVGElement>("[data-handle]");
     if (placing && e.button === 0) {
       press.current = { kind: "tabs", x: e.clientX, y: e.clientY, moved: false, view: viewNow.current };
       e.preventDefault();
@@ -585,33 +567,30 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         return;
       }
       press.current = { kind: "draw", x: e.clientX, y: e.clientY, moved: false, from };
-    } else if (arranging && e.button === 0 && handle && box && resizable) {
-      const [hx, hy] = HANDLES[Number(handle.dataset.handle)];
-      press.current = { kind: "handle", x: e.clientX, y: e.clientY, hx, hy, box, moved: false };
     } else if (arranging && e.button === 0) {
       // The second press of a double click that closed a line lands on the shape it made: it is no click on that shape.
       const closing = lastPoint.current;
       if (closing && e.timeStamp - closing.at < 400 && Math.hypot(e.clientX - closing.x, e.clientY - closing.y) < 6) return;
       const add = e.shiftKey || e.ctrlKey || e.metaKey;
-      const pressed = pressedOn(design, id, partHit ? Number(partHit.dataset.part) : null);
-      if (pressed) {
-        // Pressing on a shape or a part that is not selected picks it, so that it can be dragged at once.
-        const down = pressDown(pressed, add, selection, [...chosenParts]);
-        down.now.forEach(dispatch);
-        press.current = { kind: "shape", x: e.clientX, y: e.clientY, hold: down.hold, moved: false };
-      } else {
-        const from = toPicture(e.clientX, e.clientY);
-        if (!from) return;
-        press.current = { kind: "empty", x: e.clientX, y: e.clientY, add, moved: false, from };
-      }
+      const from = toPicture(e.clientX, e.clientY);
+      if (!from) return;
+      press.current =
+        shapePress(design, { region: id, part: partHit ? Number(partHit.dataset.part) : null, add, shift: e.shiftKey, selection, parts: [...chosenParts], x: e.clientX, y: e.clientY, from }) ??
+        { kind: "empty", x: e.clientX, y: e.clientY, add, moved: false, from };
     } else {
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
+  const moveBody = (e: React.PointerEvent) => {
+    const to = toPicture(e.clientX, e.clientY);
+    if (to) body.move(e.pointerId, to, keysOf(e));
+  };
+
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    const from = press.current;
+    if (body.held()) return moveBody(e);
+    let from = press.current;
     const matrix = svg.current?.getScreenCTM();
     if (!from && sketching) {
       // Before the first point too: where it would snap to is shown.
@@ -641,9 +620,16 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return;
       from.moved = true;
       if (from.kind === "shape") {
-        const begun = dragBegins(from.hold);
-        from.hold = begun.hold;
-        begun.now.forEach(dispatch);
+        const own = modes.on?.now.drag;
+        const next = shapeDragBegins(from, !!own);
+        if (next === "selection") {
+          // The mode's drag of what is selected.
+          const at = { shapes: selection, parts: [...chosenParts], pointer: from.from, sight: flatSight(height) };
+          press.current = null;
+          if (own && body.take(e.pointerId, undefined, (ended) => own(at, ended))) moveBody(e);
+          return;
+        }
+        from = press.current = next;
       }
       if (from.kind === "box") {
         boxed.current = true;
@@ -656,39 +642,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       setGesture({ kind: "draw", ring: drawnRing(drawTool, drawOptions, from.from, to, e.shiftKey, e.ctrlKey || e.metaKey || e.altKey) });
       return;
     }
-    if (from.kind === "handle") {
-      const { hx, hy, box: start } = from;
-      // Ctrl or Alt resizes about the middle; otherwise the opposite corner or side stays put.
-      const middle = e.ctrlKey || e.metaKey || e.altKey;
-      const anchor: [number, number] = middle ? [0.5, 0.5] : [1 - hx, 1 - hy];
-      const dx = (e.clientX - from.x) / matrix.a;
-      const dy = -(e.clientY - from.y) / matrix.d;
-      const factor = (h: number, a: number, d: number, size: number) => (h === 0.5 || size <= 0 ? 1 : Math.max(SMALLEST / size, 1 + d / ((h - a) * size)));
-      let fx = factor(hx, anchor[0], dx, start.width);
-      let fy = factor(hy, anchor[1], dy, start.height);
-      // A corner keeps the proportions; Shift lets width and height go their own ways.
-      if (hx !== 0.5 && hy !== 0.5 && !e.shiftKey) fx = fy = Math.max(fx, fy);
-      setGesture({ kind: "resize", fx, fy, anchor, box: start });
-      return;
-    }
-    if (from.kind === "shape") {
-      let dx = (e.clientX - from.x) / matrix.a;
-      // The picture's Y axis points down; the board's points up.
-      let dy = -(e.clientY - from.y) / matrix.d;
-      // Shift keeps the move straight across or straight up.
-      // Also when Shift was down at the press, which added the shape to the selection: the drag is still a move.
-      if (e.shiftKey) {
-        if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
-        else dx = 0;
-      }
-      setGesture({ kind: "move", dx, dy });
-    } else {
+    if (from.kind === "empty" || from.kind === "box") {
       const to = toPicture(e.clientX, e.clientY);
       if (to) setGesture({ kind: "band", x0: from.from[0], y0: from.from[1], x1: to[0], y1: to[1] });
     }
   };
 
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (body.release(e.pointerId)) return;
     const from = press.current;
     press.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
@@ -732,7 +693,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (from.kind === "draw") {
       const ring = done?.kind === "draw" ? done.ring : null;
       if (!from.moved || !ring) return;
-      // The new shape comes in selected, with the tool put away: it can be moved, or its size typed, at once.
+      // The new shape comes in selected, with the tool put away: its place can be typed, or a mode turned on for it, at once.
       const onto = activeLayerOf(design, activeLayer).id;
       const added = addShape(design, ring, onto);
       dispatch({ type: "setDrawTool", tool: null });
@@ -743,18 +704,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       });
       return;
     }
-    if (from.kind === "handle") {
-      if (from.moved && done?.kind === "resize") {
-        dispatch({
-          type: "editDrawing",
-          update: (p) => (p.design ? { ...p, design: stretchOnBoard(p.design, selection, done.fx, done.fy, done.anchor) } : p),
-        });
-      }
-      return;
-    }
     if (from.kind === "shape") {
-      // Dragged, the drawn shapes and the parts move together, as one step.
-      pressUp(from.hold, from.moved && done?.kind === "move" ? done : null, selection, [...chosenParts]).forEach(dispatch);
+      // Dragged, the press went on as a box or as a mode's drag: this one is a click.
+      pressUp(from.hold).forEach(dispatch);
       return;
     }
     if (from.kind === "box") {
@@ -775,7 +727,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const onContextMenu = (e: React.MouseEvent<SVGSVGElement>) => {
     e.preventDefault();
     const hit = (e.target as Element).closest<SVGElement>("[data-region]");
-    if (!hit || drawTool || gesture) return setMenu(null);
+    if (!hit || drawTool || gesture || body.held()) return setMenu(null);
     const id = Number(hit.dataset.region);
     // A part's shape stands for its part: the menu is then for the selection that holds the part.
     const part = arranging ? partOfShape(design, id) : null;
@@ -787,41 +739,26 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     setMenu({ x: e.clientX, y: e.clientY, region: id });
   };
 
-  const moving = gesture?.kind === "move" ? gesture : null;
-  const resizing = gesture?.kind === "resize" ? gesture : null;
+  // How far the selection has been dragged, in the Move mode: its frame and its readout go along.
+  const moving = useMovePreview()?.by;
   // The selection's box as it is shown right now, part-way through a drag.
-  const shown: Placed | null = !box
-    ? null
-    : moving
-      ? { ...box, x: box.x + moving.dx, y: box.y + moving.dy }
-      : resizing
-        ? {
-            x: box.x + resizing.anchor[0] * box.width * (1 - resizing.fx),
-            y: box.y + resizing.anchor[1] * box.height * (1 - resizing.fy),
-            width: box.width * resizing.fx,
-            height: box.height * resizing.fy,
-          }
-        : box;
-  let shift: string | undefined;
-  if (moving) shift = `translate(${moving.dx} ${-moving.dy})`;
-  else if (resizing && box) {
-    // The picture's Y axis points down; the board's points up.
-    const ax = box.x + resizing.anchor[0] * box.width;
-    const ay = height - (box.y + resizing.anchor[1] * box.height);
-    shift = `translate(${ax} ${ay}) scale(${resizing.fx} ${resizing.fy}) translate(${-ax} ${-ay})`;
-  }
+  const shown: Placed | null = !box ? null : moving ? { ...box, x: box.x + moving[0], y: box.y + moving[1] } : box;
   const drawn = gesture?.kind === "draw" ? gesture.ring : null;
   const drawnSize = drawn && [0, 1].map((k) => (Math.max(...drawn.map((p) => p[k])) - Math.min(...drawn.map((p) => p[k]))) * design.scale);
   // The line as it would be with the pointer's point added, and how long its last stretch and the whole of it are.
   const sketched: Ring | null = sketch && sketch.points.length > 0 ? (sketch.next ? [...sketch.points, sketch.next] : sketch.points) : null;
   const stretch = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]) * design.scale;
   const sketchedLength = sketched ? sketched.reduce((sum, p, i) => (i === 0 ? 0 : sum + stretch(sketched[i - 1], p)), 0) : 0;
+  // What a mode is changing, as the drawing shows it meanwhile. A list that never changes: the hooks are called in the same order.
+  const shadows = modes.all.map((one) => one.now.useMeanwhile());
+  const transformed = (shape: number, of: number | undefined) => shadows.map((one) => one.transform(shape, of)).find((one) => one !== undefined);
+  const hidden = (part: number | undefined) => shadows.some((one) => one.hides(part));
   const chosen = new Set(selection);
   const selectedOn = [...new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf))];
   const where = !layered || selectedOn.length === 0 ? "" : selectedOn.length === 1 ? ` on ${layers.find((l) => l.id === selectedOn[0])?.name ?? "a layer"}` : ` on ${selectedOn.length} layers`;
   const words = selectionWords(design, selection, [...chosenParts]);
   /** How a shape or a part's shape goes along with a drag: a shape selected, or one of a part selected. */
-  const along = (id: number, part: number | undefined) => (chosen.has(id) || (part !== undefined && chosenParts.has(part)) ? shift : undefined);
+  const along = (id: number, part: number | undefined) => transformed(id, part);
   // Shown as it lies, the line says where the picked shapes are on the machine.
   const picks = lies ? pickedPlace(design, picked.ids) : null;
   const lyingPicks = lies && picks ? laidPlace(lies, [width, height], picks) : null;
@@ -846,7 +783,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     <div className="canvas-wrap">
       <svg
         ref={svg}
-        className={`canvas${arranging ? " arranging" : ""}${placing ? " placing-tabs" : ""}${drawTool ? " sketching" : ""}${moving || resizing ? " dragging" : ""}${gesture?.kind === "band" && !arranging ? " boxing" : ""}${zoomed ? " zoomed" : ""}`}
+        className={`canvas${arranging ? " arranging" : ""}${placing ? " placing-tabs" : ""}${drawTool ? " sketching" : ""}${moving ? " dragging" : ""}${gesture?.kind === "band" && !arranging ? " boxing" : ""}${zoomed ? " zoomed" : ""}`}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         role="group"
         aria-label={
@@ -859,9 +796,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             : drawTool
               ? `Drawing. Drag on the stock to draw ${drawTool === "ellipse" ? "an" : "a"} ${drawTool}.`
               : arranging && hasModels
-                ? `Drawing, being edited. Click a shape or a part to select it, drag it to move it.${box ? ` Selected: ${words}.` : ""}`
+                ? `Drawing, being edited. Click a shape or a part to select it. ${howToDrag(canDrag)}.${box ? ` Selected: ${words}.` : ""}`
                 : arranging
-                  ? "Drawing, being edited. Click a shape to select it, drag it to move it."
+                  ? `Drawing, being edited. Click a shape to select it. ${howToDrag(canDrag)}.`
                   : "Drawing. Click a shape to select it, or drag a box around several with Shift held."
         }
         style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT), ...(marks ? { "--pointed": marks.pointed, "--picked": marks.picked } : {}), ...(onEdgePage ? { display: "none" } : {}) } as React.CSSProperties}
@@ -873,16 +810,18 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          body.cancel(e.pointerId);
           press.current = null;
           setGesture(null);
         }}
+        onLostPointerCapture={(e) => void body.cancel(e.pointerId)}
         onContextMenu={onContextMenu}
         onDoubleClick={(e) => {
           // The second click of the two put no new point down: it ends the line.
           if (sketching) return finish.current();
           // Two clicks on a shape or a part are not two clicks on the empty stock, which show the whole of it.
-          if (!(e.target as Element).closest("[data-region], [data-handle], [data-part]")) return setZoomed(null);
+          if (!(e.target as Element).closest("[data-region], [data-part]")) return setZoomed(null);
           // While shapes are picked, two clicks anywhere on a part take it whole: its outline, with all its levels.
           const hit = (e.target as Element).closest<SVGElement>("[data-region]");
           const whole = !arranging && hit ? wholePartOf(design, Number(hit.dataset.region)) : null;
@@ -924,6 +863,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         {/* What lies beside the stock is drawn for the background there, not for the stock. */}
         <g className="off-stock" clipPath={`url(#${clip}-off)`} aria-hidden="true">
           {paths.map(({ id, d, layer, open, stretch, part, feature }) => {
+            if (hidden(part)) return null;
             const owner = owners.get(id);
             const selected = selection.includes(id) && !inPart(id);
             const inActive = (owner !== undefined && owner.id === activeStepId) || (used.has(id) && !inPart(id));
@@ -943,6 +883,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </g>
         <g className="on-stock" clipPath={`url(#${clip}-on)`}>
         {paths.map(({ id, d, layer, open, stretch, part, feature }) => {
+          if (hidden(part)) return null;
           const owner = owners.get(id);
           const selected = selection.includes(id) && !inPart(id);
           const inActive = (owner !== undefined && owner.id === activeStepId) || (used.has(id) && !inPart(id));
@@ -1175,8 +1116,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               // The name stands under the part's left end, as the part is seen.
               const [left, , , foot] = laidRect(laid, [box[0], height - box[3], box[2], height - box[1]]);
               const [nameX, nameY] = unlaid(laid, [left, foot + 15 * pixel]);
+              // A part may be drawn as something else meanwhile, as one turned by all three angles is as its shadow.
+              const stands = shadows.map((one) => one.stands(model.id)).find((one) => one !== null);
+              if (stands) return <path key={model.id} {...stands} />;
               return (
-                <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={picked && moving ? shift : undefined}>
+                <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={transformed(-1, model.id)}>
                   <path d={outline} fillRule="evenodd" />
                   {/* What is taken hold of: a wider stroke along the outline that is not seen. */}
                   {grip && <path className="model-grip" data-part={model.id} d={outline} pointerEvents="stroke" />}
@@ -1204,7 +1148,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                     >
                       {picked ? partCaption(model) : model.name}
                       {note}
-                      {grip && <title>Click to select the part, drag to move it</title>}
+                      {grip && <title>{`Click to select the part. ${howToDrag(canDrag)}.`}</title>}
                     </text>
                   )}
                 </g>
@@ -1246,30 +1190,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             })()}
           </g>
         )}
-        {shown && <rect className="selection-box" x={shown.x} y={height - shown.y - shown.height} width={shown.width} height={shown.height} />}
-        {shown &&
-          pixel > 0 &&
-          !moving &&
-          resizable &&
-          HANDLES.map(([hx, hy], i) => {
-            const side = HANDLE * pixel;
-            // Side handles only where the box is long enough to tell them from the corners.
-            if ((hx === 0.5 && shown.width < 3 * side) || (hy === 0.5 && shown.height < 3 * side)) return null;
-            return (
-              <rect
-                key={i}
-                data-handle={i}
-                className="handle"
-                x={shown.x + hx * shown.width - side / 2}
-                y={height - (shown.y + hy * shown.height) - side / 2}
-                width={side}
-                height={side}
-                style={{ cursor: handleCursor(hx, hy) }}
-              >
-                <title>{handleName(hx, hy)}</title>
-              </rect>
-            );
-          })}
+        {shown && (!modes.on || modes.on.now.keepsFrame) && <rect className="selection-box" x={shown.x} y={height - shown.y - shown.height} width={shown.width} height={shown.height} />}
+        {arranging && modes.on && <Fragment key={modes.on.mode.name}>{modes.on.now.flat({ pixel, height, toPicture })}</Fragment>}
         {drawn && <path className="drawn" d={ringPath(drawn, design)} />}
         {sketched && (
           <g className="sketched" aria-hidden="true">

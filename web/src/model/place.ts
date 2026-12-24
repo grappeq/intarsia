@@ -6,6 +6,7 @@ import { stepsWithout } from "../state/arrange";
 import { bodyOffset, bodyRange, bodySize } from "./bodies";
 import { allShapesOf, carried, withoutFeatures } from "./features";
 import type { ReadPart } from "./reader";
+import { stanceOf, stoodBoxOf, type Stance } from "./stance";
 import { thinnest } from "./turn";
 
 /** The stock left round a part when the page is made from the part, mm: what a DXF, which has no page either, is given. */
@@ -19,6 +20,16 @@ export function stoodSize([x, y, z]: readonly [number, number, number], up: Up):
   if (up === "+z" || up === "-z") return [x, y, z];
   if (up === "+y" || up === "-y") return [x, z, y];
   return [z, y, x];
+}
+
+/**
+ * The size of the box round a part, or one body of it, as it stands: by its side up, and by its triangles where it is tilted.
+ * `part` is what the reader made of the model.
+ */
+export function ownSize(part: Pick<ReadPart, "triangles" | "starts" | "size">, body: number | undefined, stance: Stance): [number, number, number] {
+  if (!stance.tilt) return stoodSize(bodySize(part, body), stance.up);
+  const box = stoodBoxOf(part.triangles, bodyRange(part, body) ?? [0, part.triangles.length / 9], stance);
+  return box ? [box[1][0] - box[0][0], box[1][1] - box[0][1], box[1][2] - box[0][2]] : [0, 0, 0];
 }
 
 /** A model as it comes from the reader, as far as placing it needs it. */
@@ -123,8 +134,17 @@ export function turnedTo(model: PlacedModel, degrees: number): PlacedModel {
   return inPlaceOf(model, turn === 0 ? rest : { ...rest, turn });
 }
 
-/** The part stood with another side up, about the middle of its box. Its size is said anew, as it then stands. */
-export function stoodOn(model: PlacedModel, up: Up): PlacedModel {
+/**
+ * The part stood with another side up, about the middle of its box, with no tilt. Its size is said anew, as it then stands. A
+ * tilted part's size does not say the size of its file, so it needs `part`, what the reader made of the model, and fails
+ * without it.
+ */
+export function stoodOn(model: PlacedModel, up: Up, part?: Pick<ReadPart, "triangles" | "starts" | "size">): PlacedModel {
+  if (model.tilt) {
+    if (!part) throw new Error(`"${model.name}" is tilted: its STEP file is needed to stand it on a side.`);
+    const { tilt: _was, ...rest } = model;
+    return inPlaceOf(model, { ...rest, up, size: ownSize(part, model.body, { up }) });
+  }
   if (up === model.up) return model;
   // The six turns only change which axis is which, each back to what it was when done twice: so the size along the file's axes
   // is had from the size as the part stands by the same exchange.
@@ -163,10 +183,10 @@ export function withModel(design: Design, id: number, change: (model: PlacedMode
   return carried({ ...design, models: models.map((model, i) => (i === at ? changed : model)) }, models[at], changed);
 }
 
-/** True when `after` is `before` moved, turned or lifted and nothing more: what carrying its shapes follows. */
+/** True when `after` is `before` moved, turned about the upright axis or lifted and nothing more: what carrying its shapes follows. */
 export function carriable(before: PlacedModel, after: PlacedModel): boolean {
-  const rest = ({ at: _at, turn: _turn, lift: _lift, ...other }: PlacedModel) => other;
-  return JSON.stringify(rest(before)) === JSON.stringify(rest(after));
+  const rest = ({ at: _at, turn: _turn, lift: _lift, up: _up, tilt: _tilt, ...other }: PlacedModel) => other;
+  return stanceOf(before) === stanceOf(after) && JSON.stringify(rest(before)) === JSON.stringify(rest(after));
 }
 
 /** The drawing without one of its parts, its shapes and its layer. The model itself stays kept: taking the part away can be undone. */
@@ -216,11 +236,12 @@ export function draggedBy(from: readonly [number, number], to: readonly [number,
 export function ofBody(model: PlacedModel, named: number | undefined, part: Pick<ReadPart, "triangles" | "starts" | "size">): PlacedModel {
   // The one body of a file is all of it: named or not, it is not written.
   const body = bodyRange(part, named) ? named : undefined;
-  const size = stoodSize(bodySize(part, body), model.up);
+  const size = ownSize(part, body, model);
   // A body that has nothing in it has no size, and a part without a size is none the core takes.
   if (size.some((mm) => !(mm > 0))) throw new Error("This body has nothing in it that can be placed.");
-  if (body === model.body && size.every((mm, i) => mm === model.size[i])) return model;
-  const [was, is] = [bodyOffset(part, model.body, model.up, model.turn), bodyOffset(part, body, model.up, model.turn)];
+  // A tilted part's size is a sum, which the core's and the page's may end a hair apart.
+  if (body === model.body && size.every((mm, i) => Math.abs(mm - model.size[i]) <= (model.tilt ? 1e-9 : 0))) return model;
+  const [was, is] = [bodyOffset(part, model.body, model.up, model.turn, model.tilt), bodyOffset(part, body, model.up, model.turn, model.tilt)];
   const { body: _was, ...rest } = model;
   return { ...rest, ...(body === undefined ? {} : { body }), size, at: [within(model.at[0] - was[0] + is[0]), within(model.at[1] - was[1] + is[1])] };
 }

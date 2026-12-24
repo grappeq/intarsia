@@ -7,11 +7,11 @@
 import type { DesignRegion, FlatArea, FoundShape, PlacedModel, Project, Ring, Feature } from "../core/types";
 import { modelBox } from "../state/arrange";
 import { fmt, normaliseDesign } from "../state/model";
-import { bodyCount, bodySize } from "./bodies";
+import { bodyCount } from "./bodies";
 import { bytesFault, sizeFault } from "./bring";
 import { allShapesOf, carrying, isMatching, NEAR, sameStanding, withMatched, type Rematched } from "./features";
 import type { Found } from "./notes";
-import { carriable, stoodSize, turnedTo } from "./place";
+import { carriable, ownSize, turnedTo } from "./place";
 import type { ReadPart } from "./reader";
 import { stepsWithLevelsCarried } from "./levels";
 
@@ -170,7 +170,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
   const body = before.body !== undefined && before.body < bodies && bodies > 1 ? before.body : undefined;
   if (before.body !== undefined && body === undefined) said.push(bodies > 1 ? `The new file has ${bodies} bodies, and no body ${before.body + 1}: the part is all of them.` : "The new file has one body: the part is all of it.");
   const { body: _body, ...rest } = before;
-  const asked: PlacedModel = { ...rest, fingerprint, name: file.name, ...(body !== undefined ? { body } : {}), size: stoodSize(bodySize(part, body), before.up) };
+  const asked: PlacedModel = { ...rest, fingerprint, name: file.name, ...(body !== undefined ? { body } : {}), size: ownSize(part, body, before) };
   // Placed by the core so that the file's origin stays where it was. Only where the old file is not kept here, by the corner of its
   // box, which is said; any other failure stops it, in the core's words, with nothing changed.
   let wanted: PlacedModel;

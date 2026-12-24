@@ -204,7 +204,7 @@ export interface AppState {
   panelPage: PanelPage;
   /** The drawing is being edited (the screens' "Edit"): shapes are drawn, and clicks select shapes to move, resize or delete. */
   arranging: boolean;
-  /** While arranging, the shape a drag on the stock draws. Without one, a drag selects and moves. */
+  /** While arranging, the shape a drag on the stock draws. Without one, a drag selects, or in the Move mode moves. */
   drawTool: DrawTool | null;
   /** What the drawing tools take besides the drag: corner radius, sides. */
   drawOptions: DrawOptions;

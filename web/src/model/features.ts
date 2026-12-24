@@ -11,6 +11,7 @@ import { freeName, layersOf } from "../state/layers";
 import { fmt } from "../state/model";
 import { edgeShifted, onPage } from "./edgePage";
 import { faceOfShape, isEdgeFace, isOtherFace, isUnderside } from "./shapeFaces";
+import { stanceOf } from "./stance";
 
 /** The widest margin round a part's outline the core takes, mm: `MOST_MARGIN` in `model.rs`. */
 export const MOST_MARGIN: number = coreValues.fromModel.margin.max;
@@ -64,9 +65,9 @@ export function countedIds(design: Pick<Design, "regions">, ids: readonly number
   return ids.filter((id) => !plain.has(id));
 }
 
-/** True when two placings are of the same part standing the same way, so that one's shapes are the other's carried: the same file, body and side up. */
+/** True when two placings are of the same part standing the same way, so that one's shapes are the other's carried: the same file, body, side up and tilt. */
 export function sameStanding(a: PlacedModel, b: PlacedModel): boolean {
-  return a.fingerprint === b.fingerprint && a.body === b.body && a.up === b.up;
+  return a.fingerprint === b.fingerprint && a.body === b.body && stanceOf(a) === stanceOf(b);
 }
 
 /** The middle of the box round a part as it lies: what it is turned about. */

@@ -1,6 +1,6 @@
 // A part that stands higher than the stock is thick cannot be laid on its other face (`placed_as_lying` in the core): it has no
 // shapes seen from there, and what was kept of them would hang below the stock's bottom, which a project cannot be saved with. The same
-// for a part seen from an edge that is turned in its place by other than quarter turns or does not stand inside the material between
+// for a part seen from an edge that is tilted, is turned in its place by other than quarter turns or does not stand inside the material between
 // that edge and the one opposite (`edgeUnseen`). Such a part has its shapes of that face that no step holds taken out of the drawing,
 // and those a step holds marked lost (cut by nothing, so that the step says it lacks them, with their heights kept in range), in the
 // change that makes it so. Free of the window and the core.
@@ -20,7 +20,7 @@ export function cannotLayOver(model: Pick<PlacedModel, "lift" | "size">, thickne
 }
 
 /** Whether a part cannot be seen from `face` in the project's material: laid on its other face for the underside, stood on that edge for an edge. Never for the face first up. */
-export function cannotSee(model: Pick<PlacedModel, "at" | "size" | "turn" | "lift">, face: Face, project: Pick<Project, "design" | "base">): boolean {
+export function cannotSee(model: Pick<PlacedModel, "at" | "size" | "turn" | "lift" | "tilt">, face: Face, project: Pick<Project, "design" | "base">): boolean {
   if (face === "top") return false;
   if (face === "bottom") return cannotLayOver(model, project.base.thickness);
   return edgeUnseen(model, face, stockOf(project)) !== null;

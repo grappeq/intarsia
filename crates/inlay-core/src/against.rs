@@ -21,7 +21,7 @@
 
 use crate::model::{upright, Triangle, LEVEL};
 use crate::geom::Region;
-use crate::project::{Feature, FeatureKind, HoleEnd, PlacedModel, Project, Up};
+use crate::project::{Feature, FeatureKind, HoleEnd, PlacedModel, Project};
 use serde::Serialize;
 
 use crate::sim::{cells_along, HeightMap};
@@ -111,20 +111,13 @@ impl Grid {
 }
 
 /// The key a part's map is kept by. It changes with the model's file, the
-/// body, everything of how the part sits (side up, turn, where, lift), the
+/// body, everything of how the part sits (side up, tilt, turn, where, lift), the
 /// grid and the stock's thickness, and with nothing else: not the part's id,
 /// name or `size`, which [`PlacedModel::place`] does not read. Each number
 /// is written so that it reads back to the same bits, and -0 as 0.
 pub fn map_key(placed: &PlacedModel, grid: Grid, thickness: f64) -> String {
     let n = |v: f64| v + 0.0;
-    let up = match placed.up {
-        Up::PlusZ => "+z",
-        Up::MinusZ => "-z",
-        Up::PlusY => "+y",
-        Up::MinusY => "-y",
-        Up::PlusX => "+x",
-        Up::MinusX => "-x",
-    };
+    let up = crate::tilt::said(placed);
     let body = placed.body.map_or("all".to_string(), |b| b.to_string());
     format!(
         "{}|{body}|{up}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}",
@@ -2266,6 +2259,7 @@ pub fn overlaps(parts: &[(u32, &ModelMap)]) -> Vec<Overlap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::Up;
     use crate::geom::fixtures::rect;
     use crate::holes::Solid;
     use crate::model::fixtures::*;
@@ -2282,6 +2276,7 @@ mod tests {
             name: "part.step".into(),
             body: None,
             up,
+            tilt: None,
             turn,
             at,
             lift,

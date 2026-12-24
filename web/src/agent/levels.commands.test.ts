@@ -195,6 +195,6 @@ describe("an agent picking levels for a pocket", () => {
     } as unknown as Step;
     const steps = (await run(app([lost]), "project_get", {})).steps as Record<string, any>[];
     expect(steps[0].levels).toEqual({ "13": ["area@pocket", "area@gone"] });
-    expect(steps[0].missing).toBe("1 of the levels picked on shape 13, the part's outline, is not in the part's new STEP file: take it out, or choose another.");
+    expect(steps[0].missing).toBe("1 of the levels picked on shape 13, the part's outline, is not on the part as it now is: take it out, or choose another.");
   });
 });

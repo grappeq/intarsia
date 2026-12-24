@@ -9,7 +9,7 @@ import { facesAsked } from "../model/facesUp";
 import { replaceModel, type Replacing } from "../model/replace";
 import { rewriteShapes } from "../model/rewrite";
 import { withFacesFound } from "../model/undersides";
-import { alignHolds, centreSelection, copySelection, flushWithTop, moveSelection, partTurnedInPlace, sitOnBottom, turnSelection, withSelectionZ } from "./arrangeParts";
+import { alignHolds, centreSelection, copySelection, flushWithTop, moveSelection, sitOnBottom, turnSelection, withSelectionZ } from "./arrangeParts";
 import { EVERY, makeKit, type App, type Held, type StepName, type Wasm } from "./shapesKit";
 
 const mocks = vi.hoisted(() => ({ wasm: null as unknown }));
@@ -84,7 +84,7 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after each way the page 
     ["turnSelection 90", (a) => a.edit((d) => turnSelection(d, [], [1], 90, [0.5, 0.5])), TURNED],
     ["turnSelection 30", (a) => a.edit((d) => turnSelection(d, [], [1], 30, [0, 0])), TURNED],
     ["flushWithTop, then sitOnBottom", async (a) => {
-      expect(alignHolds(a.now().project.design!, [1], 14)).toEqual({ flush: false, sit: true });
+      expect(alignHolds(a.now().project.design!, [1], 14)).toEqual({ flush: false, sit: true, centre: false });
       await a.edit((d) => flushWithTop(d, [1], 14));
       followed(a);
       await a.edit((d) => sitOnBottom(d, [1]));
@@ -94,9 +94,6 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after each way the page 
     ["another side up and back (model_place sideUp's writing)", async (a) => {
       await rewrite(a, (m) => ({ ...m, up: "-z" }));
       await rewrite(a, (m) => ({ ...m, up: "+z", lift: 2 }));
-    }],
-    ["turned a quarter about X four times (partTurnedInPlace)", async (a) => {
-      for (let i = 0; i < 4; i++) await rewrite(a, (m) => partTurnedInPlace(m, "x", 1, [0.5, 0.5], "bottom"));
     }],
     ["the shapes written anew as they are", (a) => rewrite(a)],
     ["another body (rewriteShapes)", async (a) => {

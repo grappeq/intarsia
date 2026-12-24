@@ -953,7 +953,7 @@ pub fn refusals(project: &Project, step: &Step) -> Vec<String> {
             n => (format!("{n} of its shapes are"), "them", "others"),
         };
         out.push(format!(
-            "{count} not in the part's new STEP file ({}): take {them} out, or choose {others}.",
+            "{count} not on the part as it now is ({}): take {them} out, or choose {others}.",
             list_of_shapes(&lost)
         ));
     }
@@ -1116,7 +1116,7 @@ pub fn lost_levels(step: &Step, shape: u32, outline: &Feature) -> Vec<String> {
 
 /// What is said of the levels picked on shape `shape`, a part's outline,
 /// that are lost: "1 of the levels picked on shape 13, the part's outline,
-/// is not in the part's new STEP file: take it out, or choose another."
+/// is not on the part as it now is: take it out, or choose another."
 pub fn lost_levels_said(shape: u32, lost: usize) -> String {
     let (count, them, others) = match lost {
         1 => ("1 of the levels picked on".to_string(), "it", "another"),
@@ -1124,7 +1124,7 @@ pub fn lost_levels_said(shape: u32, lost: usize) -> String {
     };
     let verb = if lost == 1 { "is" } else { "are" };
     format!(
-        "{count} shape {shape}, the part's outline, {verb} not in the part's new STEP file: take {them} out, or choose {others}."
+        "{count} shape {shape}, the part's outline, {verb} not on the part as it now is: take {them} out, or choose {others}."
     )
 }
 
@@ -2816,13 +2816,13 @@ mod tests {
         let mut p = sample_with_model_shapes();
         assert_eq!(
             refused(&p, "m-lost"),
-            "1 of its shapes is not in the part's new STEP file (shape 16): take it out, or choose another."
+            "1 of its shapes is not on the part as it now is (shape 16): take it out, or choose another."
         );
         feature_mut(&mut p, 11).lost = true;
         step_mut(&mut p, "m-pocket").region_ids.push(16);
         assert_eq!(
             refused(&p, "m-pocket"),
-            "2 of its shapes are not in the part's new STEP file (shapes 11 and 16): take them out, or choose others."
+            "2 of its shapes are not on the part as it now is (shapes 11 and 16): take them out, or choose others."
         );
         // In a step that is not tied as well: such a shape is cut by nothing.
         step_mut(&mut p, "m-lost").from_model = None;
@@ -3560,7 +3560,7 @@ mod tests {
         // A shape lost keeps the step from being cut at all, so there are
         // no cuts to tell of.
         let p = sample_with_model_shapes();
-        assert!(refused(&p, "m-lost").contains("not in the part's new STEP file"));
+        assert!(refused(&p, "m-lost").contains("not on the part as it now is"));
     }
 
     /// The build of a tied step says what changed once, among its notes and
@@ -5063,7 +5063,7 @@ mod tests {
         // Not in the part's new file: refused as any shape lost is.
         to(&mut p, ToModel::default());
         feature_mut(&mut p, 21).lost = true;
-        assert!(refused(&p, "m-to-model").contains("not in the part's new STEP file (shape 21)"), "{}", refused(&p, "m-to-model"));
+        assert!(refused(&p, "m-to-model").contains("not on the part as it now is (shape 21)"), "{}", refused(&p, "m-to-model"));
     }
 
     /// A bevel's width typed for a sloped or curved face in a pocket down

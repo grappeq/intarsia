@@ -6,6 +6,7 @@
 // it overlaps, what is to cut, the outline held, material left, and material left on slopes. After a turn each side says rows of its own,
 // so there is no fixed most.
 
+import { anglesOfPlacing } from "./turnAngles";
 import type { Design, Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { changeLayer, layersOf, pickable, shapesOn } from "../state/layers";
 import { partsLayer } from "../state/arrange";
@@ -472,16 +473,20 @@ const said = (mm: number) => `${Math.round(mm * 100) / 100 + 0}`;
 
 /**
  * Where a part lies, in one short line for its card: the side up, where its box's lower left corner is on the stock, its turn about
- * the upright where it has one, and its height in the stock: "Top side up · X 20, Y 30 mm · on the bottom".
+ * the upright where it has one, and its height in the stock: "Top side up · X 20, Y 30 mm · on the bottom". A tilted part has no
+ * side up: its angles are said in place of the side and the turn, "Turned X 0°, Y 32.5°, Z 15°".
  */
-export function partWhere(model: Pick<PlacedModel, "up" | "turn" | "at" | "lift">): string {
+export function partWhere(model: Pick<PlacedModel, "up" | "tilt" | "turn" | "at" | "lift">): string {
   const turn = model.turn ?? 0;
   const lift = model.lift ?? 0;
+  const { tilt } = model;
+  // Said the simplest way, as the angle fields say it: not as the placing keeps it.
+  const angles = tilt ? anglesOfPlacing(model) : undefined;
   return [
     // "Top side up": "top up" and "back up" read as other words.
-    `${SIDE_UP[model.up]} side up`,
+    angles ? `Turned X ${said(angles[0])}°, Y ${said(angles[1])}°, Z ${said(angles[2])}°` : `${SIDE_UP[model.up]} side up`,
     `X ${said(model.at[0])}, Y ${said(model.at[1])} mm`,
-    ...(turn !== 0 ? [`turned ${said(turn)}°`] : []),
+    ...(!tilt && turn !== 0 ? [`turned ${said(turn)}°`] : []),
     lift > 0 ? `${said(lift)} mm off the bottom` : "on the bottom",
   ].join(" · ");
 }

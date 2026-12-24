@@ -16,6 +16,7 @@ mod problems;
 mod seen;
 mod sides;
 mod thread_numbers;
+mod tilt;
 mod views;
 
 use gate::Gate;
@@ -298,7 +299,7 @@ fn carried_levels_of(picked_json: &str, old_json: &str, new_json: &str) -> Resul
 /// `PlacedModel`, `old_triangles` and `new_triangles` those of the old file
 /// and the new, nine numbers each. Returns the `PlacedModel` as JSON with
 /// `at` and `size` put right for the new triangles, so that what the change
-/// left as it was lies where it lay; `up`, `turn`, `lift` and `body` as
+/// left as it was lies where it lay; `up`, `tilt`, `turn`, `lift` and `body` as
 /// they were.
 #[wasm_bindgen(js_name = modelRefitted)]
 pub fn model_refitted(placed_json: &str, old_triangles: &[f32], new_triangles: &[f32]) -> Result<String, JsError> {
@@ -2102,7 +2103,7 @@ mod tests {
         assert!(lost["refused"][0]
             .as_str()
             .unwrap()
-            .contains("not in the part's new STEP file (shape 13)"), "{lost}");
+            .contains("not on the part as it now is (shape 13)"), "{lost}");
         // A step that is not there.
         assert!(step_cuts(&json, "none").ok().unwrap().is_none());
         // A project that does not hold together, and text that is no project.

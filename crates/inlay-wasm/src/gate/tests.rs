@@ -37,6 +37,8 @@ const OF_NO_TEXT: &[&str] = &[
     "carried_levels",
     "model_refitted",
     "model_mesh",
+    "model_turned",
+    "model_angles",
     "starter_library",
     "library_from_file",
     "library_to_file",

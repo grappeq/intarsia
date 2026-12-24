@@ -63,6 +63,7 @@ fn placing(under: &Under) -> PlacedModel {
         name: "part.step".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at: under.at,
         lift: under.lift,

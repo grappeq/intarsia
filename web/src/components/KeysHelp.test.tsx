@@ -1,8 +1,11 @@
 // The table of what the mouse and the keys do, rendered to text: no window is needed for that.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EDIT_KEYS, GESTURES, keysFor } from "./editKeys";
 import { KeysHelp } from "./KeysHelp";
+
+// The key list reads the modes, whose screens reach the core.
+vi.mock("../core/client", () => ({ core: {} }));
 
 describe("the mouse and keys of editing the drawing", () => {
   it("are shown as caps with a few words each, not as sentences", () => {
@@ -60,13 +63,17 @@ describe("the mouse and keys of editing the drawing", () => {
     }
     expect(keysFor("rectangle", 0)[0]).toBe("Draw a shape");
     expect(keysFor(null, 0)[0]).toBe("Select");
-    expect(keysFor(null, 2)[0]).toBe("Move and resize");
-    expect(keysFor(null, 0)).not.toContain("Move and resize");
+    expect(keysFor(null, 2)[0]).toBe("Arrow keys");
+    expect(keysFor(null, 0)).not.toContain("Arrow keys");
     // The view can be moved whatever is selected: only a line being drawn takes its double click.
     expect(keysFor(null, 2)).toContain("View");
     expect(keysFor(null, 0)).toContain("View");
+    // In the Rotate mode its own keys, and the view's.
+    expect(keysFor(null, 1, "rotate")).toEqual(["Rotate", "View"]);
+    expect(keysFor("line", 1, "rotate")).toEqual(["Draw a line"]);
     // Every group is shown in some state.
-    const reached = new Set(cases.flatMap(([tool, selected]) => keysFor(tool, selected)));
+    expect(keysFor(null, 1, "move")).toEqual(["Move", "View"]);
+    const reached = new Set([...cases.flatMap(([tool, selected]) => keysFor(tool, selected)), ...["move", "rotate", "scale"].flatMap((mode) => keysFor(null, 1, mode))]);
     expect([...reached].sort()).toEqual([...titles].sort());
     // Only the groups asked for are drawn, in the order asked for.
     const html = renderToStaticMarkup(<KeysHelp only={["View", "Draw a line"]} />);

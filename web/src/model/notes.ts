@@ -10,6 +10,7 @@ import type { Design, FoundShape, PlacedModel } from "../core/types";
 import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
 import { carrying, isPlainEdge, sameStanding, shapesOf } from "./features";
+import { stanceOf } from "./stance";
 import type { Go } from "./partCard";
 import { isOtherFace } from "./shapeFaces";
 import type { ReadPart } from "./reader";
@@ -32,8 +33,8 @@ export interface Noted {
   plain?: string[];
 }
 
-/** What the notes depend on: the part's file, body and side up. A move, a turn or a lift only moves where they say a hole is. */
-export const standingKey = (model: PlacedModel): string => [model.fingerprint, model.body ?? "all", model.up].join("|");
+/** What the notes depend on: the part's file, body, side up and tilt. A move, a turn or a lift only moves where they say a hole is. */
+export const standingKey = (model: PlacedModel): string => [model.fingerprint, model.body ?? "all", stanceOf(model)].join("|");
 
 /** The round holes among shapes, as "key:end", for telling whether the drawing has them as the core now tells them apart. */
 export function holesOf(shapes: readonly { feature?: FoundShape["feature"] }[]): string[] {
