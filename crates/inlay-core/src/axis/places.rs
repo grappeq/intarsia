@@ -251,7 +251,7 @@ impl Places {
 /// as it can: where the edges have reached their whole width, which on a flat
 /// end mill is at the tip. A neck, of which no height is known, is taken from
 /// the tip.
-fn over_the_edges(tool: &Tool) -> [Option<(&'static str, f64, f64)>; 2] {
+pub(crate) fn over_the_edges(tool: &Tool) -> [Option<(&'static str, f64, f64)>; 2] {
     let begins = tool.shoulder_length.or(tool.flute_length);
     let begins = begins.or_else(|| tool.underside_height(tool.diameter / 2.0)).unwrap_or(0.0);
     [Some(("shank", begins, tool.shank_diameter / 2.0)), tool.neck_diameter.map(|wide| ("neck", 0.0, wide / 2.0))]
@@ -259,6 +259,6 @@ fn over_the_edges(tool: &Tool) -> [Option<(&'static str, f64, f64)>; 2] {
 
 /// How wide a tool is at its widest, mm: its cutting edges, its neck or its
 /// shank.
-fn widest(tool: &Tool) -> f64 {
+pub(crate) fn widest(tool: &Tool) -> f64 {
     tool.diameter.max(tool.shank_diameter).max(tool.neck_diameter.unwrap_or(0.0))
 }

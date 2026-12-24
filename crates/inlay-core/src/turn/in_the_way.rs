@@ -5,9 +5,10 @@
 //! one, drilled from there, goes through the upper.
 //!
 //! So the moves of the file a step tied to a part came to are held against
-//! every other part, over all of the tool's width: where a part surely is not
-//! above the tool's underside, by what is known of where it is
-//! ([`super::room`]), the tool stays clear of it. Where that cannot be shown
+//! every other part, over all of the tool's width, its shank and its neck from
+//! where they begin ([`over_the_edges`]): where a part surely is not above the
+//! tool's underside, by what is known of where it is ([`super::room`]), the
+//! tool stays clear of it. Where that cannot be shown
 //! the step is refused ([`refusals`]), by its outline of the angle or, with
 //! none at hand, by its box, which is larger than the part. A pocket's ring of
 //! waste is kept off the outlines there are, and refused beside a part with
@@ -15,13 +16,16 @@
 //!
 //! **A step that holds shapes of two parts** goes into both of them, each for
 //! its own shapes. It is built once more for each part alone, and those moves
-//! are held against the others.
+//! are held against the others. The file that is given out is held against the
+//! parts the step holds no shapes of; its own moves are not asked against the
+//! parts it does hold shapes of, a known limit.
 
 use super::at_slant::PAST;
 use super::beside::stands;
 use super::hangs_out::kept;
 use super::room::{all, outlines, stretch, Page, Piece};
 use super::{lyings, Lying};
+use crate::axis::{over_the_edges, widest};
 use crate::build::Built;
 use crate::geom::boolean::intersection;
 use crate::geom::{point_segment_distance, Point, Region};
@@ -34,6 +38,9 @@ const CLEAR: f64 = 0.02;
 
 /// How far apart a slanting move is asked, mm.
 const APART: f64 = 0.5;
+
+/// What of a tool goes into a part: its cutting edges.
+const EDGES: &str = "edges";
 
 /// Rings a tool that is not flat is taken as, each as low as its inner edge.
 const RINGS: usize = 16;
@@ -52,10 +59,16 @@ pub(crate) fn refusals(project: &Project, index: usize, built: &Built, alone: &d
         design.regions.iter().filter(|r| step.region_ids.contains(&r.id) && r.feature.as_ref().is_some_and(|f| f.model == model)).collect()
     };
     let held: Vec<&PlacedModel> = design.models.iter().filter(|m| !shapes_of(m.id).is_empty()).collect();
-    let mut in_the_way = vec![false; design.models.len()];
+    let mut in_the_way: Vec<Option<By>> = vec![None; design.models.len()];
+    // The file that is given out, against the parts it is on no shapes of.
+    if held.len() > 1 {
+        for (other, hit) in design.models.iter().zip(&mut in_the_way).filter(|(other, _)| held.iter().all(|m| m.id != other.id)) {
+            all(design, other, page, &mut |piece| !goes_into(built, piece, page, &[], hit));
+        }
+    }
     for own in &held {
         let its = if held.len() > 1 { alone(&shapes_of(own.id).iter().map(|r| r.id).collect::<Vec<_>>()) } else { None };
-        for (other, hit) in design.models.iter().zip(&mut in_the_way).filter(|(other, hit)| other.id != own.id && !**hit) {
+        for (other, hit) in design.models.iter().zip(&mut in_the_way).filter(|(other, hit)| other.id != own.id && !is_cut(hit)) {
             // With no file for the one part alone, all of the step is asked,
             // but for what is cut inside the other's own shapes.
             let inside: Vec<Region> = match its {
@@ -63,29 +76,47 @@ pub(crate) fn refusals(project: &Project, index: usize, built: &Built, alone: &d
                 None => shapes_of(other.id).iter().map(|r| Region::new(r.outer.clone())).collect(),
             };
             let file = its.as_ref().unwrap_or(built);
-            *hit = !all(design, other, page, &mut |piece| !goes_into(file, piece, page, &inside));
+            all(design, other, page, &mut |piece| !goes_into(file, piece, page, &inside, hit));
         }
     }
     let angle = slant.angle();
-    let said = |other: &PlacedModel| {
+    let said = |other: &PlacedModel, by: &By| {
         let name = &other.name;
-        let apart = "Move one of the parts along the bar until they are clear of each other";
+        // Clear of the edges, it may yet stand in the way of what is over them,
+        // past the end of the part that is cut.
+        let (what, clear) = match by.part {
+            EDGES => ("This cut".to_string(), "clear of each other".to_string()),
+            part => (format!("The {part} of \"{}\"", by.tool), format!("clear of each other and of the {part}")),
+        };
+        let apart = format!("Move one of the parts along the bar until they are {clear}");
         if outlines(design, other, page).is_some() {
-            return format!("This cut could go into \"{name}\", which is in its way with the bar turned to {angle}. {apart}.");
+            return format!("{what} could go into \"{name}\", which is in its way with the bar turned to {angle}. {apart}.");
         }
         let mend = match stands(other, page.first, super::lying::shape_of(project)) {
-            Some(true) => "Write its shapes for that angle, or move one of the parts along the bar until they are clear of each other.".to_string(),
+            Some(true) => format!("Write its shapes for that angle, or move one of the parts along the bar until they are {clear}."),
             Some(false) => format!("{apart}."),
             None => format!("{apart}, or, if it stands inside the bar, write its shapes for that angle."),
         };
-        format!("This cut could go into \"{name}\", which may be in its way with the bar turned to {angle}: it has no shapes seen from there where it is now. {mend}")
+        format!("{what} could go into \"{name}\", which may be in its way with the bar turned to {angle}: it has no shapes seen from there where it is now. {mend}")
     };
-    design.models.iter().zip(in_the_way).filter(|(_, hit)| *hit).map(|(other, _)| said(other)).collect()
+    design.models.iter().zip(in_the_way).filter_map(|(other, hit)| hit.map(|by| said(other, &by))).collect()
 }
 
-/// Whether a move of the file could go into what of a part is in `piece`, its
-/// moves over the shapes `but` aside.
-fn goes_into(file: &Built, piece: Piece, page: Page, but: &[Region]) -> bool {
+/// What goes into a part: which part of which tool.
+#[derive(Debug, Clone)]
+struct By {
+    part: &'static str,
+    tool: String,
+}
+
+fn is_cut(by: &Option<By>) -> bool {
+    by.as_ref().is_some_and(|by| by.part == EDGES)
+}
+
+/// Whether the edges of a tool of the file could go into what of a part is in
+/// `piece`, its moves over the shapes `but` aside. Told in `by`, and so is the
+/// first shank or neck that could: what the edges cut is said before that.
+fn goes_into(file: &Built, piece: Piece, page: Page, but: &[Region], by: &mut Option<By>) -> bool {
     // What of it is in the bar: elsewhere there is no material.
     let [_, deep, thick] = page.first;
     let ring = kept(&piece.section, &|p| p[0]);
@@ -107,9 +138,10 @@ fn goes_into(file: &Built, piece: Piece, page: Page, but: &[Region]) -> bool {
             return false;
         }
         let Some(tool) = file.program.tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
+            *by = Some(By { part: EDGES, tool: String::new() });
             return true;
         };
-        let wide = tool.diameter / 2.0;
+        let wide = widest(tool) / 2.0;
         let beside = |k: usize, low: f64, high: f64| from[k].max(to[k]) + wide < low || from[k].min(to[k]) - wide > high;
         if beside(0, x0, x1) || beside(1, y0, y1) {
             return false;
@@ -123,7 +155,12 @@ fn goes_into(file: &Built, piece: Piece, page: Page, but: &[Region]) -> bool {
         let at = |k: usize| [0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * k as f64 / parts as f64);
         (0..parts).any(|k| {
             let (a, b) = (at(k), at(k + 1));
-            there.reached(tool, [[a[0], a[1]], [b[0], b[1]]], a[2].min(b[2]))
+            if let Some(part) = there.reached(tool, [[a[0], a[1]], [b[0], b[1]]], a[2].min(b[2])) {
+                if part == EDGES || by.is_none() {
+                    *by = Some(By { part, tool: tool.name.clone() });
+                }
+            }
+            is_cut(by)
         })
     })
 }
@@ -138,14 +175,22 @@ pub(super) struct Over {
 }
 
 impl Over {
-    /// Whether `tool` taken along a line on the page with its tip `low` up goes
-    /// into it.
-    pub(super) fn reached(&mut self, tool: &Tool, line: [Point; 2], low: f64) -> bool {
-        let radius = tool.diameter / 2.0;
-        // As wide as it is all the way down: most tools, and most moves miss.
-        if !self.near(line, low, radius) {
-            return false;
+    /// What of `tool`, taken along a line on the page with its tip `low` up,
+    /// goes into it: its edges, or else its shank or its neck.
+    pub(super) fn reached(&mut self, tool: &Tool, line: [Point; 2], low: f64) -> Option<&'static str> {
+        // As wide as it is anywhere all the way down: most moves miss.
+        if !self.near(line, low, widest(tool) / 2.0) {
+            return None;
         }
+        if self.cut(tool, line, low) {
+            return Some(EDGES);
+        }
+        over_the_edges(tool).into_iter().flatten().find(|(_, up, r)| self.near(line, low + up, *r)).map(|(part, ..)| part)
+    }
+
+    /// Whether the edges of it do.
+    fn cut(&mut self, tool: &Tool, line: [Point; 2], low: f64) -> bool {
+        let radius = tool.diameter / 2.0;
         let rise = |r: f64| tool.underside_height(r).unwrap_or(0.0);
         let mut edges: Vec<f64> = (0..=RINGS).map(|k| radius * k as f64 / RINGS as f64).collect();
         // Where its flat tip ends.

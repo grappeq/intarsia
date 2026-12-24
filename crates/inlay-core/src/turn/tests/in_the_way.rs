@@ -12,7 +12,7 @@ fn block() -> Over {
 }
 
 fn goes(tool: &Tool, from: [f64; 2], to: [f64; 2], low: f64) -> bool {
-    block().reached(tool, [from, to], low)
+    block().reached(tool, [from, to], low).is_some()
 }
 
 #[test]
@@ -40,4 +40,33 @@ fn a_ball_is_as_high_as_it_is_that_far_out() {
     let at = [15.0, 24.0];
     assert!(goes(&ball, at, at, 12.95) && !goes(&ball, at, at, 13.4));
     assert!(goes(&flat, at, at, 13.4));
+}
+
+/// Of a plan that is a triangle, its long side from (0, 10) to (30, 40), and
+/// 20 high all over: a shank is asked from where it begins, a neck from the
+/// tip, square to the slanting side.
+#[test]
+fn a_shank_and_a_neck_are_asked_from_where_they_begin() {
+    let wedge = |tool: &Tool, off: f64, low: f64| {
+        let mut there = Over { plan: vec![Region::new(vec![[0.0, 10.0], [30.0, 40.0], [0.0, 40.0]])], section: vec![[5.0, 0.0], [45.0, 0.0], [45.0, 20.0], [5.0, 20.0]], of: None };
+        // From the middle of the long side, square to it.
+        let by = off * 0.5f64.sqrt();
+        let at = [15.0 + by, 25.0 - by];
+        there.reached(tool, [at, at], low)
+    };
+    let mut bit = Tool { shank_diameter: 6.0, flute_length: Some(15.0), ..Tool::new("bit", ToolKind::Drill, 3.0) };
+    // 15 up from the tip it is 3 out, below that 1.5.
+    assert_eq!([2.95, 3.0].map(|off| wedge(&bit, off, 4.9)), [Some("shank"), None]);
+    assert_eq!([1.45, 1.55].map(|off| wedge(&bit, off, 5.0)), [Some("edges"), None]);
+    // From its shoulder where that is known, whatever its flutes.
+    bit.shoulder_length = Some(16.0);
+    assert_eq!([3.9, 4.0].map(|low| wedge(&bit, 2.9, low)), [Some("shank"), None]);
+    bit.neck_diameter = Some(4.0);
+    assert_eq!([1.95, 2.0].map(|off| wedge(&bit, off, 19.9)), [Some("neck"), None]);
+    // With neither length known, from where the edges are at their widest: the
+    // tip of a flat one, 2 up on a ball of 2.
+    let mill = Tool { shank_diameter: 6.0, ..Tool::new("mill", ToolKind::FlatEnd, 1.0) };
+    assert_eq!([19.9, 20.0].map(|low| wedge(&mill, 2.9, low)), [Some("shank"), None]);
+    let ball = Tool { shank_diameter: 6.0, ..Tool::new("ball", ToolKind::BallEnd, 4.0) };
+    assert_eq!([17.9, 18.0].map(|low| wedge(&ball, 2.9, low)), [Some("shank"), None]);
 }

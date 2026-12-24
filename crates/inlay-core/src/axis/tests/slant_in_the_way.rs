@@ -14,23 +14,23 @@ use crate::timeline::{timeline, timeline_with, Cache};
 use crate::turn::hangs_out::warnings;
 use crate::turn::tests::flat::{turn_to, BOX};
 
-const DEEP: [f64; 3] = [160.0, 80.0, 70.0];
+pub(super) const DEEP: [f64; 3] = [160.0, 80.0, 70.0];
 const ACROSS: [f64; 3] = [160.0, 80.0, 80.0];
 
 /// The first part, near the middle of the bar.
-fn first(degrees: f64) -> Way {
+pub(super) fn first(degrees: f64) -> Way {
     Way { degrees, at: [50.0, 30.0], lift: 28.0, ..PLAIN }
 }
 
 /// Where the other is placed as the bar first lay to be `along`, `across` and
 /// `up` from `way` as it is seen: turned back by the angle.
-fn from(way: Way, [along, across, up]: [f64; 3]) -> Way {
+pub(super) fn from(way: Way, [along, across, up]: [f64; 3]) -> Way {
     let (s, c) = way.degrees.to_radians().sin_cos();
     Way { at: [way.at[0] + along, way.at[1] + across * c + up * s], lift: way.lift + up * c - across * s, ..way }
 }
 
 /// The first part and the other in one bar, both with their shapes there.
-fn both(way: Way, other: Way, size: [f64; 3]) -> Project {
+pub(super) fn both(way: Way, other: Way, size: [f64; 3]) -> Project {
     let mut p = held(way, size);
     let its = held(other, size).design.unwrap();
     let design = p.design.as_mut().unwrap();
@@ -60,7 +60,7 @@ fn lose(mut p: Project) -> Project {
 }
 
 /// The other's shapes taken out.
-fn bare(mut p: Project) -> Project {
+pub(super) fn bare(mut p: Project) -> Project {
     p.design.as_mut().unwrap().regions.retain(|r| r.id < 200);
     p
 }
@@ -72,27 +72,27 @@ fn left_behind(mut p: Project) -> Project {
 }
 
 /// `cut` with the bar at the angle.
-fn list(p: &Project, degrees: f64, cut: Step) -> Project {
+pub(super) fn list(p: &Project, degrees: f64, cut: Step) -> Project {
     with(p, vec![turn_to("t", degrees), cut])
 }
 
 /// The hole of the first part drilled, and pocketed.
-fn cuts(p: &Project) -> [Step; 2] {
+pub(super) fn cuts(p: &Project) -> [Step; 2] {
     let first = Project { design: p.design.clone().map(|mut d| { d.regions.retain(|r| r.id < 200); d }), ..p.clone() };
     [drilling(&first), Step { id: "drill".into(), ..tied(pocket("p", hole(&first), 1.0)) }]
 }
 
-fn known(degrees: f64) -> String {
+pub(super) fn known(degrees: f64) -> String {
     format!("This cut could go into \"other.step\", which is in its way with the bar turned to {degrees}°. Move one of the parts along the bar until they are clear of each other.")
 }
 
-fn not_known(degrees: f64) -> String {
+pub(super) fn not_known(degrees: f64) -> String {
     format!("This cut could go into \"other.step\", which may be in its way with the bar turned to {degrees}°: it has no shapes seen from there where it is now. Write its shapes for that angle, or move one of the parts along the bar until they are clear of each other.")
 }
 
 /// What the step says instead of a file, alone and in the list; None where it
 /// has one, the same twice.
-fn refused(p: &Project) -> Option<Vec<String>> {
+pub(super) fn refused(p: &Project) -> Option<Vec<String>> {
     let t = timeline(p).unwrap();
     match build(p, "drill", Part::Pocket) {
         Ok(built) => {
@@ -111,7 +111,7 @@ fn refused(p: &Project) -> Option<Vec<String>> {
 /// `way`, by its places in the file worked out by hand: `into` it by more than
 /// so much. The box stands square to the tool at the angle its flat is brought
 /// up by.
-fn goes_in(moves: &[Segment], wide: f64, way: Way, size: [f64; 3], into: f64) -> bool {
+pub(super) fn goes_in(moves: &[Segment], wide: f64, way: Way, size: [f64; 3], into: f64) -> bool {
     let corners = [way.in_the_file([0.0; 3], size), way.in_the_file(BOX, size)];
     let [low, high] = [f64::min, f64::max].map(|of: fn(f64, f64) -> f64| [0, 1, 2].map(|k| of(corners[0][k], corners[1][k])));
     moves.iter().any(|s| {

@@ -54,7 +54,7 @@ pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module};
 pub use no_a::not_to_run;
 pub(crate) use past_machine::past_the_machine;
-pub(crate) use places::Places;
+pub(crate) use places::{over_the_edges, widest, Places};
 pub use slanted::Slanted;
 pub(crate) use swept::Widest;
 pub use refused::{refusal, takes, validate};

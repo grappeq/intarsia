@@ -50,6 +50,8 @@ mod slant_past_back;
 mod slant_moved;
 mod slant_holes;
 mod slant_in_the_way;
+mod slant_shank_in_the_way;
+mod slant_third_in_the_way;
 mod slant_tied;
 mod slant_tied_bar;
 mod slant_tied_checked;
