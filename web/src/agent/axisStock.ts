@@ -15,7 +15,8 @@ export const AXIS_STOCK_FIELDS: Record<string, Schema> = {
   bar: { type: "string", enum: ["rectangular", "round"], description: "On the axis: the bar's shape." },
   diameter: { type: "number", exclusiveMinimum: 0, description: "A round bar's diameter, mm." },
   sticksOut: { type: "number", nullable: true, exclusiveMinimum: 0, description: "How far the bar sticks out of the chuck's jaws, mm; null for not said." },
-  tailstock: { type: "boolean", description: "The bar's free end on the tailstock (true) or free (false)." },
+  tailstock: { type: "boolean", description: "The bar's far end held by what the machine has there, its tailstock or a second chuck (true), or free (false)." },
+  inFarChuck: { type: "number", nullable: true, minimum: 0, description: "How much of the bar is in the second chuck's jaws, mm from its far end; null for not said." },
 };
 
 /** Whether stock_set's input is for the path that keeps the axis: the project is on it, or the input names something of it. */
@@ -26,7 +27,7 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
   const held = input.held ?? (before.base.held === "axis" ? "axis" : "bed");
   const onBed = held !== "axis";
   const round = !onBed && (input.bar ?? before.base.bar) === "round";
-  const named = ["bar", "diameter", "sticksOut", "tailstock"].filter((key) => input[key] !== undefined);
+  const named = ["bar", "diameter", "sticksOut", "tailstock", "inFarChuck"].filter((key) => input[key] !== undefined);
   if (onBed && named.length > 0) return { refused: "The stock is held on the bed." };
   if (input.diameter !== undefined && !round) return { refused: "Only a round bar has a diameter." };
   if (round && input.height !== undefined) return { refused: "A round bar's page is as deep as its diameter: give diameter, and leave height out." };
@@ -56,6 +57,7 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     delete base.bar;
     delete base.inChuck;
     delete base.tailstock;
+    delete base.inFarChuck;
     if (input.origin !== undefined) {
       const kept = originToKeep({ ...originOf(before.base.origin), ...input.origin });
       if (kept) base.origin = kept;
@@ -68,6 +70,8 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     if (input.tailstock === true) base.tailstock = true;
     else if (input.tailstock === false) delete base.tailstock;
     if (input.sticksOut === null) delete base.inChuck;
+    if (input.inFarChuck === null) delete base.inFarChuck;
+    else if (input.inFarChuck !== undefined) base.inFarChuck = input.inFarChuck;
   }
   let project: Project = { ...before, design: before.design || design.width ? design : before.design, base };
   if (typeof input.sticksOut === "number") {

@@ -384,7 +384,7 @@ fn a_file_of_several_sides_says_none_in_its_name() {
     assert!(!alone.gcode.contains("by hand"), "{}", alone.gcode);
 }
 
-/// How far the axis lies below the top of Z has no default: without it every
+/// How far the axis lies below the nut that grips the tool has no default: without it every
 /// step that cuts is refused in a line that names it, and a turn is not.
 #[test]
 fn a_step_on_the_axis_is_refused_while_the_axis_s_depth_is_not_typed() {
@@ -395,7 +395,7 @@ fn a_step_on_the_axis_is_refused_while_the_axis_s_depth_is_not_typed() {
             let want: Vec<String> = if step.task.cuts() { vec![AXIS_BELOW_TOP.to_string()] } else { Vec::new() };
             assert_eq!(refusals(&p, at), want, "{}", step.id);
         }
-        assert!(AXIS_BELOW_TOP.contains("How far the 4th axis lies below the top of Z"));
+        assert!(AXIS_BELOW_TOP.contains("How far the 4th axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up,"));
         let t = timeline(&p).unwrap();
         assert!(t.steps.iter().all(|went| went.errors.is_empty() != p.steps.iter().any(|s| s.id == went.step_id && s.task.cuts())));
         assert_eq!(t.steps[0].errors, [AXIS_BELOW_TOP]);

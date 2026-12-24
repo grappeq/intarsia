@@ -283,9 +283,9 @@ fn a_bar_too_tall_for_the_travel_in_z_is_refused() {
     };
     let name = name(&at(60.0));
     let why = |top: f64| build(&at(top), "cut", Part::Pocket).unwrap_err();
-    assert_eq!(why(51.0), [format!("The bar is too tall for the Carvera Air: as it turns it reaches 50 mm from the 4th axis, and {name} must be lifted 55 mm over the axis to clear it, where with Z fully up the holder itself is 51 mm over it.")]);
+    assert_eq!(why(51.0), [format!("The bar is too tall for the Carvera Air: as it turns it reaches 50 mm from the 4th axis, and {name} must be lifted 55 mm over the axis to clear it, where with Z fully up the flat bottom of the nut that grips the tool is 51 mm over it.")]);
     // It would be cleared with a lower safe height.
-    assert_eq!(why(54.0), [format!("With Z fully up the holder is 54 mm over the 4th axis, too low for the Carvera Air to lift {name} 55 mm over it, clear of the bar as it turns.")]);
+    assert_eq!(why(54.0), [format!("With Z fully up the flat bottom of the nut that grips the tool is 54 mm over the 4th axis, too low for the Carvera Air to lift {name} 55 mm over it, clear of the bar as it turns.")]);
     let mut lower = at(54.0);
     lower.steps[0].setup = Some(Setup { safe_height: 2.0, ..Setup::default() });
     assert_eq!(one(&build(&lower, "cut", Part::Pocket).unwrap().stick_out), (Some(0.0), Some(2.0), true));
@@ -293,7 +293,7 @@ fn a_bar_too_tall_for_the_travel_in_z_is_refused() {
     assert!(t.steps[0].errors.len() == 1 && t.files[0].built.is_none());
     // The bar lower than the tailstock: it is that the holder is too low for.
     let p = bit(pocketed(90.0, BACK, from_x(30.0), true), 60.0, 36.0);
-    assert_eq!(refused(&p), [format!("With Z fully up the holder is 36 mm over the 4th axis, too low for the Carvera Air to lift {name} 40 mm over it, clear of the tailstock.")]);
+    assert_eq!(refused(&p), [format!("With Z fully up the flat bottom of the nut that grips the tool is 36 mm over the 4th axis, too low for the Carvera Air to lift {name} 40 mm over it, clear of the tailstock.")]);
 }
 
 /// On the bed nothing of the axis is read or asked, whatever the machine

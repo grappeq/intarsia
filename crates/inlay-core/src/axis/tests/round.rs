@@ -14,7 +14,7 @@ use crate::views::Shape;
 /// with outlines to cut, by their place in the list, and steps.
 pub(crate) fn round_bar(across: f64, outlines: Vec<Vec<[f64; 2]>>, steps: Vec<Step>) -> Project {
     let mut p = sized(bar(steps));
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, slanted: None });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, in_far_chuck: None, slanted: None });
     p.base.thickness = across;
     let design = p.design.as_mut().unwrap();
     design.height = across;
@@ -45,16 +45,13 @@ fn a_round_bar_is_read_and_written_back() {
     assert_eq!((&read, project_to_file_json(&read)), (&p, text));
 }
 
-/// Its page is as deep as its diameter, and the diameter is held against
-/// what the module takes, in words of a round bar.
+/// Its page is as deep as its diameter. How wide it is refuses nothing.
 #[test]
-fn a_round_bar_the_axis_does_not_take_is_refused_in_words() {
+fn a_round_bar_with_a_page_of_another_depth_is_refused_in_words() {
     let mut p = round_bar(92.0, Vec::new(), Vec::new());
     p.base.thickness = 92.5;
     assert_eq!(p.validate().unwrap_err(), "a round bar's page is as deep as its diameter: the page is 92 mm deep and the bar 92.5 mm across");
     p.design.as_mut().unwrap().height = 92.5;
-    assert_eq!(p.validate().unwrap_err(), "the bar is 92.5 mm across, and the 4th axis takes one of 92 mm across at most");
-    p.machine.axis.as_mut().unwrap().widest_bar = Some(100.0);
     assert!(p.validate().is_ok());
 }
 
@@ -166,7 +163,7 @@ fn a_bars_size_and_the_circle_it_sweeps() {
 #[test]
 fn a_parts_shape_at_90_on_a_round_bar_is_cut_from_the_crown_now_up() {
     let mut p = super::run::turned_bar(vec![to("t", 90.0), pocket("a", super::run::BACK, 9.0)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, slanted: None });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), tailstock: false, in_far_chuck: None, slanted: None });
     p.base.thickness = p.design.as_ref().unwrap().height;
     p.validate().unwrap();
     let mut cache = Cache::default();

@@ -95,7 +95,7 @@ pub(super) fn drawn(section: Section, tailstock: bool, x: f64, steps: Vec<Step>)
     p.steps = steps;
     p.design.as_mut().unwrap().width = LONG;
     p.base.thickness = thick;
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock, slanted: None });
+    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock, in_far_chuck: None, slanted: None });
     let small = Tool { id: "t-small".into(), name: "2 mm end mill".into(), diameter: 2.0, ..p.tools[0].clone() };
     let drill = crate::build::tests::drill_project(None, 0.0).tools.pop().unwrap();
     let mut mill = crate::build::tests::thread_project(None, Default::default()).tools.pop().unwrap();

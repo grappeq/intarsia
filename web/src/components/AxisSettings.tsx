@@ -71,7 +71,7 @@ export function AxisSettings() {
           <Row label="Module" what={null}>
             Carvera Air 4th axis
           </Row>
-          {SIZE_ROWS.map(({ size, label, unit }) => {
+          {SIZE_ROWS.map(({ size, label, unit, spot }) => {
             const said = sizeSaid(machine.axis, size);
             const sized = (
               <Row
@@ -79,6 +79,7 @@ export function AxisSettings() {
                 label={label}
                 what={
                   <>
+                    {spot}
                     {mark(size, said.standard === undefined ? undefined : fmt(said.standard))}
                     {size === "axisBelowTop" && <MissingLine missing="axisBelowTop" />}
                   </>

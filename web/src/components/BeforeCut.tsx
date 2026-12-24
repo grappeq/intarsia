@@ -80,6 +80,8 @@ export const KINDS: Kind[] = [
   // Of a bar on the 4th axis: first, as the core says them.
   ...BEFORE_AXIS,
   { title: "Spoilboard", begins: /^Put a spoilboard/, glyph: "M2 5h12v3H2zM1 11h14v3H1z", picture: SPOILBOARD },
+  // In its place for a bar on the 4th axis, which has nothing under it.
+  { title: "Loose once through", begins: /^This cut comes out into air under the bar/, glyph: "M2 3h12v4H2zM8 9v5M5.5 11.5L8 14l2.5-2.5" },
   { title: "Tape", begins: /^Hold .* down with tape/, glyph: "M2 11l9-9 3 3-9 9z", picture: TAPE },
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },
   { title: "Board size", begins: /^Use a board of at least/, glyph: "M2 3h12v10H2zM5 6h6v4H5z", picture: BOARD },

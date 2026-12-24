@@ -262,7 +262,7 @@ version is raised so that an older app does not leave the tilt out and cut the p
 not.
 
 Version 25: the stock may be a bar on the machine's 4th axis
-(`base.held`, with `bar`, `inChuck` and `tailstock`), a turn may be to an angle there (`to`,
+(`base.held`, with `bar`, `inChuck`, `tailstock` and `inFarChuck`), a turn may be to an angle there (`to`,
 see the turn's `task` below), and the machine may say its 4th-axis module's sizes (`axis`).
 Nothing in an older file changes: its stock is held on the bed, where none of these is
 written. The version is raised so that an older app does not take a bar on the axis for a
@@ -482,7 +482,7 @@ from before a version refuses its files as written by a newer one.
 | `tools` | Copies of every tool the steps refer to, in the tool format above. They let the project open correctly in a browser with a different tool list. While a tool with the same id exists in the user's list, the list's version is used and the copy is refreshed from it. A project file is made to be passed on, so a copy leaves out what belongs to the owner's own list: `description`, `source`, `inventory`, `verify`, `ids`, and each cutting row's `log`, `ids`, `camFlag`, `camExtra` and `modified`. So a run logged with a row (tool library version 3) never reaches a project file, which keeps its version. |
 | `toolNumbers` | An object from tool id to the number the tool goes by in every file made from the project: each from 1 to 999, no two the same. A tool listed here stays among `tools` while no step uses it. A tool a file uses that has no number takes the lowest one free, from the machine's `firstTool`. May be missing: the tools of a file are then numbered from `firstTool` in the order the file uses them. |
 | `profiles` | Copies of the profiles the steps' `rowProfiles` name, in the profile format above. May be missing. |
-| `base` | The stock, the piece of material the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Its outline is the design's page after scaling. Optional `color`: the colour of the stock in the app's pictures; without it the stock is shown in a colour that fits its material, as `#rrggbb`. Optional `origin`: the work origin, below. Optional `held`, `bar`, `inChuck` and `tailstock`: how it is held, below. |
+| `base` | The stock, the piece of material the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Its outline is the design's page after scaling. Optional `color`: the colour of the stock in the app's pictures; without it the stock is shown in a colour that fits its material, as `#rrggbb`. Optional `origin`: the work origin, below. Optional `held`, `bar`, `inChuck`, `tailstock` and `inFarChuck`: how it is held, below. |
 
 #### How the stock is held
 
@@ -496,11 +496,13 @@ Its length is the design's page's width.
 | `held` | `axis`: a bar on the 4th axis. Missing (or `bed`): on the bed, and not written. |
 | `bar` | `round`: a round bar, its diameter the `thickness`, its page as deep. Missing (or `rectangular`): as deep as the page and as thick as `thickness`, and not written. |
 | `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
-| `tailstock` | `true`: the bar's free end is on the tailstock. Missing means `false`, and `false` is not written. |
+| `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, or a second chuck there and this is not `true`, the project is read and no step that cuts is built. |
+| `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
 
-Refused as the file is read, in words: `bar`, `inChuck` or `tailstock` on the bed; a stretch
-in the chuck as long as the bar or longer; a bar longer than the module takes, or with a side
-wider than it takes (the machine's `axis`, below; the diagonal is not looked at yet); a round
+Refused as the file is read, in words: `bar`, `inChuck`, `tailstock` or `inFarChuck` on the
+bed; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
+nothing of the bar between them, where `tailstock` is `true` and the machine has a second chuck there; a bar longer than the module takes (the machine's `axis`, below; how wide the
+bar is refuses nothing here, see `widestBar`); a round
 bar whose page is not as deep as its diameter; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
 `task`), a suppressed one too. A glue-up, a sawing off, an inlay and locating holes are read
 on the axis, and refused, in words, where they are built.
@@ -566,7 +568,7 @@ bed stays clean.
 | `travel` | `[x, y]`: how far the tool can move. Default `[300, 200]`. |
 | `firstTool` | Number of the first tool in a file, 1 to 99. Default 1. |
 | `travelZ` | How far the tool can move in Z, over 0 and at most 1000. Default 130, the Carvera Air's; not written when it is 130. |
-| `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. Not read for a bar on the 4th axis, where `axis.axisBelowTop` stands for it. Not written when unset. |
+| `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. For a bar on the 4th axis `axis.axisBelowTop` stands for it, and the two together say how far the axis stands over the bed. Not written when unset. |
 | `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock, and no step that cuts is built on the 4th axis. Not written when unset. |
 | `holderHeight` | That cylinder's height, over 0 and at most 500. Used only with `spindleDiameter`. Not written when unset. |
 | `spindleDiameter` | What is above the holder, taken as a cylinder this wide: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
@@ -581,14 +583,16 @@ are the Controller's drawing and the maker's own limits.
 | Field | Meaning |
 |---|---|
 | `jawsFace` | How far the face of the chuck's jaws stands from X0, the Controller's own point by the headstock, mm. Default 44, not measured. |
-| `chuckDiameter` | How wide the chuck and its jaws sweep as they turn, mm. Default 50, not measured: the chuck's own width. |
+| `chuckDiameter` | How wide the circle is that the chuck sweeps as it turns, with its jaws set on the bar, mm. The jaws stand out past the chuck's body, so it is more than the body's width. Default 50, not measured: the width of the body alone. |
 | `tailstockDiameter` | How wide the tailstock's body is, mm. Default 70, not measured. |
+| `farEnd` | What the module has at the bar's far end, away from the headstock: `tailstock`, `chuck` (a second one like the first) or `none`. Missing: a tailstock. |
+| `farChuckDiameter` | How wide the second chuck sweeps, as `chuckDiameter` is of the first, mm. Used only with `farEnd` `chuck`. It has no default of its own: missing, it is taken as the first's, typed or default, and is not measured. |
 | `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
-| `widestBar` | The largest bar across that it takes, mm. Default 92, not measured. Each side of a bar, its page's depth and its `thickness`, is held against it; a rectangular bar's diagonal is not yet. |
-| `clearance` | How much is kept between the tool, its holder or the spindle and the chuck or the tailstock, mm. Default 2, a choice and not measured. |
+| `widestBar` | The widest circle a bar may sweep as it turns, mm: a round bar's diameter, a rectangular bar's diagonal. Default 92, the maker's, who does not say what it bounds. A bar that sweeps more is read and cut: each step that cuts warns of it, a joined file once, in words that say the swing and the limit and that one goes on at one's own measure. |
+| `clearance` | How much is kept between the tool, its holder or the spindle and the chuck, the tailstock or the second chuck, mm. Default 2, a choice and not measured. |
 | `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
-| `axisBelowTop` | How far the axis lies below the top of Z's travel, mm: taken as how far it lies below the underside of the holder with Z fully up. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
+| `axisBelowTop` | How far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, mm: the underside of the holder. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 
 Each length is over 0 and at most 1000, and `turnRate` over 0 and at most 100000; any other
 is refused.
@@ -625,12 +629,21 @@ top, and never from the bed:
   two bounds of `holderAboveBed`, a bit sticks out at least `axisBelowTop - travelZ` less
   its lowest point over the axis, and at most `axisBelowTop` less its highest.
 - Also at least, what keeps the holder, and the spindle, `clearance` off the chuck and the
-  tailstock on every move, rapids as well.
+  tailstock, or the second chuck, on every move, rapids as well.
 - Also at most, what lets the bit pass `clearance` over the widest of the circle the bar
-  sweeps, the chuck and the tailstock with Z fully up, as it goes across when it is put in.
+  sweeps, the chuck and the tailstock or second chuck with Z fully up, as it goes across when it is put in.
 
-A tool that would hit the chuck or the tailstock itself, or pass nearer than `clearance`,
-a cut into the stretch of the bar in the jaws, and a rapid that takes the tool below the
+With `holderAboveBed` typed too, the axis stands `holderAboveBed` less `axisBelowTop` over
+the bed: a bar that reaches as far from the axis as it turns gives no file, nor does a chuck
+that sweeps as far, `chuckDiameter` or its default, or, where `farEnd` is `chuck`, a second
+one, `farChuckDiameter`, whether or not the bar is held in it. With either height missing
+that is not asked.
+
+The second chuck is taken from its jaws' tips, `inFarChuck` in from the bar's far end, outward
+past that end, as wide as `farChuckDiameter`; the stretch it holds is kept as the first's is.
+
+A tool that would hit the chuck, the tailstock or the second chuck itself, or pass nearer than
+`clearance`, a cut into a stretch of the bar in either chuck's jaws, and a rapid that takes the tool below the
 bar's surface there, give no file, however far the bit sticks out; nor does a bit that
 cannot stick out far enough for its holder to keep off them.
 

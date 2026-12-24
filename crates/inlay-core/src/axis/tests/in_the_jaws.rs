@@ -15,7 +15,7 @@ use crate::toolpath::ProgramTool;
 /// `depth` deep below its crown.
 fn round(across: f64, held: f64, depth: f64, outer: Vec<[f64; 2]>) -> Project {
     let mut p = round_bar(across, vec![outer], vec![pocket("cut", 0, depth)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(held), tailstock: false, slanted: None });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(held), tailstock: false, in_far_chuck: None, slanted: None });
     p.validate().unwrap();
     p
 }

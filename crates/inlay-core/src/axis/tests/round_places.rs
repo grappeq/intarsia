@@ -14,7 +14,7 @@ use crate::timeline::timeline;
 /// Turned to `degrees`, `outer` pocketed `depth` deep.
 fn round(across: f64, degrees: f64, depth: f64, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = round_bar(across, vec![outer], vec![to("t", degrees), pocket("cut", 0, depth)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, slanted: None });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, in_far_chuck: None, slanted: None });
     p.validate().unwrap();
     p
 }
@@ -28,7 +28,7 @@ fn middle(across: f64, outer: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 /// pocketed there.
 fn on_an_edge(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = pocketed(degrees, region, outer, tailstock);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, slanted: None });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, in_far_chuck: None, slanted: None });
     p.base.thickness = p.design.as_ref().unwrap().height;
     p.validate().unwrap();
     p
@@ -120,7 +120,7 @@ fn the_reach_of_a_round_bar_is_reckoned_from_the_axis() {
         let mut p = round(across, 0.0, 4.0, middle(across, from_x(HELD + 20.0)), false);
         (p.tools[0].flute_length, p.tools[0].length) = (None, None);
         p.machine.travel_z = 130.0;
-        p.machine.holder_above_bed = Some(3.0);
+        p.machine.holder_above_bed = Some(900.0);
         p.machine.axis.as_mut().unwrap().axis_below_top = Some(180.0);
         assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(asked.0), Some(asked.1), true), "{across}");
     }

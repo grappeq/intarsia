@@ -1173,6 +1173,9 @@ export interface Setup {
   insertFitExtra: number;
 }
 
+/** What the 4th axis module has at the bar's far end: its tailstock, a second chuck like the first, or nothing. */
+export type FarEnd = "tailstock" | "chuck" | "none";
+
 /** The section of a bar on the 4th axis. */
 export type BarShape = "rectangular" | "round";
 
@@ -1183,21 +1186,28 @@ export type BarShape = "rectangular" | "round";
 export interface MachineAxis {
   /** How far the face of the chuck's jaws stands from X0. */
   jawsFace?: number;
-  /** How wide the chuck and its jaws sweep as they turn. */
+  /** The circle the chuck sweeps as it turns with its jaws set on the bar. The default is the chuck's body alone. */
   chuckDiameter?: number;
   /** How wide the tailstock's body is. */
   tailstockDiameter?: number;
+  /** What the module has at the bar's far end. Missing: a tailstock. */
+  farEnd?: FarEnd;
+  /** The circle a second chuck sweeps with its jaws set on the bar. Missing: taken as the first chuck's. */
+  farChuckDiameter?: number;
   /** The longest bar the module takes. */
   longestBar?: number;
-  /** The largest bar across that it takes. */
+  /** The widest circle a bar may sweep as it turns with no warning. It refuses nothing. */
   widestBar?: number;
-  /** How much is kept between the tool, holder or spindle and the chuck or the tailstock. */
+  /** How much is kept between the tool, holder or spindle and a chuck or the tailstock. */
   clearance?: number;
   /** The sign of the A that brings the back face up: 1 where that is A90, -1 where it is A-90. */
   aSign?: 1 | -1;
   /** How fast A turns, degrees a minute. */
   turnRate?: number;
-  /** How far the axis lies below the top of Z's travel. It has no default: no step is cut on the axis without it. */
+  /**
+   * How far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up. It has no
+   * default: no step is cut on the axis without it.
+   */
   axisBelowTop?: number;
 }
 
@@ -1221,11 +1231,20 @@ export interface MaterialHeld {
   inChuck?: number | null;
   /** The length less `inChuck`, mm; null where either is. */
   sticksOut?: number | null;
+  /** The far end is held by what the machine has there (`module.farEnd`). */
   tailstock?: boolean;
-  /** The two places no tool goes, cylinders about the axis, mm. `reachesTo` is along the bar from its low end, `beginsAt` the bar's length. */
+  /** How much of the bar is in the second chuck's jaws, mm from its far end; null where the project does not say, which is not 0. */
+  inFarChuck?: number | null;
+  /** The line where the bar sweeps more than `module.widestBar`; null where it does not. It refuses nothing. */
+  swingWarning?: string | null;
+  /**
+   * The places no tool goes, cylinders about the axis, mm. `reachesTo` is along the bar from its low end. The tailstock's `beginsAt` is
+   * the bar's length; the second chuck's is where its jaws' tips lie, the length less `holds`.
+   */
   noToolGoes?: {
     chuck: { diameter: number; reachesTo: number | null };
     tailstock: { diameter: number; beginsAt: number | null } | null;
+    secondChuck: { diameter: number; beginsAt: number | null; holds: number | null } | null;
     clearance: number;
   };
   /** The module's sizes, on the bed too, being the machine's. `axisBelowTop.value` is null until it is typed. */
@@ -1233,6 +1252,8 @@ export interface MaterialHeld {
     jawsFace: ModuleSize;
     chuckDiameter: ModuleSize;
     tailstockDiameter: ModuleSize;
+    farEnd: ModuleSize<FarEnd>;
+    farChuckDiameter: ModuleSize;
     longestBar: ModuleSize;
     widestBar: ModuleSize;
     clearance: ModuleSize;
@@ -1269,8 +1290,10 @@ export interface Project {
     bar?: BarShape;
     /** Of a bar: how much of it is in the chuck's jaws, mm, from its low end in X. Missing: not said, which is not 0. */
     inChuck?: number;
-    /** Of a bar: its free end is on the tailstock. Missing: it is free. */
+    /** Of a bar: its far end is held by what the machine has there, its tailstock or a second chuck. Missing: it is free. */
     tailstock?: boolean;
+    /** Of a bar: how much of it is in the second chuck's jaws, mm, from its high end in X. Missing: not said, which is not 0. */
+    inFarChuck?: number;
   };
   /** A copy of the machine set under Tools and settings. */
   machine: Machine;

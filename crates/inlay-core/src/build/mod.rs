@@ -600,6 +600,7 @@ pub fn build_listed(
         return Err(in_the_way);
     }
     built.warnings.extend(crate::turn::hangs_out::warnings(project, index));
+    built.warnings.extend(crate::axis::swing_warning(project));
     Ok(given.said(built, &laid))
 }
 

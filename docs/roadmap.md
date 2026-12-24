@@ -52,18 +52,8 @@ Within a section the order is the order to take things in, where there is one.
     drawing it reads the other way round, and its label marks the true end. Flip it too,
     or leave it?
   - **Slice 6, found while building (2026-12-23)**:
-    - "92 mm across": the bar's sides, or the circle it sweeps? Built: a side, or a round
-      bar's diameter, over 92 mm is refused; the diagonal is held against nothing.
     - The stretch in the jaws not given: refuse? Built: the step is refused in a line that
       names it; never taken as 0.
-    - Which point is "how far the axis lies below the top of Z" measured to? Built: the
-      holder's nose with Z fully up, while the words say only "below the top of Z". It
-      decides whether a file is given, and the owner measures it.
-    - Safe height on the axis: which holds? Built: the setup's, 5 mm by default; the
-      owner's default of 2026-12-22 was 3 mm.
-    - A through cut on the bar: what should be said? Built: the spoilboard line is not
-      said and nothing is in its place; "Hold what the cut frees down with tape" is still
-      said.
     - How tight should the bound on the machine's size be? Built: X from the Controller's
       point and Y from the axis, each against the machine's travel.
     - A safe height under the 2 mm kept: keep refusing it? Built: refused wherever the
@@ -73,7 +63,8 @@ Within a section the order is the order to take things in, where there is one.
     - Where do a contour's tabs go on a round bar? Built: at the bottom of the square
       round the bar, thin or in air off the middle, with a warning. Move them onto the
       bar? A contour off the middle that cuts through the bar without reaching the bottom
-      of the square gets no tabs and no tape advice from its own step.
+      of the square gets no tabs and no tape advice from its own step. Left as it is for
+      now by the owner's word of 2026-12-24, and open.
     - A step on a part's edge shapes at 90 degrees on a round bar: refuse, or leave?
       6h looked: it cuts right. Built: it is built.
     - A part that reaches outside the bar's circle: refuse, or other words? Built: no step
@@ -136,6 +127,18 @@ Within a section the order is the order to take things in, where there is one.
       quarter angles and on the bed: refuse there too? Built: at a slant only.
     - A flat cleared with no ring, close to a part with no shapes of that angle, is refused
       by that part's box, which is larger than the part: keep? Built: refused.
+  - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 37 of the plan:
+    - A bar or a chuck that would hit the bed as it turns is refused, with no margin.
+      Built on the careful side: confirm?
+    - May a step be built without the height of the axis, with a warning? Built: no step
+      is cut on the axis without it.
+    - May that height be taken from a touch of the tool on a bar? Built: it is typed.
+    - The picture by that field: the mockup is with the owner.
+    - The second chuck's settings and the bar's field: the mockup is with the owner.
+    - With two chucks, ask the bar's place as one number, the free length between the
+      jaws? Built: two numbers in the core, none on the page.
+    - What each chuck sweeps with its jaws set on the bar is not measured, and the default
+      50 mm is the body alone: to measure and type before any try with a bar.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock
@@ -378,6 +381,18 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   approved and kept as `design/mockups/slice6-axis.html`. The points found while building
   are open: under "To decide" here, and in the plan's "Open, for the owner".
   - 6a to 6j are on main (2026-12-23). To build: 6t and 6k.
+  - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar or a chuck
+    that would hit the bed is refused (the widest of the bar's circle and each chuck's
+    sweep), a step is refused where what is said of a second chuck contradicts itself or
+    the machine, or the machine has one and the bar is not said to be held in it, a cut
+    right through says it comes out into air, the height of the axis is said
+    to the flat bottom of the nut that grips the tool, and the core knows a second chuck.
+  - **The second chuck on the screen.** Its settings and the bar's field wait on the
+    owner's word on the mockup, and so does the picture by the height of the axis. If the
+    page asks the bar's place as one number, the core is to refuse, with that screen, any
+    cut below the bar's surface past either end: with 0 of the bar in both jaws it knows
+    of no material there, and on a bar thicker than the chucks a cut past the drawing's
+    end, 2 mm or more over a chuck, gets a file though real material is held there.
   - **6t, the two try files.** Waits for the owner's scrap bar: its shape, its size and
     how far it sticks out of the jaws.
   - **6k, the lock turned.** Needs the owner's tries on the machine, listed in the plan as
@@ -389,12 +404,28 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     code and tried on no machine. Read at the second try: whether the module has a home
     switch, and which version of the firmware runs.
   - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
-    and Makera's limits, not measured. How far the axis lies below the top of Z has no
-    default, and a step on the axis is refused until it is typed; the owner measures it
-    and what the jaws sweep later.
+    and Makera's limits, not measured. How far the axis lies below the flat bottom of the
+    nut that grips the tool, with Z fully up, has no default, and a step on the axis is
+    refused until it is typed; the owner measures it later. What each chuck sweeps with
+    its jaws set on the bar is measured before any try with a bar.
   - Taken by the design's session while mending, for the owner to overrule: the try
     files are a piece of work of their own, never committed; the tailstock is one
     cylinder from the bar's free end; the jaws' sweep is taken as 50 mm until measured.
+  - **Left by the second chuck and the swing** (2026-12-24):
+    - A cut that leaves a round bar's side above its lowest point says nothing of coming
+      out into air: that line comes only where a step asked for a spoilboard.
+    - The checker in `axis/tests/rapids.rs` that works the places out on its own does not
+      know a second chuck.
+    - No tied drilling or pocket at a slant was tried beside a second chuck.
+    - Nothing asks whether the second chuck's body fits within the module's length:
+      `longestBar` bounds the drawn bar only.
+    - For a bar that contradicts itself or the machine on a second chuck, the 3D view and
+      `noToolGoes` show no second chuck: only the steps say so.
+    - Setting `farEnd` to "chuck" can make a project with an old `inFarChuck` that leaves
+      nothing between the two unreadable; the page holds the change against the open
+      project only.
+    - `swingWarning` has no place on the bar's fields yet, and reaches a step's warnings
+      written out whole.
   - **Left by 6a** (the bar at quarter angles):
     - The lock's guard test can miss contrived spellings, as a test module closed with a
       trailing comment.

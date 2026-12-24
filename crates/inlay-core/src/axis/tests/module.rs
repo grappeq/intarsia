@@ -15,6 +15,8 @@ fn a_machine_with_no_axis_written_has_the_airs_module_and_no_height_of_the_axis(
             jaws_face: 44.0,
             chuck_diameter: 50.0,
             tailstock_diameter: 70.0,
+            far_end: FarEnd::Tailstock,
+            far_chuck_diameter: 50.0,
             longest_bar: 200.0,
             widest_bar: 92.0,
             clearance: 2.0,
@@ -32,7 +34,7 @@ fn a_machine_with_no_axis_written_has_the_airs_module_and_no_height_of_the_axis(
 #[test]
 fn the_modules_sizes_are_kept_as_they_are_typed() {
     let every = json!({
-        "jawsFace": 43.0, "chuckDiameter": 61.0, "tailstockDiameter": 72.0, "longestBar": 240.0, "widestBar": 90.0,
+        "jawsFace": 43.0, "chuckDiameter": 61.0, "tailstockDiameter": 72.0, "farEnd": "chuck", "farChuckDiameter": 59.5, "longestBar": 240.0, "widestBar": 90.0,
         "clearance": 3.0, "aSign": -1, "turnRate": 900.0, "axisBelowTop": 81.5
     });
     for axis in [every.clone(), json!({ "jawsFace": 44.0 }), json!({ "aSign": -1 }), json!({})] {
@@ -47,6 +49,8 @@ fn the_modules_sizes_are_kept_as_they_are_typed() {
                 jaws_face: 43.0,
                 chuck_diameter: 61.0,
                 tailstock_diameter: 72.0,
+                far_end: FarEnd::Chuck,
+                far_chuck_diameter: 59.5,
                 longest_bar: 240.0,
                 widest_bar: 90.0,
                 clearance: 3.0,
@@ -77,13 +81,14 @@ fn a_size_of_the_module_of_another_kind_is_refused_in_words() {
     }
     for (key, words) in [
         ("jawsFace", "how far the jaws' face stands from X0 must be a number of mm"),
-        ("chuckDiameter", "how wide the chuck and its jaws sweep must be a number of mm"),
+        ("chuckDiameter", "how wide the chuck sweeps as it turns, with its jaws set on the bar, must be a number of mm"),
+        ("farChuckDiameter", "how wide the second chuck sweeps as it turns, with its jaws set on the bar, must be a number of mm"),
         ("tailstockDiameter", "how wide the tailstock is must be a number of mm"),
         ("longestBar", "the longest bar must be a number of mm"),
         ("widestBar", "the largest bar across must be a number of mm"),
         ("clearance", "how much is kept off the chuck and the tailstock must be a number of mm"),
         ("turnRate", "how fast A turns must be a number of degrees a minute"),
-        ("axisBelowTop", "how far the axis lies below the top of Z must be a number of mm"),
+        ("axisBelowTop", "how far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, must be a number of mm"),
     ] {
         for wrong in [json!("44"), json!(false), json!([44])] {
             let mut axis = json!({});
@@ -103,15 +108,16 @@ fn a_size_of_the_module_of_another_kind_is_refused_in_words() {
 
 #[test]
 fn a_size_of_the_module_out_of_range_is_refused_in_words() {
-    let sizes: [(fn(&mut MachineAxis, f64), &str); 8] = [
+    let sizes: [(fn(&mut MachineAxis, f64), &str); 9] = [
         (|a, v| a.jaws_face = Some(v), "how far the jaws' face stands from X0"),
-        (|a, v| a.chuck_diameter = Some(v), "how wide the chuck and its jaws sweep"),
+        (|a, v| a.chuck_diameter = Some(v), "how wide the chuck sweeps as it turns, with its jaws set on the bar,"),
+        (|a, v| a.far_chuck_diameter = Some(v), "how wide the second chuck sweeps as it turns, with its jaws set on the bar,"),
         (|a, v| a.tailstock_diameter = Some(v), "how wide the tailstock is"),
         (|a, v| a.longest_bar = Some(v), "the longest bar"),
         (|a, v| a.widest_bar = Some(v), "the largest bar across"),
         (|a, v| a.clearance = Some(v), "how much is kept off the chuck and the tailstock"),
         (|a, v| a.turn_rate = Some(v), "how fast A turns"),
-        (|a, v| a.axis_below_top = Some(v), "how far the axis lies below the top of Z"),
+        (|a, v| a.axis_below_top = Some(v), "how far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up,"),
     ];
     let mut p = bar(Vec::new());
     for (set, words) in sizes {

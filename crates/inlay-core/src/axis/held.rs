@@ -1,5 +1,5 @@
 //! How the material is held, as `base` of the project file says it: `held`,
-//! `bar`, `inChuck` and `tailstock`, all left out on the bed.
+//! `bar`, `inChuck`, `tailstock` and `inFarChuck`, all left out on the bed.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,8 +25,13 @@ pub struct Bar {
     /// X. None where the file does not say it: it has no default, since
     /// where a file's X lies on the bar is worked out from it.
     pub in_chuck: Option<f64>,
-    /// The bar's free end is on the tailstock.
+    /// The bar's far end is held by what the machine has there: its tailstock,
+    /// or a second chuck ([`super::FarEnd`]).
     pub tailstock: bool,
+    /// How much of the bar is in the second chuck's jaws, mm, from its high
+    /// end in X. None where the file does not say it: it has no default. Said
+    /// where the far end is not in a second chuck, it refuses the steps.
+    pub in_far_chuck: Option<f64>,
     /// Of a project as its bar lies at a slant ([`crate::turn::as_it_lies`])
     /// alone: the bar's own section, whose page and thickness are then those
     /// of the box round it. Never read from a file nor written.
@@ -77,6 +82,8 @@ struct HeldInFile {
     in_chuck: Option<Value>,
     #[serde(default)]
     tailstock: Option<Value>,
+    #[serde(default)]
+    in_far_chuck: Option<Value>,
 }
 
 /// The fields as they are written.
@@ -91,6 +98,8 @@ struct HeldOut {
     in_chuck: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tailstock: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    in_far_chuck: Option<f64>,
 }
 
 impl TryFrom<HeldInFile> for Held {
@@ -115,11 +124,15 @@ impl TryFrom<HeldInFile> for Held {
                     None => false,
                     Some(on) => on.as_bool().ok_or("whether the bar's free end is on the tailstock is true or false")?,
                 };
-                return Ok(Held::Axis(Bar { shape, in_chuck, tailstock, slanted: None }));
+                let in_far_chuck = match &file.in_far_chuck {
+                    None => None,
+                    Some(length) => Some(length.as_f64().ok_or("how much of the bar is in the second chuck is a number of mm")?),
+                };
+                return Ok(Held::Axis(Bar { shape, in_chuck, tailstock, in_far_chuck, slanted: None }));
             }
             Some(_) => return Err("the stock is held on the \"bed\" or on the \"axis\"".into()),
         }
-        for (given, name) in [(&file.bar, "bar"), (&file.in_chuck, "inChuck"), (&file.tailstock, "tailstock")] {
+        for (given, name) in [(&file.bar, "bar"), (&file.in_chuck, "inChuck"), (&file.tailstock, "tailstock"), (&file.in_far_chuck, "inFarChuck")] {
             if given.is_some() {
                 return Err(format!("the stock is held on the bed: \"{name}\" is said of a bar on the 4th axis alone"));
             }
@@ -131,12 +144,13 @@ impl TryFrom<HeldInFile> for Held {
 impl From<Held> for HeldOut {
     fn from(held: Held) -> HeldOut {
         match held {
-            Held::Bed => HeldOut { held: None, bar: None, in_chuck: None, tailstock: None },
+            Held::Bed => HeldOut { held: None, bar: None, in_chuck: None, tailstock: None, in_far_chuck: None },
             Held::Axis(bar) => HeldOut {
                 held: Some("axis"),
                 bar: (bar.shape == BarShape::Round).then_some("round"),
                 in_chuck: bar.in_chuck,
                 tailstock: bar.tailstock.then_some(true),
+                in_far_chuck: bar.in_far_chuck,
             },
         }
     }

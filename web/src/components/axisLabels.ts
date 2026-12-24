@@ -1,4 +1,4 @@
-// The names over the chuck, the tailstock and the tool in the 3D view of a bar on the 4th axis: laid over the canvas as the dimensions'
+// The names over the chucks, the tailstock and the tool in the 3D view of a bar on the 4th axis: laid over the canvas as the dimensions'
 // labels are, and shown whether the dimensions are or not.
 
 import * as THREE from "three";

@@ -101,3 +101,12 @@ describe("the marks, for the stock and for a plug's board", () => {
     expect(groups.map((g) => [g.title, g.sentences.length])).toEqual([["Work origin", 4]]);
   });
 });
+
+describe("the mark of a cut right through a bar on the 4th axis", () => {
+  it("is its own, after a joined file's step name too", () => {
+    const said = "This cut comes out into air under the bar: what it frees is loose once it is through.";
+    const groups = byKind([said, `Step 1: Slot: ${said}`], KINDS, OTHER, false, ["Step 1: Slot"]);
+    expect(groups.map((g) => g.title)).toEqual(["Loose once through"]);
+    expect(groups[0].sentences).toEqual([said]);
+  });
+});
