@@ -102,32 +102,38 @@ fn least(t: &Timeline) -> f64 {
     one.least.unwrap()
 }
 
-/// Faced 8 deep in one pass at 30, the holder goes beside the corner that is
-/// up, 8 over the tip, and is kept 1 off it. With the face first up taken 4
-/// down before the turn the corner is 4 cos 30 = 3.464 lower, and the bit is
-/// asked that much less, up to two cells: it is the bar as it stands turned
-/// that is read, neither the box round it nor the bar as it first lay. Read
-/// with no wall: beside one the bar is left as high as it was, under the
-/// holder, which is asked to stand over that however the rest was lowered.
+/// Faced 8 deep in one pass at 30, the collet goes beside the corner that is
+/// up, 8 over the tip, and is kept 1 off it. A bit with 8 to give is not long
+/// enough for that.
+#[test]
+fn a_bit_too_short_for_a_facing_at_a_slant_is_said_on_the_step() {
+    let fresh = |length: f64| in_a_holder(vec![to("t30", 30.0), facing("f", 8.0)], length);
+    let asked = least(&timeline(&fresh(40.0)).unwrap());
+    assert!((8.94..=9.0 + 1e-3).contains(&asked), "{asked}");
+    let p = fresh(18.0);
+    let t = timeline(&p).unwrap();
+    let said: Vec<&String> = t.steps[1].problems.iter().map(|problem| &problem.message).collect();
+    assert_eq!(said, [&format!("\"{}\" must stick out 9 mm to keep the collet off the bar, but it is 18 mm long and the collet grips at least 10 mm.", p.tools[0].name)]);
+    assert!(!t.files[0].problems.is_empty() || !t.files[0].complete);
+}
+
+/// With the face first up taken 4 down before that turn the corner is
+/// 4 cos 30 = 3.464 lower, and the bit is asked that much less than 9, up to
+/// two cells: it is the bar as it stands turned that is read, neither the box
+/// round it nor the bar as it first lay. Read with no wall: beside one the bar
+/// is left as high as it was, under the collet, which is asked to stand over
+/// that however the rest was lowered.
 #[test]
 fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
     let _open = no_walls();
-    let fresh = |length: f64| in_a_holder(vec![to("t30", 30.0), facing("f", 8.0)], length);
     let lowered = |length: f64| in_a_holder(vec![facing("top", 4.0), to("t30", 30.0), facing("f", 8.0)], length);
-    let asked = least(&timeline(&fresh(40.0)).unwrap());
-    assert!((8.94..=9.0 + 1e-3).contains(&asked), "{asked}");
     let t = timeline(&lowered(40.0)).unwrap();
     let (asked, want) = (least(&t), 9.0 - 4.0 * 30f64.to_radians().cos());
     assert!(asked >= want - 1e-3 && asked <= want + 2.0 * t.simulated_cell, "{asked} against {want}");
     let beside = with_walls(|| least(&timeline(&lowered(40.0)).unwrap()));
     assert!((8.94..=9.0 + 1e-3).contains(&beside), "{beside}");
-    // A bit with 8 to give is long enough for the one and not for the other.
+    // A bit with 8 to give is long enough here.
     least(&timeline(&lowered(18.0)).unwrap());
-    let p = fresh(18.0);
-    let t = timeline(&p).unwrap();
-    let said: Vec<&String> = t.steps[1].problems.iter().map(|problem| &problem.message).collect();
-    assert_eq!(said, [&format!("\"{}\" must stick out 9 mm to keep the holder off the bar, but it is 18 mm long and the holder grips at least 10 mm.", p.tools[0].name)]);
-    assert!(!t.files[0].problems.is_empty() || !t.files[0].complete);
 }
 
 /// With Z fully down the holder is 180 - 130 = 50 over the axis, and the tip

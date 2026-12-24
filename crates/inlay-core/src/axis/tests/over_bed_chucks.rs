@@ -30,7 +30,7 @@ fn on(first: Option<f64>, has: Option<FarEnd>, second: Option<f64>, stands: f64)
 
 fn line(what: &str, reaches: f64, stands: f64) -> String {
     format!(
-        "The {what} jaws would hit the bed as they turn: they reach {reaches} mm from the 4th axis, which stands {stands} mm over the bed by the machine's settings: with Z fully up the flat bottom of the nut that grips the tool is {} mm over the bed and 120 mm over the axis.",
+        "The {what} jaws would hit the bed as they turn: they reach {reaches} mm from the 4th axis, which stands {stands} mm over the bed by the machine's settings: with Z fully up the flat bottom of the collet is {} mm over the bed and 120 mm over the axis.",
         said(120.0 + stands)
     )
 }

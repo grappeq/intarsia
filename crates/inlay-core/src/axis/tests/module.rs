@@ -90,7 +90,7 @@ fn a_size_of_the_module_of_another_kind_is_refused_in_words() {
         ("widestBar", "the largest bar across must be a number of mm"),
         ("clearance", "how much is kept off the chuck and the tailstock must be a number of mm"),
         ("turnRate", "how fast A turns must be a number of degrees a minute"),
-        ("axisBelowTop", "how far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, must be a number of mm"),
+        ("axisBelowTop", "how far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, must be a number of mm"),
     ] {
         for wrong in [json!("44"), json!(false), json!([44])] {
             let mut axis = json!({});
@@ -119,7 +119,7 @@ fn a_size_of_the_module_out_of_range_is_refused_in_words() {
         (|a, v| a.widest_bar = Some(v), "the largest bar across"),
         (|a, v| a.clearance = Some(v), "how much is kept off the chuck and the tailstock"),
         (|a, v| a.turn_rate = Some(v), "how fast A turns"),
-        (|a, v| a.axis_below_top = Some(v), "how far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up,"),
+        (|a, v| a.axis_below_top = Some(v), "how far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up,"),
     ];
     let mut p = bar(Vec::new());
     for (set, words) in sizes {

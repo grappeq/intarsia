@@ -4,7 +4,7 @@
 //! over the axis, and 60 long, 12 of it in the chuck.
 
 use super::holder::{bit, one};
-use super::no_walls::{no_walls, with_walls};
+use super::no_walls::{no_walls, walls_refuse};
 use super::places::{from_x, is_built, name, pocketed, up_to_x, HELD};
 use super::round::round_bar;
 use super::run::{BACK, FRONT};
@@ -46,10 +46,10 @@ fn all(outer: impl Fn(f64) -> Vec<[f64; 2]>, tailstock: bool) -> Vec<Project> {
 }
 
 fn is_refused(p: &Project, want: &str) {
-    // Nor does the wall let through what they refused.
-    with_walls(|| assert!(build(p, "cut", Part::Pocket).is_err()));
     let why = [format!("{} {want}", name(p))];
     assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), why);
+    // Nor does the wall let through what they refused.
+    walls_refuse(p, "cut", &why);
     let t = timeline(p).unwrap();
     assert!(t.steps[1].errors == why && t.files[0].built.is_none(), "{:?}", t.steps[1].errors);
 }

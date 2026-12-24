@@ -79,7 +79,7 @@ fn a_machine_too_low_over_the_second_chuck_gives_no_file() {
     let mut p = pocketed(0.0, DRAWN, from_x(25.0), false);
     p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(64.0);
     let p = in_second(bit(p, 60.0, 26.0), FAR);
-    assert_eq!(refused(&p), [format!("With Z fully up the flat bottom of the nut that grips the tool is 26 mm over the 4th axis, too low for the Carvera Air to lift {} 28.43 mm over it, clear of the bar as it turns.", name(&p))]);
+    assert_eq!(refused(&p), [format!("With Z fully up the flat bottom of the collet is 26 mm over the 4th axis, too low for the Carvera Air to lift {} 28.43 mm over it, clear of the bar as it turns.", name(&p))]);
 }
 
 /// A bit put in is lifted 5 over the bar, 28.427 over the axis: from a holder
@@ -96,6 +96,6 @@ fn a_bit_too_long_to_be_lifted_over_the_bar_between_two_chucks_is_refused() {
         in_second(p, 0.0)
     };
     let p = at(30.5);
-    assert_eq!(build(&p, "top", Part::Pocket).unwrap_err(), [format!("{} must stick out at least 30.5 mm to keep its cutting edges out of the holder, and at most 30 mm for the Carvera Air to lift it 28.43 mm over the 4th axis, clear of the bar as it turns, with Z fully up.", name(&p))]);
+    assert_eq!(build(&p, "top", Part::Pocket).unwrap_err(), [format!("{} must stick out at least 30.5 mm to keep its cutting edges out of the collet, and at most 30 mm for the Carvera Air to lift it 28.43 mm over the 4th axis, clear of the bar as it turns, with Z fully up.", name(&p))]);
     build(&at(30.0), "top", Part::Pocket).unwrap();
 }

@@ -132,7 +132,7 @@ const LONGEST_BAR: &str = "the longest bar";
 const WIDEST_BAR: &str = "the largest bar across";
 const CLEARANCE: &str = "how much is kept off the chuck and the tailstock";
 const TURN_RATE: &str = "how fast A turns";
-const BELOW_TOP: &str = "how far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up,";
+const BELOW_TOP: &str = "how far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up,";
 const BACK: &str = "where the back is, the machine's own Y behind the module,";
 const A_SIGN: &str = "the 4th axis: the sign of the A that brings the back face up is 1 or -1";
 

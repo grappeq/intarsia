@@ -5,7 +5,7 @@
 //! the chuck itself is not in the way.
 
 use super::in_the_jaws_shank::{may_reach, would_reach};
-use super::no_walls::{no_walls, with_walls};
+use super::no_walls::{no_walls, walls_refuse};
 use super::places::{from_x, moves, name, up_to_x};
 use super::round::round_bar;
 use super::*;
@@ -40,10 +40,10 @@ fn is_built(p: &Project) {
 }
 
 fn is_refused(p: &Project, held: u32) {
+    let want = [format!("{} would cut the {held} mm of the bar that the chuck's jaws hold, and no step may cut there.", name(p))];
+    assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), want);
     // Nor does the wall let through what they refused.
-    with_walls(|| assert!(build(p, "cut", Part::Pocket).is_err()));
-    let want = format!("{} would cut the {held} mm of the bar that the chuck's jaws hold, and no step may cut there.", name(p));
-    assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), [want]);
+    walls_refuse(p, "cut", &want);
 }
 
 /// A bar 92 across, its crown 46 over the axis. The tool reaches as far as 9

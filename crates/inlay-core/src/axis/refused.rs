@@ -33,7 +33,7 @@ pub const MEASURED: &str = "This side's files are measured from a locator hole, 
 
 /// What refuses a step that cuts on the axis where how far the axis lies
 /// below the holder is not typed.
-pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.";
+pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.";
 
 /// What refuses a step that cuts on the axis where the machine's Y behind
 /// the module is not typed: a file could not take the tool there before a
@@ -42,7 +42,7 @@ pub const BACK_Y: &str = "Where the back is, the machine's own Y behind the 4th 
 
 /// What refuses a step that cuts on the axis where the machine's holder has
 /// no diameter: it could not be kept off the chuck and the tailstock.
-pub const HOLDER: &str = "The holder's diameter is not known: type it in the machine's settings. No step is cut on the axis without it, as the holder is to be kept off the chuck and the tailstock.";
+pub const HOLDER: &str = "The collet's diameter is not known: type it in the machine's settings. No step is cut on the axis without it, as the collet is to be kept off the chuck and the tailstock.";
 
 /// What refuses a step that cuts on the axis where how much of the bar is in
 /// the chuck is not said: where a cut lies along the machine hangs on it.

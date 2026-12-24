@@ -207,7 +207,6 @@ fn a_cut_into_the_second_chuck_is_refused_at_any_clearance() {
 /// the drawing is where the first chuck's jaws' face stands.
 #[test]
 fn a_bar_said_to_be_only_what_is_between_the_jaws_is_cut_clear_of_both() {
-    let _open = no_walls();
     for (degrees, region) in SIDES {
         let at = |from: f64, to: f64| {
             let outer = vec![[from, 3.0], [to, 3.0], [to, 12.0], [from + 1.0, 13.0], [from, 11.0]];
@@ -223,6 +222,8 @@ fn a_bar_said_to_be_only_what_is_between_the_jaws_is_cut_clear_of_both() {
         assert!((low - (46.0 + r)).abs() < 0.01 && (high - (44.0 + SIZE[0] - 2.0 - r)).abs() < 0.01, "{degrees}: {low} {high}");
         assert!(gcode.contains("(0 mm of it in the chuck, 0 mm of it in the second chuck, 60.04 mm between the jaws)"), "{gcode}");
 
+        // Nearer is said by what stands behind the walls.
+        let _open = no_walls();
         let near = |what: &str| format!("{} passes 0.8 mm from {what}, and 2 mm are kept off them.", name(&p));
         assert_eq!(refused(&at(0.8, 40.0)), [near("the chuck's jaws")]);
         assert_eq!(refused(&at(20.0, SIZE[0] - 0.8)), [near("the second chuck's jaws")]);
@@ -237,7 +238,6 @@ fn a_bar_said_to_be_only_what_is_between_the_jaws_is_cut_clear_of_both() {
 /// which step it is.
 #[test]
 fn a_joined_file_is_held_off_the_second_chuck_part_by_part() {
-    let _open = no_walls();
     let p = between_the_jaws(turned_bar(all_round()));
     assert_eq!(whole(&p).gcode, whole(&p).gcode);
     let ids = ["top", "back", "under", "front"];
@@ -245,6 +245,7 @@ fn a_joined_file_is_held_off_the_second_chuck_part_by_part() {
     let parts: Vec<_> = ids.into_iter().zip(&built).collect();
     let join = |holds: f64| join_at(&in_second(p.clone(), holds), &parts, &[0, 2, 4, 6], 0, "stock");
     join(0.0).unwrap();
+    let _open = no_walls();
     // The round shape cut from under ends at 49 along the bar.
     let why = join(10.0).unwrap_err();
     assert!(why.len() == 1 && why[0].starts_with("under: \"") && why[0].ends_with("mm from the second chuck's jaws, and 2 mm are kept off them."), "{why:?}");

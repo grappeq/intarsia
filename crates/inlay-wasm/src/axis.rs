@@ -52,7 +52,7 @@ use wasm_bindgen::prelude::*;
 /// `farChuckDiameter` the second chuck's sweep, where not typed the first's as it
 /// is read.
 /// `widestBar` is held against `sweptDiameter`. `axisBelowTop` is how far the
-/// axis lies below the flat bottom of the nut that grips the tool, where the
+/// axis lies below the flat bottom of the collet, where the
 /// tool comes out, with Z fully up, and has no default: its `value` is null
 /// until it is typed. `backY` is the machine's own Y behind the module, as the
 /// Controller shows it, 0 or less, where a file takes the tool before each

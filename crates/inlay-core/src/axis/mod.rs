@@ -25,17 +25,8 @@
 //!
 //! The tests of this crate can leave the walls of what holds a bar out, for
 //! the older checks that stand behind them. What is built without those tests
-//! has no such switch: its path is none (E0433), here as for the page.
-//!
-//! ```compile_fail,E0433
-//! let _open = inlay_core::axis::tests::no_walls::no_walls();
-//! ```
-//!
-//! A path beside it that there is, named the same way:
-//!
-//! ```
-//! let _refusal = inlay_core::axis::refusal;
-//! ```
+//! has no such switch: a test beside it reads these sources for that
+//! (`tests/no_walls.rs`).
 
 mod air;
 mod angle;

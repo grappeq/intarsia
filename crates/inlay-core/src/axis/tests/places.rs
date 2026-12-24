@@ -3,7 +3,7 @@
 //! deep and 16.02 thick, cut at 0 and 180 by a drawn step and at 90 and 270
 //! by one on a part's shapes of that edge. No shape is a rectangle.
 
-use super::no_walls::{no_walls, with_walls};
+use super::no_walls::{left_out, no_walls, walls_refuse};
 use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN, FRONT, UNDER};
 use super::*;
 use crate::build::{build, join_at, Part};
@@ -43,9 +43,11 @@ pub(super) fn up_to_x(x: f64) -> Vec<[f64; 2]> {
 
 /// What the step says instead of a file, built alone and in the list.
 pub(super) fn refused(p: &Project) -> Vec<String> {
-    // Nor does the wall let through what they refused.
-    with_walls(|| assert!(build(p, "cut", Part::Pocket).is_err()));
     let why = build(p, "cut", Part::Pocket).unwrap_err();
+    // Nor does the wall let through what they refused.
+    if left_out() {
+        walls_refuse(p, "cut", &why);
+    }
     let t = timeline(p).unwrap();
     assert_eq!(t.steps[1].errors, why);
     assert!(t.steps[1].segments.is_empty() && t.files[0].built.is_none() && !t.files[0].complete);
@@ -236,12 +238,12 @@ fn a_safe_height_under_what_is_kept_is_given_for_the_way_out() {
 /// for it, and says which step it is.
 #[test]
 fn a_joined_file_is_checked_part_by_part() {
-    let _open = no_walls();
     let p = turned_bar(all_round());
     let built: Vec<_> = ["top", "back", "under", "front"].map(|id| build(&p, id, Part::Pocket).unwrap()).into();
     let parts: Vec<_> = ["top", "back", "under", "front"].into_iter().zip(&built).collect();
     let places = [0, 2, 4, 6];
     join_at(&p, &parts, &places, 0, "stock").unwrap();
+    let _open = no_walls();
     // The front's shape begins at 6 along the bar, the next nearest at 8.
     let mut deeper = p.clone();
     deeper.base.held = Held::Axis(Bar { in_chuck: Some(5.0), ..Bar::default() });
@@ -255,7 +257,7 @@ fn a_joined_file_is_checked_part_by_part() {
 fn a_step_on_the_axis_is_refused_while_the_holders_diameter_is_not_typed() {
     let mut p = turned_bar(all_round());
     p.machine.holder_diameter = None;
-    assert!(HOLDER.starts_with("The holder's diameter is not known") && !HOLDER.contains('\n'));
+    assert!(HOLDER.starts_with("The collet's diameter is not known") && !HOLDER.contains('\n'));
     for (at, step) in p.steps.iter().enumerate() {
         let want: Vec<String> = if step.task.cuts() { vec![HOLDER.to_string()] } else { Vec::new() };
         assert_eq!(refusals(&p, at), want, "{}", step.id);

@@ -4,7 +4,7 @@
 //! no longer where its shapes are. The part, the bar and the hand-worked
 //! places are `slant_tied`'s.
 
-use super::no_walls::{no_walls, with_walls};
+use super::no_walls::{left_out, no_walls, walls_refuse};
 use super::slant_file::turned_at;
 use super::slant_tied::{clearing, cut_at, drilling, held, hole, made, tied, with, Way, PLAIN, ROUND};
 use super::*;
@@ -32,9 +32,11 @@ pub(super) fn bit(p: &mut Project, length: f64) {
 
 /// What the drilling says instead of a file, alone and in the list.
 pub(super) fn refused(p: &Project) -> Vec<String> {
-    // Nor does the wall let through what they refused.
-    with_walls(|| assert!(build(p, "drill", Part::Pocket).is_err()));
     let why = build(p, "drill", Part::Pocket).unwrap_err();
+    // Nor does the wall let through what they refused.
+    if left_out() {
+        walls_refuse(p, "drill", &why);
+    }
     let t = timeline(p).unwrap();
     assert!(t.steps[1].errors == why && t.steps[1].segments.is_empty() && t.files[0].built.is_none());
     why

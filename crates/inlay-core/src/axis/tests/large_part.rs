@@ -322,33 +322,13 @@ fn refused(p: &Project, parts: &Parts, change: &dyn Fn(&mut Project)) -> String 
 }
 
 /// Nearer the chuck or the tailstock, with a bit too short, and with the axis
-/// too near the top of Z, the same pocket says which it is. The holder on a
+/// too near the top of Z, the same pocket says which it is. The collet over a
 /// bit too short is found by the simulation, as on the bed.
 fn refused_for_what_is_in_its_way(shape: BarShape) {
-    let _open = no_walls();
     let (p, parts) = logged(shape, &[Face::Top], &[]);
     let p = with(&p, vec![down("down", shapes(&p, FeatureKind::Outline))]);
-    let held = |mm: f64, chuck: Option<f64>| {
-        move |p: &mut Project| {
-            p.base.held.bar_mut().unwrap().in_chuck = Some(mm);
-            p.machine.axis.as_mut().unwrap().chuck_diameter = chuck;
-        }
-    };
-    // It comes to 4 mm from the jaws with 8 mm held, and to 1 mm with 11, but
-    // only further from the axis than jaws 50 across are: those of 90 it nears.
     assert!(made(&p, "down", &parts).is_ok());
-    for (change, why) in [
-        (held(13.0, None), "\"6 mm long end mill\" would cut the 13 mm of the bar that the chuck's jaws hold, and no step may cut there."),
-        (held(11.0, Some(90.0)), "\"6 mm long end mill\" passes 0.9 mm from the chuck's jaws, and 2 mm are kept off them."),
-        (held(13.0, Some(90.0)), "\"6 mm long end mill\" would hit the chuck's jaws: 2 mm are kept off them."),
-    ] {
-        assert_eq!(refused(&p, &parts, &change), why, "{shape:?}");
-    }
-    for (by, why) in [(3.0, "passes 0.9 mm from the tailstock, and 2 mm are kept off it."), (8.0, "would hit the tailstock: 2 mm are kept off it.")] {
-        let (p, parts) = bar_of(&log(), [AT + by, SIZE[1] / 2.0, SIZE[2] / 2.0], shape, &[Face::Top], &[]);
-        let p = with(&p, vec![down("down", shapes(&p, FeatureKind::Outline))]);
-        assert_eq!(refused(&p, &parts, &|_| {}), format!("\"6 mm long end mill\" {why}"), "{shape:?}");
-    }
+    near_what_holds_it(shape, &p, &parts);
     let bit = |flutes: f64, long: f64| {
         move |p: &mut Project| {
             let mill = p.tools.last_mut().unwrap();
@@ -360,22 +340,49 @@ fn refused_for_what_is_in_its_way(shape: BarShape) {
     bit(46.0, 46.5)(&mut short);
     let seen = crate::build::preview_given(&short, "down", Part::Pocket, &parts).unwrap();
     let said: Vec<&str> = seen.problems.iter().map(|p| p.message.as_str()).collect();
-    assert_eq!(said, ["\"6 mm long end mill\" must stick out 47 mm to keep the holder off the bar, but it is 46.5 mm long."], "{shape:?}");
+    assert_eq!(said, ["\"6 mm long end mill\" must stick out 47 mm to keep the collet off the bar, but it is 46.5 mm long."], "{shape:?}");
     assert!(!seen.built.stick_out[0].fits);
     // The tip is lifted 5 mm over the furthest of the bar as it turns, and its
-    // 50 mm of cutting edges stay out of the holder.
+    // 50 mm of cutting edges stay out of the collet.
     let furthest = if shape == BarShape::Round { 46.0 } else { 46f64.hypot(46.0) };
     let low = |mm: f64| move |p: &mut Project| p.machine.axis.as_mut().unwrap().axis_below_top = Some(mm);
     let mut enough = p.clone();
     low(furthest + 5.0 + 50.1)(&mut enough);
     assert!(made(&enough, "down", &parts).is_ok(), "{shape:?}");
     let why = refused(&p, &parts, &low(furthest + 5.0 + 49.5));
-    assert!(why.starts_with("\"6 mm long end mill\" must stick out at least 50 mm to keep its cutting edges out of the holder, and at most 49."), "{why}");
+    assert!(why.starts_with("\"6 mm long end mill\" must stick out at least 50 mm to keep its cutting edges out of the collet, and at most 49."), "{why}");
     assert!(why.ends_with("over the 4th axis, clear of the bar as it turns, with Z fully up."), "{why}");
     let why = refused(&p, &parts, &low(furthest + 4.0));
-    assert!(why.starts_with("With Z fully up the flat bottom of the nut that grips the tool is ") && why.ends_with(" mm over it, clear of the bar as it turns."), "{why}");
+    assert!(why.starts_with("With Z fully up the flat bottom of the collet is ") && why.ends_with(" mm over it, clear of the bar as it turns."), "{why}");
     let why = refused(&p, &parts, &low(furthest - 0.5));
     assert!(why.starts_with("The bar is too tall for the Carvera Air: as it turns it reaches "), "{why}");
+}
+
+/// The pocket brought to what holds the bar, by the checks that stand behind
+/// the walls.
+fn near_what_holds_it(shape: BarShape, p: &Project, parts: &Parts) {
+    let _open = no_walls();
+    let held = |mm: f64, chuck: Option<f64>| {
+        move |p: &mut Project| {
+            p.base.held.bar_mut().unwrap().in_chuck = Some(mm);
+            p.machine.axis.as_mut().unwrap().chuck_diameter = chuck;
+        }
+    };
+    // It comes to 4 mm from the jaws with 8 mm held, and to 1 mm with 11, but
+    // only further from the axis than jaws 50 across are: those of 90 it nears.
+    assert!(made(p, "down", parts).is_ok());
+    for (change, why) in [
+        (held(13.0, None), "\"6 mm long end mill\" would cut the 13 mm of the bar that the chuck's jaws hold, and no step may cut there."),
+        (held(11.0, Some(90.0)), "\"6 mm long end mill\" passes 0.9 mm from the chuck's jaws, and 2 mm are kept off them."),
+        (held(13.0, Some(90.0)), "\"6 mm long end mill\" would hit the chuck's jaws: 2 mm are kept off them."),
+    ] {
+        assert_eq!(refused(p, parts, &change), why, "{shape:?}");
+    }
+    for (by, why) in [(3.0, "passes 0.9 mm from the tailstock, and 2 mm are kept off it."), (8.0, "would hit the tailstock: 2 mm are kept off it.")] {
+        let (p, parts) = bar_of(&log(), [AT + by, SIZE[1] / 2.0, SIZE[2] / 2.0], shape, &[Face::Top], &[]);
+        let p = with(&p, vec![down("down", shapes(&p, FeatureKind::Outline))]);
+        assert_eq!(refused(&p, &parts, &|_| {}), format!("\"6 mm long end mill\" {why}"), "{shape:?}");
+    }
 }
 
 #[test]

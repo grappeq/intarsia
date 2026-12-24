@@ -17,7 +17,7 @@
 //!   and keep as much off the circle it sweeps. No chuck counts there, nor a
 //!   tailstock: no file takes a tool over one.
 
-use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, holder_of, mm, up, Bounds, Cap, Why};
+use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, holder_of, mm, over_the_bit, up, Bounds, Cap, Why};
 use crate::axis::{said_kept, unsaid_over_the_bit, Places, HOLDER, JAWS, SECOND_JAWS};
 use crate::gcode::{Segment, LIFT_Z};
 use crate::project::Machine;
@@ -206,7 +206,7 @@ impl OnAxis {
         let least = up(least);
         Some(match why {
             Why::Place => format!("{}: the bit must stick out at least {least} mm, {at_most}.", self.too_near(of.number, name, most)),
-            Why::Holder => format!("\"{name}\" must stick out at least {least} mm to keep the holder off the {BAR}, {at_most}."),
+            Why::Holder => format!("\"{name}\" must stick out at least {least} mm to keep {} off the {BAR}, {at_most}.", over_the_bit(machine)),
             Why::Reach { low } => {
                 let spans = match cap {
                     Cap::Room { .. } => format!(": the file spans more height than the {machine_name}'s Z travel ({} mm)", mm(machine.travel_z)),
@@ -215,7 +215,7 @@ impl OnAxis {
                 format!("\"{name}\" must stick out at least {least} mm for its tip to reach {} with Z fully down, {at_most}{spans}.", height_words(low, BAR))
             }
             Why::Edges { neck } => {
-                format!("\"{name}\" must stick out at least {least} mm to keep its {} out of the holder, {at_most}.", edges_words(neck))
+                format!("\"{name}\" must stick out at least {least} mm to keep its {} out of the collet, {at_most}.", edges_words(neck))
             }
         })
     }
@@ -225,14 +225,14 @@ impl OnAxis {
     fn too_low(&self, name: &str, machine: &str, high: f64) -> String {
         if self.sweeps + self.keep >= self.top {
             return format!(
-                "The bar is too tall for the {machine}: as it turns it reaches {} mm from the 4th axis, and \"{name}\" must be lifted {} mm over the axis to clear it, where with Z fully up the flat bottom of the nut that grips the tool is {} mm over it.",
+                "The bar is too tall for the {machine}: as it turns it reaches {} mm from the 4th axis, and \"{name}\" must be lifted {} mm over the axis to clear it, where with Z fully up the flat bottom of the collet is {} mm over it.",
                 mm(ceil_to(self.sweeps, 100.0)),
                 mm(high),
                 mm(self.top)
             );
         }
         format!(
-            "With Z fully up the flat bottom of the nut that grips the tool is {} mm over the 4th axis, too low for the {machine} to lift \"{name}\" {} mm over it, clear of the bar as it turns.",
+            "With Z fully up the flat bottom of the collet is {} mm over the 4th axis, too low for the {machine} to lift \"{name}\" {} mm over it, clear of the bar as it turns.",
             mm(self.top),
             mm(high)
         )
