@@ -8,14 +8,18 @@ use crate::turn::Turn;
 
 mod a_word;
 mod air;
+mod as_written;
 mod clearance;
+mod controllers_a;
 mod directions;
+mod engraved;
 pub(crate) mod file;
 mod from_the_axis;
 mod holder;
 mod in_the_jaws;
 mod in_the_jaws_shank;
 mod joined;
+mod large_part;
 mod lock;
 mod module;
 mod near_a_place;
@@ -53,6 +57,7 @@ mod slant_tied_stock;
 mod slant_wholly_out;
 mod steps;
 mod stick_out;
+mod threaded;
 mod words;
 
 /// A turn to an angle, as a step.
