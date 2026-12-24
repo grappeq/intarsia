@@ -10,7 +10,7 @@ export const SIZE_ROWS: { size: ShownSize; label: string; unit: string; spot?: s
   { size: "jawsFace", label: "Jaws' face from X0", unit: "mm" },
   { size: "chuckDiameter", label: "Chuck and jaws sweep", unit: "mm across" },
   { size: "tailstockDiameter", label: "Tailstock's body", unit: "mm across" },
-  { size: "axisBelowTop", label: "Axis below the tool nut, Z fully up", unit: "mm", spot: "From the flat bottom of the nut that grips the tool, where the tool comes out." },
+  { size: "axisBelowTop", label: "Axis below the collet, Z fully up", unit: "mm", spot: "From the flat bottom of the collet, where the tool comes out." },
   { size: "turnRate", label: "A turns at", unit: "° a minute" },
 ];
 

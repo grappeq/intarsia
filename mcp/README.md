@@ -108,7 +108,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `project_save`, `project_load` | A project as a file on disk, with its 3D models inside |
 | `model_import`, `model_place`, `model_scale`, `model_remove` | A STEP file's part in the stock: brought in, moved, turned, stood on another side, made another size, made to be one body of a file with several, taken away |
 | `stock_set` | The stock's size, thickness, material and colour, and how the material is held: on the bed, or as a bar on the 4th axis |
-| `machine_get`, `machine_set` | The machine's holder diameter and 4th-axis module sizes; changed only once the user allows it |
+| `machine_get`, `machine_set` | The machine's collet and housing sizes and 4th-axis module sizes; changed only once the user allows it |
 | `check_set` | The smallest difference from a 3D part that the check says, 0.01 to 1 mm |
 | `drawing_import` | An SVG or DXF drawing, text or binary, from disk onto the stock; `joinGap` joins wider gaps |
 | `shape_add` | A circle, rectangle, ellipse, polygon or outline |

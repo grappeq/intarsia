@@ -56,8 +56,6 @@ Within a section the order is the order to take things in, where there is one.
       names it; never taken as 0.
     - How tight should the bound on the machine's size be? Built: X from the Controller's
       point and Y from the axis, each against the machine's travel.
-    - A safe height under the 2 mm kept: keep refusing it? Built: refused wherever the
-      chuck or the tailstock is the widest.
     - A bit with a shank wider than its edges and no flute or shoulder length typed: keep?
       Built: refused once its shank is over the stretch the jaws hold.
     - Where do a contour's tabs go on a round bar? Built: at the bottom of the square
@@ -78,8 +76,6 @@ Within a section the order is the order to take things in, where there is one.
       new? Built: warns past 36.
     - One slant drops what is left between, what joins and the tabs held for the whole
       list, the steps above it too. Built so, as the plan has it.
-    - A Facing of all of a bar thinner than the chuck is refused as hitting the jaws,
-      even with its stop inside. Built: refused.
     - At a slant, which of contour, chamfer, thread and a cut right through to build, and
       when? Built: a drilling and a pocket on a part's shapes, and a Facing with no
       shapes.
@@ -127,7 +123,8 @@ Within a section the order is the order to take things in, where there is one.
       quarter angles and on the bed: refuse there too? Built: at a slant only.
     - A flat cleared with no ring, close to a part with no shapes of that angle, is refused
       by that part's box, which is larger than the part: keep? Built: refused.
-  - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 37 of the plan:
+  - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 37, 39 and 41 to 44 of
+    the plan:
     - A bar or a chuck that would hit the bed as it turns is refused, with no margin.
       Built on the careful side: confirm?
     - May a step be built without the height of the axis, with a warning? Built: no step
@@ -139,6 +136,10 @@ Within a section the order is the order to take things in, where there is one.
       jaws? Built: two numbers in the core, none on the page.
     - What each chuck sweeps with its jaws set on the bar is not measured, and the default
       50 mm is the body alone: to measure and type before any try with a bar.
+    - A tailstock is a wall as a chuck is: no move past the bar's end held on it. Keep?
+      Built on the careful side.
+    - **Stepped jaws** (proposed, not built): the jaws' steps and which way round they are
+      in would give the sweep along the bar. The mockup is with the owner.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock
@@ -386,7 +387,16 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     sweep), a step is refused where what is said of a second chuck contradicts itself or
     the machine, or the machine has one and the bar is not said to be held in it, a cut
     right through says it comes out into air, the height of the axis is said
-    to the flat bottom of the nut that grips the tool, and the core knows a second chuck.
+    to the flat bottom of what grips the tool, and the core knows a second chuck.
+  - Built 2026-12-24 too: the wall (no move brings the tool or the collet over what holds
+    the bar), a facing of all of the bar laid between the walls, the collet's and the
+    housing's sizes asked before a step is cut, and the way to the back: before each
+    change of tool and before the end a file takes the tool up and straight behind the
+    module, in the machine's coordinates.
+  - **The sizes on the screen.** No field takes `backY`. The collet's height and the
+    housing's width have the old fields under Holder. New fields, the far end with them,
+    wait on the owner's word on the mockup.
+  - **Stepped jaws** wait on the owner; **a tailstock as a wall** is the owner's choice.
   - **The second chuck on the screen.** Its settings and the bar's field wait on the
     owner's word on the mockup, and so does the picture by the height of the axis. If the
     page asks the bar's place as one number, the core is to refuse, with that screen, any
@@ -395,7 +405,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     end, 2 mm or more over a chuck, gets a file though real material is held there.
   - **6t, the two try files.** Waits for the owner's scrap bar: its shape, its size and
     how far it sticks out of the jaws.
-  - **6k, the lock turned.** Needs the owner's tries on the machine, listed in the plan as
+  - **6k, the lock turned.** The lock stays shut until the tries. Needs the owner's tries on the machine, listed in the plan as
     a checklist, and all above. **No file with an A is given out before them.** A test
     holds that no command's answer has G-code at a slant
     (`web/src/agent/slant.commands.test.ts`): 6k turns it. Files at a slant have never
@@ -405,8 +415,9 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     switch, and which version of the firmware runs.
   - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
     and Makera's limits, not measured. How far the axis lies below the flat bottom of the
-    nut that grips the tool, with Z fully up, has no default, and a step on the axis is
-    refused until it is typed; the owner measures it later. What each chuck sweeps with
+    collet with Z fully up, where the back is, the collet's height and the housing's width
+    have no default, and a step on the axis is refused until each is typed; the owner
+    measures them. What each chuck sweeps with
     its jaws set on the bar is measured before any try with a bar.
   - Taken by the design's session while mending, for the owner to overrule: the try
     files are a piece of work of their own, never committed; the tailstock is one
@@ -453,10 +464,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       step only.
   - **Left by 6d** (the chuck, the tailstock, the reach):
     - Arcs are checked on chords up to 0.005 mm inside the true arc.
-    - With a large clearance and a low safe height, "raise the safe height" hides the
-      cut's own error until the height is raised.
-    - How the spindle goes at a change of tool follows the plan's guess; the first try
-      shows it.
+    - How the spindle goes at a change of tool, from the back, follows what was read; the
+      first try shows it.
     - The last commit (words and tests) was read by the sessions, by no reviewer.
   - **Left by 6e** (the round bar):
     - In the page, 6i's testers saw a round bar at quarter angles. Its stock was not
@@ -570,8 +579,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - **Left by the points shut before the lock** (2026-12-24: rapids by the jaws, another
     part in the way at a slant, a part wholly outside the bar):
     - A rapid: only going below the surface of the stretch in the jaws is refused, as
-      for a cut; no distance is kept over it. How `G28` and a change of tool go across
-      still follows the plan's guess.
+      for a cut; no distance is kept over it. How `G28` and a change of tool go from the
+      back still follows what was read, not tried.
     - Another part in the way is asked at a slant only. At quarter angles, and on the
       bed, a part over another's hole is drilled through with no word: for the owner.
     - A flat cleared with no ring, close to a part with no shapes of that angle, is
@@ -716,6 +725,9 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ### The screens
 
+- **A part stood on another side, or made another body, while the stock is changed.** An answer
+  worked out for the stock as it was is still written then (`web/src/model/rewrite.ts`); scaling,
+  turning and a new version of the file drop it.
 - **Scaling several things at once with a part among them.** Scale takes one part of a 3D model,
   or any number of drawn shapes; several parts, or a part with shapes, only show their size.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings

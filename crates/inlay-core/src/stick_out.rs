@@ -104,8 +104,8 @@ enum Why {
     /// The cutting edges kept out of the collet, and the neck where the
     /// bit has one narrower than its shank: `neck`.
     Edges { neck: bool },
-    /// On the 4th axis, the holder or the spindle kept off the chuck or the
-    /// tailstock.
+    /// On the 4th axis, the spindle's housing kept off the chuck, the
+    /// tailstock or the second chuck.
     Place,
 }
 
@@ -117,7 +117,7 @@ enum Cap {
     Room { high: f64 },
     /// The bit's length less the grip.
     Grip { length: f64, grip: Option<f64> },
-    /// On the 4th axis, the way across with Z fully up when it is put in.
+    /// On the 4th axis, the way across over the bar when it is put in.
     Change,
 }
 
@@ -342,6 +342,13 @@ fn height_words(z: f64, word: &str) -> String {
     }
 }
 
+/// What stands over a bit and is kept off the material, in words: the housing
+/// too where it is wider than the collet, as the simulation does not say which
+/// of the two came near.
+fn over_the_bit(machine: &Machine) -> &'static str {
+    if holder_of(machine).is_some_and(|holder| holder.spindle.is_some()) { "the collet and the housing" } else { "the collet" }
+}
+
 /// Why no seating of the bit works, where none does. `thickness`: the
 /// board's, where the file lifts the bit the highest.
 fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: &str) -> Option<String> {
@@ -355,13 +362,13 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
     let name = &tool.name;
     let machine_name = &machine.name;
     let grips = |length: f64, grip: Option<f64>| match grip {
-        Some(g) => format!("it is {} mm long and the holder grips at least {} mm", mm(length), mm(g)),
+        Some(g) => format!("it is {} mm long and the collet grips at least {} mm", mm(length), mm(g)),
         None => format!("it is {} mm long", mm(length)),
     };
     Some(match (why, cap) {
         (_, Cap::Grip { length, grip }) if none => {
             format!(
-                "\"{name}\" is too short for the holder: {}.",
+                "\"{name}\" is too short for the collet: {}.",
                 grips(length, grip)
             )
         }
@@ -373,13 +380,14 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
                 height_words(holder, word)
             };
             format!(
-                "With Z fully up the holder is {stands}, too low for the {machine_name} to lift \"{name}\" {}.",
+                "With Z fully up the collet is {stands}, too low for the {machine_name} to lift \"{name}\" {}.",
                 height_words(high, word)
             )
         }
         (Why::Holder, Cap::Room { high }) => format!(
-            "\"{name}\" must stick out at least {} mm to keep the holder off the {word}, and at most {} mm for the {machine_name} to lift it {}.",
+            "\"{name}\" must stick out at least {} mm to keep {} off the {word}, and at most {} mm for the {machine_name} to lift it {}.",
             up(least),
+            over_the_bit(machine),
             down(most),
             height_words(high, word)
         ),
@@ -392,25 +400,26 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
             mm(machine.travel_z)
         ),
         (Why::Edges { neck }, Cap::Room { high }) => format!(
-            "\"{name}\" must stick out at least {} mm to keep its {} out of the holder, and at most {} mm for the {machine_name} to lift it {}.",
+            "\"{name}\" must stick out at least {} mm to keep its {} out of the collet, and at most {} mm for the {machine_name} to lift it {}.",
             up(least),
             edges_words(neck),
             down(most),
             height_words(high, word)
         ),
         (Why::Edges { neck }, Cap::Grip { length, grip }) => format!(
-            "\"{name}\" is too short for the holder: its {}, {} mm, must stay out of it, but {}.",
+            "\"{name}\" is too short for the collet: its {}, {} mm, must stay out of it, but {}.",
             edges_words(neck),
             mm(least),
             grips(length, grip)
         ),
         (Why::Holder, Cap::Grip { length, grip }) => format!(
-            "\"{name}\" must stick out {} mm to keep the holder off the {word}, but {}.",
+            "\"{name}\" must stick out {} mm to keep {} off the {word}, but {}.",
             up(least),
+            over_the_bit(machine),
             grips(length, grip)
         ),
         (Why::Reach { low }, Cap::Grip { length, grip }) => format!(
-            "The holder of \"{name}\" cannot get low enough for it to reach {}: at the bottom of the {machine_name}'s Z travel it must stick out {} mm, but {}.",
+            "The collet of \"{name}\" cannot get low enough for it to reach {}: at the bottom of the {machine_name}'s Z travel it must stick out {} mm, but {}.",
             height_words(low, word),
             up(least),
             grips(length, grip)
@@ -789,7 +798,7 @@ mod tests {
         let problem = &preview.problems[0];
         assert_eq!(
             problem.message,
-            format!("\"{BIT}\" must stick out 3.5 mm to keep the holder off the stock, but it is 13 mm long and the holder grips at least 10 mm.")
+            format!("\"{BIT}\" must stick out 3.5 mm to keep the collet off the stock, but it is 13 mm long and the collet grips at least 10 mm.")
         );
         assert!(line(&preview.built.gcode, problem.line).starts_with('G'), "{problem:?}");
         // Where no seating works, none is said: the problem says why.
@@ -804,7 +813,7 @@ mod tests {
         p.machine.min_grip = Some(13.0);
         assert_eq!(
             build(&p, "j", Part::Pocket).unwrap_err(),
-            [format!("\"{BIT}\" is too short for the holder: it is 13 mm long and the holder grips at least 13 mm.")]
+            [format!("\"{BIT}\" is too short for the collet: it is 13 mm long and the collet grips at least 13 mm.")]
         );
     }
 
@@ -817,9 +826,25 @@ mod tests {
         let preview = previewed(&p);
         assert_eq!(
             preview.problems.iter().map(|p| p.message.as_str()).collect::<Vec<_>>(),
-            [format!("\"{BIT}\" must stick out at least 3.5 mm to keep the holder off the stock, and at most 3 mm for the Carvera Air to lift it 5 mm above the stock.")]
+            [format!("\"{BIT}\" must stick out at least 3.5 mm to keep the collet off the stock, and at most 3 mm for the Carvera Air to lift it 5 mm above the stock.")]
         );
         assert!(preview.problems.iter().all(|p| p.kind == crate::sim::ProblemKind::StickOut && p.at.is_none()));
+    }
+
+    /// The simulation keeps a housing wider than the collet off too, and does
+    /// not say which came near: both are named, and one no wider is not.
+    #[test]
+    fn a_housing_that_is_kept_off_the_stock_is_named_beside_the_collet() {
+        for (housing, what) in [(None, "the collet"), (Some(20.0), "the collet"), (Some(60.0), "the collet and the housing")] {
+            let mut p = pocket(2.5);
+            (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(20.0), Some(30.0), housing);
+            let said = |p: &Project| previewed(p).problems.iter().map(|p| p.message.clone()).collect::<Vec<_>>();
+            p.machine.holder_above_bed = Some(26.0);
+            assert_eq!(said(&p), [format!("\"{BIT}\" must stick out at least 3.5 mm to keep {what} off the stock, and at most 3 mm for the Carvera Air to lift it 5 mm above the stock.")]);
+            p.machine.holder_above_bed = None;
+            (p.tools[0].length, p.machine.min_grip) = (Some(13.0), Some(10.0));
+            assert_eq!(said(&p), [format!("\"{BIT}\" must stick out 3.5 mm to keep {what} off the stock, but it is 13 mm long and the collet grips at least 10 mm.")]);
+        }
     }
 
     #[test]
@@ -838,7 +863,7 @@ mod tests {
                 p.machine.holder_above_bed = Some(200.0);
                 p.machine.min_grip = Some(10.0);
             }),
-            format!("The holder of \"{BIT}\" cannot get low enough for it to reach 2.5 mm below the top of the stock: at the bottom of the Carvera Air's Z travel it must stick out 54.5 mm, but it is 45 mm long and the holder grips at least 10 mm.")
+            format!("The collet of \"{BIT}\" cannot get low enough for it to reach 2.5 mm below the top of the stock: at the bottom of the Carvera Air's Z travel it must stick out 54.5 mm, but it is 45 mm long and the collet grips at least 10 mm.")
         );
         // The file spans 7.5 mm of height, more than the Z travel.
         assert_eq!(
@@ -852,7 +877,7 @@ mod tests {
         // Z fully up the holder is 3 mm over the stock.
         assert_eq!(
             refused(&|p| p.machine.holder_above_bed = Some(21.0)),
-            format!("With Z fully up the holder is 3 mm above the stock, too low for the Carvera Air to lift \"{BIT}\" 5 mm above the stock.")
+            format!("With Z fully up the collet is 3 mm above the stock, too low for the Carvera Air to lift \"{BIT}\" 5 mm above the stock.")
         );
         // And the machine's own name.
         assert!(refused(&|p| {
@@ -936,7 +961,7 @@ mod tests {
         p.machine.min_grip = Some(10.0);
         p.tools[0].length = Some(15.0);
         let mut cache = crate::timeline::Cache::default();
-        let message = format!("\"{BIT}\" must stick out 6 mm to keep the holder off the stock, but it is 15 mm long and the holder grips at least 10 mm.");
+        let message = format!("\"{BIT}\" must stick out 6 mm to keep the collet off the stock, but it is 15 mm long and the collet grips at least 10 mm.");
         for _ in 0..2 {
             // Done anew, then as it was kept.
             let t = crate::timeline::timeline_with(&p, &mut cache, None).unwrap();
@@ -985,7 +1010,7 @@ mod tests {
         assert_eq!(header_line(1, Some((&grip, &bit))), "(T1 stick out: no seating fits)");
         assert_eq!(
             fault(&grip, &bit, &p.machine, 18.0, "stock").as_deref(),
-            Some(format!("\"{BIT}\" is too short for the holder: it is 13 mm long and the holder grips at least 13 mm.").as_str())
+            Some(format!("\"{BIT}\" is too short for the collet: it is 13 mm long and the collet grips at least 13 mm.").as_str())
         );
         // The holder Z fully up under the highest the tool goes, and a least
         // asked: why is the room, not a length below nothing.
@@ -994,7 +1019,7 @@ mod tests {
         let room = Bounds { least: Some((3.5, Why::Holder)), most: Some((-3.5, Cap::Room { high: 5.0 })) };
         assert_eq!(
             fault(&room, &bit, &machine, 18.0, "stock").as_deref(),
-            Some(format!("With Z fully up the holder is 1.5 mm above the stock, too low for the Carvera Air to lift \"{BIT}\" 5 mm above the stock.").as_str())
+            Some(format!("With Z fully up the collet is 1.5 mm above the stock, too low for the Carvera Air to lift \"{BIT}\" 5 mm above the stock.").as_str())
         );
         // Built: the heights alone show it, and the file is refused.
         let mut p = pocket(2.5);
@@ -1003,7 +1028,7 @@ mod tests {
         p.tools[0].length = Some(13.0);
         assert_eq!(
             build(&p, "j", Part::Pocket).unwrap_err(),
-            [format!("\"{BIT}\" is too short for the holder: it is 13 mm long and the holder grips at least 13 mm.")]
+            [format!("\"{BIT}\" is too short for the collet: it is 13 mm long and the collet grips at least 13 mm.")]
         );
     }
 
@@ -1143,7 +1168,7 @@ mod tests {
         // heights alone.
         assert_eq!(
             build(&p, "j", Part::Pocket).unwrap_err(),
-            [format!("\"{BIT}\" is too short for the holder: its cutting edges, 12 mm, must stay out of it, but it is 15 mm long and the holder grips at least 10 mm.")]
+            [format!("\"{BIT}\" is too short for the collet: its cutting edges, 12 mm, must stay out of it, but it is 15 mm long and the collet grips at least 10 mm.")]
         );
         // A neck to 14 mm, of a bit 30 long: 14 to 20, the least not said,
         // as any seating keeps it.
@@ -1156,7 +1181,7 @@ mod tests {
         p.tools[0].length = Some(22.0);
         assert_eq!(
             build(&p, "j", Part::Pocket).unwrap_err(),
-            [format!("\"{BIT}\" is too short for the holder: its cutting edges and neck, 14 mm, must stay out of it, but it is 22 mm long and the holder grips at least 10 mm.")]
+            [format!("\"{BIT}\" is too short for the collet: its cutting edges and neck, 14 mm, must stay out of it, but it is 22 mm long and the collet grips at least 10 mm.")]
         );
         // Against the room Z fully up: the holder 10 mm over the stock, the
         // tool lifted 5 over it.
@@ -1166,7 +1191,7 @@ mod tests {
         p.tools[0].flute_length = Some(12.0);
         assert_eq!(
             build(&p, "j", Part::Pocket).unwrap_err(),
-            [format!("\"{BIT}\" must stick out at least 12 mm to keep its cutting edges out of the holder, and at most 10 mm for the Carvera Air to lift it 5 mm above the stock.")]
+            [format!("\"{BIT}\" must stick out at least 12 mm to keep its cutting edges out of the collet, and at most 10 mm for the Carvera Air to lift it 5 mm above the stock.")]
         );
     }
 
@@ -1183,7 +1208,7 @@ mod tests {
         assert_eq!(header_line(1, Some((&thin, &bit))), "(T1 stick out: no seating fits)");
         assert_eq!(
             fault(&thin, &bit, &p.machine, 18.0, "stock").as_deref(),
-            Some(format!("\"{BIT}\" is too short for the holder: it is 10 mm long and the holder grips at least 10 mm.").as_str())
+            Some(format!("\"{BIT}\" is too short for the collet: it is 10 mm long and the collet grips at least 10 mm.").as_str())
         );
         // 3.504 to 3.5049 is no range a hundredth can say.
         let narrow = bare(Some(33.504), Some((33.5049, Cap::Room { high: 5.0 })));
@@ -1232,7 +1257,7 @@ mod tests {
         let deep = crate::timeline::export(&p, &["k".to_string()], &mut cache).unwrap();
         assert_eq!(
             deep.warnings.iter().filter(|w| w.contains("stick out")).collect::<Vec<_>>(),
-            [&format!("\"{BIT}\" must stick out 6 mm to keep the holder off the stock, but it is 15 mm long and the holder grips at least 10 mm.")]
+            [&format!("\"{BIT}\" must stick out 6 mm to keep the collet off the stock, but it is 15 mm long and the collet grips at least 10 mm.")]
         );
         assert!(deep.gcode.contains("
 (T1 stick out: no seating fits)

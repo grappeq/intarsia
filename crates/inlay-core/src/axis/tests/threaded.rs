@@ -6,6 +6,7 @@
 use super::as_written::{cuts_at, ends, travel};
 use super::rapids_drawn::{drawn, of_kind, Section, NARROW, ROUND, WIDE, WIDE_ROUND};
 use super::slant_tied::{held, held_from, hole, tied, with, Way, FLOOR, PLAIN, ROUND as ROUND_BAR};
+use super::wall::near as nearer;
 use super::*;
 use crate::build::{build, Part};
 use crate::gcode::Segment;
@@ -54,7 +55,7 @@ fn a_drawn_thread_is_cut_at_its_holes_at_0_and_180() {
                 let what = format!("{section:?} {hand} {degrees}");
                 let p = drawn(section, true, 60.0, vec![to("t", degrees), of_kind(hand)]);
                 let built = build(&p, hand, Part::Pocket).unwrap();
-                let cuts = cuts_at(&built, degrees, travel(swept(section), true, 5.0), &what);
+                let cuts = cuts_at(&built, degrees, travel(swept(section), 5.0), &what);
                 let holes = [[61.65, deep / 2.0 - 7.0], [73.0, deep / 2.0 + 5.0]].map(|[x, y]| {
                     let across = y - deep / 2.0;
                     [x + 29.0, if degrees == 0.0 { across } else { -across }, thick / 2.0 - 7.0]
@@ -88,7 +89,7 @@ fn a_thread_beside_the_chuck_and_the_tailstock_is_refused_to_a_hair() {
                     (Ok(_), None) => {}
                     (Err(why), Some(place)) => assert_eq!(
                         why,
-                        [format!("\"M4×0.7 Thread Mill 12 reach\" passes 1.9 mm from {place}, and 2 mm are kept off {}.", if place == "the tailstock" { "it" } else { "them" })]
+                        [nearer("", "M4×0.7 Thread Mill 12 reach", place, "3.59")]
                     ),
                     (made, _) => panic!("{section:?} {degrees} {place:?}: {:?}", made.map(|b| b.gcode)),
                 }
@@ -125,7 +126,7 @@ fn a_thread_on_a_parts_hole_is_cut_there_at_every_quarter_angle() {
             let p = with(&p, vec![turn_to("t", degrees), on_the_hole(&p)]);
             let built = build(&p, "thread", Part::Pocket).unwrap();
             let across = if size == ROUND_BAR { 44.0 } else { 44f64.hypot(30.0) };
-            let cuts = cuts_at(&built, degrees, travel(across, false, 5.0), &what);
+            let cuts = cuts_at(&built, degrees, travel(across, 5.0), &what);
             let mut at = way.in_the_file(FLOOR, size);
             at[2] += 0.2;
             threads(&cuts, at, M6_ROUND, 6.3 - 1.0, &what);

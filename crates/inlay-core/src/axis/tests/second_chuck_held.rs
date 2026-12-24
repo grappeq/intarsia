@@ -5,6 +5,7 @@
 //! thick, and round, 92 across, 10 mm of each in the second chuck, whose
 //! jaws' tips are at 50. They are cut over both chucks.
 
+use super::no_walls::no_walls;
 use super::places::{from_x, moves, name, up_to_x};
 use super::round::round_bar;
 use super::second_chuck::in_second;
@@ -69,6 +70,7 @@ fn reaches_in(p: &Project) -> String {
 
 #[test]
 fn the_stretch_in_the_second_chuck_is_not_cut_where_the_tool_passes_over_it() {
+    let _open = no_walls();
     for shape in BOTH {
         let at = |x: f64| cut(shape, 10.0, 2.0, up_to_x(x));
         is_refused(&at(51.0), &cuts_it(&at(51.0), 10.0));
@@ -84,6 +86,7 @@ fn the_stretch_in_the_second_chuck_is_not_cut_where_the_tool_passes_over_it() {
 /// Past the bar's far end there is none of it, and with nothing held none.
 #[test]
 fn a_cut_past_the_bars_far_end_is_not_a_cut_in_the_jaws() {
+    let _open = no_walls();
     for shape in BOTH {
         is_built(&cut(shape, 10.0, 2.0, from_x(62.0)));
         let p = cut(shape, 10.0, 2.0, from_x(59.0));
@@ -96,6 +99,7 @@ fn a_cut_past_the_bars_far_end_is_not_a_cut_in_the_jaws() {
 /// in `in_the_jaws`: beside it, in the air, there is nothing to cut.
 #[test]
 fn a_cut_in_the_air_beside_a_round_bar_is_not_a_cut_in_the_jaws() {
+    let _open = no_walls();
     let low = vec![[44.0, 1.0], [58.0, 2.5], [56.0, 9.0], [45.0, 9.0]];
     let high = low.iter().map(|[x, y]| [*x, 92.0 - y]).collect::<Vec<_>>();
     for outer in [low, high] {
@@ -109,6 +113,7 @@ fn a_cut_in_the_air_beside_a_round_bar_is_not_a_cut_in_the_jaws() {
 /// chuck itself is small here, and clear below cuts this deep.
 #[test]
 fn a_shank_that_reaches_into_the_second_chucks_stretch_is_refused() {
+    let _open = no_walls();
     for shape in BOTH {
         let at = |x: f64, depth: f64, up: Option<f64>| {
             let mut p = on_a_shank(cut(shape, 10.0, depth, up_to_x(x)), up);
@@ -139,6 +144,7 @@ fn said(p: &Project, through: &[P3], rapid: bool) -> Vec<String> {
 
 #[test]
 fn a_neck_that_reaches_into_the_second_chucks_stretch_is_said_as_the_neck() {
+    let _open = no_walls();
     for shape in BOTH {
         let mut p = on_a_shank(cut(shape, 10.0, 1.0, up_to_x(40.0)), Some(20.0));
         p.tools[0].neck_diameter = Some(4.0);
@@ -153,6 +159,7 @@ fn a_neck_that_reaches_into_the_second_chucks_stretch_is_said_as_the_neck() {
 /// 48 along the bar it is clear of the stretch by 0.41.
 #[test]
 fn a_rapid_into_the_second_chucks_stretch_is_refused() {
+    let _open = no_walls();
     let (y, up) = (40.0, 30.0);
     let p = cut(BarShape::Rectangular, 10.0, 2.0, up_to_x(40.0));
     for (to, reaches) in [([55.0, y, -0.01], true), ([55.0, y, 0.0], false), ([49.0, y, -2.0], true), ([48.0, y, -2.0], false), ([61.0, y, -2.0], true), ([62.0, y, -2.0], false)] {
@@ -174,6 +181,7 @@ fn a_rapid_into_the_second_chucks_stretch_is_refused() {
 /// A joined file with such a rapid is not given, and says of which step.
 #[test]
 fn a_joined_file_with_a_rapid_into_the_stretch_is_refused_by_the_step() {
+    let _open = no_walls();
     let mut p = cut(BarShape::Rectangular, 10.0, 2.0, up_to_x(40.0));
     p.steps = vec![pocket("first", 0, 2.0), to("t", 180.0), pocket("cut", 0, 3.0)];
     let whole = ["first", "cut"].map(|id| build(&p, id, Part::Pocket).unwrap());
@@ -196,6 +204,7 @@ fn a_joined_file_with_a_rapid_into_the_stretch_is_refused_by_the_step() {
 /// over the axis: 0.9 over a second chuck 30 across that holds none either.
 #[test]
 fn a_facing_at_a_slant_is_held_off_the_second_chuck_and_what_it_holds() {
+    let _open = no_walls();
     let faced = |degrees: f64, holds: f64, wide: f64| {
         let mut p = super::run::turned_bar(vec![to("t", degrees), facing("f", 2.0)]);
         p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);

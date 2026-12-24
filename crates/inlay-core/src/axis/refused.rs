@@ -1,7 +1,7 @@
 //! What is refused of the 4th axis, in words: of a project as it is read
 //! ([`validate`]), and of a step where it stands ([`refusal`]).
 
-use super::{far_end, module_of, over_bed, said, BarShape};
+use super::{far_end, module_of, over_bed, said, unsaid_over_the_bit, BarShape};
 use crate::project::{Project, Task};
 use crate::turn::Turn;
 
@@ -31,13 +31,18 @@ pub const LOCATING: &str = "The stock is a bar on the 4th axis: locating holes a
 /// What refuses a file measured from a locator hole on the axis.
 pub const MEASURED: &str = "This side's files are measured from a locator hole, and the stock is a bar on the 4th axis: files there are measured from the axis alone.";
 
-/// What refuses a step that cuts on the axis where the one size of the
-/// machine's module with no default is not typed.
-pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.";
+/// What refuses a step that cuts on the axis where how far the axis lies
+/// below the holder is not typed.
+pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.";
+
+/// What refuses a step that cuts on the axis where the machine's Y behind
+/// the module is not typed: a file could not take the tool there before a
+/// change of tool, nor before its end.
+pub const BACK_Y: &str = "Where the back is, the machine's own Y behind the 4th axis module, is not known: read it off the Controller and type it in the machine's settings. No step is cut on the axis without it.";
 
 /// What refuses a step that cuts on the axis where the machine's holder has
 /// no diameter: it could not be kept off the chuck and the tailstock.
-pub const HOLDER: &str = "The holder's diameter is not known: type it in the machine's settings. No step is cut on the axis without it, as the holder is to be kept off the chuck and the tailstock.";
+pub const HOLDER: &str = "The collet's diameter is not known: type it in the machine's settings. No step is cut on the axis without it, as the collet is to be kept off the chuck and the tailstock.";
 
 /// What refuses a step that cuts on the axis where how much of the bar is in
 /// the chuck is not said: where a cut lies along the machine hangs on it.
@@ -46,8 +51,8 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// What keeps step `index` from being done as the stock is held, in words:
 /// a turn of the kind the stock does not take, a step under one, and on the
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
-/// step that cuts while a size of the module is missing, the holder's
-/// diameter, or how much of the bar is in the chuck, or where what holds its
+/// step that cuts while a size of the module is missing, one of what stands
+/// over the bit ([`super::over_the_bit`]), or how much of the bar is in the chuck, or where what holds its
 /// far end is not said, contradicts itself or is a second chuck the bar is not
 /// in ([`far_end::unsaid`]), or where
 /// the bar or a chuck would hit the bed as it turns ([`over_bed`]): the first
@@ -79,9 +84,12 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         (true, Some(_)) => UNDER_BY_HAND,
         (false, Some(_)) => UNDER_TO,
         (true, None) if step.task.cuts() && module_of(project).axis_below_top.is_none() => AXIS_BELOW_TOP,
-        (true, None) if step.task.cuts() && project.machine.holder_diameter.is_none() => HOLDER,
-        (true, None) if step.task.cuts() && project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none()) => IN_CHUCK,
-        (true, None) if step.task.cuts() => return far_end::unsaid(project).or_else(|| over_bed::hits_the_bed(project)),
+        (true, None) if step.task.cuts() && module_of(project).back_y.is_none() => BACK_Y,
+        (true, None) if step.task.cuts() => {
+            let in_chuck = || project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none()).then_some(IN_CHUCK);
+            let why = unsaid_over_the_bit(&project.machine).or_else(in_chuck).map(str::to_string);
+            return why.or_else(|| far_end::unsaid(project)).or_else(|| over_bed::hits_the_bed(project));
+        }
         (_, None) => return None,
     };
     Some(why.to_string())

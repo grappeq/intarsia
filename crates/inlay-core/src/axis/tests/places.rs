@@ -3,6 +3,7 @@
 //! deep and 16.02 thick, cut at 0 and 180 by a drawn step and at 90 and 270
 //! by one on a part's shapes of that edge. No shape is a rectangle.
 
+use super::no_walls::{left_out, no_walls, walls_refuse};
 use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN, FRONT, UNDER};
 use super::*;
 use crate::build::{build, join_at, Part};
@@ -43,6 +44,10 @@ pub(super) fn up_to_x(x: f64) -> Vec<[f64; 2]> {
 /// What the step says instead of a file, built alone and in the list.
 pub(super) fn refused(p: &Project) -> Vec<String> {
     let why = build(p, "cut", Part::Pocket).unwrap_err();
+    // Nor does the wall let through what they refused.
+    if left_out() {
+        walls_refuse(p, "cut", &why);
+    }
     let t = timeline(p).unwrap();
     assert_eq!(t.steps[1].errors, why);
     assert!(t.steps[1].segments.is_empty() && t.files[0].built.is_none() && !t.files[0].complete);
@@ -66,6 +71,7 @@ pub(super) fn name(p: &Project) -> String {
 
 #[test]
 fn a_pocket_into_the_chuck_gives_no_file_and_one_clear_of_it_does() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let p = |x: f64| pocketed(degrees, region, from_x(x), false);
         let tool = name(&p(HELD));
@@ -79,6 +85,7 @@ fn a_pocket_into_the_chuck_gives_no_file_and_one_clear_of_it_does() {
 
 #[test]
 fn a_cut_beside_the_tailstock_gives_no_file_and_one_clear_of_it_does() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let p = |x: f64| pocketed(degrees, region, up_to_x(x), true);
         let tool = name(&p(40.0));
@@ -101,6 +108,7 @@ fn with_no_tailstock_a_cut_to_the_bars_free_end_is_built() {
 /// bar said to be in the jaws too.
 #[test]
 fn a_cut_before_the_bars_low_end_is_in_the_chuck() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         for (end, held) in [(-1.0, HELD), (-25.0, HELD), (-1.0, 0.0)] {
             let mut p = pocketed(degrees, region, up_to_x(end), false);
@@ -122,6 +130,7 @@ fn a_cut_from_one_place_to_the_other_says_each_once() {
 /// What is kept, and how wide the two are, are the machine's.
 #[test]
 fn the_machines_own_sizes_are_kept_off() {
+    let _open = no_walls();
     let mut p = pocketed(0.0, DRAWN, from_x(HELD + 3.0), false);
     p.machine.axis.as_mut().unwrap().clearance = Some(3.25);
     assert_eq!(refused(&p), [format!("{} passes 3 mm from the chuck's jaws, and 3.25 mm are kept off them.", name(&p))]);
@@ -136,6 +145,7 @@ fn the_machines_own_sizes_are_kept_off() {
 /// side: 3 mm off with its edges, 1.6 with its shank.
 #[test]
 fn a_shank_wider_than_the_cutting_edges_is_what_passes() {
+    let _open = no_walls();
     let mut p = pocketed(90.0, BACK, from_x(HELD + 3.0), false);
     p.tools[0].shank_diameter = 6.0;
     assert_eq!(refused(&p), [format!("{} passes 1.5 mm from the chuck's jaws, and 2 mm are kept off them.", name(&p))]);
@@ -145,6 +155,7 @@ fn a_shank_wider_than_the_cutting_edges_is_what_passes() {
 /// 3 mm over the jaws, and what of the bar they hold is not cut all the same.
 #[test]
 fn the_stretch_in_the_jaws_is_not_cut_where_the_tool_passes_over_them() {
+    let _open = no_walls();
     let at = |x: f64| {
         let mut p = sized(bar(vec![to("t", 180.0), pocket("cut", 0, 2.0)]));
         p.base.thickness = 60.0;
@@ -178,6 +189,7 @@ pub(super) fn moves(through: &[P3], rapid: bool) -> Vec<Segment> {
 /// tailstock's 35, and the axis half the bar's height under its top.
 #[test]
 fn a_rapid_low_over_the_chuck_or_the_tailstock_is_too_near() {
+    let _open = no_walls();
     for degrees in [0.0, 90.0, 180.0, 270.0] {
         let (places, tools, high) = places_at(degrees);
         let y = crate::turn::lies(&pocketed(degrees, DRAWN, from_x(30.0), true))[1].size(SIZE)[1] / 2.0;
@@ -206,20 +218,18 @@ fn a_move_with_a_tool_not_known_is_an_internal_error() {
     assert!(why.len() == 1 && why[0].starts_with("Internal error: "), "{why:?}");
 }
 
-/// After a change of tool the tool goes across from a place not known, which
-/// may be behind the chuck: at a safe height under what is kept it is
-/// refused, in words that say what to change.
+/// After a change of tool the tool comes out from the back beside the bar, at
+/// the top of Z: a safe height under what is kept is no fault of the chuck's
+/// nor of the tailstock's.
 #[test]
-fn a_safe_height_under_what_is_kept_is_refused_for_the_way_across() {
+fn a_safe_height_under_what_is_kept_is_given_for_the_way_out() {
     let at = |safe_height: f64, tailstock: bool| {
         let mut p = pocketed(90.0, BACK, from_x(30.0), tailstock);
         p.steps[1].setup = Some(Setup { safe_height, ..Setup::default() });
         p
     };
-    for (tailstock, what, it) in [(false, "the chuck's jaws", "them"), (true, "the tailstock", "it")] {
-        let p = at(1.0, tailstock);
-        let want = format!("{} goes across 1 mm over {what} after it is put in, and 2 mm are kept off {it}: raise the safe height.", name(&p));
-        assert_eq!(refused(&p), [want]);
+    for tailstock in [false, true] {
+        is_built(&at(1.0, tailstock));
         is_built(&at(2.0, tailstock));
     }
 }
@@ -233,6 +243,7 @@ fn a_joined_file_is_checked_part_by_part() {
     let parts: Vec<_> = ["top", "back", "under", "front"].into_iter().zip(&built).collect();
     let places = [0, 2, 4, 6];
     join_at(&p, &parts, &places, 0, "stock").unwrap();
+    let _open = no_walls();
     // The front's shape begins at 6 along the bar, the next nearest at 8.
     let mut deeper = p.clone();
     deeper.base.held = Held::Axis(Bar { in_chuck: Some(5.0), ..Bar::default() });
@@ -246,7 +257,7 @@ fn a_joined_file_is_checked_part_by_part() {
 fn a_step_on_the_axis_is_refused_while_the_holders_diameter_is_not_typed() {
     let mut p = turned_bar(all_round());
     p.machine.holder_diameter = None;
-    assert!(HOLDER.starts_with("The holder's diameter is not known") && !HOLDER.contains('\n'));
+    assert!(HOLDER.starts_with("The collet's diameter is not known") && !HOLDER.contains('\n'));
     for (at, step) in p.steps.iter().enumerate() {
         let want: Vec<String> = if step.task.cuts() { vec![HOLDER.to_string()] } else { Vec::new() };
         assert_eq!(refusals(&p, at), want, "{}", step.id);

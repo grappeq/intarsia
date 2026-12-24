@@ -8,7 +8,7 @@ import { farEndRefusal } from "./axisFarEnd";
 /** The module's sizes, which are numbers. What is at its far end is a word, and is `axisFarEnd.ts`'s. */
 export type AxisSize = Exclude<keyof MachineAxis, "farEnd">;
 
-/** The defaults the core reads a size left out as. `axisBelowTop` has none, and `farChuckDiameter` follows the first chuck's. */
+/** The defaults the core reads a size left out as. `axisBelowTop` and `backY` have none, and `farChuckDiameter` follows the first chuck's. */
 export const AXIS_DEFAULTS = {
   jawsFace: 44,
   chuckDiameter: 50,
@@ -26,16 +26,18 @@ export const MOST_TURN_RATE = 100_000;
 
 /** What the core reads a size left out as; undefined where it has no default. A second chuck's sweep is the first's as that is read. */
 export function axisDefault(axis: MachineAxis | undefined, size: AxisSize): number | undefined {
-  if (size === "axisBelowTop") return undefined;
+  if (size === "axisBelowTop" || size === "backY") return undefined;
   if (size === "farChuckDiameter") return axis?.chuckDiameter ?? AXIS_DEFAULTS.chuckDiameter;
   return AXIS_DEFAULTS[size];
 }
 
-const SIZES: readonly AxisSize[] = ["jawsFace", "chuckDiameter", "tailstockDiameter", "farChuckDiameter", "longestBar", "widestBar", "clearance", "aSign", "turnRate", "axisBelowTop"];
+const SIZES: readonly AxisSize[] = ["jawsFace", "chuckDiameter", "tailstockDiameter", "farChuckDiameter", "longestBar", "widestBar", "clearance", "aSign", "turnRate", "axisBelowTop", "backY"];
 
 /** Why a size cannot be `value`, in one line; null where it can. */
 export function axisSizeRefusal(size: AxisSize, value: unknown): string | null {
   if (size === "aSign") return value === 1 || value === -1 ? null : "The sign of A is 1 or -1.";
+  // A Y of the machine, which counts from its corner at the back: none is over 0.
+  if (size === "backY") return typeof value === "number" && value >= -MOST_LENGTH && value <= 0 ? null : `Where the back is, the machine's own Y, is from -${MOST_LENGTH} to 0 mm.`;
   const most = size === "turnRate" ? MOST_TURN_RATE : MOST_LENGTH;
   if (typeof value === "number" && Number.isFinite(value) && value > 0 && value <= most) return null;
   return size === "turnRate" ? `A turns at more than 0 and at most ${most} degrees a minute.` : `A size of the 4th axis is more than 0 and at most ${most} mm.`;

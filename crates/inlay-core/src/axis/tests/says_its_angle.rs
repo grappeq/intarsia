@@ -6,8 +6,8 @@ use super::*;
 use crate::build::{build, Built, Part};
 use crate::timeline::{export, timeline, Cache, Timeline};
 
-/// The height of travel of `run`'s bar: 5 over the chuck's 25.
-const TRAVEL: &str = "G0 Z30.000";
+/// The height of travel of `run`'s bar: 5 over the circle it sweeps.
+const TRAVEL: &str = "G0 Z28.427";
 
 fn taken(p: &Project) -> Timeline {
     let t = timeline(p).unwrap();
@@ -28,11 +28,11 @@ fn code(built: &Built) -> Vec<&str> {
 }
 
 /// The lines that hold an A, each after a line that itself took the tool to
-/// the height of travel.
+/// the height of travel, or with the tool at the back after a change.
 fn angles(built: &Built) -> Vec<String> {
     let lines = code(built);
     let turns: Vec<usize> = (0..lines.len()).filter(|&k| lines[k].contains('A')).collect();
-    assert!(turns.iter().all(|&k| lines[k - 1] == TRAVEL), "{}", built.gcode);
+    assert!(turns.iter().all(|&k| lines[k - 1] == TRAVEL || lines[k - 2].starts_with("M6 ") && lines[k - 1].ends_with(" M3")), "{}", built.gcode);
     turns.into_iter().map(|k| lines[k].to_string()).collect()
 }
 
@@ -73,15 +73,16 @@ fn a_bar_cut_at_0_and_90_is_turned_between_with_the_tool_in() {
 }
 
 #[test]
-fn a_step_built_alone_begins_with_its_own_rise_and_turn() {
+fn a_step_built_alone_begins_with_its_own_turn_and_the_way_from_the_back() {
     let p = turned_bar(all_round());
     for (id, turn) in [("top", "G0 A0.000"), ("back", "G0 A90.000"), ("under", "G0 A180.000"), ("front", "G0 A270.000")] {
         for built in [build(&p, id, Part::Pocket).unwrap(), export(&p, &[id.to_string()], &mut Cache::default()).unwrap()] {
             assert_eq!(angles(&built), [turn]);
             let lines = code(&built);
             let start = lines.iter().position(|l| l.starts_with("M6")).unwrap();
-            assert_eq!(lines[start + 1..start + 4], ["S12000 M3", TRAVEL, turn]);
-            assert!(lines[start + 4].starts_with("G0 X"), "{}", lines[start + 4]);
+            assert_eq!(lines[start + 1..start + 3], ["S12000 M3", turn]);
+            assert!(lines[start + 3].starts_with("G0 X") && lines[start + 4].starts_with("G0 Y"), "{:?}", &lines[start..start + 6]);
+            assert_eq!(lines[start + 5], TRAVEL);
         }
     }
     // With no turn in the list too.
@@ -90,7 +91,7 @@ fn a_step_built_alone_begins_with_its_own_rise_and_turn() {
 }
 
 /// A step that changes tool within it, and a change between two steps of one
-/// side: the angle is said again after each, after its own rise.
+/// side: the angle is said again after each.
 #[test]
 fn after_a_change_of_tool_the_angle_is_said_again() {
     let mut steps = vec![to("t90", 90.0), pocket("back", BACK, 9.0), pocket("deeper", BACK, 11.0)];
@@ -107,7 +108,7 @@ fn after_a_change_of_tool_the_angle_is_said_again() {
 }
 
 /// Between steps that travel at different heights the bar is turned at the
-/// highest, and the tool never lowered over a place not known.
+/// highest, and after a change of tool at the back, before the tool is lowered.
 #[test]
 fn the_bar_is_turned_at_the_highest_of_the_steps_heights() {
     let mut steps = all_round();
@@ -119,7 +120,10 @@ fn the_bar_is_turned_at_the_highest_of_the_steps_heights() {
     assert_eq!(turns.iter().map(|&k| lines[k]).collect::<Vec<_>>(), ["G0 A0.000", "G0 A90.000", "G0 A180.000", "G0 A270.000"]);
     for k in turns {
         let said = lines[..k].iter().rev().find(|l| l.contains(" Z") || l.starts_with("M6")).unwrap();
-        assert_eq!(*said, "G0 Z36.500", "{}", lines[k]);
+        assert!(*said == "G0 Z34.927" || said.starts_with("M6"), "{}", lines[k]);
+        let next = lines[k..].iter().find(|l| l.contains(" Z")).unwrap();
+        // Down from the top of Z it stops where its own step travels.
+        assert!(!said.starts_with("M6") || *next == TRAVEL, "{next}");
     }
 }
 
@@ -205,8 +209,8 @@ fn a_step_with_nothing_to_cut_between_two_sides_is_passed_at_the_height_of_trave
     let turns: Vec<usize> = (0..lines.len()).filter(|&k| lines[k].contains('A')).collect();
     // Nothing is cut at 0 the second time, so the bar is left at 90.
     assert_eq!(turns.iter().map(|&k| lines[k]).collect::<Vec<_>>(), ["G0 A0.000", "G0 A90.000"]);
-    let read = crate::gcode::interpret_on_axis(&file(&t).gcode, [0.0; 3], 30.0).unwrap();
+    let read = crate::gcode::interpret_on_axis(&file(&t).gcode, [0.0; 3], super::run::UP).unwrap();
     let deeper = t.steps[6].segments[0].line;
     let last = read.segments.iter().rposition(|s| s.line < deeper).unwrap();
-    assert_eq!((read.segments[last].to[2], read.segments[last + 1].to[2]), (30.0, 30.0));
+    assert_eq!((read.segments[last].to[2], read.segments[last + 1].to[2]), (super::run::UP, super::run::UP));
 }

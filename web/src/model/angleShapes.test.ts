@@ -243,7 +243,7 @@ describe.skipIf(!built)("a drilling on a part with a flat at 30 degrees, made as
     let project: Project = {
       ...made,
       base: { thickness: 40, material: "hardwood", held: "axis", inChuck: 15, tailstock: false } as Project["base"],
-      machine: { ...DEFAULT_MACHINE, holderDiameter: 30, axis: { axisBelowTop: 80, jawsFace: 44 } } as Project["machine"],
+      machine: { ...DEFAULT_MACHINE, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, backY: -20, jawsFace: 44 } } as Project["machine"],
       tools: [drill],
       steps: [turnStep(30)],
       design: { ...design, height: 44, models: [placed] },

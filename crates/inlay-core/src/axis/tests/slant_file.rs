@@ -2,6 +2,7 @@
 //! tool travels, and how near the chuck's stretch of the bar it comes. The
 //! bar is 60.04 long, 44.03 deep and 16.02 thick, not square in section.
 
+use super::no_walls::no_walls;
 use super::run::{turned_bar, DRAWN};
 use super::slant::facing;
 use super::*;
@@ -17,7 +18,7 @@ const THICK: f64 = 16.02;
 const SAFE: f64 = 3.0;
 
 /// Pocketed at 0 and faced whole at `degrees`, on a small chuck that holds
-/// none of the bar, so that a facing of all of it clears it.
+/// none of the bar.
 fn faced(degrees: f64) -> Project {
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t", degrees), facing("f", 1.0)]);
     p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
@@ -35,12 +36,14 @@ fn at_the_slant(p: &Project) -> Built {
     build_lying(&lying, "f", Part::Pocket, None, None, &Parts::none(), &side, None).map(|(built, _)| built).unwrap()
 }
 
-/// The Z the tool is at, by a rapid, as the file turns the bar to `a`.
+/// The Z the tool travels at as the file turns the bar to `a`: where it is, by
+/// a rapid, or of a turn made at the back where it comes down to first.
 pub(super) fn turned_at(gcode: &str, a: &str) -> f64 {
     let lines: Vec<&str> = gcode.lines().filter(|line| !line.starts_with('(')).collect();
     let at = lines.iter().position(|line| *line == format!("G0 A{a}")).unwrap_or_else(|| panic!("{gcode}"));
-    let z = |line: &&str| Some((line.starts_with("G0 "), line.split(' ').find_map(|word| word.strip_prefix('Z'))?.parse().unwrap()));
-    let (rapid, z) = lines[..at].iter().rev().find_map(z).unwrap();
+    let z = |line: &&str| Some((line.starts_with("G0 ") || line.starts_with("G53 G0 "), line.split(' ').find_map(|word| word.strip_prefix('Z'))?.parse().unwrap()));
+    let at_the_back = lines[at - 2].starts_with("M6 ");
+    let (rapid, z) = if at_the_back { lines[at..].iter().find_map(z) } else { lines[..at].iter().rev().find_map(z) }.unwrap();
     assert!(rapid, "{gcode}");
     z
 }
@@ -112,9 +115,10 @@ fn drawn(degrees: f64, from: f64, to: f64) -> f64 {
 /// The stretch in the jaws is not cut where the bar's own surface is, and not
 /// where only the box round it is: a bit a tenth over the roof cuts nothing,
 /// one a tenth under it does. At slants either way, whose ridge stands on
-/// either side of the middle.
+/// either side of the middle. Asked behind the wall, which refuses both.
 #[test]
 fn what_the_jaws_hold_is_the_bar_and_not_the_box_round_it() {
+    let _open = no_walls();
     let mut p = turned_bar(Vec::new());
     p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), ..Bar::default() });
     let axis = p.machine.axis.as_mut().unwrap();

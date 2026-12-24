@@ -305,13 +305,14 @@ Carvera Air; "Fill in for" sets them for the Carvera.
 
 - **Travel** in X and Y: a file whose moves span more is refused. **Z** is how far the
   tool can move up and down, 130 mm to start with, the Carvera Air's.
-- **Holder over the bed**: from the bed up to the holder's underside with Z fully up.
+- **Collet over the bed**: from the bed up to the collet's underside with Z fully up.
   Empty to start with; until it is set, files are not checked against the travel in Z.
-- **Holder**: its **size** (width and height of the collet and what is round it), the
-  width of the **spindle** above it (it needs the holder's height; empty: as wide as the holder), and the least the
-  holder **grips** of a bit. All are empty to start with, and no length of a machine is
-  filled in for you: measure them on yours. Until the holder's width or its height over
-  the bed is set, files do not say how far a bit must stick out (see [How far a bit must
+- **Collet**: its **Size** (**Collet width** and **Collet height**), the **Housing width** of
+  what is above it (under **Housing above it**; it needs the collet's height; empty: as wide
+  as the collet, on the bed; the 4th axis needs it typed), and **Grips at least**, the least
+  of a bit that must be inside the collet. All are empty to start with, and no length of a
+  machine is filled in for you: measure them on yours. Until the collet's width or its height
+  over the bed is set, files do not say how far a bit must stick out (see [How far a bit must
   stick out](#how-far-a-bit-must-stick-out)). Each can be emptied again.
 - **Spindle speed**, lowest and top: a tool set to turn faster than the top is refused.
   Suggested cutting settings keep within the two, and run wood and plastics at the top.
@@ -1847,7 +1848,7 @@ holds a turn of the other kind: turns are never converted. A bar that sweeps mor
 it turns (a round bar's diameter, a rectangular bar's diagonal) is built, and each step that cuts
 warns of it: go on at your own measure. A new project's page is 150 mm deep, so set it to the
 bar's own. A bar too tall to pass under the spindle is refused, and so is a bar, or a chuck,
-that would hit the bed as it turns, where the holder's height over the bed and over the axis are both typed. The
+that would hit the bed as it turns, where the collet's height over the bed and over the axis are both typed. The
 list and a turn's panel say a round bar's size as how long it is and how far across: "200 long,
 50 across".
 
@@ -1897,20 +1898,49 @@ slant the block is the box round the bar.
 
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds the module's sizes. All but
 one are filled for the Carvera Air's module from the Controller's drawing and marked **not
-measured**: change what differs on yours. **Axis below the tool nut, Z fully up** has no default, and no
-step is cut on the axis until it is typed. It is how far the axis lies below the flat bottom of
-the nut that grips the tool, where the tool comes out, with Z fully up. The **Holder**'s width is
-needed too, and how far the bar sticks out. The chuck's width is what it sweeps as it turns with
-its jaws set on the bar: jaws that stand out past the chuck's body sweep more than the 50 mm
-filled in, so measure it. A step whose tool or holder would hit the chuck or the tailstock, or pass
-too near, is an error and gives no file. The machine itself checks neither.
+measured**: change what differs on yours. The chuck's width is what it sweeps as it turns with
+its jaws set on the bar. Jaws that stand out past the chuck's body sweep more than the 50 mm
+filled in, so measure it.
+
+No step is cut on the axis until these are typed too. None has a default:
+
+- **Axis below the collet, Z fully up**: from the axis up to the collet's flat bottom, where the
+  tool comes out. Probe Z on the module, raise Z to its end and read it. Add how far the tool in
+  the collet sticks out.
+- **Where the back is**: the machine's own Y behind the module, as the Controller shows it, 0 or
+  less. Move the spindle behind the module and read it. The settings have no field for it yet.
+- **Collet width**, under **Collet**: how wide the collet is.
+- **Collet height**: how far the collet's flat bottom stands below the underside of the spindle's
+  housing.
+- **Housing width**: how wide the housing is. Take twice the furthest its underside reaches
+  sideways from the tool's middle.
+
+**What holds the bar** is a wall. No move brings the tool or the collet over the chuck's jaws, a
+second chuck's or the tailstock, or within 2 mm of them (the module's clearance), at any height.
+The housing may pass over, high enough: the file then asks for the bit to stick out further, or
+the step gives no file. A free end has no wall. The machine itself checks none of this.
+
+**A facing of all of the bar** stops short of each wall, and the step says how much is left
+there. A bar with too little free length for a pass gives no file.
+
+**The way to the back.** Before each change of tool, the first too, and before its end, the file
+takes the tool up and straight back behind the module. After a change the bar is turned with the
+tool at the back. The tool then goes along the back, out over the bar and down.
 
 **No file yet.** The 4th axis has not been tried on the machine, so the text of no file of a bar
 on the axis is given out: Export says "Not given out: the 4th axis has not been tried on this
 machine." The list, the simulation, the check, the pictures and the times work. Under the file
-stands what is to be done at the Controller before a run: the Z probe ticked, the origin for the
-4th axis with 0 and 0 typed, any levelling cleared, and A0 set with the face first up level (and
-left where it was, for a file that does not begin at the first cut). Where a step would ask for a
+stands what is to be done before a run:
+
+- Tick the Z probe in the Controller.
+- Set the origin for the 4th axis with 0 and 0 typed.
+- Clear any levelling.
+- Set A0 with the face first up level. Leave it, for a file that does not begin at the first cut.
+- Have the spindle at the back, behind the module, before the run starts and before the machine
+  is homed or reset. From elsewhere those go in a slant, and the file first goes straight back:
+  clear only from beside the bar out of the jaws.
+
+Where a step would ask for a
 spoilboard, a cut through the bar says that it comes out into air under it and that what it frees
 is loose.
 
@@ -1920,8 +1950,10 @@ looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the
 `project_get` says how the bar is held (`holding`), each step's `angle`, and the `angle` of a
 part's shape seen at a slant, whose place is on the page of that angle. `stock_render` takes
 `seenAtAngle` for an angle that was cut. `machine_get` and `machine_set` read and set the module's
-sizes and the holder's width (the page asks you to allow a change). `gcode_export` writes nothing
-and lists each file in `notGivenOut` with the line, its steps and the angles it turns to.
+sizes, the collet's width and height (`holderDiameter`, `holderHeight`) and the housing's width
+(`spindleDiameter`); the page asks you to allow a change. Where the back is (`backY` of `axis`) has
+no field on the screen yet, so only an agent can set it. `gcode_export` writes nothing and lists
+each file in `notGivenOut` with the line, its steps and the angles it turns to.
 
 ### The stock, step by step
 
@@ -2030,8 +2062,8 @@ checks them. For each file the panel shows:
 - **Before cutting** (amber marks): what the file asks of you before it is run, such as
   a spoilboard to put under the stock, a part to hold down with tape or clamps to keep
   clear;
-- **Stick-out**, among what to do before cutting, once the machine's holder is set under
-  Settings, Machine: how far each bit must stick out of the holder, such as `"Ø1 end mill"
+- **Stick-out**, among what to do before cutting, once the machine's collet is set under
+  Settings, Machine: how far each bit must stick out of the collet, such as `"Ø1 end mill"
   must stick out 14 to 46 mm.`, one line for each bit, also in the G-code's header. See
   [How far a bit must stick out](#how-far-a-bit-must-stick-out);
 - **Cut free**, among what to check: a piece of the stock that the simulated file cuts
@@ -2174,29 +2206,31 @@ entry afterwards, its minutes among what it can change; where a run came from st
 
 ## How far a bit must stick out
 
-A bit is put in the collet anew at every tool change, so the app keeps no stick-out for a
-tool. Once the machine's holder is set (Settings, Machine: the holder's width, or its
-height over the bed), each file says instead, for each of its bits, how far it must stick
-out of the holder:
+On the 4th axis what bounds a bit is counted from the axis: see [On the 4th axis](#on-the-4th-axis).
 
-- **at least** as far as keeps the bit's cutting edges out of the holder, and the holder
-  and a wider spindle 1 mm off the material, as the
+A bit is put in the collet anew at every tool change, so the app keeps no stick-out for a
+tool. Once the machine's collet is set (Settings, Machine: **Collet width**, or **Collet over
+the bed**), each file says instead, for each of its bits, how far it must stick out of the
+collet:
+
+- **at least** as far as keeps the bit's cutting edges out of the collet, and the collet
+  and a wider housing 1 mm off the material, as the
   simulation finds it over every move, and as lets the tip reach the file's lowest point
   with Z fully down;
 - **at most** as far as lets the machine lift the tip to the file's highest point with Z
-  fully up, and as the bit's length allows less what the holder grips at least.
+  fully up, and as the bit's length allows less what the collet grips at least.
 
 It is one line among what to do before a run for each bit, and a comment in the G-code's
-header. Seat the bit anywhere in the range. The holder is taken at least as wide as the bit's
+header. Seat the bit anywhere in the range. The collet is taken at least as wide as the bit's
 shank. Where no seating works (the bit would have to stick out more than it can, or
 nothing), the file says why: it is refused where its
 heights show that alone, and otherwise has a problem at the move that asks the most, and
-is not one to run. Pick a longer bit, or a holder set higher, and make it again.
+is not one to run. Pick a longer bit, or a collet set higher, and make it again.
 
 A file exported for only some steps takes its numbers from the stock as the whole list
 leaves it before those steps, so the steps left out are taken to have been run. Where the
-holder stands against a wall of material, its place is good to about one cell of the
-simulation's grid, for which the app keeps the holder one cell further off.
+collet stands against a wall of material, its place is good to about one cell of the
+simulation's grid, for which the app keeps the collet one cell further off.
 
 ## What the app does not do
 
@@ -2206,7 +2240,7 @@ simulation's grid, for which the app keeps the holder one cell further off.
   cuts, which may not meet material. That is said once for a tool in a file, at the
   first line it meets material. It does not see a shank whose tool has neither a
   shoulder nor a flute length in the tool list, nor a rub of less than 0.05 mm. It keeps
-  the tool holder off the stock and checks the machine's Z travel once the holder's
+  the collet off the stock and checks the machine's Z travel once the collet's
   numbers are set under Settings, Machine; it does not know clamps, or anything under
   the stock, such as a spoilboard.
 - It does not pack inserts to save material.

@@ -61,9 +61,9 @@ fn the_stock_is_seen_from_any_angle_at_any_point() {
         }
     }
     // The facing at 30 is seen from there though the bar is at 200.
-    let most = |z: &[f32]| z.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let faced = seen_at_angle(&p, 4, at(30.0), &mut cache, &Parts::none()).unwrap();
-    assert!((most(&faced.heights) + 2.0).abs() < 1e-3);
+    let most = crate::axis::tests::slant_list::most_faced(&faced.heights, faced.nx, faced.start[0], faced.cell);
+    assert!((most + 2.0).abs() < 1e-3, "{most}");
 }
 
 #[test]

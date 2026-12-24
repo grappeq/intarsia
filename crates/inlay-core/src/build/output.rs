@@ -136,9 +136,10 @@ pub fn join_at(
     let stretch_of = |k: usize| stretches.get(places[k]).copied().unwrap_or(0);
     // On the 4th axis, the height the tool is at before the bar is turned:
     // the highest of the heights its steps travel at.
-    let turning = axis.map(|axis| {
+    let back = axis.map(|axis| axis.back()).transpose().map_err(|why| vec![why])?;
+    let turning = axis.zip(back).map(|(axis, back)| {
         let of_steps = places.iter().filter_map(|&place| project.steps.get(place)).map(|step| axis.travel(Setup::of(project, step).safe_height));
-        frames::Turning { travel: of_steps.fold(frames::highest_travel(parts, &origins), f64::max), rate: axis.turn_rate() }
+        frames::Turning { travel: of_steps.fold(frames::highest_travel(parts, &origins), f64::max), rate: axis.turn_rate(), back }
     });
 
     let mut tools: Vec<ProgramTool> = Vec::new();
@@ -205,10 +206,9 @@ pub fn join_at(
                             loaded = Some((number, rpm));
                             i += 2;
                             // On the 4th axis the tool is up already: the part
-                            // turns the bar from there, and its own rise, which
-                            // may be to less, is left out.
-                            while let Some(m @ (Move::RapidZ { .. } | Move::Turn { .. })) = part.get(i) {
-                                moves.extend(matches!(m, Move::Turn { .. }).then(|| m.clone()));
+                            // turns the bar from there.
+                            while let Some(m @ Move::Turn { .. }) = part.get(i) {
+                                moves.push(m.clone());
                                 i += 1;
                             }
                             // It is not parked high above the work this time: travel at
@@ -237,11 +237,6 @@ pub fn join_at(
                             at = None;
                         }
                     }
-                }
-                Move::RapidZ { z } => {
-                    // After a change of tool, to the one height of the file.
-                    moves.extend(marker.take());
-                    moves.push(Move::RapidZ { z: turning.map_or(*z, |turning| turning.travel + origins[index][2]) });
                 }
                 m @ (Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. }) => {
                     at = Some(*to);
@@ -303,6 +298,7 @@ pub fn join_at(
     let interpreted = frames::read_by_part(&frames, &gcode, interpreted, &starts, &origins)?;
     // Each part is cut with the bar as its step has it.
     let mut on_axis: Option<crate::stick_out::OnAxis> = None;
+    let mut near_at_top: Vec<String> = Vec::new();
     for ((k, &from), &place) in starts.iter().enumerate().zip(places) {
         let to = starts.get(k + 1).copied().unwrap_or(u32::MAX);
         let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
@@ -319,12 +315,17 @@ pub fn join_at(
             }
             let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
             on_axis.get_or_insert_with(|| crate::stick_out::OnAxis::of(&places)).keep_off(&places, own, &program.tools, &project.machine)?;
+            let own = interpreted.at_top.iter().filter(|at| at.line >= from && at.line < to);
+            near_at_top.extend(places.too_near_at_top(own, &program.tools).into_iter().map(|why| format!("{}: {why}", parts[k].0)));
         }
     }
     // How far the bits stick out, each part on the material as it lies there.
     let thick_from: Vec<(u32, f64)> = starts.iter().zip(places).map(|(&start, &place)| (start, size_at(place)[2])).collect();
     let thick = crate::stick_out::Thick { whole: thickness, from: &thick_from };
     let stick_out = crate::stick_out::of_heights(&mut gcode, &project.machine, &program.tools, &interpreted, thick, false, on_axis.as_ref())?;
+    if !near_at_top.is_empty() {
+        return Err(near_at_top);
+    }
     let through_of = |stretch: usize| {
         let of_side = parts.iter().enumerate().filter(|(k, _)| stretch_of(*k) == stretch);
         of_side.map(|(_, (_, b))| b.stock.through).fold(0.0, f64::max)

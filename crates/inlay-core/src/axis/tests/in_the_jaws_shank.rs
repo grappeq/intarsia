@@ -3,6 +3,7 @@
 //! 80 long and 60 deep with 10 mm in the jaws, cut with a bit 1 across on a
 //! shank 6 across: with the edges at 10 the shank reaches back to 7.5.
 
+use super::no_walls::no_walls;
 use super::places::{from_x, is_built as is_filed, moves, name, pocketed, refused, HELD};
 use super::run::{BACK, FRONT};
 use super::*;
@@ -72,6 +73,7 @@ fn meets_material(problems: &[String]) {
 
 #[test]
 fn a_shank_that_reaches_back_into_the_jaws_stretch_of_a_rectangular_bar_is_refused() {
+    let _open = no_walls();
     for thick in [60.0, 20.0] {
         is_refused(&cut(thick, true, 10.0, 2.9, Some(2.0)));
     }
@@ -80,6 +82,7 @@ fn a_shank_that_reaches_back_into_the_jaws_stretch_of_a_rectangular_bar_is_refus
 /// Where the shank begins is not known: as low as the tip.
 #[test]
 fn a_shank_of_no_known_height_is_refused_over_the_jaws_stretch() {
+    let _open = no_walls();
     for thick in [60.0, 20.0] {
         is_refused(&cut(thick, true, 10.0, 2.9, None));
         is_refused(&cut(thick, true, 10.0, 0.5, None));
@@ -91,6 +94,7 @@ fn a_shank_of_no_known_height_is_refused_over_the_jaws_stretch() {
 /// the jaws' stretch ends.
 #[test]
 fn a_shank_clear_of_the_jaws_stretch_is_said_as_it_was() {
+    let _open = no_walls();
     for thick in [60.0, 20.0] {
         meets_material(&is_built(&cut(thick, true, 12.51, 2.9, Some(2.0))));
         assert_eq!(is_built(&cut(thick, true, 12.51, 2.9, None)), Vec::<String>::new());
@@ -108,6 +112,7 @@ fn on_the_bed_a_wide_shank_is_said_as_it_was() {
 
 #[test]
 fn a_shank_that_stays_over_the_bar_may_pass_over_the_jaws_stretch() {
+    let _open = no_walls();
     for thick in [60.0, 20.0] {
         assert_eq!(is_built(&cut(thick, true, 10.0, 1.5, Some(2.0))), Vec::<String>::new());
     }
@@ -117,6 +122,7 @@ fn a_shank_that_stays_over_the_bar_may_pass_over_the_jaws_stretch() {
 /// shank comes there on a move before.
 #[test]
 fn edges_that_cut_in_the_jaws_stretch_are_said_before_the_shank() {
+    let _open = no_walls();
     let p = cut(60.0, true, 9.0, 2.9, Some(2.0));
     let want = format!("{} would cut the 10 mm of the bar that the chuck's jaws hold, and no step may cut there.", name(&p));
     assert_eq!(said_of(&p), (vec![want.clone()], None, Vec::new()));
@@ -132,6 +138,7 @@ fn edges_that_cut_in_the_jaws_stretch_are_said_before_the_shank() {
 /// it begins is not known: as low as the tip.
 #[test]
 fn a_neck_that_reaches_into_the_jaws_stretch_is_said_as_the_neck() {
+    let _open = no_walls();
     let mut p = cut(60.0, true, 10.0, 2.9, Some(20.0));
     p.tools[0].neck_diameter = Some(4.0);
     let places = Places::of(&p, [80.0, 60.0, 60.0]).unwrap().unwrap();
@@ -145,6 +152,7 @@ fn a_neck_that_reaches_into_the_jaws_stretch_is_said_as_the_neck() {
 /// edges end, and that is known.
 #[test]
 fn a_shank_that_begins_where_the_edges_end_would_reach() {
+    let _open = no_walls();
     let mut p = cut(60.0, true, 10.0, 2.9, None);
     p.tools[0].flute_length = Some(3.0);
     p.validate().unwrap();
@@ -158,6 +166,7 @@ fn a_shank_that_begins_where_the_edges_end_would_reach() {
 /// the tip, and not where the edges end. The edges keep past the jaws.
 #[test]
 fn a_shank_begins_at_the_shoulder_where_both_lengths_are_said() {
+    let _open = no_walls();
     let mut p = cut(60.0, true, 10.0, 2.9, Some(4.0));
     p.tools[0].flute_length = Some(3.0);
     p.validate().unwrap();
@@ -176,6 +185,7 @@ fn a_shank_begins_at_the_shoulder_where_both_lengths_are_said() {
 /// over a chuck 50 across, so the chuck is 4 across here.
 #[test]
 fn a_shank_is_held_off_the_jaws_stretch_with_an_edge_of_the_bar_up() {
+    let _open = no_walls();
     for (degrees, region) in [(90.0, BACK), (270.0, FRONT)] {
         let at = |x: f64, shoulder: Option<f64>| {
             let mut p = pocketed(degrees, region, from_x(x), false);
@@ -205,6 +215,7 @@ fn a_shank_is_held_off_the_jaws_stretch_with_an_edge_of_the_bar_up() {
 /// what the simulation says of the material is said.
 #[test]
 fn with_nothing_in_the_jaws_nothing_is_said_of_a_shank() {
+    let _open = no_walls();
     for thick in [60.0, 20.0] {
         let at = |shoulder: Option<f64>| {
             let mut p = cut(thick, true, 0.0, 2.9, shoulder);

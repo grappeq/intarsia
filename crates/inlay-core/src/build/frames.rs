@@ -32,6 +32,8 @@ pub(super) struct Turning {
     pub(super) travel: f64,
     /// Degrees a minute.
     pub(super) rate: f64,
+    /// The machine's Y behind the module.
+    pub(super) back: f64,
 }
 
 /// A step on the 4th axis as its file is built.
@@ -43,6 +45,8 @@ pub(super) struct OnAxis {
     /// The height the tool travels at, in the frame of the step: over the top
     /// of the bar as it lies there.
     pub(super) travel: f64,
+    /// The machine's Y behind the module.
+    back: f64,
 }
 
 impl OnAxis {
@@ -55,18 +59,19 @@ impl OnAxis {
         let angle = side.angle().ok_or_else(|| vec!["Internal error: the angle the step is cut at is not known.".to_string()])?;
         let zero = file.zero(crate::views::size_of(project));
         let travel = file.travel(Setup::of(project, step).safe_height) + zero[2];
-        Ok(Some(OnAxis { file, angle, zero, travel }))
+        let back = file.back().map_err(|why| vec![why])?;
+        Ok(Some(OnAxis { file, angle, zero, travel, back }))
     }
 
     /// The step's moves with its own turn in them.
     pub(super) fn turned(&self, moves: Vec<Move>) -> Vec<Move> {
-        self.file.turned(moves, self.travel, self.angle)
+        self.file.turned(moves, self.angle)
     }
 
     /// Where the step's own file, of `moves`, is measured from.
     pub(super) fn frames(&self, moves: &[Move]) -> Frames {
         let travel = crate::axis::highest_rapid(moves).max(self.travel) - self.zero[2];
-        Frames { turning: Some(Turning { travel, rate: self.file.turn_rate() }), ..Frames::one(self.zero) }
+        Frames { turning: Some(Turning { travel, rate: self.file.turn_rate(), back: self.back }), ..Frames::one(self.zero) }
     }
 }
 
@@ -110,6 +115,15 @@ impl Frames {
                 measured_from(&thin(&fit_arcs(&moves[*from..to], ARC_FIT_TOLERANCE), THIN_TOLERANCE), *origin)
             })
             .collect()
+    }
+
+    /// `program` as text: on the 4th axis as such a file is written, but for
+    /// one that turns nothing, which is none to run.
+    pub(super) fn text(&self, program: &Program) -> String {
+        match self.turning.filter(|_| program.on_axis()) {
+            Some(turning) => carvera::write_on_axis(program, turning.back),
+            None => carvera::write(program),
+        }
     }
 
     /// What of the firmware's rules `gcode` breaks, as the file it is. A file

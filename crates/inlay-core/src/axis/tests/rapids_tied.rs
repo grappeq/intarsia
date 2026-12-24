@@ -34,6 +34,7 @@ fn held_by(p: &Project, in_chuck: f64, tailstock: bool) -> Project {
     let mut p = p.clone();
     let bar = p.base.held.bar_mut().unwrap();
     (bar.in_chuck, bar.tailstock) = (Some(in_chuck), tailstock);
+    over_the_bit(&mut p, 3.0, 2.0, 20.0);
     p.validate().unwrap();
     p
 }
@@ -226,8 +227,8 @@ fn a_drilling_and_a_pocket_at_a_slant_keep_their_rapids_up_in_a_wide_round_bar()
     [201.0, 337.5].map(|degrees| at_a_slant(way(degrees, WIDE_ROUND), WIDE_ROUND));
 }
 
-/// A facing at a slant reaches over all of the bar: it is built with none of
-/// it in the jaws alone.
+/// A facing at a slant is laid beside the jaws, the housing over them, with
+/// none of the bar in them and with some.
 #[test]
 fn a_facing_at_a_slant_keeps_its_rapids_up() {
     for size in [WIDE, WIDE_ROUND] {
@@ -235,8 +236,9 @@ fn a_facing_at_a_slant_keeps_its_rapids_up() {
             let p = held(way(degrees, size), size);
             let p = |in_chuck: f64| with(&held_by(&p, in_chuck, false), vec![turn_to("t", degrees), facing("f", 2.0)]);
             let of = |p: &Project| preview_given(p, "f", Part::Pocket, &Parts::none()).map(|seen| seen.built);
-            keeps(&p(0.0), &of(&p(0.0)).unwrap(), true, &format!("{size:?} {degrees}"));
-            assert!(of_a_place(&of(&p(9.0)).unwrap_err()));
+            for in_chuck in [0.0, 9.0] {
+                keeps(&p(in_chuck), &of(&p(in_chuck)).unwrap(), true, &format!("{size:?} {degrees} {in_chuck}"));
+            }
         }
     }
 }

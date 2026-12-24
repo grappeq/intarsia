@@ -25,8 +25,8 @@ pub(super) fn askew(size: [f64; 3], turn: f64, lift: f64) -> PlacedModel {
     PlacedModel { turn, lift, ..placed(1, [43.0 - seen[0] / 2.0, 31.0 - seen[1] / 2.0], seen) }
 }
 
-/// The bar on a small chuck that holds none of it, so that a facing of all of
-/// it clears the jaws.
+/// The bar on a small chuck that holds none of it, half a millimetre kept
+/// off: a facing of all of it leaves 0.503 mm at that end.
 pub(super) fn held_free(steps: Vec<Step>) -> Project {
     let mut p = turned_bar(steps);
     p.base.held = crate::axis::Held::Axis(crate::axis::Bar { in_chuck: Some(0.0), ..Default::default() });

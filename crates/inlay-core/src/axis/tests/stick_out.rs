@@ -4,7 +4,7 @@
 //! side each, with the holder as high over the bed as it is over the axis and
 //! the half of the bar under that.
 
-use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN};
+use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN, UP};
 use super::*;
 use crate::build::{build, Part};
 use crate::project::Setup;
@@ -44,14 +44,15 @@ fn of_one(list: &[StickOut]) -> (Option<f64>, Option<f64>, bool) {
 /// The files of the list turned by hand, in its order, each with the holder
 /// where the axis has it: `top` over the middle of the bar as it lies for
 /// the file, which is half of how thick it lies over the bed. The tool
-/// travels where the one on the axis does: 30 mm over the axis, 5 over the
-/// chuck, which over the face that is up is that less the same half.
+/// travels where the one on the axis does: 28.427 over the axis, 5 over the
+/// circle the bar sweeps, which over the face that is up is that less the same
+/// half.
 fn by_hand_as_high(p: &Project) -> Vec<StockFile> {
     let top = p.machine.axis.unwrap().axis_below_top.unwrap();
     let mut hand = by_hand(p);
     let halves: Vec<f64> = crate::turn::lies(p).iter().map(|lie| lie.size(SIZE)[2] / 2.0).collect();
     for (step, half) in hand.steps.iter_mut().zip(&halves) {
-        step.setup = Some(Setup { safe_height: 30.0 - half, ..Default::default() });
+        step.setup = Some(Setup { safe_height: UP - half, ..Default::default() });
     }
     let mut files: Vec<StockFile> = Vec::new();
     let cuts: Vec<usize> = (0..p.steps.len()).filter(|&at| p.steps[at].task.cuts()).collect();
@@ -82,11 +83,11 @@ fn a_file_of_several_sides_asks_what_the_files_by_hand_ask_together() {
     // The pocket at 180 is cut 8.01 - 6 = 2.01 over the axis, the lowest of
     // the four. With the holder 190 - 130 = 60 over it at its lowest that asks
     // 57.99, and 180 - 130 = 50 asks 47.99; 90 - 80 = 10 asks 7.99, and the pocket 13 deep asks 14 to
-    // keep the holder off the bar. Lifted 30 over the axis there is 190 - 30
-    // or 90 - 30 to give, or the 60 of the bit less the 10 gripped.
+    // keep the holder off the bar. Lifted 28.427 over the axis there is
+    // 190 or 90 less that to give, or the 60 of the bit less the 10 gripped.
     for (top, travel, length, asked) in [
-        (190.0, 130.0, None, (57.99, 160.0)),
-        (90.0, 80.0, None, (14.0, 60.0)),
+        (190.0, 130.0, None, (57.99, 161.57)),
+        (90.0, 80.0, None, (14.0, 61.57)),
         (180.0, 130.0, Some(60.0), (47.99, 50.0)),
     ] {
         for z in [OriginZ::Top, OriginZ::Bed] {
@@ -133,21 +134,21 @@ fn a_deep_pocket_on_the_deep_side_raises_no_false_fault() {
 
 /// The other way, a bit that fits each side and not both. The holder goes
 /// from 100 over the axis down to 100 - 36 = 64. The pocket at 0 asks 64 -
-/// 4.01 = 59.99, and lifted to 30 has 70. The one at 90 asks 64 - 13.015 =
-/// 50.985, and lifted to 45, 20 over the chuck, has 55. Alone each has a
+/// 4.01 = 59.99, and lifted to 28.427 has 71.57. The one at 90 asks 64 - 13.015 =
+/// 50.985, and lifted to 43.427, 20 over the bar, has 56.57. Alone each has a
 /// seating; the one file has none, and says so.
 #[test]
 fn a_bit_that_no_one_seating_takes_round_the_bar_is_refused() {
     let mut p = held_so(vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 9.0)], 100.0, 36.0, None);
     p.steps[2].setup = Some(Setup { safe_height: 20.0, ..Setup::default() });
     let each = ["top", "back"].map(|id| of_one(&build(&p, id, Part::Pocket).unwrap().stick_out));
-    assert_eq!(each, [(Some(59.99), Some(70.0), true), (Some(50.99), Some(55.0), true)]);
+    assert_eq!(each, [(Some(59.99), Some(71.57), true), (Some(50.99), Some(56.57), true)]);
     let file = &timeline(&p).unwrap().files[0];
     assert!(!file.complete && file.built.is_none());
     assert_eq!(
         file.errors,
         [format!(
-            "\"{}\" must stick out at least 60 mm for its tip to reach 4 mm below the top of the bar with Z fully down, and at most 55 mm for the Carvera Air to lift it 45 mm over the 4th axis, clear of the chuck, with Z fully up: the file spans more height than the Carvera Air's Z travel (36 mm).",
+            "\"{}\" must stick out at least 60 mm for its tip to reach 4 mm below the top of the bar with Z fully down, and at most 56.5 mm for the Carvera Air to lift it 43.43 mm over the 4th axis, clear of the bar as it turns, with Z fully up: the file spans more height than the Carvera Air's Z travel (36 mm).",
             p.tools[0].name
         )]
     );

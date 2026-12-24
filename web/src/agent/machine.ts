@@ -1,5 +1,5 @@
-// The machine's settings that a bar on the 4th axis hangs on, as an agent reads and sets them: the module's sizes and the holder's
-// diameter, and what the module has at its far end. They are the user's own, kept for every project, so the page asks the user before they are changed.
+// The machine's settings that a bar on the 4th axis hangs on, as an agent reads and sets them: the module's sizes and what stands over the
+// bit (the collet and the spindle's housing), and what the module has at its far end. They are the user's own, kept for every project, so the page asks the user before they are changed.
 
 import { SIZE_ROWS } from "../components/axisSettingsRows";
 import type { FarEnd, Machine, MachineAxis } from "../core/types";
@@ -22,7 +22,9 @@ const SIZES: Record<AxisSize, string> = {
   aSign: "1 or -1: which way A turns. At A90, 1 brings the back face up.",
   turnRate: "A turns at, degrees a minute.",
   axisBelowTop:
-    "How far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, mm. It has no default: no step is cut on the axis until it is typed.",
+    "How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, mm. It has no default: no step is cut on the axis until it is typed.",
+  backY:
+    "Where the back is: the machine's own Y behind the 4th axis module, mm, from -1000 to 0, as the Controller shows it. A file takes the tool there before each change of tool and at its end. It has no default: no step is cut on the axis until it is typed.",
 };
 
 const FAR_END = 'What the module has at the bar\'s far end: "tailstock" (the default), "chuck" (a second chuck) or "none".';
@@ -34,7 +36,11 @@ const UNSHOWN: Partial<Record<AxisSize, { label: string; unit: string }>> = {
   widestBar: { label: "Widest bar with no warning", unit: "mm across" },
   clearance: { label: "Kept off the chucks and the tailstock", unit: "mm" },
   aSign: { label: "Which way A turns", unit: "" },
+  backY: { label: "Where the back is", unit: "machine Y, mm" },
 };
+
+/** What the page's question says of a size that is not typed: the word "default" only where there is one. */
+const untyped = (size: AxisSize): string => (axisDefault(undefined, size) === undefined ? "not typed" : "default");
 
 /** A size's name in the page's question: its row's in the settings, where there is one. */
 function shortName(size: AxisSize): string {
@@ -43,6 +49,18 @@ function shortName(size: AxisSize): string {
 }
 
 const FAR_END_NAMES: Record<FarEnd, string> = { tailstock: "tailstock", chuck: "second chuck", none: "nothing" };
+
+/** What stands over the bit, the machine's own and not the module's: each with its name in the page's question. */
+const OVER = {
+  holderDiameter: { name: "Collet width", description: "The collet's width, mm, where the tool comes out." },
+  holderHeight: { name: "Collet height", description: "How far the collet's flat bottom stands below the underside of the spindle's housing, mm." },
+  spindleDiameter: {
+    name: "Housing width",
+    description: "How wide the spindle's housing is, mm: twice the furthest its underside reaches sideways from the tool's middle. It is kept only with holderHeight.",
+  },
+} as const;
+type Over = keyof typeof OVER;
+const OVER_KEYS = Object.keys(OVER) as Over[];
 
 /** The sizes as an agent reads them: the value, and whether it was typed. Not typed: the Carvera Air's default, which is not measured. */
 export function sizesSaid(machine: Machine): Record<AxisSize, { value: number | null; typed: boolean }> & { farEnd: { value: FarEnd; typed: boolean } } {
@@ -55,7 +73,13 @@ export function sizesSaid(machine: Machine): Record<AxisSize, { value: number | 
 
 const farEndName = (machine: Machine): string => (machine.axis?.farEnd ? FAR_END_NAMES[machine.axis.farEnd] : "default");
 
-const said = (machine: Machine) => ({ machine: machine.name, holderDiameter: machine.holderDiameter ?? null, axis: sizesSaid(machine) });
+const said = (machine: Machine) => ({
+  machine: machine.name,
+  holderDiameter: machine.holderDiameter ?? null,
+  holderHeight: machine.holderHeight ?? null,
+  spindleDiameter: machine.spindleDiameter ?? null,
+  axis: sizesSaid(machine),
+});
 
 /** machine_get and machine_set; `refuse` makes a command's error. */
 export function machineCommands(refuse: (code: "invalid_input" | "failed", text: string) => Error): Command[] {
@@ -64,7 +88,7 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
       name: "machine_get",
       title: "The machine's 4th-axis sizes",
       description:
-        "The machine's settings a bar on the 4th axis hangs on, to read: `holderDiameter` (mm, null while not typed; no step is cut on the axis without it) and `axis`, the 4th axis module's sizes and what it has at its far end (farEnd), each { value, typed }. typed false: the default of the Carvera Air's module, which is the Controller's drawing, not measured; farChuckDiameter not typed is the first chuck's, not measured. axisBelowTop has no default: value null until it is typed. They are the user's own settings, kept for every project. machine_set changes them.",
+        "The machine's settings a bar on the 4th axis hangs on, to read: what stands over the bit, `holderDiameter` (the collet's width), `holderHeight` (how far the collet's flat bottom stands below the underside of the spindle's housing) and `spindleDiameter` (the housing's width), each mm and null while not typed, and `axis`, the 4th axis module's sizes and what it has at its far end (farEnd), each { value, typed }. typed false: the default of the Carvera Air's module, which is the Controller's drawing, not measured; farChuckDiameter not typed is the first chuck's, not measured. axisBelowTop and backY (where the back is) have no default: value null until typed. No step is cut on the axis while one of holderDiameter, holderHeight, spindleDiameter, axisBelowTop or backY is not typed. They are the user's own settings, kept for every project. machine_set changes them.",
       inputSchema: object({}),
       readOnly: true,
       run: async (_input, host) => said(host.state().machine),
@@ -73,9 +97,11 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
       name: "machine_set",
       title: "Set the machine's 4th-axis sizes",
       description:
-        "Sets the holder's diameter, the 4th axis module's sizes and what it has at its far end (farEnd) in the machine's settings: only what is named changes, and null clears a size back to the Carvera Air's default (farChuckDiameter to the first chuck's, axisBelowTop and holderDiameter back to not typed). These are the user's own settings, kept for every project: call it only when the user asks, with numbers the user gave; the page asks them to allow the change. A size out of range, or a longest bar shorter than the open project's bar, is refused and nothing is changed. With dryRun, answers what would change without asking or changing.",
+        "Sets what stands over the bit (holderDiameter, holderHeight, spindleDiameter), the 4th axis module's sizes and what it has at its far end (farEnd) in the machine's settings: only what is named changes, and null clears a size back to the Carvera Air's default (farChuckDiameter to the first chuck's) or, of holderDiameter, holderHeight, spindleDiameter, axisBelowTop and backY, which have none, back to not typed. Clearing holderHeight clears spindleDiameter too, and spindleDiameter is refused while there is no holderHeight. These are the user's own settings, kept for every project: call it only when the user asks, with numbers the user gave; the page asks them to allow the change. A size out of range, or a longest bar shorter than the open project's bar, is refused and nothing is changed. With dryRun, answers what would change without asking or changing.",
       inputSchema: object({
-        holderDiameter: { type: "number", nullable: true, exclusiveMinimum: 0, maximum: MACHINE_HOLDING.holderDiameter.max, description: "The holder's diameter, mm." },
+        ...Object.fromEntries(
+          OVER_KEYS.map((key) => [key, { type: "number", nullable: true, exclusiveMinimum: 0, maximum: MACHINE_HOLDING[key].max, description: OVER[key].description } as Schema]),
+        ),
         axis: object({
           ...Object.fromEntries((Object.entries(SIZES) as [AxisSize, string][]).map(([size, description]) => [size, { type: "number", nullable: true, description } as Schema])),
           farEnd: { type: "string", enum: [...FAR_ENDS], nullable: true, description: FAR_END },
@@ -85,7 +111,11 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
       run: async (input, host) => {
         const had = host.state().machine;
         let wanted: Machine = had;
-        if (input.holderDiameter !== undefined) wanted = withMachineChange(wanted, { holderDiameter: input.holderDiameter ?? undefined });
+        const over = Object.fromEntries(OVER_KEYS.filter((key) => input[key] !== undefined).map((key) => [key, input[key] ?? undefined])) as Partial<Machine>;
+        const height = "holderHeight" in over ? over.holderHeight : had.holderHeight;
+        if (over.spindleDiameter !== undefined && height === undefined)
+          throw refuse("invalid_input", "The housing's width is kept only with the collet's height: give holderHeight too. Nothing was changed.");
+        if (Object.keys(over).length > 0) wanted = withMachineChange(wanted, over);
         const { farEnd, ...numbers } = (input.axis ?? {}) as Partial<Record<AxisSize, number | null>> & { farEnd?: FarEnd | null };
         if (farEnd !== undefined) {
           const made = withFarEnd(wanted, farEnd ?? undefined);
@@ -105,9 +135,9 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
         if ("refused" in kept) throw refuse("invalid_input", kept.refused);
         if (input.dryRun) return { dryRun: true, ...said(wanted) };
         const lines = [
-          ...(had.holderDiameter !== wanted.holderDiameter ? [`Holder's diameter: ${had.holderDiameter ?? "not typed"} -> ${wanted.holderDiameter ?? "not typed"}`] : []),
+          ...OVER_KEYS.filter((key) => had[key] !== wanted[key]).map((key) => `${OVER[key].name} (mm): ${had[key] ?? "not typed"} -> ${wanted[key] ?? "not typed"}`),
           ...(had.axis?.farEnd !== wanted.axis?.farEnd ? [`Far end: ${farEndName(had)} -> ${farEndName(wanted)}`] : []),
-          ...(Object.keys(SIZES) as AxisSize[]).filter((s) => had.axis?.[s] !== wanted.axis?.[s]).map((s) => `${shortName(s)}: ${had.axis?.[s] ?? "default"} -> ${wanted.axis?.[s] ?? "default"}`),
+          ...(Object.keys(SIZES) as AxisSize[]).filter((s) => had.axis?.[s] !== wanted.axis?.[s]).map((s) => `${shortName(s)}: ${had.axis?.[s] ?? untyped(s)} -> ${wanted.axis?.[s] ?? untyped(s)}`),
         ];
         if (!confirm(`An AI agent asks to change your machine's settings, which every project uses:\n\n${lines.join("\n")}\n\nAllow it?`))
           throw refuse("failed", "The user did not allow the change. Nothing was changed.");

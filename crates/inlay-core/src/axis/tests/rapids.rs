@@ -1,4 +1,4 @@
-//! No rapid of a file on the axis takes the tool, or its holder, into or near
+//! No rapid of a file on the axis takes the tool, or what stands over it, into or near
 //! the chuck, the tailstock or the stretch of the bar in the jaws: the rule
 //! every such file keeps, read from its text and held against the places as
 //! they are worked out here by hand.
@@ -11,10 +11,11 @@
 //! - One below that height goes straight up or straight down, and its low end
 //!   is an end of a cut of the same step and tool. So whatever it reaches
 //!   into, that cut reaches into too, and gives no file.
-//! - At a change of tool, a turn and the file's end the tool is up.
+//! - At a change of tool, a turn and the file's end the tool is up, and at the
+//!   first and the last of these at the back ([`super::back_first`]).
 //!
 //! [`keeps`] asks all three of a file, and beside them, with no regard to
-//! them, what the tool and its holder meet on every rapid. The kinds of step
+//! them, what the tool, its collet and the housing meet on every rapid. The kinds of step
 //! are in `rapids_drawn` and `rapids_tied`, joined files in `rapids_joined`,
 //! and what a file is refused for that breaks the rule in `rapids_said`.
 
@@ -43,6 +44,9 @@ struct There {
     chuck: f64,
     tailstock: Option<f64>,
     keep: f64,
+    /// The collet and the housing: the radius of each, and how far over the
+    /// collet's bottom it begins.
+    over: [(f64, f64); 2],
 }
 
 impl There {
@@ -59,13 +63,13 @@ impl There {
             chuck: axis.chuck_diameter.unwrap_or(50.0) / 2.0,
             tailstock: bar.tailstock.then(|| axis.tailstock_diameter.unwrap_or(70.0) / 2.0),
             keep: axis.clearance.unwrap_or(2.0),
+            over: [(p.machine.holder_diameter.unwrap() / 2.0, 0.0), (p.machine.spindle_diameter.unwrap() / 2.0, p.machine.holder_height.unwrap())],
         }
     }
 
-    /// The furthest any of it reaches from the axis as it turns.
-    fn widest(&self) -> f64 {
-        let bar = if self.round { self.thick } else { self.deep.hypot(self.thick) } / 2.0;
-        bar.max(self.chuck).max(self.tailstock.unwrap_or(0.0))
+    /// The furthest the bar reaches from the axis as it turns.
+    fn sweeps(&self) -> f64 {
+        if self.round { self.thick / 2.0 } else { self.deep.hypot(self.thick) / 2.0 }
     }
 
     /// The highest the bar is `y` across, turned to `degrees`; None beside it.
@@ -120,15 +124,15 @@ fn under(r: f64, [x, y, _]: P3) -> impl Iterator<Item = (f64, [f64; 2])> {
     })
 }
 
-/// What a tool that stands with its tip at `at`, sticking out `out` of a
-/// holder 20 across, meets there.
+/// What a tool that stands with its tip at `at`, sticking out `out` of its
+/// collet, meets there, the housing over it too.
 fn meets(there: &There, degrees: f64, tool: &Tool, out: f64, at: P3) -> Option<&'static str> {
     let z = at[2];
     let widest = tool.diameter.max(tool.shank_diameter) / 2.0;
     if under(widest, at).any(|(_, [x, y])| there.near([x, y, z]) < there.keep - OFF) {
         return Some("the tool near a place");
     }
-    if under(10.0, at).any(|(_, [x, y])| there.near([x, y, z + out]) < there.keep - OFF) {
+    if there.over.iter().any(|(r, up)| under(*r, at).any(|(_, [x, y])| there.near([x, y, z + out + up]) < there.keep - OFF)) {
         return Some("the holder near a place");
     }
     let up = |r: f64| tool.underside_height(r).unwrap_or(0.0);
@@ -139,7 +143,8 @@ fn meets(there: &There, degrees: f64, tool: &Tool, out: f64, at: P3) -> Option<&
     if under(tool.shank_diameter / 2.0, at).any(|(_, [x, y])| there.in_the_held(degrees, [x, y, z + begins])) {
         return Some("the shank in the held bar");
     }
-    under(10.0, at).any(|(_, [x, y])| there.in_the_held(degrees, [x, y, z + out])).then_some("the holder in the held bar")
+    let in_the_held = |(r, up): &(f64, f64)| under(*r, at).any(|(_, [x, y])| there.in_the_held(degrees, [x, y, z + out + up]));
+    there.over.iter().any(in_the_held).then_some("the holder in the held bar")
 }
 
 /// How many rapids of a file go across, and how many end below the height of
@@ -154,21 +159,22 @@ pub(super) struct Rapids {
 /// bits stick out has been worked out over the material too.
 pub(super) fn broken(p: &Project, built: &Built, simulated: bool) -> Result<Rapids, String> {
     let there = There::of(p);
+    super::back_first::goes_back(p, built)?;
     // Each part of a joined file from its comment on; any other is one step's.
     let mut parts: Vec<(u32, f64)> = Vec::new();
     for (line, text) in (1u32..).zip(built.gcode.lines()) {
         if let Some((_, name)) = text.strip_prefix("(Step ").and_then(|text| text.strip_suffix(')')).and_then(|text| text.split_once(": ")) {
             let step = p.steps.iter().find(|step| step.name == name).ok_or(format!("no step {name}"))?;
-            parts.push((line, there.widest() + Setup::of(p, step).safe_height));
+            parts.push((line, there.sweeps() + Setup::of(p, step).safe_height));
         }
     }
     if parts.is_empty() {
         let name = built.program.name.rsplit(" - ").next().unwrap();
         let step = p.steps.iter().find(|step| step.name == name).ok_or(format!("no step {name}"))?;
-        parts.push((0, there.widest() + Setup::of(p, step).safe_height));
+        parts.push((0, there.sweeps() + Setup::of(p, step).safe_height));
     }
     let least = parts.iter().map(|part| part.1).fold(f64::INFINITY, f64::min) - OFF;
-    // No turn is below it, nor the way across after a change of tool.
+    // No turn is below it but those made at the back.
     let read = interpret_on_axis(&built.gcode, [0.0; 3], least).map_err(|why| why.to_string())?;
     let part_of = |line: u32| parts.iter().rposition(|part| part.0 <= line).unwrap();
     let travel = |s: &Segment| parts[part_of(s.line)].1 - OFF;
@@ -235,7 +241,7 @@ pub(super) fn of_a_place(why: &[String]) -> bool {
 /// 30 = 11.553 across.
 #[test]
 fn the_bar_as_it_is_worked_out_here() {
-    let there = |round| There { held: 10.0, long: 120.0, deep: 44.0, thick: 30.0, round, chuck: 25.0, tailstock: Some(35.0), keep: 2.0 };
+    let there = |round| There { held: 10.0, long: 120.0, deep: 44.0, thick: 30.0, round, chuck: 25.0, tailstock: Some(35.0), keep: 2.0, over: [(1.5, 0.0), (10.0, 2.0)] };
     let bar = there(false);
     let near = |got: Option<f64>, want: f64| assert!((got.unwrap() - want).abs() < 1e-3, "{got:?} {want}");
     near(bar.top(0.0, 21.9), 15.0);

@@ -9,6 +9,9 @@ export type MissingValue = "axisBelowTop" | "holder" | "inChuck";
 /** Stand-ins for what is missing besides the value asked about: any the core takes, as it reads none of them here. */
 const AXIS_STAND_IN = 100;
 const HOLDER_STAND_IN = 20;
+const BACK_STAND_IN = -20;
+const COLLET_STAND_IN = 10;
+const HOUSING_STAND_IN = 50;
 const STEP_ID = "axis-line";
 
 /** The project the core is asked about, or null where the stock is on the bed or the value is there. */
@@ -22,8 +25,10 @@ export function lineProbe(project: Project, missing: MissingValue): { project: P
   };
   if (!lacks[missing]) return null;
   const step = { ...newStep("pocket", [], [], DEFAULT_SETUP), id: STEP_ID };
-  const axis = missing === "axisBelowTop" ? machine.axis : { ...machine.axis, axisBelowTop: machine.axis?.axisBelowTop ?? AXIS_STAND_IN };
+  const axis = missing === "axisBelowTop" ? machine.axis : { ...machine.axis, axisBelowTop: machine.axis?.axisBelowTop ?? AXIS_STAND_IN, backY: machine.axis?.backY ?? BACK_STAND_IN };
   const holderDiameter = missing === "inChuck" ? (machine.holderDiameter ?? HOLDER_STAND_IN) : machine.holderDiameter;
   const design = project.design && { ...project.design, regions: [], layers: undefined, models: undefined };
-  return { project: { ...project, design, steps: [step], tools: [], machine: { ...machine, axis, holderDiameter } }, stepId: STEP_ID };
+  // What else stands over the bit has no field's line here: stood in for where it is missing.
+  const over = { holderDiameter, holderHeight: machine.holderHeight ?? COLLET_STAND_IN, spindleDiameter: machine.spindleDiameter ?? HOUSING_STAND_IN };
+  return { project: { ...project, design, steps: [step], tools: [], machine: { ...machine, ...over, axis } }, stepId: STEP_ID };
 }

@@ -9,6 +9,9 @@ use crate::turn::Turn;
 mod a_word;
 mod air;
 mod as_written;
+pub(super) mod back_first;
+mod back_first_heights;
+mod back_first_read;
 mod clearance;
 mod controllers_a;
 mod directions;
@@ -24,6 +27,7 @@ mod lock;
 mod module;
 mod near_a_place;
 mod no_a;
+pub(crate) mod no_walls;
 mod other_steps;
 mod over_bed;
 mod over_bed_chucks;
@@ -54,7 +58,7 @@ mod slant_file;
 mod slant_hangs_out;
 mod slant_holder;
 mod slant_kept;
-mod slant_list;
+pub(crate) mod slant_list;
 mod slant_past_back;
 mod slant_moved;
 mod slant_holes;
@@ -70,6 +74,13 @@ mod steps;
 mod stick_out;
 mod swing;
 mod threaded;
+mod wall;
+mod wall_facing;
+mod wall_far_end;
+mod wall_holder;
+mod wall_housing;
+mod wall_housing_joined;
+mod wall_housing_unsaid;
 mod words;
 
 /// A turn to an angle, as a step.
@@ -85,12 +96,20 @@ fn bar(steps: Vec<Step>) -> Project {
     p
 }
 
-/// `p` with the one size of the module that has no default typed, and the
-/// holder's diameter: without either no step that cuts is built on the axis.
-/// The axis is far enough down for the bits of these tests to be lifted over
-/// the tailstock and the largest bar.
+/// `p` with the one size of the module that has no default typed, and those
+/// of what stands over a bit: without any of them no step that cuts is built
+/// on the axis. The axis is far enough down for the bits of these tests to be
+/// lifted over the tailstock and the largest bar, and the collet is no wider
+/// than they are, so that on bars this short it is the bit that comes first to
+/// a wall. Nor is the housing, which so is over nothing the bit is not over.
 fn sized(mut p: Project) -> Project {
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
-    p.machine.holder_diameter = Some(20.0);
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), back_y: Some(-20.0), ..MachineAxis::default() });
+    over_the_bit(&mut p, 3.0, 20.0, 3.0);
     p
+}
+
+/// `p` with a collet `collet` across whose bottom is `below` under a housing
+/// `housing` across.
+pub(crate) fn over_the_bit(p: &mut Project, collet: f64, below: f64, housing: f64) {
+    (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(collet), Some(below), Some(housing));
 }

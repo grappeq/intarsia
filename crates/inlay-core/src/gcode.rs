@@ -7,6 +7,12 @@
 
 use crate::toolpath::P3;
 
+mod back;
+
+pub(crate) use back::{machine_line, machine_lines, MachineLine};
+pub use back::{AtTop, LIFT_Z};
+use back::Stands;
+
 /// Whether `text` is a number as the post writes one: an optional minus,
 /// digits, and a fraction of digits after a point if any. Rust's parser also
 /// takes `NaN`, `inf`, exponents, a plus sign and a bare point, which a
@@ -87,6 +93,9 @@ pub struct Interpreted {
     pub dwells: Vec<(u32, f64)>,
     /// Every turn of the 4th axis, in order. None in a file on the bed.
     pub turns: Vec<Turned>,
+    /// Every move of Y alone at the top of Z, to the back and out from it, in
+    /// order: none is among the segments. None in a file on the bed.
+    pub at_top: Vec<AtTop>,
     pub lines: u32,
 }
 
@@ -173,6 +182,8 @@ struct State {
     absolute: bool,
     millimetres: bool,
     work_offset: bool,
+    /// How far a file on the axis is on the way to the back or out from it.
+    stands: Stands,
     ended: bool,
 }
 
@@ -199,12 +210,13 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
 ///
 /// A turn is taken as the post writes it, and given back in
 /// [`Interpreted::turns`]. It is refused where the tool is below `travel`,
-/// and where the file has not itself said a height since the last change of
-/// tool: the height a change leaves the tool at is a guess.
+/// but not at the back, where a change of tool has just been made with Z up.
 ///
-/// After a change of tool the file may say that height before X and Y: a
-/// rapid in Z alone, to `travel` or higher. No segment is made of it, as
-/// none is of the first move sideways, since where it stands is not known.
+/// A tool is changed, and the file ends, only once the file has gone up and
+/// straight back in the machine's coordinates, and after a change it comes
+/// out along the back in X alone, in Y alone and then down ([`Stands`]). Of
+/// all that no segment is made but the way down from `travel` where the file
+/// says a lower height: the moves in Y are given in [`Interpreted::at_top`].
 ///
 /// The work coordinates are those in use, so no `G54` is asked for, and one
 /// is refused.
@@ -230,6 +242,33 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             return Err(fail(
                 "there is code after the end of the program (M30)".into(),
             ));
+        }
+
+        if travel.is_some() && raw.starts_with("G53") {
+            let Some(read) = machine_line(raw) else {
+                return Err(fail(format!(
+                    "a line in the machine's coordinates must be G53 G0 and Z{LIFT_Z:.3}, or G53 G0 and a Y of three places, alone"
+                )));
+            };
+            if !(s.millimetres && s.absolute) {
+                return Err(fail("motion before G21 (millimetres) and G90 (absolute) were set".into()));
+            }
+            if s.spindle_on {
+                return Err(fail("the tool goes to the back while the spindle is running".into()));
+            }
+            s.stands = match (read, s.stands) {
+                (MachineLine::Up, Stands::Out | Stands::Changed) => Stands::Up,
+                (MachineLine::Back(_), Stands::Up) => {
+                    // Before the first tool, and with one that has not moved,
+                    // it is at the back already or its X is not known.
+                    out.at_top.extend(s.tool.zip(s.x).map(|(tool, x)| AtTop { x, tool, line }));
+                    (s.x, s.y) = (None, None);
+                    Stands::Back
+                }
+                _ => return Err(fail("the tool is lifted and then taken straight back, once and in that order".into())),
+            };
+            (s.z, s.said_z, s.feed) = (None, None, None);
+            continue;
         }
 
         let mut g: Vec<u32> = Vec::new();
@@ -292,6 +331,9 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                     if s.spindle_on {
                         return Err(fail("G28 while the spindle is running".into()));
                     }
+                    if travel.is_some() && s.tool.is_some() && s.stands != Stands::Back {
+                        return Err(fail("G28 with the tool not at the back".into()));
+                    }
                     // The machine goes to its clearance position: off the work.
                     (s.x, s.y, s.z, s.said_z) = (None, None, None, None);
                 }
@@ -322,11 +364,13 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             let Some(tool) = s.tool else {
                 return Err(fail("a turn before a tool was loaded".into()));
             };
-            let Some(z) = s.said_z else {
-                return Err(fail("a turn before the file has said the height of travel since the last change of tool".into()));
-            };
-            if z.is_nan() || travel.is_nan() || z < travel {
-                return Err(fail(format!("a turn with the tool at Z{z:.3}, below the height of travel, Z{travel:.3}")));
+            if s.stands != Stands::Changed {
+                let Some(z) = s.said_z else {
+                    return Err(fail("a turn on the way to the back or out from it".into()));
+                };
+                if z.is_nan() || travel.is_nan() || z < travel {
+                    return Err(fail(format!("a turn with the tool at Z{z:.3}, below the height of travel, Z{travel:.3}")));
+                }
             }
             // A rapid, whose speed does not carry over to the next cut.
             s.feed = None;
@@ -388,11 +432,18 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                     if s.spindle_on {
                         return Err(fail("tool change while the spindle is running".into()));
                     }
+                    if travel.is_some() && s.stands != Stands::Back {
+                        return Err(fail("a change of tool with the tool not at the back".into()));
+                    }
                     s.tool = Some(t as u32);
                     out.tool_changes.push(t as u32);
                     // The machine measures the tool and parks it high above the work.
                     (s.x, s.y, s.z, s.feed) = (None, None, Some(TOOL_CHANGE_Z), None);
                     s.said_z = None;
+                    if travel.is_some() {
+                        // It comes back to where it was at the back, at the top of Z.
+                        (s.z, s.stands) = (None, Stands::Changed);
+                    }
                     tool_changed = true;
                 }
                 3 => {
@@ -449,23 +500,40 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             return Err(fail("I and J only belong on an arc".into()));
         }
 
+        if let Some(travel) = travel.filter(|_| s.stands != Stands::Out) {
+            let alone = |letter: char| "XYZ".chars().all(|c| (c == letter) == word(c).is_some()).then(|| word(letter)).flatten().filter(|_| rapid);
+            s.stands = match s.stands {
+                Stands::Changed if alone('X').is_some() => {
+                    s.x = alone('X');
+                    Stands::Along
+                }
+                Stands::Along if alone('Y').is_some() => {
+                    s.y = alone('Y');
+                    out.at_top.extend(s.x.map(|x| AtTop { x, tool, line }));
+                    Stands::Over
+                }
+                Stands::Over if alone('Z').is_some() => {
+                    (s.z, s.said_z) = (alone('Z'), written_z);
+                    // Down to the height of travel over nothing that reaches
+                    // it, and on from there as any rapid.
+                    if let (Some(x), Some(y), Some(z), Some(below)) = (s.x, s.y, s.z, written_z.filter(|z| *z < travel)) {
+                        let from = ((z + travel - below) * 1000.0).round() / 1000.0;
+                        out.segments.push(Segment { from: [x, y, from], to: [x, y, z], rapid, feed: 0.0, tool, rpm: s.rpm, line });
+                    }
+                    Stands::Out
+                }
+                Stands::Up | Stands::Back => return Err(fail("a move of the file's own on the way to the back".into())),
+                _ => return Err(fail("after a change of tool the file goes along the back in X alone, then in Y alone, then down in Z alone".into())),
+            };
+            continue;
+        }
+
         // Sideways travel right after a tool change happens at an unknown
         // height far above the work: it sets the position and cuts nothing.
         let Some(z0) = s.z else {
             return Err(fail("the tool's height is unknown here".into()));
         };
         let (Some(x0), Some(y0)) = (s.x, s.y) else {
-            // On the 4th axis the file may first say the height of travel,
-            // over a place it does not know: it cuts nothing there.
-            if let (Some(travel), true, None, None, Some(z)) = (travel, rapid, word('X'), word('Y'), written_z) {
-                if travel.is_nan() || z < travel {
-                    return Err(fail(format!(
-                        "Z{z:.3} after a tool change, over a place not known, is below the height of travel, Z{travel:.3}"
-                    )));
-                }
-                (s.z, s.said_z) = (word('Z'), Some(z));
-                continue;
-            }
             let (Some(x), Some(y)) = (word('X'), word('Y')) else {
                 return Err(fail(
                     "the first move after a tool change must give both X and Y".into(),
