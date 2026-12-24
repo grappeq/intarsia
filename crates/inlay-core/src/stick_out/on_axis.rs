@@ -12,12 +12,14 @@
 //!   with nothing simulated. The collet, which is the machine's holder, is
 //!   asked the same, but a file whose collet is over one of them is refused
 //!   before for its wall ([`Places::too_near`]).
-//! - A tool put in goes across with Z fully up, over the bar, the chuck and
-//!   what the far end is on, and keeps as much off the widest of them.
+//! - A tool that goes to the back and one that comes from there go across
+//!   over the bar where the file lifts them to, [`LIFT_Z`] under the top of Z,
+//!   and keep as much off the circle it sweeps. No chuck counts there, nor a
+//!   tailstock: no file takes a tool over one.
 
 use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, holder_of, mm, up, Bounds, Cap, Why};
-use crate::axis::{said_kept, unsaid_over_the_bit, Places, Widest, HOLDER, JAWS, SECOND_JAWS};
-use crate::gcode::Segment;
+use crate::axis::{said_kept, unsaid_over_the_bit, Places, HOLDER, JAWS, SECOND_JAWS};
+use crate::gcode::{Segment, LIFT_Z};
 use crate::project::Machine;
 use crate::sim::{over_a_bit, SAME};
 use crate::toolpath::ProgramTool;
@@ -71,8 +73,8 @@ impl Off {
 pub(crate) struct OnAxis {
     /// How far over the axis the holder's underside is with Z fully up, mm.
     pub(super) top: f64,
-    /// What reaches the furthest from the axis, and how far.
-    widest: (Widest, f64),
+    /// How far from the axis the bar reaches as it turns.
+    sweeps: f64,
     /// How much is kept off the chuck, the tailstock and the second chuck.
     keep: f64,
     /// What each tool must stick out for its collet and the housing over it to
@@ -83,7 +85,7 @@ pub(crate) struct OnAxis {
 impl OnAxis {
     /// Of a file on the bar of `places`, with no move of it taken in.
     pub(crate) fn of(places: &Places) -> OnAxis {
-        OnAxis { top: places.top, widest: places.widest, keep: places.keep, asked: Vec::new() }
+        OnAxis { top: places.top, sweeps: places.sweeps, keep: places.keep, asked: Vec::new() }
     }
 
     /// Takes in the moves `segments` of the file, made by `tools` in the
@@ -158,10 +160,16 @@ impl OnAxis {
         }
     }
 
-    /// The most a tool may stick out to be put in: with Z fully up it goes
-    /// across over the widest there is.
+    /// The most a tool may stick out to be put in: it goes across over the bar
+    /// where the file lifts it to, which is a little under the top of Z.
     pub(super) fn change(&self) -> (f64, Cap) {
-        (self.top - self.widest.1 - self.keep, Cap::Change)
+        (self.top - self.over_the_bar(), Cap::Change)
+    }
+
+    /// How far over the axis the tip must be with Z fully up for it to pass
+    /// over the bar on the way to the back and from there.
+    fn over_the_bar(&self) -> f64 {
+        self.sweeps + self.keep - LIFT_Z
     }
 
     /// Why no seating of the bit works, where none does. The height of a
@@ -171,19 +179,20 @@ impl OnAxis {
         let (least, why) = bounds.least.unwrap_or((0.0, Why::Holder));
         let tool = &of.tool;
         let none = floor_to(most, 100.0) <= 0.0;
-        let (name, machine_name, what) = (&tool.name, &machine.name, self.widest.0.words());
+        let (name, machine_name, what) = (&tool.name, &machine.name, "the bar as it turns");
         let at_most = match cap {
             Cap::Room { high } if none => return Some(self.too_low(name, machine_name, high)),
-            Cap::Change if none => return Some(self.too_low(name, machine_name, self.widest.1 + self.keep)),
+            Cap::Change if none => return Some(self.too_low(name, machine_name, self.over_the_bar())),
             Cap::Room { high } => format!(
                 "and at most {} mm for the {machine_name} to lift it {} mm over the 4th axis, clear of {what}, with Z fully up",
                 down(most),
                 mm(high)
             ),
             Cap::Change => format!(
-                "and at most {} mm to pass {} mm over {what} when it is put in, as it goes across with Z fully up",
+                "and at most {} mm to pass {} mm over {what} when it is put in, as it goes across {} mm under the top of Z",
                 down(most),
-                said_kept(self.keep)
+                said_kept(self.keep),
+                mm(-LIFT_Z)
             ),
             Cap::Grip { length, grip } => match why {
                 Why::Place if !none => {
@@ -214,20 +223,18 @@ impl OnAxis {
     /// What is said where even a bit that sticks out nothing is not lifted
     /// `high` over the axis.
     fn too_low(&self, name: &str, machine: &str, high: f64) -> String {
-        let (what, widest) = self.widest;
-        if what == Widest::Bar && widest + self.keep >= self.top {
+        if self.sweeps + self.keep >= self.top {
             return format!(
                 "The bar is too tall for the {machine}: as it turns it reaches {} mm from the 4th axis, and \"{name}\" must be lifted {} mm over the axis to clear it, where with Z fully up the flat bottom of the nut that grips the tool is {} mm over it.",
-                mm(ceil_to(widest, 100.0)),
+                mm(ceil_to(self.sweeps, 100.0)),
                 mm(high),
                 mm(self.top)
             );
         }
         format!(
-            "With Z fully up the flat bottom of the nut that grips the tool is {} mm over the 4th axis, too low for the {machine} to lift \"{name}\" {} mm over it, clear of {}.",
+            "With Z fully up the flat bottom of the nut that grips the tool is {} mm over the 4th axis, too low for the {machine} to lift \"{name}\" {} mm over it, clear of the bar as it turns.",
             mm(self.top),
-            mm(high),
-            what.words()
+            mm(high)
         )
     }
 }

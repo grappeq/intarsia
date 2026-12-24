@@ -78,6 +78,8 @@ fn the_header_says_how_the_bar_is_held_and_each_side() {
             "(Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.)",
             "(Clear any levelling kept in the machine.)",
             "(Have A0 set with the bar as it first lay, the face first up level.)",
+            "(Have the spindle at the back, behind the module, before the run starts and before the machine is homed or reset.)",
+            "(From elsewhere those go in a slant, and the file first goes straight back: clear only from beside the bar out of the jaws.)",
             "(T1 stick out at most 45 mm)",
         ]
     );
@@ -131,22 +133,22 @@ fn the_header_says_the_bar_there_is() {
 /// The words are held once, and stand in the file as they stand there.
 #[test]
 fn the_lines_before_a_run_are_short_and_written_as_they_are() {
-    assert_eq!(BEFORE_RUN, [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0]);
+    assert_eq!(BEFORE_RUN, [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK]);
     for line in BEFORE_RUN.into_iter().chain([KEEP_A0, INTO_AIR]) {
         assert!(line.len() + 2 <= MAX_LINE_LENGTH);
         assert_eq!(comment_line(line), format!("({line})"));
         assert!(!line.contains("wood"));
     }
-    for (line, word) in [(TICK_Z_PROBE, "Z probe"), (TYPE_ORIGIN, "0 and 0"), (CLEAR_LEVELLING, "levelling"), (SET_A0, "A0"), (KEEP_A0, "A0")] {
+    for (line, word) in [(TICK_Z_PROBE, "Z probe"), (TYPE_ORIGIN, "0 and 0"), (CLEAR_LEVELLING, "levelling"), (SET_A0, "A0"), (SPINDLE_AT_BACK, "at the back"), (STRAIGHT_BACK, "straight back"), (KEEP_A0, "A0")] {
         assert!(line.contains(word));
     }
 }
 
-/// The four come first, once for the file; nothing of the bed's is among
+/// The six come first, once for the file; nothing of the bed's is among
 /// them, wherever the stock's origin is; of the cut right through, that it
 /// comes out into air.
 #[test]
-fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
+fn a_file_on_the_axis_asks_the_six_things_first_and_nothing_of_the_bed() {
     let mut steps = all_round();
     steps[0] = pocket("top", DRAWN, 16.02);
     for origin in [WorkOrigin::default(), WorkOrigin { x: OriginX::Right, y: OriginY::Middle, z: OriginZ::Bed }] {
@@ -154,11 +156,11 @@ fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
         p.base.origin = origin;
         let (file, alone) = (whole(&p), build(&p, "top", Part::Pocket).unwrap());
         for built in [&file, &alone] {
-            assert_eq!(built.before[..4], BEFORE_RUN);
+            assert_eq!(built.before[..6], BEFORE_RUN);
             // The pocket goes to the bar's bottom, and nothing goes under it.
-            assert_eq!(built.before[5..], [STICK_OUT]);
+            assert_eq!(built.before[7..], [STICK_OUT]);
             // The file says which of its steps.
-            assert_eq!(built.before[4], if std::ptr::eq(built, &file) { format!("top: {INTO_AIR}") } else { INTO_AIR.to_string() });
+            assert_eq!(built.before[6], if std::ptr::eq(built, &file) { format!("top: {INTO_AIR}") } else { INTO_AIR.to_string() });
             for words in ["on the bed", "automatic", "exactly", "Check that", " thick"] {
                 assert!(!built.before.iter().any(|line| line.contains(words)), "{words}: {:?}", built.before);
             }
@@ -185,14 +187,14 @@ fn a_file_that_does_not_begin_the_list_keeps_a0() {
     steps.insert(4, pocket("deeper", BACK, 11.0));
     let mut p = turned_bar(steps);
     let keeps = |built: &Built| {
-        assert_eq!(built.before[..4], BEFORE_RUN);
+        assert_eq!(built.before[..6], BEFORE_RUN);
         let said = built.before.iter().filter(|line| line.contains(KEEP_A0)).count();
         let header = header_of(built);
         assert_eq!(header.iter().filter(|line| line.contains(KEEP_A0)).count(), said);
         if said > 0 {
             // The last of them, before how far the bit must stick out.
             let last = header.iter().rfind(|line| !line.contains("stick out")).unwrap();
-            assert_eq!((built.before[4].as_str(), last.trim_matches(['(', ')'])), (KEEP_A0, KEEP_A0));
+            assert_eq!((built.before[6].as_str(), last.trim_matches(['(', ')'])), (KEEP_A0, KEEP_A0));
         }
         assert!(said <= 1);
         said == 1

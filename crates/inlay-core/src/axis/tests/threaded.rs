@@ -55,7 +55,7 @@ fn a_drawn_thread_is_cut_at_its_holes_at_0_and_180() {
                 let what = format!("{section:?} {hand} {degrees}");
                 let p = drawn(section, true, 60.0, vec![to("t", degrees), of_kind(hand)]);
                 let built = build(&p, hand, Part::Pocket).unwrap();
-                let cuts = cuts_at(&built, degrees, travel(swept(section), true, 5.0), &what);
+                let cuts = cuts_at(&built, degrees, travel(swept(section), 5.0), &what);
                 let holes = [[61.65, deep / 2.0 - 7.0], [73.0, deep / 2.0 + 5.0]].map(|[x, y]| {
                     let across = y - deep / 2.0;
                     [x + 29.0, if degrees == 0.0 { across } else { -across }, thick / 2.0 - 7.0]
@@ -126,7 +126,7 @@ fn a_thread_on_a_parts_hole_is_cut_there_at_every_quarter_angle() {
             let p = with(&p, vec![turn_to("t", degrees), on_the_hole(&p)]);
             let built = build(&p, "thread", Part::Pocket).unwrap();
             let across = if size == ROUND_BAR { 44.0 } else { 44f64.hypot(30.0) };
-            let cuts = cuts_at(&built, degrees, travel(across, false, 5.0), &what);
+            let cuts = cuts_at(&built, degrees, travel(across, 5.0), &what);
             let mut at = way.in_the_file(FLOOR, size);
             at[2] += 0.2;
             threads(&cuts, at, M6_ROUND, 6.3 - 1.0, &what);

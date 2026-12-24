@@ -9,6 +9,9 @@ use crate::turn::Turn;
 mod a_word;
 mod air;
 mod as_written;
+pub(super) mod back_first;
+mod back_first_heights;
+mod back_first_read;
 mod clearance;
 mod controllers_a;
 mod directions;
@@ -100,7 +103,7 @@ fn bar(steps: Vec<Step>) -> Project {
 /// than they are, so that on bars this short it is the bit that comes first to
 /// a wall. Nor is the housing, which so is over nothing the bit is not over.
 fn sized(mut p: Project) -> Project {
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), back_y: Some(-20.0), ..MachineAxis::default() });
     over_the_bit(&mut p, 3.0, 20.0, 3.0);
     p
 }

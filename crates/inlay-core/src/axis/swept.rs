@@ -1,6 +1,6 @@
-//! What stands out furthest about the axis: the circle the bar sweeps as it
-//! turns, the chuck, or the tailstock or second chuck. The tool travels over the widest of
-//! them, and one put in goes across over them with Z fully up.
+//! How far from the axis the bar reaches as it turns, which the tool travels
+//! over; and what stands out furthest of it and the chucks that turn with it,
+//! which is held against the bed ([`super::over_bed`]).
 
 use super::{BarShape, Module};
 use crate::project::Project;
@@ -44,14 +44,5 @@ impl Widest {
         let chuck = (Widest::Chuck, module.chuck_diameter / 2.0);
         let far_end = far_end.map(|(what, wide)| (what, wide / 2.0));
         [chuck].into_iter().chain(far_end).fold((Widest::Bar, bar), |most, one| if one.1 > most.1 { one } else { most })
-    }
-
-    pub(crate) fn words(self) -> &'static str {
-        match self {
-            Widest::Bar => "the bar as it turns",
-            Widest::Chuck => "the chuck",
-            Widest::Tailstock => "the tailstock",
-            Widest::SecondChuck => "the second chuck",
-        }
     }
 }

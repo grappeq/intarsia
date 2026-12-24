@@ -158,15 +158,15 @@ fn how_far_down_a_drilling_at_a_slant_reaches_is_from_the_axis() {
 /// hole and as the bar is turned, and not over the box it is seen in.
 #[test]
 fn the_tool_travels_to_the_hole_over_the_circle_swept() {
-    for (size, swept) in [(BAR, 44f64.hypot(30.0) / 2.0), (ROUND, 25.0)] {
+    for (size, swept) in [(BAR, 44f64.hypot(30.0) / 2.0), (ROUND, 22.0)] {
         let mut p = drilled_at(33.0, size);
         p.steps[1].setup = Some(Setup { safe_height: 3.0, ..Setup::default() });
         let built = made(&p, "drill");
         let want = ((swept + 3.0) * 1000.0 - 1e-6).ceil() / 1000.0;
-        // As the bar is turned, and next the tool goes over the hole.
+        // As the bar is turned, and next the tool goes along to the hole.
         assert_eq!(turned_at(&built.gcode, "30.000"), want);
         let next = built.gcode.lines().skip_while(|line| *line != "G0 A30.000").nth(1).unwrap();
-        assert!(next.starts_with("G0 X67.000 Y-") && !next.contains('Z'), "{next}");
+        assert_eq!(next, "G0 X67.000");
         cut_at(&built.gcode, 30.0);
     }
 }

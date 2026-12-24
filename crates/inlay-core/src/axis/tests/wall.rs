@@ -276,7 +276,7 @@ fn a_curve_is_held_off_the_wall_by_its_nearest() {
     let (places, tools, [_, wide, high]) = lying_at(&holding(low_ends(turned_bar(Vec::new())), HELD), 0.0);
     let at = |x: f64| {
         let side = 15.0 * 60f64.to_radians().sin();
-        let text = format!("G90\nG21\nM6 T1\nM3 S12000\nG0 Z60\nG0 X{:.3} Y{side:.3}\nG1 Z25 F300\nG3 X{:.3} Y{:.3} I7.5 J{:.3} F600\nM5\nM30\n", x - 7.5, x - 7.5, -side, -side);
+        let text = format!("G90\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nM3 S12000\nG0 X{:.3}\nG0 Y{side:.3}\nG0 Z60\nG1 Z25 F300\nG3 X{:.3} Y{:.3} I7.5 J{:.3} F600\nM5\nM30\n", x - 7.5, x - 7.5, -side, -side);
         let read = interpret_on_axis(&text, [0.0, wide / 2.0, -high / 2.0], 60.0).unwrap();
         places.too_near(&read.segments, &tools)
     };
@@ -286,9 +286,9 @@ fn a_curve_is_held_off_the_wall_by_its_nearest() {
 }
 
 /// Where the tool would hit the jaws, or cut what they hold, or passes too
-/// near them, there is one line and it is the wall's. The way across after a
-/// change of tool, too low over them, is another thing to mend: it is said
-/// where the wall is kept.
+/// near them, there is one line and it is the wall's. A safe height under what
+/// is kept adds none, and none is said of it where the wall is kept: the tool
+/// comes along behind the module after a change.
 #[test]
 fn one_line_is_said_of_the_chuck() {
     let name = |p: &Project| p.tools[0].name.clone();
@@ -302,7 +302,7 @@ fn one_line_is_said_of_the_chuck() {
         let mut p = pocketed(degrees, region, from_x(HELD + 3.0), false);
         if degrees % 180.0 != 0.0 {
             p.steps[1].setup = Some(Setup { safe_height: 1.0, ..Setup::default() });
-            assert_eq!(refused(&p), [format!("\"{}\" goes across 1 mm over the chuck's jaws after it is put in, and 2 mm are kept off them: raise the safe height.", name(&p))]);
+            is_built(&p);
         }
     }
 }

@@ -79,10 +79,10 @@ fn a_hole_drilled_on_a_side_is_where_the_list_by_hand_has_it() {
     let mut p = round(1.5, [[31.0, 6.0], [12.5, 9.0]], drill("back", BACK, 7.0), drill("front", FRONT, 9.0));
     p.tools.push(crate::build::tests::drill_project(None, 0.0).tools.pop().unwrap());
     let (p, t) = held_to_hand(p);
-    let whole = interpret_on_axis(&file_of(&t).gcode, [0.0; 3], 30.0).unwrap();
+    let whole = interpret_on_axis(&file_of(&t).gcode, [0.0; 3], super::run::UP).unwrap();
     let (at_90, at_270) = whole.segments.split_at(whole.turns[1].before);
     for (id, joined, at) in [("back", at_90, [73.0, -2.01, 15.015]), ("front", at_270, [54.5, 0.99, 13.015])] {
-        let own = interpret_on_axis(&build(&p, id, Part::Pocket).unwrap().gcode, [0.0; 3], 30.0).unwrap();
+        let own = interpret_on_axis(&build(&p, id, Part::Pocket).unwrap().gcode, [0.0; 3], super::run::UP).unwrap();
         for segments in [joined, &own.segments[..]] {
             let down: Vec<_> = segments.iter().filter(|s| !s.rapid).collect();
             assert!(!down.is_empty(), "{id}");

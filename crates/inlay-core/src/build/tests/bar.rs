@@ -12,7 +12,7 @@ use crate::turn::{as_it_lies, FileSide, Turn};
 /// `p` with its stock a bar on the axis, 2 mm of it in the chuck.
 fn on_axis(mut p: Project) -> Project {
     p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), back_y: Some(-20.0), ..MachineAxis::default() });
     (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
     p
 }
@@ -61,8 +61,8 @@ fn a_cut_through_a_bar_says_it_comes_out_into_air_and_asks_for_no_spoilboard() {
         assert!(!on_bed.iter().any(|line| line == INTO_AIR), "{what}: {on_bed:?}");
         let into_air = INTO_AIR.to_string();
         let rest: Vec<&String> = on_bed.iter().filter(|line| !stick_out(line)).map(|line| if line.starts_with(SPOILBOARD) { &into_air } else { line }).collect();
-        assert_eq!(on_the_axis[..4], crate::axis::BEFORE_RUN, "{what}");
-        assert_eq!(on_the_axis[4..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
+        assert_eq!(on_the_axis[..6], crate::axis::BEFORE_RUN, "{what}");
+        assert_eq!(on_the_axis[6..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
         assert_eq!(on_the_axis.iter().filter(stick_out).count(), 1, "{what}: {on_the_axis:?}");
         let joined = build_combined(&axis, &["j".to_string()]).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert!(!joined.before.iter().chain(&on_the_axis).any(|line| line.contains("spoilboard")), "{what}: {:?}", joined.before);
@@ -86,9 +86,9 @@ fn a_cut_that_stays_inside_the_bar_says_nothing_of_what_is_under_it() {
 }
 
 /// A facing of material that stands 12.5 above the surface travels 12.5
-/// higher than the bar's 30, 5 over the chuck's 25: its file turns the bar at
-/// 42.5, a file that joins it to others turns it there every time, and the
-/// reader takes no turn lower.
+/// higher than the bar's 25.397, 5 over half its diagonal: a file that joins
+/// it to others turns the bar at 37.897 every time but the first, made at the
+/// back, and the reader takes no turn lower.
 #[test]
 fn a_facing_above_the_surface_turns_the_bar_at_the_height_it_travels_at() {
     let face = Task::Facing {
@@ -110,41 +110,38 @@ fn a_facing_above_the_surface_turns_the_bar_at_the_height_it_travels_at() {
     p.steps = vec![pocket("top", 1, 2.0), to("t180", 180.0), step("face", vec![1], face), pocket("under", 1, 3.0), to("t0", 0.0), pocket("deeper", 1, 4.0)];
     let p = on_axis(p);
     p.validate().unwrap();
-    assert_eq!(InFile::of(&p).unwrap().unwrap().travel(5.0), 30.0);
-    // The line before each turn, and the highest the file goes.
-    let turned_at = |gcode: &str| -> Vec<String> {
-        let lines: Vec<&str> = gcode.lines().filter(|l| !l.starts_with('(')).collect();
-        (0..lines.len()).filter(|&k| lines[k].starts_with("G0 A")).map(|k| format!("{} {}", lines[k - 1], lines[k])).collect()
-    };
+    assert_eq!(InFile::of(&p).unwrap().unwrap().travel(5.0), 25.397);
+    // The highest the file goes.
     let highest = |built: &Built| {
         let read = crate::gcode::interpret_on_axis(&built.gcode, [0.0; 3], 0.0).unwrap();
         read.segments.iter().map(|s| s.to[2]).fold(0.0, f64::max)
     };
     let own = build(&p, "face", Part::Pocket).unwrap();
-    assert_eq!((turned_at(&own.gcode), highest(&own)), (vec!["G0 Z42.500 G0 A180.000".to_string()], 42.5));
+    assert!(own.gcode.contains(" M3\nG0 A180.000\nG0 X"), "{}", own.gcode);
+    assert_eq!(highest(&own), 37.897);
 
-    // What it is read back with takes the turn there, and none a micrometre
-    // lower.
+    // What it is read back with takes a turn there, and none a micrometre lower.
     let lying = as_it_lies(&p, 2);
     let on = OnAxis::of(&lying, &p.steps[2], &FileSide::of(&p, 2)).unwrap().unwrap();
     let frames = on.frames(&own.program.moves);
     assert_eq!(frames.read(&own.gcode, frames.first()).unwrap(), own.interpreted);
-    let lower = own.gcode.replace("G0 Z42.500\nG0 A", "G0 Z42.499\nG0 A");
-    assert_ne!(lower, own.gcode);
+    let then = |z: &str| own.gcode.replacen("G0 Z37.897\n", &format!("G0 Z37.897\nG0 Z{z}\nG0 A0.000\nG0 Z37.897\n"), 1);
+    assert_eq!(frames.read(&then("37.897"), frames.first()).unwrap().turns.len(), 2);
+    let lower = then("37.896");
     let why = frames.read(&lower, frames.first()).unwrap_err();
-    assert!(why[0].contains("below the height of travel, Z42.500"), "{why:?}");
+    assert!(why[0].contains("below the height of travel, Z37.897"), "{why:?}");
 
     let t = crate::timeline::timeline(&p).unwrap();
     assert!(t.steps.iter().all(|went| went.errors.is_empty() && went.problems.is_empty()));
     let file = t.files[0].built.as_ref().unwrap();
-    // The last height said before each turn: that after the change of tool,
-    // and the rise at the end of the step before.
+    // The last height said before each turn: the machine's own, for the one
+    // after the change of tool, and the rise at the end of the step before.
     let lines: Vec<&str> = file.gcode.lines().collect();
     let turns: Vec<usize> = (0..lines.len()).filter(|&k| lines[k].starts_with("G0 A")).collect();
     assert_eq!(turns.iter().map(|&k| lines[k]).collect::<Vec<_>>(), ["G0 A0.000", "G0 A180.000", "G0 A0.000"]);
-    for k in turns {
-        assert_eq!(*lines[..k].iter().rev().find(|l| l.contains(" Z")).unwrap(), "G0 Z42.500");
+    for (k, z) in turns.into_iter().zip(["G53 G0 Z-3.000", "G0 Z37.897", "G0 Z37.897"]) {
+        assert_eq!(*lines[..k].iter().rev().find(|l| l.contains(" Z")).unwrap(), z);
     }
-    assert_eq!(highest(file), 42.5);
+    assert_eq!(highest(file), 37.897);
     assert_eq!(file.gcode, crate::timeline::timeline(&p).unwrap().files[0].built.as_ref().unwrap().gcode);
 }

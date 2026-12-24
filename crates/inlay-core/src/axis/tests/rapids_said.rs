@@ -124,7 +124,8 @@ fn a_cut_in_the_jaws_is_still_said_as_a_cut() {
 
 /// A joined file one of whose parts has such a rapid is not given, and says
 /// which: what the check is asked of is the file's own text. A rapid across
-/// over the jaws at the height of travel, put in the same way, is.
+/// over the jaws at the height of travel, put in the same way, is where the wall
+/// is left out. Each goes back to beside the free stretch, as every file does.
 #[test]
 fn a_joined_file_with_such_a_rapid_is_refused_by_the_step() {
     let _open = no_walls();
@@ -136,7 +137,7 @@ fn a_joined_file_with_such_a_rapid_is_refused_by_the_step() {
         let moves = &mut parts[1].program.moves;
         let last = moves.iter().rposition(|m| matches!(m, Move::SpindleOff)).unwrap();
         let there = |z: f64| Move::Rapid { to: [4.0, 41.0, z] };
-        moves.splice(last..last, [there(travel), there(low), there(travel)]);
+        moves.splice(last..last, [there(travel), there(low), there(travel), Move::Rapid { to: [40.0, 41.0, travel] }]);
         let parts: Vec<_> = ["first", "cut"].into_iter().zip(&parts).collect();
         join_at(&p, &parts, &[0, 2], 0, "stock")
     };

@@ -40,6 +40,7 @@
 mod air;
 mod angle;
 mod angles;
+mod at_the_top;
 mod crown;
 mod directions;
 mod far_end;
@@ -84,9 +85,9 @@ pub use slanted::Slanted;
 pub(crate) use swept::Widest;
 pub use swing::swing_warning;
 pub use refused::{refusal, takes, validate};
-pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+pub use refused::{AXIS_BELOW_TOP, BACK_Y, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
-pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};
+pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
 #[cfg(test)]
 pub(crate) use words::SPOILBOARD;

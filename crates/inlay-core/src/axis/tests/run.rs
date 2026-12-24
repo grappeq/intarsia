@@ -23,6 +23,10 @@ pub(crate) const WIDE: u32 = 2;
 pub(crate) const BACK: u32 = 200;
 pub(crate) const FRONT: u32 = 201;
 
+/// How high the tool travels over the axis here: 5 mm over the circle the bar
+/// sweeps, half the diagonal of 44.03 by 16.02, up to the micrometre.
+pub(crate) const UP: f64 = 28.427;
+
 /// The bar on the axis with the shapes and the steps `steps`: each shape off
 /// the middle of the bar both ways, none its own mirror.
 pub(crate) fn turned_bar(steps: Vec<Step>) -> Project {

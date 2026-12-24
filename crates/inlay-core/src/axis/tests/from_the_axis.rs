@@ -3,7 +3,7 @@
 //! worked out by hand from the bar's size: `run`'s bar is 44.03 deep and
 //! 16.02 thick, 2 mm of it in the chuck, and the jaws' face 44 mm from X0.
 
-use super::run::{turned_bar, BACK, DRAWN, FRONT, UNDER, WIDE};
+use super::run::{turned_bar, BACK, DRAWN, FRONT, UNDER, UP, WIDE};
 use super::*;
 use crate::build::{build, join_at, Built, Part};
 use crate::gcode::{interpret_on_axis, Interpreted, Segment};
@@ -64,15 +64,15 @@ fn each_sides_cuts_are_counted_from_the_axis() {
     let p = with_squares(20.0, two_sides());
     let r = p.tools[0].diameter / 2.0;
     let file = file_of(&p);
-    let text = text_of(&file, 30.0);
+    let text = text_of(&file, UP);
     let turn = text.turns[1].before;
     let back = build(&p, "back", Part::Pocket).unwrap();
     let top = build(&p, "top", Part::Pocket).unwrap();
     for (segments, across, floor) in [
         (&text.segments[..turn], (5.0 - 22.015, 17.0 - 22.015), 8.01 - 4.0),
         (&text.segments[turn..], (2.0 - 8.01, 10.0 - 8.01), 22.015 - 9.0),
-        (&text_of(&top, 30.0).segments[..], (5.0 - 22.015, 17.0 - 22.015), 8.01 - 4.0),
-        (&text_of(&back, 30.0).segments[..], (2.0 - 8.01, 10.0 - 8.01), 22.015 - 9.0),
+        (&text_of(&top, UP).segments[..], (5.0 - 22.015, 17.0 - 22.015), 8.01 - 4.0),
+        (&text_of(&back, UP).segments[..], (2.0 - 8.01, 10.0 - 8.01), 22.015 - 9.0),
     ] {
         close(span(segments, 1), (across.0 + r, across.1 - r));
         assert!((span(segments, 2).0 - floor).abs() < 1e-9, "{:?} {floor}", span(segments, 2));
@@ -105,15 +105,15 @@ fn the_cuts_at_180_and_270_are_counted_from_the_axis() {
         }
     }
     let r = p.tools[0].diameter / 2.0;
-    let text = text_of(&file_of(&p), 30.0);
+    let text = text_of(&file_of(&p), UP);
     let turn = text.turns[1].before;
     let (under, front) = (build(&p, "under", Part::Pocket).unwrap(), build(&p, "front", Part::Pocket).unwrap());
     let (at_180, at_270) = ((12.015, 20.015, 2.01), (-3.01, 4.99, 10.015));
     for (segments, (from, to, floor)) in [
         (&text.segments[..turn], at_180),
         (&text.segments[turn..], at_270),
-        (&text_of(&under, 30.0).segments[..], at_180),
-        (&text_of(&front, 30.0).segments[..], at_270),
+        (&text_of(&under, UP).segments[..], at_180),
+        (&text_of(&front, UP).segments[..], at_270),
     ] {
         close(span(segments, 1), (from + r, to - r));
         assert!((span(segments, 2).0 - floor).abs() < 1e-9, "{:?} {floor}", span(segments, 2));
@@ -141,7 +141,7 @@ fn a_step_alone_is_measured_from_the_axis_at_every_quarter() {
     let p = turned_bar(super::run::all_round());
     for (id, half, high) in [("top", 22.015, 8.01), ("back", 8.01, 22.015), ("under", 22.015, 8.01), ("front", 8.01, 22.015)] {
         let built = build(&p, id, Part::Pocket).unwrap();
-        let text = text_of(&built, 30.0);
+        let text = text_of(&built, UP);
         assert_eq!(text.segments.len(), built.interpreted.segments.len());
         for (text, own) in text.segments.iter().zip(&built.interpreted.segments) {
             for (k, by) in [42.0, -half, high].into_iter().enumerate() {
@@ -160,7 +160,7 @@ fn x_is_the_place_along_the_bar_from_the_jaws_face() {
     let r = p.tools[0].diameter / 2.0;
     let from = |p: &Project| {
         let file = file_of(p);
-        let text = text_of(&file, 30.0);
+        let text = text_of(&file, UP);
         let (a, b) = text.segments.split_at(text.turns[1].before);
         [span(a, 0).0 - r, span(b, 0).0 - r]
     };
@@ -186,8 +186,8 @@ fn the_stocks_origin_says_nothing_on_the_axis() {
     let (a, b) = (file_of(&p), file_of(&other));
     assert_eq!((&a.gcode, &a.before), (&b.gcode, &b.before));
     assert!(!a.gcode.contains("Z0 = "));
-    assert_eq!(a.before[..4], BEFORE_RUN);
-    assert_eq!(a.before[4..], [super::words::STICK_OUT]);
+    assert_eq!(a.before[..6], BEFORE_RUN);
+    assert_eq!(a.before[6..], [super::words::STICK_OUT]);
 }
 
 /// A bar `deep` by `thick` with a round pocketed at 0 and at 180.
@@ -203,12 +203,13 @@ fn sized_bar(deep: f64, thick: f64, tailstock: bool) -> Project {
     p
 }
 
-/// The safe height over the widest of the tailstock, 35, the chuck, 25, and
-/// the bar's circle: half the diagonal of 80 by 60 is 50. The setup's safe
+/// The safe height over the bar's circle, whatever holds it: half the diagonal
+/// of 80 by 60 is 50, and of 24 by 18 it is 15, under the chuck's 25 and the
+/// tailstock's 35. The setup's safe
 /// height, where a step has none of its own, else the step's.
 #[test]
-fn the_height_of_travel_is_over_the_widest_that_turns_or_stands() {
-    for (deep, thick, tailstock, widest) in [(20.0, 20.0, true, 35.0), (20.0, 20.0, false, 25.0), (80.0, 60.0, true, 50.0), (80.0, 60.0, false, 50.0)] {
+fn the_height_of_travel_is_over_the_bar_alone() {
+    for (deep, thick, tailstock, widest) in [(24.0, 18.0, true, 15.0), (24.0, 18.0, false, 15.0), (80.0, 60.0, true, 50.0), (80.0, 60.0, false, 50.0)] {
         let mut p = sized_bar(deep, thick, tailstock);
         for (own, safe) in [(None, Setup::default().safe_height), (Some(3.0), 3.0)] {
             p.steps.iter_mut().for_each(|s| s.setup = own.map(|safe_height| Setup { safe_height, ..Setup::default() }));
@@ -218,7 +219,7 @@ fn the_height_of_travel_is_over_the_widest_that_turns_or_stands() {
             let text = text_of(&built, widest + safe);
             let highest = text.segments.iter().map(|s| s.to[2]).fold(0.0, f64::max);
             assert_eq!(highest, widest + safe);
-            assert!(built.gcode.contains(&format!("G0 Z{:.3}\nG0 A0.000\n", widest + safe)), "{}", built.gcode);
+            assert!(built.gcode.contains(&format!("\nG0 A0.000\nG0 X{:.3}\nG0 Y{:.3}\nG0 Z{:.3}\n", text.segments[0].from[0], text.segments[0].from[1], widest + safe)), "{}", built.gcode);
         }
     }
     // Sizes typed for the machine, and a diagonal that is no round number:
@@ -243,14 +244,14 @@ fn no_rapid_goes_across_below_the_height_of_travel() {
             back.setup = Some(Setup { safe_height: 12.0, ..Setup::default() });
         }
         let p = turned_bar(vec![top.clone(), to("t90", 90.0), back.clone(), pocket("deeper", BACK, 11.0), to("t0", 0.0), pocket("again", DRAWN, 5.0)]);
-        let highest = if higher { 37.0 } else { 30.0 };
+        let highest = if higher { UP + 7.0 } else { UP };
         let file = file_of(&p);
         let text = text_of(&file, highest);
         let across: Vec<&Segment> = text.segments.iter().filter(|s| s.rapid && s.from[..2] != s.to[..2]).collect();
         assert!(across.len() >= 4, "{}", across.len());
         assert!(across.iter().all(|s| s.from[2] == s.to[2]), "{across:?}");
         let line_of = |k: usize| file.gcode.lines().position(|l| l.starts_with(&format!("(Step {k}: "))).unwrap() as u32 + 1;
-        for (k, own) in [30.0, if higher { 37.0 } else { 30.0 }, 30.0, 30.0].into_iter().enumerate() {
+        for (k, own) in [UP, highest, UP, UP].into_iter().enumerate() {
             let to = if k < 3 { line_of(k + 2) } else { u32::MAX };
             let mine: Vec<f64> = across.iter().filter(|s| s.line > line_of(k + 1) && s.line < to).map(|s| s.from[2]).collect();
             // The first step comes from the change of tool, over a place not
@@ -262,7 +263,7 @@ fn no_rapid_goes_across_below_the_height_of_travel() {
         }
         assert_eq!(text.turns.len(), 3);
         for id in ["top", "back", "deeper", "again"] {
-            let height = if id == "back" { highest } else { 30.0 };
+            let height = if id == "back" { highest } else { UP };
             let own = text_of(&build(&p, id, Part::Pocket).unwrap(), height);
             assert!(own.segments.iter().filter(|s| s.rapid && s.from[..2] != s.to[..2]).all(|s| s.from[2] == height && s.to[2] == height), "{id}");
         }

@@ -99,16 +99,16 @@ fn it_stands_after_what_is_not_typed_and_before_the_stretch_and_the_bed() {
     }
 }
 
-/// Both ways out the line names: the bar held in that chuck, which the tool
-/// then travels over, and nothing at the far end.
+/// Both ways out the line names: the bar held in that chuck, which raises
+/// nothing the tool travels at, and nothing at the far end.
 #[test]
 fn a_bar_held_in_it_or_a_chuck_taken_off_is_built() {
     let p = beside(round(40.0), None);
     let held = said_of(p.clone(), Some(FarEnd::Chuck), true, Some(10.0));
     let gcode = build(&held, "cut", Part::Pocket).unwrap().gcode;
-    assert!(gcode.contains("G0 Z53.500") && !gcode.contains("G0 Z30.000"), "{gcode}");
+    assert!(gcode.contains("G0 Z20.000") && !gcode.contains("G0 Z53.500"), "{gcode}");
     let off = build(&said_of(p, Some(FarEnd::Nothing), false, None), "cut", Part::Pocket).unwrap().gcode;
-    assert!(off.contains("G0 Z30.000"), "{off}");
+    assert!(off.contains("G0 Z20.000"), "{off}");
     assert_eq!(off, build(&round(40.0), "cut", Part::Pocket).unwrap().gcode);
 }
 

@@ -44,13 +44,14 @@ fn a_pocket_into_the_chuck_is_refused_at_any_clearance() {
     }
 }
 
-/// The way across after a change of tool, at the very top of the tailstock.
+/// A rapid across over the tailstock, at its very top, behind the wall.
 #[test]
-fn the_way_across_is_held_at_any_clearance() {
+fn a_rapid_over_the_tailstock_is_held_at_any_clearance() {
+    let _open = no_walls();
     for clearance in SMALL {
         let (mut places, tools, high) = places_at(0.0);
         places.keep = clearance;
-        let across = |over: f64| places.too_near(&moves(&[[30.0, 20.0, over - high / 2.0], [31.0, 20.0, over - high / 2.0]], true), &tools);
+        let across = |over: f64| places.too_near(&moves(&[[SIZE[0] + 3.0, 22.0, over - high / 2.0], [SIZE[0] + 4.0, 22.0, over - high / 2.0]], true), &tools);
         assert!(across(35.0).iter().any(|why| why.contains("would hit the tailstock")), "{clearance}");
         assert!(across(35.01).is_empty(), "{clearance}");
     }

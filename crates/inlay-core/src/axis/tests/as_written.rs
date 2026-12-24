@@ -13,8 +13,8 @@ use crate::gcode::{interpret_on_axis, Segment};
 /// - an A stands alone on its line after `G0`, with three places, within one
 ///   turn of 0, and is `a`;
 /// - it is written after every change of tool, before anything moves across or
-///   cuts, and only once the file has itself gone up to `travel` since that
-///   change, and is still there;
+///   cuts, and otherwise only where the file has itself gone up to `travel`
+///   and is still there;
 /// - no work coordinates are chosen, and no line is longer than 128 characters.
 pub(super) fn cuts_at(built: &Built, a: f64, travel: f64, what: &str) -> Vec<Segment> {
     read_at(&built.gcode, &[a], travel, what)
@@ -34,8 +34,8 @@ pub(super) fn read_at(gcode: &str, angles: &[f64], travel: f64, what: &str) -> V
 
 /// What is wrong with the lines of a file that is to turn to `angles`.
 fn asked(gcode: &str, angles: &[f64], travel: f64) -> Result<(), String> {
-    // The Z the file last said, and whether it said its angle, since the last
-    // change of tool; and the angles it said.
+    // The Z the file last said, which at a change of tool is the top, and
+    // whether it said its angle since that; and the angles it said.
     let (mut z, mut turned): (Option<f64>, bool) = (None, false);
     let mut said: Vec<f64> = Vec::new();
     for (at, line) in (1..).zip(gcode.lines()) {
@@ -51,7 +51,7 @@ fn asked(gcode: &str, angles: &[f64], travel: f64) -> Result<(), String> {
             return wrong("chooses or sets the work coordinates");
         }
         if words[0] == "M6" {
-            (z, turned) = (None, false);
+            (z, turned) = (Some(f64::INFINITY), false);
         }
         if line.contains('A') {
             let number = match words.as_slice() {
@@ -96,16 +96,15 @@ pub(super) fn ends(cuts: &[Segment], k: usize) -> [f64; 2] {
 }
 
 /// The height of travel of a bar `across` over its corners, or its round, with
-/// the step's own `safe` height: over that, the chuck and the tailstock.
-pub(super) fn travel(across: f64, tailstock: bool, safe: f64) -> f64 {
-    let widest = across.max(50.0).max(if tailstock { 70.0 } else { 0.0 }) / 2.0;
-    ((widest + safe) * 1000.0 - 1e-6).ceil() / 1000.0
+/// the step's own `safe` height.
+pub(super) fn travel(across: f64, safe: f64) -> f64 {
+    ((across / 2.0 + safe) * 1000.0 - 1e-6).ceil() / 1000.0
 }
 
 /// Every fault it is there to find is found.
 #[test]
 fn a_file_whose_a_is_wrong_is_found() {
-    let good = "(A9)\nM6 T1\nS1 M3\nG0 Z30.000\nG0 A90.000\nG0 X1.000 Y1.000\nG1 Z1.000 F10\nG0 Z30.000\nM5\nG28\n";
+    let good = "(A9)\nM6 T1\nS1 M3\nG0 A90.000\nG0 X1.000\nG0 Y1.000\nG0 Z30.000\nG1 Z1.000 F10\nG0 Z30.000\nM5\nG28\n";
     assert_eq!(asked(good, &[90.0], 30.0), Ok(()));
     for (from, to) in [
         ("G0 A90.000\n", ""),
@@ -115,8 +114,8 @@ fn a_file_whose_a_is_wrong_is_found() {
         ("G0 A90.000\nG0 X1.000", "G0 A90.000 X1.000"),
         ("G0 A90.000", "G1 A90.000"),
         ("G1 Z1.000 F10", "G1 Z1.000 A90.000 F10"),
-        ("G0 Z30.000\nG0 A90.000", "G0 Z29.999\nG0 A90.000"),
-        ("G0 Z30.000\nG0 A90.000", "G0 A90.000\nG0 Z30.000"),
+        ("G0 Z30.000\nM5", "G0 Z29.999\nG0 A90.000\nM5"),
+        ("G0 A90.000\nG0 X1.000", "G0 X1.000\nG0 A90.000"),
         ("G0 Z30.000\nM5", "M6 T2\nG0 X2.000\nM5"),
         ("S1 M3", "S1 M3\nG54"),
         ("F10\nG0 Z30.000", "F10\nG0 A90.000"),

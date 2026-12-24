@@ -588,8 +588,9 @@ are the Controller's drawing and the maker's own limits.
 | `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
 | `axisBelowTop` | How far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, mm: the underside of the holder. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
+| `backY` | Where the back is: the machine's own Y behind the module, as the Controller shows it, mm, -1000 to 0. A file takes the tool straight there before each change of tool and at its end. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 
-Each length is over 0 and at most 1000, and `turnRate` over 0 and at most 100000; any other
+Each length but `backY` is over 0 and at most 1000, and `turnRate` over 0 and at most 100000; any other
 is refused.
 
 A bit is seated in the collet anew at every tool change, so no stick-out is kept with a
@@ -627,8 +628,9 @@ top, and never from the bed:
   `holderHeight` over the holder's) `clearance` off the chuck and the tailstock, or the
   second chuck, on every move that has it over one, rapids as well. The holder is asked the
   same, but the wall below keeps it from ever being over one.
-- Also at most, what lets the bit pass `clearance` over the widest of the circle the bar
-  sweeps, the chuck and the tailstock or second chuck with Z fully up, as it goes across when it is put in.
+- Also at most, what lets the bit pass `clearance` over the circle the bar sweeps as it goes
+  to the back and comes from there, where a file lifts it to: 3 mm under the top of Z. What
+  holds the bar does not count, as no file takes a tool over it.
 
 With `holderAboveBed` typed too, the axis stands `holderAboveBed` less `axisBelowTop` over
 the bed: a bar that reaches as far from the axis as it turns gives no file, nor does a chuck
@@ -656,6 +658,23 @@ says which of the two it is, and how far off its middle is to stay. The spindle'
 count at the wall: it may stand over a chuck or the tailstock where it is high enough, as above.
 So with `inChuck` and
 `inFarChuck` 0, the bar said to be only what is between the jaws, a cut past either end is refused.
+
+A file on the axis travels `safeHeight` over the circle the bar sweeps, however wide what
+holds the bar is. A change of tool and the end of a file go in one slant from wherever the tool
+stands, which from over the bar could cross a chuck. So before each `M6`, the first too, and
+before the `G28` at the end the file writes two lines in the machine's coordinates, the tool up
+and then straight back behind the module, X as it was:
+
+```
+G53 G0 Z-3.000
+G53 G0 Y<backY>
+```
+
+After a change the bar is turned with the tool still at the back, and the tool goes along the back
+in X alone, out in Y alone and then down in Z. Those moves in Y are held against the walls as
+every other is, and the housing, over what holds the bar there, is to pass over it by `clearance`.
+They are not drawn, nor counted in the time. No file steers how the machine gets to its first line
+or homes: the lines before a run ask for the spindle to be at the back.
 
 A facing without shapes, of all of the bar, is laid between the walls: along the bar the bit's
 middle ends that far off each, and at a free far end it goes as far as `stop` says. What it

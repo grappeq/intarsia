@@ -119,11 +119,11 @@ fn the_least_stick_out_off_the_middle_is_less() {
 
 /// The reach is from the axis: with the holder 180 over it with Z fully up
 /// and 130 of travel, it is 50 over it at its lowest, and a tip 16 over it
-/// asks 34. Lifted 5 over the chuck, 30 over the axis, 150 is left. A bar 60
-/// across: 30 - 4 = 26 asks 24, and lifted 5 over the bar, 35, 145 is left.
+/// asks 34. Lifted 5 over the bar, 25 over the axis, 155 is left. A bar 60
+/// across: 30 - 4 = 26 asks 24, and lifted to 35, 145 is left.
 #[test]
 fn the_reach_of_a_round_bar_is_reckoned_from_the_axis() {
-    for (across, asked) in [(40.0, (34.0, 150.0)), (60.0, (24.0, 145.0))] {
+    for (across, asked) in [(40.0, (34.0, 155.0)), (60.0, (24.0, 145.0))] {
         let mut p = round(across, 0.0, 4.0, middle(across, from_x(HELD + 20.0)), false);
         (p.tools[0].flute_length, p.tools[0].length) = (None, None);
         p.machine.travel_z = 130.0;

@@ -11,7 +11,8 @@
 //! - One below that height goes straight up or straight down, and its low end
 //!   is an end of a cut of the same step and tool. So whatever it reaches
 //!   into, that cut reaches into too, and gives no file.
-//! - At a change of tool, a turn and the file's end the tool is up.
+//! - At a change of tool, a turn and the file's end the tool is up, and at the
+//!   first and the last of these at the back ([`super::back_first`]).
 //!
 //! [`keeps`] asks all three of a file, and beside them, with no regard to
 //! them, what the tool, its collet and the housing meet on every rapid. The kinds of step
@@ -66,10 +67,9 @@ impl There {
         }
     }
 
-    /// The furthest any of it reaches from the axis as it turns.
-    fn widest(&self) -> f64 {
-        let bar = if self.round { self.thick } else { self.deep.hypot(self.thick) } / 2.0;
-        bar.max(self.chuck).max(self.tailstock.unwrap_or(0.0))
+    /// The furthest the bar reaches from the axis as it turns.
+    fn sweeps(&self) -> f64 {
+        if self.round { self.thick / 2.0 } else { self.deep.hypot(self.thick) / 2.0 }
     }
 
     /// The highest the bar is `y` across, turned to `degrees`; None beside it.
@@ -159,21 +159,22 @@ pub(super) struct Rapids {
 /// bits stick out has been worked out over the material too.
 pub(super) fn broken(p: &Project, built: &Built, simulated: bool) -> Result<Rapids, String> {
     let there = There::of(p);
+    super::back_first::goes_back(p, built)?;
     // Each part of a joined file from its comment on; any other is one step's.
     let mut parts: Vec<(u32, f64)> = Vec::new();
     for (line, text) in (1u32..).zip(built.gcode.lines()) {
         if let Some((_, name)) = text.strip_prefix("(Step ").and_then(|text| text.strip_suffix(')')).and_then(|text| text.split_once(": ")) {
             let step = p.steps.iter().find(|step| step.name == name).ok_or(format!("no step {name}"))?;
-            parts.push((line, there.widest() + Setup::of(p, step).safe_height));
+            parts.push((line, there.sweeps() + Setup::of(p, step).safe_height));
         }
     }
     if parts.is_empty() {
         let name = built.program.name.rsplit(" - ").next().unwrap();
         let step = p.steps.iter().find(|step| step.name == name).ok_or(format!("no step {name}"))?;
-        parts.push((0, there.widest() + Setup::of(p, step).safe_height));
+        parts.push((0, there.sweeps() + Setup::of(p, step).safe_height));
     }
     let least = parts.iter().map(|part| part.1).fold(f64::INFINITY, f64::min) - OFF;
-    // No turn is below it, nor the way across after a change of tool.
+    // No turn is below it but those made at the back.
     let read = interpret_on_axis(&built.gcode, [0.0; 3], least).map_err(|why| why.to_string())?;
     let part_of = |line: u32| parts.iter().rposition(|part| part.0 <= line).unwrap();
     let travel = |s: &Segment| parts[part_of(s.line)].1 - OFF;

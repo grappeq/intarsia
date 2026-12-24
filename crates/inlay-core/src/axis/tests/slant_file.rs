@@ -36,12 +36,14 @@ fn at_the_slant(p: &Project) -> Built {
     build_lying(&lying, "f", Part::Pocket, None, None, &Parts::none(), &side, None).map(|(built, _)| built).unwrap()
 }
 
-/// The Z the tool is at, by a rapid, as the file turns the bar to `a`.
+/// The Z the tool travels at as the file turns the bar to `a`: where it is, by
+/// a rapid, or of a turn made at the back where it comes down to first.
 pub(super) fn turned_at(gcode: &str, a: &str) -> f64 {
     let lines: Vec<&str> = gcode.lines().filter(|line| !line.starts_with('(')).collect();
     let at = lines.iter().position(|line| *line == format!("G0 A{a}")).unwrap_or_else(|| panic!("{gcode}"));
-    let z = |line: &&str| Some((line.starts_with("G0 "), line.split(' ').find_map(|word| word.strip_prefix('Z'))?.parse().unwrap()));
-    let (rapid, z) = lines[..at].iter().rev().find_map(z).unwrap();
+    let z = |line: &&str| Some((line.starts_with("G0 ") || line.starts_with("G53 G0 "), line.split(' ').find_map(|word| word.strip_prefix('Z'))?.parse().unwrap()));
+    let at_the_back = lines[at - 2].starts_with("M6 ");
+    let (rapid, z) = if at_the_back { lines[at..].iter().find_map(z) } else { lines[..at].iter().rev().find_map(z) }.unwrap();
     assert!(rapid, "{gcode}");
     z
 }

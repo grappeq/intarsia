@@ -117,7 +117,7 @@ enum Cap {
     Room { high: f64 },
     /// The bit's length less the grip.
     Grip { length: f64, grip: Option<f64> },
-    /// On the 4th axis, the way across with Z fully up when it is put in.
+    /// On the 4th axis, the way across over the bar when it is put in.
     Change,
 }
 

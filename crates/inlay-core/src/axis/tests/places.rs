@@ -216,20 +216,18 @@ fn a_move_with_a_tool_not_known_is_an_internal_error() {
     assert!(why.len() == 1 && why[0].starts_with("Internal error: "), "{why:?}");
 }
 
-/// After a change of tool the tool goes across from a place not known, which
-/// may be behind the chuck: at a safe height under what is kept it is
-/// refused, in words that say what to change.
+/// After a change of tool the tool comes out from the back beside the bar, at
+/// the top of Z: a safe height under what is kept is no fault of the chuck's
+/// nor of the tailstock's.
 #[test]
-fn a_safe_height_under_what_is_kept_is_refused_for_the_way_across() {
+fn a_safe_height_under_what_is_kept_is_given_for_the_way_out() {
     let at = |safe_height: f64, tailstock: bool| {
         let mut p = pocketed(90.0, BACK, from_x(30.0), tailstock);
         p.steps[1].setup = Some(Setup { safe_height, ..Setup::default() });
         p
     };
-    for (tailstock, what, it) in [(false, "the chuck's jaws", "them"), (true, "the tailstock", "it")] {
-        let p = at(1.0, tailstock);
-        let want = format!("{} goes across 1 mm over {what} after it is put in, and 2 mm are kept off {it}: raise the safe height.", name(&p));
-        assert_eq!(refused(&p), [want]);
+    for tailstock in [false, true] {
+        is_built(&at(1.0, tailstock));
         is_built(&at(2.0, tailstock));
     }
 }

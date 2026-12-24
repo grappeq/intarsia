@@ -111,7 +111,7 @@ fn bar_of(part: &(Vec<Triangle>, Vec<PartFace>), at: P3, shape: BarShape, faces:
     let at_hand = Parts::none().with(1, Rc::new(crate::parts::placed(&part.0, &placed)));
     let mut p = bar_with(part, placed, SIZE, shape, faces, angles, Vec::new());
     p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock: true, in_far_chuck: None, slanted: None });
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(140.0), ..MachineAxis::default() });
+    p.machine.axis = Some(MachineAxis { axis_below_top: Some(140.0), back_y: Some(-20.0), ..MachineAxis::default() });
     p.tools.push(mill());
     p.validate().unwrap();
     (p, at_hand)
@@ -188,7 +188,7 @@ fn in_the_log([x, y, z]: P3) -> f64 {
 fn held(p: &Project, parts: &Parts, shape: BarShape, degrees: f64, inside: &dyn Fn(P3) -> f64, what: &str) -> Vec<Segment> {
     let built = made(p, "down", parts).unwrap_or_else(|why| panic!("{what}: {why:?}"));
     let across = if shape == BarShape::Round { 92.0 } else { 92f64.hypot(92.0) };
-    let cuts = cuts_at(&built, degrees, travel(across, true, 5.0), what);
+    let cuts = cuts_at(&built, degrees, travel(across, 5.0), what);
     let near = kept_off(&cuts, degrees, inside, what);
     // It is left on the part, and no more somewhere.
     assert!(near > -LEFT - 0.05 && near < -LEFT + 0.05, "{what}: {near}");
@@ -301,7 +301,7 @@ fn a_large_part_cut_from_two_sides_is_one_file_that_turns_between() {
     let ids = ["top", "under"].map(String::from);
     let file = |p: &Project| crate::timeline::export_given(p, &ids, &mut crate::timeline::Cache::default(), &parts).unwrap();
     let built = file(&p);
-    let cuts = read_at(&built.gcode, &[0.0, 180.0], travel(92f64.hypot(92.0), true, 5.0), "both");
+    let cuts = read_at(&built.gcode, &[0.0, 180.0], travel(92f64.hypot(92.0), 5.0), "both");
     let turned = built.gcode.lines().position(|line| line == "G0 A180.000").unwrap() as u32 + 1;
     let (over, under): (Vec<Segment>, Vec<Segment>) = cuts.into_iter().partition(|s| s.line < turned);
     for (cuts, degrees) in [(over, 0.0), (under, 180.0)] {

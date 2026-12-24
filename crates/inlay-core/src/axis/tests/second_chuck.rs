@@ -6,7 +6,7 @@
 use super::holder::over_the_middle;
 use super::no_walls::no_walls;
 use super::places::{from_x, is_built, moves, name, pocketed, refused, up_to_x, HELD, SIDES};
-use super::run::{all_round, turned_bar, BACK, DRAWN, UNDER};
+use super::run::{all_round, turned_bar, BACK, DRAWN, UNDER, UP};
 use super::words::whole;
 use super::*;
 use crate::build::{build, join_at, Part};
@@ -120,25 +120,18 @@ fn a_cut_over_a_second_chuck_as_wide_as_typed_is_held_to_that() {
     assert_eq!(refused(&at(None)), [format!("{} would hit the second chuck's jaws: 2 mm are kept off them.", name(&at(None)))]);
 }
 
-/// The tool travels over the widest of the bar's circle and what stands at
-/// both ends: 23.43, half of 50, and half of what the second chuck sweeps.
+/// The tool travels over the bar's circle alone, 23.43, however wide what
+/// stands at either end sweeps.
 #[test]
-fn the_height_of_travel_is_over_the_second_chuck_where_it_is_the_widest() {
-    for (first, second, what, over) in [
-        (None, None, Widest::Chuck, 25.0),
-        (None, Some(64.0), Widest::SecondChuck, 32.0),
-        (None, Some(49.0), Widest::Chuck, 25.0),
-        (Some(20.0), Some(30.0), Widest::Bar, 44.03f64.hypot(16.02) / 2.0),
-        (Some(83.0), None, Widest::Chuck, 41.5),
-    ] {
+fn the_height_of_travel_is_not_raised_by_the_second_chuck() {
+    for (first, second) in [(None, None), (None, Some(64.0)), (None, Some(49.0)), (Some(20.0), Some(30.0)), (Some(83.0), None)] {
         let mut p = up_to(90.0, BACK, TIPS - 3.0);
         let axis = p.machine.axis.as_mut().unwrap();
         (axis.chuck_diameter, axis.far_chuck_diameter) = (first, second);
         let file = InFile::of(&p).unwrap().unwrap();
-        assert_eq!(file.widest(), (what, over));
-        assert!((file.travel(5.0) - over - 5.0).abs() <= 0.001);
+        assert_eq!(file.travel(5.0), UP);
         let gcode = build(&p, "cut", Part::Pocket).unwrap().gcode;
-        assert!(gcode.contains(&format!("G0 Z{:.3}\nG0 A90.000", file.travel(5.0))), "{gcode}");
+        assert!(gcode.contains(&format!("\nG0 Z{UP:.3}\n")), "{gcode}");
     }
     // The bar's far end free, no height is over a chuck that stands who knows
     // where: no step is cut.
@@ -148,18 +141,17 @@ fn the_height_of_travel_is_over_the_second_chuck_where_it_is_the_widest() {
     assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [NOT_IN_SECOND_CHUCK]);
 }
 
-/// After a change of tool the tool goes across from a place not known.
+/// No tool goes over it after a change of tool: a height of travel far under
+/// what it sweeps is no fault.
 #[test]
-fn a_safe_height_under_what_is_kept_is_refused_over_the_second_chuck() {
+fn a_low_safe_height_is_given_beside_a_wide_second_chuck() {
     let at = |safe_height: f64| {
         let mut p = in_second(pocketed(90.0, BACK, from_x(30.0), false), FAR);
         p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(64.0);
         p.steps[1].setup = Some(Setup { safe_height, ..Setup::default() });
         p
     };
-    let p = at(1.0);
-    let want = format!("{} goes across 1 mm over the second chuck's jaws after it is put in, and 2 mm are kept off them: raise the safe height.", name(&p));
-    assert_eq!(refused(&p), [want]);
+    is_built(&at(1.0));
     is_built(&at(2.0));
 }
 

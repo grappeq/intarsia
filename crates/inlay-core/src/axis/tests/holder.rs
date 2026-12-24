@@ -110,14 +110,14 @@ fn a_bit_too_short_for_the_housing_to_keep_off_them_gives_no_file() {
     }
 }
 
-/// The bit long enough and the machine too low: the tool travels 5 over the
-/// tailstock, 40 over the axis, and the collet is 70 over it at its highest.
+/// The bit long enough and the machine too low: the tool travels 28.427 over
+/// the axis, and the collet is 59 over it at its highest.
 #[test]
 fn a_machine_too_low_for_the_housing_to_keep_off_the_tailstock_gives_no_file() {
     let at = |top: f64| bit(pocketed(180.0, UNDER, over_the_middle(180.0, up_to_x(SIZE[0] - 3.0)), true), 60.0, top);
-    let p = at(70.0);
-    assert_eq!(refused(&p), [format!("The housing over {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 31 mm, and at most 30 mm for the Carvera Air to lift it 40 mm over the 4th axis, clear of the tailstock, with Z fully up.", name(&p))]);
-    says(&at(71.0), Some(30.99), 31.0, "31 to 31");
+    let p = at(59.0);
+    assert_eq!(refused(&p), [format!("The housing over {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 31 mm, and at most 30.5 mm for the Carvera Air to lift it 28.43 mm over the 4th axis, clear of the bar as it turns, with Z fully up.", name(&p))]);
+    says(&at(59.5), Some(30.99), 31.07, "31 to 31");
 }
 
 /// The housing alone asks: 30 in radius from 20 mm up it reaches the tailstock
@@ -243,35 +243,33 @@ fn is_whole(p: &Project) {
 }
 
 /// The longest bit of a list, whose edges must stay out of the holder, is
-/// lifted 5 over the widest there is: the chuck's 25, the tailstock's 35 or,
-/// of a bar 80 by 60, half its diagonal of 100. From a holder 60, 70 and 85
-/// over the axis that leaves 30 of it.
+/// lifted 5 over the circle the bar sweeps, half its diagonal, however wide
+/// what holds it is: of a bar 48 by 14 25, and of one 80 by 60 50. From a holder
+/// 60 and 85 over the axis that leaves 30 of it.
 #[test]
 fn a_bit_too_long_for_the_top_of_z_is_refused_at_the_step_that_asks_for_it() {
-    for (deep, thick, tailstock, top, high, what) in [
-        (44.03, 16.02, false, 60.0, 30, "the chuck"),
-        (44.03, 16.02, true, 70.0, 40, "the tailstock"),
-        (80.0, 60.0, true, 85.0, 55, "the bar as it turns"),
-    ] {
+    for (deep, thick, tailstock, top, high) in [(48.0, 14.0, false, 60.0, 30), (48.0, 14.0, true, 60.0, 30), (80.0, 60.0, true, 85.0, 55)] {
         let why = refused_at_the_change(&two_bits(deep, thick, tailstock, top, 30.5));
-        assert_eq!(why, format!("\"Long\" must stick out at least 30.5 mm to keep its cutting edges out of the holder, and at most 30 mm for the Carvera Air to lift it {high} mm over the 4th axis, clear of {what}, with Z fully up."));
+        assert_eq!(why, format!("\"Long\" must stick out at least 30.5 mm to keep its cutting edges out of the holder, and at most 30 mm for the Carvera Air to lift it {high} mm over the 4th axis, clear of the bar as it turns, with Z fully up."));
         is_whole(&two_bits(deep, thick, tailstock, top, 30.0));
     }
 }
 
 /// With more kept off them than the safe height it is the way across at the
-/// change that bounds it: 85 - 50 - 8 = 27 of it, not the 30 it is lifted
-/// with. The chuck, 25, is 30 under where the tool travels.
+/// change that bounds it: 88 - 50 - 8 - 3 = 27 of it, the file lifting it to 3
+/// under the top of Z, not the 33 it is lifted with. The chuck counts for
+/// nothing there, as wide as it may be.
 #[test]
 fn what_is_kept_off_the_bar_is_kept_as_a_tool_is_put_in() {
     let at = |edges: f64| {
-        let mut p = two_bits(80.0, 60.0, false, 85.0, edges);
-        p.machine.axis.as_mut().unwrap().clearance = Some(8.0);
+        let mut p = two_bits(80.0, 60.0, false, 88.0, edges);
+        let axis = p.machine.axis.as_mut().unwrap();
+        (axis.clearance, axis.chuck_diameter) = (Some(8.0), Some(150.0));
         p
     };
     assert_eq!(
         refused_at_the_change(&at(27.5)),
-        "\"Long\" must stick out at least 27.5 mm to keep its cutting edges out of the holder, and at most 27 mm to pass 8 mm over the bar as it turns when it is put in, as it goes across with Z fully up."
+        "\"Long\" must stick out at least 27.5 mm to keep its cutting edges out of the holder, and at most 27 mm to pass 8 mm over the bar as it turns when it is put in, as it goes across 3 mm under the top of Z."
     );
     is_whole(&at(27.0));
 }
@@ -289,16 +287,19 @@ fn a_bar_too_tall_for_the_travel_in_z_is_refused() {
     let name = name(&at(60.0));
     let why = |top: f64| build(&at(top), "cut", Part::Pocket).unwrap_err();
     assert_eq!(why(51.0), [format!("The bar is too tall for the Carvera Air: as it turns it reaches 50 mm from the 4th axis, and {name} must be lifted 55 mm over the axis to clear it, where with Z fully up the flat bottom of the nut that grips the tool is 51 mm over it.")]);
-    // It would be cleared with a lower safe height.
+    // No lower safe height mends it: the way to the back is 3 under the top of
+    // Z, and 2 are kept off the bar there. From 57 on there is some of the bit.
     assert_eq!(why(54.0), [format!("With Z fully up the flat bottom of the nut that grips the tool is 54 mm over the 4th axis, too low for the Carvera Air to lift {name} 55 mm over it, clear of the bar as it turns.")]);
     let mut lower = at(54.0);
     lower.steps[0].setup = Some(Setup { safe_height: 2.0, ..Setup::default() });
+    assert_eq!(build(&lower, "cut", Part::Pocket).unwrap_err(), why(54.0));
+    lower.machine.axis.as_mut().unwrap().axis_below_top = Some(57.0);
     assert_eq!(one(&build(&lower, "cut", Part::Pocket).unwrap().stick_out), (Some(0.0), Some(2.0), true));
     let t = timeline(&at(51.0)).unwrap();
     assert!(t.steps[0].errors.len() == 1 && t.files[0].built.is_none());
-    // The bar lower than the tailstock: it is that the holder is too low for.
-    let p = bit(pocketed(90.0, BACK, from_x(30.0), true), 60.0, 36.0);
-    assert_eq!(refused(&p), [format!("With Z fully up the flat bottom of the nut that grips the tool is 36 mm over the 4th axis, too low for the Carvera Air to lift {name} 40 mm over it, clear of the tailstock.")]);
+    // Beside a tailstock far wider it is still the bar.
+    let p = bit(pocketed(90.0, BACK, from_x(30.0), true), 60.0, 26.0);
+    assert_eq!(refused(&p), [format!("With Z fully up the flat bottom of the nut that grips the tool is 26 mm over the 4th axis, too low for the Carvera Air to lift {name} 28.43 mm over it, clear of the bar as it turns.")]);
 }
 
 /// On the bed nothing of the axis is read or asked, whatever the machine

@@ -23,7 +23,7 @@ fn a_curve_that_comes_near_in_its_middle_is_too_near() {
     for (code, from, to) in [("G3", up, -up), ("G2", -up, up)] {
         let near = |x: f64| {
             let text = format!(
-                "G90\nG21\nM6 T1\nM3 S12000\nG0 Z60\nG0 X{:.3} Y{from:.3}\nG1 Z5 F300\n{code} X{:.3} Y{to:.3} I7.5 J{:.3} F600\nM5\nM30\n",
+                "G90\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nM3 S12000\nG0 X{:.3}\nG0 Y{from:.3}\nG0 Z60\nG1 Z5 F300\n{code} X{:.3} Y{to:.3} I7.5 J{:.3} F600\nM5\nM30\n",
                 x - 7.5, x - 7.5, -from
             );
             let read = interpret_on_axis(&text, [0.0, 22.015, -high / 2.0], 60.0).unwrap();

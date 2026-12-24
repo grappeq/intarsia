@@ -45,7 +45,7 @@ use wasm_bindgen::prelude::*;
 ///
 /// `module` is there on the bed too, being the machine's: `{ jawsFace,
 /// chuckDiameter, tailstockDiameter, farEnd, farChuckDiameter, longestBar, widestBar, clearance, aSign,
-/// turnRate, axisBelowTop }`, each `{ value, typed }`. `typed` is false for
+/// turnRate, axisBelowTop, backY }`, each `{ value, typed }`. `typed` is false for
 /// the default of the Carvera Air's module, which nobody has measured.
 /// `chuckDiameter` is the circle the chuck sweeps with its jaws set on the bar,
 /// not its body. `farEnd` is `tailstock`, `chuck` or `none`, and
@@ -54,7 +54,9 @@ use wasm_bindgen::prelude::*;
 /// `widestBar` is held against `sweptDiameter`. `axisBelowTop` is how far the
 /// axis lies below the flat bottom of the nut that grips the tool, where the
 /// tool comes out, with Z fully up, and has no default: its `value` is null
-/// until it is typed.
+/// until it is typed. `backY` is the machine's own Y behind the module, as the
+/// Controller shows it, 0 or less, where a file takes the tool before each
+/// change of it and at its end: it has no default either.
 /// Lengths are mm, `turnRate` degrees a minute, `aSign` 1 or -1.
 #[wasm_bindgen(js_name = materialHeld)]
 pub fn material_held(project_json: &str) -> Result<String, JsError> {
@@ -126,6 +128,7 @@ fn module(project: &Project) -> Value {
         a_sign,
         turn_rate,
         axis_below_top,
+        back_y,
     } = module_of(project);
     json!({
         "jawsFace": { "value": jaws_face, "typed": typed.jaws_face.is_some() },
@@ -139,6 +142,7 @@ fn module(project: &Project) -> Value {
         "aSign": { "value": a_sign, "typed": typed.a_sign.is_some() },
         "turnRate": { "value": turn_rate, "typed": typed.turn_rate.is_some() },
         "axisBelowTop": { "value": axis_below_top, "typed": typed.axis_below_top.is_some() },
+        "backY": { "value": back_y, "typed": typed.back_y.is_some() },
     })
 }
 

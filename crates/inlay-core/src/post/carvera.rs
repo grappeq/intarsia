@@ -18,7 +18,11 @@
 //! - On the 4th axis (a program that holds a [`Move::Turn`]): a turn is `G0 A`
 //!   and three places, alone on its line, and there is no `G54`, since the
 //!   controller sets the origin in the work coordinates in use, whichever they
-//!   are. [`lint_on_axis`] checks a file of one.
+//!   are. [`write_on_axis`] writes one, and [`lint_on_axis`] checks it.
+//! - On the 4th axis a change of tool, and the `G28` at the end, go in a slant
+//!   from wherever the tool stands. So before each the file itself takes the
+//!   tool up and straight back behind the module, in the machine's coordinates:
+//!   `G53 G0`, on one line. After a change the machine brings it back there.
 //!
 //! The header has one comment line per tool, laid out as the Fusion 360 post for
 //! the Carvera writes it. The community controller reads those lines to draw each
@@ -104,9 +108,21 @@ pub fn comment_line(text: &str) -> String {
     format!("({})", clean.trim_end())
 }
 
-/// The program as text. One that holds a [`Move::Turn`] is on the 4th axis
-/// ([`Program::on_axis`]) and is written with no `G54`.
+/// The program as text, for the bed. One on the 4th axis
+/// ([`Program::on_axis`]) is [`write_on_axis`]'s: written here
+/// [`lint_on_axis`] refuses it.
 pub fn write(program: &Program) -> String {
+    written(program, None)
+}
+
+/// As [`write`], of a program on the 4th axis: with no `G54`, and with the
+/// tool taken up and straight back to the machine's Y `back`, behind the
+/// module, before each change of tool and before the end.
+pub fn write_on_axis(program: &Program, back: f64) -> String {
+    written(program, Some(back))
+}
+
+fn written(program: &Program, back: Option<f64>) -> String {
     let mut out = Writer {
         text: String::new(),
         x: None,
@@ -114,8 +130,8 @@ pub fn write(program: &Program) -> String {
         z: None,
         a: None,
         feed: None,
+        back,
     };
-    let on_axis = program.on_axis();
 
     out.comment(&program.name);
     for t in &program.tools {
@@ -137,6 +153,7 @@ pub fn write(program: &Program) -> String {
         match *m {
             Move::Comment { ref text } => out.comment(text),
             Move::ToolChange { number } => {
+                out.go_back();
                 out.line(&format!("M6 T{number}"));
                 // The machine moved on its own: position and feed are unknown again.
                 (out.x, out.y, out.z, out.feed) = (None, None, None, None);
@@ -145,7 +162,7 @@ pub fn write(program: &Program) -> String {
             }
             Move::SpindleOn { rpm } => {
                 out.line(&format!("S{rpm} M3"));
-                if !work_offset_selected && !on_axis {
+                if !work_offset_selected && back.is_none() {
                     out.line("G54");
                     work_offset_selected = true;
                 }
@@ -153,6 +170,11 @@ pub fn write(program: &Program) -> String {
             Move::SpindleOff => out.line("M5"),
             // Kept to whole seconds, which is all a drilling asks for.
             Move::Dwell { seconds } => out.line(&format!("G4 S{seconds}")),
+            // From the back: along it first, and then straight out.
+            Move::RapidXy { to } if back.is_some() && out.x.is_none() && out.y.is_none() => {
+                out.motion("G0", Some(to[0]), None, None, None, None);
+                out.motion("G0", None, Some(to[1]), None, None, None);
+            }
             Move::RapidXy { to } => out.motion("G0", Some(to[0]), Some(to[1]), None, None, None),
             Move::RapidZ { z } => out.motion("G0", None, None, Some(z), None, None),
             Move::Turn { a } => out.turn(a),
@@ -186,6 +208,7 @@ pub fn write(program: &Program) -> String {
             }
         }
     }
+    out.go_back();
     // Clearance position: Z up first, then away from the work.
     out.line("G28");
     out.line("M30");
@@ -201,9 +224,18 @@ struct Writer {
     /// The angle the file last said, since the last change of tool.
     a: Option<f64>,
     feed: Option<f64>,
+    /// The machine's Y behind the module, of a file on the 4th axis.
+    back: Option<f64>,
 }
 
 impl Writer {
+    /// On the 4th axis, takes the tool up and straight back behind the module.
+    fn go_back(&mut self) {
+        for line in self.back.map(crate::gcode::machine_lines).into_iter().flatten() {
+            self.line(&line);
+        }
+    }
+
     fn line(&mut self, line: &str) {
         debug_assert!(line.len() <= MAX_LINE_LENGTH);
         self.text.push_str(line);
@@ -304,7 +336,9 @@ pub fn lint(gcode: &str) -> Vec<String> {
 /// As [`lint`], for a file on the 4th axis: an A only as `G0 A` and a number
 /// of three places, alone on its line, within one turn of 0; at least one of
 /// them, since the controller runs a file with none as a flat job and probes
-/// Z on the bar; no choice of work coordinates; and comments of only the
+/// Z on the bar; no choice of work coordinates; the machine's coordinates
+/// only to take the tool up and straight back, right before each change of
+/// tool and the end; and comments of only the
 /// characters [`comment_line`] writes, so that none ends early for another
 /// reader and leaves what could be read as an A.
 pub fn lint_on_axis(gcode: &str) -> Vec<String> {
@@ -312,6 +346,7 @@ pub fn lint_on_axis(gcode: &str) -> Vec<String> {
     if !gcode.lines().any(|line| crate::gcode::turn_line(line).is_some()) {
         problems.push("the file has no A word: the controller would run it as a flat job and probe Z on the bar".into());
     }
+    problems.extend(super::back::problems(gcode));
     problems
 }
 
@@ -327,6 +362,10 @@ fn axis_problem(line: &str) -> Option<&'static str> {
     }
     if words().any(|w| w.starts_with("G92.")) {
         return Some("G92 is not supported or not safe on this firmware");
+    }
+    if super::back::is_machine(line) {
+        let ours = crate::gcode::machine_line(line).is_some();
+        return (!ours).then_some("G53 takes the tool up or straight back alone: G53 G0 and Z-3.000, or G53 G0 and a Y of three places");
     }
     if line.contains('A') {
         return match crate::gcode::turn_line(line) {
@@ -375,6 +414,9 @@ fn lint_lines(gcode: &str, on_axis: bool) -> Vec<String> {
                 fail("words must be one letter and a number, separated by single spaces");
                 break;
             }
+        }
+        if !on_axis && super::back::is_machine(line) {
+            fail("G53 is written on the 4th axis alone");
         }
         if line.starts_with('O') {
             fail("a line starting with O is read as a subroutine");

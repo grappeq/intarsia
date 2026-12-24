@@ -25,7 +25,8 @@
 //! nothing goes at any height ([`super::wall`]). What a file is refused for is
 //! said of the wall where it is passed: that line says how far off it the
 //! tool's middle is to stay, which mends whatever else brings it too near
-//! the same chuck but the way across after a change of tool.
+//! the same chuck. The moves a file makes at the top of Z are asked beside
+//! these ([`Places::too_near_at_top`]).
 
 use super::wall::{Reach, Wall};
 use super::{far_end, said, said_kept, BarShape, FreeStretch, InFile, Slanted, Widest, HOLDER};
@@ -55,16 +56,15 @@ pub(crate) struct Places {
     pub(crate) second_chuck: Option<Place>,
     /// How much is kept off each, mm.
     pub(crate) keep: f64,
-    /// What reaches the furthest from the axis, the bar as it turns or one of
-    /// the others, and how far, mm.
-    pub(crate) widest: (Widest, f64),
+    /// How far from the axis the bar reaches as it turns, mm.
+    pub(crate) sweeps: f64,
     /// How far over the axis the holder's underside is with Z fully up, mm.
     pub(crate) top: f64,
     /// The walls of the chuck, the tailstock and the second chuck, and the
     /// collet that is kept off them beside the tool, with the housing over it,
     /// which is not.
-    walls: [Option<Wall>; 3],
-    holder: Holder,
+    pub(super) walls: [Option<Wall>; 3],
+    pub(super) holder: Holder,
     /// What of the bar the jaws hold, the chuck's and a second one's.
     held: [Option<Stretch>; 2],
     /// How wide and how high the bar lies, mm, and its shape as it lies.
@@ -101,8 +101,6 @@ struct Reached<'a> {
 struct Pass<'a> {
     near: f64,
     tool: &'a Tool,
-    /// Going across after a change of tool, from where is not known.
-    arriving: bool,
 }
 
 impl Places {
@@ -155,7 +153,7 @@ impl Places {
             tailstock,
             second_chuck,
             keep: module.clearance,
-            widest: file.widest(),
+            sweeps: file.sweeps(),
             top: module.axis_below_top.ok_or(super::AXIS_BELOW_TOP)?,
             #[cfg(test)]
             walls: if super::tests::no_walls::left_out() { [None; 3] } else { walls },
@@ -202,24 +200,18 @@ impl Places {
         let places = [Some(self.chuck), self.tailstock, self.second_chuck];
         let mut nearest: [Option<Pass>; 3] = [None, None, None];
         let mut reached = [Reached::default(); 2];
-        let mut last = None;
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
                 return Err(format!("Internal error: line {} moves with a tool the file does not name.", s.line));
             };
             let radius = widest(tool) / 2.0;
-            let arriving = last.replace(s.tool) != Some(s.tool);
             for (place, nearest) in places.iter().zip(&mut nearest) {
                 let Some(place) = place else { continue };
                 let than = |nearest: &Option<Pass>| nearest.as_ref().map_or(kept(self.keep), |pass| pass.near);
-                let over = place.over(s.from[2]);
-                if arriving && over < than(nearest) {
-                    *nearest = Some(Pass { near: over, tool, arriving });
-                }
                 // Once it is hit nothing is nearer.
                 if nearest.as_ref().is_none_or(|pass| pass.near > SAME) {
                     if let Some(near) = place.nearer(than(nearest), radius, s.from, s.to) {
-                        *nearest = Some(Pass { near, tool, arriving: false });
+                        *nearest = Some(Pass { near, tool });
                     }
                 }
             }
@@ -277,9 +269,6 @@ impl Places {
         } else {
             "less than 0.1".to_string()
         };
-        if pass.arriving {
-            return format!("\"{name}\" goes across {near} mm over {what} after it is put in, and {keep} mm are kept off {it}: raise the safe height.");
-        }
         format!("\"{name}\" passes {near} mm from {what}, and {keep} mm are kept off {it}.")
     }
 
