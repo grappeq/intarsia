@@ -6288,7 +6288,8 @@ button.layer-count.holds {
     display: none;
   }
   .arrange-tools .tool-row.numbers .field-input input {
-    width: 4em;
+    width: 4.6em;
+    padding-inline: 6px;
   }
   .arrange-tools .number-pair {
     gap: 4px;

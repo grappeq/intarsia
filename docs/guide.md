@@ -433,13 +433,8 @@ Selecting:
 
 Changing the selection:
 
-Moving:
-
 - A drag moves nothing until **Move** is on (see *Moving* below). The arrow keys move the
   selection by 1 mm, or by 0.1 mm with Shift. Or type X and Y.
-
-Turning and the rest:
-
 - Turn it with **Rotate** (see *Turning* below), resize it with **Scale** (see *Scaling*),
   or mirror it.
 - Centre it across the material, along X or Y: a button of **Move**.
@@ -482,8 +477,7 @@ inside another on its layer becomes a hole in it, as if it had been drawn there.
 partly on top of each other, and filled shapes of an imported drawing stay whole where
 one covers another: the app does not cut one around the other. Shapes of one inlay are
 merged; two inlays over the same material only work cut one after the other, the second into
-the first once it is glued in. A drag with **Move** catches on the sides and middles of the
-others.
+the first once it is glued in.
 
 In a narrow window the "mm" after the number boxes is left out.
 
@@ -583,8 +577,8 @@ gives the shape's size as you drag.
 The panel beside the drawing shows the mouse and keys of what is being done: of the tool
 chosen, of the selection, or of picking shapes.
 
-The shape comes in selected and the tool is put away, so that its exact size and place
-can be typed in W, H, X and Y at once. Choose the tool again for the next one, or copy
+The shape comes in selected and the tool is put away, so that its place can be typed in X
+and Y at once, and its size in W and H after S (**Scale**). Choose the tool again for the next one, or copy
 the shape with Ctrl+D.
 
 A drawn shape is an outline like any imported one, and from then on it is nothing more:

@@ -56,7 +56,7 @@ describe("the Move mode", () => {
     expect(MODES.map((m) => m.name).slice(0, 2)).toEqual(["move", "rotate"]);
     app([1], []);
     expect(ofMode("move", (now) => [typeof now.drag, now.keepsFrame, now.why])).toEqual(["function", true, null]);
-    expect(ofMode("rotate", (now) => now.drag)).toBeUndefined();
+    for (const other of ["rotate", "scale"] as const) expect(ofMode(other, (now) => now.drag), other).toBeUndefined();
   });
 
   it("is greyed with why where nothing is selected", () => {

@@ -103,9 +103,10 @@ describe("a drag held", () => {
   });
 });
 
-/** A canvas that hears what is dispatched on it. */
-function canvas() {
+/** A canvas that hears what is dispatched on it, held by the view `view`. */
+function canvas(view?: object) {
   const target = Object.assign(new EventTarget(), {
+    parentElement: view,
     style: { cursor: "" },
     clientWidth: 200,
     clientHeight: 100,
@@ -246,6 +247,109 @@ describe("the pointer on a handle in the flat drawing", () => {
       expect(one.done).toEqual([how]);
       expect([dragHeld(), keys.heard.size]).toEqual([false, 0]);
     }
+  });
+});
+
+describe("a press with a number still being typed", () => {
+  beforeEach(() => vi.stubGlobal("getComputedStyle", () => ({})));
+
+  /** A field with something typed: leaving it does `taken`, as React draws what the number makes of the drawing. */
+  const typed = (taken: () => void = () => undefined) => vi.stubGlobal("document", { activeElement: { blur: taken } });
+
+  /** A scene of the view `view`, on a canvas of its own, with the pointers of a handle and of what is selected. */
+  const scene = (view: object, turning = false) => {
+    const at = canvas(view);
+    const one = drag();
+    const controls = { enabled: true };
+    const begun: unknown[] = [];
+    const handle = handlePointer<string>({
+      canvas: at.element,
+      controls: controls as never,
+      mode: "move",
+      tip: () => null,
+      local: (e) => [e.clientX, e.clientY],
+      over: (p) => (p[0] < 50 ? "handle" : null),
+      take: (name, pointer) => (turning ? null : (begun.push([name, pointer]), one.held)),
+      began: () => undefined,
+      ended: () => undefined,
+    });
+    const body = bodyPointer({
+      canvas: at.element,
+      controls: controls as never,
+      camera: new THREE.PerspectiveCamera(),
+      el: {} as HTMLElement,
+      mode: "move",
+      drags: () => (from) => (begun.push(["body", from.pointer]), one.held),
+      on: (e) => e.clientX >= 50,
+      selected: () => ({ shapes: [], parts: [4] }),
+    });
+    // The view's own listener, after the kits.
+    let passed = 0;
+    at.element.addEventListener("pointerdown", () => passed++);
+    const dispose = () => {
+      handle.dispose();
+      body.dispose();
+    };
+    return { ...at, ...one, handle, controls, begun, dispose, passed: () => passed };
+  };
+  /** Two scenes of one view, the second made as the typed number is taken. */
+  const anew = () => {
+    const view = {};
+    const was = scene(view);
+    let is!: ReturnType<typeof scene>;
+    typed(() => {
+      was.dispose();
+      is = scene(view);
+      vi.stubGlobal("document", { activeElement: null });
+    });
+    return { was, is: () => is };
+  };
+
+  it("begins the handle's drag in the scene the number makes, from where it was pressed", () => {
+    const { was, is } = anew();
+    was.send("pointerdown", 10, 10);
+    expect([was.begun, was.done, was.passed()]).toEqual([[], [], 0]);
+    expect([is().begun, is().handle.held(), is().controls.enabled, dragHeld()]).toEqual([[["handle", [10, 10]]], "handle", false, true]);
+    is().send("pointermove", 30, 10);
+    is().send("pointerup", 30, 10);
+    expect([is().done, is().controls.enabled, dragHeld(), keys.heard.size]).toEqual([["move 30,10", "release"], true, false, 0]);
+    is().dispose();
+  });
+
+  it("begins the drag of what is selected there too", () => {
+    const { was, is } = anew();
+    was.send("pointerdown", 60, 10);
+    expect([is().controls.enabled, dragHeld()]).toEqual([false, false]);
+    is().send("pointermove", 80, 10);
+    is().send("pointerup", 80, 10);
+    expect([was.begun, is().begun]).toEqual([[], [["body", [60, 10]]]]);
+    expect([is().done, is().controls.enabled, dragHeld()]).toEqual([["move 80,10", "release"], true, false]);
+    is().dispose();
+  });
+
+  it("leaves nothing held where the number takes the 3D view away", () => {
+    for (const x of [10, 60]) {
+      const one = scene({});
+      typed(one.dispose);
+      one.send("pointerdown", x, 10);
+      one.send("pointermove", x + 20, 10);
+      expect([one.begun, one.controls.enabled, dragHeld(), keys.heard.size]).toEqual([[], true, false, 0]);
+    }
+  });
+
+  it("is neither an orbit nor a click on a handle where no drag can begin yet, and the next press drags", () => {
+    const one = scene({}, true);
+    typed();
+    one.send("pointerdown", 10, 10);
+    expect([one.passed(), one.controls.enabled, one.handle.held(), dragHeld()]).toEqual([0, true, null, false]);
+    one.dispose();
+  });
+
+  it("does not outlive the scene once it is a drag: made anew again, the drag is put back", () => {
+    const { was, is } = anew();
+    was.send("pointerdown", 10, 10);
+    is().dispose();
+    expect([is().done, dragHeld(), is().controls.enabled]).toEqual([["back"], false, true]);
   });
 });
 

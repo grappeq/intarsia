@@ -716,9 +716,10 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ### The screens
 
-- **Scale and Move as modes**, as Rotate is. Both have a mockup; the owner approved
-  Scale's on 2026-12-24. What Rotate's code shares with them comes out of it first, with
-  nothing changed on the screen; then the two can be built side by side.
+- **Scaling a part of a 3D model.** Scale works on drawn shapes; a part shows its size and
+  has no handle. The owner has decided that a part scales evenly, 100% being the size in its
+  file. It needs a scale in the file format and in the core. To decide first: what a step
+  does whose drill or thread no longer fits the scaled hole.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
 - **The alert for rapid moves, what is left**, from the session that built it on

@@ -24,7 +24,11 @@ export function useScale(design: Design) {
   const box = selectionBox(design, shapes, parts);
   const size: Pair = box ? [box.width, box.height] : [0, 0];
   let base: Pair = size;
-  if (on && box) base = baseFor(`${project.id}|${[...shapes].sort((a, b) => a - b).join(",")}|${parts.join(",")}`, size);
+  // A part keeps its size: with one selected there is nothing to count from.
+  if (on && box && parts.length === 0) {
+    const ids = new Set(shapes);
+    base = baseFor(`${project.id}|${[...ids].sort((a, b) => a - b).join(",")}`, size, design.regions.filter((region) => ids.has(region.id)));
+  }
   else if (on) forgetBase();
   const now: ScaleNow = { project: project.id, design, shapes, parts, box, anchor: ANCHORS[anchor].at, linked: state.linked, base };
   // What a held handle scales was changed, taken away or selected no longer: the drag is put back.

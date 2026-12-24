@@ -693,7 +693,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (from.kind === "draw") {
       const ring = done?.kind === "draw" ? done.ring : null;
       if (!from.moved || !ring) return;
-      // The new shape comes in selected, with the tool put away: it can be moved, or its size typed, at once.
+      // The new shape comes in selected, with the tool put away: its place can be typed, or a mode turned on for it, at once.
       const onto = activeLayerOf(design, activeLayer).id;
       const added = addShape(design, ring, onto);
       dispatch({ type: "setDrawTool", tool: null });

@@ -5,7 +5,7 @@ import type { Design, DesignRegion, PlacedModel, Project } from "../core/types";
 import { percentOf, type Pair, type Place } from "../model/scaleSums";
 import { dragHolder } from "../components/modes/drag";
 import { ANCHORS } from "./anchors";
-import { placedBox } from "./arrange";
+import { placedBox, rotateOnBoard } from "./arrange";
 import { selectionBox } from "./arrangeParts";
 import { dragKey, modeForProject, setEditMode, type Sight } from "./editMode";
 import { newProject } from "./model";
@@ -37,6 +37,7 @@ function now(more: Partial<ScaleNow> = {}): ScaleNow {
   return { project: project.id, design: of, shapes, parts, box, anchor: [0, 0], linked: true, base: box ? [box.width, box.height] : [0, 0], ...more };
 }
 const box = (ids = [1]) => placedBox(project.design!, ids)!;
+const drawn = (ids: number[]) => project.design!.regions.filter((r) => ids.includes(r.id));
 
 /** The flat drawing's sums, for a stock 100 mm high. */
 const sight: Sight = { project: (p) => [p[0], 100 - p[1]], ray: ([x, y]) => ({ origin: [x, 100 - y, 1e6], direction: [0, 0, -1] }) };
@@ -106,27 +107,52 @@ describe("a typed size", () => {
 describe("the percentage", () => {
   it("counts from the size when the selection was made, and is right after an undo", () => {
     const at = (ids: number[]): Pair => [box(ids).width, box(ids).height];
-    const base = baseFor("a", at([1]));
+    const base = baseFor("a", at([1]), drawn([1]));
     const before = project;
     typeSize(host, now({ base }), "percent", 150);
-    expect(percentOf(at([1]), baseFor("a", at([1])))).toBe(150);
+    expect(percentOf(at([1]), baseFor("a", at([1]), drawn([1])))).toBe(150);
     project = before;
-    expect(percentOf(at([1]), baseFor("a", at([1])))).toBe(100);
+    expect(percentOf(at([1]), baseFor("a", at([1]), drawn([1])))).toBe(100);
     typeSize(host, now({ base }), "percent", 150);
     // Another selection starts from how it is, and so does the same one after it.
-    expect(percentOf(at([2]), baseFor("b", at([2])))).toBe(100);
-    expect(percentOf(at([1]), baseFor("a", at([1])))).toBe(100);
+    expect(percentOf(at([2]), baseFor("b", at([2]), drawn([2])))).toBe(100);
+    expect(percentOf(at([1]), baseFor("a", at([1]), drawn([1])))).toBe(100);
+  });
+
+  it("starts anew where the shape itself was changed: 100 then leaves it as it is", () => {
+    const size = (): Pair => [box().width, box().height];
+    const base = () => baseFor("a", size(), drawn([1]));
+    const flat = project;
+    const turn = () => void (project = { ...project, design: rotateOnBoard(project.design!, [1], 30) });
+    // Turned with the mode on, as by an angle still being typed when the mode was turned on.
+    base();
+    turn();
+    expect(percentOf(size(), base())).toBe(100);
+    typeSize(host, now({ base: base() }), "percent", 100);
+    expect(edits).toBe(0);
+    // And the turn undone.
+    project = flat;
+    expect(base()).toEqual([40, 20]);
+    typeSize(host, now({ base: base() }), "percent", 100);
+    expect([edits, size()]).toEqual([0, [40, 20]]);
+    // Scaled after a turn, it is still counted from the turned shape.
+    turn();
+    const before = size();
+    base();
+    typeSize(host, now({ base: base() }), "percent", 200);
+    expect(size()[0]).toBeCloseTo(2 * before[0], 6);
+    expect(percentOf(size(), base())).toBe(200);
   });
 
   it("is forgotten when the mode ends or another project opens, and the chain closes for a new project", () => {
-    baseFor("a", [10, 10]);
+    baseFor("a", [10, 10], drawn([1]));
     setEditMode(null);
-    expect(baseFor("a", [20, 20])).toEqual([20, 20]);
+    expect(baseFor("a", [20, 20], drawn([1]))).toEqual([20, 20]);
     setEditMode("scale");
-    baseFor("a", [10, 10]);
+    baseFor("a", [10, 10], drawn([1]));
     setLinked(false);
     modeForProject("second");
-    expect(baseFor("a", [30, 30])).toEqual([30, 30]);
+    expect(baseFor("a", [30, 30], drawn([1]))).toEqual([30, 30]);
     expect(scaleState().linked).toBe(true);
     modeForProject("first");
   });

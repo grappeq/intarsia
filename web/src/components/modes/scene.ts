@@ -3,6 +3,7 @@
 // change is shown, and the pointers that hold a handle or what is selected. Each mode draws with these what is its own.
 
 import * as THREE from "three";
+import { flushSync } from "react-dom";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Design } from "../../core/types";
 import type { PartFace } from "../../model/reader";
@@ -241,6 +242,31 @@ export function sceneKit({ el, canvas, camera }: Pick<SceneParts, "el" | "canvas
   return { colour, local, project, aim, sight, eyeFrom, clear, paint, add, roundHandle, dot, label, shapeLines, under, reach: REACH };
 }
 
+// A number still being typed is taken by a press on a handle or on what is selected, as by any press elsewhere. What it changes is
+// drawn before the drag begins, and where that makes the view's scene anew, the press is the new scene's. No drag is held at that
+// moment: one held while the scene is made anew is put back (`dispose`).
+
+/** What each pointer kit of a view does with a press, as the scene is now: by the view's element and the kit's name. */
+const kits = new WeakMap<HTMLElement, Map<string, unknown>>();
+
+function pressKit<P>(canvas: HTMLCanvasElement, name: string, press: P) {
+  // The canvas is made anew with the scene; what holds it is not.
+  const view = canvas.parentElement ?? canvas;
+  const named = kits.get(view) ?? new Map<string, unknown>();
+  kits.set(view, named.set(name, press));
+  return {
+    /** Takes what is being typed, has it drawn, and gives the press of the scene there is then: none where no 3D view is left. */
+    after(): P | undefined {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      flushSync(() => undefined);
+      return kits.get(view)?.get(name) as P | undefined;
+    },
+    dispose() {
+      if (named.get(name) === press) named.delete(name);
+    },
+  };
+}
+
 export interface HandlePointer<H> {
   canvas: HTMLCanvasElement;
   controls: OrbitControls;
@@ -262,9 +288,31 @@ export interface HandlePointer<H> {
 }
 
 /** The pointer on a mode's handles in 3D. Made before the view's own listeners, which are on the same canvas: a press on a handle
- * is not an orbit and not a click. */
+ * is not an orbit and not a click, also where no drag can begin, as while a typed angle is being turned to. */
 export function handlePointer<H>({ canvas, controls, mode, tip, local, over, take, began, ended, press, release, cancel }: HandlePointer<H>) {
   const drag = dragHolder<H>();
+
+  /** A handle taken hold of by the pointer `id` at `pointer`. */
+  const hold = (id: number, handle: H, pointer: Spot) => {
+    const taken = drag.take(
+      id,
+      handle,
+      (done) => take(handle, pointer, done),
+      () => {
+        controls.enabled = true;
+        canvas.style.cursor = "";
+        ended();
+      },
+    );
+    if (!taken) return;
+    controls.enabled = false;
+    canvas.setPointerCapture(id);
+    canvas.style.cursor = "grabbing";
+    const words = tip();
+    if (words) words.hidden = true;
+    began();
+  };
+  const kit = pressKit(canvas, `handle ${mode}`, hold);
 
   const onDown = (e: PointerEvent) => {
     if (drag.held()) {
@@ -275,28 +323,10 @@ export function handlePointer<H>({ canvas, controls, mode, tip, local, over, tak
     if (editMode() !== mode || press?.(e)) return;
     const handle = e.button === 0 ? over(local(e)) : null;
     if (!handle) return;
-    // A number still being typed is taken first, as by any press elsewhere; its own change then goes before this one.
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    const pointer = local(e);
-    const taken = drag.take(
-      e.pointerId,
-      handle,
-      (done) => take(handle, pointer, done),
-      () => {
-        controls.enabled = true;
-        canvas.style.cursor = "";
-        ended();
-      },
-    );
-    if (!taken) return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    controls.enabled = false;
-    canvas.setPointerCapture(e.pointerId);
-    canvas.style.cursor = "grabbing";
-    const words = tip();
-    if (words) words.hidden = true;
-    began();
+    const pointer = local(e);
+    kit.after()?.(e.pointerId, handle, pointer);
   };
   const onMove = (e: PointerEvent) => {
     if (drag.held()) drag.move(e.pointerId, local(e), keysOf(e));
@@ -330,6 +360,7 @@ export function handlePointer<H>({ canvas, controls, mode, tip, local, over, tak
     dispose() {
       // Made anew in the middle of a drag, the drag is put back.
       drag.cancel();
+      kit.dispose();
       canvas.removeEventListener("pointerdown", onDown, true);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
@@ -363,6 +394,11 @@ export function bodyPointer({ canvas, controls, camera, el, mode, drags, on, sel
   /** The pointer whose press became a drag: its release is no click, also after the drag was put back. */
   let spent: number | null = null;
   const kit = () => sceneKit({ el, canvas, camera });
+  const press = (pointer: number, x: number, y: number, at: Spot) => {
+    pressed = { pointer, x, y, at };
+    controls.enabled = false;
+  };
+  const taking = pressKit(canvas, `body ${mode}`, press);
 
   const onDown = (e: PointerEvent) => {
     if (drag.held()) {
@@ -371,8 +407,8 @@ export function bodyPointer({ canvas, controls, camera, el, mode, drags, on, sel
     }
     if (spent === e.pointerId) spent = null;
     if (e.button !== 0 || editMode() !== mode || !drags() || !on(e)) return;
-    pressed = { pointer: e.pointerId, x: e.clientX, y: e.clientY, at: kit().local(e) };
-    controls.enabled = false;
+    const at = kit().local(e);
+    taking.after()?.(e.pointerId, e.clientX, e.clientY, at);
   };
   const onMove = (e: PointerEvent) => {
     if (pressed?.pointer === e.pointerId && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) >= SLOP) {
@@ -425,6 +461,7 @@ export function bodyPointer({ canvas, controls, camera, el, mode, drags, on, sel
   return {
     dispose() {
       drag.cancel();
+      taking.dispose();
       canvas.removeEventListener("pointerdown", onDown, true);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);

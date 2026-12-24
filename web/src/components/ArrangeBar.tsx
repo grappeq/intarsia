@@ -67,9 +67,8 @@ export function StageBar() {
  * position as numbers; the size is the Scale mode's. Also the keys that work while editing.
  *
  * A part is moved, centred and raised here as a whole; what it cannot have
- * done, as a change of size, is greyed with why. Z, Tall and the two buttons
- * that set a part's height in the stock are there only when the drawing has a
- * part: a drawing without one has the bar as it ever had.
+ * done, as a change of size, is greyed with why. Z is there only when
+ * the drawing has a part.
  *
  * The bar is as tall with a selection as without one, and with a drawing
  * tool as without: the drawing under it must not move when a shape is
