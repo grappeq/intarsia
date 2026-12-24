@@ -14,6 +14,7 @@ import { stepsWithLevelsCarried } from "./levels";
 import type { Found } from "./notes";
 import { ownSize } from "./place";
 import type { ReadPart } from "./reader";
+import { keepStood, liftFrom, stoodBefore, type Stood } from "./putDown";
 import { partWords, replacedWords, seenBy } from "./replace";
 import { LEAST_SCALE, MOST_SCALE, scaleOf, withScale, type PartOf } from "./scaledPart";
 import type { About } from "./turnPart";
@@ -88,6 +89,8 @@ export async function scalePart(to: Scaling, modelId: number, scale: number, abo
   let got: { placed: PlacedModel; about: About };
   let found: Found;
   let matched: Rescaled;
+  let stood: Stood | undefined;
+  let down = false;
   try {
     const [mine, part] = await Promise.all([to.partOf(before), to.partOf(withScale(before, wanted))]);
     if (!mine || !part) return { how: "failed", why: `The STEP file of "${before.name}" is not here. Bring it first.` };
@@ -95,7 +98,19 @@ export async function scalePart(to: Scaling, modelId: number, scale: number, abo
     if (bodyCount(mine) !== bodyCount(part)) return { how: "failed", why: `At this size not every body of "${before.name}" can be read.` };
     const size = sizeFault(ownSize(part, before.body, before));
     if (size) return { how: "failed", why: `"${before.name}" cannot be this size: ${size}.` };
-    got = await to.scaled(before, mine, part, wanted, about, (before.lift ?? 0) <= SLACK);
+    const lift = before.lift ?? 0;
+    got = await to.scaled(before, mine, part, wanted, about, lift <= SLACK);
+    // A part off the bottom, or put down on it by a scaling before this one, goes by how it lay before it was put down.
+    stood = stoodBefore(project.id, before) ?? (lift > SLACK ? { lift, height: before.size[2] } : undefined);
+    if (stood) {
+      const share = (about[2] - lift) / before.size[2];
+      const height = got.placed.size[2];
+      const wants = liftFrom(stood, share, height);
+      down = wants < -SLACK;
+      const { lift: _core, ...rest } = got.placed;
+      const now = wants > SLACK ? Math.round(wants * 1e9) / 1e9 : 0;
+      got = { placed: now > 0 ? { ...rest, lift: now } : rest, about: [got.about[0], got.about[1], now + share * height] };
+    }
     found = await to.features(part, got.placed);
     const shapes = old.map(({ outer, holes, feature }) => ({ outer, holes, feature: feature! }));
     matched = await to.match(project, shapes, found.shapes, before, got.placed, about, got.about);
@@ -128,6 +143,7 @@ export async function scalePart(to: Scaling, modelId: number, scale: number, abo
   const done = what as Rematched | null;
   const placed = after.design?.models?.find((model) => model.id === modelId);
   if (!done || !placed || scaleOf(placed) !== wanted) return { how: "dropped" };
+  if (down) keepStood(project.id, placed, stood!);
   return {
     how: "scaled",
     placed,
@@ -135,6 +151,6 @@ export async function scalePart(to: Scaling, modelId: number, scale: number, abo
     what: done,
     notes: found.notes,
     ...(found.unreached !== undefined ? { unreached: found.unreached } : {}),
-    text: replacedWords(placed.name, done, partWords(before, placed)),
+    text: replacedWords(placed.name, done, [...partWords(before, placed), ...(down ? ["put down on the stock's bottom"] : [])]),
   };
 }

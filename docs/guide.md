@@ -551,7 +551,8 @@ Escape ends it; that Escape leaves the selection alone.
   go back. With width and height scaled apart the field shows a dash.
 - **A part** scales evenly: the chain stays closed, and its height is shown as Tall. 100% is
   the size in its file, whatever it was when Scale was turned on, and it can be 10% to 1000%
-  of it. One that stands on the material's bottom stands on it after. One part at a time.
+  of it. One that stands on the material's bottom stands on it after. One that no longer fits above it
+  is put down on it, which is said, and goes back up once it is made smaller. One part at a time.
 - **A part's shapes and steps.** The part shows its new size while its shapes are worked
   out, and a notice then says what became of them, as for a new version of its file. Steps
   keep its shapes. What is typed in a step, such as a depth, stays as it is, and a step whose
