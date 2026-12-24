@@ -162,6 +162,14 @@ describe("the module's sizes", () => {
     expect(why2(withAxisSize(DEFAULT_MACHINE, "aSign", 2))).toContain("1 or -1");
   });
 
+  it("take where the back is from -1000 to 0, which has no default", () => {
+    for (const backY of [0, -20, -1000]) expect(readAxis({ backY })).toEqual({ backY });
+    for (const backY of [1, -1001, NaN, "-20"]) expect(readAxis({ backY })).toBeUndefined();
+    expect(why2(withAxisSize(DEFAULT_MACHINE, "backY", 1))).toContain("from -1000 to 0 mm");
+    expect(axisDefault(undefined, "backY")).toBeUndefined();
+    expect(readMachine(JSON.stringify({ ...DEFAULT_MACHINE, axis: { backY: -20 } })).axis).toEqual({ backY: -20 });
+  });
+
   it("are kept with the machine as it is stored, what cannot be left out", () => {
     const stored = JSON.stringify({ ...DEFAULT_MACHINE, axis: { jawsFace: 43.5, aSign: -1, clearance: -1, other: 5 } });
     expect(readMachine(stored).axis).toEqual({ jawsFace: 43.5, aSign: -1 });
@@ -297,9 +305,9 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const step = newStep("pocket", [], [], DEFAULT_SETUP);
     const file = read({ ...inTwoChucks(), steps: [step] });
     expect(file.machine.axis?.farEnd).toBe("chuck");
-    const mine = { ...DEFAULT_MACHINE, holderDiameter: 30, axis: { axisBelowTop: 81 } };
+    const mine = { ...DEFAULT_MACHINE, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 81, backY: -20 } };
     const opened = reducer({ ...initial, machine: mine }, { type: "openProject", project: file }).project;
-    expect(opened.machine.axis).toEqual({ axisBelowTop: 81 });
+    expect(opened.machine.axis).toEqual({ axisBelowTop: 81, backY: -20 });
     expect(opened.base.inFarChuck).toBe(20);
     const answer = JSON.parse(wasm.stepCuts(JSON.stringify(opened), step.id)!);
     expect(answer.refused[0]).toContain("the machine's settings have a tailstock at the far end");

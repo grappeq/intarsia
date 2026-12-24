@@ -134,6 +134,8 @@ export const BEFORE_AXIS = [
   { title: "Origin: 4th axis, 0 and 0 typed", strong: "0 and 0 typed", begins: /^Set the origin for the 4th axis in the Controller with 0 and 0 typed/, glyph: "M3 2v11h11M3 13l6-6M6 7h3v3" },
   { title: "Levelling cleared", strong: "", begins: /^Clear any levelling kept in the machine/, glyph: "M2 11h12M2 6l4-2 4 3 4-2" },
   { title: "A0 set. A rectangular bar: the face first up level", strong: "", begins: /^Have A0 set with the bar as it first lay/, glyph: "M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0M8 3v5h5" },
+  { title: "Spindle at the back before a run, a homing or a reset", strong: "at the back", begins: /^Have the spindle at the back, behind the module/, glyph: "M2 3h12v3H2zM8 14V7M5.5 9.5L8 7l2.5 2.5" },
+  { title: "Started elsewhere: clear only from beside the bar", strong: "", begins: /^From elsewhere those go in a slant/, glyph: "M3 13l7-7M10 6v5M10 6H5M13 3v10" },
   { title: "A0 left where it was", strong: "", begins: /^Leave A0 where it was for the cuts before/, glyph: "M4 8V5a4 4 0 0 1 8 0v3M3 8h10v6H3z" },
 ];
 

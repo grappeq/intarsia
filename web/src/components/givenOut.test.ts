@@ -87,6 +87,8 @@ describe("the lines before a run on the axis, as the core words them", () => {
     ["TYPE_ORIGIN", "Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.", "Origin: 4th axis, 0 and 0 typed"],
     ["CLEAR_LEVELLING", "Clear any levelling kept in the machine.", "Levelling cleared"],
     ["SET_A0", "Have A0 set with the bar as it first lay, the face first up level.", "A0 set. A rectangular bar: the face first up level"],
+    ["SPINDLE_AT_BACK", "Have the spindle at the back, behind the module, before the run starts and before the machine is homed or reset.", "Spindle at the back before a run, a homing or a reset"],
+    ["STRAIGHT_BACK", "From elsewhere those go in a slant, and the file first goes straight back: clear only from beside the bar out of the jaws.", "Started elsewhere: clear only from beside the bar"],
     ["KEEP_A0", "Leave A0 where it was for the cuts before: the bar not taken out, A0 not set again.", "A0 left where it was"],
   ];
 
@@ -95,8 +97,8 @@ describe("the lines before a run on the axis, as the core words them", () => {
     expect(byKind([sentence], KINDS, OTHER).map((g) => g.kind.title)).toEqual([title]);
   });
 
-  it("are the four of BEFORE_RUN and KEEP_A0, and come first in the core's order", () => {
-    expect(/pub const BEFORE_RUN: \[&str; 4\] = \[([^\]]*)\];/.exec(words)![1]).toBe(CORE.slice(0, 4).map((c) => c[0]).join(", "));
+  it("are the six of BEFORE_RUN and KEEP_A0, and come first in the core's order", () => {
+    expect(/pub const BEFORE_RUN: \[&str; 6\] = \[([^\]]*)\];/.exec(words)![1]).toBe(CORE.slice(0, 6).map((c) => c[0]).join(", "));
     expect(BEFORE_AXIS).toHaveLength(CORE.length);
     const stick = "\"Ø6\" must stick out 14 to 46 mm.";
     const texts = [...CORE.map((c) => c[1]), stick, "Something new."];

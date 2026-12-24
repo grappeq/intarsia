@@ -34,13 +34,21 @@ describe.skipIf(!existsSync(wasmFile))("the lines against the core", async () =>
     return JSON.parse(wasm.stepCuts(JSON.stringify(probe.project), probe.stepId)!).refused[0];
   };
 
+  it("says the line of the value asked about where the back, the collet's height and the housing's width are missing too", () => {
+    const project = onAxis();
+    const bare = { ...project, machine: { ...project.machine, holderDiameter: undefined, holderHeight: undefined, spindleDiameter: undefined, axis: undefined } };
+    const typed = { ...project, machine: { ...project.machine, holderDiameter: 20, axis: { axisBelowTop: 90 } } };
+    expect(line(bare, "holder")).toContain("diameter is not known");
+    expect(line(typed, "inChuck")).toContain("how far the bar sticks out");
+  });
+
   it("says of each missing value its own line, with all three missing", () => {
     const project = onAxis();
     const machine = { ...project.machine };
     delete machine.holderDiameter;
     const bare = { ...project, machine };
-    expect(line(bare, "axisBelowTop")).toContain("below the flat bottom of the nut that grips the tool");
-    expect(line(bare, "holder")).toContain("holder's diameter");
+    expect(line(bare, "axisBelowTop")).toContain("with Z fully up, is not known");
+    expect(line(bare, "holder")).toContain("diameter is not known");
     expect(line(bare, "inChuck")).toContain("how far the bar sticks out");
   });
 });
@@ -55,10 +63,10 @@ describe("the module's sizes", () => {
     expect(notMeasured(undefined, "axisBelowTop")).toBe(false);
   });
 
-  it("says where the axis is measured from: the nut that grips the tool", () => {
+  it("says where the axis is measured from: the collet", () => {
     expect(SIZE_ROWS.find((r) => r.size === "axisBelowTop")).toMatchObject({
-      label: "Axis below the tool nut, Z fully up",
-      spot: "From the flat bottom of the nut that grips the tool, where the tool comes out.",
+      label: "Axis below the collet, Z fully up",
+      spot: "From the flat bottom of the collet, where the tool comes out.",
     });
   });
 });

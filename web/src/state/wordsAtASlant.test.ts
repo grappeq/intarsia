@@ -67,7 +67,7 @@ describe("the turn's panel at a slant", () => {
   });
 
   it("says how it lies by the core's size", () => {
-    expect(axisFacts(30, "rectangular", [200, 71.9615, 64.641], true, false)[2]).toEqual({ label: "As it lies", text: "200 long, 72 wide, 64.6 tall" });
+    expect(axisFacts(30, "rectangular", [200, 71.9615, 64.641], false)[2]).toEqual({ label: "As it lies", text: "200 long, 72 wide, 64.6 tall" });
   });
 
   it("takes the core's answer for the angle of the turn alone", () => {

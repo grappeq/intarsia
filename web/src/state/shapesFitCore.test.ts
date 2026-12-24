@@ -139,10 +139,13 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
     it.each([12, 15])("margin %i: the top shapes go with the part and the steps cut where it is", async (margin) => {
       const a = await kit.app({ turns: false });
       // No step is cut on the axis until these sizes of the machine are typed.
+      // A narrow collet, and all of the bar out of the jaws: the cuts stand clear of the wall at the jaws.
       const typed = withAxisSize(a.now().project.machine, "axisBelowTop", 81);
       if (!("machine" in typed)) throw new Error(typed.refused);
-      a.send({ type: "setMachine", machine: { ...typed.machine, holderDiameter: 20 } });
-      await a.cmd("stock_set", { held: "axis", sticksOut: 78 });
+      const back = withAxisSize(typed.machine, "backY", -20);
+      if (!("machine" in back)) throw new Error(back.refused);
+      a.send({ type: "setMachine", machine: { ...back.machine, holderDiameter: 3, holderHeight: 20, spindleDiameter: 50 } });
+      await a.cmd("stock_set", { held: "axis", sticksOut: 80 });
       followed(a);
       await fit(a, margin);
       expect(a.now().project.base.held).toBe("axis");
