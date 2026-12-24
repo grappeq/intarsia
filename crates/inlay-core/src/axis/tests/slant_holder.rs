@@ -85,7 +85,8 @@ fn in_a_holder(steps: Vec<Step>, length: f64) -> Project {
     p.machine.axis.as_mut().unwrap().clearance = Some(0.5);
     (p.tools[0].flute_length, p.tools[0].length) = (None, Some(length));
     p.tools[0].cutting.iter_mut().for_each(|row| row.stepdown = 20.0);
-    (p.machine.holder_diameter, p.machine.min_grip) = (Some(20.0), Some(10.0));
+    over_the_bit(&mut p, 20.0, 20.0, 20.0);
+    p.machine.min_grip = Some(10.0);
     p.validate().unwrap();
     p
 }

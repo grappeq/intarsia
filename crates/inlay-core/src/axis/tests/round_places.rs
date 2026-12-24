@@ -90,32 +90,31 @@ fn least(p: Project) -> Option<f64> {
     least
 }
 
-/// The tip 4 below the crown is 20 - 4 = 16 over the axis. The holder, 10 in
-/// radius, reaches over the tailstock 3 mm off and must be 35 + 2 over the
-/// axis: 37 - 16 = 21. Beside the chuck, 25 + 2: 27 - 16 = 11.
+/// The tip 4 below the crown is 20 - 4 = 16 over the axis. The housing, 10
+/// in radius and 2 over the collet, reaches over the tailstock 3 mm off and
+/// must be 35 + 2 over the axis: 37 - 16 - 2 = 19. Beside the chuck, 25 + 2:
+/// 27 - 16 - 2 = 9.
 #[test]
 fn the_least_stick_out_beside_a_place_is_from_the_axis() {
-    let _open = no_walls();
     for degrees in [0.0, 180.0] {
-        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(57.0)), true)), Some(21.0));
-        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, from_x(HELD + 3.0)), false)), Some(11.0));
-        // Out of the holder's reach nothing is asked.
+        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(57.0)), true)), Some(19.0));
+        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, from_x(HELD + 3.0)), false)), Some(9.0));
+        // Out of the housing's reach nothing is asked.
         assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(47.0)), true)), Some(0.0));
     }
 }
 
 /// Off the middle the round of the tailstock is lower. The tool's middle is
 /// 32.4125 + 1.5875 up the page at its nearest, 14 off the middle, and at 57
-/// - 1.5875 along, 4.5875 before the tailstock. The rim of the holder, 10 in
+/// - 1.5875 along, 4.5875 before the tailstock. The rim of the housing, 10 in
 /// radius, is over the tailstock's end sqrt(10^2 - 4.5875^2) = 8.886 nearer
 /// the middle, 5.114 off it: sqrt(37^2 - 5.114^2) = 36.645 over the axis. The
-/// tip, 8 below the crown, is 12 over it: 24.645, and the rim just short of
-/// the end asks 0.004 more. Up to 24.65.
+/// tip, 8 below the crown, is 12 over it and the collet 2 under the housing:
+/// 22.645, and the rim just short of the end asks 0.004 more. Up to 22.65.
 #[test]
 fn the_least_stick_out_off_the_middle_is_less() {
-    let _open = no_walls();
     let outer = vec![[43.0, 32.4125], [57.0, 32.4125], [57.0, 38.0], [45.0, 37.0]];
-    assert_eq!(least(round(40.0, 0.0, 8.0, outer, true)), Some(24.65));
+    assert_eq!(least(round(40.0, 0.0, 8.0, outer, true)), Some(22.65));
 }
 
 /// The reach is from the axis: with the holder 180 over it with Z fully up

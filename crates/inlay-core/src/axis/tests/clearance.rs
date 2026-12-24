@@ -1,4 +1,4 @@
-//! A clearance however small still keeps the tool and the holder off the
+//! A clearance however small still keeps the tool and the housing off the
 //! chuck and the tailstock: what hits is refused at any, down to far less
 //! than a file is written to. On `run`'s bar, as in `places`.
 
@@ -67,21 +67,19 @@ fn a_pass_nearer_than_a_small_clearance_says_how_near() {
 }
 
 /// The tailstock's top is 35 over the axis and the tip 4.01: the bit sticks
-/// out 30.99 and the clearance, up to the next hundredth.
+/// out 28.99 and the clearance, up to the next hundredth, the housing 2 over
+/// the collet.
 #[test]
-fn the_holder_is_kept_off_the_tailstock_at_any_clearance() {
-    let _open = no_walls();
-    for (clearance, least) in [(2.0, 32.99), (0.01, 31.0), (0.002, 31.0), (0.001, 31.0), (0.0005, 31.0), (1e-5, 30.99)] {
+fn the_housing_is_kept_off_the_tailstock_at_any_clearance() {
+    for (clearance, least) in [(2.0, 30.99), (0.01, 29.0), (0.002, 29.0), (0.001, 29.0), (0.0005, 29.0), (1e-5, 28.99)] {
         let p = |length: f64| keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length, 120.0), clearance);
         assert_eq!(one(&build(&p(60.0), "cut", Part::Pocket).unwrap().stick_out), (Some(least), Some(50.0), true), "{clearance}");
-        let [why] = refused(&p(40.0)).try_into().unwrap();
-        assert!(why.starts_with(&format!("The holder of {} would hit the tailstock: ", name(&p(40.0)))), "{clearance}: {why}");
+        let [why] = refused(&p(38.0)).try_into().unwrap();
+        assert!(why.starts_with(&format!("The housing over {} would hit the tailstock: ", name(&p(38.0)))), "{clearance}: {why}");
     }
 }
 
 /// What is kept is said as it is, however small: neither 0 nor rounded up.
-/// The holder's words are of `the_holder_is_kept_off_the_tailstock`'s bit,
-/// which must stick out 30.99 and the clearance: 31 is too little for 0.015.
 #[test]
 fn a_small_clearance_is_said_as_it_is() {
     let _open = no_walls();
@@ -90,12 +88,18 @@ fn a_small_clearance_is_said_as_it_is() {
         p.steps[1] = contour("cut", DRAWN, Vec::new());
         assert_eq!(refused(&p), [format!("{} would hit the tailstock: {said} mm are kept off it.", name(&p))]);
     }
-    for (clearance, length) in [(0.015, 41.0), (0.002, 40.995)] {
+}
+
+/// Nor of the housing, over the bit of `the_housing_is_kept_off_the_tailstock`,
+/// which must stick out 28.99 and the clearance: 29 is too little for 0.015.
+#[test]
+fn a_small_clearance_is_said_of_the_housing_as_it_is() {
+    for (clearance, length) in [(0.015, 39.0), (0.002, 38.996)] {
         let p = keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length, 120.0), clearance);
-        let least = if clearance > 0.01 { "31.1" } else { "31" };
+        let least = if clearance > 0.01 { "29.1" } else { "29" };
         assert_eq!(
             refused(&p),
-            [format!("The holder of {} would pass nearer than the {clearance} mm kept off the tailstock: the bit must stick out at least {least} mm, but it is 41 mm long and the holder grips at least 10 mm.", name(&p))]
+            [format!("The housing over {} would pass nearer than the {clearance} mm kept off the tailstock: the bit must stick out at least {least} mm, but it is 39 mm long and the collet grips at least 10 mm.", name(&p))]
         );
     }
 }

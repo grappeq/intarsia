@@ -99,13 +99,17 @@ fn the_contradiction_stands_after_what_is_not_typed_and_before_the_bed() {
     // The axis no higher than the bed, and none of the rest said.
     p.machine.holder_above_bed = Some(1.0);
     p.machine.axis.as_mut().unwrap().axis_below_top = None;
-    p.machine.holder_diameter = None;
+    (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (None, None, None);
     p.base.held.bar_mut().unwrap().in_chuck = None;
     let why = |p: &Project| refusal(p, 0).unwrap();
     assert_eq!(why(&p), AXIS_BELOW_TOP);
     p.machine.axis.as_mut().unwrap().axis_below_top = Some(120.0);
     assert_eq!(why(&p), HOLDER);
     p.machine.holder_diameter = Some(20.0);
+    assert_eq!(why(&p), COLLET_STANDS_OUT);
+    p.machine.holder_height = Some(20.0);
+    assert_eq!(why(&p), HOUSING);
+    p.machine.spindle_diameter = Some(52.0);
     assert_eq!(why(&p), IN_CHUCK);
     p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
     p.base.held.bar_mut().unwrap().tailstock = false;

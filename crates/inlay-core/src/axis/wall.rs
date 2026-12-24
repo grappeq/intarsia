@@ -1,14 +1,16 @@
 //! What holds a bar at an end is a wall along the bar: on no move of a file,
-//! cut or rapid, at any height and any angle, is any of what moves with the
-//! spindle within one. The owner's rule: never pass over a chuck's jaws.
+//! cut or rapid, at any height and any angle, is the tool or the collet it
+//! comes out of within one. The owner's rule: never pass over a chuck's jaws.
 //!
 //! The first chuck's wall stands where its jaws' tips lie and goes outward
 //! without end; at the far end a second chuck's stands at its jaws' tips, a
 //! tailstock's at the bar's end, and where the bar's end is free there is
-//! none. The tool as wide as its widest, the holder and the spindle are each
-//! an upright cylinder about the tool's middle, whose nearest side is kept as
-//! far off a wall as the tool is off the chuck itself ([`super::Places`]). How
-//! high they stand is not asked. How far off a wall the tool's middle is to
+//! none. The tool as wide as its widest and the collet, which is the machine's
+//! holder, are each an upright cylinder about the tool's middle, whose nearest
+//! side is kept as far off a wall as the tool is off the chuck itself
+//! ([`super::Places`]). How high they stand is not asked. The spindle's housing
+//! over the collet does not count here: it may stand over what holds the bar,
+//! where it is high enough ([`crate::stick_out::OnAxis::keep_off`]). How far off a wall the tool's middle is to
 //! stay for that is worked out here alone ([`Reach`]): what is refused is told
 //! it, and a facing of all of the bar is laid by it ([`super::free_stretch`]).
 //!
@@ -17,7 +19,7 @@
 
 use super::{said, said_kept, widest};
 use crate::gcode::Segment;
-use crate::sim::{kept, over_a_bit, Holder, SAME};
+use crate::sim::{kept, Holder, SAME};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
 
@@ -42,7 +44,7 @@ pub(super) struct Wall {
     rule: &'static str,
 }
 
-/// The widest of what moves with the spindle, and how far its nearest side is
+/// The widest of what is kept off a wall, and how far its nearest side is
 /// kept off a wall.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Reach {
@@ -54,11 +56,11 @@ pub(super) struct Reach {
 
 impl Reach {
     /// Of `tool` held in `holder`, `keep` being kept off: the tool before the
-    /// holder and the holder before the spindle where they are as wide.
+    /// collet where they are as wide.
     pub(super) fn of(tool: &Tool, holder: Holder, keep: f64) -> Reach {
-        let [of, holder, spindle] = with_the_spindle(tool, holder);
-        let widest = [holder, spindle].into_iter().flatten().fold(of.unwrap_or(("", 0.0)), |a, b| if b.1 > a.1 { b } else { a });
-        Reach { of: widest.0, radius: widest.1, keep }
+        let [tool, collet] = kept_off(tool, holder);
+        let (of, radius) = if collet.1 > tool.1 { collet } else { tool };
+        Reach { of, radius, keep }
     }
 
     /// The least the tool's middle stays off a wall, mm: to a hundredth, up,
@@ -69,12 +71,11 @@ impl Reach {
     }
 }
 
-/// What moves with the spindle, as upright cylinders about the tool's middle:
-/// what each is, as the words before the tool's name, and how wide it is from
-/// there. The tool at its widest, the holder, and the spindle where it is known.
-fn with_the_spindle(tool: &Tool, holder: Holder) -> [Option<(&'static str, f64)>; 3] {
-    let [over, spindle] = over_a_bit(holder, tool.shank_diameter);
-    [Some(("", widest(tool) / 2.0)), over.map(|(radius, _)| ("The holder of ", radius)), spindle.map(|(radius, _)| ("The spindle over ", radius))]
+/// What is kept off a wall, as upright cylinders about the tool's middle: what
+/// each is, as the words before the tool's name, and how wide it is from
+/// there. The tool at its widest, and the collet, no narrower than the shank.
+fn kept_off(tool: &Tool, holder: Holder) -> [(&'static str, f64); 2] {
+    [("", widest(tool) / 2.0), ("The collet of ", holder.radius.max(tool.shank_diameter / 2.0))]
 }
 
 const TIPS: &str = "the jaws' tips";
@@ -126,9 +127,8 @@ impl Wall {
 
     /// What is wrong with a file that makes the moves `segments` with
     /// `tools`, held in `holder`, `keep` being kept off the wall: one line, of
-    /// what reaches the furthest in, the tool before the holder and the
-    /// holder before the spindle where they reach alike. None where all of it
-    /// keeps off. A tool the file does not name is not this check's to say.
+    /// what reaches the furthest in, the tool before the collet where they
+    /// reach alike. None where both keep off. A tool the file does not name is not this check's to say.
     pub(super) fn passed<'a>(
         &self,
         segments: impl IntoIterator<Item = &'a Segment>,
@@ -141,7 +141,7 @@ impl Wall {
         let mut worst: Option<(f64, &'static str, &Tool, f64)> = None;
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else { continue };
-            for (of, radius) in with_the_spindle(tool, holder).into_iter().flatten() {
+            for (of, radius) in kept_off(tool, holder) {
                 let side = self.off(s) - radius;
                 if side < worst.map_or(kept(keep), |worst| worst.0) {
                     worst = Some((side, of, tool, radius));

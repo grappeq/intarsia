@@ -104,8 +104,8 @@ enum Why {
     /// The cutting edges kept out of the collet, and the neck where the
     /// bit has one narrower than its shank: `neck`.
     Edges { neck: bool },
-    /// On the 4th axis, the holder or the spindle kept off the chuck or the
-    /// tailstock.
+    /// On the 4th axis, the spindle's housing kept off the chuck, the
+    /// tailstock or the second chuck.
     Place,
 }
 

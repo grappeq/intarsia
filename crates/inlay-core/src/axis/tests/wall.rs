@@ -1,7 +1,7 @@
 //! The wall of the chuck by the headstock: no cut and no rapid of a file goes
 //! past the jaws' tips, nor nearer them than is kept, at any height, at any
 //! angle. On `run`'s bar, 60.04 long, 44.03 deep and 16.02 thick, cut 4 deep
-//! with a bit 3.175 across in a holder no wider: its middle stays 3.5875 off
+//! with a bit 3.175 across in a collet no wider: its middle stays 3.5875 off
 //! the jaws' tips. That a file was given before is asked with the walls left
 //! out ([`super::no_walls`]).
 
@@ -167,8 +167,8 @@ pub(super) fn cuts() -> Vec<(String, Project)> {
     all.into_iter().map(|(what, p)| (what, low_ends(p))).collect()
 }
 
-/// The tool `p`'s step cuts with, which is the widest there is of what moves
-/// with the spindle here: half of it and the 2 mm.
+/// The tool `p`'s step cuts with, which is the widest there is of what is kept
+/// off a wall here: half of it and the 2 mm.
 pub(super) fn bound(p: &Project) -> (String, f64) {
     let built = build(p, &p.steps[1].id, Part::Pocket).unwrap();
     let [ProgramTool { tool, .. }] = built.program.tools.as_slice() else { panic!() };

@@ -2,7 +2,7 @@
 //! ([`crate::axis::wall`]) asks for the walls to be left out while it runs:
 //!
 //! - what is said of a chuck as wide and as high as it is, of the bar in its
-//!   jaws, and of how far a bit sticks out over it. These checks stand behind
+//!   jaws, and of a collet over it. These checks stand behind
 //!   the wall as they were, and are held here to what they said before it.
 //!
 //! Only a test can: outside of them the walls always stand.

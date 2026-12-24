@@ -5,7 +5,6 @@
 //! `turn::tests::flat`, 40 long, its hole 13 along it.
 
 use std::rc::Rc;
-use super::no_walls::no_walls;
 
 use super::rapids::{keeps, of_a_place};
 use super::rapids_drawn::with_a_row_for_the_v_bit;
@@ -35,7 +34,7 @@ fn held_by(p: &Project, in_chuck: f64, tailstock: bool) -> Project {
     let mut p = p.clone();
     let bar = p.base.held.bar_mut().unwrap();
     (bar.in_chuck, bar.tailstock) = (Some(in_chuck), tailstock);
-    p.machine.holder_diameter = Some(20.0);
+    over_the_bit(&mut p, 3.0, 2.0, 20.0);
     p.validate().unwrap();
     p
 }
@@ -119,37 +118,31 @@ fn at_the_quarters(size: [f64; 3], quarters: [(f64, Face); 2]) {
 
 #[test]
 fn every_kind_of_step_on_a_part_keeps_its_rapids_up() {
-    let _open = no_walls();
     at_the_quarters(BAR, UP);
 }
 
 #[test]
 fn every_kind_of_step_on_a_part_keeps_its_rapids_up_turned_over() {
-    let _open = no_walls();
     at_the_quarters(BAR, OVER);
 }
 
 #[test]
 fn every_kind_of_step_on_a_part_keeps_its_rapids_up_in_a_bar_wider_than_the_chuck() {
-    let _open = no_walls();
     at_the_quarters(WIDE, UP);
 }
 
 #[test]
 fn every_kind_of_step_on_a_part_keeps_its_rapids_up_in_a_bar_wider_than_the_chuck_turned_over() {
-    let _open = no_walls();
     at_the_quarters(WIDE, OVER);
 }
 
 #[test]
 fn every_kind_of_step_on_a_part_keeps_its_rapids_up_in_a_round_bar() {
-    let _open = no_walls();
     at_the_quarters(ROUND, UP);
 }
 
 #[test]
 fn every_kind_of_step_on_a_part_keeps_its_rapids_up_in_a_round_bar_turned_over() {
-    let _open = no_walls();
     at_the_quarters(ROUND, OVER);
 }
 
@@ -171,19 +164,16 @@ fn down_to_a_leaning_part(leans: f64, size: [f64; 3]) {
 
 #[test]
 fn a_pocket_down_to_a_leaning_part_keeps_its_rapids_up() {
-    let _open = no_walls();
     down_to_a_leaning_part(30.0, BAR);
 }
 
 #[test]
 fn a_pocket_down_to_a_leaning_part_keeps_its_rapids_up_in_a_bar_wider_than_the_chuck() {
-    let _open = no_walls();
     down_to_a_leaning_part(30.0, WIDE);
 }
 
 #[test]
 fn a_pocket_down_to_a_steep_part_keeps_its_rapids_up_in_a_wide_round_bar() {
-    let _open = no_walls();
     down_to_a_leaning_part(57.0, WIDE_ROUND);
 }
 
@@ -207,54 +197,48 @@ const FURTHER: [Way; 2] = [Way { degrees: 120.0, up: Up::PlusY, turn: 180.0, at:
 
 #[test]
 fn a_drilling_and_a_pocket_at_a_slant_keep_their_rapids_up() {
-    let _open = no_walls();
     ways_at_a_slant(&ways()[..3], BAR);
 }
 
 #[test]
 fn a_drilling_and_a_pocket_at_further_slants_keep_their_rapids_up() {
-    let _open = no_walls();
     ways_at_a_slant(&ways()[3..], BAR);
     ways_at_a_slant(&FURTHER, BAR);
 }
 
 #[test]
 fn a_drilling_and_a_pocket_at_a_slant_keep_their_rapids_up_in_a_round_bar() {
-    let _open = no_walls();
     ways_at_a_slant(&ways()[..3], ROUND);
 }
 
 #[test]
 fn a_drilling_and_a_pocket_at_further_slants_keep_their_rapids_up_in_a_round_bar() {
-    let _open = no_walls();
     ways_at_a_slant(&ways()[3..], ROUND);
     ways_at_a_slant(&FURTHER, ROUND);
 }
 
 #[test]
 fn a_drilling_and_a_pocket_at_a_slant_keep_their_rapids_up_in_a_bar_wider_than_the_chuck() {
-    let _open = no_walls();
     [30.0, 112.5].map(|degrees| at_a_slant(way(degrees, WIDE), WIDE));
 }
 
 #[test]
 fn a_drilling_and_a_pocket_at_a_slant_keep_their_rapids_up_in_a_wide_round_bar() {
-    let _open = no_walls();
     [201.0, 337.5].map(|degrees| at_a_slant(way(degrees, WIDE_ROUND), WIDE_ROUND));
 }
 
-/// A facing at a slant reaches over all of the bar: it is built with none of
-/// it in the jaws alone.
+/// A facing at a slant is laid beside the jaws, the housing over them, with
+/// none of the bar in them and with some.
 #[test]
 fn a_facing_at_a_slant_keeps_its_rapids_up() {
-    let _open = no_walls();
     for size in [WIDE, WIDE_ROUND] {
         for degrees in [30.0, 101.5, 210.0, 337.5] {
             let p = held(way(degrees, size), size);
             let p = |in_chuck: f64| with(&held_by(&p, in_chuck, false), vec![turn_to("t", degrees), facing("f", 2.0)]);
             let of = |p: &Project| preview_given(p, "f", Part::Pocket, &Parts::none()).map(|seen| seen.built);
-            keeps(&p(0.0), &of(&p(0.0)).unwrap(), true, &format!("{size:?} {degrees}"));
-            assert!(of_a_place(&of(&p(9.0)).unwrap_err()));
+            for in_chuck in [0.0, 9.0] {
+                keeps(&p(in_chuck), &of(&p(in_chuck)).unwrap(), true, &format!("{size:?} {degrees} {in_chuck}"));
+            }
         }
     }
 }

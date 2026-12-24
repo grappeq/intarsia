@@ -75,6 +75,9 @@ mod wall;
 mod wall_facing;
 mod wall_far_end;
 mod wall_holder;
+mod wall_housing;
+mod wall_housing_joined;
+mod wall_housing_unsaid;
 mod words;
 
 /// A turn to an angle, as a step.
@@ -90,13 +93,20 @@ fn bar(steps: Vec<Step>) -> Project {
     p
 }
 
-/// `p` with the one size of the module that has no default typed, and the
-/// holder's diameter: without either no step that cuts is built on the axis.
-/// The axis is far enough down for the bits of these tests to be lifted over
-/// the tailstock and the largest bar, and the holder is no wider than they
-/// are, so that on bars this short it is the bit that comes first to a wall.
+/// `p` with the one size of the module that has no default typed, and those
+/// of what stands over a bit: without any of them no step that cuts is built
+/// on the axis. The axis is far enough down for the bits of these tests to be
+/// lifted over the tailstock and the largest bar, and the collet is no wider
+/// than they are, so that on bars this short it is the bit that comes first to
+/// a wall. Nor is the housing, which so is over nothing the bit is not over.
 fn sized(mut p: Project) -> Project {
     p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
-    p.machine.holder_diameter = Some(3.0);
+    over_the_bit(&mut p, 3.0, 20.0, 3.0);
     p
+}
+
+/// `p` with a collet `collet` across whose bottom is `below` under a housing
+/// `housing` across.
+pub(crate) fn over_the_bit(p: &mut Project, collet: f64, below: f64, housing: f64) {
+    (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(collet), Some(below), Some(housing));
 }

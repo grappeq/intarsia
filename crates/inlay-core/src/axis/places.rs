@@ -61,7 +61,8 @@ pub(crate) struct Places {
     /// How far over the axis the holder's underside is with Z fully up, mm.
     pub(crate) top: f64,
     /// The walls of the chuck, the tailstock and the second chuck, and the
-    /// holder that is kept off them beside the tool.
+    /// collet that is kept off them beside the tool, with the housing over it,
+    /// which is not.
     walls: [Option<Wall>; 3],
     holder: Holder,
     /// What of the bar the jaws hold, the chuck's and a second one's.
@@ -128,6 +129,11 @@ impl Places {
         if let Some(why) = far_end::unsaid(project) {
             return Err(why);
         }
+        // Of a housing not known the holder would say there is none.
+        if let Some(why) = super::unsaid_over_the_bit(&project.machine) {
+            return Err(why.into());
+        }
+        let holder = crate::stick_out::holder_of(&project.machine).ok_or(HOLDER)?;
         let long = size[0];
         let (mut tailstock, mut second_chuck, mut in_second) = (None, None, None);
         let mut walls = [Some(Wall::chuck(in_chuck)), None, None];
@@ -155,7 +161,7 @@ impl Places {
             walls: if super::tests::no_walls::left_out() { [None; 3] } else { walls },
             #[cfg(not(test))]
             walls,
-            holder: crate::stick_out::holder_of(&project.machine).ok_or(HOLDER)?,
+            holder,
             held: [Some(Stretch { from: 0.0, to: in_chuck, long: in_chuck, jaws: JAWS }), in_second],
             across: size[1],
             high: size[2],

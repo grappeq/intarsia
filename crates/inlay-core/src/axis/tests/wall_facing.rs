@@ -43,9 +43,10 @@ fn faced(shape: BarShape, degrees: f64, end: End) -> Project {
     p
 }
 
-/// `p` in a holder `holder` across under a spindle `spindle` across.
-fn under(mut p: Project, holder: f64, spindle: Option<f64>) -> Project {
-    (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(holder), Some(20.0), spindle);
+/// `p` in a collet `collet` across, 20 under a housing `housing` across, or
+/// one no wider than the collet.
+fn under(mut p: Project, collet: f64, housing: Option<f64>) -> Project {
+    over_the_bit(&mut p, collet, 20.0, housing.unwrap_or(collet));
     p.validate().unwrap();
     p
 }
@@ -79,15 +80,15 @@ fn read(p: &Project, gcode: &str) -> [f64; 2] {
 const SHAPES: [BarShape; 2] = [BarShape::Rectangular, BarShape::Round];
 const ANGLES: [f64; 6] = [0.0, 90.0, 180.0, 270.0, 30.0, 247.5];
 
-/// However the bar is held and turned, and whatever moves with the spindle is
-/// the widest: every X of the file keeps half of that and the 2 mm off each
+/// However the bar is held and turned, whichever of the bit and the collet is
+/// the wider, and however wide the housing: every X of the file keeps half of that and the 2 mm off each
 /// wall, comes that near, and goes past a free end as far as it did.
 #[test]
 fn a_facing_of_all_of_the_bar_stays_between_the_walls() {
     for shape in SHAPES {
         for degrees in ANGLES {
             for end in [End::Free, End::Tailstock, End::Second] {
-                for (holder, spindle, widest) in [(3.0, None, 3.175), (20.0, None, 20.0), (20.0, Some(33.0), 33.0)] {
+                for (holder, spindle, widest) in [(3.0, None, 3.175), (20.0, None, 20.0), (20.0, Some(33.0), 20.0), (3.0, Some(60.0), 3.175)] {
                     let p = under(faced(shape, degrees, end), holder, spindle);
                     let file = built(&p);
                     assert_eq!(file.gcode, built(&p).gcode);
@@ -217,9 +218,11 @@ fn a_stretch_too_short_to_face_is_refused_and_says_how_long_it_is() {
                 (at(End::Free, 3.6), None),
                 (stopping(at(End::Free, 5.0), FacingStop::Inside, Pattern::Raster), Some(("5", String::new(), "5.19", CHUCK))),
                 (stopping(at(End::Free, 5.19), FacingStop::Inside, Pattern::Offset), None),
-                (under(at(End::Second, 24.0), 20.0, None), Some(("24", "the holder of ".into(), "24.01", two))),
+                (under(at(End::Second, 24.0), 20.0, None), Some(("24", "the collet of ".into(), "24.01", two))),
                 (under(at(End::Second, 24.01), 20.0, None), None),
-                (under(at(End::Second, 30.0), 20.0, Some(33.0)), Some(("30", "the spindle over ".into(), "37.01", two))),
+                // The housing shortens nothing.
+                (under(at(End::Second, 24.0), 20.0, Some(33.0)), Some(("24", "the collet of ".into(), "24.01", two))),
+                (under(at(End::Second, 24.01), 20.0, Some(33.0)), None),
             ];
             for (p, want) in cases {
                 let t = timeline(&p).unwrap();

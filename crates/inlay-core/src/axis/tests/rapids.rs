@@ -1,4 +1,4 @@
-//! No rapid of a file on the axis takes the tool, or its holder, into or near
+//! No rapid of a file on the axis takes the tool, or what stands over it, into or near
 //! the chuck, the tailstock or the stretch of the bar in the jaws: the rule
 //! every such file keeps, read from its text and held against the places as
 //! they are worked out here by hand.
@@ -14,7 +14,7 @@
 //! - At a change of tool, a turn and the file's end the tool is up.
 //!
 //! [`keeps`] asks all three of a file, and beside them, with no regard to
-//! them, what the tool and its holder meet on every rapid. The kinds of step
+//! them, what the tool, its collet and the housing meet on every rapid. The kinds of step
 //! are in `rapids_drawn` and `rapids_tied`, joined files in `rapids_joined`,
 //! and what a file is refused for that breaks the rule in `rapids_said`.
 
@@ -43,6 +43,9 @@ struct There {
     chuck: f64,
     tailstock: Option<f64>,
     keep: f64,
+    /// The collet and the housing: the radius of each, and how far over the
+    /// collet's bottom it begins.
+    over: [(f64, f64); 2],
 }
 
 impl There {
@@ -59,6 +62,7 @@ impl There {
             chuck: axis.chuck_diameter.unwrap_or(50.0) / 2.0,
             tailstock: bar.tailstock.then(|| axis.tailstock_diameter.unwrap_or(70.0) / 2.0),
             keep: axis.clearance.unwrap_or(2.0),
+            over: [(p.machine.holder_diameter.unwrap() / 2.0, 0.0), (p.machine.spindle_diameter.unwrap() / 2.0, p.machine.holder_height.unwrap())],
         }
     }
 
@@ -120,15 +124,15 @@ fn under(r: f64, [x, y, _]: P3) -> impl Iterator<Item = (f64, [f64; 2])> {
     })
 }
 
-/// What a tool that stands with its tip at `at`, sticking out `out` of a
-/// holder 20 across, meets there.
+/// What a tool that stands with its tip at `at`, sticking out `out` of its
+/// collet, meets there, the housing over it too.
 fn meets(there: &There, degrees: f64, tool: &Tool, out: f64, at: P3) -> Option<&'static str> {
     let z = at[2];
     let widest = tool.diameter.max(tool.shank_diameter) / 2.0;
     if under(widest, at).any(|(_, [x, y])| there.near([x, y, z]) < there.keep - OFF) {
         return Some("the tool near a place");
     }
-    if under(10.0, at).any(|(_, [x, y])| there.near([x, y, z + out]) < there.keep - OFF) {
+    if there.over.iter().any(|(r, up)| under(*r, at).any(|(_, [x, y])| there.near([x, y, z + out + up]) < there.keep - OFF)) {
         return Some("the holder near a place");
     }
     let up = |r: f64| tool.underside_height(r).unwrap_or(0.0);
@@ -139,7 +143,8 @@ fn meets(there: &There, degrees: f64, tool: &Tool, out: f64, at: P3) -> Option<&
     if under(tool.shank_diameter / 2.0, at).any(|(_, [x, y])| there.in_the_held(degrees, [x, y, z + begins])) {
         return Some("the shank in the held bar");
     }
-    under(10.0, at).any(|(_, [x, y])| there.in_the_held(degrees, [x, y, z + out])).then_some("the holder in the held bar")
+    let in_the_held = |(r, up): &(f64, f64)| under(*r, at).any(|(_, [x, y])| there.in_the_held(degrees, [x, y, z + out + up]));
+    there.over.iter().any(in_the_held).then_some("the holder in the held bar")
 }
 
 /// How many rapids of a file go across, and how many end below the height of
@@ -235,7 +240,7 @@ pub(super) fn of_a_place(why: &[String]) -> bool {
 /// 30 = 11.553 across.
 #[test]
 fn the_bar_as_it_is_worked_out_here() {
-    let there = |round| There { held: 10.0, long: 120.0, deep: 44.0, thick: 30.0, round, chuck: 25.0, tailstock: Some(35.0), keep: 2.0 };
+    let there = |round| There { held: 10.0, long: 120.0, deep: 44.0, thick: 30.0, round, chuck: 25.0, tailstock: Some(35.0), keep: 2.0, over: [(1.5, 0.0), (10.0, 2.0)] };
     let bar = there(false);
     let near = |got: Option<f64>, want: f64| assert!((got.unwrap() - want).abs() < 1e-3, "{got:?} {want}");
     near(bar.top(0.0, 21.9), 15.0);

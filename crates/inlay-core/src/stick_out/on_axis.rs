@@ -5,14 +5,18 @@
 //! high as the bar lies. How high the holder stands over the bed bounds no
 //! stick-out there. Beside what bounds a bit on the bed:
 //!
-//! - The holder, and the spindle, keep off the chuck and the tailstock, or
-//!   the second chuck in its place, as far as the tool does, on every move ([`OnAxis::keep_off`]). It is known
-//!   as the file is built, with nothing simulated.
+//! - The spindle's housing keeps off the chuck and the tailstock, or the
+//!   second chuck in its place, as far as the tool does, on every move
+//!   ([`OnAxis::keep_off`]): where it is over one it passes high enough over
+//!   it, or the bit must stick out further. It is known as the file is built,
+//!   with nothing simulated. The collet, which is the machine's holder, is
+//!   asked the same, but a file whose collet is over one of them is refused
+//!   before for its wall ([`Places::too_near`]).
 //! - A tool put in goes across with Z fully up, over the bar, the chuck and
 //!   what the far end is on, and keeps as much off the widest of them.
 
 use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, holder_of, mm, up, Bounds, Cap, Why};
-use crate::axis::{said_kept, Places, Widest, HOLDER, JAWS, SECOND_JAWS};
+use crate::axis::{said_kept, unsaid_over_the_bit, Places, Widest, HOLDER, JAWS, SECOND_JAWS};
 use crate::gcode::Segment;
 use crate::project::Machine;
 use crate::sim::{over_a_bit, SAME};
@@ -21,7 +25,7 @@ use crate::toolpath::ProgramTool;
 /// The material, in words.
 const BAR: &str = "bar";
 
-/// Which of the places the holder is kept off.
+/// Which of the places the collet and the housing are kept off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Off {
     Chuck,
@@ -32,8 +36,10 @@ enum Off {
 /// What stands over a bit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Over {
-    Holder,
-    Spindle,
+    /// The machine's holder.
+    Collet,
+    /// The machine's spindle.
+    Housing,
 }
 
 /// What one of them asks of one bit to keep off one of the places.
@@ -69,8 +75,8 @@ pub(crate) struct OnAxis {
     widest: (Widest, f64),
     /// How much is kept off the chuck, the tailstock and the second chuck.
     keep: f64,
-    /// What each tool must stick out for its holder and the spindle to keep
-    /// off them.
+    /// What each tool must stick out for its collet and the housing over it to
+    /// keep off them.
     asked: Vec<Asked>,
 }
 
@@ -89,6 +95,10 @@ impl OnAxis {
         tools: &[ProgramTool],
         machine: &Machine,
     ) -> Result<(), Vec<String>> {
+        // A housing not known could pass over a place unseen.
+        if let Some(why) = unsaid_over_the_bit(machine) {
+            return Err(vec![why.to_string()]);
+        }
         let holder = holder_of(machine).ok_or_else(|| vec![HOLDER.to_string()])?;
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
@@ -96,7 +106,7 @@ impl OnAxis {
             };
             for (place, off) in [(Some(places.chuck), Off::Chuck), (places.tailstock, Off::Tailstock), (places.second_chuck, Off::SecondChuck)] {
                 let Some(place) = place else { continue };
-                for (one, over) in over_a_bit(holder, tool.shank_diameter).into_iter().zip([Over::Holder, Over::Spindle]) {
+                for (one, over) in over_a_bit(holder, tool.shank_diameter).into_iter().zip([Over::Collet, Over::Housing]) {
                     let Some(one) = one else { continue };
                     let known = self.asked.iter().position(|a| (a.number, a.over, a.off) == (s.tool, over, off));
                     let (than, hits) = known.map_or((0.0, 0.0), |k| (self.asked[k].least, self.asked[k].clear));
@@ -116,8 +126,8 @@ impl OnAxis {
         Ok(())
     }
 
-    /// The least that tool `number` must stick out for its holder and the
-    /// spindle to keep off the places no tool goes, where either comes near
+    /// The least that tool `number` must stick out for its collet and the
+    /// housing to keep off the places no tool goes, where either comes near
     /// one.
     pub(super) fn least(&self, number: u32) -> Option<(f64, Why)> {
         self.most_asked(number, |asked| asked.least).map(|asked| (asked.least, Why::Place))
@@ -135,11 +145,11 @@ impl OnAxis {
     fn too_near(&self, number: u32, name: &str, most: f64) -> String {
         let hits = self.most_asked(number, |asked| asked.clear).filter(|asked| asked.clear > most);
         let Some(asked) = hits.or_else(|| self.most_asked(number, |asked| asked.least)) else {
-            return format!("Internal error: nothing keeps the holder of \"{name}\" off the chuck, the tailstock or the second chuck.");
+            return format!("Internal error: nothing keeps the collet of \"{name}\" or the housing off the chuck, the tailstock or the second chuck.");
         };
         let what = match asked.over {
-            Over::Holder => format!("The holder of \"{name}\""),
-            Over::Spindle => format!("The spindle over \"{name}\""),
+            Over::Collet => format!("The collet of \"{name}\""),
+            Over::Housing => format!("The housing over \"{name}\""),
         };
         let off = asked.off.words();
         match hits {
@@ -177,7 +187,7 @@ impl OnAxis {
             ),
             Cap::Grip { length, grip } => match why {
                 Why::Place if !none => {
-                    let grips = grip.map_or(String::new(), |grip| format!(" and the holder grips at least {} mm", mm(grip)));
+                    let grips = grip.map_or(String::new(), |grip| format!(" and the collet grips at least {} mm", mm(grip)));
                     format!("but it is {} mm long{grips}", mm(length))
                 }
                 // Nothing of the bed in what is said of these.

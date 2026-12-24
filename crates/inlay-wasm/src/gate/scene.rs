@@ -66,6 +66,8 @@ fn scene(on_axis: bool) -> Value {
         project["base"]["inChuck"] = json!(8.0);
         project["machine"]["axis"] = json!({ "axisBelowTop": 60.0 });
         project["machine"]["holderDiameter"] = json!(20.0);
+        project["machine"]["holderHeight"] = json!(30.0);
+        project["machine"]["spindleDiameter"] = json!(60.0);
     }
     project
 }

@@ -65,22 +65,30 @@ fn the_stock_of_a_round_bar_has_the_back_edges_hole() {
     }
 }
 
-/// The jaws end 10 along the bar and the tool is 5 across. Over them the
-/// holder must be 27 over the axis and the tip is 9.5 under it.
+/// The hole of the back edge drilled at `x` along the bar, its end mill
+/// `length` long.
+fn drilled_at(x: f64, length: f64) -> Project {
+    let p = held_from(Way { at: [x - 13.0, 9.0], ..OFF }, ROUND, &[Face::Back], &[]);
+    let mut p = with(&p, vec![turn_to("t", 90.0), drilling(&p)]);
+    bit(&mut p, length);
+    p
+}
+
+/// The jaws end 10 along the bar and the tool is 5 across.
 #[test]
 fn the_back_edges_hole_on_a_round_bar_is_kept_off_the_chuck() {
     let _open = no_walls();
-    let at = |x: f64, length: f64| {
-        let p = held_from(Way { at: [x - 13.0, 9.0], ..OFF }, ROUND, &[Face::Back], &[]);
-        let mut p = with(&p, vec![turn_to("t", 90.0), drilling(&p)]);
-        bit(&mut p, length);
-        p
-    };
-    assert_eq!(refused(&at(13.3, 50.0)), ["\"Ø5 End mill\" passes 0.8 mm from the chuck's jaws, and 2 mm are kept off them."]);
-    let least = made(&at(15.0, 50.0), "drill").stick_out[0].least.unwrap();
-    assert!((least - 36.5).abs() < 0.011, "{least}");
+    assert_eq!(refused(&drilled_at(13.3, 50.0)), ["\"Ø5 End mill\" passes 0.8 mm from the chuck's jaws, and 2 mm are kept off them."]);
+}
+
+/// Over the jaws the housing must be 27 over the axis, 2 over the collet, and
+/// the tip is 9.5 under it.
+#[test]
+fn over_the_back_edges_hole_the_housing_is_kept_off_the_chuck() {
+    let least = made(&drilled_at(15.0, 50.0), "drill").stick_out[0].least.unwrap();
+    assert!((least - 34.5).abs() < 0.011, "{least}");
     assert_eq!(
-        refused(&at(15.0, 45.0)),
-        ["The holder of \"Ø5 End mill\" would pass nearer than the 2 mm kept off the chuck's jaws: the bit must stick out at least 36.5 mm, but it is 45 mm long and the holder grips at least 10 mm."]
+        refused(&drilled_at(15.0, 43.0)),
+        ["The housing over \"Ø5 End mill\" would pass nearer than the 2 mm kept off the chuck's jaws: the bit must stick out at least 34.5 mm, but it is 43 mm long and the collet grips at least 10 mm."]
     );
 }

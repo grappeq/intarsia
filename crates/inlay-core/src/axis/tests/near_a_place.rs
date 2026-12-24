@@ -62,19 +62,19 @@ fn a_pocket_with_a_round_end_near_the_chuck_is_held_by_the_middle_of_the_curve()
 }
 
 /// The way from one side to the next is held as every move is. A built part
-/// goes there at the height of travel, where the holder is over everything:
+/// goes there at the height of travel, where the housing is over everything:
 /// here the second side comes down beside the tailstock on its way to its
 /// pocket, as no step does, and that alone asks what the file says.
 ///
 /// At 90 the bar is 44.03 high: the tip at -10 is 12.015 over the axis, 5 mm
-/// from the tailstock, and the holder, 10 in radius, must be 37 over it:
-/// 24.985. Read as of the side at 0, 16.02 high, it would be 38.99.
+/// from the tailstock, and the housing, 10 in radius and 2 over the collet,
+/// must be 37 over it: 22.985. Read as of the side at 0, 16.02 high, it would
+/// be 36.99.
 #[test]
-fn only_a_move_between_two_sides_asks_for_the_holder_to_be_over_the_tailstock() {
-    let _open = no_walls();
+fn only_a_move_between_two_sides_asks_for_the_housing_to_be_over_the_tailstock() {
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 4.0)]);
     p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), tailstock: true, ..Bar::default() });
-    // Its middle, 13 mm and more from either end, out of the holder's reach.
+    // Its middle, 13 mm and more from either end, out of the housing's reach.
     for region in &mut p.design.as_mut().unwrap().regions {
         region.outer = vec![[22.0, 3.0], [36.0, 4.5], [34.0, 12.0], [23.0, 13.0]];
     }
@@ -97,12 +97,12 @@ fn only_a_move_between_two_sides_asks_for_the_holder_to_be_over_the_tailstock() 
     let detour = [[x, 8.01, up], [x, 8.01, -10.0], [x, 8.01, up]].map(|to| Move::Rapid { to });
     low.program.moves.splice(there..there, detour);
     let joined = file(&low);
-    assert_eq!(one(&joined.stick_out), (Some(24.99), Some(50.0), true));
+    assert_eq!(one(&joined.stick_out), (Some(22.99), Some(50.0), true));
     // The bit too short for it, the file is refused, and neither side alone.
     let mut short = p.clone();
-    short.tools[0].length = Some(34.0);
+    short.tools[0].length = Some(32.0);
     let own = ["top", "back"].map(|id| build(&short, id, Part::Pocket).unwrap());
     (low.program.tools, low.machine) = (own[1].program.tools.clone(), own[1].machine.clone());
     let why = join_at(&short, &[("top", &own[0]), ("back", &low)], &[0, 2], 0, "stock").unwrap_err();
-    assert_eq!(why, [format!("The holder of {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 25 mm, but it is 34 mm long and the holder grips at least 10 mm.", name(&short))]);
+    assert_eq!(why, [format!("The housing over {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 23 mm, but it is 32 mm long and the collet grips at least 10 mm.", name(&short))]);
 }

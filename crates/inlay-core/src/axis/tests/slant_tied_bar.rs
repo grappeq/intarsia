@@ -1,5 +1,5 @@
 //! A part's hole drilled at a slant, held against what is about it: the chuck
-//! and the tailstock, the holder over them and over the bar as it stands
+//! and the tailstock, the housing over them and over the bar as it stands
 //! turned, the height of travel, the bar's own underside, and a part that is
 //! no longer where its shapes are. The part, the bar and the hand-worked
 //! places are `slant_tied`'s.
@@ -21,11 +21,13 @@ fn drilled_at(x: f64, size: [f64; 3]) -> Project {
 }
 
 /// The drilling's end mill `length` long, of which 10 are gripped, and of
-/// its edges nothing known, which else ask to be out of the holder.
+/// its edges nothing known, which else ask to be out of the holder. The
+/// collet, no wider than the mill, stands 2 out of a housing 20 across.
 pub(super) fn bit(p: &mut Project, length: f64) {
     let tool = p.tools.iter_mut().find(|t| t.id == "t-5").unwrap();
     (tool.flute_length, tool.length) = (None, Some(length));
-    (p.machine.holder_diameter, p.machine.min_grip) = (Some(20.0), Some(10.0));
+    over_the_bit(p, 3.0, 2.0, 20.0);
+    p.machine.min_grip = Some(10.0);
 }
 
 /// What the drilling says instead of a file, alone and in the list.
@@ -51,23 +53,22 @@ fn a_hole_at_a_slant_near_the_jaws_gives_no_file() {
     }
 }
 
-/// Over the jaws the holder, 10 in radius, must be 27 over the axis, and the
-/// tip goes 3 + cos 30 under it: 30.87 of the bit.
+/// Over the jaws the housing, 10 in radius, must be 27 over the axis, and the
+/// tip goes 3 + cos 30 under it: 30.87 less the 2 the collet stands out.
 #[test]
-fn the_holder_over_the_jaws_is_kept_off_them_at_a_slant() {
-    let _open = no_walls();
+fn the_housing_over_the_jaws_is_kept_off_them_at_a_slant() {
     let at = |x: f64, length: f64| {
         let mut p = drilled_at(x, BAR);
         bit(&mut p, length);
         p
     };
     let least = made(&at(15.0, 50.0), "drill").stick_out[0].least.unwrap();
-    assert!((least - (30.0 + 0.75f64.sqrt())).abs() < 0.011, "{least}");
+    assert!((least - (28.0 + 0.75f64.sqrt())).abs() < 0.011, "{least}");
     assert_eq!(
-        refused(&at(15.0, 40.0)),
-        ["The holder of \"Ø5 End mill\" would pass nearer than the 2 mm kept off the chuck's jaws: the bit must stick out at least 30.9 mm, but it is 40 mm long and the holder grips at least 10 mm."]
+        refused(&at(15.0, 38.0)),
+        ["The housing over \"Ø5 End mill\" would pass nearer than the 2 mm kept off the chuck's jaws: the bit must stick out at least 28.9 mm, but it is 38 mm long and the collet grips at least 10 mm."]
     );
-    // Where the holder does not reach over them nothing is asked for them.
+    // Where the housing does not reach over them nothing is asked for them.
     assert_eq!(made(&at(33.0, 40.0), "drill").stick_out[0].least, Some(0.0));
 }
 
@@ -88,12 +89,11 @@ fn a_hole_at_a_slant_near_the_tailstock_gives_no_file() {
     made(&at(2.1), "drill");
 }
 
-/// Over the tailstock, 35 in radius, the holder must be 37 over the axis, and
-/// the tip goes 3 + cos 30 under it: 40.87 of the bit, on either bar. The
-/// holder, 10 in radius, is 2 clear of the tailstock from 12 off it on.
+/// Over the tailstock, 35 in radius, the housing must be 37 over the axis, and
+/// the tip goes 3 + cos 30 under it: 40.87 less 2 of the bit, on either bar.
+/// The housing, 10 in radius, is 2 clear of the tailstock from 12 off it on.
 #[test]
-fn the_holder_over_the_tailstock_is_kept_off_it_at_a_slant() {
-    let _open = no_walls();
+fn the_housing_over_the_tailstock_is_kept_off_it_at_a_slant() {
     for size in [BAR, ROUND] {
         let at = |off: f64, length: f64| {
             let p = held(Way { at: [20.0, 9.0], lift: PLAIN.lift + (size[2] - BAR[2]) / 2.0, ..PLAIN }, size);
@@ -105,22 +105,21 @@ fn the_holder_over_the_tailstock_is_kept_off_it_at_a_slant() {
         };
         for off in [4.6, 7.5] {
             let least = made(&at(off, 70.0), "drill").stick_out[0].least.unwrap();
-            assert!((least - (40.0 + 0.75f64.sqrt())).abs() < 0.011, "{off}: {least}");
+            assert!((least - (38.0 + 0.75f64.sqrt())).abs() < 0.011, "{off}: {least}");
             assert_eq!(
                 refused(&at(off, 40.0)),
-                ["The holder of \"Ø5 End mill\" would hit the tailstock: the bit must stick out at least 40.9 mm, but it is 40 mm long and the holder grips at least 10 mm."]
+                ["The housing over \"Ø5 End mill\" would hit the tailstock: the bit must stick out at least 38.9 mm, but it is 40 mm long and the collet grips at least 10 mm."]
             );
         }
         assert_eq!(made(&at(12.1, 40.0), "drill").stick_out[0].least, Some(0.0));
     }
 }
 
-/// Beside the pocket the holder goes by the bar as it stands turned. The
-/// pocket's front wall is 7 in front of the hole and the holder reaches 10,
+/// Beside the pocket the housing goes by the bar as it stands turned. The
+/// pocket's front wall is 7 in front of the hole and the housing reaches 10,
 /// over what still stands of the face first up; it is kept 1 off that.
 #[test]
-fn the_holder_is_kept_off_the_bar_as_it_stands_at_the_slant() {
-    let _open = no_walls();
+fn the_housing_is_kept_off_the_bar_as_it_stands_at_the_slant() {
     let p = held(PLAIN, BAR);
     let mut clear = clearing(&p);
     clear.from_model.as_mut().unwrap().margin = 0.0;
@@ -135,7 +134,7 @@ fn the_holder_is_kept_off_the_bar_as_it_stands_at_the_slant() {
     // y / 2 + 15 c up. The pocket's front wall is at -13c + 0.5.
     let wall = -13.0 * c + 0.5;
     let stands = (wall + 7.5) / c / 2.0 + 15.0 * c;
-    let want = stands + 1.0 + 3.0 + c;
+    let want = stands + 1.0 + 3.0 + c - 2.0;
     let of = t.files[0].built.as_ref().unwrap().stick_out.iter().map(|s| s.least.unwrap()).collect::<Vec<_>>();
     let drill = of[1];
     assert!(drill <= want + 2.0 * t.simulated_cell && drill >= want - 2.0 * t.simulated_cell, "{of:?} against {want}");

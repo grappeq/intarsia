@@ -22,6 +22,20 @@
 //! ([`refusal`]). Which goes where follows the lies of slice 5
 //! ([`crate::turn::unbuilt`]): a kind of step the axis does not take is
 //! read, and refused where it stands.
+//!
+//! The tests of this crate can leave the walls of what holds a bar out, for
+//! the older checks that stand behind them. What is built without those tests
+//! has no such switch: its path is none (E0433), here as for the page.
+//!
+//! ```compile_fail,E0433
+//! let _open = inlay_core::axis::tests::no_walls::no_walls();
+//! ```
+//!
+//! A path beside it that there is, named the same way:
+//!
+//! ```
+//! let _refusal = inlay_core::axis::refusal;
+//! ```
 
 mod air;
 mod angle;
@@ -36,6 +50,7 @@ mod lock;
 mod module;
 mod no_a;
 mod over_bed;
+mod over_the_bit;
 mod past_machine;
 mod places;
 mod refused;
@@ -61,6 +76,8 @@ pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
 pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module};
 pub use no_a::not_to_run;
+pub(crate) use over_the_bit::unsaid as unsaid_over_the_bit;
+pub use over_the_bit::{COLLET_STANDS_OUT, HOUSING};
 pub(crate) use past_machine::past_the_machine;
 pub(crate) use places::{over_the_edges, widest, Places, JAWS, SECOND_JAWS};
 pub use slanted::Slanted;

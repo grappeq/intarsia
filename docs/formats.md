@@ -565,8 +565,8 @@ bed stays clean.
 | `travelZ` | How far the tool can move in Z, over 0 and at most 1000. Default 130, the Carvera Air's; not written when it is 130. |
 | `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. For a bar on the 4th axis `axis.axisBelowTop` stands for it, and the two together say how far the axis stands over the bed. Not written when unset. |
 | `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock, and no step that cuts is built on the 4th axis. Not written when unset. |
-| `holderHeight` | That cylinder's height, over 0 and at most 500. Used only with `spindleDiameter`. Not written when unset. |
-| `spindleDiameter` | What is above the holder, taken as a cylinder this wide: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
+| `holderHeight` | That cylinder's height, over 0 and at most 500: how far the collet's flat bottom stands below the underside of the spindle's housing. Used only with `spindleDiameter`. Until both are set no step that cuts is built on the 4th axis. Not written when unset. |
+| `spindleDiameter` | What is above the holder, the spindle's housing, taken as a cylinder this wide, twice the furthest its underside reaches sideways from the tool's middle: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Until it is set no step that cuts is built on the 4th axis. Not written when unset. |
 | `minGrip` | The least of a bit that must be inside the collet, over 0 and at most 100. Unset, a bit may stick out its whole length. Not written when unset. |
 | `axis` | The sizes of the machine's 4th-axis module, below. Not written when unset. |
 
@@ -623,8 +623,10 @@ top, and never from the bed:
 - `axisBelowTop` is how far the holder is over the axis with Z fully up. In place of the
   two bounds of `holderAboveBed`, a bit sticks out at least `axisBelowTop - travelZ` less
   its lowest point over the axis, and at most `axisBelowTop` less its highest.
-- Also at least, what keeps the holder, and the spindle, `clearance` off the chuck and the
-  tailstock, or the second chuck, on every move, rapids as well.
+- Also at least, what keeps the spindle's housing (`spindleDiameter` wide, its underside
+  `holderHeight` over the holder's) `clearance` off the chuck and the tailstock, or the
+  second chuck, on every move that has it over one, rapids as well. The holder is asked the
+  same, but the wall below keeps it from ever being over one.
 - Also at most, what lets the bit pass `clearance` over the widest of the circle the bar
   sweeps, the chuck and the tailstock or second chuck with Z fully up, as it goes across when it is put in.
 
@@ -640,16 +642,19 @@ past that end, as wide as `farChuckDiameter`; the stretch it holds is kept as th
 A tool that would hit the chuck, the tailstock or the second chuck itself, or pass nearer than
 `clearance`, a cut into a stretch of the bar in either chuck's jaws, and a rapid that takes the tool below the
 bar's surface there, give no file, however far the bit sticks out; nor does a bit that
-cannot stick out far enough for its holder to keep off them.
+cannot stick out far enough for the spindle's housing to keep off them: the step says that the
+housing would hit, or pass nearer than what is kept, and how far the bit must stick out.
 
 What holds the bar at an end is a wall along the bar as well, and no move of a file goes within
 it, a cut or a rapid, at any height, at any angle and however far to the side. The chuck's goes
 from its jaws' tips, `inChuck` along the bar, outward without end; at the far end, where the bar
 is held there, the second chuck's from its jaws' tips and the tailstock's from the bar's end. A
-free far end has none. The bit at its widest, its holder (`holderDiameter`, and no narrower than
-the shank) and the spindle (`spindleDiameter`) are each kept `clearance` off it: the bit's middle
-stays half the widest of them and `clearance` from it. A step that comes nearer gives no file and
-says which of the three it is, and how far off its middle is to stay. So with `inChuck` and
+free far end has none. The bit at its widest and its holder (`holderDiameter`, and no narrower than
+the shank; the lines call it the collet) are each kept `clearance` off it: the bit's middle
+stays half the wider of them and `clearance` from it. A step that comes nearer gives no file and
+says which of the two it is, and how far off its middle is to stay. The spindle's housing does not
+count at the wall: it may stand over a chuck or the tailstock where it is high enough, as above.
+So with `inChuck` and
 `inFarChuck` 0, the bar said to be only what is between the jaws, a cut past either end is refused.
 
 A facing without shapes, of all of the bar, is laid between the walls: along the bar the bit's

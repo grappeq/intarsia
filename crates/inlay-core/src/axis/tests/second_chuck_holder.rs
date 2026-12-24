@@ -1,11 +1,10 @@
-//! The holder and the spindle kept off the second chuck through how far the
+//! The spindle's housing kept off the second chuck through how far the
 //! bit sticks out, and what its height leaves of the travel. As in `holder`,
 //! the tip 4 under the top of the bar is 4.01 over the axis at 0 and 180 and
-//! 18.015 at 90 and 270; the holder is 20 across. The second chuck is 64
+//! 18.015 at 90 and 270; the housing is 20 across, 2 over the collet. The second chuck is 64
 //! across, wider than the first: its top is 32 over the axis.
 
 use super::holder::{bit, one, over_the_middle};
-use super::no_walls::no_walls;
 use super::places::{from_x, name, pocketed, refused, up_to_x, SIDES};
 use super::run::{turned_bar, DRAWN, UNDER};
 use super::second_chuck::{in_second, FAR, TIPS};
@@ -33,54 +32,49 @@ fn least(p: &Project) -> Option<f64> {
     least
 }
 
-/// 32 + 2 over the axis: 34 - 4.01 = 29.99 and 34 - 18.015 = 15.985. Out of
-/// the holder's reach nothing is asked.
+/// 32 + 2 over the axis: 32 - 4.01 = 27.99 and 32 - 18.015 = 13.985. Out of
+/// the housing's reach nothing is asked.
 #[test]
-fn a_cut_beside_the_second_chuck_asks_for_the_holder_to_be_over_it() {
-    let _open = no_walls();
+fn a_cut_beside_the_second_chuck_asks_for_the_housing_to_be_over_it() {
     for (degrees, region) in SIDES {
-        let want = if degrees % 180.0 == 0.0 { 29.99 } else { 15.99 };
+        let want = if degrees % 180.0 == 0.0 { 27.99 } else { 13.99 };
         assert_eq!(least(&beside(degrees, region, 3.0, 60.0, 120.0)), Some(want), "{degrees}");
         assert_eq!(least(&beside(degrees, region, 13.0, 60.0, 120.0)), Some(0.0), "{degrees}");
     }
 }
 
 #[test]
-fn a_bit_too_short_for_its_holder_to_keep_off_the_second_chuck_gives_no_file() {
-    let _open = no_walls();
+fn a_bit_too_short_for_the_housing_to_keep_off_the_second_chuck_gives_no_file() {
     for (degrees, region) in SIDES {
-        let (length, least) = if degrees % 180.0 == 0.0 { (39.0, 30) } else { (25.0, 16) };
+        let (length, least) = if degrees % 180.0 == 0.0 { (37.0, 28) } else { (23.0, 14) };
         let p = beside(degrees, region, 3.0, length, 120.0);
-        assert_eq!(refused(&p), [format!("The holder of {} would pass nearer than the 2 mm kept off the second chuck's jaws: the bit must stick out at least {least} mm, but it is {length} mm long and the holder grips at least 10 mm.", name(&p))]);
+        assert_eq!(refused(&p), [format!("The housing over {} would pass nearer than the 2 mm kept off the second chuck's jaws: the bit must stick out at least {least} mm, but it is {length} mm long and the collet grips at least 10 mm.", name(&p))]);
         build(&beside(degrees, region, 3.0, length + 1.0, 120.0), "cut", Part::Pocket).unwrap();
         // Two shorter, it would hit it.
         let p = beside(degrees, region, 3.0, length - 2.0, 120.0);
         let [why] = refused(&p).try_into().unwrap();
-        assert!(why.starts_with(&format!("The holder of {} would hit the second chuck's jaws: ", name(&p))), "{why}");
+        assert!(why.starts_with(&format!("The housing over {} would hit the second chuck's jaws: ", name(&p))), "{why}");
     }
 }
 
-/// The spindle, 30 in radius from 20 up, reaches it where the holder, 5 in
-/// radius, does not: 29.99 less 20.
+/// A housing 30 in radius from 20 up reaches it from further off: 29.99 less
+/// 20.
 #[test]
-fn the_spindle_is_kept_off_the_second_chuck_too() {
-    let _open = no_walls();
+fn a_wide_housing_is_kept_off_the_second_chuck_from_further_off() {
     let mut p = beside(0.0, DRAWN, 13.0, 60.0, 120.0);
-    p.machine.holder_diameter = Some(10.0);
-    (p.machine.holder_height, p.machine.spindle_diameter) = (Some(20.0), Some(60.0));
+    over_the_bit(&mut p, 10.0, 20.0, 60.0);
     assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(9.99), Some(50.0), true));
     p.tools[0].length = Some(19.0);
-    assert_eq!(refused(&p), [format!("The spindle over {} would pass nearer than the 2 mm kept off the second chuck's jaws: the bit must stick out at least 10 mm, but it is 19 mm long and the holder grips at least 10 mm.", name(&p))]);
+    assert_eq!(refused(&p), [format!("The housing over {} would pass nearer than the 2 mm kept off the second chuck's jaws: the bit must stick out at least 10 mm, but it is 19 mm long and the collet grips at least 10 mm.", name(&p))]);
 }
 
-/// The tool travels 5 over the second chuck, 37 over the axis: from a holder
-/// 66 over it 29 is left, and 30 are asked.
+/// The tool travels 5 over the second chuck, 37 over the axis: from a collet
+/// 64 over it 27 is left, and 28 are asked.
 #[test]
 fn a_machine_too_low_over_the_second_chuck_gives_no_file() {
-    let _open = no_walls();
-    let p = beside(180.0, UNDER, 3.0, 60.0, 66.0);
-    assert_eq!(refused(&p), [format!("The holder of {} would pass nearer than the 2 mm kept off the second chuck's jaws: the bit must stick out at least 30 mm, and at most 29 mm for the Carvera Air to lift it 37 mm over the 4th axis, clear of the second chuck, with Z fully up.", name(&p))]);
-    assert_eq!(one(&build(&beside(180.0, UNDER, 3.0, 60.0, 67.0), "cut", Part::Pocket).unwrap().stick_out), (Some(29.99), Some(30.0), true));
+    let p = beside(180.0, UNDER, 3.0, 60.0, 64.0);
+    assert_eq!(refused(&p), [format!("The housing over {} would pass nearer than the 2 mm kept off the second chuck's jaws: the bit must stick out at least 28 mm, and at most 27 mm for the Carvera Air to lift it 37 mm over the 4th axis, clear of the second chuck, with Z fully up.", name(&p))]);
+    assert_eq!(one(&build(&beside(180.0, UNDER, 3.0, 60.0, 65.0), "cut", Part::Pocket).unwrap().stick_out), (Some(27.99), Some(28.0), true));
     // So low that nothing is lifted over it.
     let mut p = pocketed(0.0, DRAWN, from_x(25.0), false);
     p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(64.0);
