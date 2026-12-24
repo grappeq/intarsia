@@ -63,8 +63,8 @@ describe("the mouse and keys of editing the drawing", () => {
     }
     expect(keysFor("rectangle", 0)[0]).toBe("Draw a shape");
     expect(keysFor(null, 0)[0]).toBe("Select");
-    expect(keysFor(null, 2)[0]).toBe("Move and resize");
-    expect(keysFor(null, 0)).not.toContain("Move and resize");
+    expect(keysFor(null, 2)[0]).toBe("Arrow keys");
+    expect(keysFor(null, 0)).not.toContain("Arrow keys");
     // The view can be moved whatever is selected: only a line being drawn takes its double click.
     expect(keysFor(null, 2)).toContain("View");
     expect(keysFor(null, 0)).toContain("View");
@@ -73,7 +73,7 @@ describe("the mouse and keys of editing the drawing", () => {
     expect(keysFor("line", 1, "rotate")).toEqual(["Draw a line"]);
     // Every group is shown in some state.
     expect(keysFor(null, 1, "move")).toEqual(["Move", "View"]);
-    const reached = new Set([...cases.flatMap(([tool, selected]) => keysFor(tool, selected)), ...keysFor(null, 1, "move"), ...keysFor(null, 1, "rotate")]);
+    const reached = new Set([...cases.flatMap(([tool, selected]) => keysFor(tool, selected)), ...["move", "rotate", "scale"].flatMap((mode) => keysFor(null, 1, mode))]);
     expect([...reached].sort()).toEqual([...titles].sort());
     // Only the groups asked for are drawn, in the order asked for.
     const html = renderToStaticMarkup(<KeysHelp only={["View", "Draw a line"]} />);

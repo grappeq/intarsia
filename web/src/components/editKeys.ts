@@ -29,20 +29,13 @@ export function keysFor(drawTool: string | null, selected: number, mode: string 
   if (drawTool !== null) return ["Draw a shape", "View"];
   const on = MODES.find((one) => one.name === mode);
   if (on) return [on.title, "View"];
-  return selected > 0 ? ["Move and resize", "Change", "Select", "View"] : ["Select", "View"];
+  return selected > 0 ? ["Arrow keys", "Change", "Select", "View"] : ["Select", "View"];
 }
 
-/** Moving the selection with no mode on: a drag does not. */
-const MOVE_ROWS: KeyRow[] = [
+/** Moving the selection by the keys, which needs no mode. */
+const ARROW_ROWS: KeyRow[] = [
   { keys: [["← ↑ ↓ →"]], what: "By 1 mm" },
   { keys: [["Shift", "← ↑ ↓ →"]], what: "By 0.1 mm" },
-];
-
-/** Resizing it by the squares of its frame. */
-const RESIZE_ROWS: KeyRow[] = [
-  { keys: [["Drag a handle"]], what: "Resizes" },
-  { keys: [["Shift", "Drag a handle"]], what: "Width and height apart" },
-  { keys: [["Ctrl", "Drag a handle"]], what: "About the middle" },
 ];
 
 export const EDIT_KEYS: KeyGroup[] = [
@@ -77,7 +70,7 @@ export const EDIT_KEYS: KeyGroup[] = [
       { keys: [["Esc"]], what: "Nothing, or no tool" },
     ],
   },
-  { title: "Move and resize", rows: [...MOVE_ROWS, ...RESIZE_ROWS] },
+  { title: "Arrow keys", rows: ARROW_ROWS },
   {
     title: "Change",
     rows: [

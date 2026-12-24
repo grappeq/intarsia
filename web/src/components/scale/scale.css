@@ -1,0 +1,43 @@
+/* The Scale mode: its row in the toolbar, and its frame in the drawing. The handles are `modes/modes.css`'s. */
+
+.scale-row .scale-w,
+.scale-row .scale-h {
+  display: inline-flex;
+}
+.scale-row .scale-w .field-label {
+  color: var(--axis-x);
+  font-weight: 600;
+}
+.scale-row .scale-h .field-label {
+  color: var(--axis-y);
+  font-weight: 600;
+}
+.scale-why {
+  font-size: 12px;
+}
+
+/* In the drawing. */
+.scale-frame,
+.scale-start {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.scale-frame {
+  stroke: var(--select);
+  stroke-width: 1.2px;
+}
+.scale-start {
+  stroke: var(--muted);
+  stroke-width: 1px;
+  stroke-dasharray: 3 4;
+}
+/* The second pair of arrow heads of the corner that goes both ways freely. */
+.scale-cross {
+  fill: var(--text);
+  pointer-events: none;
+}
+.scale-free:hover .scale-cross,
+.scale-free.hot .scale-cross {
+  fill: var(--surface);
+}

@@ -157,6 +157,16 @@ const ARRANGE_ICONS = {
       <path d="M17.9 2.9v4.4h-4.4" />
     </>
   ),
+  // A small square growing into a large one: the Scale mode.
+  scale: (
+    <>
+      <rect x="2.5" y="10.5" width="7" height="7" rx="1" fill="currentColor" fillOpacity=".25" />
+      <path d="M2.5 7V4a1.5 1.5 0 0 1 1.5-1.5h12A1.5 1.5 0 0 1 17.5 4v12a1.5 1.5 0 0 1-1.5 1.5h-3" strokeDasharray="2.2 2.6" />
+      <path d="M10.5 9.5L15 5M11.5 5H15v3.5" />
+    </>
+  ),
+  chain: <path d="M8.5 11.5a3 3 0 0 0 4.3 0l3-3a3 3 0 0 0-4.3-4.3l-1 1M11.5 8.5a3 3 0 0 0-4.3 0l-3 3a3 3 0 0 0 4.3 4.3l1-1" />,
+  chainOpen: <path d="M13 11.3l2.8-2.8a3 3 0 0 0-4.3-4.3L8.7 7M7 8.7l-2.8 2.8a3 3 0 0 0 4.3 4.3L11.3 13M5 3v2M3 5h2M15 17v-2M17 15h-2" />,
   mirrorX: (
     <>
       <path d="M10 2v16" strokeDasharray="2 2.4" />
@@ -310,13 +320,6 @@ const ARRANGE_ICONS = {
     </>
   ),
   plus: <path d="M10 4v12M4 10h12" />,
-  more: (
-    <>
-      <circle cx="4.5" cy="10" r="1.3" fill="currentColor" stroke="none" />
-      <circle cx="10" cy="10" r="1.3" fill="currentColor" stroke="none" />
-      <circle cx="15.5" cy="10" r="1.3" fill="currentColor" stroke="none" />
-    </>
-  ),
   grip: (
     <>
       <circle cx="7.5" cy="5" r="1.2" fill="currentColor" stroke="none" />

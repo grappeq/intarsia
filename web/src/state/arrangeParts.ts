@@ -405,7 +405,7 @@ export const TALLER = "Taller than the material";
 
 /** The tools of the bar that a part in the selection greys, each with why; null where it does not. */
 export interface PartGreyed {
-  /** W and H typed, Scale by, the handles of the box. */
+  /** The Scale mode: a part's size is only shown there. */
   size: string | null;
   mirror: string | null;
   keep: string | null;
