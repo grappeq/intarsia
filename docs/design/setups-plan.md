@@ -2119,26 +2119,35 @@ byte what they were.
 holder and the spindle, `The holder of "T" would pass over the second chuck's jaws: ...`,
 with how far the tool's middle must stay from the jaws' tips.
 
-**The moves a file does not steer: apart, and waiting.** A change of tool, the
-Controller's start of a job, `G28`, a park and homing take the spindle where the
-firmware says, as read in its source: most go in one slant in X and Y, and from over
-the bar such a slant can cross the stretch over a chuck; the start of a job with the Z
-probe ticked goes over the headstock by design. A straight move reaches no wall if
-both its ends are beside the free stretch, or both are behind the module: so going
-straight back first, Y alone, clears those a file can come before. What follows from
-it, not built until the tries show `G28` and the owner has chosen:
+**The moves a file does not steer.** A change of tool, the Controller's start of a job,
+`G28`, a park and homing take the spindle where the firmware says, as read in its source
+and seen at the tries: the tool is lifted, then most go in one slant in X and Y, and from
+over the bar such a slant can cross the stretch over a chuck. A straight move reaches no
+wall if both its ends are beside the free stretch, or both are behind the module.
 
-- The post writes, before each change of tool and at a file's end, the tool up and
-  then straight back before anything that goes in a slant. Where "back" is needs one
-  number of the machine.
-- The height of travel then clears the bar alone, and the bound on a tool put in
-  (that it passes over the widest with Z fully up) falls away.
-- What comes before the file's first line, and homing after a reset, no file can
-  steer: said before a run, as the lines of the Z probe are.
+Decided by the owner on 2026-12-24, for every file on the axis: **the tool up, then
+straight back behind the module, then along the back.**
 
-Until that part is built the height of travel and the bound on a tool put in stand as
-they were, over the widest of the bar and the chucks. With jaws that sweep higher than
-the machine lifts, every step on the axis is then refused, in the words there are.
+- **Where "back" is** is one number of the machine, `machine.axis.backY`: the machine's
+  own Y behind the module, as the Controller shows it. It has no default that fits every
+  machine: while it is not typed no step is cut on the axis, in a line that names it.
+- **Before each change of tool and at a file's end** the post writes the tool up to the
+  top of Z (in the machine's own coordinates, where the firmware itself lifts to), then
+  Y alone to `backY`, X as it was: beside the free stretch all the way, so over no wall.
+  Only then the change of tool, or at the end the machine's `G28`, which from there runs
+  along the back. `G28` is never written from over the bar.
+- **After a change** the machine brings the tool back to where the file left it, at the
+  back and at the top of Z. The file's next move goes from there to its cut, both ends
+  beside the free stretch.
+- **The height of travel clears the bar alone**: a safe height over the circle the bar
+  sweeps. No move of a file is over a chuck or a tailstock, so they no longer raise it.
+  The bound on a tool put in is likewise against the bar alone: with Z fully up it
+  passes over the bar as it turns by what is kept.
+- **What no file can steer is said before a run**, with the lines of the Z probe: have
+  the spindle at the back before the run starts and before the machine is homed or
+  reset, since the start of a job and a homing go in a slant from wherever it stands.
+  The start of a job with the Z probe ticked touches the headstock's flat top by the
+  firmware's own design: left as it is.
 
 ### What is built on which lying
 
@@ -2781,9 +2790,9 @@ meanwhile.
     before?
 39. A tailstock is a wall as a chuck is: no move past the bar's end where it is held
     on one. Keep?
-40. The moves a file does not steer (a change of tool, the start of a job, `G28`, a
-    park, homing): go straight back first where a file can, and say the rest before a
-    run? Where "back" is needs a number of the machine.
+40. The moves a file does not steer: decided 2026-12-24, the tool up, then straight
+    back, then along the back, before each change of tool and at a file's end; the rest
+    said before a run. Where "back" is: `machine.axis.backY`, no default.
 
 ## To decide
 
