@@ -1370,9 +1370,8 @@ holds: build by it and say in the report which sentence was stale.
   bringing the back face up. None is measured, and the settings say so of each. One has
   no default, `axisBelowTop`: how far the axis lies below the flat bottom of the
   collet, where the tool comes out, with Z fully up. Without it a step on the axis is
-  refused in a line that names it. Since 2026-12-24 `backY`, the machine's
-  `holderHeight` and `spindleDiameter` have no default either, and each refuses the same
-  way ("The wall").
+  refused in a line that names it. Since 2026-12-24 `backY` and the machine's
+  `holderHeight` have no default either, and each refuses the same way ("The wall").
 - `chuckDiameter` is what the chuck sweeps as it turns with its jaws set on the bar: a
   cylinder that wide from the jaws' tips outward. Its default 50 is the body alone and
   does not cover jaws that stand out past it. `farChuckDiameter` is the second chuck's;
@@ -2062,9 +2061,12 @@ habits, not slice 6's own case.
   tool allows is enough, that is the step's error.
 - **Nothing on the axis is built with a size missing**. The step says in one line which is
   missing: `axisBelowTop`, `backY`, then the machine's `holderDiameter` (the collet's
-  width), `holderHeight` (how far its flat bottom stands below the housing's underside)
-  and `spindleDiameter` (the housing's width). None has a default (`axis/refused.rs`,
-  `axis/over_the_bit.rs`). A housing typed no wider than the collet counts as none, and
+  width) and `holderHeight` (how far its flat bottom stands below the housing's
+  underside). None has a default (`axis/refused.rs`, `axis/over_the_bit.rs`).
+- **The housing's two sides** (`stick_out/housing_side.rs`): `spindleLeft` towards the
+  first chuck, `spindleRight` towards the far end, seen from the front. One not typed is
+  half of `spindleDiameter`, and where that is not typed the Carvera Air's housing as
+  measured on one machine, 35 and 45. A side no wider than the collet counts as none, and
   the narrow shaft above the collet is taken as no wider than the collet.
 - **The stretch in the chuck is material no step may cut**: a cut there is the same
   error. The 3D view shows it under the jaws.

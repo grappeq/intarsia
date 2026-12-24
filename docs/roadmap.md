@@ -415,7 +415,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     switch, and which version of the firmware runs.
   - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
     and Makera's limits, not measured. How far the axis lies below the flat bottom of the
-    collet with Z fully up, where the back is, the collet's height and the housing's width
+    collet with Z fully up, where the back is and the collet's height
     have no default, and a step on the axis is refused until each is typed; the owner
     measures them. What each chuck sweeps with
     its jaws set on the bar is measured before any try with a bar.

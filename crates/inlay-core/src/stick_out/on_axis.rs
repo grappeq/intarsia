@@ -12,12 +12,16 @@
 //!   with nothing simulated. The collet, which is the machine's holder, is
 //!   asked the same, but a file whose collet is over one of them is refused
 //!   before for its wall ([`Places::too_near`]).
+//!   How far the housing reaches is asked of its side that faces the place:
+//!   the left faces the chuck and the right what is at the far end
+//!   ([`super::housing_side`]).
 //! - A tool that goes to the back and one that comes from there go across
 //!   over the bar where the file lifts them to, [`LIFT_Z`] under the top of Z,
 //!   and keep as much off the circle it sweeps. No chuck counts there, nor a
 //!   tailstock: no file takes a tool over one.
 
-use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, holder_of, mm, over_the_bit, up, Bounds, Cap, Why};
+use super::housing_side::{towards, Side};
+use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, mm, over_the_bit, up, Bounds, Cap, Why};
 use crate::axis::{said_kept, unsaid_over_the_bit, Places, HOLDER, JAWS, SECOND_JAWS};
 use crate::gcode::{Segment, LIFT_Z};
 use crate::project::Machine;
@@ -25,7 +29,7 @@ use crate::sim::{over_a_bit, SAME};
 use crate::toolpath::ProgramTool;
 
 /// The material, in words.
-const BAR: &str = "bar";
+pub(super) const BAR: &str = "bar";
 
 /// Which of the places the collet and the housing are kept off.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +69,14 @@ impl Off {
             Off::SecondChuck => SECOND_JAWS,
         }
     }
+
+    /// Which side of the housing faces it.
+    fn side(self) -> Side {
+        match self {
+            Off::Chuck => Side::Left,
+            Off::Tailstock | Off::SecondChuck => Side::Right,
+        }
+    }
 }
 
 /// What the stick-outs of a file on the axis hang on. Kept with the file, so
@@ -101,19 +113,27 @@ impl OnAxis {
         if let Some(why) = unsaid_over_the_bit(machine) {
             return Err(vec![why.to_string()]);
         }
-        let holder = holder_of(machine).ok_or_else(|| vec![HOLDER.to_string()])?;
+        let mut kept_off = Vec::new();
+        for (place, off) in [(Some(places.chuck), Off::Chuck), (places.tailstock, Off::Tailstock), (places.second_chuck, Off::SecondChuck)] {
+            let Some(place) = place else { continue };
+            kept_off.push((place, off, towards(machine, off.side()).ok_or_else(|| vec![HOLDER.to_string()])?));
+        }
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
                 return Err(vec![format!("Internal error: line {} moves with a tool the file does not name.", s.line)]);
             };
-            for (place, off) in [(Some(places.chuck), Off::Chuck), (places.tailstock, Off::Tailstock), (places.second_chuck, Off::SecondChuck)] {
-                let Some(place) = place else { continue };
-                for (one, over) in over_a_bit(holder, tool.shank_diameter).into_iter().zip([Over::Collet, Over::Housing]) {
+            for (place, off, towards) in &kept_off {
+                let off = *off;
+                for (one, over) in over_a_bit(towards.holder, tool.shank_diameter).into_iter().zip([Over::Collet, Over::Housing]) {
                     let Some(one) = one else { continue };
+                    let [from, to] = match over {
+                        Over::Collet => [s.from, s.to],
+                        Over::Housing => [s.from, s.to].map(|at| towards.seen(place, at)),
+                    };
                     let known = self.asked.iter().position(|a| (a.number, a.over, a.off) == (s.tool, over, off));
                     let (than, hits) = known.map_or((0.0, 0.0), |k| (self.asked[k].least, self.asked[k].clear));
-                    let least = place.least_out(places.keep, one, s.from, s.to, than);
-                    let clear = place.least_out(places.keep.min(SAME), one, s.from, s.to, hits);
+                    let least = place.least_out(places.keep, one, from, to, than);
+                    let clear = place.least_out(places.keep.min(SAME), one, from, to, hits);
                     if least.is_none() && clear.is_none() {
                         continue;
                     }
@@ -206,7 +226,7 @@ impl OnAxis {
         let least = up(least);
         Some(match why {
             Why::Place => format!("{}: the bit must stick out at least {least} mm, {at_most}.", self.too_near(of.number, name, most)),
-            Why::Holder => format!("\"{name}\" must stick out at least {least} mm to keep {} off the {BAR}, {at_most}.", over_the_bit(machine)),
+            Why::Holder => format!("\"{name}\" must stick out at least {least} mm to keep {} off the {BAR}, {at_most}.", over_the_bit(machine, BAR)),
             Why::Reach { low } => {
                 let spans = match cap {
                     Cap::Room { .. } => format!(": the file spans more height than the {machine_name}'s Z travel ({} mm)", mm(machine.travel_z)),

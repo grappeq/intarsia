@@ -27,19 +27,22 @@ use serde::Serialize;
 
 use crate::build::{blank_word, Built};
 use crate::gcode::Interpreted;
-use crate::project::Machine;
+use crate::project::{Machine, Project};
 use crate::sim::{Holder, Least, ProblemKind, SimProblem};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
 
+mod housing_side;
 mod on_axis;
 
+pub(crate) use housing_side::{round_on_axis, validate as validate_housing};
 pub(crate) use on_axis::OnAxis;
 
-/// The holder the simulation keeps off the wood: none until its diameter is
-/// set. A spindle counts only where its diameter and the holder's height are
-/// set and it is wider than the holder; otherwise it is taken as wide as the
-/// holder, and only the holder can touch.
+/// The holder the simulation keeps off the wood on the bed: none until its
+/// diameter is set. A spindle counts only where its diameter and the holder's
+/// height are set and it is wider than the holder; otherwise it is taken as
+/// wide as the holder, and only the holder can touch. On the 4th axis it is
+/// [`round_on_axis`].
 pub fn holder_of(machine: &Machine) -> Option<Holder> {
     let diameter = machine.holder_diameter?;
     let spindle = match (machine.holder_height, machine.spindle_diameter) {
@@ -50,6 +53,11 @@ pub fn holder_of(machine: &Machine) -> Option<Holder> {
         radius: diameter / 2.0,
         spindle,
     })
+}
+
+/// The holder the simulation of `project` keeps off the material.
+pub(crate) fn holder_in(project: &Project) -> Option<Holder> {
+    if project.base.held.on_axis() { round_on_axis(&project.machine) } else { holder_of(&project.machine) }
 }
 
 /// What the simulation found a bit must stick out over a stretch of a file,
@@ -344,9 +352,10 @@ fn height_words(z: f64, word: &str) -> String {
 
 /// What stands over a bit and is kept off the material, in words: the housing
 /// too where it is wider than the collet, as the simulation does not say which
-/// of the two came near.
-fn over_the_bit(machine: &Machine) -> &'static str {
-    if holder_of(machine).is_some_and(|holder| holder.spindle.is_some()) { "the collet and the housing" } else { "the collet" }
+/// of the two came near. `word` is the material's: a bar is on the 4th axis.
+fn over_the_bit(machine: &Machine, word: &str) -> &'static str {
+    let holder = if word == on_axis::BAR { round_on_axis(machine) } else { holder_of(machine) };
+    if holder.is_some_and(|holder| holder.spindle.is_some()) { "the collet and the housing" } else { "the collet" }
 }
 
 /// Why no seating of the bit works, where none does. `thickness`: the
@@ -387,7 +396,7 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
         (Why::Holder, Cap::Room { high }) => format!(
             "\"{name}\" must stick out at least {} mm to keep {} off the {word}, and at most {} mm for the {machine_name} to lift it {}.",
             up(least),
-            over_the_bit(machine),
+            over_the_bit(machine, word),
             down(most),
             height_words(high, word)
         ),
@@ -415,7 +424,7 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
         (Why::Holder, Cap::Grip { length, grip }) => format!(
             "\"{name}\" must stick out {} mm to keep {} off the {word}, but {}.",
             up(least),
-            over_the_bit(machine),
+            over_the_bit(machine, word),
             grips(length, grip)
         ),
         (Why::Reach { low }, Cap::Grip { length, grip }) => format!(
@@ -631,7 +640,7 @@ mod tests {
     use super::*;
     use crate::build::{build, preview, Part, Preview};
     use crate::post::carvera;
-    use crate::project::{OriginZ, PassDirection, Pattern, Project, Task};
+    use crate::project::{OriginZ, PassDirection, Pattern, Task};
 
     const BIT: &str = "Ø3.175×22 1F Downcut";
 

@@ -7,7 +7,8 @@
 //! there as they are on every other move ([`super::wall`]). The spindle's
 //! housing may be over a chuck or a tailstock, and is then to pass over it by
 //! what is kept: how high it is at the top of Z does not hang on how far the
-//! bit sticks out. The bar itself bounds the bit
+//! bit sticks out. It is taken as round and as wide as its wider side
+//! ([`crate::stick_out::round_on_axis`]). The bar itself bounds the bit
 //! ([`crate::stick_out::OnAxis::change`]).
 //!
 //! The X of each is where a segment of the same file ended or the next one
