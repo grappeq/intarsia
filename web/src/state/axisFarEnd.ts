@@ -30,15 +30,16 @@ export function withFarEnd(machine: Machine, value: FarEnd | undefined): { machi
 }
 
 /**
- * Why the core would not read a bar `long` mm long (null with no drawing) for how much of it is in the second chuck, in one line. The
- * machine is not asked what it has at the far end, as the core does not ask it.
+ * Why the core would not read a bar `long` mm long (null with no drawing) for how much of it is in the second chuck, in one line. Only
+ * a bar held in a second chuck of the machine is held to its length: with the far end free, or where the machine `has` no second chuck,
+ * the core reads the project and refuses its steps.
  */
-export function inFarChuckRefusal(base: Project["base"], long: number | null): string | null {
+export function inFarChuckRefusal(base: Project["base"], long: number | null, has: FarEnd): string | null {
   const far = base.inFarChuck;
   if (far === undefined) return null;
   if (!(Number.isFinite(far) && far >= 0)) return "How much of the bar is in the second chuck must be 0 mm or more.";
   const near = base.inChuck ?? 0;
-  if (long === null || !base.tailstock || near + far <= long - 0.001) return null;
+  if (long === null || !base.tailstock || has !== "chuck" || near + far <= long - 0.001) return null;
   return `${fmt(near)} mm of the bar are in the chuck and ${fmt(far)} mm in the second chuck, and the bar is ${fmt(long)} mm long: nothing of it is left between them to be cut.`;
 }
 

@@ -1,7 +1,7 @@
 // What the stock's settings show of a bar on the 4th axis: which sizes it has, the note under them, and where everything stands in
 // the picture of the bar from the side. Free of the window.
 
-import type { BarShape } from "../core/types";
+import type { BarShape, MaterialHeld } from "../core/types";
 import { fmt } from "../state/model";
 
 export type BarSize = "length" | "width" | "thickness" | "diameter";
@@ -64,6 +64,15 @@ export interface PictureOf {
   tailstock: boolean;
   /** A second chuck at the far end, and how much of the bar is in its jaws, mm; `holds` null where that is not said. */
   secondChuck?: { holds: number | null } | null;
+}
+
+/**
+ * The picture of the bar as the core says it is held, `thickness` being the stock's: null where it is not on the axis or has no length.
+ */
+export function heldPicture(held: MaterialHeld, thickness: number): BarPicture | null {
+  if (held.held !== "axis" || held.length == null) return null;
+  const far = held.noToolGoes;
+  return barPicture({ length: held.length, inChuck: held.inChuck, across: held.diameter ?? thickness, tailstock: !!far?.tailstock, secondChuck: far?.secondChuck });
 }
 
 /**

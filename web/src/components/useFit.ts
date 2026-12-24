@@ -10,18 +10,21 @@ export interface FitSaid {
   refused: boolean;
 }
 
+/** What a fit's line was said of: the line stands while this is the same. The far end's three can refuse a fit too. */
+export const fitStockOf = (p: Project): string =>
+  JSON.stringify([p.design?.width, p.design?.height, p.base.bar, p.base.held, p.base.thickness, p.base.inChuck, p.base.tailstock, p.base.inFarChuck, p.machine.axis?.farEnd]);
+
 export function useFit(): [FitSaid | null, (margin: number) => void] {
   const { project } = useApp();
   const dispatch = useDispatch();
   const [said, setSaid] = useState<(FitSaid & { of: string }) | null>(null);
-  const stockOf = (p: Project) => JSON.stringify([p.design?.width, p.design?.height, p.base.bar, p.base.held, p.base.thickness, p.base.inChuck]);
   const run = (margin: number) => {
     const made = fitStock(project, margin);
     if ("refused" in made) {
-      setSaid({ line: made.refused, refused: true, of: stockOf(project) });
+      setSaid({ line: made.refused, refused: true, of: fitStockOf(project) });
       return;
     }
-    setSaid(made.said === null ? null : { line: made.said, refused: false, of: stockOf(made.project) });
+    setSaid(made.said === null ? null : { line: made.said, refused: false, of: fitStockOf(made.project) });
     dispatch({
       type: "editDrawing",
       update: (p) => {
@@ -30,5 +33,5 @@ export function useFit(): [FitSaid | null, (margin: number) => void] {
       },
     });
   };
-  return [said !== null && said.of === stockOf(project) ? said : null, run];
+  return [said !== null && said.of === fitStockOf(project) ? said : null, run];
 }

@@ -4,7 +4,7 @@
 
 import type { BarShape, Material, Project, Step, TurnStep } from "../core/types";
 import { coreAngle } from "../model/slant";
-import { farEndRefusal, inFarChuckRefusal } from "./axisFarEnd";
+import { farEndOf, farEndRefusal, inFarChuckRefusal } from "./axisFarEnd";
 import { barAngle, isAxisTurn, nextQuarter } from "./axisTurn";
 import { AXIS_DEFAULTS, axisSizeRefusal, type AxisSize } from "./machineAxis";
 import { fmt, newId } from "./model";
@@ -46,14 +46,14 @@ export function axisRefusal(project: Project): string | null {
   if (!axis) return null;
   const { inChuck, bar, thickness } = project.base;
   if (inChuck !== undefined && !(Number.isFinite(inChuck) && inChuck >= 0)) return "The bar cannot stick out further than it is long.";
-  if (!project.design) return inFarChuckRefusal(project.base, null);
+  if (!project.design) return inFarChuckRefusal(project.base, null, farEndOf(project.machine.axis));
   const long = project.design.width * project.design.scale;
   const deep = project.design.height * project.design.scale;
   if (inChuck !== undefined && inChuck >= long) return `Nothing of the bar would stick out of the jaws: ${fmt(inChuck)} mm of it are in them and it is ${fmt(long)} mm long.`;
   const longest = project.machine.axis?.longestBar ?? AXIS_DEFAULTS.longestBar;
   if (long > longest + SAME) return `The bar is ${fmt(long)} mm long: the 4th axis takes ${fmt(longest)} mm at most.`;
   if (bar === "round" && Math.abs(deep - thickness) > SAME) return "A round bar's page is as deep as its diameter.";
-  return inFarChuckRefusal(project.base, long);
+  return inFarChuckRefusal(project.base, long, farEndOf(project.machine.axis));
 }
 
 /** A round bar's page made as deep as its diameter; the project itself where it is, or where the bar is not round. */

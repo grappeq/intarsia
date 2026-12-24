@@ -447,9 +447,42 @@ describe.skipIf(!built)("a second chuck at the far end, by an agent", () => {
     const asked: string[] = [];
     vi.stubGlobal("confirm", (text: string) => (asked.push(text), false));
     expect((await run(host, "machine_set", { axis: { farEnd: "chuck" } })).refused).toContain("did not allow");
-    expect(asked[0]).toContain("default -> chuck");
+    expect(asked[0]).toContain("Far end: default -> second chuck");
     expect((await run(host, "machine_set", { axis: { farEnd: "vice" } })).refused).toContain("must be one of");
     expect(host.now().machine.axis).toBeUndefined();
+  });
+
+  it("asks in one short line for each size that changes", async () => {
+    const host = app();
+    const asked: string[] = [];
+    vi.stubGlobal("confirm", (text: string) => (asked.push(text), false));
+    const axis = { jawsFace: 44, chuckDiameter: 60, tailstockDiameter: 40, farChuckDiameter: 70, longestBar: 190, widestBar: 80, clearance: 3, aSign: -1, turnRate: 3000, axisBelowTop: 80, farEnd: "none" };
+    await run(host, "machine_set", { holderDiameter: 30, axis });
+    expect(asked[0].split("\n").slice(2, -2)).toEqual([
+      "Holder's diameter: not typed -> 30",
+      "Far end: default -> nothing",
+      "Jaws' face from X0 (mm): default -> 44",
+      "Chuck and jaws sweep (mm across): default -> 60",
+      "Tailstock's body (mm across): default -> 40",
+      "Second chuck and jaws sweep (mm across): default -> 70",
+      "Longest bar (mm): default -> 190",
+      "Widest bar with no warning (mm across): default -> 80",
+      "Kept off the chucks and the tailstock (mm): default -> 3",
+      "Which way A turns: default -> -1",
+      "A turns at (° a minute): default -> 3000",
+      "Axis below the tool nut, Z fully up (mm): default -> 80",
+    ]);
+  });
+
+  it("refuses the steps where the second chuck's stretch is said and the machine has a tailstock there, or the far end is free", async () => {
+    const host = app();
+    await run(host, "machine_set", { holderDiameter: 30, axis: { axisBelowTop: 80 } });
+    await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 170, tailstock: true, inFarChuck: 20 });
+    await run(host, "step_add", { type: "pocket", shapeIds: [0] });
+    const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
+    expect(await errors()).toContain("the machine's settings have a tailstock at the far end");
+    await run(host, "stock_set", { tailstock: false });
+    expect(await errors()).toContain("its far end is not said to be held");
   });
 
   it("takes and says how much of the bar the second chuck holds, and builds nothing that cuts until it is said", async () => {

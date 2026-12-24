@@ -28,14 +28,17 @@ describe("what holds the bar's far end", () => {
     expect(axisDefault({ chuckDiameter: 64 }, "farChuckDiameter")).toBe(64);
   });
 
-  it("leaves something of the bar between the two chucks, where the far end is held", () => {
+  it("leaves something of the bar between the two chucks, where the far end is held by a second chuck", () => {
     const base: Project["base"] = { thickness: 30, material: "hardwood", held: "axis", tailstock: true, inChuck: 15 };
-    expect(inFarChuckRefusal({ ...base, inFarChuck: 170 }, 186)).toBeNull();
+    expect(inFarChuckRefusal({ ...base, inFarChuck: 170 }, 186, "chuck")).toBeNull();
     // Both chucks to the length of the bar leave nothing between them to be cut.
-    expect(inFarChuckRefusal({ ...base, inFarChuck: 171 }, 186)).toContain("nothing of it is left");
-    expect(inFarChuckRefusal({ ...base, tailstock: false, inFarChuck: 500 }, 186)).toBeNull();
-    expect(inFarChuckRefusal({ ...base, inFarChuck: -1 }, null)).toContain("0 mm or more");
-    expect(inFarChuckRefusal(base, 186)).toBeNull();
+    expect(inFarChuckRefusal({ ...base, inFarChuck: 171 }, 186, "chuck")).toContain("nothing of it is left");
+    // On a machine with no second chuck the project is read, and its steps are refused by the core.
+    expect(inFarChuckRefusal({ ...base, inFarChuck: 171 }, 186, "tailstock")).toBeNull();
+    expect(inFarChuckRefusal({ ...base, inFarChuck: 171 }, 186, "none")).toBeNull();
+    expect(inFarChuckRefusal({ ...base, tailstock: false, inFarChuck: 500 }, 186, "chuck")).toBeNull();
+    expect(inFarChuckRefusal({ ...base, inFarChuck: -1 }, null, "tailstock")).toContain("0 mm or more");
+    expect(inFarChuckRefusal(base, 186, "chuck")).toBeNull();
   });
 
   it("names the choice on the bar's fields by what the machine has there", () => {

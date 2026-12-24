@@ -9,7 +9,7 @@ import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksO
 import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
-import { barNote, barPicture, barSideLabel, barSizes, PICTURE, type BarSize, type Box } from "./barPicture";
+import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
 import "./barFields.css";
@@ -134,9 +134,7 @@ const Rect = ({ box, className }: { box: Box; className: string }) => <rect {...
 function BarSide() {
   const held = useMaterialHeld();
   const { project } = useApp();
-  if (!held || held.held !== "axis" || held.length == null) return null;
-  const far = held.noToolGoes;
-  const picture = barPicture({ length: held.length, inChuck: held.inChuck, across: held.diameter ?? project.base.thickness, tailstock: !!far?.tailstock, secondChuck: far?.secondChuck });
+  const picture = held && heldPicture(held, project.base.thickness);
   if (!picture) return null;
   const { chuck, jaws, bar, tailstock, secondChuck } = picture;
   return (

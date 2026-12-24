@@ -7,6 +7,8 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 
 import type { MaterialHeld, Project, Step, StepSide, TurnStep } from "../core/types";
 import { FIRST_LIE, movesKey } from "../model/lie";
+import { heldPicture } from "../components/barPicture";
+import { fitStockOf } from "../components/useFit";
 import { sidesNow } from "../model/sidesNow";
 import { addedTurn, axisKept, axisRefusal, holdOn, newAxisTurn, setBarDiameter, setBarShape, setSticksOut, setTailstock, sticksOut, turnTo, type AxisResult } from "./axis";
 import { barAngle, lieOfAngle } from "./axisTurn";
@@ -197,9 +199,34 @@ describe("the store on the axis", () => {
     expect(narrow.machine).toBe(state.machine);
   });
 
+  it("keeps how much is in the second chuck through undo and redo of the drawing", () => {
+    const state = open({ ...bar(), base: { ...bar().base, tailstock: true, inFarChuck: 20 } });
+    const moved = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 190 } }) });
+    expect(moved.project.base.inFarChuck).toBe(20);
+    const undone = reducer(moved, { type: "undoDrawing" });
+    expect(undone.project.design!.width).toBe(185);
+    expect(undone.project.base.inFarChuck).toBe(20);
+    const redone = reducer(undone, { type: "redoDrawing" });
+    expect(redone.project.design!.width).toBe(190);
+    expect(redone.project.base.inFarChuck).toBe(20);
+  });
+
   it("lets a project that was refused already be changed", () => {
     const bad = { ...bar(), steps: [turn("t", { about: "y", angle: 180 })] };
     expect("project" in axisKept(bad, { ...bad, name: "n" })).toBe(true);
+  });
+});
+
+describe("the line of a fit", () => {
+  it("stands only while what is said of the far end is the same", () => {
+    const p = bar();
+    const changed = [
+      { ...p, base: { ...p.base, tailstock: true } },
+      { ...p, base: { ...p.base, inFarChuck: 0 } },
+      { ...p, machine: { ...p.machine, axis: { farEnd: "chuck" as const } } },
+    ];
+    for (const other of changed) expect(fitStockOf(other)).not.toBe(fitStockOf(p));
+    expect(fitStockOf({ ...p, name: "other" })).toBe(fitStockOf(p));
   });
 });
 
@@ -252,6 +279,38 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     expect(back.base).toEqual(p.base);
     expect(back.machine.axis).toEqual({ axisBelowTop: 81 });
     expect(back.steps[0].task).toEqual({ type: "turn", to: 180 });
+  });
+
+  const inTwoChucks = (): Project => {
+    const p = made();
+    return { ...p, base: { ...p.base, inFarChuck: 20 }, machine: { ...p.machine, axis: { ...p.machine.axis, farEnd: "chuck" } } };
+  };
+
+  it("keeps how much is in the second chuck through a save and a load", () => {
+    const p = inTwoChucks();
+    expect(read(p).base).toEqual(p.base);
+    expect(read(p).base.inFarChuck).toBe(20);
+    expect(read({ ...p, base: { ...p.base, inFarChuck: 0 } }).base.inFarChuck).toBe(0);
+  });
+
+  it("refuses the steps of a file with a second chuck, opened where the browser's machine has none", () => {
+    const step = newStep("pocket", [], [], DEFAULT_SETUP);
+    const file = read({ ...inTwoChucks(), steps: [step] });
+    expect(file.machine.axis?.farEnd).toBe("chuck");
+    const mine = { ...DEFAULT_MACHINE, holderDiameter: 30, axis: { axisBelowTop: 81 } };
+    const opened = reducer({ ...initial, machine: mine }, { type: "openProject", project: file }).project;
+    expect(opened.machine.axis).toEqual({ axisBelowTop: 81 });
+    expect(opened.base.inFarChuck).toBe(20);
+    const answer = JSON.parse(wasm.stepCuts(JSON.stringify(opened), step.id)!);
+    expect(answer.refused[0]).toContain("the machine's settings have a tailstock at the far end");
+  });
+
+  it("is drawn with the second chuck and the stretch it holds, as the core says it", () => {
+    const picture = heldPicture(held(inTwoChucks()), 40)!;
+    expect(picture.tailstock).toBeNull();
+    expect(picture.secondChuck?.held?.width).toBeCloseTo((20 / 185) * 200);
+    expect(heldPicture(held(made()), 40)!.secondChuck).toBeNull();
+    expect(heldPicture(held(board()), 30)).toBeNull();
   });
 
   it("is answered for", () => {
@@ -311,6 +370,9 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
       based(bar(), { tailstock: true, inChuck: 15, inFarChuck: 171 }),
       based(bar(), { tailstock: true, inFarChuck: 186 }),
       { ...bar(), design: null, base: { ...bar().base, inFarChuck: -1 } },
+      ...(["chuck", "tailstock", "none"] as const).flatMap((farEnd) =>
+        [170, 171, 186].map((inFarChuck) => ({ ...based(bar(), { tailstock: true, inChuck: 15, inFarChuck }), machine: { ...DEFAULT_MACHINE, axis: { farEnd } } })),
+      ),
     ];
     cases.forEach((p, i) => {
       let core = true;

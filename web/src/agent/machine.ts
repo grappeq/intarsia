@@ -1,6 +1,7 @@
 // The machine's settings that a bar on the 4th axis hangs on, as an agent reads and sets them: the module's sizes and the holder's
 // diameter, and what the module has at its far end. They are the user's own, kept for every project, so the page asks the user before they are changed.
 
+import { SIZE_ROWS } from "../components/axisSettingsRows";
 import type { FarEnd, Machine, MachineAxis } from "../core/types";
 import { axisKept } from "../state/axis";
 import { FAR_ENDS, farEndOf, withFarEnd } from "../state/axisFarEnd";
@@ -26,6 +27,23 @@ const SIZES: Record<AxisSize, string> = {
 
 const FAR_END = 'What the module has at the bar\'s far end: "tailstock" (the default), "chuck" (a second chuck) or "none".';
 
+/** The sizes with no row in the settings yet, by the short name the page's question gives them; `unit` empty where it has none. */
+const UNSHOWN: Partial<Record<AxisSize, { label: string; unit: string }>> = {
+  farChuckDiameter: { label: "Second chuck and jaws sweep", unit: "mm across" },
+  longestBar: { label: "Longest bar", unit: "mm" },
+  widestBar: { label: "Widest bar with no warning", unit: "mm across" },
+  clearance: { label: "Kept off the chucks and the tailstock", unit: "mm" },
+  aSign: { label: "Which way A turns", unit: "" },
+};
+
+/** A size's name in the page's question: its row's in the settings, where there is one. */
+function shortName(size: AxisSize): string {
+  const { label, unit } = SIZE_ROWS.find((row) => row.size === size) ?? UNSHOWN[size]!;
+  return unit ? `${label} (${unit})` : label;
+}
+
+const FAR_END_NAMES: Record<FarEnd, string> = { tailstock: "tailstock", chuck: "second chuck", none: "nothing" };
+
 /** The sizes as an agent reads them: the value, and whether it was typed. Not typed: the Carvera Air's default, which is not measured. */
 export function sizesSaid(machine: Machine): Record<AxisSize, { value: number | null; typed: boolean }> & { farEnd: { value: FarEnd; typed: boolean } } {
   const typed: MachineAxis = machine.axis ?? {};
@@ -34,6 +52,8 @@ export function sizesSaid(machine: Machine): Record<AxisSize, { value: number | 
   ) as Record<AxisSize, { value: number | null; typed: boolean }>;
   return { ...sizes, farEnd: { value: farEndOf(typed), typed: typed.farEnd !== undefined } };
 }
+
+const farEndName = (machine: Machine): string => (machine.axis?.farEnd ? FAR_END_NAMES[machine.axis.farEnd] : "default");
 
 const said = (machine: Machine) => ({ machine: machine.name, holderDiameter: machine.holderDiameter ?? null, axis: sizesSaid(machine) });
 
@@ -86,8 +106,8 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
         if (input.dryRun) return { dryRun: true, ...said(wanted) };
         const lines = [
           ...(had.holderDiameter !== wanted.holderDiameter ? [`Holder's diameter: ${had.holderDiameter ?? "not typed"} -> ${wanted.holderDiameter ?? "not typed"}`] : []),
-          ...(had.axis?.farEnd !== wanted.axis?.farEnd ? [`${FAR_END} ${had.axis?.farEnd ?? "default"} -> ${wanted.axis?.farEnd ?? "default"}`] : []),
-          ...(Object.keys(SIZES) as AxisSize[]).filter((s) => had.axis?.[s] !== wanted.axis?.[s]).map((s) => `${SIZES[s]} ${had.axis?.[s] ?? "default"} -> ${wanted.axis?.[s] ?? "default"}`),
+          ...(had.axis?.farEnd !== wanted.axis?.farEnd ? [`Far end: ${farEndName(had)} -> ${farEndName(wanted)}`] : []),
+          ...(Object.keys(SIZES) as AxisSize[]).filter((s) => had.axis?.[s] !== wanted.axis?.[s]).map((s) => `${shortName(s)}: ${had.axis?.[s] ?? "default"} -> ${wanted.axis?.[s] ?? "default"}`),
         ];
         if (!confirm(`An AI agent asks to change your machine's settings, which every project uses:\n\n${lines.join("\n")}\n\nAllow it?`))
           throw refuse("failed", "The user did not allow the change. Nothing was changed.");
