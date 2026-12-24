@@ -371,7 +371,7 @@ fn refused_for_what_is_in_its_way(shape: BarShape) {
     assert!(why.starts_with("\"6 mm long end mill\" must stick out at least 50 mm to keep its cutting edges out of the holder, and at most 49."), "{why}");
     assert!(why.ends_with("over the 4th axis, clear of the bar as it turns, with Z fully up."), "{why}");
     let why = refused(&p, &parts, &low(furthest + 4.0));
-    assert!(why.starts_with("With Z fully up the holder is ") && why.ends_with(" mm over it, clear of the bar as it turns."), "{why}");
+    assert!(why.starts_with("With Z fully up the flat bottom of the nut that grips the tool is ") && why.ends_with(" mm over it, clear of the bar as it turns."), "{why}");
     let why = refused(&p, &parts, &low(furthest - 0.5));
     assert!(why.starts_with("The bar is too tall for the Carvera Air: as it turns it reaches "), "{why}");
 }

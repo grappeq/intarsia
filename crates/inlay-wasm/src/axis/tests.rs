@@ -75,6 +75,27 @@ fn the_bars_shape_and_the_circle_it_sweeps_reach_the_page() {
     assert_eq!((&bar["bar"], &bar["diameter"], &bar["sweptDiameter"], &bar["length"]), (&json!("round"), &Value::Null, &Value::Null, &Value::Null));
 }
 
+/// What is said of a bar that sweeps more than the module is said to take is
+/// there beside the circle it sweeps, and null where it does not. Nothing of
+/// it on the bed.
+#[test]
+fn what_is_said_of_a_wide_bar_reaches_the_page() {
+    let mut project = on_axis();
+    assert_eq!(said(&project).get("swingWarning"), Some(&Value::Null));
+    (project["design"]["height"], project["base"]["thickness"]) = (json!(92.0), json!(92.0));
+    let why = "The bar sweeps 130.1 mm across as it turns, and the 4th axis is said to take 92 mm: what that bounds is not published. Go on at your own measure.";
+    assert_eq!(said(&project)["swingWarning"], why);
+    project["machine"]["axis"]["widestBar"] = json!(131.0);
+    assert_eq!(said(&project)["swingWarning"], Value::Null);
+    project["machine"]["axis"]["widestBar"] = json!(120.0);
+    assert_eq!(said(&project)["swingWarning"], "The bar sweeps 130.1 mm across as it turns, and the machine's settings give the 4th axis 120 mm. Go on at your own measure.");
+    project["design"] = Value::Null;
+    assert_eq!(said(&project).get("swingWarning"), Some(&Value::Null));
+    let mut bed = on_bed();
+    (bed["design"]["height"], bed["base"]["thickness"]) = (json!(92.0), json!(92.0));
+    assert!(said(&bed).get("swingWarning").is_none());
+}
+
 /// A round bar's underside is handed from the first stock on, before any
 /// turn, and seen from below; so is its thickness, which is not the
 /// diameter off the middle.

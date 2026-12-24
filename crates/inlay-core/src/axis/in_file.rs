@@ -10,7 +10,7 @@
 //! at every angle ([`InFile::travel`]), and is taken to it by the file itself
 //! before every turn ([`InFile::turned`]).
 
-use super::{module_of, swept::swept, Angle, Module, Widest, IN_CHUCK};
+use super::{module_of, swept, Angle, Module, Widest, IN_CHUCK};
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::toolpath::Move;
@@ -43,10 +43,9 @@ impl InFile {
         };
         let in_chuck = bar.in_chuck.ok_or(IN_CHUCK)?;
         let module = module_of(project);
-        let [_, deep, thick] = crate::views::size_of(project);
-        // At a slant the page and the thickness are those of the box round the
-        // bar, which sweeps more than the bar does.
-        let sweeps = bar.slanted.map_or_else(|| swept(bar.shape, deep, thick), |bar| bar.sweeps());
+        let Some(sweeps) = swept::of(project) else {
+            return Ok(None);
+        };
         let (what, widest) = Widest::of(sweeps, &module, bar.tailstock);
         Ok(Some(InFile {
             x0: in_chuck - module.jaws_face,

@@ -1,13 +1,13 @@
 //! What is refused of the 4th axis, in words: of a project as it is read
 //! ([`validate`]), and of a step where it stands ([`refusal`]).
 
-use super::{module_of, said, BarShape};
+use super::{module_of, over_bed, said, BarShape};
 use crate::project::{Project, Task};
 use crate::turn::Turn;
 
 /// How far apart two lengths of the bar may be and still be one, mm: they
 /// are said to a thousandth.
-const SAME: f64 = 0.001;
+pub(super) const SAME: f64 = 0.001;
 
 /// Whether a turn is of the kind the project's stock takes as it is held:
 /// one by hand on the bed, one to an angle on the axis. Any other turns
@@ -33,7 +33,7 @@ pub const MEASURED: &str = "This side's files are measured from a locator hole, 
 
 /// What refuses a step that cuts on the axis where the one size of the
 /// machine's module with no default is not typed.
-pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the top of Z is not known, and it has no default: type it in the machine's settings. No step is cut on the axis without it.";
+pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.";
 
 /// What refuses a step that cuts on the axis where the machine's holder has
 /// no diameter: it could not be kept off the chuck and the tailstock.
@@ -47,7 +47,8 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// a turn of the kind the stock does not take, a step under one, and on the
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
 /// step that cuts while a size of the module is missing, the holder's
-/// diameter, or how much of the bar is in the chuck. None
+/// diameter, or how much of the bar is in the chuck, or where the bar would
+/// hit the bed as it turns ([`over_bed`]). None
 /// for every step of a project on the bed with no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
@@ -77,6 +78,7 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         (true, None) if step.task.cuts() && module_of(project).axis_below_top.is_none() => AXIS_BELOW_TOP,
         (true, None) if step.task.cuts() && project.machine.holder_diameter.is_none() => HOLDER,
         (true, None) if step.task.cuts() && project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none()) => IN_CHUCK,
+        (true, None) if step.task.cuts() => return over_bed::hits_the_bed(project),
         (_, None) => return None,
     };
     Some(why.to_string())
@@ -84,11 +86,8 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
 
 /// What a project cannot hold of the 4th axis, refused as it is read: the
 /// module's sizes out of range, a turn of the kind the stock does not take,
-/// and a bar that cannot be held so. A side of the bar, its page's depth or
-/// its thickness, is held against the module's `widest_bar`, and so is the
-/// diameter of a round one; a rectangular
-/// bar's diagonal is not yet, and nothing is said of it: whether the
-/// module's size counts it is not settled.
+/// and a bar that cannot be held so. How wide it is refuses nothing: past the
+/// module's `widest_bar` its steps warn ([`super::swing_warning`]).
 pub fn validate(project: &Project) -> Result<(), String> {
     if let Some(axis) = &project.machine.axis {
         axis.validate()?;
@@ -126,16 +125,6 @@ pub fn validate(project: &Project) -> Result<(), String> {
                 said(deep),
                 said(across)
             ));
-        }
-        let widest = module_of(project).widest_bar;
-        let sides: &[(f64, &str)] = match bar.shape {
-            BarShape::Rectangular => &[(deep, "deep"), (across, "thick")],
-            BarShape::Round => &[(across, "across")],
-        };
-        for &(side, how) in sides {
-            if side > widest + SAME {
-                return Err(format!("the bar is {} mm {how}, and the 4th axis takes one of {} mm across at most", said(side), said(widest)));
-            }
         }
     }
     Ok(())

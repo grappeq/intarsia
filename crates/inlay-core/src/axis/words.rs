@@ -65,11 +65,22 @@ pub(crate) fn before_run_first(lines: Vec<String>) -> Vec<String> {
 /// whatever kind of step cuts to its bottom or past it.
 pub(crate) const SPOILBOARD: &str = "Put a spoilboard under ";
 
-/// What a step of `project` says before a run, `lines`, less what is not
-/// true of a bar on the axis: nothing goes under one held in a chuck. The
-/// lines of a file on the bed are as they were.
+/// Said of a cut that goes to the bottom of a bar or past it, in the place of
+/// a spoilboard under it: nothing goes under one held in a chuck.
+pub const INTO_AIR: &str = "This cut comes out into air under the bar: what it frees is loose once it is through.";
+
+/// What a step of `project` says before a run, `lines`, with what is not true
+/// of a bar on the axis put right: where a spoilboard is asked for first,
+/// [`INTO_AIR`] once, and nothing where it is asked for again. The lines of a
+/// file on the bed are as they were.
 pub(crate) fn true_of_the_bar(project: &Project, mut lines: Vec<String>) -> Vec<String> {
-    lines.retain(|line| !project.base.held.on_axis() || !line.starts_with(SPOILBOARD));
+    if !project.base.held.on_axis() {
+        return lines;
+    }
+    if let Some(first) = lines.iter().position(|line| line.starts_with(SPOILBOARD)) {
+        lines[first] = INTO_AIR.to_string();
+        lines.retain(|line| !line.starts_with(SPOILBOARD));
+    }
     lines
 }
 

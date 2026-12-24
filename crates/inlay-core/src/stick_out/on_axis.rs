@@ -2,8 +2,8 @@
 //!
 //! Heights are counted from the axis there: the holder stands
 //! `axisBelowTop` over it with Z fully up, and the top of the bar half as
-//! high as the bar lies. How high the holder stands over the bed is not
-//! read. Beside what bounds a bit on the bed:
+//! high as the bar lies. How high the holder stands over the bed bounds no
+//! stick-out there. Beside what bounds a bit on the bed:
 //!
 //! - The holder, and the spindle, keep off the chuck and the tailstock as
 //!   far as the tool does, on every move ([`OnAxis::keep_off`]). It is known
@@ -205,14 +205,14 @@ impl OnAxis {
         let (what, widest) = self.widest;
         if what == Widest::Bar && widest + self.keep >= self.top {
             return format!(
-                "The bar is too tall for the {machine}: as it turns it reaches {} mm from the 4th axis, and \"{name}\" must be lifted {} mm over the axis to clear it, where with Z fully up the holder itself is {} mm over it.",
+                "The bar is too tall for the {machine}: as it turns it reaches {} mm from the 4th axis, and \"{name}\" must be lifted {} mm over the axis to clear it, where with Z fully up the flat bottom of the nut that grips the tool is {} mm over it.",
                 mm(ceil_to(widest, 100.0)),
                 mm(high),
                 mm(self.top)
             );
         }
         format!(
-            "With Z fully up the holder is {} mm over the 4th axis, too low for the {machine} to lift \"{name}\" {} mm over it, clear of {}.",
+            "With Z fully up the flat bottom of the nut that grips the tool is {} mm over the 4th axis, too low for the {machine} to lift \"{name}\" {} mm over it, clear of {}.",
             mm(self.top),
             mm(high),
             what.words()

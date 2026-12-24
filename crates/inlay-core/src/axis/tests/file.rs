@@ -269,32 +269,17 @@ fn a_stretch_in_the_chuck_that_leaves_nothing_out_is_refused() {
     assert!(p.validate().unwrap_err().contains("the bar is 15 mm long"));
 }
 
-/// Neither side of a bar is wider than the module takes, its page's depth
-/// nor its thickness: 92 mm, or what the machine says. Of the diagonal
-/// nothing is said yet: a bar of 92 by 92 is read.
+/// How wide a bar is refuses nothing, whatever the machine says it takes and
+/// though it cannot turn within it: its steps warn (`swing`).
 #[test]
-fn a_bar_with_a_side_wider_than_the_module_takes_is_refused() {
-    let read = |deep: f64, thick: f64, widest: Option<f64>| {
+fn a_bar_wider_than_the_module_takes_is_read() {
+    for (deep, thick, widest) in [(92.0, 92.0, None), (92.5, 6.0, None), (40.0, 130.0, None), (40.0, 6.0, Some(39.0))] {
         let mut p = bar(Vec::new());
         p.design.as_mut().unwrap().height = deep;
         p.base.thickness = thick;
         p.machine.axis = widest.map(|widest| MachineAxis { widest_bar: Some(widest), ..MachineAxis::default() });
-        project_to_file_json(&p)
-    };
-    for (deep, thick, widest) in [(92.0, 92.0, None), (92.0, 6.0, None), (120.0, 6.0, Some(120.0)), (40.0, 50.0, Some(50.0))] {
-        assert!(project_from_file_json(&read(deep, thick, widest)).is_ok(), "{deep} {thick}");
+        assert_eq!(project_from_file_json(&project_to_file_json(&p)).unwrap(), p, "{deep} {thick}");
     }
-    let least = "and the 4th axis takes one of";
-    assert_eq!(refused(&read(92.5, 6.0, None)), format!("the bar is 92.5 mm deep, {least} 92 mm across at most"));
-    assert_eq!(refused(&read(40.0, 93.0, None)), format!("the bar is 93 mm thick, {least} 92 mm across at most"));
-    assert_eq!(refused(&read(40.0, 6.0, Some(39.0))), format!("the bar is 40 mm deep, {least} 39 mm across at most"));
-    // The depth is the page's as it is scaled.
-    let mut p = bar(Vec::new());
-    p.design.as_mut().unwrap().scale = 2.5;
-    assert_eq!(p.validate().unwrap_err(), format!("the bar is 100 mm deep, {least} 92 mm across at most"));
-    // On the bed a board is as wide as it is.
-    p.base.held = Held::Bed;
-    assert!(p.validate().is_ok());
 }
 
 /// A bar of 200 mm is taken and one of 201 is not, unless the machine says

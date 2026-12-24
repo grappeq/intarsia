@@ -120,7 +120,7 @@ fn the_reach_of_a_round_bar_is_reckoned_from_the_axis() {
         let mut p = round(across, 0.0, 4.0, middle(across, from_x(HELD + 20.0)), false);
         (p.tools[0].flute_length, p.tools[0].length) = (None, None);
         p.machine.travel_z = 130.0;
-        p.machine.holder_above_bed = Some(3.0);
+        p.machine.holder_above_bed = Some(900.0);
         p.machine.axis.as_mut().unwrap().axis_below_top = Some(180.0);
         assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(asked.0), Some(asked.1), true), "{across}");
     }

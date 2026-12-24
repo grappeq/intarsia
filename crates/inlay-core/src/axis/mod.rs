@@ -32,11 +32,13 @@ mod in_file;
 mod lock;
 mod module;
 mod no_a;
+mod over_bed;
 mod past_machine;
 mod places;
 mod refused;
 mod slanted;
 mod swept;
+mod swing;
 mod round_tabs;
 mod words;
 
@@ -57,10 +59,11 @@ pub(crate) use past_machine::past_the_machine;
 pub(crate) use places::{over_the_edges, widest, Places};
 pub use slanted::Slanted;
 pub(crate) use swept::Widest;
+pub use swing::swing_warning;
 pub use refused::{refusal, takes, validate};
 pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
-pub use words::{BEFORE_RUN, CLEAR_LEVELLING, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};
+pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
 #[cfg(test)]
 pub(crate) use words::SPOILBOARD;

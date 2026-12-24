@@ -45,7 +45,8 @@ pub struct Module {
     pub tailstock_diameter: f64,
     /// The longest bar the module takes, mm.
     pub longest_bar: f64,
-    /// The largest bar across that it takes, mm.
+    /// The widest circle a bar may sweep as it turns with nothing said of it,
+    /// mm ([`super::swing_warning`]).
     pub widest_bar: f64,
     /// How much is kept between the tool and the chuck or the tailstock, mm.
     pub clearance: f64,
@@ -54,8 +55,9 @@ pub struct Module {
     pub a_sign: i8,
     /// How fast A turns, degrees a minute.
     pub turn_rate: f64,
-    /// How far the axis lies below the top of Z's travel, mm. It has no
-    /// default: None until it is typed.
+    /// How far the axis lies below the flat bottom of the nut that grips the
+    /// tool, where the tool comes out, with Z fully up, mm: the holder's
+    /// underside. It has no default: None until it is typed.
     pub axis_below_top: Option<f64>,
 }
 
@@ -101,7 +103,7 @@ const LONGEST_BAR: &str = "the longest bar";
 const WIDEST_BAR: &str = "the largest bar across";
 const CLEARANCE: &str = "how much is kept off the chuck and the tailstock";
 const TURN_RATE: &str = "how fast A turns";
-const BELOW_TOP: &str = "how far the axis lies below the top of Z";
+const BELOW_TOP: &str = "how far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up,";
 const A_SIGN: &str = "the 4th axis: the sign of the A that brings the back face up is 1 or -1";
 
 /// The sizes as a file or the page may give them, what they cannot be

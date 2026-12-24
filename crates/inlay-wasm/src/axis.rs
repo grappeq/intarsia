@@ -2,20 +2,22 @@
 //! for the stock's and the machine's settings: worked out in
 //! `inlay_core::axis`; this only says it in JSON.
 
-use inlay_core::axis::{module_of, BarShape, Module};
+use inlay_core::axis::{module_of, swing_warning, BarShape, Module};
 use inlay_core::project::Project;
 use inlay_core::views::Shape;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 /// How the project's material is held, as `MaterialHeld` JSON:
-/// `{ held, bar?, diameter?, sweptDiameter?, length?, inChuck?, sticksOut?,
+/// `{ held, bar?, diameter?, sweptDiameter?, swingWarning?, length?, inChuck?, sticksOut?,
 /// tailstock?, noToolGoes?, module }`.
 /// `held` is `bed` or `axis`, and what is optional is there on the axis
 /// alone: `bar` the bar's shape, `rectangular` or `round`; `diameter` how far
 /// across a round one is, mm, null for a rectangular one; `sweptDiameter` how
 /// far across the circle is that the bar sweeps as it turns, mm: a round
-/// bar's diameter, a rectangular one's diagonal; `length` how long
+/// bar's diameter, a rectangular one's diagonal; `swingWarning` what is said
+/// where that is more than the module's `widestBar`, in words, as its steps
+/// warn, and null where it is not: it refuses nothing; `length` how long
 /// it is, mm, null for a project with no drawing; `inChuck` how much of it
 /// is in the chuck's jaws, mm, null where the project does not say it, which
 /// is not 0; `sticksOut` how far it sticks out of them, the length less
@@ -36,7 +38,10 @@ use wasm_bindgen::prelude::*;
 /// chuckDiameter, tailstockDiameter, longestBar, widestBar, clearance, aSign,
 /// turnRate, axisBelowTop }`, each `{ value, typed }`. `typed` is false for
 /// the default of the Carvera Air's module, which nobody has measured.
-/// `axisBelowTop` has no default: its `value` is null until it is typed.
+/// `widestBar` is held against `sweptDiameter`. `axisBelowTop` is how far the
+/// axis lies below the flat bottom of the nut that grips the tool, where the
+/// tool comes out, with Z fully up, and has no default: its `value` is null
+/// until it is typed.
 /// Lengths are mm, `turnRate` degrees a minute, `aSign` 1 or -1.
 #[wasm_bindgen(js_name = materialHeld)]
 pub fn material_held(project_json: &str) -> Result<String, JsError> {
@@ -65,6 +70,7 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
                     _ => None,
                 },
                 "sweptDiameter": shape.map(|shape| shape.swept()),
+                "swingWarning": swing_warning(&project),
                 "length": length,
                 "inChuck": bar.in_chuck,
                 "sticksOut": sticks_out,

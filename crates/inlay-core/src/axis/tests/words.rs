@@ -134,7 +134,8 @@ fn the_header_says_the_bar_there_is() {
 #[test]
 fn the_lines_before_a_run_are_short_and_written_as_they_are() {
     assert_eq!(BEFORE_RUN, [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0]);
-    for line in BEFORE_RUN.into_iter().chain([KEEP_A0]) {
+    for line in BEFORE_RUN.into_iter().chain([KEEP_A0, INTO_AIR]) {
+        assert!(line.len() + 2 <= MAX_LINE_LENGTH);
         assert_eq!(comment_line(line), format!("({line})"));
         assert!(!line.contains("wood"));
     }
@@ -144,8 +145,8 @@ fn the_lines_before_a_run_are_short_and_written_as_they_are() {
 }
 
 /// The four come first, once for the file; nothing of the bed's is among
-/// them, wherever the stock's origin is, a spoilboard under the stock
-/// neither.
+/// them, wherever the stock's origin is; of the cut right through, that it
+/// comes out into air.
 #[test]
 fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
     let mut steps = all_round();
@@ -158,7 +159,9 @@ fn a_file_on_the_axis_asks_the_four_things_first_and_nothing_of_the_bed() {
             assert_eq!(built.before[..4], BEFORE_RUN);
             // The pocket goes to the bar's bottom, and nothing goes under it.
             // It is 12.02 deeper than the one of `STICK_OUT`: 34.19 asked.
-            assert_eq!(built.before[4..], [STICK_OUT.replace("23 to", "35 to")]);
+            assert_eq!(built.before[5..], [STICK_OUT.replace("23 to", "35 to")]);
+            // The file says which of its steps.
+            assert_eq!(built.before[4], if std::ptr::eq(built, &file) { format!("top: {INTO_AIR}") } else { INTO_AIR.to_string() });
             for words in ["on the bed", "automatic", "exactly", "Check that", " thick"] {
                 assert!(!built.before.iter().any(|line| line.contains(words)), "{words}: {:?}", built.before);
             }

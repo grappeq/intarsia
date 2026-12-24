@@ -16,13 +16,14 @@ use crate::turn::tests::edges::SIZE;
 /// 10 mm across, and `top` mm over the axis with Z fully up, which goes down
 /// by `travel`. None of the bar is in the chuck and the holder is narrow
 /// enough to pass beside it, so that it asks nothing. How high the holder is
-/// over the bed is typed too, too low for any of it: it is not to be read.
+/// over the bed is typed too, too high for any of it: no stick-out is to be
+/// reckoned from it.
 /// Of the bit only its length is known, if any.
 fn held_so(steps: Vec<Step>, top: f64, travel: f64, length: Option<f64>) -> Project {
     let mut p = turned_bar(steps);
     p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
     p.machine.holder_diameter = Some(10.0);
-    p.machine.holder_above_bed = Some(3.0);
+    p.machine.holder_above_bed = Some(900.0);
     p.machine.axis.as_mut().unwrap().axis_below_top = Some(top);
     p.machine.travel_z = travel;
     p.machine.min_grip = Some(10.0);
