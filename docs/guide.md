@@ -1910,6 +1910,8 @@ No step is cut on the axis until these are typed too. None has a default:
 The spindle's housing has a default, the Carvera Air's as measured on one machine: seen from the
 front it reaches 35 mm to the left of the tool's middle and 45 mm to the right. On another machine
 type **Housing width**: twice the furthest its underside reaches sideways from the tool's middle.
+A side an agent has set (`spindleLeft`, `spindleRight`) counts before the width and has no field
+on the screen yet: `machine_get` shows it.
 
 **What holds the bar** is a wall. No move brings the tool or the collet over the chuck's jaws, a
 second chuck's or the tailstock, or within 2 mm of them (the module's clearance), at any height.

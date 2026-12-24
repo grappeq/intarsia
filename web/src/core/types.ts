@@ -1123,7 +1123,7 @@ export interface Machine {
   holderDiameter?: number;
   /** How tall the holder is, mm. */
   holderHeight?: number;
-  /** What is above the holder, as wide as this, mm. Absent: as wide as the holder. */
+  /** The housing above the collet, as wide as this, mm. Absent: as wide as the collet on the bed, and by its sides' defaults on the 4th axis. */
   spindleDiameter?: number;
   /** How far the spindle's housing reaches from the tool's middle along X, seen from the front of the machine, mm: to the left, where the
    *  first chuck is, and to the right, where the far end is. Read on the 4th axis alone. Absent: half of spindleDiameter, and where that is
