@@ -2698,7 +2698,8 @@ meanwhile.
 
 **From the owner's answers, 2026-12-24.** Open, as above.
 
-32. A bar that would hit the bed as it turns is refused where both heights are typed, with
+32. A bar or a chuck that would hit the bed as it turns (the widest of the bar's circle and
+    each chuck's sweep) is refused where both heights are typed, with
     no margin: only touching refuses. Built so, on the careful side: confirm?
 33. May a step be built without `axisBelowTop`, with a warning? Asked of the owner; no
     step is cut on the axis without it, as built.
@@ -2711,6 +2712,10 @@ meanwhile.
     did at `inChuck` 0 before.
 36. What each chuck sweeps with its jaws set on the bar is not measured; the default 50 mm
     is the body alone. The owner measures both before any try with a bar.
+37. The owner's rule "never pass over a chuck's jaws" (said 2026-12-24) does not hold yet:
+    a tool more than the 2 mm kept above a chuck's sweep crosses over it, the height of
+    travel is laid over the chucks, and the housings beyond the jaws are not in the model.
+    The owner said to build it as a slice of its own (the wall rule): not yet built.
 
 ## To decide
 

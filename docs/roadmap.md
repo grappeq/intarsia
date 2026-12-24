@@ -128,8 +128,8 @@ Within a section the order is the order to take things in, where there is one.
     - A flat cleared with no ring, close to a part with no shapes of that angle, is refused
       by that part's box, which is larger than the part: keep? Built: refused.
   - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 36 of the plan:
-    - A bar that would hit the bed as it turns is refused, with no margin. Built on the
-      careful side: confirm?
+    - A bar or a chuck that would hit the bed as it turns is refused, with no margin.
+      Built on the careful side: confirm?
     - May a step be built without the height of the axis, with a warning? Built: no step
       is cut on the axis without it.
     - May that height be taken from a touch of the tool on a bar? Built: it is typed.
@@ -368,8 +368,10 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   approved and kept as `design/mockups/slice6-axis.html`. The points found while building
   are open: under "To decide" here, and in the plan's "Open, for the owner".
   - 6a to 6j are on main (2026-12-23). To build: 6t and 6k.
-  - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar that would
-    hit the bed is refused, a cut right through says it comes out into air, the height of
+  - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar or a chuck
+    that would hit the bed is refused (the widest of the bar's circle and each chuck's
+    sweep), a step is refused where what is said of a second chuck contradicts itself or
+    the machine, a cut right through says it comes out into air, the height of
     the axis is said to the flat bottom of the nut that grips the tool, and the core knows
     a second chuck.
   - **The second chuck on the screen.** Its settings and the bar's field wait on the
@@ -404,7 +406,13 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - No tied drilling or pocket at a slant was tried beside a second chuck.
     - Nothing asks whether the second chuck's body fits within the module's length:
       `longestBar` bounds the drawn bar only.
-    - The bed check asks the bar only, neither chuck.
+    - For a bar that contradicts itself or the machine on a second chuck, the 3D view and
+      `noToolGoes` show no second chuck: only the steps say so.
+    - Setting `farEnd` to "chuck" can make a project with an old `inFarChuck` that leaves
+      nothing between the two unreadable; the page holds the change against the open
+      project only.
+    - `swingWarning` has no place on the bar's fields yet, and reaches a step's warnings
+      written out whole.
   - **Left by 6a** (the bar at quarter angles):
     - The lock's guard test can miss contrived spellings, as a test module closed with a
       trailing comment.

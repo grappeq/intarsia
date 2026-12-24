@@ -1780,18 +1780,24 @@ A bar held in the module's chuck is turned by the machine, and one file cuts all
 is **Rectangular** (Length (X), Width (Y), Thickness) or **Round** (Length (X), Diameter; its
 page is as deep as the diameter). **Sticks out of the jaws** is one number, measured with a
 rule: the length starts at the end inside the jaws. **Free end** is **On the tailstock** or
-**Free**. Y0 and Z0 are on the axis and X0 is by the headstock, so there is no work origin to
+**Free**, and its words follow what the machine has at the bar's far end: **Far end** is **In the
+second chuck** or **Free** with a second chuck there, and **Free end** is **Held** or **Free** with
+nothing there. Y0 and Z0 are on the axis and X0 is by the headstock, so there is no work origin to
 pick. A bar too long for the module is refused, and so is the switch while the list
 holds a turn of the other kind: turns are never converted. A bar that sweeps more than 92 mm as
 it turns (a round bar's diameter, a rectangular bar's diagonal) is built, and each step that cuts
 warns of it: go on at your own measure. A new project's page is 150 mm deep, so set it to the
-bar's own. A bar too tall to pass under the spindle is refused, and so is one that would hit the
-bed as it turns, where the holder's height over the bed and over the axis are both typed. The
+bar's own. A bar too tall to pass under the spindle is refused, and so is a bar, or a chuck,
+that would hit the bed as it turns, where the holder's height over the bed and over the axis are both typed. The
 list and a turn's panel say a round bar's size as how long it is and how far across: "200 long,
 50 across".
 
-A module with a second chuck in the tailstock's place can be said in the project file
-([formats](formats.md)); the page's settings and the bar do not ask for it yet.
+A module may have a second chuck in the tailstock's place. That is the browser's own machine
+setting, and the settings have no field for it yet: an agent sets it with `machine_set`
+(`farEnd`), and the bar has no field for how much of it that chuck holds (`stock_set`,
+`inFarChuck`). A project opened here takes this browser's machine, not the one in its file. A bar
+that says how much is in a second chuck is cut only where its far end is held and the machine has
+a second chuck there; otherwise each step that cuts says why.
 
 **Turns.** **Turn** adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
 any angle, counted from how the bar first lay, the chips give 0°, 90°, 180° and 270°, and **Bring a
@@ -1831,7 +1837,7 @@ slant the block is the box round the bar.
 
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds the module's sizes. All but
 one are filled for the Carvera Air's module from the Controller's drawing and marked **not
-measured**: change what differs on yours. **Axis below the top of Z** has no default, and no
+measured**: change what differs on yours. **Axis below the tool nut, Z fully up** has no default, and no
 step is cut on the axis until it is typed. It is how far the axis lies below the flat bottom of
 the nut that grips the tool, where the tool comes out, with Z fully up. The **Holder**'s width is
 needed too, and how far the bar sticks out. The chuck's width is what it sweeps as it turns with
@@ -1848,7 +1854,7 @@ left where it was, for a file that does not begin at the first cut). Where a ste
 spoilboard, a cut through the bar says that it comes out into air under it and that what it frees
 is loose.
 
-**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut` and `tailstock`.
+**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock` and `inFarChuck`.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
 looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).
 `project_get` says how the bar is held (`holding`), each step's `angle`, and the `angle` of a
