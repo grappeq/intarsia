@@ -11,6 +11,12 @@ export const barSizes = (shape: BarShape): BarSize[] => (shape === "round" ? ["l
 
 const to3 = (v: number): number => Math.round(v * 1000) / 1000;
 
+/** What the picture says of itself: what the bar is drawn between. */
+export function barSideLabel(picture: Pick<BarPicture, "tailstock" | "secondChuck">): string {
+  if (picture.secondChuck) return "The bar from the side, between the two chucks";
+  return picture.tailstock ? "The bar from the side, between the chuck and the tailstock" : "The bar from the side, in the chuck";
+}
+
 /** The note under the free end: how much is in the jaws, where that is said and more than nothing, and where Y0 and Z0 are. */
 export function barNote(inChuck: number | null | undefined): string {
   const held = inChuck != null && inChuck > 0 ? `The other ${fmt(to3(inChuck))} mm are in the jaws. ` : "";
@@ -43,6 +49,8 @@ export interface BarPicture {
   held: Box | null;
   /** The point at the bar's end and the body behind it: null where the free end is on no tailstock. */
   tailstock: { centre: string; body: Box } | null;
+  /** The second chuck, the first one mirrored at the far end; null where none holds the bar. */
+  secondChuck: { chuck: Box; jaws: Box; held: Box | null } | null;
   dimensions: Dimension[];
 }
 
@@ -54,13 +62,15 @@ export interface PictureOf {
   /** How far across the bar is seen from the side, mm: its thickness, or its diameter. */
   across: number;
   tailstock: boolean;
+  /** A second chuck at the far end, and how much of the bar is in its jaws, mm; `holds` null where that is not said. */
+  secondChuck?: { holds: number | null } | null;
 }
 
 /**
  * The bar from the side, to scale along its length: it begins inside the chuck, at the face the jaws are drawn from. Its height is
  * kept within the picture. Null for a bar with no length.
  */
-export function barPicture({ length, inChuck, across, tailstock }: PictureOf): BarPicture | null {
+export function barPicture({ length, inChuck, across, tailstock, secondChuck }: PictureOf): BarPicture | null {
   if (!(Number.isFinite(length) && length > 0)) return null;
   const { barStart: x0, barSpan, axis } = PICTURE;
   const k = barSpan / length;
@@ -75,12 +85,25 @@ export function barPicture({ length, inChuck, across, tailstock }: PictureOf): B
     dimensions.push({ x0: x0 + grip, x1: end, y: 96, label: `${fmt(to3(length - inChuck))} sticks out` });
   }
   dimensions.push({ x0, x1: end, y: 114, label: `Length ${fmt(to3(length))}` });
+  const chuckWide = x0 - 18;
+  let far: BarPicture["secondChuck"] = null;
+  if (secondChuck) {
+    const holds = secondChuck.holds;
+    const farGrip = holds === null ? 0 : Math.min(Math.max(holds, 0), length) * k;
+    const jaws = holds === null ? JAWS_UNSAID : Math.max(farGrip, 3);
+    far = {
+      chuck: { x: end, y: 8, width: chuckWide, height: 76 },
+      jaws: { x: end - jaws, y: top - 5, width: jaws, height: tall + 10 },
+      held: farGrip > 0 ? { x: end - farGrip, y: top, width: farGrip, height: tall } : null,
+    };
+  }
   return {
-    chuck: { x: 18, y: 8, width: x0 - 18, height: 76 },
+    chuck: { x: 18, y: 8, width: chuckWide, height: 76 },
     jaws: { x: x0, y: top - 5, width: said ? Math.max(grip, 3) : JAWS_UNSAID, height: tall + 10 },
     bar: { x: x0, y: top, width: barSpan, height: tall },
     held: grip > 0 ? { x: x0, y: top, width: grip, height: tall } : null,
     tailstock: tailstock ? { centre: `M${end} ${axis} l14 -9 v18 z`, body: { x: end + 14, y: axis - 16, width: 36, height: 32 } } : null,
+    secondChuck: far,
     dimensions,
   };
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Project } from "../core/types";
 import { newProject } from "../state/model";
 import { lineProbe, type MissingValue } from "./axisProbe";
-import { notMeasured, sizeSaid } from "./axisSettingsRows";
+import { notMeasured, SIZE_ROWS, sizeSaid } from "./axisSettingsRows";
 
 type Files = { readFileSync(path: URL): Uint8Array; existsSync(path: URL): boolean };
 const { existsSync, readFileSync }: Files = await import("node:" + "fs");
@@ -39,7 +39,7 @@ describe.skipIf(!existsSync(wasmFile))("the lines against the core", async () =>
     const machine = { ...project.machine };
     delete machine.holderDiameter;
     const bare = { ...project, machine };
-    expect(line(bare, "axisBelowTop")).toContain("below the top of Z");
+    expect(line(bare, "axisBelowTop")).toContain("below the flat bottom of the nut that grips the tool");
     expect(line(bare, "holder")).toContain("holder's diameter");
     expect(line(bare, "inChuck")).toContain("how far the bar sticks out");
   });
@@ -53,5 +53,12 @@ describe("the module's sizes", () => {
     expect(notMeasured(undefined, "aSign")).toBe(true);
     expect(sizeSaid(undefined, "axisBelowTop").value).toBeUndefined();
     expect(notMeasured(undefined, "axisBelowTop")).toBe(false);
+  });
+
+  it("says where the axis is measured from: the nut that grips the tool", () => {
+    expect(SIZE_ROWS.find((r) => r.size === "axisBelowTop")).toMatchObject({
+      label: "Axis below the tool nut, Z fully up",
+      spot: "From the flat bottom of the nut that grips the tool, where the tool comes out.",
+    });
   });
 });

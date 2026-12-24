@@ -74,6 +74,13 @@ describe("the facts of a turn on the axis", () => {
     expect(axisFacts(90, "rectangular", null, false, false)[2].text).toBe("above the bar's circle and the chuck");
   });
 
+  it("says what the tool travels above by what holds the far end", () => {
+    const travels = (tailstock: boolean, farEnd: "tailstock" | "chuck" | "none") => axisFacts(90, "rectangular", null, tailstock, false, farEnd)[2].text;
+    expect(travels(true, "chuck")).toBe("above the bar's circle and both chucks");
+    expect(travels(false, "chuck")).toBe("above the bar's circle and the chuck");
+    expect(travels(true, "none")).toBe("above the bar's circle and the chuck");
+  });
+
   it("says a round bar's length and how far across it is, at a quarter angle and at a slant", () => {
     for (const angle of [90, 30]) expect(axisFacts(angle, "round", [200, 50, 50], true, false)[2]).toEqual({ label: "As it lies", text: "200 long, 50 across" });
   });

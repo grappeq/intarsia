@@ -8,6 +8,7 @@ import type { Step, TurnStep } from "../core/types";
 import { coreAngle, isSlantAngle, saidOfStep } from "../model/slant";
 import { turnTo } from "../state/axis";
 import { bringAsk, bringToAngle, useBringAsked, type Vec3 } from "../state/bringAsk";
+import { farEndOf } from "../state/axisFarEnd";
 import { QUARTER_ANGLES, barAngle, lieOfAngle } from "../state/axisTurn";
 import { axisFacts, sectionOf, sideOfTurn, SECTION, TURN_TO, TURN_TO_UNUSABLE, type SectionSizes } from "../state/axisTurnPanel";
 import { withSuppressed, withoutStep } from "../state/model";
@@ -81,7 +82,7 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
   const stays = !suppressed && angleBefore === to;
   // At a slant the size is the core's or none.
   const size = !design ? null : isSlantAngle(to) ? saidOfStep(told).size : sizeNow(told, now, stock);
-  const facts = axisFacts(to, bar, size, held?.tailstock ?? project.base.tailstock === true, suppressed);
+  const facts = axisFacts(to, bar, size, held?.tailstock ?? project.base.tailstock === true, suppressed, farEndOf(project.machine.axis));
   const swept = held?.sweptDiameter;
   const sizes: SectionSizes | null = swept ? { bar, width: stock[1], thickness: stock[2], swept } : null;
 

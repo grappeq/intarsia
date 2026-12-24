@@ -1,14 +1,15 @@
 // The stock's settings for material held on the 4th axis: where it is held, the bar's shape and sizes, its picture from the side,
-// how far it sticks out of the jaws and what its free end is on.
+// how far it sticks out of the jaws and what its far end is on.
 
 import { useState } from "react";
 import type { Design, Project } from "../core/types";
 import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
+import { farEndChoice, farEndOf } from "../state/axisFarEnd";
 import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
 import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
-import { barNote, barPicture, barSizes, PICTURE, type BarSize, type Box } from "./barPicture";
+import { barNote, barPicture, barSideLabel, barSizes, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
 import "./barFields.css";
@@ -134,19 +135,37 @@ function BarSide() {
   const held = useMaterialHeld();
   const { project } = useApp();
   if (!held || held.held !== "axis" || held.length == null) return null;
-  const picture = barPicture({ length: held.length, inChuck: held.inChuck, across: held.diameter ?? project.base.thickness, tailstock: !!held.tailstock });
+  const far = held.noToolGoes;
+  const picture = barPicture({ length: held.length, inChuck: held.inChuck, across: held.diameter ?? project.base.thickness, tailstock: !!far?.tailstock, secondChuck: far?.secondChuck });
   if (!picture) return null;
-  const { chuck, jaws, bar, tailstock } = picture;
+  const { chuck, jaws, bar, tailstock, secondChuck } = picture;
   return (
-    <svg className="bar-side" viewBox={`0 0 ${PICTURE.width} ${PICTURE.height}`} role="img" aria-label="The bar from the side, between the chuck and the tailstock">
+    <svg className="bar-side" viewBox={`0 0 ${PICTURE.width} ${PICTURE.height}`} role="img" aria-label={barSideLabel(picture)}>
       <Rect box={chuck} className="bar-metal" />
       <Rect box={jaws} className="bar-metal" />
+      {secondChuck && (
+        <>
+          <Rect box={secondChuck.chuck} className="bar-metal" />
+          <Rect box={secondChuck.jaws} className="bar-metal" />
+        </>
+      )}
       <Rect box={bar} className="bar-stock" />
       {picture.held && <Rect box={picture.held} className="bar-held" />}
+      {secondChuck?.held && <Rect box={secondChuck.held} className="bar-held" />}
       {tailstock && (
         <>
           <path d={tailstock.centre} className="bar-metal" />
           <Rect box={tailstock.body} className="bar-metal" />
+        </>
+      )}
+      {secondChuck && (
+        <>
+          <text x={secondChuck.chuck.x + secondChuck.chuck.width / 2} y={22} textAnchor="middle">
+            chuck
+          </text>
+          <text x={secondChuck.jaws.x + secondChuck.jaws.width / 2} y={secondChuck.jaws.y - 4} textAnchor="middle">
+            jaws
+          </text>
         </>
       )}
       <line x1={10} y1={PICTURE.axis} x2={PICTURE.width - 10} y2={PICTURE.axis} className="bar-axis" />
@@ -181,16 +200,17 @@ export function BarBelow() {
   const [outLine, out] = useTried();
   const [endLine, end] = useTried();
   const missing = useMissingLine(project, "inChuck");
+  const far = farEndChoice(farEndOf(project.machine.axis));
   return (
     <>
       <BarSide />
       <div className="row bar-row">
         <NumberField deferred optional label="Sticks out of the jaws" unit="mm" value={sticksOut(project) ?? undefined} onChange={(v) => out((p) => setSticksOut(p, v))} />
         <Choice
-          label="Free end"
+          label={far.label}
           value={project.base.tailstock ? "tailstock" : "free"}
           options={[
-            ["tailstock", "On the tailstock"],
+            ["tailstock", far.held],
             ["free", "Free"],
           ]}
           onChange={(to) => end((p) => setTailstock(p, to === "tailstock"))}

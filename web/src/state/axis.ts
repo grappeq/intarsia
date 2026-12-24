@@ -4,6 +4,7 @@
 
 import type { BarShape, Material, Project, Step, TurnStep } from "../core/types";
 import { coreAngle } from "../model/slant";
+import { farEndRefusal, inFarChuckRefusal } from "./axisFarEnd";
 import { barAngle, isAxisTurn, nextQuarter } from "./axisTurn";
 import { AXIS_DEFAULTS, axisSizeRefusal, type AxisSize } from "./machineAxis";
 import { fmt, newId } from "./model";
@@ -32,12 +33,12 @@ export function sticksOut(project: Project): number | null {
 
 /**
  * Why the core would refuse to read the project for how it is held, in one line; null where it would not. Mirrors the core's
- * `axis::validate`: the kinds of the turns, the module's ranges, and the bar's length, the stretch in the jaws and how large it is.
+ * `axis::validate`: the kinds of the turns, the module's ranges, and the bar's length and the stretches in the jaws. How wide the bar
+ * is refuses nothing: past the module's `widestBar` the core warns of it.
  */
 export function axisRefusal(project: Project): string | null {
-  for (const size of Object.keys(project.machine.axis ?? {}) as AxisSize[]) {
-    const value = project.machine.axis![size];
-    const why = value === undefined ? null : axisSizeRefusal(size, value);
+  for (const [key, value] of Object.entries(project.machine.axis ?? {})) {
+    const why = value === undefined ? null : key === "farEnd" ? farEndRefusal(value) : axisSizeRefusal(key as AxisSize, value);
     if (why) return why;
   }
   const axis = onAxis(project);
@@ -45,17 +46,14 @@ export function axisRefusal(project: Project): string | null {
   if (!axis) return null;
   const { inChuck, bar, thickness } = project.base;
   if (inChuck !== undefined && !(Number.isFinite(inChuck) && inChuck >= 0)) return "The bar cannot stick out further than it is long.";
-  if (!project.design) return null;
+  if (!project.design) return inFarChuckRefusal(project.base, null);
   const long = project.design.width * project.design.scale;
   const deep = project.design.height * project.design.scale;
   if (inChuck !== undefined && inChuck >= long) return `Nothing of the bar would stick out of the jaws: ${fmt(inChuck)} mm of it are in them and it is ${fmt(long)} mm long.`;
   const longest = project.machine.axis?.longestBar ?? AXIS_DEFAULTS.longestBar;
   if (long > longest + SAME) return `The bar is ${fmt(long)} mm long: the 4th axis takes ${fmt(longest)} mm at most.`;
   if (bar === "round" && Math.abs(deep - thickness) > SAME) return "A round bar's page is as deep as its diameter.";
-  const widest = project.machine.axis?.widestBar ?? AXIS_DEFAULTS.widestBar;
-  const sides: [number, string][] = bar === "round" ? [[thickness, "across"]] : [[deep, "wide"], [thickness, "thick"]];
-  for (const [side, how] of sides) if (side > widest + SAME) return `The bar is ${fmt(side)} mm ${how}: the 4th axis takes ${fmt(widest)} mm across at most.`;
-  return null;
+  return inFarChuckRefusal(project.base, long);
 }
 
 /** A round bar's page made as deep as its diameter; the project itself where it is, or where the bar is not round. */
@@ -92,7 +90,7 @@ const ROUND_PAGE = "A round bar's page is as deep as its diameter.";
 
 /**
  * "Make the stock large enough" for drawn shapes that reach to `box` (their x0, y0, x1, y1, of the drawing): the page's new size, or
- * why there is none that would hold them: a round bar's page cannot be made deeper, and a bar is at most what the module takes.
+ * why there is none that would hold them: a round bar's page cannot be made deeper, and a bar is at most as long as the module takes.
  */
 export function largerStock(project: Project, box: readonly [number, number, number, number]): { size: { width: number; height: number } } | { why: string } {
   const design = project.design;
@@ -112,13 +110,13 @@ function made(project: Project): AxisResult {
 
 /**
  * Holds the material on the bed or on the axis. To the axis the bar is rectangular, and nothing is said of the jaws or the tailstock;
- * to the bed `bar`, `inChuck` and `tailstock` are dropped. The page's size stays. Turns are never converted: a list with turns of the
+ * to the bed `bar`, `inChuck`, `tailstock` and `inFarChuck` are dropped. The page's size stays. Turns are never converted: a list with turns of the
  * other kind is refused.
  */
 export function holdOn(project: Project, held: "bed" | "axis"): AxisResult {
   if ((project.base.held === "axis") === (held === "axis")) return { project };
   if (held === "axis") return made({ ...project, base: { ...project.base, held: "axis" } });
-  const { held: _held, bar: _bar, inChuck: _inChuck, tailstock: _tailstock, ...base } = project.base;
+  const { held: _held, bar: _bar, inChuck: _inChuck, tailstock: _tailstock, inFarChuck: _inFarChuck, ...base } = project.base;
   return made({ ...project, base });
 }
 
@@ -151,7 +149,7 @@ export function setSticksOut(project: Project, out: number | undefined): AxisRes
   return made({ ...project, base: { ...base, inChuck: Math.max(0, Math.round((length - out) * 1000) / 1000) } });
 }
 
-/** Puts the bar's free end on the tailstock, or leaves it free. */
+/** Puts the bar's far end on what the machine has there, or leaves it free. */
 export function setTailstock(project: Project, on: boolean): AxisResult {
   if (!onAxis(project)) return { refused: ON_BED };
   const { tailstock: _was, ...base } = project.base;

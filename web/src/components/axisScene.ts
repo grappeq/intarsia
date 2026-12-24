@@ -1,8 +1,8 @@
-// The meshes of what `axisView` says: the chuck, the tailstock, the marks on the bar, the dotted circle and the tool over it. Free of the
+// The meshes of what `axisView` says: the chuck, the tailstock or a second chuck, the marks on the bar, the dotted circle and the tool over it. Free of the
 // window: the colours are handed in.
 
 import * as THREE from "three";
-import type { AxisView, Span } from "../model/axisView";
+import type { AxisView, Band, Span } from "../model/axisView";
 
 /** The colours of the metal and of the lines, from the page's tokens (`axis3d.css`, app.css). */
 export interface AxisColours {
@@ -41,9 +41,26 @@ function rims(span: Span, color: string): THREE.LineSegments[] {
   });
 }
 
+/** The dark mark over a stretch of the bar in a chuck's jaws. */
+function bandMesh(band: Band): THREE.Mesh {
+  const material = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.3, depthWrite: false });
+  const from = band.from ?? 0;
+  let mark: THREE.Mesh;
+  if (band.round) mark = cylinder({ from, to: band.to, radius: band.radius }, material);
+  else {
+    const geometry = new THREE.BoxGeometry(band.to - from, band.deep, band.high);
+    geometry.translate((from + band.to) / 2, 0, 0);
+    if (band.tilt !== undefined) geometry.rotateX(band.tilt);
+    mark = new THREE.Mesh(geometry, material);
+  }
+  mark.renderOrder = 1;
+  return mark;
+}
+
 /**
- * The scene's parts of a bar on the axis, placed about the axis: `fixed` is what stands whatever is shown (the chuck, the tailstock, the
- * circle), `onStock` goes with the stock and is hidden with it (the mark over the stretch in the jaws and that of the face first up).
+ * The scene's parts of a bar on the axis, placed about the axis: `fixed` is what stands whatever is shown (the chucks, the tailstock,
+ * the circle), `onStock` goes with the stock and is hidden with it (the marks over the stretches in the jaws and that of the face first
+ * up).
  */
 export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.Group; onStock: THREE.Group } {
   const fixed = new THREE.Group();
@@ -54,10 +71,10 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
   // Over the bar the chuck is seen through, so that the bar in it and the mark on it show.
   const through = () => new THREE.MeshStandardMaterial({ color: colours.metal, roughness: 0.55, metalness: 0.25, transparent: true, opacity: 0.4, depthWrite: false });
   const body = (span: Span, material: THREE.Material) => fixed.add(cylinder(span, material), ...rims(span, colours.metalDark));
-  body(view.chuck.body, metal());
-  if (view.chuck.over) {
-    const over = through();
-    body(view.chuck.over, over);
+  for (const chuck of [view.chuck, view.secondChuck]) {
+    if (!chuck) continue;
+    body(chuck.body, metal());
+    if (chuck.over) body(chuck.over, through());
   }
   if (view.tailstock) body(view.tailstock, metal());
 
@@ -91,19 +108,6 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     onStock.add(new THREE.Mesh(rod, new THREE.MeshBasicMaterial({ color: colours.mark })));
   }
 
-  if (view.band) {
-    const material = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.3, depthWrite: false });
-    const { band } = view;
-    let mark: THREE.Mesh;
-    if (band.round) mark = cylinder({ from: 0, to: band.to, radius: band.radius }, material);
-    else {
-      const geometry = new THREE.BoxGeometry(band.to, band.deep, band.high);
-      geometry.translate(band.to / 2, 0, 0);
-      if (band.tilt !== undefined) geometry.rotateX(band.tilt);
-      mark = new THREE.Mesh(geometry, material);
-    }
-    mark.renderOrder = 1;
-    onStock.add(mark);
-  }
+  for (const band of [view.band, view.farBand]) if (band) onStock.add(bandMesh(band));
   return { fixed, onStock };
 }

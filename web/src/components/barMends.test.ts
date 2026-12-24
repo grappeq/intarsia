@@ -54,7 +54,7 @@ describe("a number taken when its field is left", () => {
 
 describe("the sizes of a bar", () => {
   it("are refused whole with a line, and not made", () => {
-    expect(sized(bar(), { thickness: 95 })).toHaveProperty("refused");
+    expect(ok(sized(bar(), { thickness: 95 })).base.thickness).toBe(95);
     expect(sized(bar(), { width: 250 })).toHaveProperty("refused");
     expect(ok(sized(bar(), { thickness: 92 })).base.thickness).toBe(92);
   });
@@ -72,8 +72,9 @@ describe("making the stock large enough", () => {
     expect(largerStock(round(), [0, 0, 150, 30])).toEqual({ size: { width: 150, height: 40 } });
   });
 
-  it("says why where the module takes no more", () => {
-    expect(largerStock(bar(), [0, 0, 100, 120])).toHaveProperty("why", expect.stringContaining("92 mm"));
+  it("grows a bar past the width the module is said to take, and says why where it takes no longer one", () => {
+    expect(largerStock(bar(), [0, 0, 100, 120])).toEqual({ size: { width: 120, height: 120 } });
+    expect(largerStock(bar(), [0, 0, 250, 30])).toHaveProperty("why", expect.stringContaining("200 mm"));
   });
 });
 

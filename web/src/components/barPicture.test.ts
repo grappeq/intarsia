@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barNote, barPicture, barSizes, PICTURE } from "./barPicture";
+import { barNote, barPicture, barSideLabel, barSizes, PICTURE } from "./barPicture";
 
 describe("a bar's sizes and the note under them", () => {
   it("shows no depth to type for a round bar", () => {
@@ -51,5 +51,29 @@ describe("the picture of the bar from the side", () => {
       expect(jaws.y + jaws.height).toBeLessThanOrEqual(84);
     }
     expect(barPicture({ length: 0, across: 40, tailstock: false })).toBeNull();
+  });
+});
+
+describe("the picture of a bar with a second chuck", () => {
+  const picture = barPicture({ length: 400, inChuck: 30, across: 40, tailstock: false, secondChuck: { holds: 40 } })!;
+  const end = PICTURE.barStart + PICTURE.barSpan;
+
+  it("is the first chuck mirrored at the far end, the stretch it holds marked", () => {
+    const far = picture.secondChuck!;
+    expect(far.chuck).toEqual({ ...picture.chuck, x: end });
+    expect(far.jaws).toMatchObject({ x: end - 20, width: 20, y: picture.jaws.y, height: picture.jaws.height });
+    expect(far.held).toEqual({ x: end - 20, y: picture.bar.y, width: 20, height: picture.bar.height });
+    expect(far.chuck.x + far.chuck.width).toBeLessThanOrEqual(PICTURE.width);
+  });
+
+  it("marks no stretch while it is not said, or nothing of the bar is in it", () => {
+    for (const holds of [null, 0]) expect(barPicture({ length: 400, across: 40, tailstock: false, secondChuck: { holds } })!.secondChuck!.held).toBeNull();
+    expect(barPicture({ length: 400, across: 40, tailstock: true })!.secondChuck).toBeNull();
+  });
+
+  it("says what the bar is drawn between", () => {
+    expect(barSideLabel(picture)).toBe("The bar from the side, between the two chucks");
+    expect(barSideLabel(barPicture({ length: 400, across: 40, tailstock: true })!)).toBe("The bar from the side, between the chuck and the tailstock");
+    expect(barSideLabel(barPicture({ length: 400, across: 40, tailstock: false })!)).toBe("The bar from the side, in the chuck");
   });
 });

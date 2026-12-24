@@ -12,7 +12,8 @@ import { addedTurn, axisKept, axisRefusal, holdOn, newAxisTurn, setBarDiameter, 
 import { barAngle, lieOfAngle } from "./axisTurn";
 import { byHandWords } from "./exportSide";
 import { HeldCache, heldAsked, heldKey } from "./heldCache";
-import { AXIS_DEFAULTS, readAxis, withAxisSize } from "./machineAxis";
+import { DEFAULT_FAR_END } from "./axisFarEnd";
+import { AXIS_DEFAULTS, axisDefault, readAxis, withAxisSize } from "./machineAxis";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, emptyDesign, newProject, newStep, readMachine, stepSummary, withMachineChange } from "./model";
 import { initial, reducer, type AppState } from "./store";
 import { sidesKey, turnedAbout, turnSaid } from "./turn";
@@ -54,11 +55,11 @@ describe("holding the material", () => {
     expect(why(holdOn(axis, "bed"))).toContain("turns the bar on the axis");
   });
 
-  it("refuses a bar too long or too deep", () => {
+  it("refuses a bar too long, and takes one wider than the module is said to take", () => {
     const p = board();
     expect(why(holdOn({ ...p, design: { ...p.design!, width: 201 } }, "axis"))).toContain("201 mm long");
-    expect(why(holdOn({ ...p, design: { ...p.design!, height: 150 } }, "axis"))).toContain("150 mm wide");
-    expect(why(holdOn({ ...p, base: { ...p.base, thickness: 100 } }, "axis"))).toContain("100 mm thick");
+    expect(ok(holdOn({ ...p, design: { ...p.design!, height: 150 } }, "axis")).base.held).toBe("axis");
+    expect(ok(holdOn({ ...p, base: { ...p.base, thickness: 100 } }, "axis")).base.thickness).toBe(100);
   });
 
   it("keeps a round bar's page as deep as its diameter, the scale counted", () => {
@@ -68,7 +69,7 @@ describe("holding the material", () => {
     const wider = ok(setBarDiameter(round, 40));
     expect(wider.base.thickness).toBe(40);
     expect(wider.design!.height * 2).toBeCloseTo(40);
-    expect(why(setBarDiameter(round, 93))).toContain("93 mm across");
+    expect(ok(setBarDiameter(round, 93)).base.thickness).toBe(93);
     expect(why(setBarDiameter(round, 0))).not.toBe("");
     expect(ok(setBarShape(wider, "rectangular")).base.bar).toBeUndefined();
     expect(why(setBarDiameter(bar(), 40))).toContain("round");
@@ -268,6 +269,15 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     expect(held(board()).held).toBe("bed");
   });
 
+  it("has the far end's defaults the page has", () => {
+    const said = held(bar()).module;
+    expect(said.farEnd).toEqual({ value: DEFAULT_FAR_END, typed: false });
+    for (const chuckDiameter of [undefined, 64]) {
+      const machine = { ...DEFAULT_MACHINE, axis: chuckDiameter ? { chuckDiameter } : undefined };
+      expect(held({ ...bar(), machine }).module.farChuckDiameter).toEqual({ value: axisDefault(machine.axis, "farChuckDiameter"), typed: false });
+    }
+  });
+
   it("is refused by the page exactly where the core refuses it", () => {
     const round = ok(setBarShape(bar(), "round"));
     const size = (p: Project, change: Partial<Project["design"]>): Project => ({ ...p, design: { ...p.design!, ...change } });
@@ -289,6 +299,18 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
       { ...board(), steps: [turn("t", { to: 90 })] },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { longestBar: 100 } } },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { clearance: 1001 } } },
+      size(bar(), { height: 150 }),
+      { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { widestBar: 10 } } },
+      { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "chuck", farChuckDiameter: 60 } } },
+      { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "vice" as "chuck" } } },
+      { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farChuckDiameter: 1001 } } },
+      based(bar(), { inFarChuck: 0 }),
+      based(bar(), { inFarChuck: -1 }),
+      based(bar(), { inFarChuck: 500 }),
+      based(bar(), { tailstock: true, inChuck: 15, inFarChuck: 170 }),
+      based(bar(), { tailstock: true, inChuck: 15, inFarChuck: 171 }),
+      based(bar(), { tailstock: true, inFarChuck: 186 }),
+      { ...bar(), design: null, base: { ...bar().base, inFarChuck: -1 } },
     ];
     cases.forEach((p, i) => {
       let core = true;
