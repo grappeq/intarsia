@@ -4,6 +4,7 @@
 //! nothing there a free end is built as it was. The round bar is 60 long and
 //! 30 across, and a second chuck sweeping 97 stands 48.5 over the axis.
 
+use super::no_walls::no_walls;
 use super::run::{all_round, turned_bar};
 use super::second_chuck_contradicted::{is_refused, round, said_of};
 use super::slant::facing;
@@ -53,6 +54,7 @@ fn a_free_far_end_beside_a_second_chuck_gives_no_file() {
 /// made before the machine had that chuck, joined.
 #[test]
 fn a_step_at_any_angle_and_a_joined_list_are_refused_beside_a_second_chuck() {
+    let _open = no_walls();
     let free = at_any_angle();
     let ids = ["top", "back", "under", "front", "face"];
     let built: Vec<_> = ids.map(|id| build(&free, id, Part::Pocket).unwrap()).into();
@@ -112,6 +114,7 @@ fn a_bar_held_in_it_or_a_chuck_taken_off_is_built() {
 /// nothing there gives one and the same text, twice, by the step and joined.
 #[test]
 fn a_free_end_beside_a_tailstock_or_nothing_is_built_as_it_was() {
+    let _open = no_walls();
     let left_out = at_any_angle();
     let text = whole(&left_out).gcode;
     let one = |p: &Project| build(p, "cut", Part::Pocket).unwrap().gcode;

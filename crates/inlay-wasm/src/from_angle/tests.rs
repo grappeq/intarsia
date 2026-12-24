@@ -94,20 +94,24 @@ fn a_list_of_quarter_angles_is_seen_from_no_angle() {
 /// are the ones the check looks for; and what the list does not say is in its
 /// JSON: the fact, the sides, the lines. The part given before a step cut at
 /// the slant is named again as lacking, and until it is given its side is named
-/// as not checked.
+/// as not checked. A facing at a slant is of all of the bar, which goes over
+/// the jaws and gives no file: its side stays named, and what the map says is
+/// read at its step. A side nothing is to be cut from is not named.
 #[test]
 fn what_a_list_with_a_slant_does_not_say_reaches_the_page() {
-    // 80 by 40 by 20, the block 60 by 24 through it; 2 off at 30.
-    let project = bar(json!([turn("t30", 30.0), facing("f", 2.0), turn("t0", 0.0), facing("g", 0.5)]));
+    // 80 by 40 by 20, the block 60 by 24 through it; faced round a shape at 0.
+    let mut g = facing("g", 0.5);
+    g["regionIds"] = json!([1]);
+    let project = bar(json!([turn("t30", 30.0), facing("f", 2.0), turn("t0", 0.0), g.clone()]));
     let placed = project["design"]["models"][0].to_string();
     let block: Vec<f32> = crate::held::plate(60.0, 24.0, 20.0);
-    let uncut = bar(json!([turn("t30", 30.0), turn("t0", 0.0), facing("g", 0.5)])).to_string();
+    let uncut = bar(json!([turn("t30", 30.0), turn("t0", 0.0), g.clone()])).to_string();
     assert_eq!(model_maps_lacking_of(&uncut).unwrap(), "[1]");
     model_map_of(&block, &placed, &uncut).unwrap();
     assert_eq!(model_maps_lacking_of(&uncut).unwrap(), "[]");
     assert_eq!(model_maps_lacking_of(&project.to_string()).unwrap(), "[1]");
-    let given_out = || -> Value { serde_json::from_str(&taken_through(&project).info()).unwrap() };
-    let info = given_out();
+    let given_out = |project: &Value| -> Value { serde_json::from_str(&taken_through(project).info()).unwrap() };
+    let info = given_out(&project);
     let part = &info["models"][0];
     assert!(part["unchecked"].is_null(), "{part}");
     assert_eq!(part["betweenUnsaid"], "hasSlant", "{part}");
@@ -125,19 +129,25 @@ fn what_a_list_with_a_slant_does_not_say_reaches_the_page() {
     // The facing at 0 goes half a millimetre into the block's top.
     assert_eq!(info["steps"][3]["against"][0]["cutInto"]["most"], 0.5);
     assert!(info["steps"][1]["against"].as_array().is_none_or(|said| said.is_empty()));
+    let why = info["steps"][1]["errors"][0].as_str().unwrap();
+    assert!(why.contains("would pass over the chuck's jaws: no move goes there, at any height."), "{why}");
 
     model_map_of(&block, &placed, &project.to_string()).unwrap();
     assert_eq!(model_maps_lacking_of(&project.to_string()).unwrap(), "[]");
-    let info = given_out();
+    // The block's highest is 14.66 over the axis. Beside its long side the bar
+    // goes on for 8 mm, which seen at 30 stand 8 / sin 30 = 16 high over that
+    // side.
+    let against = &given_out(&project)["steps"][1]["against"][0];
+    assert_eq!(against["model"], 1);
+    let held = &against["held"];
+    assert!((held["leftSloped"]["most"].as_f64().unwrap() - 16.0).abs() < 0.1 && held["cutInto"].is_null(), "{held}");
+
+    let uncut_there = bar(json!([g, turn("t30", 30.0)]));
+    model_map_of(&block, &placed, &uncut_there.to_string()).unwrap();
+    let info = given_out(&uncut_there);
     let part = &info["models"][0];
     assert!(part["notCheckedOn"].is_null(), "{part}");
     assert_eq!(part["notSaid"].as_array().unwrap().len(), 1, "{part}");
-    // The facing takes the bar's upper edge alone, 16.66 over the axis, and the
-    // block's highest is 14.66. Beside its long side the bar goes on for 8 mm,
-    // which seen at 30 stand 8 / sin 30 = 16 high over that side.
-    let side = &part["sides"][1];
-    assert!(side["notChecked"].is_null() && side["end"]["cutInto"].is_null(), "{side}");
-    let left = side["end"]["leftSloped"]["most"].as_f64().unwrap();
-    assert!((left - 16.0).abs() < 0.1, "{side}");
-    assert_eq!(info["steps"][1]["against"][0]["model"], 1);
+    assert!(part["sides"][1]["notChecked"].is_null(), "{part}");
+    assert_eq!(part["sides"][0]["end"]["cutInto"]["most"], 0.5, "{part}");
 }

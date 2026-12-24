@@ -84,7 +84,7 @@ pub(crate) fn bar_with(part: &(Vec<Triangle>, Vec<PartFace>), placed: PlacedMode
     p.base.thickness = size[2];
     p.base.held = Held::Axis(Bar { shape, in_chuck: Some(10.0), ..Bar::default() });
     p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
-    p.machine.holder_diameter = Some(20.0);
+    p.machine.holder_diameter = Some(3.0);
     let design = p.design.as_mut().unwrap();
     (design.width, design.height) = (size[0], size[1]);
     design.layers = vec![

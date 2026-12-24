@@ -5,6 +5,7 @@
 //! highest corner is (44.03 sin 30 + 16.02 cos 30) / 2 = 17.944 over the axis,
 //! where the face first up lies 8.01 over it.
 
+use super::no_walls::{no_walls, with_walls};
 use super::run::turned_bar;
 use super::slant::facing;
 use super::*;
@@ -29,6 +30,8 @@ fn faced(degrees: f64, held: f64, chuck: f64) -> Project {
 /// What the facing says instead of a file, built alone, shown and in the
 /// list, whose stock it leaves as it was.
 fn refused(p: &Project) -> String {
+    // Nor does the wall let through what they refused.
+    with_walls(|| assert!(build(p, "f", Part::Pocket).is_err()));
     let why = build(p, "f", Part::Pocket).unwrap_err();
     assert_eq!(preview(p, "f", Part::Pocket).unwrap_err(), why);
     let t = timeline(p).unwrap();
@@ -44,6 +47,7 @@ fn refused(p: &Project) -> String {
 /// too: it passes well over the small chuck and is refused for the bar.
 #[test]
 fn a_facing_at_a_slant_that_reaches_the_stretch_in_the_jaws_gives_no_file() {
+    let _open = no_walls();
     for degrees in [30.0, 101.5, 210.0, 337.5] {
         for held in [12.0, 0.7] {
             let p = faced(degrees, held, 4.0);
@@ -57,6 +61,7 @@ fn a_facing_at_a_slant_that_reaches_the_stretch_in_the_jaws_gives_no_file() {
 /// as it first lay the last would be in it too.
 #[test]
 fn a_facing_at_a_slant_is_kept_off_the_chuck() {
+    let _open = no_walls();
     let at = |chuck: f64| faced(30.0, 0.0, chuck);
     let name = |p: &Project| format!("\"{}\"", p.tools[0].name);
     let p = at(30.0);
@@ -103,6 +108,7 @@ fn least(t: &Timeline) -> f64 {
 /// that is read, neither the box round it nor the bar as it first lay.
 #[test]
 fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
+    let _open = no_walls();
     let fresh = |length: f64| in_a_holder(vec![to("t30", 30.0), facing("f", 8.0)], length);
     let lowered = |length: f64| in_a_holder(vec![facing("top", 4.0), to("t30", 30.0), facing("f", 8.0)], length);
     let asked = least(&timeline(&fresh(40.0)).unwrap());
@@ -124,6 +130,7 @@ fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
 /// as it first lay.
 #[test]
 fn how_far_down_a_facing_at_a_slant_reaches_is_reckoned_from_the_bar_as_it_stands() {
+    let _open = no_walls();
     let mut p = in_a_holder(vec![to("t30", 30.0), facing("f", 2.0)], 60.0);
     p.machine.axis.as_mut().unwrap().axis_below_top = Some(180.0);
     p.machine.travel_z = 130.0;

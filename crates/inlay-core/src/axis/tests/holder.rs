@@ -4,6 +4,7 @@
 //! 180 by a drawn step and at 90 and 270 by one on a part's shapes of that
 //! edge. No shape is a rectangle.
 
+use super::no_walls::no_walls;
 use super::places::{from_x, name, pocketed, refused, up_to_x, HELD, SIDES};
 use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN, UNDER};
 use super::*;
@@ -27,7 +28,7 @@ pub(super) fn over_the_middle(degrees: f64, outer: Vec<[f64; 2]>) -> Vec<[f64; 2
 /// 10 mm, in a holder 20 across, and the axis `top` under the top of Z.
 pub(super) fn bit(mut p: Project, length: f64, top: f64) -> Project {
     (p.tools[0].flute_length, p.tools[0].length) = (None, Some(length));
-    p.machine.min_grip = Some(10.0);
+    (p.machine.holder_diameter, p.machine.min_grip) = (Some(20.0), Some(10.0));
     p.machine.axis.as_mut().unwrap().axis_below_top = Some(top);
     p
 }
@@ -66,6 +67,7 @@ fn says(p: &Project, least: Option<f64>, most: f64, words: &str) {
 /// stick out 37 - 4.01 = 32.99 or 37 - 18.015 = 18.985.
 #[test]
 fn a_cut_beside_the_tailstock_asks_for_the_holder_to_be_over_it() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let at = |x: f64| bit(pocketed(degrees, region, over_the_middle(degrees, up_to_x(x)), true), 60.0, 120.0);
         let (least, words) = if degrees % 180.0 == 0.0 { (32.99, "33 to 50") } else { (18.99, "19 to 50") };
@@ -80,6 +82,7 @@ fn a_cut_beside_the_tailstock_asks_for_the_holder_to_be_over_it() {
 /// 8.985.
 #[test]
 fn a_cut_beside_the_chuck_asks_for_the_holder_to_be_over_it() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let at = |x: f64| bit(pocketed(degrees, region, over_the_middle(degrees, from_x(x)), false), 60.0, 120.0);
         let (least, words) = if degrees % 180.0 == 0.0 { (22.99, "23 to 50") } else { (8.99, "9 to 50") };
@@ -92,6 +95,7 @@ fn a_cut_beside_the_chuck_asks_for_the_holder_to_be_over_it() {
 /// tailstock and by the chuck.
 #[test]
 fn a_bit_too_short_for_its_holder_to_keep_off_them_gives_no_file() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let flat = degrees % 180.0 == 0.0;
         let tailstock = |length: f64| bit(pocketed(degrees, region, over_the_middle(degrees, up_to_x(SIZE[0] - 3.0)), true), length, 120.0);
@@ -111,6 +115,7 @@ fn a_bit_too_short_for_its_holder_to_keep_off_them_gives_no_file() {
 /// tailstock, 40 over the axis, and the holder is 72 over it at its highest.
 #[test]
 fn a_machine_too_low_for_the_holder_to_keep_off_the_tailstock_gives_no_file() {
+    let _open = no_walls();
     let at = |top: f64| bit(pocketed(180.0, UNDER, over_the_middle(180.0, up_to_x(SIZE[0] - 3.0)), true), 60.0, top);
     let p = at(72.0);
     assert_eq!(refused(&p), [format!("The holder of {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 33 mm, and at most 32 mm for the Carvera Air to lift it 40 mm over the 4th axis, clear of the tailstock, with Z fully up.", name(&p))]);
@@ -122,6 +127,7 @@ fn a_machine_too_low_for_the_holder_to_keep_off_the_tailstock_gives_no_file() {
 /// radius, does, and asks 32.99 less those 20.
 #[test]
 fn the_spindle_over_the_holder_is_kept_off_them_too() {
+    let _open = no_walls();
     let mut p = bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 13.0)), true), 60.0, 120.0);
     p.machine.holder_diameter = Some(10.0);
     assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(0.0), Some(50.0), true));
@@ -135,6 +141,7 @@ fn the_spindle_over_the_holder_is_kept_off_them_too() {
 /// up, asks 10.99 and 12.99.
 #[test]
 fn it_is_said_which_of_the_two_would_hit_and_which_would_pass_too_near() {
+    let _open = no_walls();
     let at = |beside: f64, holder: f64, spindle: bool, length: f64| {
         let mut p = bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - beside)), true), length, 120.0);
         p.machine.holder_diameter = Some(holder);
@@ -162,6 +169,7 @@ fn it_is_said_which_of_the_two_would_hit_and_which_would_pass_too_near() {
 /// in.
 #[test]
 fn the_simulations_least_never_lowers_what_the_tailstock_asks() {
+    let _open = no_walls();
     let p = bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), 60.0, 120.0);
     let mut built = build(&p, "cut", Part::Pocket).unwrap();
     let as_built = built.clone();
@@ -184,6 +192,7 @@ fn the_simulations_least_never_lowers_what_the_tailstock_asks() {
 /// side with its own places, the ways between them too.
 #[test]
 fn a_joined_file_asks_the_most_of_its_steps() {
+    let _open = no_walls();
     let mut p = turned_bar(all_round());
     p.base.held = Held::Axis(Bar { in_chuck: Some(3.0), tailstock: true, ..Bar::default() });
     let p = bit(p, 60.0, 120.0);

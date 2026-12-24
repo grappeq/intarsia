@@ -2,6 +2,7 @@
 //! tool travels, and how near the chuck's stretch of the bar it comes. The
 //! bar is 60.04 long, 44.03 deep and 16.02 thick, not square in section.
 
+use super::no_walls::no_walls;
 use super::run::{turned_bar, DRAWN};
 use super::slant::facing;
 use super::*;
@@ -49,6 +50,7 @@ pub(super) fn turned_at(gcode: &str, a: &str) -> f64 {
 /// diagonal, and not over the box it is seen in at the slant.
 #[test]
 fn the_tool_travels_over_the_circle_swept_at_a_slant_too() {
+    let _open = no_walls();
     let p = faced(30.0);
     let over = ((DEEP.hypot(THICK) / 2.0 + SAFE) * 1000.0).ceil() / 1000.0;
     for lying in [&p, &*as_it_lies(&p, 0), &*as_it_lies(&p, 2)] {
@@ -65,6 +67,7 @@ fn the_tool_travels_over_the_circle_swept_at_a_slant_too() {
 /// joined to the step at 0, and the same file twice.
 #[test]
 fn a_file_at_a_slant_is_measured_from_the_axis() {
+    let _open = no_walls();
     let p = faced(30.0);
     let (s, c) = (0.5, 3f64.sqrt() / 2.0);
     let (wide, high) = (DEEP * c + THICK * s, DEEP * s + THICK * c);
@@ -115,6 +118,7 @@ fn drawn(degrees: f64, from: f64, to: f64) -> f64 {
 /// either side of the middle.
 #[test]
 fn what_the_jaws_hold_is_the_bar_and_not_the_box_round_it() {
+    let _open = no_walls();
     let mut p = turned_bar(Vec::new());
     p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), ..Bar::default() });
     let axis = p.machine.axis.as_mut().unwrap();

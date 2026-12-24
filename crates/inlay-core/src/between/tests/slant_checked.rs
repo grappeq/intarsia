@@ -4,6 +4,7 @@
 //! which sides are named as not checked. The bar is `slant`'s, 60.04 long,
 //! 44.03 deep and 16.02 thick, or a round one.
 
+use crate::axis::tests::no_walls::no_walls;
 use super::slant::*;
 use super::*;
 use crate::against::Found;
@@ -183,26 +184,31 @@ fn a_face_cut_too_deep_is_said_and_one_cut_to_its_depth_is_not(block: &Block) {
 
 #[test]
 fn a_face_at_30_cut_too_deep_is_said_on_the_step_and_at_the_end() {
+    let _open = no_walls();
     a_face_cut_too_deep_is_said_and_one_cut_to_its_depth_is_not(&BLOCKS[0]);
 }
 
 #[test]
 fn a_face_on_the_far_side_cut_too_deep_is_said_on_the_step_and_at_the_end() {
+    let _open = no_walls();
     a_face_cut_too_deep_is_said_and_one_cut_to_its_depth_is_not(&BLOCKS[1]);
 }
 
 #[test]
 fn a_face_at_337_5_cut_too_deep_is_said_on_the_step_and_at_the_end() {
+    let _open = no_walls();
     a_face_cut_too_deep_is_said_and_one_cut_to_its_depth_is_not(&BLOCKS[2]);
 }
 
 #[test]
 fn a_face_at_101_25_cut_too_deep_is_said_on_the_step_and_at_the_end() {
+    let _open = no_walls();
     a_face_cut_too_deep_is_said_and_one_cut_to_its_depth_is_not(&BLOCKS[3]);
 }
 
 #[test]
 fn a_face_in_a_round_bar_cut_too_deep_is_said_on_the_step_and_at_the_end() {
+    let _open = no_walls();
     a_face_cut_too_deep_is_said_and_one_cut_to_its_depth_is_not(&BLOCKS[4]);
 }
 
@@ -211,6 +217,7 @@ fn a_face_in_a_round_bar_cut_too_deep_is_said_on_the_step_and_at_the_end() {
 /// block's top.
 #[test]
 fn a_place_of_a_slant_is_on_the_page_the_stock_is_seen_on() {
+    let _open = no_walls();
     for block in &BLOCKS {
         let (p, maps) = block.all([block.faced(0.3), vec![to("t0", 0.0)]].concat());
         let mut cache = Cache::default();
@@ -244,6 +251,7 @@ fn the_words_after_a_place_of_a_slant_say_the_angle() {
 /// of neither.
 #[test]
 fn a_cut_from_another_direction_after_the_slant_is_not_said_as_the_slants() {
+    let _open = no_walls();
     let deep = |id: &str| pocket(id, WIDE, 6.0);
     // Its highest edge 3.5 over the axis: 6 deep is 1.5 into it.
     let into = 3.5 * 0.5 + 2.0 * 30f64.to_radians().cos() - (THICK / 2.0 - 6.0);
@@ -269,6 +277,7 @@ fn a_cut_from_another_direction_after_the_slant_is_not_said_as_the_slants() {
 /// alone.
 #[test]
 fn a_slant_turned_to_twice_is_read_at_its_last_side() {
+    let _open = no_walls();
     let again = |past: f64| {
         let steps = [AT_30.faced(0.0), vec![to("t0", 0.0), to("again", 30.0), facing("g", AT_30.depth() + past)]].concat();
         let (p, maps) = AT_30.all(steps);
@@ -288,6 +297,7 @@ fn a_slant_turned_to_twice_is_read_at_its_last_side() {
 /// is one, from the slant too.
 #[test]
 fn a_part_cut_round_to_its_walls_is_not_cut_into_as_a_slant_sees_it() {
+    let _open = no_walls();
     let (size, turn) = ([20.0, 17.0, 9.0], 20.0);
     for (inside, degrees) in [(0.0, 30.0), (0.0, 157.5), (0.0, 292.5), (0.3, 30.0)] {
         let (sin, cos) = f64::to_radians(turn).sin_cos();
@@ -315,6 +325,7 @@ fn a_part_cut_round_to_its_walls_is_not_cut_into_as_a_slant_sees_it() {
 /// said as found on it; the other slant, its map at hand, is not named.
 #[test]
 fn a_slant_whose_map_is_not_at_hand_is_named_and_no_other() {
+    let _open = no_walls();
     let steps = || [AT_30.faced(0.3), vec![to("other", 337.5), facing("g", 0.5), to("t0", 0.0)]].concat();
     let (p, own) = AT_30.own(steps());
     let (part, placed) = AT_30.part();
@@ -372,6 +383,7 @@ fn cut_into_of(t: &Timeline, id: &str) -> Option<Found> {
 /// side is named, and the other is not.
 #[test]
 fn a_slant_nothing_was_cut_from_is_named() {
+    let _open = no_walls();
     let steps = vec![to("t", 30.0), facing("f", 6.0), to("beside", 30.001), facing("g", 2.0), to("t0", 0.0)];
     let (p, maps) = AT_30.all(steps);
     assert_eq!(maps.len(), 3);
@@ -394,6 +406,7 @@ fn a_slant_nothing_was_cut_from_is_named() {
 /// the pictures.
 #[test]
 fn the_quarter_angles_say_the_same_with_the_maps_for_the_slants() {
+    let _open = no_walls();
     let steps = [vec![pocket("a", DRAWN, 3.0)], AT_30.faced(0.3), vec![to("t0", 0.0), pocket("b", WIDE, 7.0), to("t90", 90.0), facing("c", 4.0), to("t180", 180.0), facing("d", 1.0)]].concat();
     let (p, all) = AT_30.all(steps);
     let (part, placed) = AT_30.part();
@@ -416,6 +429,7 @@ fn the_quarter_angles_say_the_same_with_the_maps_for_the_slants() {
 /// 90.001 comes to what each does on its own, twice, and gives the same files.
 #[test]
 fn lists_to_angles_a_thousandth_apart_serve_each_other_nothing() {
+    let _open = no_walls();
     let list = |degrees: f64| AT_30.all(vec![to("t", degrees), facing("f", 8.7), to("t0", 0.0), pocket("p", WIDE, 6.0)]);
     let (part, placed) = AT_30.part();
     let mut maps = Maps::default();

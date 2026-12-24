@@ -15,7 +15,7 @@
 //! ([`BEFORE_RUN`]). A file that turns no A is none to run ([`not_to_run`]),
 //! and none is given whose tool comes too near the chuck or the tailstock
 //! ([`Places`]), or the second chuck a machine may have in its place
-//! ([`FarEnd`]).
+//! ([`FarEnd`]), nor one that passes over any of them, however high (`wall`).
 //!
 //! What a project may not hold is refused as it is read ([`validate`]); what
 //! a step may not do on the axis, or on the bed, is refused of the step
@@ -42,6 +42,7 @@ mod slanted;
 mod swept;
 mod swing;
 mod round_tabs;
+mod wall;
 mod words;
 
 pub(crate) use air::runs_in_air;

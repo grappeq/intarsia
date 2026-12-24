@@ -3,6 +3,7 @@
 //! after it, with the tool kept in and with it changed, between steps that
 //! travel at heights of their own.
 
+use super::no_walls::no_walls;
 use super::rapids::keeps;
 use super::rapids_drawn::{drawn, of_kind, Section, KINDS, NARROW, ROUND, WIDE, WIDE_ROUND};
 use super::run::{all_round, turned_bar};
@@ -90,6 +91,7 @@ fn a_file_cut_all_round_keeps_its_rapids_up() {
 /// one than at another.
 #[test]
 fn a_file_with_slants_keeps_its_rapids_up() {
+    let _open = no_walls();
     let p = held(PLAIN, BAR);
     let mut p = with(&p, at_heights(vec![turn_to("t", 30.0), clearing(&p), drilling(&p), tied(pocket("pocket", hole(&p), 1.0)), turn_to("u", 200.0), facing("under", 1.0), turn_to("v", 90.0), facing("back", 2.0)]));
     let bar = p.base.held.bar_mut().unwrap();

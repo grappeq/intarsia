@@ -1,3 +1,4 @@
+use crate::axis::tests::no_walls::no_walls;
 use super::*;
 use crate::axis::tests::run::{turned_bar, DRAWN};
 use crate::axis::tests::slant::facing;
@@ -30,6 +31,7 @@ fn faced() -> Project {
 /// From the list's cache, from none, and of the fresh stock.
 #[test]
 fn the_stock_is_seen_from_any_angle_at_any_point() {
+    let _open = no_walls();
     let p = faced();
     let mut cache = Cache::default();
     let t: Timeline = timeline_with(&p, &mut cache, None).unwrap();

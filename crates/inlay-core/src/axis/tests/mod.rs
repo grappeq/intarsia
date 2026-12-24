@@ -24,6 +24,7 @@ mod lock;
 mod module;
 mod near_a_place;
 mod no_a;
+pub(crate) mod no_walls;
 mod other_steps;
 mod over_bed;
 mod over_bed_chucks;
@@ -70,6 +71,9 @@ mod steps;
 mod stick_out;
 mod swing;
 mod threaded;
+mod wall;
+mod wall_far_end;
+mod wall_holder;
 mod words;
 
 /// A turn to an angle, as a step.
@@ -88,9 +92,10 @@ fn bar(steps: Vec<Step>) -> Project {
 /// `p` with the one size of the module that has no default typed, and the
 /// holder's diameter: without either no step that cuts is built on the axis.
 /// The axis is far enough down for the bits of these tests to be lifted over
-/// the tailstock and the largest bar.
+/// the tailstock and the largest bar, and the holder is no wider than they
+/// are, so that on bars this short it is the bit that comes first to a wall.
 fn sized(mut p: Project) -> Project {
     p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
-    p.machine.holder_diameter = Some(20.0);
+    p.machine.holder_diameter = Some(3.0);
     p
 }

@@ -13,7 +13,7 @@ use crate::turn::{as_it_lies, FileSide, Turn};
 fn on_axis(mut p: Project) -> Project {
     p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
     p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), ..MachineAxis::default() });
-    p.machine.holder_diameter = Some(20.0);
+    p.machine.holder_diameter = Some(3.0);
     p
 }
 
@@ -52,7 +52,7 @@ fn a_cut_through_a_bar_says_it_comes_out_into_air_and_asks_for_no_spoilboard() {
     ] {
         // How far the bits stick out is not the same: on the axis the holder
         // keeps off the chuck too, and it is always said.
-        bed.machine.holder_diameter = Some(20.0);
+        bed.machine.holder_diameter = Some(3.0);
         let axis = on_axis(bed.clone());
         let said = |p: &Project| build(p, "j", Part::Pocket).unwrap_or_else(|e| panic!("{what}: {e:?}")).before;
         let (on_bed, on_the_axis) = (said(&bed), said(&axis));

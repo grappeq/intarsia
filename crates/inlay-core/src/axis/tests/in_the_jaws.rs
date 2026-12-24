@@ -5,6 +5,7 @@
 //! the chuck itself is not in the way.
 
 use super::in_the_jaws_shank::{may_reach, would_reach};
+use super::no_walls::{no_walls, with_walls};
 use super::places::{from_x, moves, name, up_to_x};
 use super::round::round_bar;
 use super::*;
@@ -39,6 +40,8 @@ fn is_built(p: &Project) {
 }
 
 fn is_refused(p: &Project, held: u32) {
+    // Nor does the wall let through what they refused.
+    with_walls(|| assert!(build(p, "cut", Part::Pocket).is_err()));
     let want = format!("{} would cut the {held} mm of the bar that the chuck's jaws hold, and no step may cut there.", name(p));
     assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), [want]);
 }
@@ -49,6 +52,7 @@ fn is_refused(p: &Project, held: u32) {
 /// 18.8 it cuts it, 27.2 over the axis and still 2.2 over the jaws.
 #[test]
 fn a_cut_in_the_air_beside_a_round_bar_is_not_a_cut_in_the_jaws() {
+    let _open = no_walls();
     let low = vec![[2.0, 1.0], [16.0, 2.5], [14.0, 9.0], [3.0, 9.0]];
     let high = low.iter().map(|[x, y]| [*x, 92.0 - y]).collect::<Vec<_>>();
     is_built(&round(92.0, 10.0, 2.0, vec![[2.0, 1.0], [16.0, 1.0], [16.0, 9.0], [2.0, 9.0]]));
@@ -63,6 +67,7 @@ fn a_cut_in_the_air_beside_a_round_bar_is_not_a_cut_in_the_jaws() {
 /// Over the crown any depth is a cut, in the jaws and not past them.
 #[test]
 fn a_cut_at_the_crown_in_the_jaws_is_refused() {
+    let _open = no_walls();
     let at = |x: f64| round(92.0, 10.0, 0.5, across_the_page(from_x(x), 38.0));
     is_refused(&at(9.0), 10);
     is_built(&at(10.0));
@@ -71,6 +76,7 @@ fn a_cut_at_the_crown_in_the_jaws_is_refused() {
 /// Off the end of the bar, over the chuck, there is none of the bar.
 #[test]
 fn a_cut_past_the_bars_low_end_is_not_a_cut_in_the_jaws() {
+    let _open = no_walls();
     for (end, cuts) in [(-2.0, false), (1.0, true)] {
         for p in [flat(10.0, 2.0, across_the_page(up_to_x(end), 32.0)), round(80.0, 10.0, 2.0, across_the_page(up_to_x(end), 32.0))] {
             if cuts { is_refused(&p, 10) } else { is_built(&p) }
@@ -83,6 +89,7 @@ fn a_cut_past_the_bars_low_end_is_not_a_cut_in_the_jaws() {
 /// thick, 3 over the chuck, and 6 deep is 24.
 #[test]
 fn with_nothing_in_the_jaws_only_the_chuck_is_kept_off() {
+    let _open = no_walls();
     let outer = |by: f64| across_the_page(from_x(-3.0), by);
     for at in [|p: f64, o| flat(0.0, p, o), |p: f64, o| round(60.0, 0.0, p, o)] {
         is_built(&at(2.0, outer(22.0)));
@@ -112,6 +119,7 @@ fn with_a_wide_shank(mut p: Project) -> Project {
 /// 29.9 and passes.
 #[test]
 fn a_shank_that_meets_a_round_bar_beside_the_edges_is_refused() {
+    let _open = no_walls();
     let low = vec![[2.0, 5.0], [9.0, 6.0], [8.0, 8.5], [3.0, 8.5]];
     let high = low.iter().map(|[x, y]| [*x, 92.0 - y]).collect::<Vec<_>>();
     for outer in [low, high] {
@@ -154,6 +162,7 @@ fn a_shank_that_meets_a_round_bar_beside_the_edges_is_refused() {
 /// deeper than where it begins.
 #[test]
 fn a_shank_that_reaches_back_over_the_jaws_is_refused_below_the_crown() {
+    let _open = no_walls();
     let at = |x: f64, depth: f64| with_a_wide_shank(round(92.0, 10.0, depth, across_the_page(from_x(x), 38.0)));
     is_built(&at(10.0, 2.9));
     let p = at(10.0, 3.1);
@@ -172,6 +181,7 @@ fn a_shank_that_reaches_back_over_the_jaws_is_refused_below_the_crown() {
 /// at 2.99, and one that began higher than the cone ends would pass at 3.01.
 #[test]
 fn the_shank_of_a_v_bit_begins_where_its_cone_ends() {
+    let _open = no_walls();
     let mut tool = crate::tools::Tool::new("V", crate::tools::ToolKind::VBit, 6.0);
     tool.tip_angle = Some(90.0);
     tool.shank_diameter = 12.0;
@@ -192,6 +202,7 @@ fn the_shank_of_a_v_bit_begins_where_its_cone_ends() {
 /// the edges is no tool the list takes: it is given to the check as it is.
 #[test]
 fn a_neck_that_reaches_into_a_round_bar_in_the_jaws_is_said_as_the_neck() {
+    let _open = no_walls();
     let p = with_a_wide_shank(round(92.0, 10.0, 1.0, across_the_page(from_x(12.0), 38.0)));
     let mut tool = p.tools[0].clone();
     (tool.shoulder_length, tool.neck_diameter) = (Some(20.0), Some(4.0));

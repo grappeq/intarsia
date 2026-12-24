@@ -6,6 +6,7 @@
 //! and the cut is a true one. A prism of five faces is faced at 0, 72 and 144,
 //! each to its face but the one at 72.
 
+use crate::axis::tests::no_walls::no_walls;
 use super::slant::*;
 use super::slant_checked::*;
 use super::*;
@@ -75,6 +76,7 @@ fn ends(t: &Timeline) -> Vec<Option<Found>> {
 /// Faced to its faces, the prism is cut into from nowhere.
 #[test]
 fn a_prism_faced_to_its_faces_is_not_cut_into() {
+    let _open = no_walls();
     let t = prism_faced(0.0);
     assert_eq!(ends(&t), [None; 3]);
     for id in ["a", "b", "c"] {
@@ -90,6 +92,7 @@ fn a_prism_faced_to_its_faces_is_not_cut_into() {
 /// sees the cut too.
 #[test]
 fn at_the_edge_of_the_part_as_a_slant_sees_it_a_cut_is_said_as_deep_as_the_part_is_high() {
+    let _open = no_walls();
     let t = prism_faced(0.1);
     let (step, ends) = (cut_into(&t, "b").unwrap(), ends(&t));
     assert!((step.most - 0.1).abs() < 2e-3 && (ends[1].unwrap().most - 0.1).abs() < 2e-3, "{step:?} {ends:?}");
@@ -113,6 +116,7 @@ fn at_the_edge_of_the_part_as_a_slant_sees_it_a_cut_is_said_as_deep_as_the_part_
 /// said there is all of its width.
 #[test]
 fn in_a_list_of_quarter_angles_it_is_said_so_too() {
+    let _open = no_walls();
     let size = [9.0, 7.0, 4.0];
     for past in [0.3, 0.0] {
         // Its top 5 under the bar's, its back 11 inside the bar's.

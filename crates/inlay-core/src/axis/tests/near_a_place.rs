@@ -3,6 +3,7 @@
 //! file to the next. On `run`'s bar, as in `places`.
 
 use super::holder::{bit, one};
+use super::no_walls::no_walls;
 use super::places::{is_built, name, places_at, pocketed, refused, HELD};
 use super::run::{turned_bar, BACK, DRAWN};
 use super::*;
@@ -16,6 +17,7 @@ use crate::toolpath::Move;
 /// end at 12. Round X 31 it is 2.41 off.
 #[test]
 fn a_curve_that_comes_near_in_its_middle_is_too_near() {
+    let _open = no_walls();
     let (places, tools, high) = places_at(0.0);
     let up = 15.0 * 60f64.to_radians().sin();
     for (code, from, to) in [("G3", up, -up), ("G2", -up, up)] {
@@ -37,6 +39,7 @@ fn a_curve_that_comes_near_in_its_middle_is_too_near() {
 /// 17 in radius round X 30 and so 1 from the jaws at its furthest.
 #[test]
 fn a_pocket_with_a_round_end_near_the_chuck_is_held_by_the_middle_of_the_curve() {
+    let _open = no_walls();
     let at = |x: f64| {
         let arc = (0..=48).map(|k| (120.0 + 2.5 * f64::from(k)).to_radians());
         let outer = arc.map(|a| [x + 17.0 * a.cos(), 22.0 + 17.0 * a.sin()]).collect();
@@ -68,6 +71,7 @@ fn a_pocket_with_a_round_end_near_the_chuck_is_held_by_the_middle_of_the_curve()
 /// 24.985. Read as of the side at 0, 16.02 high, it would be 38.99.
 #[test]
 fn only_a_move_between_two_sides_asks_for_the_holder_to_be_over_the_tailstock() {
+    let _open = no_walls();
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 4.0)]);
     p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), tailstock: true, ..Bar::default() });
     // Its middle, 13 mm and more from either end, out of the holder's reach.

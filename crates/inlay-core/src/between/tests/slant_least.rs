@@ -6,6 +6,7 @@
 //! asked. An overcut of the smallest difference and that half a thousandth is
 //! always said, on the step and at the end.
 
+use crate::axis::tests::no_walls::no_walls;
 use super::slant_checked::*;
 use super::*;
 use crate::views::tests::round::to;
@@ -56,46 +57,55 @@ fn the_least_is_said(degrees: f64, round: bool) {
 
 #[test]
 fn the_least_cut_into_a_face_at_half_a_degree_is_said() {
+    let _open = no_walls();
     the_least_is_said(0.5, false);
 }
 
 #[test]
 fn the_least_cut_into_a_face_at_45_is_said() {
+    let _open = no_walls();
     the_least_is_said(45.0, false);
 }
 
 #[test]
 fn the_least_cut_into_a_face_a_thousandth_beside_90_is_said() {
+    let _open = no_walls();
     the_least_is_said(90.001, false);
 }
 
 #[test]
 fn the_least_cut_into_a_face_at_210_is_said() {
+    let _open = no_walls();
     the_least_is_said(210.0, false);
 }
 
 #[test]
 fn the_least_cut_at_half_a_degree_in_a_round_bar_is_said() {
+    let _open = no_walls();
     the_least_is_said(0.5, true);
 }
 
 #[test]
 fn the_least_cut_at_45_in_a_round_bar_is_said() {
+    let _open = no_walls();
     the_least_is_said(45.0, true);
 }
 
 #[test]
 fn the_least_cut_a_thousandth_beside_90_in_a_round_bar_is_said() {
+    let _open = no_walls();
     the_least_is_said(90.001, true);
 }
 
 #[test]
 fn the_least_cut_at_210_in_a_round_bar_is_said() {
+    let _open = no_walls();
     the_least_is_said(210.0, true);
 }
 
 /// In a list of quarter angles alone it is the same.
 #[test]
 fn the_least_cut_into_a_face_at_90_is_said_in_a_list_of_quarter_angles() {
+    let _open = no_walls();
     the_least_is_said(90.0, false);
 }

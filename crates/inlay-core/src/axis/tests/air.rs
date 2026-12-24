@@ -2,6 +2,7 @@
 //! that the material is gone already, and of a bar at a slant or a round one,
 //! whose box is not full to begin with, that there is none.
 
+use super::no_walls::no_walls;
 use super::round::{rect, round_bar};
 use super::run::turned_bar;
 use super::slant::facing;
@@ -43,6 +44,7 @@ fn says(went: &StepRun, place: &str, more: &str) {
 /// never held any. Faced again there both are so, and the words are true of both.
 #[test]
 fn a_first_facing_at_a_slant_runs_where_there_is_no_material() {
+    let _open = no_walls();
     for degrees in [30.0, 212.5] {
         let t = timeline(&listed(vec![to("t", degrees), facing("f", 5.0), facing("again", 5.0)])).unwrap();
         says(step_of(&t, "f"), NONE, "");
@@ -54,6 +56,7 @@ fn a_first_facing_at_a_slant_runs_where_there_is_no_material() {
 /// list with a slant too.
 #[test]
 fn at_a_quarter_angle_the_material_is_gone_already() {
+    let _open = no_walls();
     for degrees in [90.0, 180.0] {
         for slant in [false, true] {
             let mut steps = vec![to("t", degrees), facing("f", 5.0), facing("again", 5.0)];

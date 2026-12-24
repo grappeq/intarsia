@@ -3,6 +3,7 @@
 //! steps at a slant asked of a part, of steps that reach no part, and that it is
 //! the same however the list was taken through before.
 
+use crate::axis::tests::no_walls::no_walls;
 use super::slant::*;
 use super::slant_checked::*;
 use super::*;
@@ -68,16 +69,19 @@ fn two_parts(at_hand: [bool; 2]) {
 
 #[test]
 fn of_two_parts_the_second_with_no_map_for_the_slant_is_named_alone() {
+    let _open = no_walls();
     two_parts([true, false]);
 }
 
 #[test]
 fn of_two_parts_the_first_with_no_map_for_the_slant_is_named_alone() {
+    let _open = no_walls();
     two_parts([false, true]);
 }
 
 #[test]
 fn two_parts_with_their_maps_for_the_slant_are_both_checked() {
+    let _open = no_walls();
     two_parts([true, true]);
 }
 
@@ -88,6 +92,7 @@ fn two_parts_with_their_maps_for_the_slant_are_both_checked() {
 /// for it the side is named.
 #[test]
 fn an_end_on_a_slant_nothing_was_cut_from_is_checked() {
+    let _open = no_walls();
     for past in [0.3, 0.0] {
         let steps = [AT_30.faced(past), vec![to("beside", 30.001), facing("g", 2.0)]].concat();
         let (p, maps) = AT_30.all(steps);
@@ -116,6 +121,7 @@ fn an_end_on_a_slant_nothing_was_cut_from_is_checked() {
 /// where it is, and nowhere else: not with the bar at another slant, nor at 0.
 #[test]
 fn what_is_asked_at_a_slant_is_no_cut_into_the_part_there_alone() {
+    let _open = no_walls();
     let steps = [AT_30.faced(0.3), vec![to("t0", 0.0)]].concat();
     let (p, maps) = AT_30.all(steps);
     let mut cache = Cache::default();
@@ -193,6 +199,7 @@ fn ending_at_a_slant(deeper: f64) -> Vec<Step> {
 /// shorter one, on one cache: each the list built whole at once.
 #[test]
 fn a_list_built_part_way_and_on_is_the_one_built_whole() {
+    let _open = no_walls();
     let steps = ending_at_a_slant(0.0);
     let of = |n: usize| AT_30.all(steps[..n].to_vec());
     let whole: Vec<Timeline> = (1..=steps.len()).map(|n| went(&of(n).0, &of(n).1)).collect();
@@ -210,6 +217,7 @@ fn a_list_built_part_way_and_on_is_the_one_built_whole() {
 /// up to there with nothing checked, and after a step near the end was changed.
 #[test]
 fn a_list_gone_on_with_from_the_middle_is_the_one_built_whole() {
+    let _open = no_walls();
     let (p, maps) = AT_30.all(ending_at_a_slant(0.0));
     let (deeper, deeper_maps) = AT_30.all(ending_at_a_slant(0.2));
     let (whole, whole_deeper) = (went(&p, &maps), went(&deeper, &deeper_maps));
@@ -227,6 +235,7 @@ fn a_list_gone_on_with_from_the_middle_is_the_one_built_whole() {
 /// they are, its sides are checked, and no longer once they are not.
 #[test]
 fn a_list_ending_at_a_slant_is_checked_once_its_maps_are_given() {
+    let _open = no_walls();
     let (p, maps) = AT_30.all(ending_at_a_slant(0.0));
     let own = maps_of(&p, &[(1, AT_30.part().0)]);
     let (with, without) = (went(&p, &maps), went(&p, &own));
@@ -253,6 +262,7 @@ fn off(id: &str) -> Step {
 /// part has no map, nothing at all.
 #[test]
 fn a_step_that_reaches_no_part_says_what_its_own_side_holds() {
+    let _open = no_walls();
     let deep = pocket("deep", WIDE, 6.0);
     let steps = [vec![deep, off("first")], AT_30.faced(0.3), vec![off("at 30"), to("t0", 0.0), pocket("beside", DRAWN, 1.0), off("at 0"), to("t200", 200.0), off("at 200")]].concat();
     let (p, maps) = AT_30.all(steps);

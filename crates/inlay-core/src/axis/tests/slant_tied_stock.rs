@@ -4,6 +4,7 @@
 
 use super::slant::facing;
 use super::slant_tied::{clearing, drilling, held, shape, with, Way, PLAIN, ROUND};
+use super::no_walls::no_walls;
 use super::*;
 use crate::parts::Parts;
 use crate::project::{FeatureKind, FromModel, LevelEnds, Up};
@@ -72,6 +73,7 @@ fn a_drilling_under_material_that_still_stands_is_a_problem_of_the_list() {
 /// A drilling at a slant is a cut from one more direction.
 #[test]
 fn a_drilling_at_a_slant_counts_as_a_direction() {
+    let _open = no_walls();
     let p = held(PLAIN, BAR);
     let p = with(&p, vec![turn_to("t", 30.0), drilling(&p)]);
     let t = timeline(&p).unwrap();

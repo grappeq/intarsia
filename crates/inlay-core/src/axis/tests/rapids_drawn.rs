@@ -9,6 +9,7 @@
 //! A V-carve is an inlay's alone and refused on the axis (`steps.rs`): what
 //! is engraved there is a contour on the line, with a V-bit.
 
+use super::no_walls::no_walls;
 use super::rapids::{keeps, of_a_place};
 use super::round::round_bar;
 use super::*;
@@ -95,6 +96,7 @@ pub(super) fn drawn(section: Section, tailstock: bool, x: f64, steps: Vec<Step>)
     p.steps = steps;
     p.design.as_mut().unwrap().width = LONG;
     p.base.thickness = thick;
+    p.machine.holder_diameter = Some(20.0);
     p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock, in_far_chuck: None, slanted: None });
     let small = Tool { id: "t-small".into(), name: "2 mm end mill".into(), diameter: 2.0, ..p.tools[0].clone() };
     let drill = crate::build::tests::drill_project(None, 0.0).tools.pop().unwrap();
@@ -143,6 +145,7 @@ fn on_a_bar(section: Section, kinds: &[&str]) {
 
 #[test]
 fn every_kind_of_step_keeps_its_rapids_up_on_a_narrow_bar() {
+    let _open = no_walls();
     on_a_bar(NARROW, &KINDS);
     // Right through, on tabs: no tool here goes through the others.
     on_a_bar(NARROW, &["contour through"]);
@@ -150,16 +153,19 @@ fn every_kind_of_step_keeps_its_rapids_up_on_a_narrow_bar() {
 
 #[test]
 fn every_kind_of_step_keeps_its_rapids_up_on_a_bar_wider_than_the_chuck() {
+    let _open = no_walls();
     on_a_bar(WIDE, &KINDS);
 }
 
 #[test]
 fn every_kind_of_step_keeps_its_rapids_up_on_a_round_bar() {
+    let _open = no_walls();
     on_a_bar(ROUND, &KINDS);
 }
 
 #[test]
 fn every_kind_of_step_keeps_its_rapids_up_on_a_round_bar_wider_than_the_chuck() {
+    let _open = no_walls();
     on_a_bar(WIDE_ROUND, &KINDS);
 }
 
@@ -167,6 +173,7 @@ fn every_kind_of_step_keeps_its_rapids_up_on_a_round_bar_wider_than_the_chuck() 
 /// chuck, and goes up at its ends.
 #[test]
 fn a_facing_of_all_of_the_bar_keeps_its_rapids_up() {
+    let _open = no_walls();
     for section in [WIDE, WIDE_ROUND] {
         for degrees in [0.0, 90.0, 180.0, 270.0] {
             let mut p = drawn(section, false, 40.0, vec![to("t", degrees), super::slant::facing("f", 2.0)]);

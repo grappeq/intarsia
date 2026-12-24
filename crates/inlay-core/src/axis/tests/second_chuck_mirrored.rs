@@ -2,6 +2,7 @@
 //! end for end along it is refused, or built, at the second chuck as it is at
 //! the first, in the same words but for whose jaws they are.
 
+use super::no_walls::no_walls;
 use super::places::{from_x, moves, pocketed, HELD, SIDES};
 use super::holder::{bit, one, over_the_middle};
 use super::round::round_bar;
@@ -106,17 +107,20 @@ fn held_alike(shape: BarShape, degrees: f64) -> Project {
 
 #[test]
 fn moves_over_a_rectangular_bar_are_said_alike_at_both_ends() {
+    let _open = no_walls();
     moves_are_said_alike(&held_alike(BarShape::Rectangular, 0.0), 1);
     moves_are_said_alike(&held_alike(BarShape::Rectangular, 270.0), 2);
 }
 
 #[test]
 fn moves_over_a_round_bar_are_said_alike_at_both_ends() {
+    let _open = no_walls();
     moves_are_said_alike(&held_alike(BarShape::Round, 0.0), 3);
 }
 
 #[test]
 fn moves_over_a_bar_at_a_slant_are_said_alike_at_both_ends() {
+    let _open = no_walls();
     for (degrees, seed) in [(30.0, 4), (112.5, 5), (337.0, 6)] {
         moves_are_said_alike(&held_alike(BarShape::Rectangular, degrees), seed);
     }

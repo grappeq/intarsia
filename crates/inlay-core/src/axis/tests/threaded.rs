@@ -4,6 +4,7 @@
 //! out here by hand, in the file's own numbers.
 
 use super::as_written::{cuts_at, ends, travel};
+use super::no_walls::no_walls;
 use super::rapids_drawn::{drawn, of_kind, Section, NARROW, ROUND, WIDE, WIDE_ROUND};
 use super::slant_tied::{held, held_from, hole, tied, with, Way, FLOOR, PLAIN, ROUND as ROUND_BAR};
 use super::*;
@@ -76,6 +77,7 @@ fn a_drawn_thread_is_cut_at_its_holes_at_0_and_180() {
 /// between. So with the tailstock's, a bar no wider than it.
 #[test]
 fn a_thread_beside_the_chuck_and_the_tailstock_is_refused_to_a_hair() {
+    let _open = no_walls();
     let reach = M4_ROUND + 3.175 / 2.0 + 2.0;
     for section in [NARROW, ROUND] {
         for degrees in [0.0, 180.0] {

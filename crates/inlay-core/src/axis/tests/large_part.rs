@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use super::as_written::{cuts_at, ends, read_at, travel};
 use super::slant_tied::{tied, with};
+use super::no_walls::no_walls;
 use super::*;
 use crate::build::{build_given, Built, Part};
 use crate::gcode::Segment;
@@ -324,6 +325,7 @@ fn refused(p: &Project, parts: &Parts, change: &dyn Fn(&mut Project)) -> String 
 /// too near the top of Z, the same pocket says which it is. The holder on a
 /// bit too short is found by the simulation, as on the bed.
 fn refused_for_what_is_in_its_way(shape: BarShape) {
+    let _open = no_walls();
     let (p, parts) = logged(shape, &[Face::Top], &[]);
     let p = with(&p, vec![down("down", shapes(&p, FeatureKind::Outline))]);
     let held = |mm: f64, chuck: Option<f64>| {

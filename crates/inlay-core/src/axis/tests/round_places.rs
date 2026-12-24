@@ -4,6 +4,7 @@
 //! over the axis, and 60 long, 12 of it in the chuck.
 
 use super::holder::{bit, one};
+use super::no_walls::{no_walls, with_walls};
 use super::places::{from_x, is_built, name, pocketed, up_to_x, HELD};
 use super::round::round_bar;
 use super::run::{BACK, FRONT};
@@ -45,6 +46,8 @@ fn all(outer: impl Fn(f64) -> Vec<[f64; 2]>, tailstock: bool) -> Vec<Project> {
 }
 
 fn is_refused(p: &Project, want: &str) {
+    // Nor does the wall let through what they refused.
+    with_walls(|| assert!(build(p, "cut", Part::Pocket).is_err()));
     let why = [format!("{} {want}", name(p))];
     assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), why);
     let t = timeline(p).unwrap();
@@ -53,6 +56,7 @@ fn is_refused(p: &Project, want: &str) {
 
 #[test]
 fn a_pocket_beside_the_chuck_is_held_to_what_is_kept() {
+    let _open = no_walls();
     let at = |past: f64| all(|_| from_x(HELD + past), false);
     at(-3.0).iter().for_each(|p| is_refused(p, "would hit the chuck's jaws: 2 mm are kept off them."));
     at(0.8).iter().for_each(|p| is_refused(p, "passes 0.8 mm from the chuck's jaws, and 2 mm are kept off them."));
@@ -61,6 +65,7 @@ fn a_pocket_beside_the_chuck_is_held_to_what_is_kept() {
 
 #[test]
 fn a_pocket_beside_the_tailstock_is_held_to_what_is_kept() {
+    let _open = no_walls();
     let at = |short: f64| all(|long| up_to_x(long - short), true);
     at(0.0).iter().for_each(|p| is_refused(p, "would hit the tailstock: 2 mm are kept off it."));
     at(0.8).iter().for_each(|p| is_refused(p, "passes 0.8 mm from the tailstock, and 2 mm are kept off it."));
@@ -70,6 +75,7 @@ fn a_pocket_beside_the_tailstock_is_held_to_what_is_kept() {
 /// A bar 80 across, its crown 40 over the axis: 2 deep is 13 over the jaws.
 #[test]
 fn a_cut_into_the_stretch_of_a_round_bar_in_the_jaws_is_refused() {
+    let _open = no_walls();
     for degrees in [0.0, 180.0] {
         let at = |x: f64| round(80.0, degrees, 2.0, middle(80.0, from_x(x)), false);
         is_refused(&at(HELD - 1.0), "would cut the 12 mm of the bar that the chuck's jaws hold, and no step may cut there.");
@@ -89,6 +95,7 @@ fn least(p: Project) -> Option<f64> {
 /// axis: 37 - 16 = 21. Beside the chuck, 25 + 2: 27 - 16 = 11.
 #[test]
 fn the_least_stick_out_beside_a_place_is_from_the_axis() {
+    let _open = no_walls();
     for degrees in [0.0, 180.0] {
         assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(57.0)), true)), Some(21.0));
         assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, from_x(HELD + 3.0)), false)), Some(11.0));
@@ -106,6 +113,7 @@ fn the_least_stick_out_beside_a_place_is_from_the_axis() {
 /// the end asks 0.004 more. Up to 24.65.
 #[test]
 fn the_least_stick_out_off_the_middle_is_less() {
+    let _open = no_walls();
     let outer = vec![[43.0, 32.4125], [57.0, 32.4125], [57.0, 38.0], [45.0, 37.0]];
     assert_eq!(least(round(40.0, 0.0, 8.0, outer, true)), Some(24.65));
 }

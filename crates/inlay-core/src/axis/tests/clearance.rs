@@ -3,6 +3,7 @@
 //! than a file is written to. On `run`'s bar, as in `places`.
 
 use super::holder::{bit, one, over_the_middle};
+use super::no_walls::no_walls;
 use super::places::{from_x, is_built, moves, name, places_at, pocketed, refused, up_to_x, HELD};
 use super::run::DRAWN;
 use super::*;
@@ -23,6 +24,7 @@ fn keeping(mut p: Project, clearance: f64) -> Project {
 /// 3.175 past it, into the tailstock.
 #[test]
 fn a_contour_into_the_tailstock_is_refused_at_any_clearance() {
+    let _open = no_walls();
     for clearance in SMALL.into_iter().chain([2.0]) {
         let mut p = keeping(pocketed(0.0, DRAWN, up_to_x(SIZE[0]), true), clearance);
         p.steps[1] = contour("cut", DRAWN, Vec::new());
@@ -33,6 +35,7 @@ fn a_contour_into_the_tailstock_is_refused_at_any_clearance() {
 
 #[test]
 fn a_pocket_into_the_chuck_is_refused_at_any_clearance() {
+    let _open = no_walls();
     for clearance in SMALL {
         let p = |x: f64| keeping(pocketed(0.0, DRAWN, from_x(x), false), clearance);
         let [why] = refused(&p(HELD - 3.0)).try_into().unwrap();
@@ -57,6 +60,7 @@ fn the_way_across_is_held_at_any_clearance() {
 /// the tool's middle is at 12.0305 + 1.5875, a whole micrometre.
 #[test]
 fn a_pass_nearer_than_a_small_clearance_says_how_near() {
+    let _open = no_walls();
     let p = |past: f64| keeping(pocketed(0.0, DRAWN, from_x(HELD + past), false), 0.05);
     assert_eq!(refused(&p(0.0305)), [format!("{} passes 0.03 mm from the chuck's jaws, and 0.05 mm are kept off them.", name(&p(1.0)))]);
     is_built(&p(0.0505));
@@ -66,6 +70,7 @@ fn a_pass_nearer_than_a_small_clearance_says_how_near() {
 /// out 30.99 and the clearance, up to the next hundredth.
 #[test]
 fn the_holder_is_kept_off_the_tailstock_at_any_clearance() {
+    let _open = no_walls();
     for (clearance, least) in [(2.0, 32.99), (0.01, 31.0), (0.002, 31.0), (0.001, 31.0), (0.0005, 31.0), (1e-5, 30.99)] {
         let p = |length: f64| keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length, 120.0), clearance);
         assert_eq!(one(&build(&p(60.0), "cut", Part::Pocket).unwrap().stick_out), (Some(least), Some(50.0), true), "{clearance}");
@@ -79,6 +84,7 @@ fn the_holder_is_kept_off_the_tailstock_at_any_clearance() {
 /// which must stick out 30.99 and the clearance: 31 is too little for 0.015.
 #[test]
 fn a_small_clearance_is_said_as_it_is() {
+    let _open = no_walls();
     for (clearance, said) in [(1e-6, "0.000001"), (1e-4, "0.0001"), (0.0015, "0.0015"), (0.015, "0.015"), (2.0, "2"), (3.25, "3.25"), (10.0, "10"), (0.1 + 0.2, "0.3")] {
         let mut p = keeping(pocketed(0.0, DRAWN, up_to_x(SIZE[0]), true), clearance);
         p.steps[1] = contour("cut", DRAWN, Vec::new());

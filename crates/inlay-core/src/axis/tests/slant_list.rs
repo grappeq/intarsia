@@ -3,6 +3,7 @@
 //! after it, and nothing of a list laid the one way is served to one laid the
 //! other. The bar is 60.04 long, 44.03 deep and 16.02 thick.
 
+use super::no_walls::no_walls;
 use super::run::{turned_bar, BACK, DRAWN};
 use super::slant::facing;
 use super::*;
@@ -52,6 +53,7 @@ fn faced() -> Project {
 /// from the edge, where the plane of the facing meets the face.
 #[test]
 fn a_facing_at_a_slant_cuts_the_stock_and_is_there_after_a_turn_back() {
+    let _open = no_walls();
     let p = faced();
     let mut cache = Cache::default();
     let t = timeline_with(&p, &mut cache, None).unwrap();
@@ -102,6 +104,7 @@ fn a_facing_at_a_slant_cuts_the_stock_and_is_there_after_a_turn_back() {
 /// taken ahead of the list through its turns.
 #[test]
 fn a_list_with_a_slant_comes_out_the_same_every_time() {
+    let _open = no_walls();
     let from_the_list = |id: &str| {
         let mut step = facing(id, 1.0);
         if let Task::Facing { above_auto, .. } = &mut step.task {
@@ -147,6 +150,7 @@ fn a_list_with_a_slant_comes_out_the_same_every_time() {
 /// its first stock on, and back again: on one cache as on none.
 #[test]
 fn a_list_given_a_slant_is_laid_anew_and_one_without_it_as_it_was() {
+    let _open = no_walls();
     let list = |degrees: f64| listed(vec![pocket("top", DRAWN, 4.0), to("t", degrees), facing("f", 1.0), to("0", 0.0), pocket("deep", DRAWN, 6.0)]);
     // On the same cell, so that nothing else tells the two apart.
     assert_eq!(crate::against::Grid::of(&list(90.0)), crate::against::Grid::of(&list(90.001)));
@@ -176,6 +180,7 @@ fn a_list_given_a_slant_is_laid_anew_and_one_without_it_as_it_was() {
 /// at 30 found again.
 #[test]
 fn a_round_bar_is_faced_at_a_slant() {
+    let _open = no_walls();
     let mut p = listed(vec![to("t30", 30.0), facing("f", 2.0), to("t0", 0.0), to("t30 again", 30.0)]);
     let design = p.design.as_mut().unwrap();
     design.regions.clear();
@@ -198,6 +203,7 @@ fn a_round_bar_is_faced_at_a_slant() {
 /// slant, and the maps of the edges cut on are asked for in both.
 #[test]
 fn a_part_with_no_map_is_named_as_not_checked_in_a_list_with_a_slant() {
+    let _open = no_walls();
     use crate::between::edge_maps::edge_lies;
     let list = |degrees: f64| listed(vec![pocket("back at 0", DRAWN, 7.0), to("t", degrees), facing("f", 1.0), to("90", 90.0), pocket("back", BACK, 3.0)]);
     let maps = crate::against::Maps::default();
@@ -221,6 +227,7 @@ fn a_part_with_no_map_is_named_as_not_checked_in_a_list_with_a_slant() {
 /// the stock turned to its angle, as in the list whose turn holds nothing.
 #[test]
 fn a_turn_to_a_slant_that_holds_shapes_turns_the_stock_all_the_same() {
+    let _open = no_walls();
     let plain = listed(vec![to("t30", 30.0), facing("f", 2.0), to("t0", 0.0)]);
     let whole = timeline(&plain).unwrap();
     went_well(&whole);

@@ -1,6 +1,7 @@
 //! A bar that sweeps more than the 4th axis is said to take: read, built and
 //! warned of, and still refused where the machine has no room for it.
 
+use super::no_walls::no_walls;
 use super::round::round_bar;
 use super::slant::facing;
 use super::*;
@@ -68,6 +69,7 @@ fn the_limit_is_held_against_the_circle_the_bar_sweeps() {
 /// out of the way, and the same twice.
 #[test]
 fn a_bar_over_the_limit_is_built_and_warned_of() {
+    let _open = no_walls();
     for (shape, slant) in [(BarShape::Rectangular, 30.0), (BarShape::Round, 77.5)] {
         let p = wide(shape, 93.0, 93.0, slant);
         let line = swing_warning(&p).unwrap();
@@ -115,6 +117,7 @@ fn no_old_word_of_the_swing_is_kept() {
 /// less what is kept off, gives no file, of any step.
 #[test]
 fn a_bar_too_tall_for_the_machine_is_still_refused() {
+    let _open = no_walls();
     // The bar's corner is 65.76 or its crown 60 over the axis.
     for (shape, across, reaches) in [(BarShape::Rectangular, 93.0, 93.0 / 2f64.sqrt()), (BarShape::Round, 120.0, 60.0)] {
         let p = wide(shape, across, across, 30.0);

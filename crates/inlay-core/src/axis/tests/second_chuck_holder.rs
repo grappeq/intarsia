@@ -5,6 +5,7 @@
 //! across, wider than the first: its top is 32 over the axis.
 
 use super::holder::{bit, one, over_the_middle};
+use super::no_walls::no_walls;
 use super::places::{from_x, name, pocketed, refused, up_to_x, SIDES};
 use super::run::{turned_bar, DRAWN, UNDER};
 use super::second_chuck::{in_second, FAR, TIPS};
@@ -36,6 +37,7 @@ fn least(p: &Project) -> Option<f64> {
 /// the holder's reach nothing is asked.
 #[test]
 fn a_cut_beside_the_second_chuck_asks_for_the_holder_to_be_over_it() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let want = if degrees % 180.0 == 0.0 { 29.99 } else { 15.99 };
         assert_eq!(least(&beside(degrees, region, 3.0, 60.0, 120.0)), Some(want), "{degrees}");
@@ -45,6 +47,7 @@ fn a_cut_beside_the_second_chuck_asks_for_the_holder_to_be_over_it() {
 
 #[test]
 fn a_bit_too_short_for_its_holder_to_keep_off_the_second_chuck_gives_no_file() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let (length, least) = if degrees % 180.0 == 0.0 { (39.0, 30) } else { (25.0, 16) };
         let p = beside(degrees, region, 3.0, length, 120.0);
@@ -61,6 +64,7 @@ fn a_bit_too_short_for_its_holder_to_keep_off_the_second_chuck_gives_no_file() {
 /// radius, does not: 29.99 less 20.
 #[test]
 fn the_spindle_is_kept_off_the_second_chuck_too() {
+    let _open = no_walls();
     let mut p = beside(0.0, DRAWN, 13.0, 60.0, 120.0);
     p.machine.holder_diameter = Some(10.0);
     (p.machine.holder_height, p.machine.spindle_diameter) = (Some(20.0), Some(60.0));
@@ -73,6 +77,7 @@ fn the_spindle_is_kept_off_the_second_chuck_too() {
 /// 66 over it 29 is left, and 30 are asked.
 #[test]
 fn a_machine_too_low_over_the_second_chuck_gives_no_file() {
+    let _open = no_walls();
     let p = beside(180.0, UNDER, 3.0, 60.0, 66.0);
     assert_eq!(refused(&p), [format!("The holder of {} would pass nearer than the 2 mm kept off the second chuck's jaws: the bit must stick out at least 30 mm, and at most 29 mm for the Carvera Air to lift it 37 mm over the 4th axis, clear of the second chuck, with Z fully up.", name(&p))]);
     assert_eq!(one(&build(&beside(180.0, UNDER, 3.0, 60.0, 67.0), "cut", Part::Pocket).unwrap().stick_out), (Some(29.99), Some(30.0), true));

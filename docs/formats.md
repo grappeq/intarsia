@@ -642,6 +642,16 @@ A tool that would hit the chuck, the tailstock or the second chuck itself, or pa
 bar's surface there, give no file, however far the bit sticks out; nor does a bit that
 cannot stick out far enough for its holder to keep off them.
 
+What holds the bar at an end is a wall along the bar as well, and no move of a file goes within
+it, a cut or a rapid, at any height, at any angle and however far to the side. The chuck's goes
+from its jaws' tips, `inChuck` along the bar, outward without end; at the far end, where the bar
+is held there, the second chuck's from its jaws' tips and the tailstock's from the bar's end. A
+free far end has none. The bit at its widest, its holder (`holderDiameter`, and no narrower than
+the shank) and the spindle (`spindleDiameter`) are each kept `clearance` off it: the bit's middle
+stays half the widest of them and `clearance` from it. A step that comes nearer gives no file and
+says which of the three it is, and how far off its middle is to stay. So with `inChuck` and
+`inFarChuck` 0, the bar said to be only what is between the jaws, a cut past either end is refused.
+
 The lowest and highest are the heights the file's moves of the bit go to: the height a
 tool change parks the tool at, which the file does not name, is not one. A file says
 among what to do before a run one line for each bit it can say something of, such as

@@ -4,6 +4,7 @@
 //! chuck: its jaws' tips are at 50.04. No shape is a rectangle.
 
 use super::holder::over_the_middle;
+use super::no_walls::no_walls;
 use super::places::{from_x, is_built, moves, name, pocketed, refused, up_to_x, HELD, SIDES};
 use super::run::{all_round, turned_bar, BACK, DRAWN, UNDER};
 use super::words::whole;
@@ -47,6 +48,7 @@ fn up_to(degrees: f64, region: u32, x: f64) -> Project {
 
 #[test]
 fn a_pocket_into_the_second_chuck_gives_no_file_and_one_clear_of_it_does() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let p = |x: f64| up_to(degrees, region, x);
         let tool = name(&p(TIPS));
@@ -61,6 +63,7 @@ fn a_pocket_into_the_second_chuck_gives_no_file_and_one_clear_of_it_does() {
 /// It reaches outward past the bar's far end with no end of its own.
 #[test]
 fn a_cut_past_the_bars_far_end_is_in_the_second_chuck() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         for (begins, holds) in [(1.0, FAR), (25.0, FAR), (1.0, 0.0)] {
             let p = in_second(pocketed(degrees, region, from_x(SIZE[0] + begins), false), holds);
@@ -72,6 +75,7 @@ fn a_cut_past_the_bars_far_end_is_in_the_second_chuck() {
 /// One error of each chuck, not one a move, the first chuck's first.
 #[test]
 fn a_cut_from_one_chuck_to_the_other_says_each_once() {
+    let _open = no_walls();
     let across = vec![[HELD - 3.0, 3.0], [TIPS + 1.0, 4.5], [TIPS + 1.0, 12.0], [HELD - 3.0, 13.0]];
     let p = in_second(pocketed(0.0, DRAWN, across, false), FAR);
     let hit = |what: &str| format!("{} would hit {what}: 2 mm are kept off them.", name(&p));
@@ -104,6 +108,7 @@ fn a_sweep_not_typed_is_no_smaller_than_the_first_chucks() {
 /// that reaches no higher than 2.
 #[test]
 fn a_cut_over_a_second_chuck_as_wide_as_typed_is_held_to_that() {
+    let _open = no_walls();
     // 1 past the bar's end, which holds none: only the chuck is in the way.
     let at = |wide: Option<f64>| {
         let mut p = in_second(pocketed(180.0, UNDER, over_the_middle(180.0, up_to_x(SIZE[0] + 1.0)), false), 0.0);
@@ -162,6 +167,7 @@ fn a_safe_height_under_what_is_kept_is_refused_over_the_second_chuck() {
 /// the bar's height under the bar's top.
 #[test]
 fn a_rapid_low_over_the_second_chuck_is_too_near() {
+    let _open = no_walls();
     for degrees in [0.0, 90.0, 180.0, 270.0] {
         let p = in_second(pocketed(degrees, DRAWN, from_x(25.0), false), FAR);
         let size = crate::turn::lies(&p)[1].size(SIZE);
@@ -182,6 +188,7 @@ fn a_rapid_low_over_the_second_chuck_is_too_near() {
 /// written to, and what just keeps off is built.
 #[test]
 fn a_cut_into_the_second_chuck_is_refused_at_any_clearance() {
+    let _open = no_walls();
     for clearance in [2.0, 0.002, 0.001, 0.0005, 1e-4, 1e-6] {
         let at = |x: f64| {
             let mut p = up_to(0.0, DRAWN, x);
@@ -208,6 +215,7 @@ fn a_cut_into_the_second_chuck_is_refused_at_any_clearance() {
 /// the drawing is where the first chuck's jaws' face stands.
 #[test]
 fn a_bar_said_to_be_only_what_is_between_the_jaws_is_cut_clear_of_both() {
+    let _open = no_walls();
     for (degrees, region) in SIDES {
         let at = |from: f64, to: f64| {
             let outer = vec![[from, 3.0], [to, 3.0], [to, 12.0], [from + 1.0, 13.0], [from, 11.0]];
@@ -237,6 +245,7 @@ fn a_bar_said_to_be_only_what_is_between_the_jaws_is_cut_clear_of_both() {
 /// which step it is.
 #[test]
 fn a_joined_file_is_held_off_the_second_chuck_part_by_part() {
+    let _open = no_walls();
     let p = between_the_jaws(turned_bar(all_round()));
     assert_eq!(whole(&p).gcode, whole(&p).gcode);
     let ids = ["top", "back", "under", "front"];

@@ -1,6 +1,7 @@
 //! A list that cuts from many directions: built, and said in one line past
 //! the number.
 
+use super::no_walls::no_walls;
 use super::run::turned_bar;
 use super::slant::facing;
 use super::*;
@@ -42,6 +43,7 @@ fn spread(count: usize) -> impl Iterator<Item = f64> {
 /// passed through beside; one past it, one line, on the step that is.
 #[test]
 fn a_list_cut_from_more_than_the_number_of_directions_says_so_once() {
+    let _open = no_walls();
     let mut p = faced_at(spread(MANY_DIRECTIONS).chain([9.5]));
     p.steps.extend([to("passed", 351.0), to("and back", 0.0)]);
     assert!(said(&timeline(&p).unwrap()).is_empty());

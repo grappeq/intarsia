@@ -4,6 +4,7 @@
 //! no longer where its shapes are. The part, the bar and the hand-worked
 //! places are `slant_tied`'s.
 
+use super::no_walls::{no_walls, with_walls};
 use super::slant_file::turned_at;
 use super::slant_tied::{clearing, cut_at, drilling, held, hole, made, tied, with, Way, PLAIN, ROUND};
 use super::*;
@@ -24,11 +25,13 @@ fn drilled_at(x: f64, size: [f64; 3]) -> Project {
 pub(super) fn bit(p: &mut Project, length: f64) {
     let tool = p.tools.iter_mut().find(|t| t.id == "t-5").unwrap();
     (tool.flute_length, tool.length) = (None, Some(length));
-    p.machine.min_grip = Some(10.0);
+    (p.machine.holder_diameter, p.machine.min_grip) = (Some(20.0), Some(10.0));
 }
 
 /// What the drilling says instead of a file, alone and in the list.
 pub(super) fn refused(p: &Project) -> Vec<String> {
+    // Nor does the wall let through what they refused.
+    with_walls(|| assert!(build(p, "drill", Part::Pocket).is_err()));
     let why = build(p, "drill", Part::Pocket).unwrap_err();
     let t = timeline(p).unwrap();
     assert!(t.steps[1].errors == why && t.steps[1].segments.is_empty() && t.files[0].built.is_none());
@@ -40,6 +43,7 @@ pub(super) fn refused(p: &Project) -> Vec<String> {
 /// across, is beside the jaws that end 10 along the bar.
 #[test]
 fn a_hole_at_a_slant_near_the_jaws_gives_no_file() {
+    let _open = no_walls();
     for size in [BAR, ROUND] {
         assert_eq!(refused(&drilled_at(12.0, size)), ["\"Ø5 End mill\" would hit the chuck's jaws: 2 mm are kept off them."]);
         assert_eq!(refused(&drilled_at(13.3, size)), ["\"Ø5 End mill\" passes 0.8 mm from the chuck's jaws, and 2 mm are kept off them."]);
@@ -51,6 +55,7 @@ fn a_hole_at_a_slant_near_the_jaws_gives_no_file() {
 /// tip goes 3 + cos 30 under it: 30.87 of the bit.
 #[test]
 fn the_holder_over_the_jaws_is_kept_off_them_at_a_slant() {
+    let _open = no_walls();
     let at = |x: f64, length: f64| {
         let mut p = drilled_at(x, BAR);
         bit(&mut p, length);
@@ -69,6 +74,7 @@ fn the_holder_over_the_jaws_is_kept_off_them_at_a_slant() {
 /// The same by the tailstock, on a bar that ends as near the hole as is asked.
 #[test]
 fn a_hole_at_a_slant_near_the_tailstock_gives_no_file() {
+    let _open = no_walls();
     // The part's own end past the bar's: the hole is 27 from it.
     let at = |off: f64| {
         let mut p = drilled_at(33.0, BAR);
@@ -87,6 +93,7 @@ fn a_hole_at_a_slant_near_the_tailstock_gives_no_file() {
 /// holder, 10 in radius, is 2 clear of the tailstock from 12 off it on.
 #[test]
 fn the_holder_over_the_tailstock_is_kept_off_it_at_a_slant() {
+    let _open = no_walls();
     for size in [BAR, ROUND] {
         let at = |off: f64, length: f64| {
             let p = held(Way { at: [20.0, 9.0], lift: PLAIN.lift + (size[2] - BAR[2]) / 2.0, ..PLAIN }, size);
@@ -113,6 +120,7 @@ fn the_holder_over_the_tailstock_is_kept_off_it_at_a_slant() {
 /// over what still stands of the face first up; it is kept 1 off that.
 #[test]
 fn the_holder_is_kept_off_the_bar_as_it_stands_at_the_slant() {
+    let _open = no_walls();
     let p = held(PLAIN, BAR);
     let mut clear = clearing(&p);
     clear.from_model.as_mut().unwrap().margin = 0.0;
