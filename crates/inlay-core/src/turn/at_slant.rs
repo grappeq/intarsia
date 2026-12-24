@@ -15,7 +15,8 @@
 //! - **A drilling and a pocket** of the part's shapes are cut, their depths
 //!   the part's. A contour, a chamfer, a thread and a pocket down to the part
 //!   are refused, and once a file is made what would leave the bar through its
-//!   underside is (`build::in_the_bar`).
+//!   underside is (`build::in_the_bar`), and what could go into another part
+//!   ([`super::in_the_way`]).
 
 use super::seen_from::SeenFrom;
 use super::shapes::face_of;
@@ -209,7 +210,8 @@ fn elsewhere(project: &Project, step: &Step, design: &Design, held: &[(&DesignRe
         let (low, high) = round(its.iter().flat_map(|(r, _)| &r.outer));
         let outline = outline_of(&design.regions, placed.id, angle);
         let out = past(low[1], high[1], seen[1])
-            || outline.is_some_and(|(low, high, floor)| past_front_or_back(placed, slant, first, seen, [low[1], high[1]], floor));
+            || outline.is_some_and(|(low, high, floor)| past_front_or_back(placed, slant, first, seen, [low[1], high[1]], floor))
+            || (holds && super::wholly_out::is(design, placed, super::room::Page { slant, first, seen }, super::lying::shape_of(project)));
         out.then(|| super::direction::outside(placed, angle))
     })
 }

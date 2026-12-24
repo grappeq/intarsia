@@ -7,11 +7,12 @@
 //! part may never have had any. The ring would go through it.
 //!
 //! So a pocket that cuts round its part is refused beside such a part
-//! ([`refusal`]), and told what mends it: no ring, always; its shapes of that
+//! ([`refusal`]), and told what mends it: no ring; its shapes of that
 //! angle written, only where it has some ([`stands`]). The box round that part
 //! would say where it may be, but it is larger than the part, and a ring kept
 //! off it would leave waste standing with no word. A drilling, and a pocket
-//! that stays inside its own shapes, are asked for no other part.
+//! that stays inside its own shapes, are not asked for here: once their file is
+//! made it is held against every other part ([`super::in_the_way`]).
 
 use super::seen_from::SeenFrom;
 use super::shapes::face_of;
@@ -41,7 +42,7 @@ fn cuts_round(step: &Step, region: &DesignRegion, feature: &Feature) -> bool {
 /// the section `shape`, and so has shapes at every slant: by the box round it.
 /// None where that box does not tell, as of a part turned in its place or a
 /// round one in a round bar.
-fn stands(placed: &PlacedModel, first: [f64; 3], shape: BarShape) -> Option<bool> {
+pub(super) fn stands(placed: &PlacedModel, first: [f64; 3], shape: BarShape) -> Option<bool> {
     if super::at_slant::box_outside(placed, first) {
         return Some(false);
     }

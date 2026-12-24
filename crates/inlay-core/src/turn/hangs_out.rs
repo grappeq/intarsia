@@ -28,7 +28,7 @@ type Point = [f64; 2];
 
 /// What the outline lets a part reach further by for what it is let out by
 /// itself, mm: no more than that is not said.
-const LET_OUT: f64 = 2.0 * PAST;
+pub(super) const LET_OUT: f64 = 2.0 * PAST;
 
 /// Of a step at `index` cut on parts' shapes with the bar at a slant: each of
 /// its parts that may hang out of the bar, and how far. None where it cannot,
@@ -59,6 +59,14 @@ pub(crate) fn warnings(project: &Project, index: usize) -> Vec<String> {
 /// less than 0 where it stays inside: `outline` from where to where it is seen
 /// across the page and how high its bottom is there.
 pub(super) fn reach(placed: &PlacedModel, slant: Slant, first: [f64; 3], seen: [f64; 3], outline: Option<([f64; 2], f64)>) -> [f64; 2] {
+    let left = section(placed, slant, first, seen, outline);
+    let most = |by: &dyn Fn(&Point) -> f64| left.iter().map(by).fold(f64::NEG_INFINITY, f64::max);
+    [most(&|p| -p[0]), most(&|p| p[0] - first[1])]
+}
+
+/// The convex ring of the bar's section, as it first lay, that the part is
+/// inside: of its box what its outline leaves, `outline` as [`reach`] has it.
+pub(super) fn section(placed: &PlacedModel, slant: Slant, first: [f64; 3], seen: [f64; 3], outline: Option<([f64; 2], f64)>) -> Vec<Point> {
     let [_, front, _, back] = placed.bounds();
     let (low, high) = (placed.lift, placed.lift + placed.size[2]);
     let whole = vec![[front, low], [back, low], [back, high], [front, high]];
@@ -73,14 +81,12 @@ pub(super) fn reach(placed: &PlacedModel, slant: Slant, first: [f64; 3], seen: [
         let of_it = kept(&of_it, &|p| to - on_page(p)[0] + PAST);
         kept(&of_it, &|p| on_page(p)[1] - floor + PAST)
     });
-    let left = if left.is_empty() { whole } else { left };
-    let most = |by: &dyn Fn(&Point) -> f64| left.iter().map(by).fold(f64::NEG_INFINITY, f64::max);
-    [most(&|p| -p[0]), most(&|p| p[0] - first[1])]
+    if left.is_empty() { whole } else { left }
 }
 
 /// What of the convex `ring` lies where `inside`, a height over a line, is not
 /// below 0.
-fn kept(ring: &[Point], inside: &dyn Fn(Point) -> f64) -> Vec<Point> {
+pub(super) fn kept(ring: &[Point], inside: &dyn Fn(Point) -> f64) -> Vec<Point> {
     let mut out = Vec::new();
     for (k, &p) in ring.iter().enumerate() {
         let q = ring[(k + 1) % ring.len()];

@@ -589,6 +589,16 @@ pub fn build_listed(
     if let Some(through) = in_the_bar::refusal(&lying, index, &built) {
         return Err(vec![through]);
     }
+    // A step on two parts' shapes, on those of the one alone.
+    let alone = |shapes: &[u32]| {
+        let mut own = lying.as_ref().clone();
+        own.steps[index].region_ids.retain(|id| shapes.contains(id));
+        build_lying(&own, step_id, part, standing, stock, &parts, &side, None).ok().map(|(built, _)| built)
+    };
+    let in_the_way = crate::turn::in_the_way::refusals(project, index, &built, &alone);
+    if !in_the_way.is_empty() {
+        return Err(in_the_way);
+    }
     built.warnings.extend(crate::turn::hangs_out::warnings(project, index));
     Ok(given.said(built, &laid))
 }

@@ -15,7 +15,9 @@
 //! chuck and the tool passes well over the jaws. It is cut where the tool
 //! reaches below the bar's own surface ([`Shape`]), which on a round bar
 //! falls away from the crown. Its neck and its shank reach into it the same,
-//! though they cut nothing, and no file is given for that either.
+//! though they cut nothing, and no file is given for that either. Nor is one
+//! for a rapid that takes any of the tool there. No kind of step makes such a
+//! rapid (`tests/rapids.rs`): it is asked of the file all the same.
 
 use super::{said, said_kept, BarShape, InFile, Slanted, Widest};
 use crate::gcode::Segment;
@@ -25,6 +27,10 @@ use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
 use crate::turn::Lying;
 use crate::views::Shape;
+
+/// What of a tool reaches into the bar in the jaws, where it is its edges on a
+/// rapid: the tool is then said by its name alone.
+const EDGES: &str = "edges";
 
 /// The two places of a bar as it lies with a side up.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -125,11 +131,13 @@ impl Places {
                     }
                 }
             }
-            if in_the_jaws.is_none() && self.cuts_in_the_jaws(s, tool) {
+            let edges = self.edges_in_the_jaws(s, tool);
+            if in_the_jaws.is_none() && edges && !s.rapid {
                 in_the_jaws = Some(tool);
             }
             if over_the_jaws.is_none() {
-                over_the_jaws = self.body_in_the_jaws(s, tool).map(|part| (part, tool));
+                let part = if edges && s.rapid { Some(EDGES) } else { self.body_in_the_jaws(s, tool) };
+                over_the_jaws = part.map(|part| (part, tool));
             }
         }
         let [chuck, tailstock] = nearest;
@@ -142,6 +150,7 @@ impl Places {
         let of_the_chuck = match (in_the_jaws, over_the_jaws) {
             (Some(tool), _) if !hit => Some(cut(tool)),
             (None, Some((part, tool))) if !hit => Some(match (part, tool.flute_length, tool.shoulder_length) {
+                (EDGES, ..) => format!("\"{}\" would reach into {held}.", tool.name),
                 ("shank", None, None) => format!("The shank of \"{}\" may reach into {held}: where it begins is not known. Give its flute length or shoulder length in the tool list.", tool.name),
                 _ => format!("The {part} of \"{}\" would reach into {held}.", tool.name),
             }),
@@ -173,10 +182,10 @@ impl Places {
     /// Whether the move `s` takes the edges of `tool` below the bar's own
     /// surface where the chuck holds it: they are taken as wide all the way
     /// down as they are at the top of the bar, which errs to the safe side by
-    /// less than their width.
-    fn cuts_in_the_jaws(&self, s: &Segment, tool: &Tool) -> bool {
+    /// less than their width. On a rapid too, which cuts nothing it is meant to.
+    fn edges_in_the_jaws(&self, s: &Segment, tool: &Tool) -> bool {
         let deepest = -s.from[2].min(s.to[2]);
-        !s.rapid && deepest > SAME && self.reaches_the_held(s, 0.0, tool.profile().radius_at(deepest) - SAME)
+        deepest > SAME && self.reaches_the_held(s, 0.0, tool.profile().radius_at(deepest) - SAME)
     }
 
     /// The part of `tool` over its edges, its shank or its neck, that the move
@@ -184,7 +193,7 @@ impl Places {
     /// where it begins. It is wider than the edges on many a bit, and reaches
     /// back over the jaws' stretch where they are clear of it.
     fn body_in_the_jaws(&self, s: &Segment, tool: &Tool) -> Option<&'static str> {
-        if s.rapid || -s.from[2].min(s.to[2]) <= SAME {
+        if -s.from[2].min(s.to[2]) <= SAME {
             return None;
         }
         over_the_edges(tool).into_iter().flatten().find(|(_, up, r)| self.reaches_the_held(s, *up, r - SAME)).map(|(part, ..)| part)
@@ -242,7 +251,7 @@ impl Places {
 /// as it can: where the edges have reached their whole width, which on a flat
 /// end mill is at the tip. A neck, of which no height is known, is taken from
 /// the tip.
-fn over_the_edges(tool: &Tool) -> [Option<(&'static str, f64, f64)>; 2] {
+pub(crate) fn over_the_edges(tool: &Tool) -> [Option<(&'static str, f64, f64)>; 2] {
     let begins = tool.shoulder_length.or(tool.flute_length);
     let begins = begins.or_else(|| tool.underside_height(tool.diameter / 2.0)).unwrap_or(0.0);
     [Some(("shank", begins, tool.shank_diameter / 2.0)), tool.neck_diameter.map(|wide| ("neck", 0.0, wide / 2.0))]
@@ -250,6 +259,6 @@ fn over_the_edges(tool: &Tool) -> [Option<(&'static str, f64, f64)>; 2] {
 
 /// How wide a tool is at its widest, mm: its cutting edges, its neck or its
 /// shank.
-fn widest(tool: &Tool) -> f64 {
+pub(crate) fn widest(tool: &Tool) -> f64 {
     tool.diameter.max(tool.shank_diameter).max(tool.neck_diameter.unwrap_or(0.0))
 }

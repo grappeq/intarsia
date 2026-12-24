@@ -28,6 +28,7 @@ mod beside;
 pub mod brought_up;
 pub mod direction;
 pub(crate) mod hangs_out;
+pub(crate) mod in_the_way;
 mod kept_place;
 mod lie;
 mod lying;
@@ -35,12 +36,14 @@ pub mod moves;
 pub mod nearest;
 pub(crate) mod page;
 pub mod place;
+mod room;
 mod seen_from;
 pub mod shapes;
 mod slant;
 pub(crate) mod stood;
 pub mod unbuilt;
 pub mod unreached;
+mod wholly_out;
 pub use lie::{Axis, Face, Lie, Turn};
 pub use lying::{Lying, Rotation};
 pub use moves::{Move, MoveSaid, TurnSaid};
@@ -360,7 +363,7 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     let lie = match lyings(project).get(index).copied().unwrap_or(Lying::FIRST) {
         Lying::Lie(lie) => lie,
         // No face is up at a slant: what is refused there is all of it, but
-        // for what is read off the file once it is made (`build::in_the_bar`).
+        // for what is read off the file once it is made (`build::in_the_bar`, [`in_the_way`]).
         Lying::Slant(_) => return unbuilt::at_a_slant(project, index).into_iter().collect(),
     };
     let mut out: Vec<String> = unbuilt::pins(project, index).into_iter().collect();
