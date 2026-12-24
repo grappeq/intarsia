@@ -1198,17 +1198,19 @@ export interface MachineAxis {
   longestBar?: number;
   /** The widest circle a bar may sweep as it turns with no warning. It refuses nothing. */
   widestBar?: number;
-  /** How much is kept between the tool, holder or spindle and a chuck or the tailstock. */
+  /** How much is kept between the tool, collet or housing and a chuck or the tailstock. */
   clearance?: number;
   /** The sign of the A that brings the back face up: 1 where that is A90, -1 where it is A-90. */
   aSign?: 1 | -1;
   /** How fast A turns, degrees a minute. */
   turnRate?: number;
   /**
-   * How far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up. It has no
+   * How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up. It has no
    * default: no step is cut on the axis without it.
    */
   axisBelowTop?: number;
+  /** The machine's own Y behind the module, -1000 to 0, mm. It has no default: no step is cut on the axis without it. */
+  backY?: number;
 }
 
 /** A size of the module as the core reads it: `typed` false for the default. */
@@ -1247,7 +1249,7 @@ export interface MaterialHeld {
     secondChuck: { diameter: number; beginsAt: number | null; holds: number | null } | null;
     clearance: number;
   };
-  /** The module's sizes, on the bed too, being the machine's. `axisBelowTop.value` is null until it is typed. */
+  /** The module's sizes, on the bed too, being the machine's. `axisBelowTop.value` and `backY.value` are null until typed. */
   module: {
     jawsFace: ModuleSize;
     chuckDiameter: ModuleSize;
@@ -1260,6 +1262,7 @@ export interface MaterialHeld {
     aSign: ModuleSize<1 | -1>;
     turnRate: ModuleSize;
     axisBelowTop: ModuleSize<number | null>;
+    backY: ModuleSize<number | null>;
   };
 }
 

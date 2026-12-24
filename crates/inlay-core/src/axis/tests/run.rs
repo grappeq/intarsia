@@ -23,6 +23,10 @@ pub(crate) const WIDE: u32 = 2;
 pub(crate) const BACK: u32 = 200;
 pub(crate) const FRONT: u32 = 201;
 
+/// How high the tool travels over the axis here: 5 mm over the circle the bar
+/// sweeps, half the diagonal of 44.03 by 16.02, up to the micrometre.
+pub(crate) const UP: f64 = 28.427;
+
 /// The bar on the axis with the shapes and the steps `steps`: each shape off
 /// the middle of the bar both ways, none its own mirror.
 pub(crate) fn turned_bar(steps: Vec<Step>) -> Project {
@@ -384,7 +388,7 @@ fn a_file_of_several_sides_says_none_in_its_name() {
     assert!(!alone.gcode.contains("by hand"), "{}", alone.gcode);
 }
 
-/// How far the axis lies below the nut that grips the tool has no default: without it every
+/// How far the axis lies below the collet has no default: without it every
 /// step that cuts is refused in a line that names it, and a turn is not.
 #[test]
 fn a_step_on_the_axis_is_refused_while_the_axis_s_depth_is_not_typed() {
@@ -395,7 +399,7 @@ fn a_step_on_the_axis_is_refused_while_the_axis_s_depth_is_not_typed() {
             let want: Vec<String> = if step.task.cuts() { vec![AXIS_BELOW_TOP.to_string()] } else { Vec::new() };
             assert_eq!(refusals(&p, at), want, "{}", step.id);
         }
-        assert!(AXIS_BELOW_TOP.contains("How far the 4th axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up,"));
+        assert!(AXIS_BELOW_TOP.contains("How far the 4th axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up,"));
         let t = timeline(&p).unwrap();
         assert!(t.steps.iter().all(|went| went.errors.is_empty() != p.steps.iter().any(|s| s.id == went.step_id && s.task.cuts())));
         assert_eq!(t.steps[0].errors, [AXIS_BELOW_TOP]);

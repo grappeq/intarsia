@@ -4,6 +4,7 @@
 //! over the axis, and 60 long, 12 of it in the chuck.
 
 use super::holder::{bit, one};
+use super::no_walls::{no_walls, walls_refuse};
 use super::places::{from_x, is_built, name, pocketed, up_to_x, HELD};
 use super::round::round_bar;
 use super::run::{BACK, FRONT};
@@ -47,12 +48,15 @@ fn all(outer: impl Fn(f64) -> Vec<[f64; 2]>, tailstock: bool) -> Vec<Project> {
 fn is_refused(p: &Project, want: &str) {
     let why = [format!("{} {want}", name(p))];
     assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), why);
+    // Nor does the wall let through what they refused.
+    walls_refuse(p, "cut", &why);
     let t = timeline(p).unwrap();
     assert!(t.steps[1].errors == why && t.files[0].built.is_none(), "{:?}", t.steps[1].errors);
 }
 
 #[test]
 fn a_pocket_beside_the_chuck_is_held_to_what_is_kept() {
+    let _open = no_walls();
     let at = |past: f64| all(|_| from_x(HELD + past), false);
     at(-3.0).iter().for_each(|p| is_refused(p, "would hit the chuck's jaws: 2 mm are kept off them."));
     at(0.8).iter().for_each(|p| is_refused(p, "passes 0.8 mm from the chuck's jaws, and 2 mm are kept off them."));
@@ -61,6 +65,7 @@ fn a_pocket_beside_the_chuck_is_held_to_what_is_kept() {
 
 #[test]
 fn a_pocket_beside_the_tailstock_is_held_to_what_is_kept() {
+    let _open = no_walls();
     let at = |short: f64| all(|long| up_to_x(long - short), true);
     at(0.0).iter().for_each(|p| is_refused(p, "would hit the tailstock: 2 mm are kept off it."));
     at(0.8).iter().for_each(|p| is_refused(p, "passes 0.8 mm from the tailstock, and 2 mm are kept off it."));
@@ -70,6 +75,7 @@ fn a_pocket_beside_the_tailstock_is_held_to_what_is_kept() {
 /// A bar 80 across, its crown 40 over the axis: 2 deep is 13 over the jaws.
 #[test]
 fn a_cut_into_the_stretch_of_a_round_bar_in_the_jaws_is_refused() {
+    let _open = no_walls();
     for degrees in [0.0, 180.0] {
         let at = |x: f64| round(80.0, degrees, 2.0, middle(80.0, from_x(x)), false);
         is_refused(&at(HELD - 1.0), "would cut the 12 mm of the bar that the chuck's jaws hold, and no step may cut there.");
@@ -84,39 +90,40 @@ fn least(p: Project) -> Option<f64> {
     least
 }
 
-/// The tip 4 below the crown is 20 - 4 = 16 over the axis. The holder, 10 in
-/// radius, reaches over the tailstock 3 mm off and must be 35 + 2 over the
-/// axis: 37 - 16 = 21. Beside the chuck, 25 + 2: 27 - 16 = 11.
+/// The tip 4 below the crown is 20 - 4 = 16 over the axis. The housing, 10
+/// in radius and 2 over the collet, reaches over the tailstock 3 mm off and
+/// must be 35 + 2 over the axis: 37 - 16 - 2 = 19. Beside the chuck, 25 + 2:
+/// 27 - 16 - 2 = 9.
 #[test]
 fn the_least_stick_out_beside_a_place_is_from_the_axis() {
     for degrees in [0.0, 180.0] {
-        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(57.0)), true)), Some(21.0));
-        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, from_x(HELD + 3.0)), false)), Some(11.0));
-        // Out of the holder's reach nothing is asked.
+        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(57.0)), true)), Some(19.0));
+        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, from_x(HELD + 3.0)), false)), Some(9.0));
+        // Out of the housing's reach nothing is asked.
         assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(47.0)), true)), Some(0.0));
     }
 }
 
 /// Off the middle the round of the tailstock is lower. The tool's middle is
 /// 32.4125 + 1.5875 up the page at its nearest, 14 off the middle, and at 57
-/// - 1.5875 along, 4.5875 before the tailstock. The rim of the holder, 10 in
+/// - 1.5875 along, 4.5875 before the tailstock. The rim of the housing, 10 in
 /// radius, is over the tailstock's end sqrt(10^2 - 4.5875^2) = 8.886 nearer
 /// the middle, 5.114 off it: sqrt(37^2 - 5.114^2) = 36.645 over the axis. The
-/// tip, 8 below the crown, is 12 over it: 24.645, and the rim just short of
-/// the end asks 0.004 more. Up to 24.65.
+/// tip, 8 below the crown, is 12 over it and the collet 2 under the housing:
+/// 22.645, and the rim just short of the end asks 0.004 more. Up to 22.65.
 #[test]
 fn the_least_stick_out_off_the_middle_is_less() {
     let outer = vec![[43.0, 32.4125], [57.0, 32.4125], [57.0, 38.0], [45.0, 37.0]];
-    assert_eq!(least(round(40.0, 0.0, 8.0, outer, true)), Some(24.65));
+    assert_eq!(least(round(40.0, 0.0, 8.0, outer, true)), Some(22.65));
 }
 
 /// The reach is from the axis: with the holder 180 over it with Z fully up
 /// and 130 of travel, it is 50 over it at its lowest, and a tip 16 over it
-/// asks 34. Lifted 5 over the chuck, 30 over the axis, 150 is left. A bar 60
-/// across: 30 - 4 = 26 asks 24, and lifted 5 over the bar, 35, 145 is left.
+/// asks 34. Lifted 5 over the bar, 25 over the axis, 155 is left. A bar 60
+/// across: 30 - 4 = 26 asks 24, and lifted to 35, 145 is left.
 #[test]
 fn the_reach_of_a_round_bar_is_reckoned_from_the_axis() {
-    for (across, asked) in [(40.0, (34.0, 150.0)), (60.0, (24.0, 145.0))] {
+    for (across, asked) in [(40.0, (34.0, 155.0)), (60.0, (24.0, 145.0))] {
         let mut p = round(across, 0.0, 4.0, middle(across, from_x(HELD + 20.0)), false);
         (p.tools[0].flute_length, p.tools[0].length) = (None, None);
         p.machine.travel_z = 130.0;

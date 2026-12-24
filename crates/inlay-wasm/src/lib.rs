@@ -1434,6 +1434,9 @@ impl ModelAreas {
 }
 
 #[cfg(test)]
+mod walls;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

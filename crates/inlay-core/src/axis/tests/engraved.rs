@@ -69,7 +69,7 @@ fn a_drawn_engraving_is_cut_on_its_line_at_0_and_180() {
             let what = format!("{section:?} {degrees}");
             let p = drawn(section, true, 60.0, vec![to("t", degrees), of_kind("engraving")]);
             let built = build(&p, "engraving", Part::Pocket).unwrap();
-            let cuts = cuts_at(&built, degrees, travel(across, true, 5.0), &what);
+            let cuts = cuts_at(&built, degrees, travel(across, 5.0), &what);
             let side = if degrees == 0.0 { 1.0 } else { -1.0 };
             let ring = [[60.0, -9.0], [76.0, -7.5], [73.0, 2.0], [60.5, -1.0]].map(|[x, y]: [f64; 2]| [x + 29.0, side * y]);
             engraves(&cuts, &ring, thick / 2.0 - 0.8, &what);
@@ -105,7 +105,7 @@ fn a_v_bit_goes_round_a_parts_outline_at_every_quarter_angle() {
             let what = format!("{size:?} {degrees}");
             let built = build(&p, "line", Part::Pocket).unwrap_or_else(|why| panic!("{what}: {why:?}"));
             let across = if size == ROUND_BAR { 44.0 } else { 44f64.hypot(30.0) };
-            let cuts = cuts_at(&built, degrees, travel(across, false, 5.0), &what);
+            let cuts = cuts_at(&built, degrees, travel(across, 5.0), &what);
             let ring = [[0.0, 0.0], [BOX[0], 0.0], [BOX[0], BOX[1]], [0.0, BOX[1]]].map(|[x, y]| {
                 let at = way.in_the_file([x, y, BOX[2]], size);
                 [at[0], at[1]]

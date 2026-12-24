@@ -32,7 +32,7 @@ fn a_bar_that_would_hit_the_bed_as_it_turns_gives_no_file() {
     for (p, hits, clear, reaches, stands) in [(flat, 143.42, 143.43, "23.43", "23.42"), (round, 140.0, 140.01, "20", "20")] {
         let low = over_bed(p.clone(), Some(hits));
         low.validate().unwrap();
-        let why = format!("The bar would hit the bed as it turns: it reaches {reaches} mm from the 4th axis, which stands {stands} mm over the bed by the machine's settings: with Z fully up the flat bottom of the nut that grips the tool is {} mm over the bed and 120 mm over the axis.", said(hits));
+        let why = format!("The bar would hit the bed as it turns: it reaches {reaches} mm from the 4th axis, which stands {stands} mm over the bed by the machine's settings: with Z fully up the flat bottom of the collet is {} mm over the bed and 120 mm over the axis.", said(hits));
         for (at, step) in p.steps.iter().enumerate() {
             let want: Vec<String> = if step.task.cuts() { vec![why.clone()] } else { Vec::new() };
             assert_eq!(refusals(&low, at), want, "{}", step.id);
@@ -61,7 +61,7 @@ fn an_axis_no_higher_than_the_bed_is_refused_as_a_number_to_measure_again() {
         let p = over_bed(turned_bar(all_round()), Some(over));
         assert_eq!(
             refusal(&p, 0).unwrap(),
-            format!("The machine's settings put the 4th axis no higher than the bed: with Z fully up the flat bottom of the nut that grips the tool is {over} mm over the bed and 120 mm over the axis. Measure both again.")
+            format!("The machine's settings put the 4th axis no higher than the bed: with Z fully up the flat bottom of the collet is {over} mm over the bed and 120 mm over the axis. Measure both again.")
         );
     }
 }

@@ -21,7 +21,7 @@ fn facing(id: &str, depth: f64) -> Value {
 fn bar(steps: Value) -> Value {
     let mut project = on_axis();
     project["base"]["inChuck"] = json!(0.0);
-    project["machine"]["axis"] = json!({ "axisBelowTop": 60.0, "chuckDiameter": 4.0, "clearance": 0.5 });
+    project["machine"]["axis"] = json!({ "axisBelowTop": 60.0, "backY": -20.0, "chuckDiameter": 4.0, "clearance": 0.5 });
     project["steps"] = steps;
     project
 }

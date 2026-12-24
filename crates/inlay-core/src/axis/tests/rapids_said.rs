@@ -5,6 +5,7 @@
 //! are in the jaws.
 
 use super::in_the_jaws_shank::{may_reach, would_reach};
+use super::no_walls::no_walls;
 use super::places::{from_x, moves, name};
 use super::rapids::broken;
 use super::round::round_bar;
@@ -40,6 +41,7 @@ fn reaches_in(p: &Project) -> String {
 /// stretch by 0.41.
 #[test]
 fn a_rapid_below_the_held_bars_surface_is_refused() {
+    let _open = no_walls();
     let p = wide(BarShape::Rectangular, vec![pocket("cut", 0, 2.0)]);
     let (y, up) = (40.0, 30.0);
     for (to, reaches) in [([5.0, y, -0.01], true), ([5.0, y, 0.0], false), ([5.0, y, 1.0], false), ([11.0, y, -2.0], true), ([12.0, y, -2.0], false)] {
@@ -58,6 +60,7 @@ fn a_rapid_below_the_held_bars_surface_is_refused() {
 /// On the round bar 37 off the middle the surface is 18.67 below the crown.
 #[test]
 fn a_rapid_beside_a_round_bars_crown_is_asked_of_the_bar_itself() {
+    let _open = no_walls();
     let p = wide(BarShape::Round, vec![pocket("cut", 0, 2.0)]);
     let at = |deep: f64| said(&p, &[[5.0, 9.0 - 3.175 / 2.0, 30.0], [5.0, 9.0 - 3.175 / 2.0, -deep]]);
     assert_eq!((at(18.6), at(18.8)), (Vec::new(), vec![reaches_in(&p)]));
@@ -68,6 +71,7 @@ fn a_rapid_beside_a_round_bars_crown_is_asked_of_the_bar_itself() {
 /// the box round it, and well below that before the axis.
 #[test]
 fn a_rapid_over_a_bar_at_a_slant_is_asked_of_the_bar_as_it_stands() {
+    let _open = no_walls();
     let p = wide(BarShape::Rectangular, vec![to("t", 30.0), pocket("cut", 0, 2.0)]);
     let lying = crate::turn::lyings(&p)[1];
     let [_, across, _] = lying.size_in(&p);
@@ -87,6 +91,7 @@ fn a_rapid_over_a_bar_at_a_slant_is_asked_of_the_bar_as_it_stands() {
 /// edges reach in as well the tool is named.
 #[test]
 fn a_shank_or_a_neck_on_a_rapid_is_refused_in_the_words_it_has() {
+    let _open = no_walls();
     let mut p = wide(BarShape::Rectangular, vec![pocket("cut", 0, 2.0)]);
     let tool = &mut p.tools[0];
     (tool.diameter, tool.shank_diameter, tool.flute_length, tool.shoulder_length) = (1.0, 6.0, None, Some(3.0));
@@ -108,6 +113,7 @@ fn a_shank_or_a_neck_on_a_rapid_is_refused_in_the_words_it_has() {
 /// A cut there is said before a rapid that comes to it, as it was.
 #[test]
 fn a_cut_in_the_jaws_is_still_said_as_a_cut() {
+    let _open = no_walls();
     let p = wide(BarShape::Rectangular, vec![pocket("cut", 0, 2.0)]);
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
     let mut there = moves(&[[5.0, 40.0, 30.0], [5.0, 40.0, -1.0]], true);
@@ -118,9 +124,11 @@ fn a_cut_in_the_jaws_is_still_said_as_a_cut() {
 
 /// A joined file one of whose parts has such a rapid is not given, and says
 /// which: what the check is asked of is the file's own text. A rapid across
-/// over the jaws at the height of travel, put in the same way, is.
+/// over the jaws at the height of travel, put in the same way, is where the wall
+/// is left out. Each goes back to beside the free stretch, as every file does.
 #[test]
 fn a_joined_file_with_such_a_rapid_is_refused_by_the_step() {
+    let _open = no_walls();
     let p = wide(BarShape::Rectangular, vec![pocket("first", 0, 2.0), to("t", 180.0), pocket("cut", 0, 3.0)]);
     let whole = ["first", "cut"].map(|id| build(&p, id, Part::Pocket).unwrap());
     let joined = |low: f64| {
@@ -129,7 +137,7 @@ fn a_joined_file_with_such_a_rapid_is_refused_by_the_step() {
         let moves = &mut parts[1].program.moves;
         let last = moves.iter().rposition(|m| matches!(m, Move::SpindleOff)).unwrap();
         let there = |z: f64| Move::Rapid { to: [4.0, 41.0, z] };
-        moves.splice(last..last, [there(travel), there(low), there(travel)]);
+        moves.splice(last..last, [there(travel), there(low), there(travel), Move::Rapid { to: [40.0, 41.0, travel] }]);
         let parts: Vec<_> = ["first", "cut"].into_iter().zip(&parts).collect();
         join_at(&p, &parts, &[0, 2], 0, "stock")
     };

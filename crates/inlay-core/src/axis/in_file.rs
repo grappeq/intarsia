@@ -7,10 +7,11 @@
 //! face up, so the file's zero lies half the bar's width seen across and half
 //! its height from there, and along the bar where the face of the chuck's
 //! jaws puts it ([`InFile::zero`]). The tool travels at one height, the same
-//! at every angle ([`InFile::travel`]), and is taken to it by the file itself
-//! before every turn ([`InFile::turned`]).
+//! at every angle ([`InFile::travel`]). The bar is turned with the tool at the
+//! back, where it has just been put in ([`InFile::turned`]), or between two
+//! steps of one tool with it up at that height.
 
-use super::{far_end, module_of, swept, Angle, Module, Widest, IN_CHUCK};
+use super::{module_of, swept, Angle, Module, BACK_Y, IN_CHUCK};
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::toolpath::Move;
@@ -25,12 +26,8 @@ pub struct InFile {
     /// Where the file's X0 lies along the bar, from its low end, mm. Below 0
     /// where the jaws' face stands further from X0 than the bar is held.
     x0: f64,
-    /// Half of the widest that turns or stands about the axis, mm: the
-    /// circle the bar sweeps, the chuck, and what the
-    /// far end is on, a tailstock or a second chuck.
-    widest: f64,
-    /// Which of them that is.
-    what: Widest,
+    /// How far from the axis the bar reaches as it turns, mm.
+    sweeps: f64,
     module: Module,
 }
 
@@ -47,11 +44,9 @@ impl InFile {
         let Some(sweeps) = swept::of(project) else {
             return Ok(None);
         };
-        let (what, widest) = Widest::of(sweeps, &module, far_end::standing(bar, &module));
         Ok(Some(InFile {
             x0: in_chuck - module.jaws_face,
-            widest,
-            what,
+            sweeps,
             module,
         }))
     }
@@ -67,16 +62,24 @@ impl InFile {
     }
 
     /// The height of travel of a step whose safe height is `safe`, counted
-    /// from the axis, a Z of the file: that much over the widest of the
-    /// circle the bar sweeps, the chuck and what the far end is on, the same at
-    /// every angle. To the micrometre, upwards.
+    /// from the axis, a Z of the file: that much over the circle the bar
+    /// sweeps, the same at every angle. What holds the bar does not raise it:
+    /// no move of a file is over a chuck or a tailstock (`super::wall`). To the
+    /// micrometre, upwards.
     pub fn travel(&self, safe: f64) -> f64 {
-        ((self.widest + safe) * 1000.0 - 1e-6).ceil() / 1000.0
+        ((self.sweeps + safe) * 1000.0 - 1e-6).ceil() / 1000.0
     }
 
-    /// What reaches the furthest from the axis, and how far, mm.
-    pub(crate) fn widest(&self) -> (Widest, f64) {
-        (self.what, self.widest)
+    /// How far from the axis the bar reaches as it turns, mm.
+    pub(crate) fn sweeps(&self) -> f64 {
+        self.sweeps
+    }
+
+    /// The machine's Y behind the module, where the file takes the tool
+    /// before each change of it and at its end; why there is none, in words,
+    /// where it is not typed.
+    pub(crate) fn back(&self) -> Result<f64, String> {
+        self.module.back_y.ok_or_else(|| BACK_Y.to_string())
     }
 
     /// The number the file says for the bar's `angle`: the machine's sign in
@@ -91,20 +94,17 @@ impl InFile {
     }
 
     /// The moves of a step cut with the bar at `angle`, the step's own turn
-    /// in them: after each change of tool the tool is taken to the height of
-    /// travel, `z` in the step's frame, or to the highest its rapids go
-    /// where that is more, and the bar is turned, before the tool goes across
-    /// and down.
-    pub(crate) fn turned(&self, moves: Vec<Move>, z: f64, angle: Angle) -> Vec<Move> {
-        let z = highest_rapid(&moves).max(z);
-        let mut out = Vec::with_capacity(moves.len() + 2);
+    /// in them: after each change of tool the bar is turned, the tool at the
+    /// back with Z up yet, before it comes out and down.
+    pub(crate) fn turned(&self, moves: Vec<Move>, angle: Angle) -> Vec<Move> {
+        let mut out = Vec::with_capacity(moves.len() + 1);
         let mut moves = moves.into_iter().peekable();
         while let Some(m) = moves.next() {
             let changed = matches!(m, Move::ToolChange { .. });
             out.push(m);
             if changed {
                 out.extend(moves.next_if(|m| matches!(m, Move::SpindleOn { .. })));
-                out.extend([Move::RapidZ { z }, Move::Turn { a: self.said(angle) }]);
+                out.push(Move::Turn { a: self.said(angle) });
             }
         }
         out

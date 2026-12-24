@@ -29,7 +29,7 @@ pub(super) fn hits_the_bed(project: &Project) -> Option<String> {
     if reaches < stands - super::refused::SAME {
         return None;
     }
-    let heights = format!("with Z fully up the flat bottom of the nut that grips the tool is {} mm over the bed and {} mm over the axis", said(over_bed), said(over_axis));
+    let heights = format!("with Z fully up the flat bottom of the collet is {} mm over the bed and {} mm over the axis", said(over_bed), said(over_axis));
     Some(if stands <= 0.0 {
         format!("The machine's settings put the 4th axis no higher than the bed: {heights}. Measure both again.")
     } else {

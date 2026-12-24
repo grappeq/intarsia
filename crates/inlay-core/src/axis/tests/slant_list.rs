@@ -15,8 +15,8 @@ use crate::views::size_of;
 const DEEP: f64 = 44.03;
 const THICK: f64 = 16.02;
 
-/// The bar on a small chuck that holds none of it, so that a facing of all
-/// of it clears the jaws.
+/// The bar on a small chuck that holds none of it, half a millimetre kept
+/// off: a facing of all of it begins 0.503 along the bar.
 fn listed(steps: Vec<Step>) -> Project {
     let mut p = turned_bar(steps);
     p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
@@ -24,6 +24,19 @@ fn listed(steps: Vec<Step>) -> Project {
     (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
     p.validate().unwrap();
     p
+}
+
+/// The highest of what stands of `heights`, in rows `nx` long of cells `cell`
+/// long, where a facing of all of the bar goes: a millimetre and more along it.
+pub(crate) fn most_faced(heights: &[f32], nx: usize, start: f64, cell: f64) -> f32 {
+    let faced = |k: &usize| start + (k % nx) as f64 * cell >= 1.0;
+    (0..heights.len()).filter(faced).map(|k| heights[k]).fold(f32::NEG_INFINITY, f32::max)
+}
+
+/// As [`most_faced`], of the stock after `at` steps of `t`.
+fn most_after(t: &Timeline, at: usize) -> f32 {
+    let shot = &t.snapshots[at];
+    most_faced(&shot.heights, shot.nx, shot.start[0], t.cell)
 }
 
 fn went_well(t: &Timeline) {
@@ -67,8 +80,8 @@ fn a_facing_at_a_slant_cuts_the_stock_and_is_there_after_a_turn_back() {
     // At the slant: the fresh roof, and the flat the facing leaves.
     let (fresh, cut) = (stock(1), stock(2));
     assert_eq!((fresh.lying(), cut.lying()), (lyings(&p)[1], Lying::at(Angle::of(30.0).unwrap())));
-    let most = |z: &[f32]| z.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    assert!(most(&fresh.map.z) > -0.05 && (most(&cut.map.z) + 2.0).abs() < 1e-3);
+    let most = |map: &crate::sim::HeightMap| most_faced(&map.z, map.nx, map.start[0], map.cell);
+    assert!(most(&fresh.map) > -0.05 && (most(&cut.map) + 2.0).abs() < 1e-3);
     for index in [2, 3] {
         let shot = &t.snapshots[index];
         assert!((shot.thickness - high).abs() < 1e-9 && shot.underside.is_some() && shot.sides.is_none());
@@ -139,7 +152,7 @@ fn a_list_with_a_slant_comes_out_the_same_every_time() {
         }
     }
     // Turned back to 30, the facing there is found: 3 mm down.
-    let most = whole.snapshots[8].heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let most = most_after(&whole, 8);
     assert!((most + 3.0).abs() < 1e-3, "{most}");
 }
 
@@ -188,7 +201,7 @@ fn a_round_bar_is_faced_at_a_slant() {
     assert_eq!(size_of(&p), [60.04, 24.13, 24.13]);
     let t = timeline(&p).unwrap();
     went_well(&t);
-    let most = |at: usize| t.snapshots[at].heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let most = |at: usize| most_after(&t, at);
     assert!(most(1) > -0.01 && (most(2) + 2.0).abs() < 1e-3 && most(3) > -0.05 && (most(4) + 2.0).abs() < 1e-3);
     assert!(t.snapshots[2].heights == t.snapshots[4].heights);
 }
@@ -235,7 +248,7 @@ fn a_turn_to_a_slant_that_holds_shapes_turns_the_stock_all_the_same() {
         for index in 0..2 {
             assert_eq!((stock_after(&cache, &p, index).unwrap().lying(), lyings(&p)[index]), (at, at));
         }
-        let most = t.snapshots[2].heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let most = most_after(&t, 2);
         assert!((most + 2.0).abs() < 1e-3, "{most}");
         // A facing that holds them still waits there.
         p.steps[1].region_ids = vec![DRAWN];

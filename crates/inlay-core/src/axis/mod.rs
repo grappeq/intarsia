@@ -15,26 +15,34 @@
 //! ([`BEFORE_RUN`]). A file that turns no A is none to run ([`not_to_run`]),
 //! and none is given whose tool comes too near the chuck or the tailstock
 //! ([`Places`]), or the second chuck a machine may have in its place
-//! ([`FarEnd`]).
+//! ([`FarEnd`]), nor one that passes over any of them, however high (`wall`).
 //!
 //! What a project may not hold is refused as it is read ([`validate`]); what
 //! a step may not do on the axis, or on the bed, is refused of the step
 //! ([`refusal`]). Which goes where follows the lies of slice 5
 //! ([`crate::turn::unbuilt`]): a kind of step the axis does not take is
 //! read, and refused where it stands.
+//!
+//! The tests of this crate can leave the walls of what holds a bar out, for
+//! the older checks that stand behind them. What is built without those tests
+//! has no such switch: a test beside it reads these sources for that
+//! (`tests/no_walls.rs`).
 
 mod air;
 mod angle;
 mod angles;
+mod at_the_top;
 mod crown;
 mod directions;
 mod far_end;
+mod free_stretch;
 mod held;
 mod in_file;
 mod lock;
 mod module;
 mod no_a;
 mod over_bed;
+mod over_the_bit;
 mod past_machine;
 mod places;
 mod refused;
@@ -42,6 +50,7 @@ mod slanted;
 mod swept;
 mod swing;
 mod round_tabs;
+mod wall;
 mod words;
 
 pub(crate) use air::runs_in_air;
@@ -52,21 +61,24 @@ pub use crown::FROM_THE_CROWN;
 pub use directions::MANY_DIRECTIONS;
 pub(crate) use directions::warn_of_many;
 pub use far_end::{FarEnd, IN_FAR_CHUCK, NOT_IN_SECOND_CHUCK, NO_FAR_END};
+pub(crate) use free_stretch::FreeStretch;
 pub use held::{Bar, BarShape, Held};
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
 pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module};
 pub use no_a::not_to_run;
+pub(crate) use over_the_bit::unsaid as unsaid_over_the_bit;
+pub use over_the_bit::{COLLET_STANDS_OUT, HOUSING};
 pub(crate) use past_machine::past_the_machine;
 pub(crate) use places::{over_the_edges, widest, Places, JAWS, SECOND_JAWS};
 pub use slanted::Slanted;
 pub(crate) use swept::Widest;
 pub use swing::swing_warning;
 pub use refused::{refusal, takes, validate};
-pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+pub use refused::{AXIS_BELOW_TOP, BACK_Y, BY_HAND_ON_AXIS, HOLDER, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
-pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, TICK_Z_PROBE, TYPE_ORIGIN};
+pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
 #[cfg(test)]
 pub(crate) use words::SPOILBOARD;

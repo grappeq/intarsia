@@ -183,15 +183,17 @@ fn the_modules_defaults_are_said_not_to_be_typed() {
         "aSign": default(json!(1)),
         "turnRate": default(json!(1800.0)),
         "axisBelowTop": default(Value::Null),
+        "backY": default(Value::Null),
     });
     assert_eq!(said(&project)["module"], air);
     assert_eq!(said(&on_bed())["module"], air);
     // One typed as the default has it is typed all the same.
-    project["machine"]["axis"] = json!({ "jawsFace": 44.0, "aSign": -1, "axisBelowTop": 61.5 });
+    project["machine"]["axis"] = json!({ "jawsFace": 44.0, "aSign": -1, "axisBelowTop": 61.5, "backY": -20.0 });
     let mut typed = air;
     typed["jawsFace"]["typed"] = json!(true);
     typed["aSign"] = json!({ "value": -1, "typed": true });
     typed["axisBelowTop"] = json!({ "value": 61.5, "typed": true });
+    typed["backY"] = json!({ "value": -20.0, "typed": true });
     assert_eq!(said(&project)["module"], typed);
 }
 

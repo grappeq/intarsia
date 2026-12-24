@@ -2074,7 +2074,7 @@ mod tests {
     fn a_built_file_says_the_shank_and_the_stick_out_apart() {
         let bit = "Ø3.175×22 1F Downcut";
         let shank = "the shank, 6 mm wide from 3 mm above the tip, meets material";
-        let short = format!("\"{bit}\" must stick out 6 mm to keep the holder off the stock, but it is 13 mm long and the holder grips at least 10 mm.");
+        let short = format!("\"{bit}\" must stick out 6 mm to keep the collet off the stock, but it is 13 mm long and the collet grips at least 10 mm.");
         let said = |problems: &[SimProblem]| problems.iter().map(|p| p.message.clone()).collect::<Vec<_>>();
         // Both, each once, each at a line of the file.
         let both = held_pocket(6.0, true);

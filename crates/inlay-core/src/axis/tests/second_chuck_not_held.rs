@@ -76,13 +76,17 @@ fn it_stands_after_what_is_not_typed_and_before_the_stretch_and_the_bed() {
         // The axis no higher than the bed, and none of the rest said.
         p.machine.holder_above_bed = Some(1.0);
         p.machine.axis.as_mut().unwrap().axis_below_top = None;
-        p.machine.holder_diameter = None;
+        (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (None, None, None);
         p.base.held.bar_mut().unwrap().in_chuck = None;
         let why = |p: &Project| refusal(p, 0).unwrap();
         assert_eq!(why(&p), AXIS_BELOW_TOP);
         p.machine.axis.as_mut().unwrap().axis_below_top = Some(120.0);
         assert_eq!(why(&p), HOLDER);
         p.machine.holder_diameter = Some(20.0);
+        assert_eq!(why(&p), COLLET_STANDS_OUT);
+        p.machine.holder_height = Some(20.0);
+        assert_eq!(why(&p), HOUSING);
+        p.machine.spindle_diameter = Some(52.0);
         assert_eq!(why(&p), IN_CHUCK);
         p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
         assert_eq!(why(&p), LINE);
@@ -95,16 +99,16 @@ fn it_stands_after_what_is_not_typed_and_before_the_stretch_and_the_bed() {
     }
 }
 
-/// Both ways out the line names: the bar held in that chuck, which the tool
-/// then travels over, and nothing at the far end.
+/// Both ways out the line names: the bar held in that chuck, which raises
+/// nothing the tool travels at, and nothing at the far end.
 #[test]
 fn a_bar_held_in_it_or_a_chuck_taken_off_is_built() {
     let p = beside(round(40.0), None);
     let held = said_of(p.clone(), Some(FarEnd::Chuck), true, Some(10.0));
     let gcode = build(&held, "cut", Part::Pocket).unwrap().gcode;
-    assert!(gcode.contains("G0 Z53.500") && !gcode.contains("G0 Z30.000"), "{gcode}");
+    assert!(gcode.contains("G0 Z20.000") && !gcode.contains("G0 Z53.500"), "{gcode}");
     let off = build(&said_of(p, Some(FarEnd::Nothing), false, None), "cut", Part::Pocket).unwrap().gcode;
-    assert!(off.contains("G0 Z30.000"), "{off}");
+    assert!(off.contains("G0 Z20.000"), "{off}");
     assert_eq!(off, build(&round(40.0), "cut", Part::Pocket).unwrap().gcode);
 }
 

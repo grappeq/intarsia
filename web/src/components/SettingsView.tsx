@@ -214,8 +214,8 @@ function MachinePage() {
             <Num label="Travel in Z" unit="mm Z" min={SMALL} max={hold.travelZ.max} value={machine.travelZ ?? hold.travelZ.default} onChange={(v) => v !== undefined && set({ travelZ: v })} />
           </span>
         </Row>
-        <Row label="Holder over the bed" what="From the bed up to the holder's underside with Z fully up. Until it is set, files are not checked against the travel in Z.">
-          <Num label="Holder over the bed" unit="mm" optional min={SMALL} max={hold.holderAboveBed.max} value={machine.holderAboveBed} onChange={(v) => set({ holderAboveBed: v })} />
+        <Row label="Collet over the bed" what="From the bed up to the collet's underside with Z fully up. Until it is set, files are not checked against the travel in Z.">
+          <Num label="Collet over the bed" unit="mm" optional min={SMALL} max={hold.holderAboveBed.max} value={machine.holderAboveBed} onChange={(v) => set({ holderAboveBed: v })} />
         </Row>
         <Row label="Spindle speed" what="Lowest and top. A tool set to turn faster than the top is refused. Suggested cutting settings keep within the two, and run wood and plastics at the top.">
           <span className="pair">
@@ -239,15 +239,15 @@ function MachinePage() {
           </span>
         </Row>
       </Rows>
-      <Rows title="Holder">
-        <Row label="Size" what="The collet and what is around it. Until its width is set, files do not say how far a bit must stick out." own={<MissingLine missing="holder" />}>
+      <Rows title="Collet">
+        <Row label="Size" what="The collet, which grips the tool. Until its width is set, files do not say how far a bit must stick out." own={<MissingLine missing="holder" />}>
           <span className="pair">
-            <Num label="Holder width" unit="mm wide" optional min={SMALL} max={hold.holderDiameter.max} value={machine.holderDiameter} onChange={(v) => set({ holderDiameter: v })} />
-            <Num label="Holder height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />
+            <Num label="Collet width" unit="mm wide" optional min={SMALL} max={hold.holderDiameter.max} value={machine.holderDiameter} onChange={(v) => set({ holderDiameter: v })} />
+            <Num label="Collet height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />
           </span>
         </Row>
-        <Row label="Spindle above it" what="Needs the holder's height. Left empty, it is taken as wide as the holder.">
-          <Num label="Spindle width" unit="mm wide" optional disabled={machine.holderHeight === undefined} min={SMALL} max={hold.spindleDiameter.max} value={machine.spindleDiameter} onChange={(v) => set({ spindleDiameter: v })} />
+        <Row label="Housing above it" what="Needs the collet's height. Empty: as wide as the collet on the bed; the 4th axis needs it typed.">
+          <Num label="Housing width" unit="mm wide" optional disabled={machine.holderHeight === undefined} min={SMALL} max={hold.spindleDiameter.max} value={machine.spindleDiameter} onChange={(v) => set({ spindleDiameter: v })} />
         </Row>
         <Row label="Grips at least" what="The least of a bit that must be inside the collet. A file that needs a bit to stick out further is refused or flagged.">
           <Num label="Grips at least" unit="mm" optional min={SMALL} max={hold.minGrip.max} value={machine.minGrip} onChange={(v) => set({ minGrip: v })} />

@@ -20,11 +20,19 @@
 //! though they cut nothing, and no file is given for that either. Nor is one
 //! for a rapid that takes any of the tool there. No kind of step makes such a
 //! rapid (`tests/rapids.rs`): it is asked of the file all the same.
+//!
+//! Beside these each of the three is a wall along the bar, within which
+//! nothing goes at any height ([`super::wall`]). What a file is refused for is
+//! said of the wall where it is passed: that line says how far off it the
+//! tool's middle is to stay, which mends whatever else brings it too near
+//! the same chuck. The moves a file makes at the top of Z are asked beside
+//! these ([`Places::too_near_at_top`]).
 
-use super::{far_end, said, said_kept, BarShape, InFile, Slanted, Widest};
+use super::wall::{Reach, Wall};
+use super::{far_end, said, said_kept, BarShape, FreeStretch, InFile, Slanted, Widest, HOLDER};
 use crate::gcode::Segment;
 use crate::project::Project;
-use crate::sim::{kept, least, Place, SAME};
+use crate::sim::{kept, least, Holder, Place, SAME};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
 use crate::turn::Lying;
@@ -48,11 +56,15 @@ pub(crate) struct Places {
     pub(crate) second_chuck: Option<Place>,
     /// How much is kept off each, mm.
     pub(crate) keep: f64,
-    /// What reaches the furthest from the axis, the bar as it turns or one of
-    /// the others, and how far, mm.
-    pub(crate) widest: (Widest, f64),
+    /// How far from the axis the bar reaches as it turns, mm.
+    pub(crate) sweeps: f64,
     /// How far over the axis the holder's underside is with Z fully up, mm.
     pub(crate) top: f64,
+    /// The walls of the chuck, the tailstock and the second chuck, and the
+    /// collet that is kept off them beside the tool, with the housing over it,
+    /// which is not.
+    pub(super) walls: [Option<Wall>; 3],
+    pub(super) holder: Holder,
     /// What of the bar the jaws hold, the chuck's and a second one's.
     held: [Option<Stretch>; 2],
     /// How wide and how high the bar lies, mm, and its shape as it lies.
@@ -89,8 +101,6 @@ struct Reached<'a> {
 struct Pass<'a> {
     near: f64,
     tool: &'a Tool,
-    /// Going across after a change of tool, from where is not known.
-    arriving: bool,
 }
 
 impl Places {
@@ -117,15 +127,25 @@ impl Places {
         if let Some(why) = far_end::unsaid(project) {
             return Err(why);
         }
+        // Of a housing not known the holder would say there is none.
+        if let Some(why) = super::unsaid_over_the_bit(&project.machine) {
+            return Err(why.into());
+        }
+        let holder = crate::stick_out::holder_of(&project.machine).ok_or(HOLDER)?;
         let long = size[0];
         let (mut tailstock, mut second_chuck, mut in_second) = (None, None, None);
+        let mut walls = [Some(Wall::chuck(in_chuck)), None, None];
         match far_end::standing(bar, &module) {
             Some((Widest::SecondChuck, wide)) => {
                 let holds = bar.in_far_chuck.ok_or(super::IN_FAR_CHUCK)?;
                 second_chuck = Some(place(long - holds, f64::INFINITY, wide));
                 in_second = Some(Stretch { from: long - holds, to: long, long: holds, jaws: SECOND_JAWS });
+                walls[2] = Some(Wall::second_chuck(long - holds));
             }
-            Some((_, wide)) => tailstock = Some(place(long, f64::INFINITY, wide)),
+            Some((_, wide)) => {
+                tailstock = Some(place(long, f64::INFINITY, wide));
+                walls[1] = Some(Wall::tailstock(long));
+            }
             None => {}
         }
         Ok(Some(Places {
@@ -133,8 +153,13 @@ impl Places {
             tailstock,
             second_chuck,
             keep: module.clearance,
-            widest: file.widest(),
+            sweeps: file.sweeps(),
             top: module.axis_below_top.ok_or(super::AXIS_BELOW_TOP)?,
+            #[cfg(test)]
+            walls: if super::tests::no_walls::left_out() { [None; 3] } else { walls },
+            #[cfg(not(test))]
+            walls,
+            holder,
             held: [Some(Stretch { from: 0.0, to: in_chuck, long: in_chuck, jaws: JAWS }), in_second],
             across: size[1],
             high: size[2],
@@ -146,32 +171,47 @@ impl Places {
         }))
     }
 
+    /// What of the bar, `long` long, `tool` may cut from beside the walls that
+    /// stand; None where none does.
+    pub(crate) fn free_stretch(&self, tool: &Tool, long: f64) -> Option<FreeStretch> {
+        FreeStretch::between(self.walls, Reach::of(tool, self.holder, self.keep), tool, long)
+    }
+
     /// What is wrong with a file, or a part of one, that makes the moves
     /// `segments` with `tools`, in words: at most one of the chuck and one of
-    /// the tailstock or second chuck, each of the nearest pass. Empty where it
-    /// keeps off them.
-    pub(crate) fn too_near<'a>(&self, segments: impl IntoIterator<Item = &'a Segment>, tools: &[ProgramTool]) -> Vec<String> {
+    /// the tailstock or second chuck. Where its wall is passed that is what is
+    /// said of one, and otherwise the nearest pass ([`Places::beside`]). Empty
+    /// where it keeps off them.
+    pub(crate) fn too_near<'a>(&self, segments: impl IntoIterator<Item = &'a Segment, IntoIter: Clone>, tools: &[ProgramTool]) -> Vec<String> {
+        let segments = segments.into_iter();
+        let beside = match self.beside(segments.clone(), tools) {
+            Ok(beside) => beside,
+            Err(why) => return vec![why],
+        };
+        let passed = self.walls.map(|wall| wall?.passed(segments.clone(), tools, self.holder, self.keep));
+        passed.into_iter().zip(beside).filter_map(|(passed, beside)| passed.or(beside)).collect()
+    }
+
+    /// What is wrong with the moves `segments` made with `tools` where they come
+    /// too near the chuck, the tailstock or the second chuck as wide and as
+    /// high as they are, or into what of the bar the jaws hold: one line of
+    /// each, of the nearest pass. An error where a tool is not known.
+    pub(super) fn beside<'a>(&self, segments: impl IntoIterator<Item = &'a Segment>, tools: &[ProgramTool]) -> Result<[Option<String>; 3], String> {
         let places = [Some(self.chuck), self.tailstock, self.second_chuck];
         let mut nearest: [Option<Pass>; 3] = [None, None, None];
         let mut reached = [Reached::default(); 2];
-        let mut last = None;
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
-                return vec![format!("Internal error: line {} moves with a tool the file does not name.", s.line)];
+                return Err(format!("Internal error: line {} moves with a tool the file does not name.", s.line));
             };
             let radius = widest(tool) / 2.0;
-            let arriving = last.replace(s.tool) != Some(s.tool);
             for (place, nearest) in places.iter().zip(&mut nearest) {
                 let Some(place) = place else { continue };
                 let than = |nearest: &Option<Pass>| nearest.as_ref().map_or(kept(self.keep), |pass| pass.near);
-                let over = place.over(s.from[2]);
-                if arriving && over < than(nearest) {
-                    *nearest = Some(Pass { near: over, tool, arriving });
-                }
                 // Once it is hit nothing is nearer.
                 if nearest.as_ref().is_none_or(|pass| pass.near > SAME) {
                     if let Some(near) = place.nearer(than(nearest), radius, s.from, s.to) {
-                        *nearest = Some(Pass { near, tool, arriving: false });
+                        *nearest = Some(Pass { near, tool });
                     }
                 }
             }
@@ -192,7 +232,7 @@ impl Places {
         let first = first.and_then(|stretch| self.of_a_chuck(&stretch, in_first, chuck));
         let tailstock = tailstock.map(|pass| self.words(&pass, "the tailstock", "it"));
         let second = second.and_then(|stretch| self.of_a_chuck(&stretch, in_second, second_chuck));
-        [first, tailstock, second].into_iter().flatten().collect()
+        Ok([first, tailstock, second])
     }
 
     /// What is said of the chuck that holds `stretch`, whose jaws `chuck` is
@@ -229,9 +269,6 @@ impl Places {
         } else {
             "less than 0.1".to_string()
         };
-        if pass.arriving {
-            return format!("\"{name}\" goes across {near} mm over {what} after it is put in, and {keep} mm are kept off {it}: raise the safe height.");
-        }
         format!("\"{name}\" passes {near} mm from {what}, and {keep} mm are kept off {it}.")
     }
 

@@ -1,7 +1,7 @@
 // What the panel of a turn on the 4th axis works out: its facts, and the picture of the bar's section seen from the free end, the
 // chuck behind, the front of the machine on the left. Free of the window.
 
-import type { BarShape, FarEnd } from "../core/types";
+import type { BarShape } from "../core/types";
 import type { StepSide } from "../core/types";
 import { sameLie, type Rot } from "../model/lie";
 import { lieOf } from "../model/lying";
@@ -40,15 +40,11 @@ export function sideOfTurn<S extends Pick<StepSide, "face" | "angle" | "size" | 
   return lie && sameLie(lie, suppressed ? before : lieOfAngle(to)) ? side : undefined;
 }
 
-/** What the tool travels above, by what holds the bar's far end. */
-const travels = (farEnd: FarEnd): string =>
-  farEnd === "tailstock" ? "above the bar's circle, the chuck and the tailstock" : farEnd === "chuck" ? "above the bar's circle and both chucks" : "above the bar's circle and the chuck";
-
 /**
  * The facts under the picture. A suppressed turn lists only who does it, as a turn by hand does. `size` is width (along the bar),
  * depth and height as the bar lies after the turn, null where there is no drawing yet.
  */
-export function axisFacts(to: number, bar: BarShape, size: readonly [number, number, number] | null, tailstock: boolean, suppressed: boolean, farEnd: FarEnd = "tailstock"): { label: string; text: string }[] {
+export function axisFacts(to: number, bar: BarShape, size: readonly [number, number, number] | null, suppressed: boolean): { label: string; text: string }[] {
   const done = { label: "Done", text: "by the machine, in the file" };
   if (suppressed) return [done];
   const mm = isSlantAngle(to) ? slantMm : round;
@@ -56,7 +52,7 @@ export function axisFacts(to: number, bar: BarShape, size: readonly [number, num
     done,
     { label: "Up", text: upWords(to, bar) },
     ...(size ? [{ label: "As it lies", text: bar === "round" ? `${mm(size[0])} long, ${mm(size[1])} across` : `${mm(size[0])} long, ${mm(size[1])} wide, ${mm(size[2])} tall` }] : []),
-    { label: "Tool travels", text: travels(tailstock ? farEnd : "none") },
+    { label: "Tool travels", text: "above the circle the bar sweeps" },
   ];
 }
 

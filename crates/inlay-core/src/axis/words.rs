@@ -28,8 +28,15 @@ pub const SET_A0: &str = "Have A0 set with the bar as it first lay, the face fir
 /// cuts: its cuts meet the earlier ones only with A0 where it was.
 pub const KEEP_A0: &str = "Leave A0 where it was for the cuts before: the bar not taken out, A0 not set again.";
 
-/// What is to be done before any file on the axis is run, in its order.
-pub const BEFORE_RUN: [&str; 4] = [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0];
+/// Before a run: where the spindle is to be, since no file steers what the
+/// machine does before its first line, nor a homing.
+pub const SPINDLE_AT_BACK: &str = "Have the spindle at the back, behind the module, before the run starts and before the machine is homed or reset.";
+/// Before a run: why, and what the file's own first move asks.
+pub const STRAIGHT_BACK: &str = "From elsewhere those go in a slant, and the file first goes straight back: clear only from beside the bar out of the jaws.";
+
+/// What is to be done before any file on the axis is run, in its order: where
+/// the spindle is to be comes last, since all of the others may move it.
+pub const BEFORE_RUN: [&str; 6] = [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK];
 
 /// Why there is no file of steps that find nothing to cut: it would hold no
 /// A, and the Controller would run it as a flat job and probe Z on the bar.

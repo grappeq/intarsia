@@ -42,7 +42,7 @@ fn each_part_is_in_the_frame_of_its_own_side() {
         let mut p = turned_bar(all_round());
         p.base.origin = origin;
         let (joined, own) = joined(&p);
-        let raw = interpret_on_axis(&joined.built.gcode, [0.0; 3], 30.0).unwrap();
+        let raw = interpret_on_axis(&joined.built.gcode, [0.0; 3], super::run::UP).unwrap();
         let [w, d, t] = SIZE;
         for (k, (at, built)) in own.iter().enumerate() {
             let (deep, thick) = if k % 2 == 0 { (d, t) } else { (t, d) };
@@ -74,8 +74,8 @@ fn the_tool_is_up_before_the_bar_is_turned() {
         let (joined, own) = joined(&p);
         assert_eq!(joined.built.interpreted.tool_changes.len(), 1);
         assert_eq!(joined.built.gcode.matches("M5").count(), 1);
-        // 5 mm over the chuck, which is wider than the bar's circle.
-        let high = 30.0;
+        // 5 mm over the circle the bar sweeps, though the chuck is wider.
+        let high = super::run::UP;
         assert!(own.iter().all(|(_, b)| (b.program.safe_z + b.stock.thickness / 2.0 - high).abs() < 1e-9));
         let raw = interpret_on_axis(&joined.built.gcode, [0.0; 3], high).unwrap();
         for k in 1..own.len() {

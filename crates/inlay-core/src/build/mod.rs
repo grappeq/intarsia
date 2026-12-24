@@ -1602,6 +1602,10 @@ fn finish(
     }
     let thick = crate::stick_out::Thick { whole: thickness, from: &[] };
     let stick_out = crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thick, blank, on_axis.as_ref())?;
+    let at_top = places.map_or_else(Vec::new, |places| places.too_near_at_top(&interpreted.at_top, &program.tools));
+    if !at_top.is_empty() {
+        return Err(at_top);
+    }
     Ok((gcode, interpreted, stats, stick_out, on_axis))
 }
 
@@ -1609,7 +1613,7 @@ fn finish(
 /// header are there and say nothing yet.
 fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) -> Result<(String, Interpreted, Stats), Vec<String>> {
     progress::report(Stage::Write, 0, 0);
-    let gcode = carvera::write(&Program {
+    let gcode = frames.text(&Program {
         moves: frames.as_written(&program.moves),
         ..program.clone()
     });
