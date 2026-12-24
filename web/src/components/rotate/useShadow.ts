@@ -5,20 +5,21 @@ import type { Design } from "../../core/types";
 import { shadowPath } from "../../model/rotateSums";
 import { useShownParts } from "../../model/useOutlines";
 import { previewHolds } from "../../state/rotateTurns";
+import type { Meanwhile } from "../modes/mode";
 import type { Rotate } from "./useRotate";
 
-export function useShadow(design: Design, rotate: Rotate, height: number) {
+export function useShadow(design: Design, rotate: Rotate): Meanwhile {
+  const height = design.height * design.scale;
   // A part's triangles are megabytes: asked for in the mode alone, where they are ready by the time a handle is dragged.
   const { parts } = useShownParts(design.models, rotate.on);
   const { preview } = rotate;
   const part = preview && preview.part !== null ? parts.find((one) => one.id === preview.part) : undefined;
   const path = preview && part ? shadowPath(part.triangles, part.at, preview.turn, preview.pivot, height) : null;
+  const hides = (id: number | undefined) => path !== null && id !== undefined && id === preview!.part;
   return {
-    path,
-    /** Whether the part's own shapes are left out, its shadow standing for it. */
-    hides: (id: number | undefined) => path !== null && id !== undefined && id === preview!.part,
-    /** The turn of a shape, or of a part's (`shape` -1), that a selection's turn takes along; undefined for one it does not. */
-    turns(shape: number, of: number | undefined): string | undefined {
+    hides,
+    stands: (id) => (path && hides(id) ? { d: path, className: "rotate-shadow" } : null),
+    transform(shape, of) {
       if (!preview || preview.part !== null || !previewHolds(preview, design, of, shape)) return undefined;
       const [, , z, w] = preview.turn;
       const [x, y] = preview.pivot;

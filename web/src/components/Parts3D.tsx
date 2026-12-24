@@ -26,9 +26,11 @@ import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { bringsUp } from "../state/bringUp";
 import { bringAsk } from "../state/bringAsk";
-import { rotateScene } from "./rotate/scene3d";
-import { useRotate } from "./rotate/useRotate";
-import { tookClick } from "../state/rotateMode";
+import { MODES, useModes } from "./modes";
+import type { ModeNow } from "./modes/mode";
+import { bodyPointer, meshPoser } from "./modes/scene";
+import { tookClick } from "../state/editMode";
+import { partsIn } from "../state/arrangeParts";
 import type { KeptCamera } from "./Viewer3D";
 
 /** The plain colour of a part where the page sets none: a neutral grey, far from the blue of what is picked. It stands in for another on a stock too near it. */
@@ -67,8 +69,10 @@ interface Live {
   pickable: (id: number) => boolean;
   /** The parts shown as selected. */
   chosen: ReadonlySet<number>;
-  /** The Rotate mode as the page has it: its rings, and what they turn. */
-  rotate: ReturnType<typeof useRotate>;
+  /** The modes of the drawing's editing as the page has them: each draws its own scene. */
+  modes: ModeNow[];
+  /** The drawn shapes selected, for a mode's drag of what is selected. */
+  selected: number[];
   design: Design;
   stock: [number, number, number];
   dispatch: (action: Action) => void;
@@ -91,7 +95,7 @@ interface Scene {
 }
 
 interface Props {
-  /** The drawing: its parts can be clicked in the view, and turned in the Rotate mode. */
+  /** The drawing: its parts can be clicked in the view, and changed there by a mode. */
   design: Design;
   /** The stock's size along X and Y and its thickness, mm. */
   stock: [number, number, number];
@@ -115,13 +119,14 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const [broken, setBroken] = useState(false);
   const { parts: laid, key: laidKey, shown: showable, reading } = useShownParts(models);
 
-  const { arranging, project, selection, selectedLevels, activeStepId, hovered } = useApp();
+  const { arranging, project, selection, selectedLevels, selectedParts, activeStepId, hovered } = useApp();
   const dispatch = useDispatch();
   // The parts as the reader made them: their faces, to tell what each face of a part in the view is.
   const read = useParts(models);
   const active = project.steps.find((j) => j.id === activeStepId);
   const picked: Picked = active ? stepPicked(active) : { ids: selection, levels: selectedLevels };
-  const rotate = useRotate(design);
+  const modes = useModes(design).all.map((one) => one.now);
+  const chosenParts = partsIn(design, selectedParts).map((model) => model.id);
   // The side the view shows: the part, its shapes and their tags as the material lies when that side is up. Not while the drawing is edited.
   const pick = usePickView(true);
   const lay = arranging ? null : pick.lie;
@@ -185,8 +190,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     },
     thickness,
     pickable: (id) => partPickable(design, id),
-    chosen: new Set(arranging ? rotate.parts : []),
-    rotate,
+    chosen: new Set(arranging ? chosenParts : []),
+    modes,
+    selected: selection,
     design,
     stock: [width, depth, thickness],
     dispatch,
@@ -197,9 +203,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     bringing: () => turnOpen && activeStepId !== null && bringAsk.stepId() === activeStepId,
     bringFace: (normal) => bringAsk.take(firstDirection(lay, normal)),
   };
-  // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what the Rotate mode turns, is
+  // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what a mode works on, is
   // drawn without making the scene anew.
-  const looks = `${arranging}|${rotate.parts.join(",")}|${rotate.shapes.join(",")}|${rotate.off}|${rotate.turned?.pivot.join(",")}|${rotate.turned?.stamp}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tagsShown.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}|${marked?.model}:${marked?.face}`;
+  const looks = `${arranging}|${chosenParts.join(",")}|${modes.map((mode) => mode.looks).join("|")}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tagsShown.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}|${marked?.model}:${marked?.face}`;
   useEffect(() => view.current?.sync(), [looks, lied, read]);
 
   useEffect(() => {
@@ -511,18 +517,39 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       }
       render();
     });
-    // The Rotate mode's rings and handles, which take the pointer before the view does.
-    const spin = rotateScene({
-      el,
-      canvas: renderer.domElement,
-      camera,
-      controls,
-      world,
-      meshes: partMeshes,
-      tip: () => tip.current,
-      live: () => ({ rotate: live.current.rotate, design: live.current.design, stock: live.current.stock, facesOf: live.current.facesOf }),
-      render,
-    });
+    // Each mode's handles, which take the pointer before the view does, while it is the one on.
+    const poser = meshPoser(partMeshes);
+    const spins = live.current.modes.map((mode) =>
+      mode.scene({
+        el,
+        canvas: renderer.domElement,
+        camera,
+        controls,
+        world,
+        meshes: partMeshes,
+        poser,
+        tip: () => tip.current,
+        page: () => ({ design: live.current.design, stock: live.current.stock, facesOf: live.current.facesOf }),
+        render,
+      }),
+    );
+    // A press on a selected part, for a mode that drags what is selected. After the handles, which come first.
+    const bodies = MODES.map((mode, i) =>
+      bodyPointer({
+        canvas: renderer.domElement,
+        controls,
+        camera,
+        el,
+        mode: mode.name,
+        drags: () => live.current.modes[i].drag,
+        on: (e) => {
+          if (!live.current.editing || spins.some((spin) => spin.picking())) return false;
+          const { part } = look(e);
+          return part !== null && live.current.chosen.has(part);
+        },
+        selected: () => ({ shapes: [...live.current.selected], parts: [...live.current.chosen] }),
+      }),
+    );
     const sync = () => {
       const now = live.current;
       for (const [id, mesh] of partMeshes) {
@@ -534,7 +561,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       }
       drawCaps();
       makeTags();
-      spin.draw();
+      for (const spin of spins) spin.draw();
     };
 
     // What is under the pointer.
@@ -564,7 +591,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
 
     const hover = (e: PointerEvent) => {
-      if (spin.hover(e)) return;
+      if (spins.some((spin) => spin.hover(e))) return;
       const { part, triangle, at, reach } = look(e);
       const canvas = renderer.domElement;
       const now = live.current;
@@ -652,8 +679,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         held = false;
         return;
       }
-      // A click while a face to sit on is picked is the mode's.
-      if (!ended || tookClick(e) || spin.picking()) return;
+      // A click while a mode picks something, such as a face to sit on, is the mode's.
+      if (!ended || tookClick(e) || spins.some((spin) => spin.picking())) return;
       const { part, triangle, at, reach, normal } = look(e);
       if (live.current.bringing()) {
         if (!ended.moved && part !== null && normal) live.current.bringFace(normal);
@@ -771,7 +798,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       view.current = null;
       unsubscribe();
       cancelAnimationFrame(moveFrame);
-      spin.dispose();
+      for (const spin of spins) spin.dispose();
+      for (const body of bodies) body.dispose();
       scheme?.removeEventListener?.("change", sync);
       canvas.removeEventListener("pointercancel", onCancel);
       canvas.removeEventListener("dblclick", onDouble);

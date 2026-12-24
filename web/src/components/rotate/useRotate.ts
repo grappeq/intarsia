@@ -5,7 +5,7 @@ import { turnPartIn } from "../../model/live";
 import { inDrawing } from "../../model/place";
 import { kindOf, NOTHING_TO_TURN, xyOff } from "../../model/rotateSums";
 import { partsIn } from "../../state/arrangeParts";
-import { keepAngles, rotateForProject, setRotating, useRotateState } from "../../state/rotateMode";
+import { keepAngles, useRotateState } from "../../state/rotateMode";
 import { noteSelected, turnedNow } from "../../state/rotateTurned";
 import { stillHeld, type TurnHost } from "../../state/rotateTurns";
 import { useApp, useDispatch } from "../../state/store";
@@ -48,12 +48,3 @@ export function useRotate(design: Design) {
 }
 
 export type Rotate = ReturnType<typeof useRotate>;
-
-/** The mode ends when another project is opened, when the drawing is edited no longer, and when a drawing tool is chosen. */
-export function useRotateEnds(): void {
-  const { project, arranging, drawTool } = useApp();
-  useEffect(() => rotateForProject(project.id), [project.id]);
-  useEffect(() => {
-    if (!arranging || drawTool) setRotating(false);
-  }, [arranging, drawTool]);
-}

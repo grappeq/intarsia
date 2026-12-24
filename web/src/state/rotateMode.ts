@@ -1,10 +1,11 @@
-// The Rotate mode of the drawing's editing, which the toolbar, the drawing and the 3D view all read: whether it is on, whether a
-// face to sit on is being picked, the turn that is being shown before it is made, and what is kept between turns (the point the
-// part turns about, and what the angle fields said last). Kept outside any one component, as `turnPoint.ts` is.
+// What the Rotate mode keeps of turning, which the toolbar, the drawing and the 3D view all read: whether a face to sit on is being
+// picked, the turn that is being shown before it is made, and what is kept between turns (the point the part turns about, and what
+// the angle fields said last). Which mode is on is `editMode.ts`'s. Kept outside any one component, as `turnPoint.ts` is.
 
 import { useSyncExternalStore } from "react";
 import type { Angles } from "../model/turnAngles";
 import type { Axis, Quat, V3 } from "../model/turnRings";
+import { dropDrag, editMode, endMode, setEditMode, whenModeChanges, whenProjectChanges } from "./editMode";
 
 /** A turn shown and not yet made: dragged, swung to, or waiting for the core. */
 export interface Preview {
@@ -67,32 +68,24 @@ function set(change: Partial<RotateState>): void {
 
 export const useRotateState = (): RotateState => useSyncExternalStore(subscribeRotate, rotateState, rotateState);
 
-/**
- * Turns the mode on or off. Turned on, the point is taken anew and a selection's Z counts from 0. Turned off, a handle still held is
- * let go of as cancelled, and no turn is shown any more: one already being made is made all the same.
- */
+/** Turns the mode on or off; turned on, it ends whichever other mode was on. */
 export function setRotating(on: boolean): void {
-  if (on === state.on) return;
-  if (!on) {
-    held?.();
-    endPreview("back");
-  }
+  if (on) setEditMode("rotate");
+  else endMode("rotate");
+}
+
+// Turned on, the point is taken anew and a selection's Z counts from 0. Turned off, no turn is shown any more (a handle still held
+// has been let go of as cancelled): one already being made is made all the same.
+whenModeChanges((was, now) => {
+  if (was !== "rotate" && now !== "rotate") return;
+  if (was === "rotate") endPreview("back");
   forgetPivot();
   forgetZ();
-  set({ on, sitting: false, slid: NONE });
-}
+  set({ on: editMode() === "rotate", sitting: false, slid: NONE });
+});
 
-let held: (() => void) | null = null;
-
-/** A drag under way: `cancel` puts it back. Gives back what says the drag is over. */
-export function holdDrag(cancel: () => void): () => void {
-  held = cancel;
-  return () => {
-    if (held === cancel) held = null;
-  };
-}
-
-export const dragHeld = (): boolean => held !== null;
+// A part of another project can have the same id.
+whenProjectChanges(() => shown.clear());
 
 export function setSitting(sitting: boolean): void {
   if (sitting !== state.sitting && (state.on || !sitting)) set({ sitting });
@@ -114,15 +107,9 @@ export function settle(axis: Axis): void {
 
 /** Forgets what was asked, for the tests. */
 export function forgetAsked(): void {
-  held = null;
+  dropDrag();
   set({ asked: [], settled: NONE });
 }
-
-const taken = new WeakSet<object>();
-
-/** A pointer event the mode has taken as its own, such as the click that picks a face to sit on: it is no click for the view. */
-export const takeClick = (event: object): void => void taken.add(event);
-export const tookClick = (event: object): boolean => taken.has(event);
 
 export function endPreview(ended: "back" | "kept"): void {
   if (state.preview) set({ preview: null, ended });
@@ -136,18 +123,6 @@ export function resetSlid(): void {
 /** The handle of `axis` was let go `degrees` round its ring from the ring frame's `b`. */
 export function slide(axis: Axis, degrees: number): void {
   set({ slid: { ...state.slid, [axis]: degrees % 360 } });
-}
-
-let forProject: string | null = null;
-
-/** Another project opened ends the mode. The first call only notes the project. */
-export function rotateForProject(id: string): void {
-  if (forProject !== null && forProject !== id) {
-    setRotating(false);
-    // A part of another project can have the same id.
-    shown.clear();
-  }
-  forProject = id;
 }
 
 // The point things turn about, kept between turns, so that turns there and back end where they began: the point the last turn

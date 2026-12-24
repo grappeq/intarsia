@@ -1,7 +1,7 @@
-// The room a view has for the Rotate mode's handles, as the page lays it out: the floating panels and buttons over the drawing and
-// the 3D view, which a handle keeps clear of.
+// The room a view has for a mode's handles, as the page lays it out: the floating panels and buttons over the drawing and the 3D
+// view, which a handle keeps clear of.
 
-import { overlaps, type Rect } from "../../model/handlePlaces";
+import { overlaps, type Rect } from "../../model/rect";
 
 const OVER = ".canvas-bar > *, .canvas-zoom, .canvas-readout";
 
@@ -33,7 +33,7 @@ export function watchRoom(wrap: Element | null | undefined, changed: () => void)
 }
 
 /** The readout tells of the selection and takes no press: where no place clear of it was left for a handle, or for the point
- * turned about, it makes way. Hidden, it keeps its box, so it is not shown and hidden by turns. */
+ * of reference, it makes way. Hidden, it keeps its box, so it is not shown and hidden by turns. */
 export function clearReadout(handles: SVGGElement | null): void {
   const readout = handles?.ownerSVGElement?.parentElement?.querySelector(".canvas-readout");
   if (!readout) return;
@@ -41,6 +41,6 @@ export function clearReadout(handles: SVGGElement | null): void {
     const r = el.getBoundingClientRect();
     return [r.left, r.top, r.right, r.bottom];
   };
-  const under = [...handles!.querySelectorAll(".disc, .rotate-dot")].some((el) => overlaps(box(el), box(readout)));
+  const under = [...handles!.querySelectorAll(".disc, .mode-dot")].some((el) => overlaps(box(el), box(readout)));
   readout.classList.toggle("under-handle", under);
 }

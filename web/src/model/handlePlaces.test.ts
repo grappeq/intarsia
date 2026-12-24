@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { overlaps, placeHandles, type Rect } from "./handlePlaces";
+import { placeHandles } from "./handlePlaces";
+import { overlaps, type Rect } from "./rect";
 import { handleAt, ringFrame, type Spot } from "./turnAngles";
 import type { Axis, V3 } from "./turnRings";
 

@@ -1,26 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { Design } from "../core/types";
-import { stretchOnBoard } from "../state/arrange";
 import { mirrorProject } from "../state/tabPlaces";
-import {
-  ALREADY,
-  alignHolds,
-  greyedName,
-  centreSelection,
-  flushWithTop,
-  moveSelection,
-  selectionBox,
-  selectionTall,
-  selectionZ,
-  sitOnBottom,
-  withSelectionZ,
-} from "../state/arrangeParts";
+import { greyedName, moveSelection, selectionBox } from "../state/arrangeParts";
 import { usePartTurns } from "./partTurns";
-import { ANCHORS } from "../state/anchors";
-import { setRotating, setSitting, rotateState } from "../state/rotateMode";
-import { RotateButton, RotateRow } from "./rotate/RotateTools";
-import { useRotate } from "./rotate/useRotate";
-import { AnchorGrid, Z_REFS, ZRefGrid } from "./rotate/ReferencePoints";
+import { editMode, setEditMode } from "../state/editMode";
+import { pressEscape, useModes } from "./modes";
+import { ModeButton } from "./modes/ModeButton";
+import { AlignButtons } from "./AlignButtons";
+import { PlaceFields } from "./PlaceFields";
+import { SizeFields } from "./SizeFields";
+import { ToolButton } from "./ToolButton";
 import { PartFileMenu } from "./PartFileMenu";
 import { hasPart } from "../model/choices";
 import { DRAW_LIMITS, type DrawTool } from "../state/shapes";
@@ -34,8 +23,6 @@ import { useShapeActions } from "./shapeActions";
 import { usePickView } from "../state/pickingNow";
 import { isEdgeFace } from "../model/shapeFaces";
 import { editGreyed, slantGreyed } from "../model/edgeView";
-
-const mm = (v: number) => Math.round(v * 100) / 100;
 
 /** The drawing tools, in the order of their buttons, with how each is used, in few words: the line must not wrap. */
 const DRAW_TOOLS: { tool: DrawTool; label: string; how: string }[] = [
@@ -91,33 +78,20 @@ export function StageBar() {
  * clicked.
  */
 export function ArrangeBar({ design }: { design: Design }) {
-  const { project, selection, undo, redo, drawTool, drawOptions } = useApp();
+  const { selection, undo, redo, drawTool, drawOptions } = useApp();
   const dispatch = useDispatch();
-  const [percent, setPercent] = useState(50);
-  // A Z typed that the part cannot take is put back to what holds: the field is made anew.
-  const [zTyped, setZTyped] = useState(0);
-  const [proportional, setProportional] = useState(true);
   // Where the bar is narrow, scaling by a percentage waits behind a button.
   const [more, setMore] = useState(false);
 
-  // The reference point of the box and the point of the height are the Rotate mode's too.
-  const { parts, alone, grey, anchor, zRef, setAnchor, setZRef, edit } = usePartTurns(design);
-  const rotate = useRotate(design);
+  const turns = usePartTurns(design);
+  const { parts, alone, grey } = turns;
+  const modes = useModes(design);
   const withParts = hasPart(design);
-  const thickness = project.base.thickness;
   const nothing = selection.length === 0 && parts.length === 0;
-  const holds = alignHolds(design, parts, thickness);
 
   const box = selectionBox(design, selection, parts);
-  const at = ANCHORS[anchor].at;
-  /** Resizes the selection about the chosen point. Not with a part in it, which keeps its size. */
-  const resize = (fx: number, fy: number) => {
-    if (box && parts.length === 0) edit((d) => stretchOnBoard(d, selection, fx, fy, at));
-  };
   const { count, everything, refused, remove, duplicate, keep, offset, offsetRefused } = useShapeActions(design);
   const none = selection.length === 0;
-  const z = selectionZ(design, parts, thickness, zRef);
-  const tall = selectionTall(design, parts);
 
   // The keyboard works wherever the focus is, except while typing in a field.
   const actions = useRef({ remove, duplicate });
@@ -128,8 +102,8 @@ export function ArrangeBar({ design }: { design: Design }) {
   selectionNow.current = { shapes: selection, parts };
   const designNow = useRef(design);
   designNow.current = design;
-  const rotateOff = useRef(rotate.off);
-  rotateOff.current = rotate.off;
+  const modesNow = useRef(modes.all);
+  modesNow.current = modes.all;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -154,12 +128,13 @@ export function ArrangeBar({ design }: { design: Design }) {
       }
       // A menu that is open takes the arrows and the other keys for itself.
       if (typing || document.querySelector("dialog[open]") || target?.closest('[role="menu"]')) return;
-      // R turns the Rotate mode on and off, but not where a small form is open, and on only where something can be turned.
-      if (key === "r" && !command && !e.altKey) {
+      // A mode's letter turns it on and off, but not where a small form is open, and on only where it has something to work on.
+      const mode = modesNow.current.find((one) => one.mode.key === key);
+      if (mode && !command && !e.altKey) {
         if (e.repeat || target?.closest('[role="dialog"]')) return;
         e.preventDefault();
-        const { on } = rotateState();
-        if (on || !rotateOff.current) setRotating(!on);
+        const on = editMode() === mode.mode.name;
+        if (on || !mode.now.why) setEditMode(on ? null : mode.mode.name);
         return;
       }
       const step = e.shiftKey ? 0.1 : 1;
@@ -178,11 +153,11 @@ export function ArrangeBar({ design }: { design: Design }) {
         e.preventDefault();
         actions.current.remove();
       } else if (e.key === "Escape") {
-        // Escape puts a drawing tool away, then the pick of a face, then the Rotate mode; without any it clears the selection.
-        if (drawing.current) dispatch({ type: "setDrawTool", tool: null });
-        else if (rotateState().sitting) setSitting(false);
-        else if (rotateState().on) setRotating(false);
-        else dispatch({ type: "setSelection", ids: [] });
+        pressEscape({
+          drawTool: !!drawing.current,
+          putToolAway: () => dispatch({ type: "setDrawTool", tool: null }),
+          clearSelection: () => dispatch({ type: "setSelection", ids: [] }),
+        });
       } else if (command && key === "a") {
         e.preventDefault();
         // Those that can be picked: the store leaves out hidden and locked layers, and takes each part as a whole.
@@ -197,11 +172,9 @@ export function ArrangeBar({ design }: { design: Design }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [dispatch]);
 
-  /** A button of the bar. Greyed for `why`, it says why on hover in place of what it does. */
+  /** A button of the bar, greyed without a selection of shapes unless said otherwise. */
   const tool = (icon: ToolIconName, label: string, onClick: () => void, off = none, extra = "", why?: string | null) => (
-    <button type="button" className={`tool${extra}`} disabled={off || !!why} onClick={onClick} aria-label={greyedName(label, why)} title={why ?? label}>
-      <ToolIcon name={icon} />
-    </button>
+    <ToolButton icon={icon} label={label} onClick={onClick} off={off} extra={extra} why={why} />
   );
 
   const active = DRAW_TOOLS.find((t) => t.tool === drawTool);
@@ -229,20 +202,16 @@ export function ArrangeBar({ design }: { design: Design }) {
             </button>
           ))}
         </span>
-        <span className="tool-group" role="group" aria-label="Turn">
-          <RotateButton rotate={rotate} />
-        </span>
+        {modes.all.map(({ mode, now }) => (
+          <span key={mode.name} className="tool-group" role="group" aria-label={mode.group}>
+            <ModeButton mode={mode} now={now} on={modes.on?.mode === mode} />
+          </span>
+        ))}
         <span className="tool-group" aria-label="Mirror">
           {tool("mirrorX", "Mirror left to right", () => dispatch({ type: "editDrawing", update: (p) => mirrorProject(p, selection, "x") }), none, "", grey.mirror)}
           {tool("mirrorY", "Mirror top to bottom", () => dispatch({ type: "editDrawing", update: (p) => mirrorProject(p, selection, "y") }), none, "", grey.mirror)}
         </span>
-        <span className="tool-group" aria-label="Centre on the stock">
-          {tool("centreX", "Centre across the stock", () => edit((d) => centreSelection(d, selection, parts, "x")), nothing)}
-          {tool("centreY", "Centre up and down the stock", () => edit((d) => centreSelection(d, selection, parts, "y")), nothing)}
-          {/* Actions, not states: greyed where what they do holds already, as both do for a part as tall as the stock. */}
-          {withParts && tool("flushTop", "Flush with the stock's top", () => edit((d) => flushWithTop(d, parts, thickness)), nothing, "", grey.align ?? (holds.flush ? ALREADY : null))}
-          {withParts && tool("sitBottom", "Sit on the stock's bottom", () => edit((d) => sitOnBottom(d, parts)), nothing, "", grey.align ?? (holds.sit ? ALREADY : null))}
-        </span>
+        <AlignButtons design={design} turns={turns} />
         <span className="tool-group">
           <MoveToLayerButton design={design} />
           {tool("copy", "Copy beside (Ctrl+D)", duplicate, nothing)}
@@ -269,84 +238,13 @@ export function ArrangeBar({ design }: { design: Design }) {
             </span>
           </div>
         )}
-        {/* In the Rotate mode, the angles in place of the place and the size. */}
-        {rotate.on && !active && <RotateRow rotate={rotate} withParts={withParts} />}
+        {/* In a mode, its own row in place of the place and the size. */}
+        {modes.on && !active && <Fragment key={modes.on.mode.name}>{modes.on.now.row(withParts)}</Fragment>}
         {/* Always there, so that the bar keeps its height: empty without a selection, and out of sight under a drawing tool's options
-            or the Rotate mode's angles. */}
-        <div className={`tool-row numbers${active || rotate.on ? " unseen" : ""}`} inert={active !== undefined || rotate.on} title={box ? undefined : withParts ? "Select a shape or a part to see and type its place and size" : "Select a shape to see and type its place and size"}>
-          <AnchorGrid anchor={anchor} setAnchor={setAnchor} />
-          <span className="number-pair" title={box ? `Where ${ANCHORS[anchor].label} of the selection is, from the stock's bottom-left corner` : undefined}>
-            <NumberField
-              deferred
-              disabled={!box}
-              label="X"
-              unit="mm"
-              min={-Infinity}
-              value={box ? mm(box.x + at[0] * box.width) : undefined}
-              onChange={(v) => v !== undefined && box && edit((d) => moveSelection(d, selection, parts, v - (box.x + at[0] * box.width), 0))}
-            />
-            <NumberField
-              deferred
-              disabled={!box}
-              label="Y"
-              unit="mm"
-              min={-Infinity}
-              value={box ? mm(box.y + at[1] * box.height) : undefined}
-              onChange={(v) => v !== undefined && box && edit((d) => moveSelection(d, selection, parts, 0, v - (box.y + at[1] * box.height)))}
-            />
-          </span>
-          {withParts && (
-            <span className="number-pair" title={z !== null ? `Where ${Z_REFS.find((r) => r.ref === zRef)!.label} of the part is: 0 at the stock's top, less below it` : "Z is of a part: select one"}>
-              <ZRefGrid zRef={zRef} setZRef={setZRef} />
-              <NumberField
-                key={zTyped}
-                deferred
-                disabled={z === null}
-                label="Z"
-                unit="mm"
-                min={-Infinity}
-                value={z ?? undefined}
-                onChange={(v) => {
-                  if (v === undefined) return;
-                  edit((d) => withSelectionZ(d, parts, thickness, zRef, v));
-                  // What holds after it, shown in place of what was typed where the two are not one.
-                  if (selectionZ(withSelectionZ(design, parts, thickness, zRef, v), parts, thickness, zRef) !== v) setZTyped((n) => n + 1);
-                }}
-              />
-            </span>
-          )}
-          <span className="number-pair" title={grey.size ?? undefined}>
-            <NumberField
-              deferred
-              disabled={!box}
-              readOnly={!!grey.size}
-              label="W"
-              unit="mm"
-              min={0.01}
-              value={box ? mm(box.width) : undefined}
-              onChange={(v) => v !== undefined && box && box.width > 0 && resize(v / box.width, proportional ? v / box.width : 1)}
-            />
-            <NumberField
-              deferred
-              disabled={!box}
-              readOnly={!!grey.size}
-              label="H"
-              unit="mm"
-              min={0.01}
-              value={box ? mm(box.height) : undefined}
-              onChange={(v) => v !== undefined && box && box.height > 0 && resize(proportional ? v / box.height : 1, v / box.height)}
-            />
-            {withParts && <NumberField disabled={tall === null} readOnly label="Tall" unit="mm" value={tall === null ? undefined : mm(tall)} onChange={() => undefined} />}
-            <button type="button" className="ratio" aria-pressed={proportional} disabled={!!grey.size} title={grey.size ?? "Keep proportions: when the width or the height is typed, the other follows"} onClick={() => setProportional(!proportional)}>
-              {proportional ? "W:H kept" : "W:H free"}
-            </button>
-          </span>
-          <span className="tool-number" title={grey.size ?? undefined}>
-            <NumberField label="Scale by" unit="%" min={0.1} value={percent} onChange={(v) => v !== undefined && setPercent(v)} />
-            <button type="button" disabled={!box || percent === 100 || !!grey.size} onClick={() => resize(percent / 100, percent / 100)}>
-              Scale
-            </button>
-          </span>
+            or a mode's row. */}
+        <div className={`tool-row numbers${active || modes.on ? " unseen" : ""}`} inert={active !== undefined || !!modes.on} title={box ? undefined : withParts ? "Select a shape or a part to see and type its place and size" : "Select a shape to see and type its place and size"}>
+          <PlaceFields design={design} turns={turns} />
+          <SizeFields design={design} turns={turns} />
           <OffsetButton offset={offset} off={none} why={offsetRefused} />
         </div>
       </div>

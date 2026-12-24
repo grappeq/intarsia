@@ -5,9 +5,10 @@ import type { Design, DesignRegion, PlacedModel } from "../core/types";
 import { about, faceNormal, freshPivot, hullOf, kindOf, shadowPath, sitAngles, stampOf, stampOfPart, turnAboutPivot, turnAt, turnBetween, xyOff, SEVERAL_Z_ONLY, SHAPES_Z_ONLY, fieldAngles, seenNormal } from "../model/rotateSums";
 import { axisTurn, ringFrame, turnOfAngles, type Angles } from "../model/turnAngles";
 import { rotated, type V3 } from "../model/turnRings";
-import { countZ, dragHeld, takeClick, tookClick, endPreview, forgetPivot, forgetZ, keepPivot, pivotNow, resetSlid, rotateState, setRotating, setSitting, shownAngles, slide, zCount, rotateForProject } from "./rotateMode";
+import { dragHeld, dragKey, modeForProject as rotateForProject, takeClick, tookClick } from "./editMode";
+import { countZ, endPreview, forgetPivot, forgetZ, keepPivot, pivotNow, resetSlid, rotateState, setRotating, setSitting, shownAngles, slide, zCount } from "./rotateMode";
 import { noteSelected, turnedNow, type Target } from "./rotateTurned";
-import { dragKey, dragRing, resetTurns, sitOn, stillHeld, turning, typeAngle, type Turned, type TurnHost } from "./rotateTurns";
+import { dragRing, resetTurns, sitOn, stillHeld, turning, typeAngle, type Turned, type TurnHost } from "./rotateTurns";
 import { newProject } from "./model";
 
 const near = (a: readonly number[], b: readonly number[], by = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < by);

@@ -3,14 +3,9 @@
 // ring to the nearest place that does, and where none does, onto a smaller ring; onto a wider one where the point turned about is
 // itself under the buttons or out of view. Free of the window and of three.js.
 
+import type { Rect } from "./rect";
 import type { Spot } from "./turnAngles";
 import type { Axis } from "./turnRings";
-
-/** A box of the view: left, top, right, bottom. */
-export type Rect = readonly [number, number, number, number];
-
-/** Whether two boxes lie over one another. */
-export const overlaps = (a: Rect, b: Rect): boolean => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 export interface HandlePlace {
   /** Where on its ring, degrees from the ring frame's `b`. */

@@ -1,6 +1,8 @@
 // What the mouse and the keys do while the drawing is edited, as a table:
 // the panel shows it as key caps with a few words each, not as sentences.
 
+import { MODES } from "./modes";
+
 /** What is done with the mouse: shown as a gesture, not as a key. */
 export const GESTURES = ["Click", "Double click", "Right click", "Drag", "Drag a handle", "Middle drag", "Wheel"] as const;
 
@@ -18,16 +20,32 @@ export interface KeyGroup {
 
 /**
  * The groups that are of use right now, by their titles: those of the tool
- * that is chosen, or of what can be done with the selection, or of picking
- * shapes while nothing is chosen. Not all of them at once.
+ * that is chosen, or of the mode that is on, or of what can be done with the
+ * selection, or of picking shapes while nothing is chosen. Not all of them at once.
  */
-export function keysFor(drawTool: string | null, selected: number, rotating = false): string[] {
+export function keysFor(drawTool: string | null, selected: number, mode: string | null = null): string[] {
   // Not the view's while a line is drawn: a double click ends the line there, and does not show the whole board.
   if (drawTool === "line") return ["Draw a line"];
   if (drawTool !== null) return ["Draw a shape", "View"];
-  if (rotating) return ["Rotate", "View"];
+  const on = MODES.find((one) => one.name === mode);
+  if (on) return [on.title, "View"];
   return selected > 0 ? ["Move and resize", "Change", "Select", "View"] : ["Select", "View"];
 }
+
+/** Moving the selection with no mode on. */
+const MOVE_ROWS: KeyRow[] = [
+  { keys: [["Drag"]], what: "Moves the selection" },
+  { keys: [["Shift", "Drag"]], what: "Straight across or up" },
+  { keys: [["← ↑ ↓ →"]], what: "By 1 mm" },
+  { keys: [["Shift", "← ↑ ↓ →"]], what: "By 0.1 mm" },
+];
+
+/** Resizing it by the squares of its frame. */
+const RESIZE_ROWS: KeyRow[] = [
+  { keys: [["Drag a handle"]], what: "Resizes" },
+  { keys: [["Shift", "Drag a handle"]], what: "Width and height apart" },
+  { keys: [["Ctrl", "Drag a handle"]], what: "About the middle" },
+];
 
 export const EDIT_KEYS: KeyGroup[] = [
   {
@@ -61,38 +79,19 @@ export const EDIT_KEYS: KeyGroup[] = [
       { keys: [["Esc"]], what: "Nothing, or no tool" },
     ],
   },
-  {
-    title: "Move and resize",
-    rows: [
-      { keys: [["Drag"]], what: "Moves the selection" },
-      { keys: [["Shift", "Drag"]], what: "Straight across or up" },
-      { keys: [["← ↑ ↓ →"]], what: "By 1 mm" },
-      { keys: [["Shift", "← ↑ ↓ →"]], what: "By 0.1 mm" },
-      { keys: [["Drag a handle"]], what: "Resizes" },
-      { keys: [["Shift", "Drag a handle"]], what: "Width and height apart" },
-      { keys: [["Ctrl", "Drag a handle"]], what: "About the middle" },
-    ],
-  },
+  { title: "Move and resize", rows: [...MOVE_ROWS, ...RESIZE_ROWS] },
   {
     title: "Change",
     rows: [
       { keys: [["Delete"], ["Backspace"]], what: "Removes" },
       { keys: [["Ctrl", "D"]], what: "Copies beside" },
-      { keys: [["R"]], what: "Rotate mode" },
+      ...MODES.map((mode) => ({ keys: [[mode.key.toUpperCase()]], what: `${mode.title} mode` })),
       { keys: [["Ctrl", "Z"]], what: "Undoes" },
       { keys: [["Ctrl", "Y"]], what: "Redoes" },
       { keys: [["Right click"]], what: "Layer, copy, delete" },
     ],
   },
-  {
-    title: "Rotate",
-    rows: [
-      { keys: [["Drag a handle"]], what: "Turns, in whole degrees" },
-      { keys: [["Shift", "Drag a handle"]], what: "In steps of 15°" },
-      { keys: [["Ctrl", "Drag a handle"]], what: "Free" },
-      { keys: [["R"], ["Esc"]], what: "Done" },
-    ],
-  },
+  ...MODES.map((mode) => ({ title: mode.title, rows: mode.keys })),
   {
     title: "View",
     rows: [

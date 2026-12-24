@@ -431,14 +431,22 @@ Selecting:
 
 Changing the selection:
 
+Moving:
+
 - Drag it; hold Shift to keep the move straight. The arrow keys move it by 1 mm, or by
   0.1 mm with Shift. Or type X and Y.
+
+Resizing:
+
 - Drag the squares on its frame to resize it. A corner keeps the proportions, unless
   Shift is held; a side stretches it one way. The opposite corner or side stays where it
   is; with Ctrl held, the middle does.
 - Type W or H, or a percentage under "Scale by", which scales what is selected as it is now. "Keep proportions" decides whether the
   other size follows. The small grid of five squares beside it chooses which point of the
   selection stays where it is: a corner, or the middle.
+
+Turning and the rest:
+
 - Turn it with **Rotate** (see *Turning* below), or mirror it.
 - Centre it on the stock, across or up and down.
 - Copy it (Ctrl+D): the copy lands to its right.

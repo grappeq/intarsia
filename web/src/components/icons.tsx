@@ -140,6 +140,7 @@ export function FilletIcon() {
 const ARRANGE_ICONS = {
   undo: <path d="M7 5L3 9l4 4M3 9h9a5 5 0 0 1 0 10h-2" transform="translate(0 -2)" />,
   redo: <path d="M13 5l4 4-4 4M17 9H8a5 5 0 0 0 0 10h2" transform="translate(0 -2)" />,
+  // The modes' icons: Move's goes above Rotate's, Scale's below it.
   // A cube in a circular arrow: the Rotate mode.
   rotate: (
     <>

@@ -12,7 +12,8 @@ import { stanceOf } from "../model/stance";
 import { dragStep, dragTo, handleAt, ringAngle, seenEdgeOn, startDrag, tidyAngle, wrapped, type Angles, type Drag, type RingFrame, type Spot } from "../model/turnAngles";
 import type { PartTurn, About } from "../model/turnPart";
 import { axisVector, type Axis, type V3 } from "../model/turnRings";
-import { ask, countZ, dragHeld, endPreview, forgetAsked, holdDrag, keepAngles, keepPivot, forgetPivot, rotateState, setPreview, settle, slide, type Preview } from "./rotateMode";
+import { dragHeld, holdDrag, type HandleDrag, type Sight } from "./editMode";
+import { ask, countZ, endPreview, forgetAsked, keepAngles, keepPivot, forgetPivot, rotateState, setPreview, settle, slide, type Preview } from "./rotateMode";
 import type { Target, Turned } from "./rotateTurned";
 
 export type { Target, Turned };
@@ -201,11 +202,6 @@ export function sitOn(host: TurnHost, turned: Turned, to: Angles): void {
 const sameWay = (was: Turned, is: Turned): boolean => !was.part || (!!is.part && stanceOf(was.part) === stanceOf(is.part) && (was.part.turn ?? 0) === (is.part.turn ?? 0));
 
 /** Where a view sees the things of the stock: on the screen, and along which ray the pointer looks. */
-export interface Sight {
-  project(point: V3): Spot;
-  ray(pointer: Spot): { origin: V3; direction: V3 };
-}
-
 export interface DragStart {
   axis: Axis;
   frame: RingFrame;
@@ -221,12 +217,6 @@ export interface DragStart {
   ended?: () => void;
 }
 
-export interface RingDrag {
-  move(pointer: Spot, keys: { shift?: boolean; ctrl?: boolean }): void;
-  release(): void;
-  cancel(): void;
-}
-
 /** The drag under way. */
 let dragging: { key: string; stamp: string; cancel: () => void } | null = null;
 
@@ -236,7 +226,7 @@ export function stillHeld(turned: Turned | null): void {
 }
 
 /** A handle taken hold of. Null while a turn is under way. */
-export function dragRing(host: TurnHost, turned: Turned, at: DragStart): RingDrag | null {
+export function dragRing(host: TurnHost, turned: Turned, at: DragStart): HandleDrag | null {
   if (turning()) return null;
   const { axis, frame, radius, sight } = at;
   const start = at.from ?? rotateState().slid[axis];
@@ -296,15 +286,6 @@ export function dragRing(host: TurnHost, turned: Turned, at: DragStart): RingDra
     cancel,
   };
 }
-
-/** A key pressed while a handle is held: Escape puts the drag back, as it does any drag of the drawing, and goes no further, so
- * that the selection and the mode stay. */
-export const dragKey = (cancel: () => void) => (event: { key: string; preventDefault: () => void; stopImmediatePropagation: () => void }): void => {
-  if (event.key !== "Escape") return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  cancel();
-};
 
 /** Whether a selection's part or a shape is one the preview turns, and not drawn as it lies. */
 export const previewHolds = (preview: Preview | null, design: Design, part: number | undefined, shape?: number): boolean =>
