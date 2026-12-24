@@ -12,10 +12,11 @@ import { modelsWhere } from "../storage/home";
 import { Parts3D } from "./Parts3D";
 import { MODES, useModeEnds, useModes } from "./modes";
 import { ResizeSquares, squareGesture, squarePress, stretched, stretchedBox, stretchTransform, type ResizeGesture, type SquarePress } from "./ResizeSquares";
-import { draggedWith, moveGesture, shapeDragBegins, shapePress, type EmptyPress, type MoveGesture, type ShapePress } from "./shapeDrag";
+import { howToDrag, shapeDragBegins, shapePress, type EmptyPress, type ShapePress } from "./shapeDrag";
 import { keysOf } from "./modes/drag";
 import { flatSight, useDragHolder } from "./modes/Handle2D";
 import { useBringAsked } from "../state/bringAsk";
+import { useMovePreview } from "../state/moveMode";
 import { nothingClicked } from "../model/pickFace";
 import { SideView } from "./SideView";
 import type { Member } from "../model/depths";
@@ -140,7 +141,6 @@ type Press =
   | { kind: "tabs"; x: number; y: number; moved: boolean; view: View };
 
 type Gesture =
-  | MoveGesture
   | ResizeGesture
   | { kind: "band"; x0: number; y0: number; x1: number; y1: number }
   /** The outline being drawn, in the design's own millimetres; null while it is too small to be a shape. */
@@ -176,6 +176,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const lyingThick = thicknessLying(pickedLie, design, project.base.thickness);
   useSelectionOfFace();
   const modes = useModes(design);
+  const canDrag = modes.on?.mode.name === "move";
   useModeEnds();
   // A face that no side reaches, asked to be shown from a row of the part's detail, is shown in 3D.
   const unreachedShown = useUnreachedMark(project.id);
@@ -582,7 +583,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       const from = toPicture(e.clientX, e.clientY);
       if (!from) return;
       press.current =
-        shapePress(design, { region: id, part: partHit ? Number(partHit.dataset.part) : null, add, selection, parts: [...chosenParts], x: e.clientX, y: e.clientY, from }, dispatch) ??
+        shapePress(design, { region: id, part: partHit ? Number(partHit.dataset.part) : null, add, shift: e.shiftKey, selection, parts: [...chosenParts], x: e.clientX, y: e.clientY, from }) ??
         { kind: "empty", x: e.clientX, y: e.clientY, add, moved: false, from };
     } else {
       return;
@@ -627,16 +628,16 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return;
       from.moved = true;
       if (from.kind === "shape") {
-        const plain = shapeDragBegins(from, dispatch);
         const own = modes.on?.now.drag;
-        if (own) {
-          // The mode's drag of what is selected, in the plain one's place.
-          const at = { ...draggedWith(from.hold, selection, [...chosenParts]), pointer: from.from, sight: flatSight(height) };
+        const next = shapeDragBegins(from, !!own);
+        if (next === "selection") {
+          // The mode's drag of what is selected.
+          const at = { shapes: selection, parts: [...chosenParts], pointer: from.from, sight: flatSight(height) };
           press.current = null;
-          if (body.take(e.pointerId, undefined, (ended) => own(at, ended))) moveBody(e);
+          if (own && body.take(e.pointerId, undefined, (ended) => own(at, ended))) moveBody(e);
           return;
         }
-        from = press.current = plain;
+        from = press.current = next;
       }
       if (from.kind === "box") {
         boxed.current = true;
@@ -654,10 +655,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       setGesture(squareGesture(from, (e.clientX - from.x) / matrix.a, -(e.clientY - from.y) / matrix.d, { middle: e.ctrlKey || e.metaKey || e.altKey, apart: e.shiftKey }));
       return;
     }
-    if (from.kind === "shape") {
-      // The picture's Y axis points down; the board's points up.
-      setGesture(moveGesture((e.clientX - from.x) / matrix.a, -(e.clientY - from.y) / matrix.d, e.shiftKey));
-    } else {
+    if (from.kind === "empty" || from.kind === "box") {
       const to = toPicture(e.clientX, e.clientY);
       if (to) setGesture({ kind: "band", x0: from.from[0], y0: from.from[1], x1: to[0], y1: to[1] });
     }
@@ -724,8 +722,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       return;
     }
     if (from.kind === "shape") {
-      // Dragged, the drawn shapes and the parts move together, as one step.
-      pressUp(from.hold, from.moved && done?.kind === "move" ? done : null, selection, [...chosenParts]).forEach(dispatch);
+      // Dragged, the press went on as a box or as a mode's drag: this one is a click.
+      pressUp(from.hold).forEach(dispatch);
       return;
     }
     if (from.kind === "box") {
@@ -758,19 +756,19 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     setMenu({ x: e.clientX, y: e.clientY, region: id });
   };
 
-  const moving = gesture?.kind === "move" ? gesture : null;
+  // How far the selection has been dragged, in the Move mode: its frame and its readout go along.
+  const moving = useMovePreview()?.by;
   const resizing = gesture?.kind === "resize" ? gesture : null;
   // The selection's box as it is shown right now, part-way through a drag.
   const shown: Placed | null = !box
     ? null
     : moving
-      ? { ...box, x: box.x + moving.dx, y: box.y + moving.dy }
+      ? { ...box, x: box.x + moving[0], y: box.y + moving[1] }
       : resizing
         ? stretchedBox(box, resizing)
         : box;
   let shift: string | undefined;
-  if (moving) shift = `translate(${moving.dx} ${-moving.dy})`;
-  else if (resizing && box) shift = stretchTransform(box, resizing, height);
+  if (resizing && box) shift = stretchTransform(box, resizing, height);
   const drawn = gesture?.kind === "draw" ? gesture.ring : null;
   const drawnSize = drawn && [0, 1].map((k) => (Math.max(...drawn.map((p) => p[k])) - Math.min(...drawn.map((p) => p[k]))) * design.scale);
   // The line as it would be with the pointer's point added, and how long its last stretch and the whole of it are.
@@ -824,9 +822,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             : drawTool
               ? `Drawing. Drag on the stock to draw ${drawTool === "ellipse" ? "an" : "a"} ${drawTool}.`
               : arranging && hasModels
-                ? `Drawing, being edited. Click a shape or a part to select it, drag it to move it.${box ? ` Selected: ${words}.` : ""}`
+                ? `Drawing, being edited. Click a shape or a part to select it. ${howToDrag(canDrag)}.${box ? ` Selected: ${words}.` : ""}`
                 : arranging
-                  ? "Drawing, being edited. Click a shape to select it, drag it to move it."
+                  ? `Drawing, being edited. Click a shape to select it. ${howToDrag(canDrag)}.`
                   : "Drawing. Click a shape to select it, or drag a box around several with Shift held."
         }
         style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT), ...(marks ? { "--pointed": marks.pointed, "--picked": marks.picked } : {}), ...(onEdgePage ? { display: "none" } : {}) } as React.CSSProperties}
@@ -1148,7 +1146,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               const stands = shadows.map((one) => one.stands(model.id)).find((one) => one !== null);
               if (stands) return <path key={model.id} {...stands} />;
               return (
-                <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={transformed(-1, model.id) ?? (picked && moving ? shift : undefined)}>
+                <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={transformed(-1, model.id)}>
                   <path d={outline} fillRule="evenodd" />
                   {/* What is taken hold of: a wider stroke along the outline that is not seen. */}
                   {grip && <path className="model-grip" data-part={model.id} d={outline} pointerEvents="stroke" />}
@@ -1176,7 +1174,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                     >
                       {picked ? partCaption(model) : model.name}
                       {note}
-                      {grip && <title>Click to select the part, drag to move it</title>}
+                      {grip && <title>{`Click to select the part. ${howToDrag(canDrag)}.`}</title>}
                     </text>
                   )}
                 </g>

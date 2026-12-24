@@ -141,6 +141,13 @@ const ARRANGE_ICONS = {
   undo: <path d="M7 5L3 9l4 4M3 9h9a5 5 0 0 1 0 10h-2" transform="translate(0 -2)" />,
   redo: <path d="M13 5l4 4-4 4M17 9H8a5 5 0 0 0 0 10h2" transform="translate(0 -2)" />,
   // The modes' icons: Move's goes above Rotate's, Scale's below it.
+  // Four ways out from a small square: the Move mode.
+  move: (
+    <>
+      <rect x="7.5" y="7.5" width="5" height="5" rx=".8" fill="currentColor" fillOpacity=".25" />
+      <path d="M10 5V1.8M8 3.6l2-1.9 2 1.9M10 15v3.2M8 16.4l2 1.9 2-1.9M5 10H1.8M3.6 8l-1.9 2 1.9 2M15 10h3.2M16.4 8l1.9 2-1.9 2" />
+    </>
+  ),
   // A cube in a circular arrow: the Rotate mode.
   rotate: (
     <>
@@ -176,6 +183,14 @@ const ARRANGE_ICONS = {
       <path d="M2 10h16" />
       <rect x="5" y="4" width="4" height="12" rx="1" fill="currentColor" fillOpacity="0.3" />
       <rect x="11.5" y="6.5" width="4" height="7" rx="1" fill="currentColor" fillOpacity="0.3" />
+    </>
+  ),
+  // The material seen from the side, with a part in the middle of its height.
+  centreZ: (
+    <>
+      <path d="M2 4h16v12H2z" strokeOpacity="0.5" />
+      <path d="M2 10h3M15 10h3" />
+      <rect x="6.5" y="7" width="7" height="6" rx="0.5" fill="currentColor" fillOpacity="0.3" />
     </>
   ),
   // The stock seen from the side, with a part in it: its top on the stock's top, or its bottom on the stock's bottom.

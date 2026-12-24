@@ -3,10 +3,9 @@ import type { Design } from "../core/types";
 import { mirrorProject } from "../state/tabPlaces";
 import { greyedName, moveSelection, selectionBox } from "../state/arrangeParts";
 import { usePartTurns } from "./partTurns";
-import { editMode, setEditMode } from "../state/editMode";
+import { dragHeld, editMode, setEditMode } from "../state/editMode";
 import { pressEscape, useModes } from "./modes";
 import { ModeButton } from "./modes/ModeButton";
-import { AlignButtons } from "./AlignButtons";
 import { PlaceFields } from "./PlaceFields";
 import { SizeFields } from "./SizeFields";
 import { ToolButton } from "./ToolButton";
@@ -141,6 +140,8 @@ export function ArrangeBar({ design }: { design: Design }) {
       const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
       if (moves[e.key]) {
         e.preventDefault();
+        // Held by the pointer, it goes where the pointer does.
+        if (dragHeld()) return;
         const [dx, dy] = moves[e.key];
         const { shapes, parts: chosen } = selectionNow.current;
         dispatch({
@@ -211,7 +212,6 @@ export function ArrangeBar({ design }: { design: Design }) {
           {tool("mirrorX", "Mirror left to right", () => dispatch({ type: "editDrawing", update: (p) => mirrorProject(p, selection, "x") }), none, "", grey.mirror)}
           {tool("mirrorY", "Mirror top to bottom", () => dispatch({ type: "editDrawing", update: (p) => mirrorProject(p, selection, "y") }), none, "", grey.mirror)}
         </span>
-        <AlignButtons design={design} turns={turns} />
         <span className="tool-group">
           <MoveToLayerButton design={design} />
           {tool("copy", "Copy beside (Ctrl+D)", duplicate, nothing)}

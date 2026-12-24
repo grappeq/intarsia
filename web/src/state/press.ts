@@ -1,11 +1,11 @@
 // What a press on the drawing does while it is edited: what it takes, what
-// the drag after it does, what letting go does, and what a box dragged on the
-// empty stock selects. Pure functions, so that the drawing's own handlers only
+// the drag after it does, what letting go does, and what a box dragged over
+// the drawing selects. Pure functions, so that the drawing's own handlers only
 // read the pointer and hand these the rest.
 
 import type { Design } from "../core/types";
 import { heldByPart, shapesInBox, type Box } from "./arrange";
-import { moveSelection, partOfShape, partPickable, partsIn, partsInBox } from "./arrangeParts";
+import { partOfShape, partPickable, partsIn, partsInBox } from "./arrangeParts";
 import type { Action } from "./store";
 
 /** What a press takes: a drawn shape by its id, or a part as a whole by its model's id. */
@@ -39,32 +39,22 @@ export interface Hold {
   was: boolean;
 }
 
-/**
- * A press on a shape or a part: what it holds, and what is done at once. Without Shift, what is not selected is selected alone at
- * once, so that it can be dragged straight away; with Shift, nothing is done until the press is let go or dragged.
- */
-export function pressDown(on: Pressed, add: boolean, selection: readonly number[], parts: readonly number[]): { hold: Hold; now: Action[] } {
-  const was = on.part ? parts.includes(on.id) : selection.includes(on.id);
-  return { hold: { on, add, was }, now: !was && !add ? [clickOf(on)] : [] };
-}
-
-/** A press held with Shift on what was not selected, dragged: it is added first, so that the drag moves it with the rest. */
-export function dragBegins(hold: Hold): { hold: Hold; now: Action[] } {
-  return hold.add && !hold.was ? { hold: { ...hold, was: true }, now: [clickOf(hold.on, true)] } : { hold, now: [] };
+/** A press on a shape or a part: what it holds. Nothing is selected until it is let go unmoved. */
+export function pressHold(on: Pressed, add: boolean, selection: readonly number[], parts: readonly number[]): Hold {
+  return { on, add, was: on.part ? parts.includes(on.id) : selection.includes(on.id) };
 }
 
 /**
- * Letting go of a press on a shape or a part. Dragged by `move` (in the stock's millimetres), the whole selection moves, drawn shapes
- * and parts as one step. Not dragged: with Shift, what was pressed is added or taken away; without, what was pressed is selected
- * alone, as it was already at the press.
+ * What a press that has become a drag drags: the selection, where a mode drags it (`drags`) and the drag began on what was selected
+ * already. Every other drag draws a box to select with.
  */
-export function pressUp(hold: Hold, move: { dx: number; dy: number } | null, selection: readonly number[], parts: readonly number[]): Action[] {
-  if (move) {
-    const [shapes, chosen] = [[...selection], [...parts]];
-    return [{ type: "editDrawing", update: (p) => (p.design ? { ...p, design: moveSelection(p.design, shapes, chosen, move.dx, move.dy) } : p) }];
-  }
-  if (hold.add) return [clickOf(hold.on, true)];
-  return hold.was ? [clickOf(hold.on)] : [];
+export function pressDrags(hold: Hold, drags: boolean): "selection" | "box" {
+  return drags && hold.was ? "selection" : "box";
+}
+
+/** Letting go of a press that has not moved, a click: what was pressed is selected alone, or with Shift added or taken away. */
+export function pressUp(hold: Hold): Action[] {
+  return [clickOf(hold.on, hold.add || undefined)];
 }
 
 /** A box dragged, `band`, in the picture's own millimetres (Y down from the stock's top), in the stock's millimetres and in the drawing's own. */

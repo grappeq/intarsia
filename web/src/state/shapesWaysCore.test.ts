@@ -84,7 +84,7 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after each way the page 
     ["turnSelection 90", (a) => a.edit((d) => turnSelection(d, [], [1], 90, [0.5, 0.5])), TURNED],
     ["turnSelection 30", (a) => a.edit((d) => turnSelection(d, [], [1], 30, [0, 0])), TURNED],
     ["flushWithTop, then sitOnBottom", async (a) => {
-      expect(alignHolds(a.now().project.design!, [1], 14)).toEqual({ flush: false, sit: true });
+      expect(alignHolds(a.now().project.design!, [1], 14)).toEqual({ flush: false, sit: true, centre: false });
       await a.edit((d) => flushWithTop(d, [1], 14));
       followed(a);
       await a.edit((d) => sitOnBottom(d, [1]));

@@ -1,10 +1,10 @@
-// The modes of the drawing's editing: Rotate, and Scale and Move when they are built. One is on at a time (`state/editMode.ts`),
+// The modes of the drawing's editing: Move, Rotate, and Scale when it is built. One is on at a time (`state/editMode.ts`),
 // and the toolbar, the flat drawing, the 3D view, the key list and Escape go over this list without naming any of them.
 //
 // To add a mode:
 // - its own files in `components/<name>/`, with its state in `state/<name>...` and its sums in `model/`; its entry is a `Mode`
 //   (`mode.ts`) in `components/<name>/mode.tsx`;
-// - a line in `MODES` below, in the order of the buttons (Move goes before Rotate, Scale after it, and their imports likewise);
+// - a line in `MODES` below, in the order of the buttons (Scale goes after Rotate, and its import likewise);
 //   its icon in `components/icons.tsx`, and a section in `docs/guide.md`;
 // - from this folder it takes the round handle and the dot (`Handle2D.tsx` in the flat drawing, `scene.ts` in 3D), the room the
 //   views have (`room.ts`) and the reference point grids (`ReferencePoints.tsx`). Its state registers with `whenModeChanges`
@@ -13,16 +13,18 @@
 //   not a release call its `cancel`, which puts it back.
 // A mode need not touch `ArrangeBar.tsx`, `DesignCanvas.tsx`, `Parts3D.tsx`, `ArrangePanel.tsx` or `editKeys.ts`, unless it takes
 // over something that is there without any mode: the plain row's `PlaceFields.tsx` and `SizeFields.tsx`, the buttons of
-// `AlignButtons.tsx`, the frame's `ResizeSquares.tsx`, the plain drag of `shapeDrag.ts`, or its rows in `editKeys.ts`.
+// `AlignButtons.tsx`, the frame's `ResizeSquares.tsx`, or its rows in `editKeys.ts`.
 
 import { useEffect } from "react";
 import type { Design } from "../../core/types";
 import { editMode, modeForProject, setEditMode, useEditMode } from "../../state/editMode";
 import { useApp } from "../../state/store";
+import { move } from "../move/mode";
 import { rotate } from "../rotate/mode";
 import type { Mode } from "./mode";
 
 export const MODES: readonly Mode[] = [
+  move,
   rotate,
 ];
 

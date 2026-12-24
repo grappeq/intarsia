@@ -10,6 +10,8 @@ import {
   NOTHING_LEFT,
   NO_SHAPES_LEFT,
   alignHolds,
+  centreInHeight,
+  tallerThanMaterial,
   greyedName,
   partFileGreyed,
   deleteRefused,
@@ -373,11 +375,11 @@ describe("Z at the limits", () => {
 
 describe("whether flush and sit hold already", () => {
   it("both hold for a part as tall as the stock, standing on its bottom", () => {
-    expect(alignHolds(design(), [1], 6)).toEqual({ flush: true, sit: true });
-    expect(alignHolds(design(), [1], 12)).toEqual({ flush: false, sit: true });
-    expect(alignHolds(flushWithTop(design(), [1], 12), [1], 12)).toEqual({ flush: true, sit: false });
-    expect(alignHolds(design(), [1, 2], 12)).toEqual({ flush: false, sit: false });
-    expect(alignHolds(design(), [], 12)).toEqual({ flush: false, sit: false });
+    expect(alignHolds(design(), [1], 6)).toEqual({ flush: true, sit: true, centre: true });
+    expect(alignHolds(design(), [1], 12)).toEqual({ flush: false, sit: true, centre: false });
+    expect(alignHolds(flushWithTop(design(), [1], 12), [1], 12)).toEqual({ flush: true, sit: false, centre: false });
+    expect(alignHolds(design(), [1, 2], 12)).toEqual({ flush: false, sit: false, centre: false });
+    expect(alignHolds(design(), [], 12)).toEqual({ flush: false, sit: false, centre: false });
     expect(ALREADY).toBe("Already so");
   });
 });
@@ -665,5 +667,15 @@ describe("what a greyed button is called", () => {
     expect(greyedName("Delete 2 parts (Delete)", NOTHING_LEFT)).toBe("Delete 2 parts (Delete): not now. This would leave nothing on the stock. To start over, replace the drawing.");
     expect(greyedName("Delete", null)).toBe("Delete");
     expect(greyedName("Copy beside (Ctrl+D)", undefined)).toBe("Copy beside (Ctrl+D)");
+  });
+});
+
+describe("centred in the material's height", () => {
+  it("puts each part's middle at half the thickness by itself, and is greyed where it holds or a part is taller", () => {
+    const centred = centreInHeight(design(), [1, 2], 12);
+    for (const id of [1, 2]) expect((model(centred, id).lift ?? 0) + model(centred, id).size[2] / 2).toBe(6);
+    expect(alignHolds(centred, [1, 2], 12).centre).toBe(true);
+    expect(tallerThanMaterial(design(), [1, 2], 12)).toBeNull();
+    expect(tallerThanMaterial(design(), [1], 4)).toBe("Taller than the material");
   });
 });

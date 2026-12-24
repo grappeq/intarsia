@@ -390,8 +390,8 @@ whose size follows from the shapes and the inlay's settings.
 
 **Add drawing or part**, in the bar above the drawing, puts the shapes of further files on the
 same stock; so does dropping files on the window. The shapes come in at their own size, in
-the middle of the stock, selected and with "Edit" switched on: drag them to their
-place. The stock keeps its size: shapes too large for it reach over its edges. "Replace the drawing",
+the middle of the stock, selected and with "Edit" switched on: press M and drag them to
+their place (see *Moving*). The stock keeps its size: shapes too large for it reach over its edges. "Replace the drawing",
 under "More", starts over with one file; what was made from the old drawing is removed.
 
 "Start with an empty stock", on the start screen, gives a stock of 200 x 150 mm without a
@@ -423,8 +423,10 @@ Selecting:
 - Click a shape to select it: that one outline, without what lies inside it. To take a
   part with everything in it, drag a box around it, or Shift-click its shapes. Shapes
   selected together move together.
-- Shift-click adds to the selection or takes away from it. Drag across empty space to
-  select what the box encloses. Click empty space, or press Escape, to clear it.
+- Shift-click adds to the selection or takes away from it. Drag to select what the box
+  encloses, also starting on a shape or a part (with **Move** on, on one that is not
+  selected); with Shift or Ctrl it adds. Click empty
+  space, or press Escape, to clear it.
 - The size and position of the selection are shown under the drawing, and in the fields
   X, Y, W and H of the toolbar. X and Y are the distances of its bottom-left corner from
   the stock's.
@@ -433,8 +435,8 @@ Changing the selection:
 
 Moving:
 
-- Drag it; hold Shift to keep the move straight. The arrow keys move it by 1 mm, or by
-  0.1 mm with Shift. Or type X and Y.
+- A drag moves nothing until **Move** is on (see *Moving* below). The arrow keys move the
+  selection by 1 mm, or by 0.1 mm with Shift. Or type X and Y.
 
 Resizing:
 
@@ -448,7 +450,7 @@ Resizing:
 Turning and the rest:
 
 - Turn it with **Rotate** (see *Turning* below), or mirror it.
-- Centre it on the stock, across or up and down.
+- Centre it across the material, along X or Y: a button of **Move**.
 - Copy it (Ctrl+D): the copy lands to its right.
 - Offset it: the button beside W and H opens a small form, a distance (2 mm to start, at
   most 1000 mm) and **Outwards** or **Inwards**. **Offset** makes new shapes that far outside or inside each
@@ -488,10 +490,36 @@ inside another on its layer becomes a hole in it, as if it had been drawn there.
 partly on top of each other, and filled shapes of an imported drawing stay whole where
 one covers another: the app does not cut one around the other. Shapes of one inlay are
 merged; two inlays over the same material only work cut one after the other, the second into
-the first once it is glued in. There is no snapping or aligning of one part to another.
+the first once it is glued in. A drag with **Move** catches on the sides and middles of the
+others.
 
 In a narrow window the toolbar is shorter: scaling by a percentage is behind its **⋯**
 button, and the "mm" after the number boxes is left out.
+
+### Moving
+
+**Move**, the toolbar's button with four arrows, or the M key, moves what is selected,
+parts and drawn shapes. M, the button or Escape ends it; that Escape leaves the selection
+alone. It works in the drawing and in 3D.
+
+- **Handles.** A line from the reference point to a round handle for each axis: X red, Y
+  green, Z blue. A drag goes along that axis. Z is for parts, in 3D; seen from above it has
+  none.
+- **The thing itself.** Drag a selected shape or part: it goes across the material, never
+  up or down. Seen nearly level, it goes along X or Y only. In 3D, drawn shapes are moved
+  by their handles. Any other drag draws a box to select with, or in 3D turns the view.
+- **Steps.** The place in the field goes by whole mm. Shift goes by 10, Ctrl goes free. To
+  drag the thing itself by 10, press Shift once the drag has begun: a press with Shift
+  selects. A label says how far. Escape while the drag is held puts it back. One drag is one step to
+  undo.
+- **Catching.** Sides catch on sides and middles on middles, of the material and of what is
+  not selected, within 7 pixels and at most 2.5 mm. A part's bottom, top and middle catch
+  on the material's. A dashed line shows what caught. None with Shift or Ctrl.
+- **Bottom.** A part goes no lower than the material's bottom. With parts and shapes
+  selected, Z moves the parts alone.
+- **Fields and buttons.** X, Y and Z of the reference point, then **Centre X**, **Centre Y**
+  and **Centre Z across the material**, **Flush with the material's top** and **Sit on the
+  material's bottom**. The last three are there where the drawing has a part.
 
 ### Turning
 
@@ -1057,16 +1085,17 @@ the parts too. A click on a part's name in **Layers** does the same, outside Edi
 it opens Edit with the part selected (not while a step is open), and shows the part's layer
 first where it is hidden. On the drawing a part whose layer is hidden is not selected.
 
-- **Moving**: drag it, or nudge it with the arrow keys. **X** and **Y** are of the point of
+- **Moving**: with **Move** (see *Moving*), or nudge it with the arrow keys. **X** and **Y** are of the point of
   the selection's box chosen in the 3 by 3 grid. **Z** is the part's height in the stock,
   0 at the stock's top and less below it, of its top, middle or bottom as its own three
   points choose: a part on the bottom of 12 mm stock is at Z −12 of its bottom. A part
   goes no lower than the bottom. **W**, **H** and **Tall** are shown and not typed.
 - **Turning** is **Rotate** (see *Turning*). A part's row in **Layers** says the side that is
   up, or its three angles where it is tilted.
-- **Flush with the stock's top** puts each part's top at Z 0; **Sit on the stock's
-  bottom** stands it on the bottom. Each is greyed where it is so already. The centre
-  buttons centre the whole selection.
+- **Flush with the material's top** puts each part's top at Z 0; **Sit on the material's
+  bottom** stands it on the bottom; **Centre Z** puts its middle at half the thickness, and
+  is greyed for a part taller than the material. Each is greyed where it is so already.
+  **Centre X** and **Centre Y** centre the whole selection. All are in **Move**'s row.
 - **Copy beside** (Ctrl+D) places the same STEP file again beside it, with its own shapes
   on its own layer; **Delete** takes the part away with its shapes, asking first where a
   step uses them. Delete is refused only where it would leave nothing on the stock.

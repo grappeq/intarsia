@@ -32,10 +32,8 @@ export function keysFor(drawTool: string | null, selected: number, mode: string 
   return selected > 0 ? ["Move and resize", "Change", "Select", "View"] : ["Select", "View"];
 }
 
-/** Moving the selection with no mode on. */
+/** Moving the selection with no mode on: a drag does not. */
 const MOVE_ROWS: KeyRow[] = [
-  { keys: [["Drag"]], what: "Moves the selection" },
-  { keys: [["Shift", "Drag"]], what: "Straight across or up" },
   { keys: [["← ↑ ↓ →"]], what: "By 1 mm" },
   { keys: [["Shift", "← ↑ ↓ →"]], what: "By 0.1 mm" },
 ];
@@ -74,7 +72,7 @@ export const EDIT_KEYS: KeyGroup[] = [
     rows: [
       { keys: [["Click"]], what: "One shape" },
       { keys: [["Shift", "Click"]], what: "Adds or takes away" },
-      { keys: [["Drag"]], what: "On empty stock: a box" },
+      { keys: [["Drag"]], what: "A box to select with" },
       { keys: [["Ctrl", "A"]], what: "Everything" },
       { keys: [["Esc"]], what: "Nothing, or no tool" },
     ],

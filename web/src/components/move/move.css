@@ -1,0 +1,58 @@
+/* The Move mode: its row in the toolbar, and what it draws in the flat drawing. The handles are `modes/modes.css`'s. */
+
+/* A field's wrapper takes no room: the fields lie where they do in the plain row. */
+.place-axis {
+  display: contents;
+}
+.move-row .place-axis.x .field-label {
+  color: var(--axis-x);
+  font-weight: 600;
+}
+.move-row .place-axis.y .field-label {
+  color: var(--axis-y);
+  font-weight: 600;
+}
+.move-row .place-axis.z .field-label {
+  color: var(--axis-z);
+  font-weight: 600;
+}
+
+/* In the drawing. With the mode on, what is selected is dragged. */
+.canvas.arranging:has(.move-arrows) .region.selected,
+.canvas:has(.move-arrows) .models .picked .model-grip,
+.canvas:has(.move-arrows) .models .picked text {
+  cursor: move;
+}
+.move-line {
+  stroke: var(--ring);
+  stroke-width: 1.6px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.move-line.hot {
+  stroke-width: 2.2px;
+}
+.move-arrows .x {
+  --ring: var(--axis-x);
+}
+.move-arrows .y {
+  --ring: var(--axis-y);
+}
+.move-arrows .z {
+  --ring: var(--axis-z);
+}
+.move-was {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2px;
+  stroke-dasharray: 3 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.move-caught {
+  stroke: var(--focus);
+  stroke-width: 1.8px;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}

@@ -910,8 +910,8 @@ From the original requirements' list of what version 1 would not do.
     radius or a rectangle's corners can be changed later. It needs a new version of the
     project file.
 - **Text**: fonts to outlines.
-- **Snapping and aligning one shape to another.** A drawn shape is placed by eye or by
-  typed position, like a second drawing.
+- **Aligning several shapes with one another by a button.** A drag with Move catches on the
+  sides and middles of the others, one selection at a time.
 - **Layers, further.** The list, colours, moving shapes between layers, and the layers of
   DXF and Inkscape files are built. Not built:
   - A shape that comes between another and its hole lies on top instead of taking the

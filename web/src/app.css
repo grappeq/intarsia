@@ -638,10 +638,10 @@ input[aria-invalid="true"] {
   stroke: transparent;
   stroke-width: 12px;
   vector-effect: non-scaling-stroke;
-  cursor: move;
+  cursor: pointer;
 }
 .models .grip text {
-  cursor: move;
+  cursor: pointer;
 }
 .models .held > path:first-child {
   stroke-dasharray: 4 3;
@@ -819,9 +819,6 @@ input[aria-invalid="true"] {
 .canvas.sketching .line-hits path {
   cursor: crosshair;
 }
-.canvas.arranging .line-hits path {
-  cursor: move;
-}
 .region.line:hover {
   stroke-width: 4;
 }
@@ -859,7 +856,7 @@ input[aria-invalid="true"] {
   vector-effect: non-scaling-stroke;
 }
 .canvas.arranging .region.selected {
-  cursor: move;
+  cursor: pointer;
 }
 .canvas.dragging .region.selected {
   fill-opacity: 0.7;
