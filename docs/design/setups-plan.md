@@ -2081,6 +2081,65 @@ habits, not slice 6's own case.
 Where it meets the code: a new file beside `sim/holder.rs` for the two cylinders;
 `build/mod.rs` only for the call; `stick_out.rs`.
 
+### The wall: no tool over what holds the bar
+
+The owner's rule of 2026-12-24: "never pass over a chuck's jaws". On the machine the top
+of Z is about level with a jaw's top, so height is no protection. Until then a tool more
+than the 2 mm kept above a chuck's sweep crossed over it, and the height of travel was
+laid over the chucks.
+
+**The rule.** What holds the bar at an end is a wall along the bar. On no move of a
+file, cut or rapid, at any height, is any of what moves with the spindle within a wall.
+
+- **Where a wall stands.** The first chuck's: from where its jaws' tips lie
+  (`inChuck` along the bar) outward, without end. At the far end, where the bar is held
+  there: from the second chuck's jaws' tips (the bar's length less `inFarChuck`), or
+  from the bar's end on a tailstock, outward without end. A free far end has no wall.
+- **What is kept beside it.** The module's `clearance`, 2 mm, as round the chucks.
+- **What counts, each with its own width.** The tool at its widest (edges, neck or
+  shank), the holder, and the spindle where its diameter is typed. Each is an upright
+  cylinder about the tool's middle: its nearest side is kept `clearance` off the wall.
+  So the nearest a tool's middle comes to a jaw's tip is half the widest of them plus
+  the 2 mm. Built so, as the owner's words say; whether the holder and the spindle
+  should count only as high as they stand is open (point 38).
+- **A tailstock is a wall too.** Built on the careful side; the rule was said of jaws
+  (point 39).
+- **What it adds.** Only refusals. The checks of the chucks as cylinders, of the
+  stretches in the jaws, of the holder and the spindle by height, and the height of
+  travel all stay as they were: what they refused is still refused.
+
+**What is refused that was given**: a facing or a pocket that overruns the bar's end
+over the jaws; a cut or a rapid that begins, ends or passes over a chuck or the stretch
+in its jaws, however high; a cut nearer a jaw's tip than half the holder (or the
+spindle) and the 2 mm, though the tool itself was clear. Files on the bed are byte for
+byte what they were.
+
+**The words** name the step's tool and the wall, in one line, as 6d's do:
+`"T" would pass over the chuck's jaws: no move goes there, at any height.` and, for the
+holder and the spindle, `The holder of "T" would pass over the second chuck's jaws: ...`,
+with how far the tool's middle must stay from the jaws' tips.
+
+**The moves a file does not steer: apart, and waiting.** A change of tool, the
+Controller's start of a job, `G28`, a park and homing take the spindle where the
+firmware says, as read in its source: most go in one slant in X and Y, and from over
+the bar such a slant can cross the stretch over a chuck; the start of a job with the Z
+probe ticked goes over the headstock by design. A straight move reaches no wall if
+both its ends are beside the free stretch, or both are behind the module: so going
+straight back first, Y alone, clears those a file can come before. What follows from
+it, not built until the tries show `G28` and the owner has chosen:
+
+- The post writes, before each change of tool and at a file's end, the tool up and
+  then straight back before anything that goes in a slant. Where "back" is needs one
+  number of the machine.
+- The height of travel then clears the bar alone, and the bound on a tool put in
+  (that it passes over the widest with Z fully up) falls away.
+- What comes before the file's first line, and homing after a reset, no file can
+  steer: said before a run, as the lines of the Z probe are.
+
+Until that part is built the height of travel and the bound on a tool put in stand as
+they were, over the widest of the bar and the chucks. With jaws that sweep higher than
+the machine lifts, every step on the axis is then refused, in the words there are.
+
 ### What is built on which lying
 
 | | 0° and 180° | 90° and 270°, a rectangular bar | A slant, and a round bar off 0° and 180° |
@@ -2713,10 +2772,18 @@ meanwhile.
     did at `inChuck` 0 before.
 36. What each chuck sweeps with its jaws set on the bar is not measured; the default 50 mm
     is the body alone. The owner measures both before any try with a bar.
-37. The owner's rule "never pass over a chuck's jaws" (said 2026-12-24) does not hold yet:
-    a tool more than the 2 mm kept above a chuck's sweep crosses over it, the height of
-    travel is laid over the chucks, and the housings beyond the jaws are not in the model.
-    The owner said to build it as a slice of its own (the wall rule): not yet built.
+37. The owner's rule "never pass over a chuck's jaws" (said 2026-12-24): decided the
+    same day, built as "The wall" for the moves of a file. The moves a file does not
+    steer wait on the tries.
+38. The wall counts the holder and the spindle as wide as they are, at any height: a
+    cut's middle stays half the holder (or the spindle, where typed) and 2 mm from a
+    jaw's tip. Count the tool alone, and keep the holder and spindle off by height as
+    before?
+39. A tailstock is a wall as a chuck is: no move past the bar's end where it is held
+    on one. Keep?
+40. The moves a file does not steer (a change of tool, the start of a job, `G28`, a
+    park, homing): go straight back first where a file can, and say the rest before a
+    run? Where "back" is needs a number of the machine.
 
 ## To decide
 
