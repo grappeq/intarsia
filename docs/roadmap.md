@@ -369,23 +369,23 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - One test does not assert that the limit of 24 corners was reached; the
       sliver-column case is tested at 90 and 270 degrees only.
   - **Left by 6c** (the A word):
-    - Thread steps and 3D part steps on the axis were not tried.
     - In the page, 6i's testers saw the screens at quarter angles only; no file's text is
       given out there to look at.
-    - The Controller's test for an A word is written from the plan, not run against its
-      code.
+    - The Controller's test for an A word is not read to the letter: the plan has only
+      "an A word outside a comment". Every file on the axis is taken as one for the axis
+      by each of 16 ways to read that, and no file on the bed by any
+      (`axis/tests/controllers_a.rs`). To read at the second try: `has_4axis` and its
+      patterns in the Controller's `CNC.py`.
     - The bound on the machine's size is loose: it does not know where X0 stands in the
       machine.
     - In one test a step's own height within the joined file is proven for the first
       step only.
   - **Left by 6d** (the chuck, the tailstock, the reach):
-    - V-carve, thread and large 3D steps on the axis were not tried.
     - Arcs are checked on chords up to 0.005 mm inside the true arc.
     - With a large clearance and a low safe height, "raise the safe height" hides the
       cut's own error until the height is raised.
     - How the spindle goes at a change of tool follows the plan's guess; the first try
       shows it.
-    - The comparison of four bed projects was not run again after the mends.
     - The last commit (words and tests) was read by the sessions, by no reviewer.
   - **Left by 6e** (the round bar):
     - In the page, 6i's testers saw a round bar at quarter angles. Its stock was not
@@ -458,13 +458,28 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       run" on the bed; a collision of the holder alone.
     - Not looked at in the page: the dark theme and the bed's Edit fields after the last
       mend, which had no independent tester.
-- **Two parts in one bar, one over the other as seen at a slant**: a drilling or a
-  pocket of one goes through the other, and is not refused. Read in the code, not run.
-- **A part wholly outside the bar is only warned of at some angles**, as at 120 degrees
-  (front) and 300 (back), not refused.
-- **A rapid with the shank low over the stretch the jaws hold is said by nothing.** A
-  reviewer suspects no file the app makes has one, but did not check every kind of step:
-  to settle before 6k.
+  - **Left by the points shut before the lock** (2026-12-24: rapids by the jaws, another
+    part in the way at a slant, a part wholly outside the bar):
+    - A rapid: only going below the surface of the stretch in the jaws is refused, as
+      for a cut; no distance is kept over it. How `G28` and a change of tool go across
+      still follows the plan's guess.
+    - Another part in the way is asked at a slant only. At quarter angles, and on the
+      bed, a part over another's hole is drilled through with no word: for the owner.
+    - A flat cleared with no ring, close to a part with no shapes of that angle, is
+      refused by that part's box, which is larger than the part: for the owner.
+    - A part of several bodies, one of its outlines of the angle taken out of the
+      drawing, is not seen there (read, not run).
+    - For a step on shapes of two parts, the moves that only the joined file has are not
+      held against those two parts.
+    - A part in the empty corner beside a round bar still counts as in the way.
+    - A shank with no flute or shoulder length typed is taken from the tip beside another
+      part, so a step may be refused needlessly, and the line does not say to type one.
+      The holder is not asked against another part.
+    - A flat cleared under another part's outline is kept off it, and what is left
+      uncleared is not said (read, not run).
+    - Some parts wholly outside the bar are still only warned of; none inside is refused.
+    - The bed's pinned files (`build/tests/turned/bed_files.rs`) had run on Windows only
+      when written.
 - **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
   it was looked at in the page, and its last two commits had the suites only:
   - It says what is left between and what still joins only where the list ends with a

@@ -1403,6 +1403,14 @@ holds: build by it and say in the report which sentence was stale.
   how near the tool passes and how much is kept, never that "a move is near". The
   tailstock is taken as one cylinder, as wide as its body, from the bar's free end
   outward: its point has no size of its own.
+- A rapid is held as a cut is: one that would take the tool, its neck or its shank
+  below the surface of the stretch in the jaws is an error of its step. No kind of step
+  makes one (`axis/tests/rapids.rs`): a rapid across is at the height of travel, and a
+  lower one goes straight up or down to where the same step cuts.
+- At a slant a drilling or a pocket that could go into another part, by that part's
+  outline of the angle or else its box, is refused and names the part
+  (`turn/in_the_way.rs`). A part wholly outside the bar is refused at every slant
+  (`turn/wholly_out.rs`); one that may only reach out is warned of.
 - Tabs are built on the axis as on any step; in a list with a slant the step's detail
   says they are not checked.
 - A bar longer or wider than the module takes, 200 by 92 mm by default, is refused.
@@ -1749,7 +1757,10 @@ holds its own, which a calibration changes.
   what was just set is not what the file cuts by. The first is in use after power on.
 - **A file is for the 4th axis when it has an A word** outside a comment
   (`CNC.py`, `has_4axis`), and by nothing else. Without one the Controller runs it as a
-  flat job: origin at an anchor, Z probed on the material, levelling offered.
+  flat job: origin at an anchor, Z probed on the material, levelling offered. How it
+  reads a comment and an A word was not taken down to the letter: the core's files pass
+  each of 16 ways to read it (`axis/tests/controllers_a.rs`), and the second try reads
+  the patterns themselves.
 - **With an A**: levelling is switched off in the Controller and the work coordinates'
   rotation is cleared. Nothing was found that clears a levelling grid already in the
   machine, and the firmware does not refuse one.
@@ -2250,6 +2261,14 @@ built; a bar too tall for the travel in Z over its swept circle is refused in wo
 *Leaves alone*: `views/`, `post/`, `gcode.rs`, `web/`.
 *Built, it also took*: `axis/`, `build/output.rs`, `stick_out/`, `sim/mod.rs`, a line in
 `timeline/in_a_run.rs`, `inlay-wasm`'s `axis.rs` and `docs/formats.md`.
+*Since, 2026-12-24*: the stretch in the jaws is asked of rapids as of cuts, and tests
+over every kind of step, alone and joined, at quarter angles and at slants, hold that no
+file has a rapid by the chuck, the tailstock or the stretch in the jaws
+(`axis/tests/rapids*.rs`). A thread, an engraving and a large part's pocket on the axis
+are cut where they should be or refused in words (`threaded.rs`, `engraved.rs`,
+`large_part.rs`), and the files of projects on the bed are as they were before slice 6
+(`build/tests/turned/bed_files.rs`, and every file the core's suite writes, compared
+once against `572d173`).
 
 **6e. The round bar at quarter angles.** Built, on main 2026-12-23. The bar's shape as a
 file of its own, the fresh view and the underside from it, the first stock. 6a's refusal
@@ -2354,6 +2373,12 @@ of its own) and `between/tests/slant_least.rs`, `slant_list.rs` and `slant_silho
   direction's get and cut where and as deep as the part has them
   (`axis/tests/round_edge.rs`). Nothing of that step was changed; the question stays the
   owner's.
+- Since, 2026-12-24: a drilling or a pocket whose file could go into another part is
+  refused and names it (`turn/in_the_way.rs`): the file's moves, the tool with its neck
+  and shank, are held against where the other part may be (`turn/room.rs`), its live
+  outline of the angle or, with none, its box. A part wholly outside the bar, by its box
+  and its outline's flat areas, is refused at every slant (`turn/wholly_out.rs`), in a
+  round bar by its circle. Neither is asked at a quarter angle or on the bed.
 - Beside its *May touch* it took `matching.rs`, `turn/page.rs`, `turn/slant.rs`,
   `build/mod.rs`, `axis/slanted.rs`, the gate's list of calls in `inlay-wasm`,
   `docs/formats.md`, and in `web/` and `mcp/` the reading of a key and the words of a
@@ -2566,6 +2591,13 @@ meanwhile.
 23. A Facing made before a turn keeps its depth: keep?
 24. Material left under two cells is unsaid in a list with a slant: enough?
 25. The least cut into a part said is 0.05 mm: enough?
+
+**From the points shut before the lock, 2026-12-24.** Open, as above.
+
+26. A part over another's hole is refused at a slant, and drilled through with no word at
+    0°, 90°, 180° and 270° and on the bed: refuse there too?
+27. A flat cleared with no ring, close to a part with no shapes of that angle, is refused
+    by that part's box, which is larger than the part: keep?
 
 ## To decide
 
