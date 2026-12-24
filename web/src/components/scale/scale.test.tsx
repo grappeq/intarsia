@@ -10,7 +10,7 @@ import { KEEPS_SIZE } from "../../state/arrangeParts";
 import { setEditMode } from "../../state/editMode";
 import { MODES } from "../modes";
 import { ScaleHandles2D } from "./Handles2D";
-import { meanwhile } from "./mode";
+import { looksOf, meanwhile } from "./mode";
 import { ScaleRow } from "./ScaleRow";
 import type { Scale } from "./useScale";
 
@@ -49,6 +49,12 @@ describe("the Scale mode", () => {
     const part = handles(made({ parts: [7] }));
     expect(part).not.toContain('role="button"');
     expect(part).toContain("selection-box");
+  });
+
+  it("draws the 3D view anew when it is turned on or off", () => {
+    expect(looksOf(made({}, { on: false }))).not.toBe(looksOf(made()));
+    expect(looksOf(made({ box: { x: 10, y: 20, width: 80, height: 20 } }))).not.toBe(looksOf(made()));
+    expect(looksOf(made())).toBe(looksOf(made()));
   });
 
   it("has no height handle for a straight line, and its H greyed", () => {

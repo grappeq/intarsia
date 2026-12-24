@@ -24,15 +24,19 @@ export function meanwhile(design: Design, { preview }: Pick<Scale, "preview">): 
   };
 }
 
+/** What the 3D view is drawn anew for: the mode turned on or off among it, or its handles would come late and stay. */
+export const looksOf = ({ on, linked, now }: Pick<Scale, "on" | "linked" | "now">): string =>
+  `${on}|${now.shapes.join(",")}|${now.parts.join(",")}|${now.anchor}|${linked}|${now.box && [now.box.x, now.box.y, now.box.width, now.box.height]}`;
+
 function useScaleMode(design: Design): ModeNow {
   const scale = useScale(design);
   const latest = useRef(scale);
   latest.current = scale;
-  const { now, linked, why } = scale;
+  const { why } = scale;
   return {
     why,
     wants3d: false,
-    looks: `${now.shapes.join(",")}|${now.parts.join(",")}|${now.anchor}|${linked}|${now.box && [now.box.x, now.box.y, now.box.width, now.box.height]}`,
+    looks: looksOf(scale),
     row: () => <ScaleRow scale={scale} />,
     flat: (view) => <ScaleHandles2D scale={scale} {...view} />,
     useMeanwhile: () => meanwhile(design, scale),

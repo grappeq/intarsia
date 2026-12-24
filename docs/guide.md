@@ -427,7 +427,7 @@ Selecting:
   select what the box encloses. Click empty space, or press Escape, to clear it.
 - The size and position of the selection are shown under the drawing. X and Y of the
   toolbar are the distances of its reference point from the stock's bottom-left corner;
-  the small grid of five squares beside them chooses that point. W and H are in **Scale**.
+  the small grid of nine squares beside them chooses that point. W and H are in **Scale**.
 
 Changing the selection:
 
@@ -495,7 +495,7 @@ selection alone.
 - **Steps.** A drag goes by whole degrees and catches within 3° of every 45°. Shift goes by
   15°, Ctrl goes free. A label by the handle says the change. Escape while a handle is held
   puts the drag back.
-- **Fields.** X, Y and Z take the place and the size's row, and any angle can be typed. They
+- **Fields.** X, Y and Z take the place's row, and any angle can be typed. They
   are turns about the stock's X, then Y, then Z, from how the part's file has it.
 - **Reference point.** The rings are centred on it and things turn about it. It is taken when
   Rotate is turned on and when the point or the selection changes, and stays between turns,

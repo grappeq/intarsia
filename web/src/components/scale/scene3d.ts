@@ -151,7 +151,7 @@ export function scaleScene({ el, canvas, camera, controls, world, tip, page, ren
     local,
     over: (p: Spot) => kit.under(spots, p),
     take(spot, at, ended) {
-      const { now, host } = scaling();
+      const { now, host } = scaling().settled();
       return dragHandle(host, now, { handle: spot.id, place: spot.place, pointer: at, sight, top: page().stock[2], slop: 3, ended });
     },
     began: () => draw(),

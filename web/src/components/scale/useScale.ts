@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import type { Design } from "../../core/types";
 import type { Pair } from "../../model/scaleSums";
 import { ANCHORS } from "../../state/anchors";
@@ -13,6 +14,7 @@ import { usePartTurns } from "../partTurns";
 export const NOTHING_TO_SCALE = "Select a shape first";
 
 export function useScale(design: Design) {
+  const latest = useRef<{ now: ScaleNow; host: ScaleHost } | null>(null);
   const { selection, project } = useApp();
   const dispatch = useDispatch();
   const state = useScaleState();
@@ -28,8 +30,14 @@ export function useScale(design: Design) {
   // What a held handle scales was changed, taken away or selected no longer: the drag is put back.
   useEffect(() => stillHeld(now));
   const host: ScaleHost = { edit: (update) => dispatch({ type: "editDrawing", update }) };
+  latest.current = { now, host };
   return {
     ...state,
+    /** What is scaled once a number still being typed, which the press on a handle has just taken, is made. */
+    settled: () => {
+      flushSync(() => undefined);
+      return latest.current!;
+    },
     on,
     now,
     host,

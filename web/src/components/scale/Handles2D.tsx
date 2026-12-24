@@ -25,7 +25,7 @@ export function ScaleHandles2D({ scale, pixel, height, toPicture }: FlatProps & 
   const group = useRef<SVGGElement>(null);
   const room = useRoom(group, toPicture);
   const listen = useHandleDrag(toPicture);
-  const { now, preview, on, linked, host } = scale;
+  const { now, preview, on, linked } = scale;
   const { anchor, parts } = now;
 
   if (!on || !now.box || !(pixel > 0)) return <g ref={group} />;
@@ -50,6 +50,16 @@ export function ScaleHandles2D({ scale, pixel, height, toPicture }: FlatProps & 
         const [x, y] = spotOf(box, place, toView, pixel);
         const free = id === "both" && !linked;
         const way = id === "y" ? [0, -1] : id === "x" || free ? [1, 0] : [place.out[0] * box.width, -place.out[1] * box.height];
+        const hold = listen((pointer, ended) => {
+          const { host, now } = scale.settled();
+          return dragHandle(host, now, { handle: id, place, pointer, sight: flatSight(height), top: 0, slop: 3 * pixel, ended });
+        });
+        const press = (e: React.PointerEvent<SVGGElement>) => {
+          // A number still being typed is made first, and the drawing fitted to it, so that the press is measured on what is then seen.
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          scale.settled();
+          hold.onPointerDown(e);
+        };
         return (
           <g key={id} className={`scale-${free ? "free" : id}${preview ? " hot" : ""}`}>
             <RoundHandle
@@ -61,7 +71,7 @@ export function ScaleHandles2D({ scale, pixel, height, toPicture }: FlatProps & 
               hot={!!preview}
               pixel={pixel}
               axis={id}
-              listen={listen((pointer, ended) => dragHandle(host, now, { handle: id, place, pointer, sight: flatSight(height), top: 0, slop: 3 * pixel, ended }))}
+              listen={{ ...hold, onPointerDown: press }}
               label={preview?.label}
               inside={room.inside}
             />

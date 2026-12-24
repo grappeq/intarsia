@@ -74,12 +74,18 @@ export function typedFactors(field: Field, value: number, size: Pair, base: Pair
   return Math.abs(f[0] - 1) < 1e-12 && Math.abs(f[1] - 1) < 1e-12 ? null : [f[0], f[1]];
 }
 
-/** A dragged number: whole steps, caught at every half of `whole` when within 2.5 % of it. Shift: steps of 10. Ctrl: free. */
-export function step(v: number, whole: number, keys: { shift?: boolean; ctrl?: boolean }): number {
+/**
+ * A number `now` dragged to `v`: whole steps, caught at every half of `whole` when within 2.5 % of it. Shift: steps of 10. Ctrl: free.
+ * Dragged by less than half a step it stays as it is, and a step never takes it the other way than the drag: a side shorter than
+ * a step does not grow where it is dragged smaller.
+ */
+export function step(v: number, now: number, whole: number, keys: { shift?: boolean; ctrl?: boolean }): number {
   if (keys.ctrl) return v;
-  if (keys.shift) return Math.max(10, Math.round(v / 10) * 10);
+  const unit = keys.shift ? 10 : 1;
+  if (Math.abs(v - now) < unit / 2) return now;
   const caught = (Math.round((v / whole) * 2) / 2) * whole;
-  return caught > 0 && Math.abs(v - caught) <= whole * 0.025 ? caught : Math.max(1, Math.round(v));
+  const to = !keys.shift && caught > 0 && Math.abs(v - caught) <= whole * 0.025 ? caught : Math.max(unit, Math.round(v / unit) * unit);
+  return v < now ? Math.min(to, now) : Math.max(to, now);
 }
 
 const minus = (v: number) => String(round2(v)).replace("-", "−");
@@ -112,7 +118,7 @@ export function dragged({ id, linked, size, base, anchor }: DragOf, by: Pair | n
     const now = has(base[side]) ? (size[side] / base[side]) * 100 : 100;
     if (!by) return { fx: 1, fy: 1, label: `${minus(now)}%` };
     const raw = 1 + (by[0] * arm[0] + by[1] * arm[1]) / (arm[0] ** 2 + arm[1] ** 2);
-    const f = Math.max(floorFactor(size[0], base[0]), floorFactor(size[1], base[1]), step(Math.max(0.1, raw * now), 100, keys) / now);
+    const f = Math.max(floorFactor(size[0], base[0]), floorFactor(size[1], base[1]), step(Math.max(0.1, raw * now), now, 100, keys) / now);
     return { fx: f, fy: f, label: `${minus(f * now)}%` };
   }
   const axes = (id === "x" ? [0] : id === "y" ? [1] : [0, 1]).filter((i) => has(size[i]));
@@ -120,7 +126,7 @@ export function dragged({ id, linked, size, base, anchor }: DragOf, by: Pair | n
   if (by)
     for (const i of axes) {
       const raw = Math.max(0.01, size[i] * (1 + by[i] / arm[i]));
-      f[i] = Math.max(floorFactor(size[i], base[i]), step(raw, has(base[i]) ? base[i] : size[i], keys) / size[i]);
+      f[i] = Math.max(floorFactor(size[i], base[i]), step(raw, size[i], has(base[i]) ? base[i] : size[i], keys) / size[i]);
     }
   return { fx: f[0], fy: f[1], label: `${axes.map((i) => signed(size[i] * (f[i] - 1))).join(" × ")} mm` };
 }

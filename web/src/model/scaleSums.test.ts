@@ -17,13 +17,22 @@ describe("the handles of a selection", () => {
 
 describe("steps", () => {
   it("are whole, caught at every half of the whole within 2.5 %; Shift by 10, Ctrl free", () => {
-    expect(step(117.4, 100, {})).toBe(117);
-    expect([step(102.4, 100, {}), step(97.6, 100, {}), step(148, 100, {}), step(202, 100, {})]).toEqual([100, 100, 150, 200]);
-    expect(step(103, 100, {})).toBe(103);
+    expect(step(117.4, 100, 100, {})).toBe(117);
+    expect([step(102.4, 110, 100, {}), step(97.6, 110, 100, {}), step(148, 100, 100, {}), step(202, 100, 100, {})]).toEqual([100, 100, 150, 200]);
+    expect(step(103, 100, 100, {})).toBe(103);
     // The whole of a size: 50 % of 40 mm is 20 mm.
-    expect([step(20.6, 40, {}), step(21.4, 40, {})]).toEqual([20, 21]);
-    expect([step(117.4, 100, { shift: true }), step(2, 100, { shift: true })]).toEqual([120, 10]);
-    expect(step(117.437, 100, { ctrl: true })).toBe(117.437);
+    expect([step(20.6, 40, 40, {}), step(21.4, 40, 40, {})]).toEqual([20, 21]);
+    expect([step(117.4, 100, 100, { shift: true }), step(2, 100, 100, { shift: true })]).toEqual([120, 10]);
+    expect(step(117.437, 100, 100, { ctrl: true })).toBe(117.437);
+  });
+
+  it("never go the other way than the drag, and leave alone what is moved by less than half of one", () => {
+    // Sides shorter than a step, dragged smaller and larger.
+    expect([step(4, 6, 6, { shift: true }), step(0.55, 0.6, 0.6, {}), step(0.7, 1.3, 1.3, {})]).toEqual([6, 0.6, 1]);
+    expect([step(12, 6, 6, { shift: true }), step(1.3, 0.6, 0.6, {})]).toEqual([10, 1]);
+    // A shape at 6 % of its starting size, the chain closed.
+    expect(step(4, 6, 100, { shift: true })).toBe(6);
+    expect([step(20.6, 20.4, 20.4, {}), step(20.4, 20.4, 20.4, {})]).toEqual([20.4, 20.4]);
   });
 });
 
@@ -39,6 +48,17 @@ describe("a drag", () => {
     expect(dragged({ ...open, id: "x" }, [12, 7], {})).toEqual({ fx: 1.3, fy: 1, label: "+12 mm" });
     expect(dragged({ ...open, id: "y" }, [12, -7], {})).toEqual({ fx: 1, fy: 0.65, label: "−7 mm" });
     expect(dragged(open, [9, 31], {})).toEqual({ fx: 49 / 40, fy: 51 / 20, label: "+9 × +31 mm" });
+  });
+
+  it("does not make a short side longer where it is dragged shorter", () => {
+    const short: DragOf = { ...open, id: "x", size: [6, 20], base: [6, 20] };
+    for (const by of [-0.2, -1, -3, -20]) for (const keys of [{}, { shift: true }]) expect(dragged(short, [by, 0], keys).fx).toBeLessThanOrEqual(1);
+    const tiny: DragOf = { ...short, size: [0.6, 20], base: [0.6, 20] };
+    for (const by of [-0.05, -0.55, -5]) for (const keys of [{}, { shift: true }]) expect(dragged(tiny, [by, 0], keys).fx).toBeLessThanOrEqual(1);
+  });
+
+  it("of the corner along one side leaves the other side as it is", () => {
+    expect(dragged({ ...open, size: [40, 20.4], base: [40, 20.4] }, [12, 0], {})).toEqual({ fx: 1.3, fy: 1, label: "+12 × 0 mm" });
   });
 
   it("changes nothing where it is where it began, for any handle", () => {
