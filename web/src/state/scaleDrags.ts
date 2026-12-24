@@ -5,6 +5,7 @@ import type { Design, DesignRegion, Project } from "../core/types";
 import { dragged, farOf, FLAT, typedFactors, type Box, type Field, type HandleId, type Pair, type Place } from "../model/scaleSums";
 import type { V3 } from "../model/turnRings";
 import type { Spot } from "../model/turnAngles";
+import { mostPercent } from "../model/roomBelow";
 import { LEAST_SCALE, MOST_SCALE, scaleOf } from "../model/scaledPart";
 import { stretchOnBoard } from "./arrange";
 import type { HandleDrag, Sight } from "./editMode";
@@ -113,7 +114,7 @@ export function dragHandle(host: ScaleHost, now: ScaleNow, at: DragStart): Handl
     const to = onTop(pointer);
     return to && from ? [to[0] - from[0], to[1] - from[1]] : null;
   };
-  const of = { id: handle, linked, size: [box.width, box.height] as Pair, base, anchor, ...(part ? { limits: [LEAST_SCALE * 100, MOST_SCALE * 100] as Pair } : {}) };
+  const of = { id: handle, linked, size: [box.width, box.height] as Pair, base, anchor, ...(part ? { limits: [LEAST_SCALE * 100, Math.min(MOST_SCALE * 100, mostPercent(part.part!, part.pivot[2]))] as Pair } : {}) };
   let result = dragged(of, null, {});
   const show = () => setScalePreview({ shapes: now.shapes, ...(part ? { part: heldOf(part) } : {}), box, anchor, handle, place, ...result });
   show();

@@ -4,6 +4,7 @@
 
 import type { PlacedModel, Project } from "../core/types";
 import { freshPivot } from "../model/rotateSums";
+import { belowFault } from "../model/roomBelow";
 import { LEAST_SCALE, MOST_SCALE, scaleOf } from "../model/scaledPart";
 import { scaleFault, tidyScale, type PartScaled } from "../model/scalePart";
 import { round2, type Field } from "../model/scaleSums";
@@ -71,10 +72,10 @@ export const scaleAt = (model: PlacedModel, field: Field, value: number): number
 /** What a preview says of the part scaled. */
 export const heldOf = ({ part, pivot }: Turned): PartHeld => ({ id: part!.id, was: scaleOf(part!), pivot, lift: part!.lift ?? 0 });
 
-/** A size out of the limits: said in the mode's row, or as a notice where the mode is over. */
-function outOfLimits(host: PartHost, key: string): void {
-  if (editMode() === "scale") setScaleFault({ key, text: LIMITS });
-  else host.say({ kind: "error", text: `Not scaled: ${LIMITS}.` });
+/** A size the part may not have: said in the mode's row, or as a notice where the mode is over. */
+function outOfLimits(host: PartHost, key: string, text: string): void {
+  if (editMode() === "scale") setScaleFault({ key, text });
+  else host.say({ kind: "error", text: `Not scaled. ${text}.` });
 }
 
 /** A scaling is over: the preview ends, a typed number is settled, and the next one waiting begins. */
@@ -94,8 +95,9 @@ function begin({ host, target, field, value }: Typed): void {
   // The number the field shows already changes nothing.
   if (round2(value) === round2(sizeOf(then.part)[field])) return done("back", field);
   const to = scaleAt(then.part, field, value);
-  if (scaleFault(to)) {
-    outOfLimits(host, then.key);
+  const fault = scaleFault(to) ? LIMITS : belowFault(then.part, to, then.pivot[2]);
+  if (fault) {
+    outOfLimits(host, then.key, fault);
     return done("back", field);
   }
   make(host, then, to, field);

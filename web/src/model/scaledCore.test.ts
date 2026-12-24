@@ -185,7 +185,7 @@ describe.skipIf(!existsSync(wasmFile))("a part of another size, by the reader an
       }
     });
 
-    it("stands on the bottom where it stood, and one lifted is never put below it", async () => {
+    it("stands on the bottom where it stood, and one lifted is refused a size that reaches it, so that there and back it lies as it lay", async () => {
       const app = await world.open("1");
       scaled(await scalePart(app.to, 1, 3, [80, 65, 9]));
       expect(app.model().lift ?? 0).toBe(0);
@@ -193,31 +193,14 @@ describe.skipIf(!existsSync(wasmFile))("a part of another size, by the reader an
       const got = scaled(await scalePart(lifted.to, 1, 1.2, [80, 65, 10]));
       expect(lifted.model().lift).toBeCloseTo(4, 9);
       expect(got.about).toEqual([80, 65, 10]);
-      scaled(await scalePart(lifted.to, 1, 3, [80, 65, 10]));
-      expect(lifted.model().lift ?? 0).toBe(0);
-    });
-
-    it("put down for being too large goes back up made smaller, from its top, its middle or its bottom, as if it had never been larger", async () => {
-      for (const share of [1, 0.5, 0]) {
-        const app = await world.open("1", { lift: 28 }, [320, 320, 40]);
-        const top = () => [80, 65, (app.model().lift ?? 0) + share * app.model().size[2]] as [number, number, number];
-        const straight = await world.open("1", { lift: 28 }, [320, 320, 40]);
-        scaled(await scalePart(straight.to, 1, 1.2, top()));
-        expect(straight.model().lift).toBeCloseTo(28 - share * 2, 6);
-        for (const s of [1.2, 6, 10, 9, 1.2]) {
-          const got = scaled(await scalePart(app.to, 1, s, top()));
-          const down = 28 + share * 10 * (1 - s) < 0;
-          expect(app.model().lift ?? 0).toBeCloseTo(down ? 0 : 28 + share * 10 * (1 - s), 5);
-          expect(got.text.includes("put down on the stock's bottom")).toBe(down);
-          expect(got.about[2]).toBeCloseTo(top()[2], 6);
-        }
-        expect(app.model().lift).toBeCloseTo(straight.model().lift!, 6);
-        await fresh(app);
-      }
-      // One that was stood on the bottom stays there, whatever another part did.
-      const low = await world.open("1", {}, [320, 320, 40]);
-      for (const s of [6, 1.2]) scaled(await scalePart(low.to, 1, s, [80, 65, 10]));
-      expect(low.model().lift ?? 0).toBe(0);
+      const was = lifted.now();
+      for (const s of [2, 3, 10]) expect(await scalePart(lifted.to, 1, s, [80, 65, 10])).toMatchObject({ how: "failed", why: expect.stringContaining("Up to 199%: larger reaches the stock's bottom.") });
+      expect(lifted.now()).toBe(was);
+      for (const s of [1.99, 1]) scaled(await scalePart(lifted.to, 1, s, [80, 65, 10]));
+      expect(lifted.model().lift).toBeCloseTo(5, 9);
+      // From its bottom it grows up only.
+      scaled(await scalePart(lifted.to, 1, 3, [80, 65, 5]));
+      expect(lifted.model().lift).toBeCloseTo(5, 9);
     });
 
     it("changes nothing for the size it has, one it may not have, a file that is not here, and a part changed meanwhile", async () => {

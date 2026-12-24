@@ -156,6 +156,20 @@ describe("a size typed for a part", () => {
     expect(scaleState().fault).toBeNull();
   });
 
+  it("at which a part off the bottom would reach it is refused in the row, and a drag stops short of it", async () => {
+    // 6 high, its top 24 up: at 400 % it would lie on the bottom.
+    put({ ...bracket, lift: 18 });
+    for (const value of [400, 1000]) typeSize(host, now(), "percent", value);
+    expect(scaleState().fault?.text).toBe("Up to 399%: larger reaches the stock's bottom");
+    expect(calls).toHaveLength(0);
+    const drag = take()!;
+    drag.move([4000, -2000], {});
+    expect(scaleState().preview!.label).toBe("399%");
+    drag.release();
+    expect(calls.map((c) => c.scale)).toEqual([3.99]);
+    await calls[0].answer();
+  });
+
   it("of what it is already changes nothing", () => {
     typeSize(host, now(), "percent", 100);
     typeSize(host, now(), "h", 20.001);
