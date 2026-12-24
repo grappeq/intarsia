@@ -1,6 +1,8 @@
 // The parts as the 3D look shows them. Free of the window, so that it can be
 // tested.
 
+import { stanceOf, type Stance } from "./stance";
+
 /** A part to be shown: its triangles as it stands, nine numbers each, with the part at the stock's corner on its bottom, and where it lies. */
 export interface Shown {
   /** The placed model it is of, so that a click on it in 3D can name the part. */
@@ -8,6 +10,8 @@ export interface Shown {
   triangles: Float32Array;
   /** Where the corner of its box lies, and how far it is lifted off the stock's bottom, mm. */
   at: [number, number, number];
+  /** How it stands and is turned, as a key: another and the triangles are another part's. */
+  of?: string;
 }
 
 type P3 = [number, number, number];
@@ -19,20 +23,20 @@ type KnownMesh = { outlines: Float32Array } | { missing: true } | { failed: stri
  * The parts that can be shown, each with where it lies, and how many are still being worked out. `meshOf` gives what is known of
  * a part's triangles, for the part at the stock's corner on its bottom. One whose model is not kept or not read is in neither.
  */
-export function shownOf(models: readonly { id: number; at: readonly [number, number]; lift?: number }[], meshOf: (id: number) => KnownMesh): { parts: Shown[]; reading: number } {
+export function shownOf(models: readonly ({ id: number; at: readonly [number, number]; lift?: number; turn?: number } & Partial<Stance>)[], meshOf: (id: number) => KnownMesh): { parts: Shown[]; reading: number } {
   const parts: Shown[] = [];
   let reading = 0;
   for (const model of models) {
     const known = meshOf(model.id);
     if (!known) reading++;
-    else if ("outlines" in known) parts.push({ id: model.id, triangles: known.outlines, at: [model.at[0], model.at[1], model.lift ?? 0] });
+    else if ("outlines" in known) parts.push({ id: model.id, triangles: known.outlines, at: [model.at[0], model.at[1], model.lift ?? 0], ...(model.up ? { of: `${stanceOf(model as Stance)}|${model.turn ?? 0}` } : {}) });
   }
   return { parts, reading };
 }
 
-/** What a scene of parts is made of: it is made anew only when this changes. Triangles are told apart by how many they are and by their first and last numbers, which another side up or another turn changes. */
+/** What a scene of parts is made of: it is made anew only when this changes. A part is told by how it stands and is turned, and its triangles by how many they are and their first and last numbers: two tilts can share those. */
 export function shownKey(parts: readonly Shown[]): string {
-  return parts.map((part) => `${part.id}#${part.triangles.length}:${part.triangles[0]}:${part.triangles[part.triangles.length - 1]}:${part.at.join(",")}`).join("|");
+  return parts.map((part) => `${part.id}#${part.of ?? ""}#${part.triangles.length}:${part.triangles[0]}:${part.triangles[part.triangles.length - 1]}:${part.at.join(",")}`).join("|");
 }
 
 /**

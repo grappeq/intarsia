@@ -10,7 +10,7 @@ fn a_tied_pocket_or_contour_is_refused_for_what_its_shapes_cannot_be() {
     let said = build(&p, "m-lost", Part::Pocket).unwrap_err();
     assert_eq!(
         said,
-        ["1 of its shapes is not in the part's new STEP file (shape 16): take it out, or choose another."]
+        ["1 of its shapes is not on the part as it now is (shape 16): take it out, or choose another."]
     );
     let mut mixed = p.clone();
     mixed.steps.iter_mut().find(|s| s.id == "m-contour").unwrap().region_ids.push(0);
@@ -1304,6 +1304,7 @@ pub(super) fn placing(turn: f64, at: [f64; 2]) -> crate::project::PlacedModel {
         name: "part.step".into(),
         body: None,
         up: crate::project::Up::PlusZ,
+        tilt: None,
         turn,
         at,
         lift: 0.0,
@@ -1930,7 +1931,7 @@ fn a_level_picked_and_lost_is_said_and_the_rest_cut() {
     let lost = "area@99.00,99.00,6.00".to_string();
     tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()])].into();
     let built = build(&p, "p", Part::Pocket).unwrap();
-    let said = format!("1 of the levels picked on shape {outline}, the part's outline, is not in the part's new STEP file: take it out, or choose another.");
+    let said = format!("1 of the levels picked on shape {outline}, the part's outline, is not on the part as it now is: take it out, or choose another.");
     assert!(built.warnings.contains(&said), "{:?}", built.warnings);
     assert_eq!(crate::heights::lost_levels(&p.steps[0], outline, area_feature(&p, outline)), [lost.clone()]);
     let preview = preview(&p, "p", Part::Pocket).unwrap();
@@ -1940,7 +1941,7 @@ fn a_level_picked_and_lost_is_said_and_the_rest_cut() {
     tie_of(&mut p, "p").levels = [(outline, vec![lost, "area@1.00,1.00,1.00".into()])].into();
     let refused = build(&p, "p", Part::Pocket).unwrap_err();
     assert!(
-        refused.iter().any(|r| r.contains(&format!("2 of the levels picked on shape {outline}, the part's outline, are not in the part's new STEP file: take them out, or choose others."))),
+        refused.iter().any(|r| r.contains(&format!("2 of the levels picked on shape {outline}, the part's outline, are not on the part as it now is: take them out, or choose others."))),
         "{refused:?}"
     );
     // The same step with the outline's levels unpicked cuts them all.
@@ -1955,7 +1956,7 @@ fn a_level_picked_and_lost_is_said_and_the_rest_cut() {
 fn a_lost_level_is_said_once_for_each_outline() {
     let (mut p, outline, rebate, pocket, _) = rebated_pocketed();
     let lost = "area@99.00,99.00,6.00".to_string();
-    let said = |shape: u32| format!("1 of the levels picked on shape {shape}, the part's outline, is not in the part's new STEP file: take it out, or choose another.");
+    let said = |shape: u32| format!("1 of the levels picked on shape {shape}, the part's outline, is not on the part as it now is: take it out, or choose another.");
     let count = |texts: &[String], text: &str| texts.iter().filter(|t| t.contains(text)).count();
     // Some left: a warning, once.
     tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()])].into();

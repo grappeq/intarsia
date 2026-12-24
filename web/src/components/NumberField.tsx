@@ -32,6 +32,8 @@ interface Props {
   readOnly?: boolean;
   /** Told when the field gets and loses the cursor, for a drawing that marks what the number moves. */
   onFocusChange?: (focused: boolean) => void;
+  /** Another, and the field shows `value` again, whatever was typed: what was typed has been taken or refused. */
+  revision?: number;
   /** Told when a deferred field puts back or refuses what was typed as no number it takes, for a line by the field. */
   onUnusable?: () => void;
 }
@@ -40,7 +42,7 @@ interface Props {
  * A number input that only reports complete, in-range numbers. While the text
  * is not a usable number the field is marked invalid and the last good value stays.
  */
-export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, placeholder, help, deferred, disabled, readOnly, onFocusChange, onUnusable }: Props) {
+export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, placeholder, help, deferred, disabled, readOnly, onFocusChange, onUnusable, revision }: Props) {
   const id = useId();
   const unusable = (n: number) => Number.isNaN(n) || n < min || n > max || (whole === true && !Number.isInteger(n));
   const [text, setText] = useState(value === undefined ? "" : fmt(value));
@@ -54,7 +56,7 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
       setInvalid(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
+  }, [value, revision]);
 
   function change(raw: string) {
     setText(raw);

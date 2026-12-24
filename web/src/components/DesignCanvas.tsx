@@ -10,12 +10,16 @@ import { isLevelPicked, levelLabel, levelsOf, pointedLevel, pointedWhole, pointi
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { Parts3D } from "./Parts3D";
+import { Rings2D } from "./rotate/Rings2D";
+import { useShadow } from "./rotate/useShadow";
+import { useRotate, useRotateEnds } from "./rotate/useRotate";
 import { useBringAsked } from "../state/bringAsk";
 import { nothingClicked } from "../model/pickFace";
 import { SideView } from "./SideView";
 import type { Member } from "../model/depths";
 import { levelMarks, markHalf, memberPicked } from "../model/sideView";
 import { useSideOpen, useSideSource } from "../state/sideView";
+import { resetSlid, setSitting } from "../state/rotateMode";
 import { drawnStepOpen, keptPickView, PICK_VIEW_KEY, pickIn3d, solidShown, turnSolidShown } from "../state/solidView";
 
 import type { KeptCamera } from "./Viewer3D";
@@ -200,6 +204,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // The stock's thickness as the material lies for that side: the height its shapes' tops and floors are measured against.
   const lyingThick = thicknessLying(pickedLie, design, project.base.thickness);
   useSelectionOfFace();
+  const rotate = useRotate(design);
+  useRotateEnds();
   // A face that no side reaches, asked to be shown from a row of the part's detail, is shown in 3D.
   const unreachedShown = useUnreachedMark(project.id);
   const svg = useRef<SVGSVGElement>(null);
@@ -320,6 +326,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (unreachedShown) setPickSolid(true);
   }, [unreachedShown]);
   const camera = useRef<KeptCamera>({});
+  // A face to sit on is picked in 3D; leaving 3D ends the pick.
+  useEffect(() => {
+    if (rotate.sitting) setEditSolid(true);
+  }, [rotate.sitting]);
   const hasModels = (design.models ?? []).length > 0;
   // A step of drawn shapes open shows the drawing, as long as it is open, unless 3D is asked for then: the choice kept stays.
   const drawnStep = drawnStepOpen(project.steps.find((j) => j.id === activeStepId), design);
@@ -336,6 +346,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
   const onEdgePage = edgePicked && !solid;
   const setSolid = (on: boolean) => {
+    // The handles lie where they first do in a view looked at anew.
+    resetSlid();
+    if (!on) setSitting(false);
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });
     if (edgePicked) return setEdgeSolid(on);
     if (arranging) return setEditSolid(on);
@@ -460,8 +473,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   }, [gesture]);
 
   const box = arranging ? selectionBox(design, selection, [...chosenParts]) : null;
-  // A part keeps its size: a selection that holds one has no handles to resize it by.
-  const resizable = chosenParts.size === 0;
+  // A part keeps its size: a selection that holds one has no handles to resize it by. In the Rotate mode the rings stand in their place.
+  const resizable = chosenParts.size === 0 && !rotate.on;
 
   // What a point of a line snaps to: what is shown, looked up anew only when the drawing changes and a line is being drawn.
   const snaps = useMemo(() => {
@@ -816,12 +829,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const sketched: Ring | null = sketch && sketch.points.length > 0 ? (sketch.next ? [...sketch.points, sketch.next] : sketch.points) : null;
   const stretch = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]) * design.scale;
   const sketchedLength = sketched ? sketched.reduce((sum, p, i) => (i === 0 ? 0 : sum + stretch(sketched[i - 1], p)), 0) : 0;
+  // What is turned in the Rotate mode, as the drawing shows it meanwhile.
+  const shadow = useShadow(design, rotate, height);
   const chosen = new Set(selection);
   const selectedOn = [...new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf))];
   const where = !layered || selectedOn.length === 0 ? "" : selectedOn.length === 1 ? ` on ${layers.find((l) => l.id === selectedOn[0])?.name ?? "a layer"}` : ` on ${selectedOn.length} layers`;
   const words = selectionWords(design, selection, [...chosenParts]);
   /** How a shape or a part's shape goes along with a drag: a shape selected, or one of a part selected. */
-  const along = (id: number, part: number | undefined) => (chosen.has(id) || (part !== undefined && chosenParts.has(part)) ? shift : undefined);
+  const along = (id: number, part: number | undefined) => shadow.turns(id, part) ?? (chosen.has(id) || (part !== undefined && chosenParts.has(part)) ? shift : undefined);
   // Shown as it lies, the line says where the picked shapes are on the machine.
   const picks = lies ? pickedPlace(design, picked.ids) : null;
   const lyingPicks = lies && picks ? laidPlace(lies, [width, height], picks) : null;
@@ -924,6 +939,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         {/* What lies beside the stock is drawn for the background there, not for the stock. */}
         <g className="off-stock" clipPath={`url(#${clip}-off)`} aria-hidden="true">
           {paths.map(({ id, d, layer, open, stretch, part, feature }) => {
+            if (shadow.hides(part)) return null;
             const owner = owners.get(id);
             const selected = selection.includes(id) && !inPart(id);
             const inActive = (owner !== undefined && owner.id === activeStepId) || (used.has(id) && !inPart(id));
@@ -943,6 +959,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </g>
         <g className="on-stock" clipPath={`url(#${clip}-on)`}>
         {paths.map(({ id, d, layer, open, stretch, part, feature }) => {
+          if (shadow.hides(part)) return null;
           const owner = owners.get(id);
           const selected = selection.includes(id) && !inPart(id);
           const inActive = (owner !== undefined && owner.id === activeStepId) || (used.has(id) && !inPart(id));
@@ -1175,8 +1192,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               // The name stands under the part's left end, as the part is seen.
               const [left, , , foot] = laidRect(laid, [box[0], height - box[3], box[2], height - box[1]]);
               const [nameX, nameY] = unlaid(laid, [left, foot + 15 * pixel]);
+              // A part turned by all three angles is drawn as its shadow meanwhile.
+              if (shadow.path && shadow.hides(model.id)) return <path key={model.id} className="rotate-shadow" d={shadow.path} />;
               return (
-                <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={picked && moving ? shift : undefined}>
+                <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={shadow.turns(-1, model.id) ?? (picked && moving ? shift : undefined)}>
                   <path d={outline} fillRule="evenodd" />
                   {/* What is taken hold of: a wider stroke along the outline that is not seen. */}
                   {grip && <path className="model-grip" data-part={model.id} d={outline} pointerEvents="stroke" />}
@@ -1246,7 +1265,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             })()}
           </g>
         )}
-        {shown && <rect className="selection-box" x={shown.x} y={height - shown.y - shown.height} width={shown.width} height={shown.height} />}
+        {shown && !rotate.on && <rect className="selection-box" x={shown.x} y={height - shown.y - shown.height} width={shown.width} height={shown.height} />}
         {shown &&
           pixel > 0 &&
           !moving &&
@@ -1270,6 +1289,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               </rect>
             );
           })}
+        {arranging && <Rings2D design={design} rotate={rotate} pixel={pixel} height={height} toPicture={toPicture} />}
         {drawn && <path className="drawn" d={ringPath(drawn, design)} />}
         {sketched && (
           <g className="sketched" aria-hidden="true">

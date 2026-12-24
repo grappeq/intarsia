@@ -65,8 +65,11 @@ describe("the mouse and keys of editing the drawing", () => {
     // The view can be moved whatever is selected: only a line being drawn takes its double click.
     expect(keysFor(null, 2)).toContain("View");
     expect(keysFor(null, 0)).toContain("View");
+    // In the Rotate mode its own keys, and the view's.
+    expect(keysFor(null, 1, true)).toEqual(["Rotate", "View"]);
+    expect(keysFor("line", 1, true)).toEqual(["Draw a line"]);
     // Every group is shown in some state.
-    const reached = new Set(cases.flatMap(([tool, selected]) => keysFor(tool, selected)));
+    const reached = new Set([...cases.flatMap(([tool, selected]) => keysFor(tool, selected)), ...keysFor(null, 1, true)]);
     expect([...reached].sort()).toEqual([...titles].sort());
     // Only the groups asked for are drawn, in the order asked for.
     const html = renderToStaticMarkup(<KeysHelp only={["View", "Draw a line"]} />);

@@ -1,9 +1,9 @@
-// Turning the one part selected a quarter about X, Y or Z, for the toolbar and for the rings in 3D: the same code, so that both
-// turn a part the same way and are greyed for the same reasons.
+// The one part selected, why it cannot be turned where it cannot, and the point of it that a turn keeps in place: for the toolbar
+// and for the Rotate mode, so that both say the same.
 
 import type { Design, PlacedModel } from "../core/types";
 import { inDrawing } from "../model/place";
-import { partGreyed, partsIn, partTurnedInPlace, turnSelection } from "../state/arrangeParts";
+import { partGreyed, partsIn } from "../state/arrangeParts";
 import { ANCHORS } from "../state/anchors";
 import { useApp, useDispatch } from "../state/store";
 import { turnPointForProject, useTurnPoint } from "../state/turnPoint";
@@ -27,13 +27,5 @@ export function usePartTurns(design: Design) {
   // A change that changes nothing, such as a Z the part cannot go to, is no step to undo.
   const edit = (update: (d: Design) => Design, tag?: string) => dispatch({ type: "editDrawing", tag, at: Date.now(), update: (p) => inDrawing(p, update) });
 
-  /** Turns the one part selected a quarter about X or Y, through the core: its shapes are written anew for the side then up. */
-  const turnAbout = (axis: "x" | "y", sign: 1 | -1) => {
-    if (!alone || grey.turnXY) return;
-    file.rewrite(alone, "side", (m) => partTurnedInPlace(m, axis, sign, at, zRef));
-  };
-  /** Turns the selection about Z, a part with what is drawn over it as one, the reference point of its box staying put. */
-  const turnZ = (degrees: number) => edit((d) => turnSelection(d, selection, parts, degrees, at));
-
-  return { parts, alone, grey, at, isWriting: file.isWriting, anchor, zRef, setAnchor, setZRef, edit, turnAbout, turnZ };
+  return { parts, alone, grey, at, anchor, zRef, setAnchor, setZRef, edit };
 }

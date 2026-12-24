@@ -9,6 +9,7 @@ import type { DesignRegion, Design, Face, FoundShape, PlacedModel, Project, Step
 import { isSuppressed, normaliseDesign } from "../state/model";
 import { isTurn } from "../state/turn";
 import { allShapesOf, movedFound, sameStanding, shapesOfFace, withFeatures } from "./features";
+import { stanceOf } from "./stance";
 import { facesAsked, facesBroughtUp } from "./facesUp";
 import { FACE_WORDS } from "./lie";
 import type { Found } from "./notes";
@@ -171,7 +172,7 @@ export function createUndersideKeeper(find: (model: PlacedModel, project: Projec
         const stamp = `${project.id}|${model.id}|${face}`;
         // The underside hangs on the thickness alone, an edge's page on the stock's size and the part's turn too.
         const stock = face === "bottom" ? [project.base.thickness] : stockOf(project);
-        const asked = `${stamp}|${rev.get(stamp) ?? 0}|${stock.join(",")}|${JSON.stringify([model.fingerprint, model.body, model.up, model.at, model.turn, model.lift, model.size])}`;
+        const asked = `${stamp}|${rev.get(stamp) ?? 0}|${stock.join(",")}|${JSON.stringify([model.fingerprint, model.body, stanceOf(model), model.at, model.turn, model.lift, model.size])}`;
         if (tried.has(asked)) return [];
         tried.add(asked);
         const into = project.id;

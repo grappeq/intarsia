@@ -13,6 +13,7 @@ import type { Found } from "./notes";
 import { MissingModel } from "./parts";
 import { angleOfKey } from "./shapeFaces";
 import { coreAngle, isSlantAngle } from "./slant";
+import { stanceOf } from "./stance";
 
 /** The slant angles whose shapes are wanted: those a turn that counts takes a bar on the axis to, and those of the shapes steps hold. */
 export function anglesAsked(project: Pick<Project, "design" | "steps" | "base">): number[] {
@@ -38,7 +39,7 @@ export function angleStamp(project: Pick<Project, "id" | "design" | "base">, mod
   return JSON.stringify([
     project.id,
     angle,
-    [model.id, model.fingerprint, model.body, model.up, model.at, model.turn ?? 0, model.lift ?? 0, model.size],
+    [model.id, model.fingerprint, model.body, stanceOf(model), model.at, model.turn ?? 0, model.lift ?? 0, model.size],
     [(design?.width ?? 0) * (design?.scale ?? 1), (design?.height ?? 0) * (design?.scale ?? 1), base.thickness, base.bar ?? "rectangular"],
   ]);
 }

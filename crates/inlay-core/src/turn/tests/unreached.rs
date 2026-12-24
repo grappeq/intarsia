@@ -46,6 +46,7 @@ fn with_part(part: &[Triangle], steps: Vec<crate::project::Step>) -> Project {
         name: "part".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at: [10.0, 10.0],
         lift: 0.0,
@@ -131,4 +132,22 @@ fn a_recess_underneath_is_reached_from_the_face_underneath() {
     let walls: f64 = (0..4).map(|i| crate::geom::distance(recess[i], recess[(i + 1) % 4]) * 4.0).sum();
     let expected = crate::geom::ring_area(&outer) + walls;
     assert!((hidden - expected).abs() < 1e-6, "{hidden} {expected}");
+}
+
+/// A pocket's wall that leans over it by 0.3° once the part is tilted is
+/// reached by no side: it looks down from above and lies in the part from
+/// below. Square, all of the part is reached. If this fails, the owner is not
+/// told that an undercut is left.
+#[test]
+fn a_wall_undercut_by_a_small_tilt_is_not_reached() {
+    let part = crate::model::fixtures::plate_with_pocket();
+    for (lean, area) in [(0.0, 0.0), (0.004, 0.0), (0.3, 80.0), (1.0, 80.0)] {
+        let mut p = with_part(&part, vec![pocket("a", 0, 1.0), turn("t", Axis::Y)]);
+        let placed = &mut p.design.as_mut().unwrap().models[0];
+        placed.tilt = crate::tilt::written([lean, 0.0, 0.0]).1;
+        *placed = crate::parts::sized(&part, placed);
+        let said = unreached(&p, 1, &part, None).unwrap();
+        // The wall 20 long and 4 high, and what of the floor lies under it.
+        assert!((said.area - area).abs() < 3.0, "{lean}: {} for {area}", said.area);
+    }
 }

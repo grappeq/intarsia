@@ -54,6 +54,7 @@ pub(super) fn placing(at: [f64; 2], lift: f64) -> PlacedModel {
         name: "block.step".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at,
         lift,

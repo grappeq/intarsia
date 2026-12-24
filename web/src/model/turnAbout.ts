@@ -10,7 +10,7 @@
 // its turn is split into quarters and the rest, and the quarter turn about the
 // axis is made between the two, so that the rest stays as it was.
 
-import type { PlacedModel, Up } from "../core/types";
+import type { Up } from "../core/types";
 import { stoodSize, tidyTurn } from "./place";
 import { TURN, UPS } from "./turn";
 
@@ -120,11 +120,4 @@ export function orientation(up: Up, turn: number): Turn3 {
     [0, 0, 1],
   ];
   return compose(r, compose(aboutZ(quarters), standing(up)));
-}
-
-/** The part as `turnedAbout` turns it: another side up, another turn and its size as it then stands; where it lies is left to the caller. */
-export function partTurnedAbout(model: PlacedModel, axis: "x" | "y", sign: 1 | -1): PlacedModel {
-  const turned = turnedAbout(model.up, model.turn ?? 0, model.size, axis, sign);
-  const { turn: _turn, ...rest } = model;
-  return { ...rest, up: turned.up, size: turned.size, ...(turned.turn !== 0 ? { turn: turned.turn } : {}) };
 }

@@ -21,10 +21,11 @@ export interface KeyGroup {
  * that is chosen, or of what can be done with the selection, or of picking
  * shapes while nothing is chosen. Not all of them at once.
  */
-export function keysFor(drawTool: string | null, selected: number): string[] {
+export function keysFor(drawTool: string | null, selected: number, rotating = false): string[] {
   // Not the view's while a line is drawn: a double click ends the line there, and does not show the whole board.
   if (drawTool === "line") return ["Draw a line"];
   if (drawTool !== null) return ["Draw a shape", "View"];
+  if (rotating) return ["Rotate", "View"];
   return selected > 0 ? ["Move and resize", "Change", "Select", "View"] : ["Select", "View"];
 }
 
@@ -77,9 +78,19 @@ export const EDIT_KEYS: KeyGroup[] = [
     rows: [
       { keys: [["Delete"], ["Backspace"]], what: "Removes" },
       { keys: [["Ctrl", "D"]], what: "Copies beside" },
+      { keys: [["R"]], what: "Rotate mode" },
       { keys: [["Ctrl", "Z"]], what: "Undoes" },
       { keys: [["Ctrl", "Y"]], what: "Redoes" },
       { keys: [["Right click"]], what: "Layer, copy, delete" },
+    ],
+  },
+  {
+    title: "Rotate",
+    rows: [
+      { keys: [["Drag a handle"]], what: "Turns, in whole degrees" },
+      { keys: [["Shift", "Drag a handle"]], what: "In steps of 15°" },
+      { keys: [["Ctrl", "Drag a handle"]], what: "Free" },
+      { keys: [["R"], ["Esc"]], what: "Done" },
     ],
   },
   {

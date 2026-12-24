@@ -5,9 +5,9 @@
 //! **Seen from above**, from a face of the material up, is where a tool
 //! coming straight down can touch the part as it lies with that face up: a
 //! triangle of the part that faces up and has nothing of the part over it,
-//! or that stands upright (within [`UPRIGHT`] of it) and has nothing of the
-//! part over the place just outside it, a wall open above and not under an
-//! overhang. A triangle that faces down is seen from no face up. A face
+//! or that stands upright (within what a hole of the part is upright within,
+//! [`upright_within`]) and has nothing of the part over the place just
+//! outside it, a wall open above and not under an overhang. A triangle that faces down is seen from no face up. A face
 //! partly seen counts by the area of it not seen ([`hidden_from`]): each
 //! triangle is cut in four, again and again, into pieces no longer than
 //! [`COARSE`] along any edge; a piece whose four quarters are seen alike by
@@ -43,7 +43,9 @@ use serde::Serialize;
 use super::place::{placed_as_lying, point_as_lying, triangles_as_lying};
 use super::shapes::{is_edge, lie_of};
 use super::{lyings, stretches, Face, Lie};
-use crate::holes::{norm, unit, PartFace, Solid, UPRIGHT};
+use crate::holes::{norm, unit, upright_within, PartFace, Solid};
+#[cfg(test)]
+use crate::holes::UPRIGHT;
 use crate::model::Triangle;
 use crate::project::Project;
 use crate::toolpath::P3;
@@ -131,7 +133,7 @@ pub fn unreached(project: &Project, model: u32, triangles: &[Triangle], faces: O
             from.push(up);
         }
     }
-    let hidden = hidden_from(&part, &from, size)?;
+    let hidden = hidden_within(&part, &from, size, upright_within(placed))?;
     // The entries: by face, or by patch.
     let groups: Vec<(Option<usize>, Vec<usize>)> = match faces {
         Some(faces) => faces
@@ -196,10 +198,17 @@ impl Hidden {
     }
 }
 
+/// [`hidden_within`] of a part that is not tilted.
+#[cfg(test)]
+pub(crate) fn hidden_from(part: &[Triangle], from: &[Face], size: [f64; 3]) -> Option<Vec<Hidden>> {
+    hidden_within(part, from, size, UPRIGHT)
+}
+
 /// Of each triangle of `part`, placed as the material first lay, what no
 /// face of `from` up sees of it from above, as the module says. None where
-/// a face cannot be laid up.
-pub(crate) fn hidden_from(part: &[Triangle], from: &[Face], size: [f64; 3]) -> Option<Vec<Hidden>> {
+/// a face cannot be laid up. A triangle stands upright within `upright`
+/// radians.
+fn hidden_within(part: &[Triangle], from: &[Face], size: [f64; 3], upright: f64) -> Option<Vec<Hidden>> {
     let first = Solid::new(part);
     // Each triangle's way out of the part, by the solid just off it, as the
     // material first lay; as it is wound where the solid does not say.
@@ -225,7 +234,7 @@ pub(crate) fn hidden_from(part: &[Triangle], from: &[Face], size: [f64; 3]) -> O
         lies.push((lie, lying));
     }
     let solids: Vec<Solid> = lies.iter().map(|(_, lying)| lying.as_deref().map_or_else(|| Solid::new(part), Solid::new)).collect();
-    let sin = UPRIGHT.sin();
+    let sin = upright.sin();
     let hidden = part
         .iter()
         .zip(&out)

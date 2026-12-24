@@ -2,10 +2,10 @@
 // quarter, the side up and the turn found give the part as a rigid quarter turn puts it.
 
 import { describe, expect, it } from "vitest";
-import type { PlacedModel, Up } from "../core/types";
+import type { Up } from "../core/types";
 import { stoodSize } from "./place";
 import { UPS } from "./turn";
-import { aboutZ, compose, orientation, partTurnedAbout, quarterAbout, splitTurn, standing, turnedAbout, type Turn3 } from "./turnAbout";
+import { aboutZ, compose, orientation, quarterAbout, splitTurn, standing, turnedAbout, type Turn3 } from "./turnAbout";
 
 const near = (a: Turn3, b: Turn3) => a.every((column, i) => column.every((v, k) => Math.abs(v - b[i][k]) < 1e-9));
 /** Where a turn takes a vector. */
@@ -97,14 +97,6 @@ describe("a part turned a quarter about X or Y", () => {
     const aside = turnedAbout("+z", 0, SIZE, "y", 1);
     expect(apply(orientation(aside.up, aside.turn), [0, 0, 1])).toEqual([1, 0, 0]);
     expect(aside.size).toEqual([6, 20, 40]);
-  });
-
-  it("keeps everything else of the placed part, and leaves a turn of none unwritten", () => {
-    const part: PlacedModel = { id: 3, fingerprint: "a".repeat(64), name: "bracket.step", body: 1, up: "+z", at: [10, 20], lift: 2, size: SIZE };
-    const turned = partTurnedAbout(part, "x", 1);
-    expect(turned).toEqual({ id: 3, fingerprint: "a".repeat(64), name: "bracket.step", body: 1, up: "+y", at: [10, 20], lift: 2, size: [40, 6, 20] });
-    expect("turn" in turned).toBe(false);
-    expect(partTurnedAbout({ ...part, up: "+x" }, "x", 1).turn).toBeDefined();
   });
 });
 

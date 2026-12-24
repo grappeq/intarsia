@@ -40,7 +40,7 @@ fn below(across: f64, off: f64) -> f64 {
 fn a_round_bar_is_read_and_written_back() {
     let p = round_bar(40.0, vec![rect([20.0, 22.0, 40.0, 30.0])], vec![pocket("a", 0, 4.0), to("t", 180.0)]);
     let text = project_to_file_json(&p);
-    assert!(text.contains("\"formatVersion\": 25") && text.contains("\"bar\": \"round\""), "{text}");
+    assert!(text.contains(&format!("\"formatVersion\": {}", crate::project::PROJECT_FORMAT_VERSION)) && text.contains("\"bar\": \"round\""), "{text}");
     let read = project_from_file_json(&text).unwrap();
     assert_eq!((&read, project_to_file_json(&read)), (&p, text));
 }

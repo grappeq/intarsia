@@ -18,7 +18,9 @@
 //! quarter turns. A part turned by another angle and then stood on an edge
 //! of the material is turned about a level axis, which no placing holds:
 //! that waits for slice 6, as the plan says, and is refused in words
-//! ([`unlaid`]).
+//! ([`unlaid`]). So is a tilted part ([`crate::tilt`]) stood on an edge, whose
+//! own box as it then stands is not known without its triangles. Turned over
+//! or spun, a tilted part is one with another tilt, its box as large.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -100,6 +102,9 @@ pub(crate) enum Unlaid {
     /// Stood on an edge, a part turned by this many degrees in its place,
     /// not a whole number of quarter turns, is turned about a level axis.
     Turned(f64),
+    /// Stood on an edge, a tilted part: its own box as it then stands is not
+    /// known from the placing.
+    Tilted,
     /// Stood on an edge, it does not stand inside the material: it reaches
     /// past the edge up or the one underneath, or above the face first up.
     Outside,
@@ -119,6 +124,10 @@ impl Unlaid {
                 placed.name,
                 super::said(turn)
             ),
+            Unlaid::Tilted => format!(
+                "\"{}\" is tilted in its place: seen from an edge it is not built yet. Stand it with one of its sides squarely up, or move the step above the turn.",
+                placed.name
+            ),
             Unlaid::Outside => format!(
                 "\"{}\" does not stand inside the material with {} up: a step on its shapes is not cut after the turn. Place the part inside the material, or move the step above the turn.",
                 placed.name,
@@ -136,6 +145,11 @@ impl Unlaid {
                 "\"{}\" is turned by {} degrees in its place: seen from an edge it is not built yet, so it has no shapes seen from {}. Turn it by a whole number of quarter turns in its place.",
                 placed.name,
                 super::said(turn),
+                face.words()
+            ),
+            Unlaid::Tilted => format!(
+                "\"{}\" is tilted in its place: seen from an edge it is not built yet, so it has no shapes seen from {}. Stand it with one of its sides squarely up.",
+                placed.name,
                 face.words()
             ),
             Unlaid::Outside => format!("\"{}\" does not stand inside the material with {} up: it has no shapes seen from it.", placed.name, face.words()),
@@ -158,8 +172,8 @@ impl Unlaid {
 /// None for a part that cannot be placed so ([`Unlaid`]): laid on its other
 /// face, one that stands higher than the material is thick, which the
 /// project refuses already; stood on an edge, one turned in its place by an
-/// angle that is not a whole number of quarter turns, and one that does not
-/// stand inside the material as it then lies.
+/// angle that is not a whole number of quarter turns, a tilted one, and one
+/// that does not stand inside the material as it then lies.
 pub fn placed_as_lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Option<PlacedModel> {
     lying(placed, lie, size).ok()
 }
@@ -178,6 +192,8 @@ pub(crate) fn lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Result<Pl
     // turns, taken into the turn of the material: k of them.
     let k = if upright {
         0
+    } else if placed.tilt.is_some() {
+        return Err(Unlaid::Tilted);
     } else {
         let quarters = (placed.turn / 90.0).round();
         if (placed.turn - 90.0 * quarters).abs() > 1e-9 {
@@ -228,8 +244,15 @@ pub(crate) fn lying(placed: &PlacedModel, lie: Lie, size: [f64; 3]) -> Result<Pl
     if !upright && (lift + placed.size[2] > size[2] + SLACK || z < -SLACK || top > size[ax[2].0] + SLACK) {
         return Err(Unlaid::Outside);
     }
+    // A tilted part has +z up, before and after: turned over, what stood it
+    // on its other side is taken into its tilt.
+    let (up, tilt) = match placed.tilt {
+        Some(tilt) if up != placed.up => (placed.up, Some(crate::tilt::turned_over(tilt))),
+        tilt => (up, tilt),
+    };
     Ok(PlacedModel {
         up,
+        tilt,
         turn: turn + 0.0,
         at: [x + 0.0, y + 0.0],
         lift: z.max(0.0) + 0.0,

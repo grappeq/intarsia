@@ -394,13 +394,18 @@ export interface PlacedModel {
   /** Which body of the file, counted from 0. Missing for all of its bodies together. */
   body?: number;
   up: Up;
+  /**
+   * Turned about the stock's X and then Y by so many degrees once it stands, for a part no side of which is squarely up; `up` is
+   * then "+z". Missing for none (version 26).
+   */
+  tilt?: [number, number];
   /** How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above. Missing for 0. */
   turn?: number;
   /** The lower left corner of the box round the part, turned as it is, in mm from the stock's lower left corner. */
   at: [number, number];
   /** How far the part's bottom is above the stock's bottom, mm. Missing for a part that stands on it. */
   lift?: number;
-  /** The part's size as it stands, before it is turned: along x, along y and its height, mm. */
+  /** The part's size as it stands, tilted, before it is turned about the upright axis: along x, along y and its height, mm. */
   size: [number, number, number];
 }
 

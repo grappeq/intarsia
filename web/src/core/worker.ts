@@ -1,6 +1,7 @@
 // Runs the WebAssembly core off the main thread so long computations never
 // freeze the page. Structured values cross into the core as JSON text.
 
+import { asLostNow } from "../model/lostSaid";
 import init, * as wasm from "../wasm/inlay_wasm";
 import { createAngleCalls } from "./angleCalls";
 import { createPace } from "./calls";
@@ -98,6 +99,9 @@ const api: CoreApi = {
     const { triangles, faces } = asked(fingerprint, range, part).part;
     return JSON.parse(wasm.modelUnreached(triangles, faces ? JSON.stringify(faces) : null, JSON.stringify(project), modelId));
   },
+  modelTurned: (fingerprint, placed, range, angles, about, stands, part) =>
+    JSON.parse(wasm.modelTurned(trianglesAsked(fingerprint, range, part), JSON.stringify(placed), JSON.stringify(angles), JSON.stringify(about), stands)),
+  modelAngles: (placed) => JSON.parse(wasm.modelAngles(JSON.stringify(placed))),
   modelRefitted: (placed, before, after) => JSON.parse(later("modelRefitted")(JSON.stringify(placed), before, after)),
   matchFeatures: (old, found) => JSON.parse(later("matchFeatures")(JSON.stringify(old), JSON.stringify(found))),
   offsetShapes: (shapes, delta) => JSON.parse(wasm.offsetShapes(JSON.stringify(shapes), delta)),
@@ -137,7 +141,8 @@ const api: CoreApi = {
   },
   stepCuts: (project, stepId) => {
     const cuts = wasm.stepCuts(JSON.stringify(project), stepId);
-    return cuts ? JSON.parse(cuts) : null;
+    const answer = cuts ? JSON.parse(cuts) : null;
+    return answer && "refused" in answer ? { refused: answer.refused.map(asLostNow) } : answer;
   },
   stepWood: (project, stepId, line) => {
     // A core before slice 2 has no such call: the wood is then not known, as where the stock cannot be worked out.

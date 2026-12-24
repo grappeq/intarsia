@@ -8,6 +8,7 @@ import type { Design, DesignRegion, FlatArea, FoundShape, PlacedModel, Project, 
 import { fmt } from "../state/model";
 import { pairWords } from "./built";
 import { movedFound, sameStanding } from "./features";
+import { stanceOf } from "./stance";
 import { depthsHeld } from "./depths";
 import { widthsHeld } from "./widths";
 import { chooseShape, tieOf, withTie, type Chosen } from "./tie";
@@ -344,7 +345,7 @@ export function pointingAt(point: (target: Target | null) => void, target: Targe
 }
 
 /** What the row of a level picked that the part's file no longer has says, pointed at. */
-export const LEVEL_LOST = "Not in the new file: cut by nothing.";
+export const LEVEL_LOST = "Not on the part as it now is: cut by nothing.";
 
 /** The levels a card shows under an outline: each picked level with its area, or none for a key no area has, a level lost. */
 export function levelRows(step: Step, design: Design | null | undefined, shape: number): { key: string; area?: FlatArea }[] {
@@ -355,7 +356,7 @@ export function levelRows(step: Step, design: Design | null | undefined, shape: 
 }
 
 /**
- * What is said of the levels a step picked that its part's new file has not: as the core says it when the step is made
+ * What is said of the levels a step picked that its part has no longer: as the core says it when the step is made
  * (`lost_levels_said`), of the first outline with any; null where none is lost. An outline lost whole is said of elsewhere.
  */
 export function lostLevelsSaid(step: Step, design: Design | null | undefined): string | null {
@@ -365,7 +366,7 @@ export function lostLevelsSaid(step: Step, design: Design | null | undefined): s
     const lost = [...new Set(keys)].filter((key) => !(feature.areas ?? []).some((area) => area.key === key));
     if (lost.length === 0) continue;
     const [count, them, others, verb] = lost.length === 1 ? ["1 of the levels picked on", "it", "another", "is"] : [`${lost.length} of the levels picked on`, "them", "others", "are"];
-    return `${count} shape ${id}, the part's outline, ${verb} not in the part's new STEP file: take ${them} out, or choose ${others}.`;
+    return `${count} shape ${id}, the part's outline, ${verb} not on the part as it now is: take ${them} out, or choose ${others}.`;
   }
   return null;
 }
@@ -434,7 +435,7 @@ export function createLevelKeying(find: (model: PlacedModel) => Promise<FoundSha
     (design?.models ?? [])
       .filter((model) => lacksLevelKeys(design, model.id))
       .map((model) => {
-        const name = `${model.fingerprint}|${model.body ?? ""}|${model.up}`;
+        const name = `${model.fingerprint}|${model.body ?? ""}|${stanceOf(model)}`;
         let found = asked.get(name);
         if (!found) {
           const asking: Promise<{ model: PlacedModel; shapes: FoundShape[] } | null> = find(model).then(

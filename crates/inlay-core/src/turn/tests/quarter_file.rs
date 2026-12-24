@@ -135,22 +135,22 @@ fn an_origin_on_a_turn_that_is_not_a_turn_over_is_refused_in_words() {
 }
 
 /// A file from a newer version of the app is refused in words, never read
-/// as far as this one understands it: a file at version 26 is said to be
+/// as far as this one understands it: a file at version 27 is said to be
 /// from a newer version, with the version this one reads up to. So an app
-/// at version 24 says the same of a file at 25, in place of taking a bar on
-/// the 4th axis for a stock on the bed.
+/// at version 25 says the same of a file at 26, in place of leaving the tilt of
+/// a part out.
 #[test]
 fn a_file_from_a_newer_version_is_refused_in_words() {
-    let v25 = include_str!("../../../tests/fixtures/project-v25-quarter-turns.json");
-    let v26 = v25.replace("\"formatVersion\": 25", "\"formatVersion\": 26");
-    assert_ne!(v26, v25);
-    match project_from_file_json(&v26) {
-        Err(e @ FileError::NewerVersion { found: 26, supported: 25 }) => assert_eq!(
+    let v26 = include_str!("../../../tests/fixtures/project-v26-quarter-turns.json");
+    let v27 = v26.replace("\"formatVersion\": 26", "\"formatVersion\": 27");
+    assert_ne!(v27, v26);
+    match project_from_file_json(&v27) {
+        Err(e @ FileError::NewerVersion { found: 27, supported: 26 }) => assert_eq!(
             e.to_string(),
-            "This file was written by a newer version of the app (format 26; this version reads up to 25)."
+            "This file was written by a newer version of the app (format 27; this version reads up to 26)."
         ),
         other => panic!("{other:?}"),
     }
-    let plain = include_str!("../../../tests/fixtures/project-v25.json").replace("\"formatVersion\": 25", "\"formatVersion\": 26");
-    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 26, supported: 25 })));
+    let plain = include_str!("../../../tests/fixtures/project-v26.json").replace("\"formatVersion\": 26", "\"formatVersion\": 27");
+    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 27, supported: 26 })));
 }

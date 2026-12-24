@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
 import { moveOnBoard, placedBox, centreOnBoard, duplicateShapes, rotateOnBoard, removeShapes } from "./arrange";
 import { MOST_AWAY, removeModel } from "../model/place";
-import { orientation } from "../model/turnAbout";
 import {
   ALREADY,
   NOTHING_LEFT,
@@ -19,7 +18,6 @@ import {
   deleteQuestion,
   deleteSelection,
   partBox,
-  partTurnedInPlace,
   turnSelection,
   KEEP_ONLY_DRAWN,
   KEEPS_SIZE,
@@ -441,27 +439,6 @@ describe("turning a selection about Z", () => {
   });
 });
 
-describe("a part turned a quarter about X or Y, in its place", () => {
-  it("has the turn's orientation, keeps the reference point of its box, and its top where the top was", () => {
-    // The bracket 40 by 20 by 6, lifted 2: turned about X, it stands 40 by 6 and 20 tall.
-    const lifted = { ...bracket, lift: 2 };
-    const turned = partTurnedInPlace(lifted, "x", 1, [0, 0], "top");
-    expect(turned.up).toBe("+y");
-    expect(turned.size).toEqual([40, 6, 20]);
-    expect(turned.at).toEqual([20, 30]);
-    // Its top was at 8 above the bottom: it stays there, held no lower than the bottom.
-    expect(turned.lift).toBeUndefined();
-    expect(partTurnedInPlace({ ...bracket, lift: 20 }, "x", 1, [0, 0], "top").lift).toBe(6);
-    expect(partTurnedInPlace(lifted, "x", 1, [0, 0], "bottom").lift).toBe(2);
-    expect(partTurnedInPlace({ ...bracket, lift: 10 }, "x", 1, [0, 0], "middle").lift).toBe(3);
-    // The middle of the box kept: the box 40 by 6 about the old middle (40, 40).
-    expect(partTurnedInPlace(lifted, "x", 1, [0.5, 0.5], "bottom").at).toEqual([20, 37]);
-    // The top-right corner kept.
-    expect(partTurnedInPlace(lifted, "y", 1, [1, 1], "bottom").at).toEqual([54, 30]);
-    expect(orientation(turned.up, turned.turn ?? 0)[2]).toEqual([0, -1, 0]);
-  });
-});
-
 /** A project of the drawing, a step on the square and the bracket's shape 2, and one on the bracket's shape 3 alone. */
 function project(d = design()): Project {
   return {
@@ -550,49 +527,6 @@ describe("deleting a selection", () => {
   it("asks once of drawn shapes and parts together", () => {
     expect(deleteQuestion(project(), [1], [1])).toBe('3 of the shapes are used by an inlay or operation. "Both" and "Hole" will have no shapes left and will be removed too. Delete bracket.step and 1 shape?');
     expect(deleteQuestion(project({ ...design(), regions: [...design().regions, { id: 4, outer: square(150, 50, 160, 60), holes: [] }] }), [4], [2])).toBeNull();
-  });
-});
-
-describe("four quarter turns about X or Y", () => {
-  const ways: ["x" | "y", 1 | -1][] = [
-    ["x", 1],
-    ["x", -1],
-    ["y", 1],
-    ["y", -1],
-  ];
-  const refs = ["top", "middle", "bottom"] as const;
-
-  it("come back to where they began from the stock's bottom, whatever point Z is of: the part stays on the bottom", () => {
-    for (const [axis, sign] of ways) {
-      for (const ref of refs) {
-        let now: PlacedModel = bracket;
-        for (let i = 0; i < 4; i++) {
-          now = partTurnedInPlace(now, axis, sign, [0, 0], ref);
-          expect(now.lift, `${axis} ${sign} ${ref} ${i}`).toBeUndefined();
-        }
-        expect(now, `${axis} ${sign} ${ref}`).toEqual(bracket);
-      }
-    }
-  });
-
-  it("come back from a lift where the point of the height Z is of stays put and never goes under the bottom", () => {
-    for (const [axis, sign] of ways) {
-      for (const ref of refs) {
-        // High enough that no turn puts it under the bottom: about Y it stands 40 tall.
-        const high = { ...bracket, lift: 40 };
-        let now: PlacedModel = high;
-        for (let i = 0; i < 4; i++) now = partTurnedInPlace(now, axis, sign, [0, 0], ref);
-        expect(now, `${axis} ${sign} ${ref}`).toEqual(high);
-      }
-    }
-  });
-
-  it("held at the bottom by the first turn, stand on it after: the part does not climb", () => {
-    // Lifted 2, its top at 8: turned about X it is 20 tall, and its top at 8 would put it under the bottom. It sits on it.
-    let now = partTurnedInPlace({ ...bracket, lift: 2 }, "x", 1, [0, 0], "top");
-    expect(now.lift).toBeUndefined();
-    for (let i = 0; i < 3; i++) now = partTurnedInPlace(now, "x", 1, [0, 0], "top");
-    expect(now).toEqual(bracket);
   });
 });
 

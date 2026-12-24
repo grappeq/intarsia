@@ -1,10 +1,11 @@
 // What no side of the list reaches of a part (`modelUnreached`), kept for the visit as the notes of a part are: asked for when a
-// card wants it, and asked again when what it hangs on changes: the part (its file, body, side up, place, turn and lift), the
+// card wants it, and asked again when what it hangs on changes: the part (its file, body, side up, tilt, place, turn and lift), the
 // material's size and the list's turns. Free of the window, the reader and the core, which it is given, so that it can be tested.
 
 import type { PlacedModel, Project, Unreached } from "../core/types";
 import { isTurn } from "../state/turn";
 import { movesKey } from "./lie";
+import { stanceOf } from "./stance";
 
 /** The most answers kept at once: a part moved about is asked about at each place it comes to rest. */
 const KEPT = 64;
@@ -18,7 +19,7 @@ const turnsOf = (project: Project): string => project.steps.filter((step) => isT
  */
 export function unreachedKey(project: Project, model: PlacedModel): string {
   const design = project.design;
-  return JSON.stringify([project.id, model.id, model.fingerprint, model.body ?? null, model.up, model.at, model.turn ?? 0, model.lift ?? 0, model.size, project.base.thickness, design?.width, design?.height, design?.scale, design?.mirror, turnsOf(project)]);
+  return JSON.stringify([project.id, model.id, model.fingerprint, model.body ?? null, stanceOf(model), model.at, model.turn ?? 0, model.lift ?? 0, model.size, project.base.thickness, design?.width, design?.height, design?.scale, design?.mirror, turnsOf(project)]);
 }
 
 /** The kept answers: `null` is an answer, for a list with no turn that counts. */

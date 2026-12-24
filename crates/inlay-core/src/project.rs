@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 25;
+pub const PROJECT_FORMAT_VERSION: u32 = 26;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -42,7 +42,17 @@ const MIGRATIONS: &[Migration] = &[
     bottom_shapes,
     quarter_turns,
     fourth_axis,
+    tilted_parts,
 ];
+
+/// Version 25 to 26. A part may be tilted (`tilt`): see [`crate::tilt`].
+/// Nothing in an older file changes: none of its parts is. The version is
+/// raised so that an older app does not leave the tilt out and cut the part
+/// as it is not.
+fn tilted_parts(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 26.into();
+    Ok(file)
+}
 
 /// Version 24 to 25. The stock may be a bar on the 4th axis (`base.held`,
 /// `bar`, `inChuck`, `tailstock`), turned to an angle (a turn's `to`), and
@@ -1410,6 +1420,11 @@ pub struct PlacedModel {
     pub body: Option<u32>,
     /// Which side of the model is up.
     pub up: Up,
+    /// How far the part is turned about X and then about Y once it stands,
+    /// before `turn`, degrees: of a part that has none of its sides squarely
+    /// up, with `up` +z. See [`crate::tilt`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<[f64; 2]>,
     /// How far the part is turned about the upright axis once it stands,
     /// degrees, counter-clockwise seen from above.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1425,10 +1440,10 @@ pub struct PlacedModel {
     /// frees at its true size.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub lift: f64,
-    /// The size of the box round the part as it stands with `up` up,
-    /// before it is turned by `turn`: along x, along y and its height, mm.
-    /// It follows from the model, `body` and `up`, and whoever changes one
-    /// of them writes it anew. It is kept so that the project says how
+    /// The size of the box round the part as it stands with `up` up and
+    /// tilted, before it is turned by `turn`: along x, along y and its height,
+    /// mm. It follows from the model, `body`, `up` and `tilt`, and whoever
+    /// changes one of them writes it anew. It is kept so that the project says how
     /// large its part is where the model is not at hand.
     pub size: [f64; 3],
 }
@@ -1484,17 +1499,14 @@ impl PlacedModel {
     }
 
     /// The triangles of the model's file as the part lies in the stock:
-    /// stood with `up` up, turned by `turn`, and moved so that the box
+    /// stood with `up` up and tilted, turned by `turn`, and moved so that the box
     /// round its own box has its lower left corner at `at` and its bottom
     /// is `lift` above z = 0, which here is the stock's bottom.
     ///
     /// The part's own box is taken from the triangles, not from `size`, so
     /// that a size gone stale does not move the part.
     pub fn place(&self, triangles: &[crate::model::Triangle]) -> Vec<crate::model::Triangle> {
-        let stood: Vec<crate::model::Triangle> = triangles
-            .iter()
-            .map(|triangle| triangle.map(|p| self.up.stand(p)))
-            .collect();
+        let stood = self.stood(triangles);
         let Some((low, high)) = crate::model::extent(&stood) else {
             return Vec::new();
         };
@@ -1519,7 +1531,7 @@ impl PlacedModel {
     /// to `new` ones: the file's origin kept where it lay in the stock, so
     /// that what the change left as it was lies where it lay, however the
     /// part's own box grew or shrank; `size` that of the new box. Its side
-    /// up, turn, lift and body are kept: a part that grew at its bottom
+    /// up, tilt, turn, lift and body are kept: a part that grew at its bottom
     /// still stands on what it stood on. None where either has no
     /// triangles.
     ///
@@ -1530,11 +1542,7 @@ impl PlacedModel {
         old: &[crate::model::Triangle],
         new: &[crate::model::Triangle],
     ) -> Option<PlacedModel> {
-        let stood = |ts: &[crate::model::Triangle]| -> Option<(P3, P3)> {
-            let stood: Vec<crate::model::Triangle> = ts.iter().map(|t| t.map(|p| self.up.stand(p))).collect();
-            crate::model::extent(&stood)
-        };
-        let ((low, high), (low2, high2)) = (stood(old)?, stood(new)?);
+        let ((low, high), (low2, high2)) = (self.own_box(old)?, self.own_box(new)?);
         let (sin, cos, corner) = self.turning(low, high);
         let (_, _, corner2) = self.turning(low2, high2);
         let (dx, dy) = (low2[0] - low[0], low2[1] - low[1]);
@@ -1572,24 +1580,21 @@ impl PlacedModel {
     }
 
     /// A point of the part as it lies in the stock, put back where it is in
-    /// the axes of the model's file: [`PlacedModel::place`] undone. `extent`
-    /// is the box round the triangles of the file that were placed, as
-    /// [`crate::model::extent`] gives it: the placing is measured from it.
+    /// the axes of the model's file: [`PlacedModel::place`] undone. `own`
+    /// is the part's own box as it stands ([`PlacedModel::own_box`]) of the
+    /// triangles that were placed: the placing is measured from it. The box
+    /// round the triangles in the file does not do for a tilted part.
     ///
     /// What is said of a part in the file's own axes is the same wherever
     /// the part is moved, however it is turned and lifted.
-    pub fn unplace(&self, point: P3, (low, high): (P3, P3)) -> P3 {
-        // Standing turns the box into a box: its corners land on two
-        // opposite corners of it, each axis one of the file's either way.
-        let (a, b) = (self.up.stand(low), self.up.stand(high));
-        let low = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
-        let high = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
+    pub fn unplace(&self, point: P3, own: (P3, P3)) -> P3 {
+        let (low, high) = own;
         let (sin, cos, corner) = self.turning(low, high);
         let (x, y) = (
             point[0] - self.at[0] + corner[0],
             point[1] - self.at[1] + corner[1],
         );
-        self.up.unstand([
+        self.stance().unstand([
             x * cos + y * sin + low[0],
             y * cos - x * sin + low[1],
             point[2] - self.lift + low[2],
@@ -1628,6 +1633,9 @@ impl PlacedModel {
         }
         if !within(self.turn, -Self::MOST_TURN, Self::MOST_TURN) {
             return fail("its turn must be from -360 to 360 degrees");
+        }
+        if let Some(why) = crate::tilt::refusal(self) {
+            return fail(why);
         }
         if !within(self.lift, 0.0, Self::MOST_LENGTH) {
             return fail(
@@ -5100,6 +5108,7 @@ pub(crate) mod tests {
             name: "bracket.step".into(),
             body: None,
             up: Up::MinusY,
+            tilt: None,
             turn: 0.0,
             at: [5.0, 4.0],
             lift: 0.0,
@@ -6367,7 +6376,6 @@ pub(crate) mod tests {
             &crate::model::fixtures::counterbore(true),
             [3.0, -7.0, 11.0],
         );
-        let extent = crate::model::extent(&part).unwrap();
         for up in Up::ALL {
             // Each side's turn is undone by its own.
             let p = [1.5, -2.25, 7.0];
@@ -6387,7 +6395,7 @@ pub(crate) mod tests {
                 };
                 let laid = placed.place(&part);
                 for (from, to) in part.iter().flatten().zip(laid.iter().flatten()) {
-                    let back = placed.unplace(*to, extent);
+                    let back = placed.unplace(*to, placed.own_box(&part).unwrap());
                     let off = (0..3)
                         .map(|i| (back[i] - from[i]).abs())
                         .fold(0.0, f64::max);

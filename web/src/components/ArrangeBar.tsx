@@ -14,11 +14,13 @@ import {
   selectionZ,
   sitOnBottom,
   withSelectionZ,
-  type ZRef,
 } from "../state/arrangeParts";
 import { usePartTurns } from "./partTurns";
 import { ANCHORS } from "../state/anchors";
-import { turnLabel } from "../model/turnRings";
+import { setRotating, setSitting, rotateState } from "../state/rotateMode";
+import { RotateButton, RotateRow } from "./rotate/RotateTools";
+import { useRotate } from "./rotate/useRotate";
+import { AnchorGrid, Z_REFS, ZRefGrid } from "./rotate/ReferencePoints";
 import { PartFileMenu } from "./PartFileMenu";
 import { hasPart } from "../model/choices";
 import { DRAW_LIMITS, type DrawTool } from "../state/shapes";
@@ -74,13 +76,6 @@ export function StageBar() {
   );
 }
 
-/** The points of the parts' height that Z can be read at: their top, middle or bottom, read from the top. */
-const Z_REFS: { ref: ZRef; label: string }[] = [
-  { ref: "top", label: "the top" },
-  { ref: "middle", label: "the middle" },
-  { ref: "bottom", label: "the bottom" },
-];
-
 /**
  * The tools for editing the drawing, above it: the shapes that can be
  * drawn, what can be done to the selected shapes and parts, and their
@@ -98,16 +93,16 @@ const Z_REFS: { ref: ZRef; label: string }[] = [
 export function ArrangeBar({ design }: { design: Design }) {
   const { project, selection, undo, redo, drawTool, drawOptions } = useApp();
   const dispatch = useDispatch();
-  const [angle, setAngle] = useState(45);
   const [percent, setPercent] = useState(50);
   // A Z typed that the part cannot take is put back to what holds: the field is made anew.
   const [zTyped, setZTyped] = useState(0);
   const [proportional, setProportional] = useState(true);
-  // Where the bar is narrow, turning by an angle and scaling by a percentage wait behind a button.
+  // Where the bar is narrow, scaling by a percentage waits behind a button.
   const [more, setMore] = useState(false);
 
-  // What turns a part is shared with the rings in 3D; the reference point of the box and the point of the height are theirs too.
-  const { parts, alone, grey, anchor, zRef, setAnchor, setZRef, edit, turnAbout, turnZ } = usePartTurns(design);
+  // The reference point of the box and the point of the height are the Rotate mode's too.
+  const { parts, alone, grey, anchor, zRef, setAnchor, setZRef, edit } = usePartTurns(design);
+  const rotate = useRotate(design);
   const withParts = hasPart(design);
   const thickness = project.base.thickness;
   const nothing = selection.length === 0 && parts.length === 0;
@@ -133,6 +128,8 @@ export function ArrangeBar({ design }: { design: Design }) {
   selectionNow.current = { shapes: selection, parts };
   const designNow = useRef(design);
   designNow.current = design;
+  const rotateOff = useRef(rotate.off);
+  rotateOff.current = rotate.off;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -157,6 +154,14 @@ export function ArrangeBar({ design }: { design: Design }) {
       }
       // A menu that is open takes the arrows and the other keys for itself.
       if (typing || document.querySelector("dialog[open]") || target?.closest('[role="menu"]')) return;
+      // R turns the Rotate mode on and off, but not where a small form is open, and on only where something can be turned.
+      if (key === "r" && !command && !e.altKey) {
+        if (e.repeat || target?.closest('[role="dialog"]')) return;
+        e.preventDefault();
+        const { on } = rotateState();
+        if (on || !rotateOff.current) setRotating(!on);
+        return;
+      }
       const step = e.shiftKey ? 0.1 : 1;
       const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
       if (moves[e.key]) {
@@ -173,8 +178,10 @@ export function ArrangeBar({ design }: { design: Design }) {
         e.preventDefault();
         actions.current.remove();
       } else if (e.key === "Escape") {
-        // Escape puts a drawing tool away; without one it clears the selection.
+        // Escape puts a drawing tool away, then the pick of a face, then the Rotate mode; without any it clears the selection.
         if (drawing.current) dispatch({ type: "setDrawTool", tool: null });
+        else if (rotateState().sitting) setSitting(false);
+        else if (rotateState().on) setRotating(false);
         else dispatch({ type: "setSelection", ids: [] });
       } else if (command && key === "a") {
         e.preventDefault();
@@ -222,26 +229,8 @@ export function ArrangeBar({ design }: { design: Design }) {
             </button>
           ))}
         </span>
-        <span className="tool-group" aria-label="Turn">
-          {withParts && (
-            <>
-              <span className="axis-name" aria-hidden="true">X</span>
-              {tool("turnLeft", turnLabel("x", 1), () => turnAbout("x", 1), nothing, "", grey.turnXY)}
-              {tool("turnRight", turnLabel("x", -1), () => turnAbout("x", -1), nothing, "", grey.turnXY)}
-              <span className="axis-name" aria-hidden="true">Y</span>
-              {tool("turnLeft", turnLabel("y", 1), () => turnAbout("y", 1), nothing, "", grey.turnXY)}
-              {tool("turnRight", turnLabel("y", -1), () => turnAbout("y", -1), nothing, "", grey.turnXY)}
-              <span className="axis-name" aria-hidden="true">Z</span>
-            </>
-          )}
-          {tool("turnLeft", withParts ? turnLabel("z", 1) : "Turn left by 90°", () => turnZ(90), nothing)}
-          {tool("turnRight", withParts ? turnLabel("z", -1) : "Turn right by 90°", () => turnZ(-90), nothing)}
-          <span className="tool-number">
-            <NumberField label="Turn left by" unit="°" min={-360} max={360} value={angle} onChange={(v) => v !== undefined && setAngle(v)} />
-            <button type="button" disabled={nothing || angle % 360 === 0} onClick={() => turnZ(angle)}>
-              Turn
-            </button>
-          </span>
+        <span className="tool-group" role="group" aria-label="Turn">
+          <RotateButton rotate={rotate} />
         </span>
         <span className="tool-group" aria-label="Mirror">
           {tool("mirrorX", "Mirror left to right", () => dispatch({ type: "editDrawing", update: (p) => mirrorProject(p, selection, "x") }), none, "", grey.mirror)}
@@ -261,7 +250,7 @@ export function ArrangeBar({ design }: { design: Design }) {
           {tool("remove", `Delete ${count} (Delete)`, remove, nothing, " danger", refused)}
           {alone && <PartFileMenu design={design} model={alone} />}
         </span>
-        <button type="button" className="tool more-toggle" aria-pressed={more} aria-label="More: turn by an angle, scale by a percentage" title="More: turn by an angle, scale by a percentage" onClick={() => setMore(!more)}>
+        <button type="button" className="tool more-toggle" aria-pressed={more} aria-label="More: scale by a percentage" title="More: scale by a percentage" onClick={() => setMore(!more)}>
           <ToolIcon name="more" />
         </button>
       </div>
@@ -280,13 +269,12 @@ export function ArrangeBar({ design }: { design: Design }) {
             </span>
           </div>
         )}
-        {/* Always there, so that the bar keeps its height: empty without a selection, and out of sight under a drawing tool's options. */}
-        <div className={`tool-row numbers${active ? " unseen" : ""}`} inert={active !== undefined} title={box ? undefined : withParts ? "Select a shape or a part to see and type its place and size" : "Select a shape to see and type its place and size"}>
-          <span className="anchor" role="radiogroup" aria-label="Reference point" title="The point of the selection that X and Y are of, and that stays put when it is resized">
-            {ANCHORS.map((point, i) => (
-              <button key={i} type="button" role="radio" aria-checked={anchor === i} aria-label={`Measure and resize from ${point.label}`} title={`X and Y are of ${point.label}; resizing keeps it in place`} onClick={() => setAnchor(i)} />
-            ))}
-          </span>
+        {/* In the Rotate mode, the angles in place of the place and the size. */}
+        {rotate.on && !active && <RotateRow rotate={rotate} withParts={withParts} />}
+        {/* Always there, so that the bar keeps its height: empty without a selection, and out of sight under a drawing tool's options
+            or the Rotate mode's angles. */}
+        <div className={`tool-row numbers${active || rotate.on ? " unseen" : ""}`} inert={active !== undefined || rotate.on} title={box ? undefined : withParts ? "Select a shape or a part to see and type its place and size" : "Select a shape to see and type its place and size"}>
+          <AnchorGrid anchor={anchor} setAnchor={setAnchor} />
           <span className="number-pair" title={box ? `Where ${ANCHORS[anchor].label} of the selection is, from the stock's bottom-left corner` : undefined}>
             <NumberField
               deferred
@@ -309,11 +297,7 @@ export function ArrangeBar({ design }: { design: Design }) {
           </span>
           {withParts && (
             <span className="number-pair" title={z !== null ? `Where ${Z_REFS.find((r) => r.ref === zRef)!.label} of the part is: 0 at the stock's top, less below it` : "Z is of a part: select one"}>
-              <span className="anchor z-anchor" role="radiogroup" aria-label="Z reference point" title="The point of the part's height that Z is of">
-                {Z_REFS.map(({ ref, label }) => (
-                  <button key={ref} type="button" role="radio" aria-checked={zRef === ref} aria-label={`Z of ${label}`} title={`Z is of ${label} of the part`} onClick={() => setZRef(ref)} />
-                ))}
-              </span>
+              <ZRefGrid zRef={zRef} setZRef={setZRef} />
               <NumberField
                 key={zTyped}
                 deferred

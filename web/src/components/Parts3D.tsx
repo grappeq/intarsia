@@ -11,7 +11,7 @@ import { rimReachAt, aimOffered, aimPassed, aimPointed, aimWords, faceTable, fac
 import type { PartFace } from "../model/reader";
 import { capLooks, givingWay, partColour, rimLooks, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
-import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pressTracker, ringOff, ringRadius, swingPose, TURN_MS, turnLabel, type Axis, type V3 } from "../model/turnRings";
+import { pickAction, pressTracker } from "../model/turnRings";
 import { useParts, useShownParts } from "../model/useOutlines";
 import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
@@ -26,14 +26,13 @@ import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { bringsUp } from "../state/bringUp";
 import { bringAsk } from "../state/bringAsk";
-import { usePartTurns } from "./partTurns";
+import { rotateScene } from "./rotate/scene3d";
+import { useRotate } from "./rotate/useRotate";
+import { tookClick } from "../state/rotateMode";
 import type { KeptCamera } from "./Viewer3D";
 
 /** The plain colour of a part where the page sets none: a neutral grey, far from the blue of what is picked. It stands in for another on a stock too near it. */
 const PART = PART_GREY.light;
-
-/** The colours of the rings, as the drawing's origin marker has them: X red, Y green, Z blue. The page's own where it sets them. */
-const AXIS_COLOURS: Record<Axis, [string, string]> = { x: ["--axis-x", "#c0392b"], y: ["--axis-y", "#1d8a4c"], z: ["--axis-z", "#2f5fd0"] };
 
 /** What the scene reads of the page while it lives, set anew with each draw of the component. */
 interface Live {
@@ -66,21 +65,15 @@ interface Live {
   fileOf: (id: number) => { part: object; body: number | undefined } | undefined;
   thickness: number;
   pickable: (id: number) => boolean;
-  /** The part whose rings are drawn: one part alone selected while the drawing is edited. */
-  ringsFor: number | null;
   /** The parts shown as selected. */
   chosen: ReadonlySet<number>;
-  /** Why the X and Y rings are greyed, or null. */
-  greyXY: string | null;
+  /** The Rotate mode as the page has it: its rings, and what they turn. */
+  rotate: ReturnType<typeof useRotate>;
+  design: Design;
+  stock: [number, number, number];
   dispatch: (action: Action) => void;
-  turnAbout: (axis: "x" | "y", sign: 1 | -1) => void;
-  turnZ: (degrees: number) => void;
   /** The part as it is placed now, or undefined. */
   model: (id: number) => PlacedModel | undefined;
-  /** The part as the real turn would leave it: the toolbar's functions, with the point it keeps in place. */
-  after: (id: number, axis: Axis, sign: 1 | -1) => PlacedModel | undefined;
-  /** Whether the part's shapes are being written. */
-  writing: (model: PlacedModel) => boolean;
   /** A face of a part that no side reaches, asked to be shown: its triangles are lit as pointed at. */
   marked: { model: number; face?: number } | null;
   /** Opens "Bring this face up" at a place in the window, for a face looking out as `normal` in the view. */
@@ -93,14 +86,12 @@ interface Live {
 /** What the component can ask of the scene it has made. */
 interface Scene {
   sync: () => void;
-  /** Called when the part or its writing has changed: puts a swung part back if its turn came to nothing. */
-  settle: () => void;
   /** Puts the pose of a swing back to none, where no swing is live. */
   resetPose: () => void;
 }
 
 interface Props {
-  /** The drawing: its parts can be clicked in the view, and turned by the rings round the selected one. */
+  /** The drawing: its parts can be clicked in the view, and turned in the Rotate mode. */
   design: Design;
   /** The stock's size along X and Y and its thickness, mm. */
   stock: [number, number, number];
@@ -130,7 +121,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const read = useParts(models);
   const active = project.steps.find((j) => j.id === activeStepId);
   const picked: Picked = active ? stepPicked(active) : { ids: selection, levels: selectedLevels };
-  const turns = usePartTurns(design);
+  const rotate = useRotate(design);
   // The side the view shows: the part, its shapes and their tags as the material lies when that side is up. Not while the drawing is edited.
   const pick = usePickView(true);
   const lay = arranging ? null : pick.lie;
@@ -159,7 +150,6 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   // The menu a right click or a long press on a face of a part opens: "Bring this face up".
   const [faceMenu, setFaceMenu] = useState<FaceMenuAt | null>(null);
   const closeFaceMenu = useCallback(() => setFaceMenu(null), []);
-  const ringsFor = arranging && turns.alone ? turns.alone.id : null;
   // The camera of an open turn: the one kept from before it was opened, and where the camera is now (the user's own zoom and orbit).
   const turnCam = useRef<{ saved: CameraKept | null; now: { position: [number, number, number]; target: [number, number, number] } | null }>({ saved: null, now: null });
   // Whether a swing is going on: a change of it makes this drawn again, so that the pose is put back after React has committed.
@@ -195,28 +185,22 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     },
     thickness,
     pickable: (id) => partPickable(design, id),
-    ringsFor,
-    chosen: new Set(arranging ? turns.parts : []),
-    greyXY: turns.grey.turnXY,
+    chosen: new Set(arranging ? rotate.parts : []),
+    rotate,
+    design,
+    stock: [width, depth, thickness],
     dispatch,
-    turnAbout: turns.turnAbout,
-    turnZ: turns.turnZ,
     model: (id) => models.find((one) => one.id === id),
-    after: (id, axis, sign) => partAfterTurn(design, id, axis, sign, turns.at, turns.zRef),
-    writing: turns.isWriting,
     marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
     askFace: (x, y, normal) => bringsUp(project) && setFaceMenu({ x, y, direction: firstDirection(lay, normal) }),
     // While the open turn asks for a face to bring up: the face clicked goes to it, as a direction of the material as it first lay.
     bringing: () => turnOpen && activeStepId !== null && bringAsk.stepId() === activeStepId,
     bringFace: (normal) => bringAsk.take(firstDirection(lay, normal)),
   };
-  // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
-  // without making the scene anew.
-  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tagsShown.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}|${marked?.model}:${marked?.face}`;
+  // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what the Rotate mode turns, is
+  // drawn without making the scene anew.
+  const looks = `${arranging}|${rotate.parts.join(",")}|${rotate.shapes.join(",")}|${rotate.off}|${rotate.turned?.pivot.join(",")}|${rotate.turned?.stamp}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tagsShown.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}|${marked?.model}:${marked?.face}`;
   useEffect(() => view.current?.sync(), [looks, lied, read]);
-  // A turn that has come to nothing, or is done being written, leaves the swung part to be put back, or to the scene made anew.
-  const writingNow = ringsFor !== null && turns.alone ? turns.isWriting(turns.alone) : false;
-  useEffect(() => view.current?.settle(), [design.models, writingNow]);
 
   useEffect(() => {
     const el = host.current;
@@ -520,56 +504,25 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       renderer.render(scene, camera);
       placeTags();
     };
-    // Set below: the arrows are put where the camera now sees them.
-    let onCamera: () => void = () => undefined;
     controls.addEventListener("change", () => {
-      onCamera();
       markCamera();
       if (keepCamera && userMoved && !turnOpen) {
         keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
       }
       render();
     });
-    // The rings round the part that is selected alone, to turn it by, and the arrows on them.
-    interface Handle {
-      mesh: THREE.Mesh;
-      axis: Axis;
-      sign: 1 | -1;
-      off: string | null;
-      material: THREE.MeshBasicMaterial;
-      base: THREE.Color;
-    }
-    const gizmo = new THREE.Group();
-    world.add(gizmo);
-    let handles: Handle[] = [];
-    let hovered: Handle | null = null;
-    // A swing that is made and waits to land: the part it was of as it was placed, and when it was to be put back if nothing came of it.
-    let pending: { id: number; model: PlacedModel | undefined; rest: THREE.Vector3; mesh: THREE.Mesh; check: number } | null = null;
-    // A swing that is going on, and the turn it owes once it is over, made at once if the scene is made anew before.
-    let owed: (() => void) | null = null;
-    const boxes = new Map<number, ReturnType<typeof boxOfPart>>();
-    const boxOf = (id: number) => {
-      let box = boxes.get(id);
-      const part = shown.current.find((one) => one.id === id);
-      if (!box && part) boxes.set(id, (box = boxOfPart(part)));
-      return box;
-    };
-    const style = getComputedStyle(el);
-    const axisColour = (axis: Axis) => style.getPropertyValue(AXIS_COLOURS[axis][0]).trim() || AXIS_COLOURS[axis][1];
-    const clearGizmo = () => {
-      for (const child of [...gizmo.children]) {
-        gizmo.remove(child);
-        child.traverse((object) => {
-          const item = object as THREE.Mesh;
-          item.geometry?.dispose();
-          (item.material as THREE.Material | undefined)?.dispose();
-        });
-      }
-      handles = [];
-      hovered = null;
-    };
-    let turning = false;
-    let ringR = 1;
+    // The Rotate mode's rings and handles, which take the pointer before the view does.
+    const spin = rotateScene({
+      el,
+      canvas: renderer.domElement,
+      camera,
+      controls,
+      world,
+      meshes: partMeshes,
+      tip: () => tip.current,
+      live: () => ({ rotate: live.current.rotate, design: live.current.design, stock: live.current.stock, facesOf: live.current.facesOf }),
+      render,
+    });
     const sync = () => {
       const now = live.current;
       for (const [id, mesh] of partMeshes) {
@@ -581,64 +534,15 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       }
       drawCaps();
       makeTags();
-      clearGizmo();
-      const box = now.ringsFor !== null ? boxOf(now.ringsFor) : undefined;
-      if (box) {
-        const radius = ringRadius(box.half);
-        const tube = radius * 0.018;
-        gizmo.position.set(...box.centre);
-        ringR = radius;
-        for (const axis of AXES) {
-          const off = ringOff(axis, now.greyXY);
-          const colour = new THREE.Color(axisColour(axis));
-          const faded = off !== null;
-          const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(radius, tube, 10, 96),
-            new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: faded ? 0.25 : 0.85, depthTest: false }),
-          );
-          // The torus lies about Z; the others are laid down to lie about X and Y.
-          if (axis === "x") ring.rotation.y = Math.PI / 2;
-          if (axis === "y") ring.rotation.x = Math.PI / 2;
-          ring.renderOrder = 3;
-          gizmo.add(ring);
-          for (const sign of [1, -1] as const) {
-            const material = new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: faded ? 0.25 : 1, depthTest: false });
-            const arrow = new THREE.Mesh(new THREE.ConeGeometry(tube * 3.6, tube * 10, 16), material);
-            arrow.renderOrder = 4;
-            gizmo.add(arrow);
-            handles.push({ mesh: arrow, axis, sign, off, material, base: colour });
-          }
-        }
-      }
-      gizmo.visible = !turning;
-      placeArrows();
-      render();
+      spin.draw();
     };
-    // Each arrow lies on its ring near the point that faces the camera as it is now, so that it is in reach from any side.
-    const placeArrows = () => {
-      if (handles.length === 0) return;
-      const to = camera.position.clone().sub(gizmo.position).normalize();
-      for (const axis of AXES) {
-        for (const spot of handleSpots(axis, [to.x, to.y, to.z])) {
-          const handle = handles.find((h) => h.axis === axis && h.sign === spot.sign);
-          if (!handle) continue;
-          handle.mesh.position.set(spot.point[0] * ringR, spot.point[1] * ringR, spot.point[2] * ringR);
-          handle.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...spot.tangent));
-        }
-      }
-    };
-    onCamera = placeArrows;
 
-    // What is under the pointer: an arrow first, since it is drawn over the part, then a part.
+    // What is under the pointer.
     const raycaster = new THREE.Raycaster();
-    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number; at?: [number, number, number]; reach?: number; normal?: Vec3 } => {
+    const look = (e: { clientX: number; clientY: number }): { part: number | null; triangle: number; at?: [number, number, number]; reach?: number; normal?: Vec3 } => {
       const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return { handle: null, part: null, triangle: -1 };
+      if (rect.width === 0 || rect.height === 0) return { part: null, triangle: -1 };
       raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
-      if (gizmo.visible) {
-        const hit = raycaster.intersectObjects(handles.map((h) => h.mesh), false)[0];
-        if (hit) return { handle: handles.find((h) => h.mesh === hit.object) ?? null, part: null, triangle: -1 };
-      }
       const hit = raycaster.intersectObjects([...partMeshes.values()], false)[0];
       const part = hit ? ([...partMeshes].find(([, mesh]) => mesh === hit.object)?.[0] ?? null) : null;
       // The triangle hit, by its place in the part's mesh, which is the file's order: what tells the face; and where on it, in the
@@ -648,7 +552,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const reach = hit ? rimReachAt(depth, camera.fov, rect.height, raycaster.ray.direction.z) : undefined;
       // Where the face looks out: the way its triangle faces, turned toward the eye that saw it, since its winding is not trusted.
       const out = hit?.face ? hit.face.normal.clone().multiplyScalar(hit.face.normal.dot(raycaster.ray.direction) > 0 ? -1 : 1) : undefined;
-      return { handle: null, part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
+      return { part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
     };
     // What the pointer is on while shapes are picked, and whether this view said so to the page.
     let pointedHere = false;
@@ -660,7 +564,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
 
     const hover = (e: PointerEvent) => {
-      const { handle, part, triangle, at, reach } = turning ? { handle: null, part: null, triangle: -1, at: undefined, reach: undefined } : look(e);
+      if (spin.hover(e)) return;
+      const { part, triangle, at, reach } = look(e);
       const canvas = renderer.domElement;
       const now = live.current;
       // While shapes are picked: what the face under the pointer is picked as, or why it is none.
@@ -670,10 +575,6 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         ? part !== null
           ? "crosshair"
           : ""
-        : handle
-        ? handle.off
-          ? "not-allowed"
-          : "pointer"
         : part !== null && now.editing && now.pickable(part)
           ? "pointer"
           : aim
@@ -682,7 +583,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
               : "not-allowed"
             : "";
       const words = tip.current;
-      const said = handle ? (handle.off ?? turnLabel(handle.axis, handle.sign)) : aim && part !== null ? aimWords(aim, pickOf(part)?.regions ?? [], now.model(part)?.name, now.thickness, "target" in aim && targetPicked(aim.target, now.picked, pickOf(part)?.outline)) : null;
+      const said = aim && part !== null ? aimWords(aim, pickOf(part)?.regions ?? [], now.model(part)?.name, now.thickness, "target" in aim && targetPicked(aim.target, now.picked, pickOf(part)?.outline)) : null;
       if (words) {
         words.hidden = said === null;
         if (said !== null) {
@@ -691,13 +592,6 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
           words.style.left = `${e.clientX - rect.left + 14}px`;
           words.style.top = `${e.clientY - rect.top + 14}px`;
         }
-      }
-      if (handle !== hovered) {
-        // Brightened while the pointer is on it, unless it is greyed.
-        if (hovered) hovered.material.color.copy(hovered.base);
-        if (handle && !handle.off) handle.material.color.copy(handle.base).lerp(new THREE.Color("#ffffff"), 0.45);
-        hovered = handle;
-        render();
       }
     };
     let moveFrame = 0;
@@ -711,79 +605,17 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       point(null);
       renderer.domElement.style.cursor = "";
       if (tip.current) tip.current.hidden = true;
-      if (hovered) hovered.material.color.copy(hovered.base);
-      hovered = null;
       render();
     };
 
-    // A handle turns its part: the part is seen to swing a quarter, and then the turn is made, as the toolbar makes it. The swing ends
-    // where the real turn puts the part, so that it does not jump when the part is made anew.
-    let swing = 0;
-    const putBack = () => {
-      if (!pending) return;
-      window.clearTimeout(pending.check);
-      pending.mesh.quaternion.set(0, 0, 0, 1);
-      pending.mesh.position.copy(pending.rest);
-      pending = null;
-      turning = false;
-      sync();
-    };
-    // Whether a turn that is made has come to nothing: the part is as it was and is not being written. Until then the part stays as it
-    // swung; if the part is made anew, so does the scene, and nothing is put back.
-    const settle = () => {
-      if (!pending) return;
-      const now = live.current.model(pending.id);
-      if (now !== pending.model && JSON.stringify(now) !== JSON.stringify(pending.model)) return;
-      if (now && live.current.writing(now)) return;
-      putBack();
-    };
-    const turn = (handle: Handle) => {
-      const id = live.current.ringsFor;
-      const mesh = id === null ? undefined : partMeshes.get(id);
-      const { axis, sign } = handle;
-      const make = () => {
-        owed = null;
-        if (live.current.ringsFor !== id) return putBack();
-        if (axis === "z") live.current.turnZ(sign * 90);
-        else live.current.turnAbout(axis, sign);
-        // The change is seen to be made, or not, a moment after: the page is drawn again with the part and its writing.
-        if (pending) pending.check = window.setTimeout(settle, 50);
-      };
-      if (id === null || !mesh || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return make();
-      const from = live.current.model(id);
-      const end = live.current.after(id, axis, sign);
-      if (!from || !end) return make();
-      const [c0, c1] = [partBox3(from).centre, partBox3(end).centre];
-      turning = true;
-      gizmo.visible = false;
-      if (tip.current) tip.current.hidden = true;
-      const rest = mesh.position.clone();
-      const corner: V3 = [rest.x, rest.y, rest.z];
-      pending = { id, model: from, rest, mesh, check: 0 };
-      const place = (t: number) => {
-        const pose = swingPose(axis, sign, c0, c1, corner, t);
-        mesh.quaternion.set(...pose.quaternion);
-        mesh.position.set(...pose.position);
-        render();
-      };
-      const began = performance.now();
-      owed = make;
-      const step = (now: number) => {
-        const t = Math.min(1, (now - began) / TURN_MS);
-        place(t);
-        if (t < 1) swing = requestAnimationFrame(step);
-        else make();
-      };
-      swing = requestAnimationFrame(step);
-    };
-    view.current = { sync, settle, resetPose: () => undefined };
+    view.current = { sync, resetPose: () => undefined };
 
     const press = pressTracker();
     // "Bring this face up": a right click on a face of a part, or a finger held on it, opens the menu. Not while the drawing is edited.
     const askAt = (e: { clientX: number; clientY: number }): boolean => {
-      if (turning || live.current.editing) return false;
-      const { handle, part, normal } = look(e);
-      if (handle || part === null || !normal) return false;
+      if (live.current.editing) return false;
+      const { part, normal } = look(e);
+      if (part === null || !normal) return false;
       live.current.askFace(e.clientX, e.clientY, normal);
       return true;
     };
@@ -820,14 +652,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         held = false;
         return;
       }
-      if (!ended || turning) return;
-      const { handle, part, triangle, at, reach, normal } = look(e);
+      // A click while a face to sit on is picked is the mode's.
+      if (!ended || tookClick(e) || spin.picking()) return;
+      const { part, triangle, at, reach, normal } = look(e);
       if (live.current.bringing()) {
         if (!ended.moved && part !== null && normal) live.current.bringFace(normal);
-        return;
-      }
-      if (handle) {
-        if (!ended.moved && !handle.off && live.current.editing) turn(handle);
         return;
       }
       const now = live.current;
@@ -839,9 +668,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     // Two clicks on a part while shapes are picked take it whole, by its outline, with all its levels.
     const onDouble = (e: MouseEvent) => {
-      if (live.current.editing || live.current.bringing() || turning) return;
-      const { handle, part } = look(e);
-      if (handle || part === null || !live.current.pickable(part)) return;
+      if (live.current.editing || live.current.bringing()) return;
+      const { part } = look(e);
+      if (part === null || !live.current.pickable(part)) return;
       const action = wholeAction(live.current.regionsOf(part), live.current.yields);
       if (action) live.current.dispatch(action);
     };
@@ -942,10 +771,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       view.current = null;
       unsubscribe();
       cancelAnimationFrame(moveFrame);
-      cancelAnimationFrame(swing);
-      // A swing the scene is made anew in the middle of is not dropped: the turn is made at once.
-      owed?.();
-      if (pending) window.clearTimeout(pending.check);
+      spin.dispose();
       scheme?.removeEventListener?.("change", sync);
       canvas.removeEventListener("pointercancel", onCancel);
       canvas.removeEventListener("dblclick", onDouble);

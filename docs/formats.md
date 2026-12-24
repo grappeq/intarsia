@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 25 and the tool library format at version 4. They may still change until the
+is at version 26 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,12 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 25** is the current one. The stock may be a bar on the machine's 4th axis
+**Version 26** is the current one. A placed part may be turned by any angle: it then has a
+`tilt` (see Model below). Nothing in an older file changes: none of its parts has one. The
+version is raised so that an older app does not leave the tilt out and cut the part as it is
+not.
+
+Version 25: the stock may be a bar on the machine's 4th axis
 (`base.held`, with `bar`, `inChuck` and `tailstock`), a turn may be to an angle there (`to`,
 see the turn's `task` below), and the machine may say its 4th-axis module's sizes (`axis`).
 Nothing in an older file changes: its stock is held on the bed, where none of these is
@@ -726,10 +731,11 @@ below. What is here is which model it is and how the part sits.
 | `name` | yes | The name of the file it was read from. Not empty, not spaces alone, and at most 255 characters. |
 | `body` | no | Which body of the file, counted from 0 in the file's order. Missing for all of its bodies together. `at` and `size` are then of that body alone. |
 | `up` | yes | Which side of the model is up in the stock, by the axes of its file: `+z`, `-z`, `+y`, `-y`, `+x` or `-x`. A STEP file does not say. Each side has its one turn: see below. |
+| `tilt` | no | `[x, y]`: how far the part is turned about the stock's X and then about Y once it stands `up`, before `turn`, degrees, each from -360 to 360. Only of a part with none of its sides squarely up, with `up` `+z`: see below. Missing for none. |
 | `turn` | no | How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above, from -360 to 360. Default 0; not written when 0. |
 | `at` | yes | Where the part lies: the lower left corner of the box round the part's own box, turned as the part is, in mm from the stock's lower left corner, each within 100000 mm of it. It is in the stock's millimetres as they are: the design's `scale` and `mirror` are of its regions alone. |
 | `lift` | no | How far the part's bottom is above the stock's bottom, mm, from 0 to 100000. Default 0, a part that stands on the stock's bottom, which a cut right through the stock frees at its true size; not written when 0. |
-| `size` | yes | The size of the box round the part as it stands with `up` up, before it is turned by `turn`: along x, along y, and its height, mm, each from 0.001 to 100000. It follows from the model, `body` and `up`, and whoever changes one of them writes it anew. Kept so that the project says how large its part is where the model is not at hand. |
+| `size` | yes | The size of the box round the part's triangles as it stands with `up` up and tilted by `tilt`, before it is turned by `turn`: along x, along y, and its height, mm, each from 0.001 to 100000. It follows from the model, `body`, `up` and `tilt`, and whoever changes one of them writes it anew. Kept so that the project says how large its part is where the model is not at hand. |
 
 A field of a model that is not in this table is not kept. `models` may be missing, but
 not `null`.
@@ -747,8 +753,20 @@ stands at:
 | `+x` | (-z, y, x) | a quarter turn about the file's y axis |
 | `-x` | (z, y, -x) | a quarter turn the other way about it |
 
+A part turned by any angle says its turn from the file's axes to the stock's as three
+angles: about the stock's X, then its Y, then its Z, right-handed; as matrices,
+`R = Rz(z) · Ry(y) · Rx(x)`. `x` and `y` are its `tilt` and `z` its `turn`. A point of the
+file is stood by `up`, then turned about X by `tilt[0]`, about Y by `tilt[1]`, and about Z
+by `turn`.
+
+Each placing is written one way. A turn that stands one of the six sides squarely up (to
+within 0.000001 degrees) is written with `up` and `turn` and no `tilt`, as before there was a
+tilt. Any other is written with `up` `+z`, `tilt` and `turn`. A `tilt` with another `up`, or
+one that comes to a side squarely up, is refused.
+
 The part is then moved so that the box round it has its lower left corner at `at`, once
-turned by `turn`, and its bottom `lift` above the stock's bottom.
+turned by `turn`, and its bottom `lift` above the stock's bottom. The box round it is that of
+`size`, turned by `turn`.
 
 How a part sits in the stock is not refused when a file is read. The core says of it,
 for the app to show: a part that with its `lift` is higher than the stock is thick does

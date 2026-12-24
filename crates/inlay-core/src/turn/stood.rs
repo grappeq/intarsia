@@ -113,8 +113,7 @@ pub(crate) fn stood(triangles: &[Triangle], faces: Option<&[PartFace]>, placed: 
     let whole: Matrix = [0, 1, 2].map(|i| [0, 1, 2].map(|j| axes[j][i]));
     let turned = |ts: &[Triangle]| -> Vec<Triangle> { ts.iter().map(|t| t.map(|p| times(whole, p))).collect() };
     let (low, high) = extent(&turned(&finite))?;
-    let own = finite.iter().map(|t| t.map(|p| placed.up.stand(p))).collect::<Vec<Triangle>>();
-    let corner = times(whole, placed.up.unstand(extent(&own)?.0));
+    let corner = times(whole, placed.stance().unstand(placed.own_box(&finite)?.0));
     let origin = on_page(rotation, size, Lying::at(angle).size(size, shape))(placing.point([0.0; 3]));
     let faces = faces.map(|faces| {
         let way = |v: Option<P3>| v.map(|v| times(whole, v));
@@ -122,6 +121,7 @@ pub(crate) fn stood(triangles: &[Triangle], faces: Option<&[PartFace]>, placed: 
     });
     let placed = PlacedModel {
         up: crate::project::Up::PlusZ,
+        tilt: None,
         turn: 0.0,
         at: [low[0] + origin[0], low[1] + origin[1]],
         // Inside the bar it is never below the lowest the bar reaches, but

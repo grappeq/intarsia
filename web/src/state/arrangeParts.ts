@@ -17,7 +17,6 @@
 import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
 import { allShapesOf, carrying, partLayer, shapesLost, withFeatures } from "../model/features";
 import { liftedTo, MOST_AWAY, movedBy, movedTo, removeModel, tidyTurn, withModel } from "../model/place";
-import { partTurnedAbout } from "../model/turnAbout";
 import { centreOnBoard, duplicateShapes, emptiedSteps, heldByPart, modelBox, moveOnBoard, placedBox, removeShapes, rotateOnBoard, type Box, type Placed } from "./arrange";
 
 /** Which point of the parts' height Z is of: their top, their middle or their bottom. */
@@ -243,25 +242,6 @@ export function alignHolds(design: Design, parts: readonly number[], thickness: 
     flush: models.every((model) => (model.lift ?? 0) === flushLift(model, thickness)),
     sit: models.every((model) => (model.lift ?? 0) === 0),
   };
-}
-
-/**
- * A part turned a quarter about the stock's X or Y, ↺ for `sign` 1: another side up and its size anew (`partTurnedAbout`). What
- * stays put is the point `anchor` of its box, counted from the box's left and bottom, and the point `ref` of its height, held no
- * lower than the stock's bottom; but a part that stands on the stock's bottom stands on it after the turn too.
- */
-export function partTurnedInPlace(model: PlacedModel, axis: "x" | "y", sign: 1 | -1, anchor: readonly [number, number], ref: ZRef): PlacedModel {
-  const turned = partTurnedAbout(model, axis, sign);
-  const box = (m: PlacedModel): Placed => {
-    const b = partBox(m);
-    return { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1] };
-  };
-  const [x0, y0] = pointOf(box(model), anchor);
-  const [x1, y1] = pointOf(box(turned), anchor);
-  const placed = movedTo(turned, [turned.at[0] + x0 - x1, turned.at[1] + y0 - y1]);
-  // A part on the stock's bottom stays on it, whatever point of its height Z is of: four turns then come back to where they began.
-  const lift = model.lift ?? 0;
-  return lift === 0 ? placed : liftedTo(placed, lift + zFraction(ref) * (model.size[2] - turned.size[2]));
 }
 
 /** The parts that can be selected whose boxes lie wholly inside a box in the stock's millimetres: left, bottom, right, top. */

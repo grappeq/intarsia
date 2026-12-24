@@ -180,8 +180,9 @@ struct Every {
     unreached: f64,
     /// The part's bottom, mm above the stock's.
     bottom: f64,
-    /// The box round the triangles in the axes of the model's file, which
-    /// keys are taken in: see [`PlacedModel::unplace`].
+    /// The part's own box as it stands, by which a point of it is put back in
+    /// the axes of the model's file, which keys are taken in: see
+    /// [`PlacedModel::unplace`].
     extent: (P3, P3),
 }
 
@@ -208,7 +209,7 @@ fn every_shape(
         bottom: 0.0,
         extent: ([0.0; 3], [0.0; 3]),
     };
-    let Some(extent) = model::extent(&triangles) else {
+    let Some(extent) = placed.own_box(&triangles) else {
         return Ok(none());
     };
     let part = placed.place(&triangles);
@@ -262,6 +263,20 @@ fn every_shape(
         .iter()
         .flat_map(|region| difference(region, model.outline()))
         .collect();
+    // A round way through a tilted part whose wall leans is no hole: drilled
+    // upright, it would leave the hole's axis.
+    let mut leaning: Vec<String> = Vec::new();
+    let mut round_way = |way: &Region| -> Option<f64> {
+        let diameter = round(way)?;
+        if placed.tilt.is_some() {
+            let lean = lean_of_wall(&part, way);
+            if lean > crate::holes::upright_within(placed) {
+                leaning.push(crate::holes::leaning(diameter / 2.0, lean, centre_or_middle(way)));
+                return None;
+            }
+        }
+        Some(diameter)
+    };
     let ways: Vec<Shape> = model::thick(&ways)
         .into_iter()
         .filter(|way| way.area() >= FLOOR_AREA)
@@ -270,7 +285,7 @@ fn every_shape(
             kind: FeatureKind::Area,
             floor: bottom,
             open: false,
-            hole: round(&way).map(|diameter| HoleShape {
+            hole: round_way(&way).map(|diameter| HoleShape {
                 diameter,
                 end: HoleEnd::Through,
                 angle: None,
@@ -308,7 +323,11 @@ fn every_shape(
             notes.extend(seen.notes.iter().cloned());
             (holes, seen)
         }
-        _ => (Vec::new(), crate::edges::Seen::default()),
+        // With faces, a hole that leans is named by its cylinder.
+        _ => {
+            notes.append(&mut leaning);
+            (Vec::new(), crate::edges::Seen::default())
+        }
     };
     // Each level edge with a bevel or a rounding all round: a shape of its
     // own, from the height of the top it is shaped from to its foot. The
@@ -719,9 +738,11 @@ fn centre_or_middle(region: &Region) -> Point {
 /// area whole and `x,y` where the piece's centre of area `at` is in the
 /// axes of the model's file, to a hundredth of a millimetre, as [`key_at`]
 /// gives them: of the two of the file's axes that lie flat once the part
-/// stands, x and y where z is up.
+/// stands, x and y where z is up. Of a tilted part none of them does, and it
+/// is where the centre is along X and Y once the part stands, from the file's
+/// origin: two pieces of one area, which lie at one height, never have one.
 fn piece_key(key: &str, at: Point, floor: f64, placed: &PlacedModel, extent: (P3, P3)) -> String {
-    let (a, b) = across(placed.unplace([at[0], at[1], floor], extent), placed.up);
+    let (a, b) = across(placed.unplace([at[0], at[1], floor], extent), placed);
     format!("{key}{}{},{}", crate::pieces::PIECE, hundredths(a), hundredths(b))
 }
 
@@ -729,14 +750,19 @@ fn piece_key(key: &str, at: Point, floor: f64, placed: &PlacedModel, extent: (P3
 /// that lie across the side stood up, as [`piece_key`] names it, in
 /// hundredths of a millimetre.
 fn file_rank(at: Point, floor: f64, placed: &PlacedModel, extent: (P3, P3)) -> (i64, i64) {
-    let (a, b) = across(placed.unplace([at[0], at[1], floor], extent), placed.up);
+    let (a, b) = across(placed.unplace([at[0], at[1], floor], extent), placed);
     ((a * 100.0).round() as i64, (b * 100.0).round() as i64)
 }
 
 /// Of a point in the model file's axes, the two that lie across the side
-/// `up` stood up: x and y where z is up.
-fn across([x, y, z]: P3, up: crate::project::Up) -> (f64, f64) {
-    match up {
+/// stood up: x and y where z is up. Of a tilted part, x and y of the point as
+/// the part stands: no two points at one height have the same.
+fn across([x, y, z]: P3, placed: &PlacedModel) -> (f64, f64) {
+    if placed.tilt.is_some() {
+        let [x, y, _] = placed.stance().stand([x, y, z]);
+        return (x, y);
+    }
+    match placed.up {
         crate::project::Up::PlusZ | crate::project::Up::MinusZ => (x, y),
         crate::project::Up::PlusY | crate::project::Up::MinusY => (x, z),
         crate::project::Up::PlusX | crate::project::Up::MinusX => (y, z),
@@ -855,6 +881,32 @@ fn round(region: &Region) -> Option<f64> {
     // The reader's corners lie on the circle, and its pieces cut inside it.
     let radius = reach.iter().sum::<f64>() / reach.len() as f64;
     (far - near <= ROUND.max(ROUND_PART * far)).then_some(2.0 * radius)
+}
+
+/// How far the wall of a round way through a part leans from upright, radians,
+/// as the triangles beside its rim say: those near upright with a corner on
+/// the rim. Round it, a wall that leans by a small angle faces up on one side
+/// and down on the other, by a sine that runs from none to the angle's. 0 for
+/// no such wall.
+fn lean_of_wall(part: &[Triangle], way: &Region) -> f64 {
+    /// A way that leans by more is no longer round to a hundredth, however thin the plate.
+    const MOST: f64 = 15.0;
+    let steep = MOST.to_radians().sin();
+    let (mut sum, mut area) = (0.0, 0.0);
+    let (low, high) = bounds(std::slice::from_ref(way));
+    let near = |p: &P3| {
+        (0..2).all(|k| p[k] >= low[k] - ROUND && p[k] <= high[k] + ROUND) && way.distance_to_boundary([p[0], p[1]]) <= ROUND
+    };
+    for t in part {
+        let side = |k: usize| [0, 1, 2].map(|i| t[k][i] - t[0][i]);
+        let n = crate::holes::cross(side(1), side(2));
+        let l = crate::holes::norm(n);
+        if l > 1e-12 && n[2].abs() <= steep * l && t.iter().any(near) {
+            sum += n[2] * n[2] / l;
+            area += l;
+        }
+    }
+    if area > 0.0 { (2.0 * sum / area).sqrt().min(1.0).asin() } else { 0.0 }
 }
 
 /// Which feature of the part a shape is: `{kind}@{x},{y},{z}`, the point
@@ -1015,6 +1067,7 @@ mod tests {
             name: "part.step".into(),
             body: None,
             up,
+            tilt: None,
             turn,
             at,
             lift,
@@ -1466,7 +1519,8 @@ mod tests {
             for (turn, at, lift) in [(0.0, [0.0, 0.0], 0.0), (37.0, [12.0, 30.0], 2.0), (270.0, [5.0, 1.0], 0.5)] {
                 let placed = placing(up, turn, at, lift);
                 let [x, y, z] = placed.place(&[[low, high, point]])[0][2];
-                assert_eq!(piece_key("k", [x, y], z, &placed, (low, high)), want, "{up:?} turned {turn}");
+                let own = placed.own_box(&[[low, high, point]]).unwrap();
+                assert_eq!(piece_key("k", [x, y], z, &placed, own), want, "{up:?} turned {turn}");
             }
         }
     }
@@ -2147,6 +2201,7 @@ mod tried {
             name: "part.step".into(),
             body: None,
             up,
+            tilt: None,
             turn,
             at,
             lift,

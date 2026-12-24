@@ -16,8 +16,8 @@
 //!   keys, on a round bar as on a rectangular one. At 180 they lie on the page
 //!   as the bar then lies, where those of the face first underneath are kept
 //!   as the material first lay. A part turned in its place by an angle that is
-//!   no quarter turn, which an edge has no shapes of, has none at 90 and
-//!   270 degrees either: no step could cut them.
+//!   no quarter turn, or tilted, which an edge has no shapes of, has none at
+//!   90 and 270 degrees either: no step could cut them.
 //! - **At a slant** they are found on the part itself turned
 //!   ([`super::stood`]).
 //! - **Their keys** say the angle ([`super::seen_from`]). What follows it is
@@ -59,6 +59,7 @@ pub fn features_of_direction(
         Some(Ok(lying)) => features_with(triangles, faces, &lying)?,
         Some(Err(Unlaid::TooHigh | Unlaid::Outside)) => return Err(outside(placed, angle)),
         Some(Err(Unlaid::Turned(turn))) => return Err(askew(placed, turn, angle)),
+        Some(Err(Unlaid::Tilted)) => return Err(tilted(placed, angle)),
         None => turned(triangles, faces, placed, size, shape, angle)?,
     };
     let keyed = |key: String| if key.is_empty() { key } else { keyed_at(angle, &key) };
@@ -103,6 +104,15 @@ fn askew(placed: &PlacedModel, turn: f64, angle: Angle) -> String {
         "\"{}\" is turned by {} degrees in its place: its shapes are not cut with the bar turned to {angle}. Turn it by a whole number of quarter turns in its place, or cut it with the bar at another angle.",
         placed.name,
         super::said(turn)
+    )
+}
+
+/// Of a tilted part, with the bar at 90 or 270 degrees: why nothing of it is
+/// cut.
+fn tilted(placed: &PlacedModel, angle: Angle) -> String {
+    format!(
+        "\"{}\" is tilted in its place: its shapes are not cut with the bar turned to {angle}. Stand it with one of its sides squarely up, or cut it with the bar at another angle.",
+        placed.name
     )
 }
 
@@ -164,6 +174,7 @@ fn unlaid(project: &Project, step: &crate::project::Step, lying: Lying) -> Optio
         let why = super::place::lying(placed, lie, size).err()?;
         Some(match (why, lying.angle().filter(|_| project.base.held.on_axis())) {
             (Unlaid::Turned(turn), Some(angle)) => askew(placed, turn, angle),
+            (Unlaid::Tilted, Some(angle)) => tilted(placed, angle),
             _ => why.step_words(placed, lie),
         })
     })

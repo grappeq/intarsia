@@ -23,6 +23,9 @@ import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
 import { createParts, MissingModel, type PartCache } from "./parts";
 import { ANGLE, createReader, DEFLECTION, type ReaderWorker } from "./reader";
+import { turnPart, type About, type PartTurn, type Turning } from "./turnPart";
+import type { Angles } from "./turnAngles";
+import { writing, writingKey } from "./writing";
 
 const reader = createReader(() => new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" }) as unknown as ReaderWorker);
 
@@ -149,6 +152,21 @@ export function writingTo(app: Host): Writing {
 
 /** Writes a part's shapes anew through the core, with `change` made to the part in the same step to undo: see `rewriteShapes`. */
 export const rewriteFeatures = (app: Host, modelId: number, change?: (model: PlacedModel) => PlacedModel): Promise<Written> => rewriteShapes(writingTo(app), modelId, change);
+
+/** What `turnPart` works with in the app: as `writingTo`, with the core's turning of a part about a point. */
+export function turningTo(app: Host): Turning {
+  return {
+    ...writingTo(app),
+    turned: async (model, angles, about, stands) => {
+      const part = await partOf(model.fingerprint);
+      return withGiven((withPart) => core.call("modelTurned", model.fingerprint, model, bodyRange(part, model.body), angles, about, stands, sent(part, withPart)));
+    },
+  };
+}
+
+/** Turns a part of the open project to three angles about a point, as one step to undo, its row saying it is being written: see `turnPart`. */
+export const turnPartIn = (app: Host, modelId: number, angles: Angles, about: About, down?: boolean): Promise<PartTurn> =>
+  writing.during(writingKey(app.state().project.id, modelId), () => turnPart(turningTo(app), modelId, angles, about, down));
 
 /** Looks for a model again whose file has been brought: what could not be had of it is forgotten. */
 export function lookAgain(fingerprint: string): void {

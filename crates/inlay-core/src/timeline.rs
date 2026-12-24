@@ -4249,6 +4249,7 @@ pub(crate) mod tests {
             name: name.into(),
             body: None,
             up: Up::PlusZ,
+            tilt: None,
             turn: 0.0,
             at,
             lift: 0.0,

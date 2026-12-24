@@ -58,7 +58,7 @@ fn a_turn_to_a_slant_is_read_and_written_back() {
         let text = project_to_file_json(&read);
         let written: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written["project"]["steps"][1]["task"], json!({ "type": "turn", "to": kept }), "{given}");
-        assert_eq!(written["formatVersion"], 25);
+        assert_eq!(written["formatVersion"], crate::project::PROJECT_FORMAT_VERSION);
         assert_eq!(project_from_file_json(&text).unwrap(), read);
         assert!(has_slant(&read), "{given}");
     }

@@ -135,3 +135,12 @@ describe("what a 3D view goes on showing", () => {
     expect(keptShown(first, [], 0).parts).toEqual([]);
   });
 });
+
+describe("two tilts whose triangles begin and end alike", () => {
+  it("are told apart by how the part stands", () => {
+    const model = { id: 1, fingerprint: "a".repeat(64), up: "+z" as const, at: [0, 0] as [number, number] };
+    const triangles = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const of = (tilt: [number, number]) => shownKey(shownOf([{ ...model, tilt }], () => ({ outlines: triangles })).parts);
+    expect(of([30, 0])).not.toBe(of([30, 45]));
+  });
+});

@@ -73,6 +73,15 @@ export interface CoreApi {
    */
   modelRefitted(placed: PlacedModel, before: Float32Array, after: Float32Array): PlacedModel;
   /**
+   * The part placed as `placed` says, turned to `angles`, degrees about the stock's X, then Y, then Z from how its file has it,
+   * with the point `about` of it kept where it is: mm from the stock's lower left corner and above its bottom. A part that
+   * `stands` on the bottom stands on it after. `about` in the answer is where the point now is: give it to the next turn about
+   * the same point, so that turns there and back end where they began. Asked as `modelOutline` is.
+   */
+  modelTurned(fingerprint: string, placed: PlacedModel, range: [number, number] | null, angles: [number, number, number], about: [number, number, number], stands: boolean, part?: GivenPart): { placed: PlacedModel; about: [number, number, number] };
+  /** The angles a placing is turned by, as `modelTurned` takes them. */
+  modelAngles(placed: PlacedModel): [number, number, number];
+  /**
    * Which of a part's new shapes each of its old shapes is, as long as `old`: the index in `found` of the shape it is, or null for
    * one the new file does not have. `old` is the part's shapes as the drawing has them, in its order; `found` what
    * `modelFeaturesNoted` gave for the new file. Slice 3.7: the core's `matchFeatures`.

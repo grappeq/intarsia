@@ -364,3 +364,20 @@ describe("an agent and a part's shapes", () => {
     expect(design.layers?.find((l) => l.model === 1)).toMatchObject({ name: "bracket.step", locked: true });
   });
 });
+
+describe("an agent placing a tilted part", () => {
+  it("stands it on a side from its own triangles, with no tilt, and turns it keeping the tilt", async () => {
+    const host = app([part({ body: 0, tilt: [20, 0], size: [80, 60, 31] })]);
+    await run(host, "model_place", { id: 1, turn: 90 });
+    expect(host.now().project.design?.models?.[0]).toMatchObject({ tilt: [20, 0], turn: 90, size: [80, 60, 31] });
+    await run(host, "model_place", { id: 1, sideUp: "+z" });
+    const model = host.now().project.design!.models![0];
+    expect(model).toMatchObject({ up: "+z", body: 0, size: [80, 60, 12], turn: 90 });
+    expect("tilt" in model).toBe(false);
+  });
+
+  it("is refused a side where the part's file is not at hand", async () => {
+    const host = app([part({ fingerprint: "a".repeat(64), tilt: [20, 0] })]);
+    expect((await run(host, "model_place", { id: 1, sideUp: "-z" })).refused).toContain("The side cannot be chosen");
+  });
+});

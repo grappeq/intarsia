@@ -169,13 +169,12 @@ describe("shapes found, put into the project as it is", () => {
 
 describe("a part turned about X or Y, its shapes written anew", () => {
   it("loses the shapes its steps use, whose keys go with the side up, and that is said once, with how to undo it", async () => {
-    const { partTurnedInPlace } = await import("../state/arrangeParts");
     const { lostNotice } = await import("./rewrite");
     const start = opened();
     const pocket = shapesOf(start.design!, 1).find((r) => r.feature!.kind === "area")!.id;
     const withStep = { ...start, steps: [{ id: "s", name: "Pocket", material: "hardwood", regionIds: [pocket], task: { type: "pocket" } }] } as unknown as Project;
     const { to } = app(withStep);
-    const written = await rewriteShapes(to, 1, (m) => partTurnedInPlace(m, "x", 1, [0, 0], "top"));
+    const written = await rewriteShapes(to, 1, (m) => ({ ...m, up: "+y", size: [m.size[0], m.size[2], m.size[1]] }));
     expect(written.how).toBe("written");
     if (written.how !== "written") return;
     expect(written.model.up).toBe("+y");

@@ -1,5 +1,5 @@
 // The point of a part that a turn keeps in place: the toolbar's reference point of its box, and the point of its height Z is of.
-// Kept here, outside any one component, so that the toolbar and the rings in 3D turn a part about the same point.
+// Kept here, outside any one component, so that the toolbar and the Rotate mode's rings turn a part about the same point.
 
 import { useSyncExternalStore } from "react";
 import type { ZRef } from "./arrangeParts";

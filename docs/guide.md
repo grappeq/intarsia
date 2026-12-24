@@ -439,7 +439,7 @@ Changing the selection:
 - Type W or H, or a percentage under "Scale by", which scales what is selected as it is now. "Keep proportions" decides whether the
   other size follows. The small grid of five squares beside it chooses which point of the
   selection stays where it is: a corner, or the middle.
-- Turn it by 90° either way or by any angle, or mirror it.
+- Turn it with **Rotate** (see *Turning* below), or mirror it.
 - Centre it on the stock, across or up and down.
 - Copy it (Ctrl+D): the copy lands to its right.
 - Offset it: the button beside W and H opens a small form, a distance (2 mm to start, at
@@ -482,8 +482,33 @@ one covers another: the app does not cut one around the other. Shapes of one inl
 merged; two inlays over the same material only work cut one after the other, the second into
 the first once it is glued in. There is no snapping or aligning of one part to another.
 
-In a narrow window the toolbar is shorter: turning by a typed angle and scaling by a
-percentage are behind its **⋯** button, and the "mm" after the number boxes is left out.
+In a narrow window the toolbar is shorter: scaling by a percentage is behind its **⋯**
+button, and the "mm" after the number boxes is left out.
+
+### Turning
+
+**Rotate**, the toolbar's button with a cube in a circular arrow, or the R key, turns what is
+selected, parts and drawn shapes. R, the button or Escape ends it; that Escape leaves the
+selection alone.
+
+- **Handles.** A ring about each axis has a round handle to drag, in the drawing and in 3D.
+  Seen from above, the X and Y rings are lines.
+- **Steps.** A drag goes by whole degrees and catches within 3° of every 45°. Shift goes by
+  15°, Ctrl goes free. A label by the handle says the change. Escape while a handle is held
+  puts the drag back.
+- **Fields.** X, Y and Z take the place and the size's row, and any angle can be typed. They
+  are turns about the stock's X, then Y, then Z, from how the part's file has it.
+- **Reference point.** The rings are centred on it and things turn about it. It is taken when
+  Rotate is turned on and when the point or the selection changes, and stays between turns,
+  so that turns there and back end where they began.
+- **On the bottom.** A part that stands on the stock's bottom stands on it after a turn, and
+  none goes below it.
+- **Z only.** Drawn shapes, and several things at once, turn about Z only.
+- **Sit on a face.** In 3D, click a flat face of one part: it is turned the shortest way that
+  puts that face down, onto the stock's bottom.
+- **Shapes.** A part that stands another way has its shapes worked out anew; a step that held
+  one may then find it lost, which a notice says, and undo turns it back. A floor or a hole
+  that ends up tilted is not found as one.
 
 ### Drawing shapes
 
@@ -1029,20 +1054,8 @@ first where it is hidden. On the drawing a part whose layer is hidden is not sel
   0 at the stock's top and less below it, of its top, middle or bottom as its own three
   points choose: a part on the bottom of 12 mm stock is at Z −12 of its bottom. A part
   goes no lower than the bottom. **W**, **H** and **Tall** are shown and not typed.
-- **Turning** reads *about X, Y and Z*. About Z a part turns by quarter turns or by the
-  angle typed, alone or with drawn shapes, which then stay where they lie on it. About X
-  and Y one part alone turns by quarter turns, and its shapes are worked out anew; a step
-  that held one of them may then find it lost, which a notice says, and undo turns it back.
-  What stays put is the chosen point of the box, and for X and Y the chosen point of the
-  part's height too, but a part that stands on the stock's bottom stands on it after. A
-  lifted part that a turn would put under the bottom is held on the bottom, and stays there
-  after: four turns bring a part back to where it began only where none of them held it.
-- **In 3D**, under **Edit**, a click on a part selects it (Shift or Ctrl adds it, a click on
-  nothing clears the selection), and one part alone has three rings round it, red for X,
-  green for Y and blue for Z, each with two arrows on it. A click on an arrow turns the part a
-  quarter the way the arrow points, as the toolbar's button does, and the part is seen to swing
-  round first; hover on an arrow says which turn it is, or why it is greyed. The rings are for
-  the mouse: the toolbar is the way by keyboard.
+- **Turning** is **Rotate** (see *Turning*). A part's row in **Layers** says the side that is
+  up, or its three angles where it is tilted.
 - **Flush with the stock's top** puts each part's top at Z 0; **Sit on the stock's
   bottom** stands it on the bottom. Each is greyed where it is so already. The centre
   buttons centre the whole selection.
@@ -1054,9 +1067,8 @@ first where it is hidden. On the drawing a part whose layer is hidden is not sel
   older app), and the choice of body where the file has several.
 
 Mirror, scale, the size fields and **Keep only** are greyed while a part is in the
-selection, and turning about X and Y while it holds more than one part or drawn shapes,
-while the STEP file is not read, and while the shapes are being written: the title says
-why. In **Layers** a part's row is the part: its name, how many shapes it has, and its eye,
+selection. Rotate is greyed for a part alone while its STEP file is not read and while its
+shapes are being written: the title says why. In **Layers** a part's row is the part: its name, how many shapes it has, and its eye,
 which hides or shows it. The chevron before it opens the row on its size, where it lies in
 one line, its marks and what the stock came to for it; a part selected alone has its row
 opened, and several rows may be open. Closed, the row of a part with something to mend has a
@@ -1130,7 +1142,7 @@ that are alike and cut alike, and an edit of it is an edit of them all (below):
 - "nothing to cut", with why when you point at it: such a shape is left out, and the file
   says so;
 - "was 5", "was through" or "was 2 to 5 mm" after the numbers, where the shape is cut
-  otherwise than when the step was last generated, as when the part's file, its side up,
+  otherwise than when the step was last generated, as when the part's file, its side up or angles,
   a start or an end typed or the stock's thickness changed since; a chamfer's row says
   "changed", with what it was when you point at it. The step's line in the list says
   "changed" too. A shape added to the step since, or one that had nothing to cut then and
@@ -1427,7 +1439,7 @@ for a chamfer to bevel:
   **Write the shapes anew**, under **Its file**, finds them.
 
 **New version of the file…**, under **Its file** with the part selected in Edit, brings a changed STEP file of it. The part
-keeps its side up, turn, lift and body, and is placed so that the file's origin stays where
+keeps its side up or angles, turn, lift and body, and is placed so that the file's origin stays where
 it was on the stock; where the new file has no such body, the part is all of it, and the
 notice says so. Its shapes are worked out anew and matched to the old ones: a shape found
 again keeps its number, and a step that holds it cuts it as the new file has it. A shape not

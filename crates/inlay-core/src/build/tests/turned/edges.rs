@@ -138,6 +138,7 @@ fn seen(turn: f64) -> PlacedModel {
         name: "plate.step".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn,
         at: [18.0, 9.0],
         lift: 0.0,

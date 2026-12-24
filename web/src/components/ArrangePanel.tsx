@@ -5,6 +5,7 @@ import { sized } from "../state/axis";
 import { pickable } from "../state/layers";
 import { partsIn, partsKept, selectionWords } from "../state/arrangeParts";
 import { useApp, useDispatch } from "../state/store";
+import { useRotateState } from "../state/rotateMode";
 import { keysFor } from "./editKeys";
 import { KeysHelp } from "./KeysHelp";
 import { NumberField } from "./NumberField";
@@ -18,6 +19,7 @@ const mm = (v: number) => Math.round(v * 100) / 100;
  * selecting works, and the stock. The tools themselves are above the drawing.
  */
 export function ArrangePanel({ design }: { design: Design }) {
+  const rotating = useRotateState().on;
   const { project, selection, selectedParts, drawTool } = useApp();
   const dispatch = useDispatch();
   const [margin, setMargin] = useState(5);
@@ -105,7 +107,7 @@ export function ArrangePanel({ design }: { design: Design }) {
 
         <section>
           <h3>Mouse and keys</h3>
-          <KeysHelp only={keysFor(drawTool, selection.length + parts)} />
+          <KeysHelp only={keysFor(drawTool, selection.length + parts, rotating)} />
         </section>
       </div>
       <div className="generate-bar arrange-bar">

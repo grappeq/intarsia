@@ -140,16 +140,13 @@ export function FilletIcon() {
 const ARRANGE_ICONS = {
   undo: <path d="M7 5L3 9l4 4M3 9h9a5 5 0 0 1 0 10h-2" transform="translate(0 -2)" />,
   redo: <path d="M13 5l4 4-4 4M17 9H8a5 5 0 0 0 0 10h2" transform="translate(0 -2)" />,
-  turnLeft: (
+  // A cube in a circular arrow: the Rotate mode.
+  rotate: (
     <>
-      <path d="M4 9a6 6 0 1 1 2 6.5" />
-      <path d="M4 4.5V9h4.5" />
-    </>
-  ),
-  turnRight: (
-    <>
-      <path d="M16 9a6 6 0 1 0-2 6.5" />
-      <path d="M16 4.5V9h-4.5" />
+      <path d="M10 5.8l3.7 2.1v4.2L10 14.2l-3.7-2.1V7.9z" fill="currentColor" fillOpacity=".25" />
+      <path d="M6.3 7.9L10 10l3.7-2.1M10 10v4.2" />
+      <path d="M17.5 7.2A8 8 0 1 0 17.5 12.8" />
+      <path d="M17.9 2.9v4.4h-4.4" />
     </>
   ),
   mirrorX: (

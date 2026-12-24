@@ -82,6 +82,7 @@ pub(super) fn upright(part: &[Triangle]) -> PlacedModel {
         name: "plate.step".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn: 17.0,
         at: [18.0, 9.0],
         lift: 1.5,

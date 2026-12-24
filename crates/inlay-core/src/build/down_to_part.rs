@@ -1,4 +1,5 @@
 use super::*;
+use crate::geom::boolean::union_by_twos;
 
 /// One outline a pocket clears down to the part: its part's levels, and the
 /// areas of those asked for, kept within the stock and off the other parts.
@@ -251,7 +252,7 @@ pub(super) fn down_to_the_part_plan<'m>(
             continue;
         };
         if feature.lost {
-            nothing.push(format!("Shape {} is no longer in its part's file.", cut.shape));
+            nothing.push(format!("Shape {} is not on the part as it now is.", cut.shape));
             continue;
         }
         let Some(placed) = design.models.iter().find(|m| m.id == feature.model) else {
@@ -558,6 +559,23 @@ pub(super) fn start_on(
 /// level it starts on may have been left the other way; and a hair.
 const SWEPT_SHORT: f64 = 2.0 * crate::geom::offset::ARC_TOLERANCE + 0.001;
 
+/// More points than this in what lies under one another at the levels are too
+/// many to make one shape of at once: see [`union_by_twos`].
+pub(super) const MANY_POINTS: usize = 2000;
+
+/// What is left of `region` once each of `clips` is taken off it, one after
+/// another.
+fn less_each(region: &Region, clips: &[Region]) -> Vec<Region> {
+    let mut left = vec![region.clone()];
+    for clip in clips {
+        if left.is_empty() {
+            break;
+        }
+        left = left.iter().flat_map(|r| difference(r, std::slice::from_ref(clip))).collect();
+    }
+    left
+}
+
 /// As [`start_on`], and held strictly near the edge of a bound, outside
 /// `inner`: there the tool starts on a level above only where all it stands
 /// over, to its full radius, lies inside what was swept there drawn in by
@@ -569,7 +587,7 @@ const SWEPT_SHORT: f64 = 2.0 * crate::geom::offset::ARC_TOLERANCE + 0.001;
 /// stock's edge, where every level's areas meet in the same rings, as for an
 /// outline: there the slack holds, as it does for every outline.
 #[allow(clippy::too_many_arguments)]
-fn start_held(
+pub(super) fn start_held(
     to: &[Region],
     radius: f64,
     above: &[f64],
@@ -623,8 +641,18 @@ fn start_held(
             }
             continue;
         }
-        let cleared = union(&cleared);
-        let by_piece: Vec<Vec<Region>> = over.iter().map(|r| difference(r, &cleared)).collect();
+        // A few are made one shape. Many, a level's under another's down the
+        // walls of the part, take minutes to: they are taken off what the
+        // tool stands over one after another, the widest first, until
+        // nothing of it is left.
+        let many = cleared.iter().flat_map(Region::rings).map(Vec::len).sum::<usize>() > MANY_POINTS;
+        let cleared = match (many, near.is_empty()) {
+            (false, _) => union(&cleared),
+            (true, true) => cleared,
+            (true, false) => union_by_twos(cleared.into_iter().map(|r| vec![r]).collect()),
+        };
+        let by_piece: Vec<Vec<Region>> =
+            over.iter().map(|r| if many { less_each(r, &cleared) } else { difference(r, &cleared) }).collect();
         let mut left: f64 = by_piece.iter().map(|piece| total_area(piece)).sum();
         let mut pieces: Vec<Region> = by_piece.concat();
         // Near the bound's edge, nothing may be left at all.
@@ -1141,7 +1169,8 @@ pub(super) fn down_to_the_part(
         ),
     });
     ctx.helices.add(path.helices().since(counted));
-    let cleared = union(&swept.iter().flatten().flatten().flatten().cloned().collect::<Vec<_>>());
+    // Level by level, not all at once: see there.
+    let cleared = union_by_twos(swept.into_iter().flatten().flatten().collect());
     Some(Cut {
         tools,
         moves: path.finish(),

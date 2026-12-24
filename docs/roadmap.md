@@ -312,6 +312,19 @@ In the order proposed:
   explodes, and the stair makes the nest. Found on 2026-12-13 and not mended; the case
   and its input are in `slopes-union-explodes.md` and `union-that-explodes.json` in the
   sessions' shared notes folder, not in the repository.
+  On 2026-12-24 the joining of nested outlines was mended for parts tilted by any angle,
+  which had the same look; this case was not run again since.
+- **Parts tilted by any angle**, what is left ([design/turn-any-angle-plan.md](design/turn-any-angle-plan.md)):
+  - A tilted part is refused with an edge of the material up, and with a bar on the 4th
+    axis at 90 or 270 degrees.
+  - A "clear only what is left" pocket in a list with several pockets down to a tilted
+    part takes 14 to 28 s in the page.
+  - A chamfer of an edge that leans by just under the limit of 0.005 degrees can be
+    refused as cutting into a wall.
+  - `Parts::of` tells a part by its box and place: one tilted the other way with the same
+    box passes it. The keys do hold the tilt.
+  - `SWEPT_SHORT` in `build/down_to_part.rs` says that arcs leave the rings by up to
+    0.005 mm; the fit of arcs allows 0.008.
 - **A pocket held to slopes, slow in very many levels.** Past about 66 levels of a
   3.175 mm bit, or 125 of a 6 mm one, counted over all the step's tools, the file is safe
   and slow, as the bit feeds down from higher near the pocket's bound: a fillet at 0.1 mm
@@ -672,6 +685,9 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ### The screens
 
+- **Scale and Move as modes**, as Rotate is. Both have a mockup; the owner approved
+  Scale's on 2026-12-24. What Rotate's code shares with them comes out of it first, with
+  nothing changed on the screen; then the two can be built side by side.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
 - **The alert for rapid moves, what is left**, from the session that built it on

@@ -148,6 +148,7 @@ pub(crate) fn placed(turn: f64) -> PlacedModel {
         name: "block.step".into(),
         body: None,
         up: Up::PlusZ,
+        tilt: None,
         turn,
         at: [12.3, 9.7],
         lift: 1.5,

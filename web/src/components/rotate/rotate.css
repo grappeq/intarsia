@@ -1,0 +1,127 @@
+/* The Rotate mode: its row in the toolbar, and its handles in the drawing and in 3D. */
+
+/* It lies over the row of place and size, which is out of sight and gives it its height: the drawing does not move when the mode is
+   turned on. */
+.arrange-tools .rotate-row {
+  align-content: flex-start;
+}
+.rotate-angle {
+  display: inline-flex;
+}
+.rotate-angle.x .field-label {
+  color: var(--axis-x);
+  font-weight: 600;
+}
+.rotate-angle.y .field-label {
+  color: var(--axis-y);
+  font-weight: 600;
+}
+.rotate-angle.z .field-label {
+  color: var(--axis-z);
+  font-weight: 600;
+}
+.rotate-row .sit {
+  padding: 3px 9px;
+}
+.rotate-why {
+  font-size: 12px;
+}
+
+/* In the drawing. */
+.rotate-ring {
+  fill: none;
+  stroke: var(--ring);
+  stroke-width: 1.3px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.rotate-ring.hot {
+  stroke-width: 2.2px;
+}
+.rotate-rings .x {
+  --ring: var(--axis-x);
+}
+.rotate-rings .y {
+  --ring: var(--axis-y);
+}
+.rotate-rings .z {
+  --ring: var(--axis-z);
+}
+.rotate-sector {
+  fill: color-mix(in srgb, var(--ring) 16%, transparent);
+  pointer-events: none;
+}
+.rotate-handle {
+  cursor: grab;
+  touch-action: none;
+}
+.rotate-handle:active {
+  cursor: grabbing;
+}
+.rotate-handle .hit {
+  fill: transparent;
+}
+.rotate-handle .disc {
+  fill: var(--surface);
+  stroke: var(--ring);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.rotate-handle .arrow {
+  fill: var(--ring);
+}
+.rotate-handle:hover .disc,
+.rotate-handle.hot .disc {
+  fill: var(--ring);
+}
+.rotate-handle:hover .arrow,
+.rotate-handle.hot .arrow {
+  fill: var(--surface);
+}
+.rotate-dot {
+  fill: var(--text);
+  pointer-events: none;
+}
+.rotate-tag {
+  pointer-events: none;
+}
+.rotate-tag rect {
+  fill: var(--text);
+}
+.rotate-tag text {
+  fill: var(--surface);
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+/* A part as it is shown while it is turned. */
+.rotate-shadow {
+  fill: color-mix(in srgb, var(--select) 30%, var(--surface));
+  stroke: var(--select);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+/* In 3D. */
+.rotate-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 600;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.rotate-label[hidden] {
+  display: none;
+}
+
+.canvas-readout.under-handle {
+  visibility: hidden;
+}

@@ -28,9 +28,8 @@ pub(crate) fn sample_on_the_axis() -> Project {
 }
 
 /// Version 25 holds a bar on the 4th axis. The fixtures load as the samples
-/// and are written back as they were; a version 24 file becomes the same but
-/// for the version. The one test of this version's fixtures: to renumber it,
-/// rename the fixtures and the numbers here.
+/// and are written back as they were but for the version; a version 24 file
+/// becomes the same.
 #[test]
 fn version_25_fixtures_load_and_are_what_version_24_becomes() {
     macro_rules! both {
@@ -64,7 +63,8 @@ fn version_25_fixtures_load_and_are_what_version_24_becomes() {
         assert!(v25.contains("\"formatVersion\": 25"));
         let project = project_from_file_json(v25).unwrap();
         assert_eq!(project, sample);
-        assert_eq!(project_to_file_json(&project).trim(), v25.trim());
+        let now = v25.replace("\"formatVersion\": 25", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+        assert_eq!(project_to_file_json(&project).trim(), now.trim());
         if let Some(v24) = v24 {
             // A version 24 file is of a stock on the bed, and reads as it is.
             let old = project_from_file_json(v24).unwrap();
@@ -81,7 +81,6 @@ fn version_25_fixtures_load_and_are_what_version_24_becomes() {
     assert_eq!((&base["held"], &base["inChuck"], &base["tailstock"], base.get("bar")), (&json!("axis"), &json!(15.0), &json!(true), None));
     assert_eq!(file["project"]["machine"]["axis"], json!({ "jawsFace": 43.5, "axisBelowTop": 81.0 }));
     assert_eq!(file["project"]["steps"][1]["task"], json!({ "type": "turn", "to": 90 }));
-    assert_eq!(PROJECT_FORMAT_VERSION, 25);
 }
 
 /// The text of a project with its JSON changed by `change`.
