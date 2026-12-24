@@ -587,7 +587,7 @@ are the Controller's drawing and the maker's own limits.
 | `clearance` | How much is kept between the tool, its holder or the spindle and the chuck, the tailstock or the second chuck, mm. Default 2, a choice and not measured. |
 | `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
-| `axisBelowTop` | How far the axis lies below the flat bottom of the nut that grips the tool, where the tool comes out, with Z fully up, mm: the underside of the holder. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
+| `axisBelowTop` | How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, mm. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 | `backY` | Where the back is: the machine's own Y behind the module, as the Controller shows it, mm, -1000 to 0. A file takes the tool straight there before each change of tool and at its end. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 
 Each length but `backY` is over 0 and at most 1000, and `turnRate` over 0 and at most 100000; any other

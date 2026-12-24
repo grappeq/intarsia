@@ -288,6 +288,25 @@ describe.skipIf(!built)("the machine's 4th-axis sizes", () => {
     expect(host.now().machine).not.toHaveProperty("spindleDiameter");
   });
 
+  it("asks in the words of a size with no default, as where the back is and the collet's height are set and cleared", async () => {
+    const host = app();
+    const asked: string[] = [];
+    vi.stubGlobal("confirm", (text: string) => (asked.push(text), true));
+    const lines = () => asked.at(-1)!.split("\n").slice(2, -2);
+    await run(host, "machine_set", { holderHeight: 20, axis: { backY: -20 } });
+    expect(lines()).toEqual(["Collet height (mm): not typed -> 20", "Where the back is (machine Y, mm): not typed -> -20"]);
+    await run(host, "machine_set", { holderHeight: null, axis: { backY: null } });
+    expect(lines()).toEqual(["Collet height (mm): 20 -> not typed", "Where the back is (machine Y, mm): -20 -> not typed"]);
+  });
+
+  it("keeps a housing's width that is there when the collet's height alone is set", async () => {
+    const host = app();
+    await run(host, "machine_set", OVER);
+    const set = await run(host, "machine_set", { holderHeight: 25 });
+    expect(set).toMatchObject({ holderHeight: 25, spindleDiameter: 50 });
+    expect(host.now().machine).toMatchObject({ holderHeight: 25, spindleDiameter: 50 });
+  });
+
   it("refuses a back out of range, and a housing's width with no collet's height, and changes nothing", async () => {
     const host = app();
     const had = host.now().machine;
@@ -505,8 +524,8 @@ describe.skipIf(!built)("a second chuck at the far end, by an agent", () => {
       "Kept off the chucks and the tailstock (mm): default -> 3",
       "Which way A turns: default -> -1",
       "A turns at (° a minute): default -> 3000",
-      "Axis below the collet, Z fully up (mm): default -> 80",
-      "Where the back is (machine Y, mm): default -> -20",
+      "Axis below the collet, Z fully up (mm): not typed -> 80",
+      "Where the back is (machine Y, mm): not typed -> -20",
     ]);
   });
 

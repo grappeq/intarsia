@@ -39,6 +39,9 @@ const UNSHOWN: Partial<Record<AxisSize, { label: string; unit: string }>> = {
   backY: { label: "Where the back is", unit: "machine Y, mm" },
 };
 
+/** What the page's question says of a size that is not typed: the word "default" only where there is one. */
+const untyped = (size: AxisSize): string => (axisDefault(undefined, size) === undefined ? "not typed" : "default");
+
 /** A size's name in the page's question: its row's in the settings, where there is one. */
 function shortName(size: AxisSize): string {
   const { label, unit } = SIZE_ROWS.find((row) => row.size === size) ?? UNSHOWN[size]!;
@@ -134,7 +137,7 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
         const lines = [
           ...OVER_KEYS.filter((key) => had[key] !== wanted[key]).map((key) => `${OVER[key].name} (mm): ${had[key] ?? "not typed"} -> ${wanted[key] ?? "not typed"}`),
           ...(had.axis?.farEnd !== wanted.axis?.farEnd ? [`Far end: ${farEndName(had)} -> ${farEndName(wanted)}`] : []),
-          ...(Object.keys(SIZES) as AxisSize[]).filter((s) => had.axis?.[s] !== wanted.axis?.[s]).map((s) => `${shortName(s)}: ${had.axis?.[s] ?? "default"} -> ${wanted.axis?.[s] ?? "default"}`),
+          ...(Object.keys(SIZES) as AxisSize[]).filter((s) => had.axis?.[s] !== wanted.axis?.[s]).map((s) => `${shortName(s)}: ${had.axis?.[s] ?? untyped(s)} -> ${wanted.axis?.[s] ?? untyped(s)}`),
         ];
         if (!confirm(`An AI agent asks to change your machine's settings, which every project uses:\n\n${lines.join("\n")}\n\nAllow it?`))
           throw refuse("failed", "The user did not allow the change. Nothing was changed.");

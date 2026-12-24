@@ -88,7 +88,7 @@ describe("the lines before a run on the axis, as the core words them", () => {
     ["CLEAR_LEVELLING", "Clear any levelling kept in the machine.", "Levelling cleared"],
     ["SET_A0", "Have A0 set with the bar as it first lay, the face first up level.", "A0 set. A rectangular bar: the face first up level"],
     ["SPINDLE_AT_BACK", "Have the spindle at the back, behind the module, before the run starts and before the machine is homed or reset.", "Spindle at the back before a run, a homing or a reset"],
-    ["STRAIGHT_BACK", "From elsewhere those go in a slant, and the file first goes straight back: clear only from beside the bar out of the jaws.", "Started elsewhere: clear only from beside the bar"],
+    ["STRAIGHT_BACK", "From elsewhere those go in a slant, and the file first goes straight back: clear only from beside the bar out of the jaws.", "Started elsewhere: clear only beside the bar out of the jaws"],
     ["KEEP_A0", "Leave A0 where it was for the cuts before: the bar not taken out, A0 not set again.", "A0 left where it was"],
   ];
 
