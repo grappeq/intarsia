@@ -496,8 +496,8 @@ Its length is the design's page's width.
 
 Refused as the file is read, in words: `bar`, `inChuck`, `tailstock` or `inFarChuck` on the
 bed; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
-nothing of the bar between them, where `tailstock` is `true` and whatever the machine has there; a bar longer than the module takes, or with a side
-wider than it takes (the machine's `axis`, below; the diagonal is not looked at yet); a round
+nothing of the bar between them, where `tailstock` is `true` and whatever the machine has there; a bar longer than the module takes (the machine's `axis`, below; how wide the
+bar is refuses nothing here, see `widestBar`); a round
 bar whose page is not as deep as its diameter; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
 `task`), a suppressed one too. A glue-up, a sawing off, an inlay and locating holes are read
 on the axis, and refused, in words, where they are built.
@@ -583,7 +583,7 @@ are the Controller's drawing and the maker's own limits.
 | `farEnd` | What the module has at the bar's far end, away from the headstock: `tailstock`, `chuck` (a second one like the first) or `none`. Missing: a tailstock. |
 | `farChuckDiameter` | How wide the second chuck sweeps, as `chuckDiameter` is of the first, mm. Used only with `farEnd` `chuck`. It has no default of its own: missing, it is taken as the first's, typed or default, and is not measured. |
 | `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
-| `widestBar` | The widest circle a bar may sweep as it turns, mm: a round bar's diameter, a rectangular bar's diagonal. Default 92, the maker's, who does not say what it bounds. A bar that sweeps more is read and cut, and each of its steps warns. |
+| `widestBar` | The widest circle a bar may sweep as it turns, mm: a round bar's diameter, a rectangular bar's diagonal. Default 92, the maker's, who does not say what it bounds. A bar that sweeps more is read and cut: each step that cuts warns of it, a joined file once, in words that say the swing and the limit and that one goes on at one's own measure. |
 | `clearance` | How much is kept between the tool, its holder or the spindle and the chuck, the tailstock or the second chuck, mm. Default 2, a choice and not measured. |
 | `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |

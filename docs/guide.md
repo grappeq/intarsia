@@ -1781,10 +1781,17 @@ is **Rectangular** (Length (X), Width (Y), Thickness) or **Round** (Length (X), 
 page is as deep as the diameter). **Sticks out of the jaws** is one number, measured with a
 rule: the length starts at the end inside the jaws. **Free end** is **On the tailstock** or
 **Free**. Y0 and Z0 are on the axis and X0 is by the headstock, so there is no work origin to
-pick. A bar too long or too wide for the module is refused, and so is the switch while the list
-holds a turn of the other kind: turns are never converted. A new project's page is 150 mm deep,
-so make it 92 mm or less first, or pick a round bar. The list and a turn's panel say a round
-bar's size as how long it is and how far across: "200 long, 50 across".
+pick. A bar too long for the module is refused, and so is the switch while the list
+holds a turn of the other kind: turns are never converted. A bar that sweeps more than 92 mm as
+it turns (a round bar's diameter, a rectangular bar's diagonal) is built, and each step that cuts
+warns of it: go on at your own measure. A new project's page is 150 mm deep, so set it to the
+bar's own. A bar too tall to pass under the spindle is refused, and so is one that would hit the
+bed as it turns, where the holder's height over the bed and over the axis are both typed. The
+list and a turn's panel say a round bar's size as how long it is and how far across: "200 long,
+50 across".
+
+A module with a second chuck in the tailstock's place can be said in the project file
+([formats](formats.md)); the page's settings and the bar do not ask for it yet.
 
 **Turns.** **Turn** adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
 any angle, counted from how the bar first lay, the chips give 0°, 90°, 180° and 270°, and **Bring a
@@ -1825,8 +1832,11 @@ slant the block is the box round the bar.
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds the module's sizes. All but
 one are filled for the Carvera Air's module from the Controller's drawing and marked **not
 measured**: change what differs on yours. **Axis below the top of Z** has no default, and no
-step is cut on the axis until it is typed; the **Holder**'s width is needed too, and how far
-the bar sticks out. A step whose tool or holder would hit the chuck or the tailstock, or pass
+step is cut on the axis until it is typed. It is how far the axis lies below the flat bottom of
+the nut that grips the tool, where the tool comes out, with Z fully up. The **Holder**'s width is
+needed too, and how far the bar sticks out. The chuck's width is what it sweeps as it turns with
+its jaws set on the bar: jaws that stand out past the chuck's body sweep more than the 50 mm
+filled in, so measure it. A step whose tool or holder would hit the chuck or the tailstock, or pass
 too near, is an error and gives no file. The machine itself checks neither.
 
 **No file yet.** The 4th axis has not been tried on the machine, so the text of no file of a bar
@@ -1834,7 +1844,9 @@ on the axis is given out: Export says "Not given out: the 4th axis has not been 
 machine." The list, the simulation, the check, the pictures and the times work. Under the file
 stands what is to be done at the Controller before a run: the Z probe ticked, the origin for the
 4th axis with 0 and 0 typed, any levelling cleared, and A0 set with the face first up level (and
-left where it was, for a file that does not begin at the first cut).
+left where it was, for a file that does not begin at the first cut). Where a step would ask for a
+spoilboard, a cut through the bar says that it comes out into air under it and that what it frees
+is loose.
 
 **For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut` and `tailstock`.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
