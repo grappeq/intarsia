@@ -102,7 +102,7 @@ fn listed(size: Size, turns: &[Turn], cuts: &Cuts) -> Listed {
     let lie = turns.iter().fold(Lie::FIRST, |lie, &turn| lie.turned(turn));
     let lying = [w, h, T];
     let first = lie.inverse().size(lying);
-    let seen = PlacedModel { id: 1, fingerprint: "5".repeat(64), name: "plate.step".into(), body: None, up: Up::PlusZ, tilt: None, turn: 0.0, at: AT, lift: 0.0, size: [1.0; 3] };
+    let seen = PlacedModel { id: 1, fingerprint: "5".repeat(64), name: "plate.step".into(), body: None, up: Up::PlusZ, tilt: None, scale: 1.0, turn: 0.0, at: AT, lift: 0.0, size: [1.0; 3] };
     let (part, faces) = bevelled_plate();
     let seen = crate::parts::sized(&part, &seen);
     let placing = placed_as_lying(&seen, lie.inverse(), lying).unwrap();

@@ -1305,6 +1305,7 @@ pub(super) fn placing(turn: f64, at: [f64; 2]) -> crate::project::PlacedModel {
         body: None,
         up: crate::project::Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn,
         at,
         lift: 0.0,

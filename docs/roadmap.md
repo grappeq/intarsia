@@ -717,9 +717,9 @@ An agent drives the page open in a browser through `intarsia-mcp`
 ### The screens
 
 - **Scaling a part of a 3D model.** Scale works on drawn shapes; a part shows its size and
-  has no handle. The owner has decided that a part scales evenly, 100% being the size in its
-  file. It needs a scale in the file format and in the core. To decide first: what a step
-  does whose drill or thread no longer fits the scaled hole.
+  has no handle. The core, the file and the page's data can do it: a part scales evenly, 100%
+  being the size in its file, and all follows as for a new version of its file. The handles
+  and the size fields for it are still to be built.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
 - **The alert for rapid moves, what is left**, from the session that built it on

@@ -13,6 +13,7 @@ import { replaceModel } from "../model/replace";
 import { lostNotice, writtenNotice, type Asked } from "../model/rewrite";
 import { useParts } from "../model/useOutlines";
 import { writing, writingKey } from "../model/writing";
+import { partName } from "../model/scaledPart";
 import { pickBinaryFile } from "../util/files";
 import { useApp, useDispatch } from "../state/store";
 
@@ -25,7 +26,7 @@ export function usePartFile(design: Design) {
   /** Whether the part's shapes are being written right now. */
   const isWriting = (model: PlacedModel) => busy.includes(writingKey(project.id, model.id));
   /** Whether the part's model is read, so that its shapes can be worked out: side and body wait for it, rather than leave stale shapes, and for shapes being worked out. */
-  const read = (model: PlacedModel) => parts.has(model.fingerprint) && !isWriting(model);
+  const read = (model: PlacedModel) => parts.has(partName(model)) && !isWriting(model);
 
   /** Changes one part so that it has other shapes, stood on another side or made of another body, or writes its shapes anew: through the core, as one step once they are found. */
   const rewrite = (model: PlacedModel, asked: Asked, how?: (model: PlacedModel) => PlacedModel) => {

@@ -39,6 +39,7 @@ pub(crate) fn placings() -> Vec<PlacedModel> {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 23.0,
         at: [7.013, 3.021],
         lift: 0.0,

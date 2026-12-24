@@ -4250,6 +4250,7 @@ pub(crate) mod tests {
             body: None,
             up: Up::PlusZ,
             tilt: None,
+            scale: 1.0,
             turn: 0.0,
             at,
             lift: 0.0,

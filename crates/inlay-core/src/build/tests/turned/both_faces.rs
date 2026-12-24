@@ -52,6 +52,7 @@ fn placed(part: &[Triangle], at: [f64; 2], lift: f64) -> PlacedModel {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at,
         lift,

@@ -122,6 +122,7 @@ pub(crate) fn stood(triangles: &[Triangle], faces: Option<&[PartFace]>, placed: 
     let placed = PlacedModel {
         up: crate::project::Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at: [low[0] + origin[0], low[1] + origin[1]],
         // Inside the bar it is never below the lowest the bar reaches, but

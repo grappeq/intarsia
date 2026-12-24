@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PlacedModel } from "../core/types";
 import { meshes, outlines, partOf } from "./live";
 import type { ReadPart } from "./reader";
+import { partName, type PartName } from "./scaledPart";
 import { keptShown, shownOf, type Shown } from "./shown";
 import type { Known, createOutlines } from "./outlines";
 import type { Outline } from "./outline";
@@ -33,17 +34,18 @@ export const useOutlines = (models: PlacedModel[] | undefined): Map<number, Know
 /** The triangles of each placed model as it stands, for the part at the stock's corner on its bottom. */
 export const useMeshes = (models: PlacedModel[] | undefined): Map<number, Known<Float32Array>> => useKnown(meshes, models);
 
-/** What the reader made of each placed model, by the model's fingerprint. One that is not read yet, or cannot be, is not in it. */
-export function useParts(models: PlacedModel[] | undefined): Map<string, ReadPart> {
-  const [parts, setParts] = useState<Map<string, ReadPart>>(new Map());
-  const wanted = [...new Set((models ?? []).map((model) => model.fingerprint))].sort().join(",");
+/** What the reader made of each placed model, of its size, by the part's name (`partName`). One that is not read yet, or cannot be, is not in it. */
+export function useParts(models: PlacedModel[] | undefined): Map<PartName, ReadPart> {
+  const [parts, setParts] = useState<Map<PartName, ReadPart>>(new Map());
+  const wanted = [...new Set((models ?? []).map(partName))].sort().join(",");
   // A model whose file was missing and has been brought is asked for again, as its outline is.
   const looked = useSyncExternalStore(outlines.hear, outlines.looks);
   useEffect(() => {
     let here = true;
-    for (const fingerprint of wanted ? wanted.split(",") : []) {
-      partOf(fingerprint).then(
-        (part) => here && setParts((before) => (before.get(fingerprint) === part ? before : new Map(before).set(fingerprint, part))),
+    const asked = new Map((models ?? []).map((model) => [partName(model), model] as const));
+    for (const [name, model] of asked) {
+      partOf(model).then(
+        (part) => here && setParts((before) => (before.get(name) === part ? before : new Map(before).set(name, part))),
         // Why it cannot be had is said beside the part, from its outline.
         () => undefined,
       );

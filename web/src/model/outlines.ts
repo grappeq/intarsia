@@ -24,7 +24,7 @@ export const TRY_AGAIN = 10_000;
  * triangles for showing it, is kept the same way.
  */
 export function createOutlines<T = Outline[]>(
-  partOf: (fingerprint: string) => Promise<ReadPart>,
+  partOf: (model: PlacedModel) => Promise<ReadPart>,
   outlineOf: (part: ReadPart, model: PlacedModel) => Promise<T>,
   now: () => number = Date.now,
 ) {
@@ -47,7 +47,7 @@ export function createOutlines<T = Outline[]>(
     let going = asked.get(key);
     if (!going) {
       const began = looks;
-      going = partOf(model.fingerprint)
+      going = partOf(model)
         .then((part) => outlineOf(part, atCorner(model)))
         .then(
           (outlines) => {

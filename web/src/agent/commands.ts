@@ -2220,14 +2220,14 @@ export const COMMANDS: Command[] = [
       let part: ReadPart | undefined;
       if (input.sideUp !== undefined && there(host.state())!.tilt && input.body === undefined) {
         try {
-          part = await partOf(there(host.state())!.fingerprint);
+          part = await partOf(there(host.state())!);
         } catch (e) {
           throw new CommandError("failed", `The side cannot be chosen: ${message(e)}`);
         }
       }
       if (input.body !== undefined) {
         try {
-          part = await partOf(there(host.state())!.fingerprint);
+          part = await partOf(there(host.state())!);
           // Asked here, so that a body the file does not have is refused before anything is changed.
           ofBody(there(host.state())!, input.body === -1 ? undefined : input.body, part);
         } catch (e) {
@@ -2264,7 +2264,7 @@ export const COMMANDS: Command[] = [
         const written = await rewriteShapes(
           {
             project: () => host.state().project,
-            find: async (model) => featuresOf(await partOf(model.fingerprint), model),
+            find: async (model) => featuresOf(await partOf(model), model),
             change: async (update) => (await change(host, editDrawing(update))).project,
           },
           input.id,

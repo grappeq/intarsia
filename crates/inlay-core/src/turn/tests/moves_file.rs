@@ -127,10 +127,10 @@ fn a_turn_of_moves_of_another_form_is_refused_in_words() {
 #[test]
 fn every_fixture_with_a_turn_is_written_back_to_the_byte() {
     for text in [
-        include_str!("../../../tests/fixtures/project-v26-turns.json"),
-        include_str!("../../../tests/fixtures/project-v26-quarter-turns.json"),
-        include_str!("../../../tests/fixtures/project-v26-locate.json"),
-        include_str!("../../../tests/fixtures/project-v26-bottom-shapes.json"),
+        include_str!("../../../tests/fixtures/project-v27-turns.json"),
+        include_str!("../../../tests/fixtures/project-v27-quarter-turns.json"),
+        include_str!("../../../tests/fixtures/project-v27-locate.json"),
+        include_str!("../../../tests/fixtures/project-v27-bottom-shapes.json"),
     ] {
         let read = project_from_file_json(text).unwrap();
         assert!(read.steps.iter().any(|s| matches!(s.task, Task::Turn(_))));

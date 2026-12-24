@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 26;
+pub const PROJECT_FORMAT_VERSION: u32 = 27;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -43,7 +43,17 @@ const MIGRATIONS: &[Migration] = &[
     quarter_turns,
     fourth_axis,
     tilted_parts,
+    scaled_parts,
 ];
+
+/// Version 26 to 27. A part may be of another size than in its file
+/// (`scale`): see [`crate::scaled`]. Nothing in an older file changes: every
+/// part of one is as its file has it. The version is raised so that an older
+/// app does not leave the scale out and cut the part at the wrong size.
+fn scaled_parts(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 27.into();
+    Ok(file)
+}
 
 /// Version 25 to 26. A part may be tilted (`tilt`): see [`crate::tilt`].
 /// Nothing in an older file changes: none of its parts is. The version is
@@ -1425,6 +1435,11 @@ pub struct PlacedModel {
     /// up, with `up` +z. See [`crate::tilt`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilt: Option<[f64; 2]>,
+    /// How many times the size in its file the part is, the same each way: 1
+    /// as the file has it. What is worked out of a part is handed its
+    /// triangles and faces at this size already: see [`crate::scaled`].
+    #[serde(default = "one", skip_serializing_if = "crate::scaled::is_as_in_its_file")]
+    pub scale: f64,
     /// How far the part is turned about the upright axis once it stands,
     /// degrees, counter-clockwise seen from above.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1442,7 +1457,7 @@ pub struct PlacedModel {
     pub lift: f64,
     /// The size of the box round the part as it stands with `up` up and
     /// tilted, before it is turned by `turn`: along x, along y and its height,
-    /// mm. It follows from the model, `body`, `up` and `tilt`, and whoever
+    /// mm. It follows from the model, `scale`, `body`, `up` and `tilt`, and whoever
     /// changes one of them writes it anew. It is kept so that the project says how
     /// large its part is where the model is not at hand.
     pub size: [f64; 3],
@@ -1635,6 +1650,9 @@ impl PlacedModel {
             return fail("its turn must be from -360 to 360 degrees");
         }
         if let Some(why) = crate::tilt::refusal(self) {
+            return fail(why);
+        }
+        if let Some(why) = crate::scaled::refusal(self.scale) {
             return fail(why);
         }
         if !within(self.lift, 0.0, Self::MOST_LENGTH) {
@@ -5109,6 +5127,7 @@ pub(crate) mod tests {
             body: None,
             up: Up::MinusY,
             tilt: None,
+            scale: 1.0,
             turn: 0.0,
             at: [5.0, 4.0],
             lift: 0.0,

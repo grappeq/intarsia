@@ -29,6 +29,7 @@ pub mod parts;
 pub mod post;
 pub mod progress;
 pub mod project;
+pub mod scaled;
 pub mod sheet;
 pub mod sim;
 pub mod starter;

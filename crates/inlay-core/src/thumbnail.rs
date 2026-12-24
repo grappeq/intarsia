@@ -239,6 +239,7 @@ mod tests {
             body: None,
             up: Up::PlusZ,
             tilt: None,
+            scale: 1.0,
             turn,
             at,
             lift: 0.0,

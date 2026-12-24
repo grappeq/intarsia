@@ -13,20 +13,21 @@ import { allShapesOf, carrying, isMatching, NEAR, sameStanding, withMatched, typ
 import type { Found } from "./notes";
 import { carriable, ownSize, turnedTo } from "./place";
 import type { ReadPart } from "./reader";
+import type { PartOf } from "./scaledPart";
 import { stepsWithLevelsCarried } from "./levels";
 
 /** What replacing a part's file works with. */
 export interface Replacing {
   /** The core's fingerprint of a file's bytes. */
   fingerprintOf(bytes: Uint8Array): Promise<string>;
-  /** The part of a STEP file, read from its bytes. */
-  read(fingerprint: string, bytes: Uint8Array): Promise<ReadPart>;
+  /** The part of a STEP file, read from its bytes at the scale asked. */
+  read(of: PartOf, bytes: Uint8Array): Promise<ReadPart>;
   /** Keeps a model in the store. The old one stays: undo brings it back. */
   keep(model: { fingerprint: string; name: string; bytes: Uint8Array }): Promise<unknown>;
   /** Forgets what could not be had of a model before, its outline, triangles and notes, so that they are asked for again. */
   lookAgain(fingerprint: string): void;
-  /** The part of a model kept, as it was read; undefined for one that is not kept here, and fails where it is and cannot be read. */
-  partOf(fingerprint: string): Promise<ReadPart | undefined>;
+  /** The part of a model kept, of the size it is placed at; undefined for one that is not kept here, and fails where it is and cannot be read. */
+  partOf(of: PartOf): Promise<ReadPart | undefined>;
   /** The core's placing of a part for the new file, `placed` as it lies for the old part `before`, of body `body` of the new file's part `after`: see `modelRefitted`. */
   refit(placed: PlacedModel, before: ReadPart, after: ReadPart, body: number | undefined): Promise<PlacedModel>;
   /** The core's shapes of a part, and what it found that is none, placed as `placed` says. */
@@ -134,8 +135,8 @@ const words = (error: unknown) => (error instanceof Error ? error.message : Stri
 
 /**
  * Brings a new version of the file of part `modelId`: the file is read and kept, and in one step of the drawing the part becomes of
- * it, placed so that the file's origin stays where it was in the stock, with side up, turn, lift and body kept, where the new file
- * has that body; its shapes are worked out for the new file and matched to the old (`withMatched`). Only that part is replaced,
+ * it, placed so that the file's origin stays where it was in the stock, with side up, turn, lift, scale and body kept, where the new file
+ * has that body: at 120 % the part is 1.2 times the new file's size; its shapes are worked out for the new file and matched to the old (`withMatched`). Only that part is replaced,
  * also where another part is of the same file. The old file stays kept, so that undo brings the old part back.
  *
  * Fails, with nothing changed, for a file too large, one that cannot be read, one whose part is no part to place, a part that is not
@@ -153,7 +154,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
   if (fingerprint === before.fingerprint) return { how: "same", text: `${file.name} is the file the part is of already: nothing changed.` };
   let part: ReadPart;
   try {
-    part = await to.read(fingerprint, file.bytes);
+    part = await to.read({ fingerprint, scale: before.scale }, file.bytes);
   } catch (error) {
     const why = (error instanceof Error ? error.message : String(error)).replace(/^importStep:\s*/, "");
     throw new Error(`${file.name} could not be read as a STEP file: ${why}`);
@@ -176,7 +177,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
   let wanted: PlacedModel;
   let was: ReadPart | undefined;
   try {
-    was = await to.partOf(before.fingerprint);
+    was = await to.partOf(before);
   } catch (error) {
     throw new Error(`${file.name} was not brought in: the part's present file, ${before.name}, could not be read to place the new one by: ${words(error)}`);
   }

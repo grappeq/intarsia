@@ -64,6 +64,7 @@ fn placing(under: &Under) -> PlacedModel {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at: under.at,
         lift: under.lift,

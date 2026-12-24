@@ -1,26 +1,32 @@
 // How a part stands before it is turned about the upright axis: the side of its file that is up, and its tilt, as the core's
-// `tilt::Stance` has it. Everything that tells one standing from another asks here, so that two tilts are never taken for one.
+// `tilt::Stance` has it, and which size of it stands so. Everything that tells one standing from another asks here, so that two
+// tilts, or two sizes, are never taken for one. The size is only told apart here: a part's points are of its size already.
 // Free of the window and the core.
 
 import type { PlacedModel, Up } from "../core/types";
+import { scaleOf } from "./scaledPart";
 import { TURN } from "./turn";
 
-export type Stance = { up: Up; tilt?: PlacedModel["tilt"] };
+export type Stance = { up: Up; tilt?: PlacedModel["tilt"]; scale?: number };
 
 type P3 = [number, number, number];
 
 /** How near two angles of a tilt are the same tilt, degrees: what a sum can leave of one, far under what moves a part. */
 export const SAME_TILT = 1e-9;
 
-/** How a part stands, as a text part of every key: the side up, and after it the tilt where there is one, to the last digit. Untilted, the side alone. */
-export function stanceOf({ up, tilt }: Stance): string {
+/**
+ * How a part stands, as a text part of every key: the side up, after it the scale where the part is not of its file's size, and
+ * the tilt where there is one, each to the last digit. As in its file and untilted, the side alone.
+ */
+export function stanceOf({ up, tilt, scale }: Stance): string {
+  const sized = scaleOf({ scale }) === 1 ? up : `${up}*${scale}`;
   // Never "-0": a template writes it as "0".
-  return tilt ? `${up}~${tilt[0]}~${tilt[1]}` : up;
+  return tilt ? `${sized}~${tilt[0]}~${tilt[1]}` : sized;
 }
 
-/** Whether two placings stand the same way, but for what a sum leaves of a tilt. */
+/** Whether two placings stand the same way and are of one size, but for what a sum leaves of a tilt. */
 export function sameStance(a: Stance, b: Stance): boolean {
-  if (a.up !== b.up || !a.tilt !== !b.tilt) return false;
+  if (a.up !== b.up || scaleOf(a) !== scaleOf(b) || !a.tilt !== !b.tilt) return false;
   return !a.tilt || a.tilt.every((v, i) => Math.abs(v - b.tilt![i]) <= SAME_TILT);
 }
 

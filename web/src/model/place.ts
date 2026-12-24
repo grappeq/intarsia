@@ -185,7 +185,7 @@ export function withModel(design: Design, id: number, change: (model: PlacedMode
 
 /** True when `after` is `before` moved, turned about the upright axis or lifted and nothing more: what carrying its shapes follows. */
 export function carriable(before: PlacedModel, after: PlacedModel): boolean {
-  const rest = ({ at: _at, turn: _turn, lift: _lift, up: _up, tilt: _tilt, ...other }: PlacedModel) => other;
+  const rest = ({ at: _at, turn: _turn, lift: _lift, up: _up, tilt: _tilt, scale: _scale, ...other }: PlacedModel) => other;
   return stanceOf(before) === stanceOf(after) && JSON.stringify(rest(before)) === JSON.stringify(rest(after));
 }
 
