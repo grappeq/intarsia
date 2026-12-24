@@ -1367,9 +1367,11 @@ holds: build by it and say in the report which sentence was stale.
   92 mm,
   2 mm kept off the chuck and the tailstock, A at 1800 degrees a minute, plus at 90
   bringing the back face up. None is measured, and the settings say so of each. One has
-  no default, `axisBelowTop`: how far the axis lies below the flat bottom of the nut
-  that grips the tool, where the tool comes out, with Z fully up. Without it a step on
-  the axis is refused in a line that names it.
+  no default, `axisBelowTop`: how far the axis lies below the flat bottom of the
+  collet, where the tool comes out, with Z fully up. Without it a step on the axis is
+  refused in a line that names it. Since 2026-12-24 `backY`, the machine's
+  `holderHeight` and `spindleDiameter` have no default either, and each refuses the same
+  way ("The wall").
 - `chuckDiameter` is what the chuck sweeps as it turns with its jaws set on the bar: a
   cylinder that wide from the jaws' tips outward. Its default 50 is the body alone and
   does not cover jaws that stand out past it. `farChuckDiameter` is the second chuck's;
@@ -1384,10 +1386,10 @@ holds: build by it and say in the report which sentence was stale.
   0. A step says its own angle before it cuts; the first of a file is always written,
   and the first after every change of tool. An A is written only after the file itself
   has gone to the height of travel.
-- The height of travel is a safe height above the widest of the circle the bar sweeps
-  and what stands at both ends, the same at every angle. A bar it does not fit over is
-  refused; it is never lowered for an angle. The safe height is the step's setup's, 5 mm
-  by default (the owner, 2026-12-24).
+- The height of travel is a safe height above the circle the bar sweeps, the same at
+  every angle. What stands at the ends does not raise it, since no move goes over it
+  ("The wall"). A bar it does not fit over is refused; it is never lowered for an angle.
+  The safe height is the step's setup's, 5 mm by default (the owner, 2026-12-24).
 - No A on a cut, no `G54` in a file on the axis, no `G92.4`, no line past 128
   characters. Every file on the axis that is given, joined or exported has an A; a step
   that cuts nothing has no file to run.
@@ -1419,14 +1421,14 @@ holds: build by it and say in the report which sentence was stale.
 - No bound on the directions a list cuts from: past 36 it warns and still builds.
 - A round bar's fresh view is the arch of the bar; drawn shapes on it are cut from the
   crown down.
-- A tool or holder that would hit the chuck or the tailstock, or pass nearer than the
-  2 mm kept, is an error of its step and no file is given. It says what would be hit,
+- A tool, collet or housing that would hit the chuck or the tailstock, or pass nearer
+  than the 2 mm kept, is an error of its step and no file is given. It says what would be hit,
   how near the tool passes and how much is kept, never that "a move is near". The
   tailstock is taken as one cylinder, as wide as its body, from the bar's free end
   outward: its point has no size of its own.
 - The second chuck and the stretch in its jaws are held as the first are, by every check
-  of a cut, a rapid, the holder and the spindle, in the same words with "the second
-  chuck's jaws". A change of tool goes over what stands at both ends. With the far end
+  of a cut, a rapid, the collet and the housing, in the same words with "the second
+  chuck's jaws". No move of a file goes over what stands at either end. With the far end
   free, a tailstock is not in the way, and beside a second chuck no step that cuts is
   built: where that chuck stands is then not known.
 - A rapid is held as a cut is: one that would take the tool, its neck or its shank
@@ -1527,11 +1529,14 @@ Where a line here differs from an older one, this one holds.
    settings, and the length's limit is refused as before. A bar too tall for the spindle
    is refused, and so is one that would hit the bed; the latter is built on the careful
    side and is the owner's to confirm (open point 32).
-3. **`axisBelowTop` is measured to the flat bottom of the nut that grips the tool**, where
+3. **`axisBelowTop` is measured to the flat bottom of what grips the tool**, where
    the tool comes out, with Z fully up. What this plan called the holder's nose was a term
-   the owner did not know, so every line a user or an agent reads says the spot in those
-   plain words. The owner also chose a small picture by the field: a mockup is with the
-   owner, and the picture is not built.
+   the owner did not know, so every line a user or an agent reads says the spot in plain
+   words. The word is now "collet", and "the housing" for the spindle's body; the file's
+   field names stay. Some lines of the core still say "nut" (`AXIS_BELOW_TOP`, the two
+   lines of a lift too high) or "holder" (the line of the missing diameter, the stick-out's
+   lines). The owner also chose a small picture by the field: a mockup is with the owner,
+   and the picture is not built.
 4. **Tabs on a round bar are left as they are for now.** The point stays open.
 5. **A cut right through the bar says** "This cut comes out into air under the bar: what it
    frees is loose once it is through." in the place of the spoilboard line, among the lines
@@ -1949,9 +1954,9 @@ habits, not slice 6's own case.
   every angle, not above the face that is up. So a turn is always made at a height the
   tool is at already, and no rapid crosses material that has turned. The circle is half
   the section's diagonal for a rectangular bar and the radius for a round one. **The
-  height of travel is the safe height above the widest of that circle, the chuck and the
-  tailstock**, so that at that height the tool is clear of the module wherever it stands
-  along the bar. It costs travel in the air at the angles where the bar lies flat.
+  height of travel is the safe height above that circle** (since 2026-12-24; before, above
+  the chuck and the tailstock too, over which no move goes now). It costs travel in the air
+  at the angles where the bar lies flat.
 - **An A is written only after the file has itself said the height of travel**: after
   each change of tool the file first goes to that height by a line of its own, then
   turns, then moves across, then comes down. The height a change of tool leaves the tool
@@ -2038,42 +2043,44 @@ habits, not slice 6's own case.
 - **A second chuck** (the owner's module, 2026-12-24) is a cylinder as wide as
   `farChuckDiameter` from its jaws' tips, `base.inFarChuck` in from the bar's far end,
   outward. The stretch in its jaws is material no step may cut. Every check below that
-  keeps the tool's edges, neck, shank, holder and spindle off the first chuck holds for
-  it, in the same words with "the second chuck's jaws". The height of travel and a change
-  of tool go over the widest of the circle swept and what stands at both ends.
+  keeps the tool's edges, neck, shank, collet and housing off the first chuck holds for
+  it, in the same words with "the second chuck's jaws".
 - **What a chuck sweeps is measured** with the jaws set on the bar: they stand out past
   the 50 mm body, radially and towards the middle of the bar. The default 50 does not
   cover them, and neither chuck is measured yet (open point 36).
-- **Checked on every move, rapids too.** The tool itself, tip to holder, is kept a
+- **Checked on every move, rapids too.** The tool itself, tip to collet, is kept a
   clearance off both: a move that comes nearer is an error of its step, in words that
-  say the tool, or its holder, would hit the chuck's jaws or the tailstock, how near it
-  passes and how much is kept. No file is given,
+  say the tool, its collet or the housing would hit the chuck's jaws or the tailstock, or
+  pass too near. No file is given,
   as for a move past the machine's travel (`build/mod.rs`).
-- **The holder and the spindle** (`sim/holder.rs`, `Holder`) stand where the bit's
+- **The collet and the housing** (`sim/holder.rs`, `Holder`: the machine's holder and
+  spindle) stand where the bit's
   stick-out puts them, which the app does not set: it says the least a bit must stick
   out (`stick_out.rs`). The chuck and the tailstock count there as the material does: the
-  least stick-out said is enough to keep the holder off them too. Where no stick-out a
+  least stick-out said is enough to keep the housing off them too. Where no stick-out a
   tool allows is enough, that is the step's error.
-- **Nothing on the axis is built with a size missing**: the holder's size
-  (`stick_out.rs`, `holder_of`, which gives none without it) and every value of
-  `machine.axis`. The step says in one line which is missing. Built so: on the axis every
-  step that cuts is refused until the holder's diameter is typed.
+- **Nothing on the axis is built with a size missing**. The step says in one line which is
+  missing: `axisBelowTop`, `backY`, then the machine's `holderDiameter` (the collet's
+  width), `holderHeight` (how far its flat bottom stands below the housing's underside)
+  and `spindleDiameter` (the housing's width). None has a default (`axis/refused.rs`,
+  `axis/over_the_bit.rs`). A housing typed no wider than the collet counts as none, and
+  the narrow shaft above the collet is taken as no wider than the collet.
 - **The stretch in the chuck is material no step may cut**: a cut there is the same
   error. The 3D view shows it under the jaws.
 - **Reach**: the checks that read how high the holder stands over the bed
   (`stick_out.rs`, `holder_above_bed`, `travel_z`) take the top of the material as the
   axis's height and half the height the bar is seen at, where they take the thickness.
-  The travel in Z is held against the height the tool travels at, over the widest of
-  the circle swept, the chuck and the tailstock.
+  The travel in Z is held against the height the tool travels at, over the circle
+  swept.
   From the reading: Z0 does not come from the axis's height over the bed, so that
   height is wanted for the reach alone. What the reach needs is how far the axis lies
   below the top of Z's travel, which the fourth try reads off the machine after a Z
   probe on the module.
 - **A change of tool goes across at the top of Z**, in a slanting line, with whatever
   tool is in (from the reading, not looked at by the session, and the first try's to
-  show: until it has, this check is a guess at the way the spindle goes). So the longest tool of a list, at the top of Z, must
-  clear the chuck, the tailstock and the circle the bar sweeps, or the step that asks
-  for the change says so and no file is given.
+  show). Since 2026-12-24 the file takes the tool back behind the module first ("The
+  wall"). What bounds a bit put in is the circle the bar sweeps alone: it passes over it
+  by what is kept, 3 mm under the top of Z, where the file lifts it to.
 - **The firmware checks none of this** ("The machine"), so the check is the only guard.
   The sizes it reads are the owner's measuring, kept with the machine in the settings,
   not in a committed file.
@@ -2089,7 +2096,8 @@ than the 2 mm kept above a chuck's sweep crossed over it, and the height of trav
 laid over the chucks.
 
 **The rule.** What holds the bar at an end is a wall along the bar. On no move of a
-file, cut or rapid, at any height, is any of what moves with the spindle within a wall.
+file, cut or rapid, at any height, is the tool or the collet it comes out of within a
+wall.
 
 - **Where a wall stands.** The first chuck's: from where its jaws' tips lie
   (`inChuck` along the bar) outward, without end. At the far end, where the bar is held
@@ -2097,27 +2105,37 @@ file, cut or rapid, at any height, is any of what moves with the spindle within 
   from the bar's end on a tailstock, outward without end. A free far end has no wall.
 - **What is kept beside it.** The module's `clearance`, 2 mm, as round the chucks.
 - **What counts, each with its own width.** The tool at its widest (edges, neck or
-  shank), the holder, and the spindle where its diameter is typed. Each is an upright
-  cylinder about the tool's middle: its nearest side is kept `clearance` off the wall.
-  So the nearest a tool's middle comes to a jaw's tip is half the widest of them plus
-  the 2 mm. Built so, as the owner's words say; whether the holder and the spindle
-  should count only as high as they stand is open (point 38).
+  shank) and the collet. Each is an upright cylinder about the tool's middle: its nearest
+  side is kept `clearance` off the wall, at any height. So the nearest a tool's middle
+  comes to a jaw's tip is half the wider of them plus the 2 mm.
+- **The spindle's housing does not count at the wall** (the owner, 2026-12-24: the collet
+  stays behind the wall, the whole housing need not). It is kept off a chuck or a
+  tailstock by height, and only where it is over one: the bit's least stick-out is enough
+  for it, or the step gives no file. A stricter rule, the housing above the widest of what
+  holds the bar everywhere along it, was put to the owner and rejected as too strict.
 - **A tailstock is a wall too.** Built on the careful side; the rule was said of jaws
   (point 39).
-- **What it adds.** Only refusals. The checks of the chucks as cylinders, of the
-  stretches in the jaws, of the holder and the spindle by height, and the height of
-  travel all stay as they were: what they refused is still refused.
+- **What it adds.** The checks of the chucks as cylinders, of the stretches in the jaws,
+  and of the collet and the housing by height stay. The height of travel clears the bar
+  alone ("the moves a file does not steer" below).
+- **A facing of all of the bar** (no shapes) is laid between the walls, at every angle:
+  along the bar the tool's middle ends as far off each wall as the wall's bound says, and
+  past a free far end it goes as far as it did. The step warns in one line, as
+  `The facing stops 2 mm short of the chuck's jaws: no move goes over them.` A free
+  stretch too short for a pass gives no file and says how long it is and how long it must
+  be (`axis/free_stretch.rs`).
 
-**What is refused that was given**: a facing or a pocket that overruns the bar's end
-over the jaws; a cut or a rapid that begins, ends or passes over a chuck or the stretch
-in its jaws, however high; a cut nearer a jaw's tip than half the holder (or the
-spindle) and the 2 mm, though the tool itself was clear. Files on the bed are byte for
-byte what they were.
+**What is refused that was given**: a pocket that overruns the bar's end over the jaws; a
+cut or a rapid that begins, ends or passes over a chuck or the stretch in its jaws,
+however high; a cut nearer a jaw's tip than half the collet and the 2 mm, though the tool
+itself was clear. Files on the bed are byte for byte what they were.
 
 **The words** name the step's tool and the wall, in one line, as 6d's do:
 `"T" would pass over the chuck's jaws: no move goes there, at any height.` and, for the
-holder and the spindle, `The holder of "T" would pass over the second chuck's jaws: ...`,
-with how far the tool's middle must stay from the jaws' tips.
+collet, `The collet of "T" would pass over the second chuck's jaws: ...`, with how far the
+tool's middle must stay from the jaws' tips. Of the housing, by height:
+`The housing over "T" would hit the chuck's jaws` or
+`... would pass nearer than the 2 mm kept off ...`, with how far the bit must stick out.
 
 **The moves a file does not steer.** A change of tool, the Controller's start of a job,
 `G28`, a park and homing take the spindle where the firmware says, as read in its source
@@ -2135,19 +2153,37 @@ straight back behind the module, then along the back.**
   top of Z (in the machine's own coordinates, where the firmware itself lifts to), then
   Y alone to `backY`, X as it was: beside the free stretch all the way, so over no wall.
   Only then the change of tool, or at the end the machine's `G28`, which from there runs
-  along the back. `G28` is never written from over the bar.
+  along the back. `G28` is never written from over the bar. The two lines are
+  `G53 G0 Z-3.000` and `G53 G0 Y<backY>`, before each `M6`, the first too, and before the
+  closing `G28`.
 - **After a change** the machine brings the tool back to where the file left it, at the
-  back and at the top of Z. The file's next move goes from there to its cut, both ends
-  beside the free stretch.
+  back and at the top of Z. The bar is turned there; then the tool goes along the back in
+  X alone, out in Y alone and then down.
 - **The height of travel clears the bar alone**: a safe height over the circle the bar
   sweeps. No move of a file is over a chuck or a tailstock, so they no longer raise it.
   The bound on a tool put in is likewise against the bar alone: with Z fully up it
-  passes over the bar as it turns by what is kept.
+  passes over the bar as it turns by what is kept, 3 mm under the top of Z.
 - **What no file can steer is said before a run**, with the lines of the Z probe: have
   the spindle at the back before the run starts and before the machine is homed or
   reset, since the start of a job and a homing go in a slant from wherever it stands.
   The start of a job with the Z probe ticked touches the headstock's flat top by the
-  firmware's own design: left as it is.
+  firmware's own design: left as it is. The two lines of it among the six before a run
+  are `SPINDLE_AT_BACK` and `STRAIGHT_BACK` (`axis/words.rs`).
+
+#### Stepped jaws (proposed, not built)
+
+The owner wants the steps of the jaws taken into account, since jaws can be put in either
+way round. The chuck is a four-jaw self-centring one whose jaws have a fixed stepped
+profile. No dimensioned drawing of the jaws is published, so there are no defaults: the
+profile is measured once with a caliper. A mockup is with the owner, and nothing is built
+before the owner's word.
+
+- **In the setup**, a choice of which way the jaws are in, picked from a picture.
+- **Proposed home**: the jaws' steps under `machine.axis`, as they are the machine's; the
+  way in and which step holds the bar under the stock's `base`, as they are the setup's.
+- **What follows**: the sweep at each stretch along the bar comes from the step measures,
+  in place of one diameter.
+- **Open**: points 41 to 44.
 
 ### What is built on which lying
 
@@ -2389,7 +2425,9 @@ gate.
 
 **6d. The chuck and the tailstock, and the reach.** Built, on main 2026-12-23. Their sizes
 and the 2 mm kept off them are `machine.axis`'s, by its defaults where none is typed. The
-error says that the tool, or its holder, would hit the chuck's jaws or the tailstock.
+error said that the tool, or its holder, would hit the chuck's jaws or the tailstock; what
+it says now, and what bounds a tool change, is in "The chuck and the tailstock" and "The
+wall".
 *Done when*: a list whose longest tool, at the top of Z, would not clear the chuck, the
 tailstock or the circle swept is refused at the step that asks for the change; a bar
 201 mm long is refused in words on the Air's defaults (6a built this; a bar that sweeps
@@ -2587,7 +2625,7 @@ alone and does not cover jaws that stand out past it.
 | 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop. On the Air the change is by hand: the machine goes to its place of change and waits | The way the spindle goes to the place of change and to the tool setter: over the module or past it, and how near. Whether the collet can be reached with the module on. Where it stands, and how high, when the change is done | The owner knows a tool is changed by hand with the module on. What is left: whether the longest tool clears the module on the way, which bounds the longest tool of a list, and where the spindle stands after a change, which sets whether the file may go to the height of travel from there |
 | 2. The Controller and a file with an A | Mount the module, a scrap bar in it. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Whether the reading holds: X0 at the Controller's own point with 0 and 0 typed, Y0 and Z0 on the axis. If any does not, stop: the offset of every file changes. How far the jaws' face stands from X0, for the machine's settings. If levelling stays on, the header and the page warn of it |
 | 3. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
-| 4. How far the axis lies below the flat bottom of the nut that grips the tool, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the nut noted: the two together are the number to type | The room above the axis for that tool | The one value of `machine.axis` with no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over is refused |
+| 4. How far the axis lies below the flat bottom of the collet, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the collet noted: the two together are the number to type | The room above the axis for that tool | `axisBelowTop`, which has no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over is refused |
 | 5. Runout | A ground rod or a drill's shank in the chuck, a dial gauge on it near the chuck and near the free end, then with the tailstock on. Turn A through a full turn | The gauge's swing at each place | A number the app says, not a change of design: how far two sides may be off where they meet. Past about 0.1 mm the page says to turn the bar round before cutting faces on it, or to use the tailstock |
 
 - **What the reading says each will show**, to hold the machine against, not in place
@@ -2626,8 +2664,8 @@ alone and does not cover jaws that stand out past it.
   6. A round bar of known diameter in the chuck: lower the tool onto its top and read
      Z. Expected: its radius.
   7. With Z at the top of its travel, read Z, and note which tool is in and how far it
-     sticks out of the nut that grips it. Z plus that length is how far the flat bottom
-     of the nut is over the axis: the one size with no default.
+     sticks out of the collet. Z plus that length is how far the flat bottom of the
+     collet is over the axis: `axisBelowTop`, which has no default.
   8. The second try file, the scratch at A0 and at A90. First with no bar, watching
      that the tool stays clear of the jaws. Then with the scrap bar the file was
      written for, A0 set. Expected: at A90 the first scratch has gone to the front;
@@ -2657,7 +2695,7 @@ list after them, found while building, is open.
 3. **A round bar's page**: decided. As deep as the diameter, drawn shapes cut from the
    crown down.
 4. **The height of travel**: decided. Above the circle swept, the chuck and the
-   tailstock, at every angle.
+   tailstock, at every angle. Since 2026-12-24 above the circle swept alone ("The wall").
 5. **A tool that would hit the chuck or the tailstock**: decided. An error, with no
    file.
 6. **The chuck's and the tailstock's sizes**: decided, defaults for the Carvera Air's
@@ -2707,14 +2745,15 @@ meanwhile.
    circle swept, and it only warns.
 2. The stretch in the jaws not given: refused, never 0. Keep?
 3. Which point is "how far the axis lies below the top of Z" measured to? Decided
-   2026-12-24: the flat bottom of the nut that grips the tool, with Z fully up.
+   2026-12-24: the flat bottom of the collet, with Z fully up.
 4. The safe height on the axis: the setup's 5 mm as built, or the 3 mm of decision 7?
    Decided 2026-12-24: the setup's.
 5. A through cut on the bar: what is said in the place of the spoilboard line? Decided
    2026-12-24: that it comes out into air, and what it frees is loose.
 6. How tight should the bound on the machine's size be?
 7. A safe height under the 2 mm kept, refused where the chuck or tailstock is widest:
-   keep?
+   keep? Gone since 2026-12-24: the height of travel clears the bar alone, and such a safe
+   height is given beside a wide chuck or tailstock.
 8. A shank wider than the edges, with no length typed, refused over the jaws' stretch:
    keep?
 9. Where do a contour's tabs go on a round bar? Left as they are for now, by the owner's
@@ -2739,6 +2778,7 @@ meanwhile.
 18. One slant drops what is left between, what joins and the tabs held for the whole list:
     keep?
 19. A Facing of all of a bar thinner than the chuck is refused, its stop inside or not: keep?
+    Gone since 2026-12-24: it is laid between the walls.
 20. A pocket that clears round its part is refused at a slant while another part has no
     shapes of that angle: keep?
 21. A Facing that cuts into a part is filed as drawn "as meant", with no warning (found
@@ -2784,15 +2824,22 @@ meanwhile.
 37. The owner's rule "never pass over a chuck's jaws" (said 2026-12-24): decided the
     same day, built as "The wall" for the moves of a file. The moves a file does not
     steer wait on the tries.
-38. The wall counts the holder and the spindle as wide as they are, at any height: a
-    cut's middle stays half the holder (or the spindle, where typed) and 2 mm from a
-    jaw's tip. Count the tool alone, and keep the holder and spindle off by height as
-    before?
+38. Do the holder and the spindle count at the wall at any height? Answered by the owner
+    2026-12-24: the tool and the collet count, the spindle's housing does not, and is kept
+    off by height ("The wall").
 39. A tailstock is a wall as a chuck is: no move past the bar's end where it is held
-    on one. Keep?
+    on one. Keep? Open, built on the careful side.
 40. The moves a file does not steer: decided 2026-12-24, the tool up, then straight
     back, then along the back, before each change of tool and at a file's end; the rest
-    said before a run. Where "back" is: `machine.axis.backY`, no default.
+    said before a run. Where "back" is: `machine.axis.backY`, no default. Built.
+
+**Stepped jaws, 2026-12-24.** Open; a mockup is with the owner ("The wall").
+
+41. Is which face of the jaws grips the bar asked, or does it follow from the bar's size?
+42. How is a rectangular bar held under four jaws taken?
+43. Is the jaws' profile measured once, or on each bar?
+44. Are the jaws' steps under `machine.axis`, and the way in and the holding step under the
+    stock's `base`, as proposed?
 
 ## To decide
 
