@@ -8,8 +8,7 @@ use super::places::{from_x, is_built, moves, pocketed, up_to_x, SIDES};
 use super::round::round_bar;
 use super::run::{all_round, turned_bar, DRAWN};
 use super::second_chuck::{between_the_jaws, in_second};
-use super::slant::facing;
-use super::wall::{bound, cuts, given_still, holding, line, low_ends, lying_at, reaches, refused_now, up, CHUCK};
+use super::wall::{bound, cuts, given_still, holding, line, low_ends, lying_at, near, reaches, refused_now, up, CHUCK};
 use super::words::whole;
 use super::*;
 use crate::build::{build, join_at, Part};
@@ -27,9 +26,9 @@ fn a_pocket_past_the_bars_far_end_is_refused_where_it_is_held() {
         let on_tailstock = |x: f64| low_ends(pocketed(degrees, region, up_to_x(x), true));
         let in_chuck = |x: f64| in_second(free(x), 0.0);
         let name = &free(50.0).tools[0].name;
-        for over in [3.0, -0.5, -1.99] {
-            refused_now(&on_tailstock(SIZE[0] + over), &[line("", name, TAILSTOCK, "3.59")]);
-            refused_now(&in_chuck(SIZE[0] + over), &[line("", name, SECOND, "3.59")]);
+        for (over, said) in [(3.0, line as fn(&str, &str, &str, &str) -> String), (-0.5, near), (-1.99, near)] {
+            refused_now(&on_tailstock(SIZE[0] + over), &[said("", name, TAILSTOCK, "3.59")]);
+            refused_now(&in_chuck(SIZE[0] + over), &[said("", name, SECOND, "3.59")]);
             // Free, there is nothing there.
             given_still(&free(SIZE[0] + over));
         }
@@ -51,7 +50,7 @@ fn every_cut_is_given_at_the_bound_of_the_second_chuck_and_refused_inside_it() {
         let holds = |mm: f64| in_second(holding(p.clone(), 0.0), mm);
         given_still(&holds(long - most - off));
         let inside = holds(long - most - off + 0.01);
-        assert_eq!(build(&inside, &inside.steps[1].id, Part::Pocket).unwrap_err(), [line("", &name, SECOND, &up(off))], "{what}");
+        assert_eq!(build(&inside, &inside.steps[1].id, Part::Pocket).unwrap_err(), [near("", &name, SECOND, &up(off))], "{what}");
     }
 }
 
@@ -97,7 +96,7 @@ fn a_free_end_has_no_wall_and_a_tailstocks_stands_at_the_bars_end() {
         assert!(over(&p, 900.0).is_empty());
         p.base.held.bar_mut().unwrap().tailstock = true;
         assert!(over(&p, SIZE[0] - 3.5875).is_empty());
-        assert_eq!(over(&p, SIZE[0] - 3.5775), [line("", &p.tools[0].name, TAILSTOCK, "3.59")], "{degrees}");
+        assert_eq!(over(&p, SIZE[0] - 3.5775), [near("", &p.tools[0].name, TAILSTOCK, "3.59")], "{degrees}");
     }
 }
 
@@ -115,26 +114,13 @@ fn of_a_bar_said_to_be_what_is_between_the_jaws_a_cut_past_either_end_is_refused
         let long = SIZE[0];
         let p = at(2.0, long - 2.0);
         given_still(&p);
-        let [near, far] = [CHUCK, SECOND].map(|what| line("", &p.tools[0].name, what, "3.59"));
-        refused_now(&at(-3.0, 40.0), std::slice::from_ref(&near));
-        refused_now(&at(1.99, 40.0), std::slice::from_ref(&near));
-        refused_now(&at(20.0, long + 3.0), std::slice::from_ref(&far));
-        refused_now(&at(20.0, long - 1.99), std::slice::from_ref(&far));
-        refused_now(&at(-3.0, long + 3.0), &[near, far]);
-    }
-}
-
-/// So is a facing of all of it, at a quarter and at a slant, on a rectangular
-/// bar and a round one that stand high over the jaws.
-#[test]
-fn of_a_bar_said_to_be_what_is_between_the_jaws_a_facing_of_all_of_it_is_refused() {
-    for shape in [BarShape::Rectangular, BarShape::Round] {
-        for degrees in [0.0, 90.0, 180.0, 270.0, 30.0, 201.0] {
-            let mut p = round_bar(60.0, Vec::new(), vec![to("t", degrees), facing("cut", 2.0)]);
-            p.base.held.bar_mut().unwrap().shape = shape;
-            let p = between_the_jaws(p);
-            refused_now(&p, &[CHUCK, SECOND].map(|what| line("", &p.tools[0].name, what, "3.59")));
-        }
+        let [low, high] = [CHUCK, SECOND].map(|what| line("", &p.tools[0].name, what, "3.59"));
+        let [by_low, by_high] = [CHUCK, SECOND].map(|what| near("", &p.tools[0].name, what, "3.59"));
+        refused_now(&at(-3.0, 40.0), std::slice::from_ref(&low));
+        refused_now(&at(1.99, 40.0), &[by_low]);
+        refused_now(&at(20.0, long + 3.0), std::slice::from_ref(&high));
+        refused_now(&at(20.0, long - 1.99), &[by_high]);
+        refused_now(&at(-3.0, long + 3.0), &[low, high]);
     }
 }
 
@@ -152,10 +138,10 @@ fn a_joined_file_with_a_part_over_a_wall_is_refused_by_the_step() {
     let name = &p.tools[0].name;
     // The front's shape begins at 6 along the bar, the next nearest at 8; the
     // round one cut from under ends at 49, and the next at 39.
-    let near = holding(p.clone(), 5.0);
-    let far = in_second(p.clone(), 10.0);
-    for (p, step, what) in [(&near, "front", CHUCK), (&far, "under", SECOND)] {
-        let said = line("", name, what, "3.59");
+    let by_chuck = holding(p.clone(), 5.0);
+    let by_second = in_second(p.clone(), 10.0);
+    for (p, step, what) in [(&by_chuck, "front", CHUCK), (&by_second, "under", SECOND)] {
+        let said = near("", name, what, "3.59");
         assert_eq!(join(p).unwrap_err(), [format!("{step}: {said}")]);
         let t = timeline(p).unwrap();
         assert!(!t.files[0].complete);
@@ -175,8 +161,8 @@ fn a_joined_file_with_a_part_over_a_wall_is_refused_by_the_step() {
 fn a_cut_over_both_walls_says_each_once() {
     let across = vec![[1.0, 3.0], [SIZE[0], 4.5], [SIZE[0], 12.0], [1.0, 13.0]];
     let p = holding(low_ends(pocketed(0.0, DRAWN, across, true)), 0.0);
-    refused_now(&p, &[CHUCK, TAILSTOCK].map(|what| line("", &p.tools[0].name, what, "3.59")));
+    refused_now(&p, &[CHUCK, TAILSTOCK].map(|what| near("", &p.tools[0].name, what, "3.59")));
     // Where it begins beside the one alone, that one is said.
     let p = holding(low_ends(pocketed(0.0, DRAWN, from_x(1.0), true)), 0.0);
-    refused_now(&p, &[line("", &p.tools[0].name, CHUCK, "3.59")]);
+    refused_now(&p, &[near("", &p.tools[0].name, CHUCK, "3.59")]);
 }

@@ -30,8 +30,8 @@ fn faced(degrees: f64, held: f64, chuck: f64) -> Project {
 /// What the facing says instead of a file, built alone, shown and in the
 /// list, whose stock it leaves as it was.
 fn refused(p: &Project) -> String {
-    // Nor does the wall let through what they refused.
-    with_walls(|| assert!(build(p, "f", Part::Pocket).is_err()));
+    // With the wall standing it is laid clear of all of it.
+    with_walls(|| build(p, "f", Part::Pocket).unwrap());
     let why = build(p, "f", Part::Pocket).unwrap_err();
     assert_eq!(preview(p, "f", Part::Pocket).unwrap_err(), why);
     let t = timeline(p).unwrap();
@@ -43,8 +43,8 @@ fn refused(p: &Project) -> String {
     why
 }
 
-/// A facing at a slant reaches over all of the bar, the stretch in the jaws
-/// too: it passes well over the small chuck and is refused for the bar.
+/// Laid with no wall a facing at a slant reaches over all of the bar, the
+/// stretch in the jaws too: it passes well over the small chuck and is refused for the bar.
 #[test]
 fn a_facing_at_a_slant_that_reaches_the_stretch_in_the_jaws_gives_no_file() {
     let _open = no_walls();
@@ -56,7 +56,7 @@ fn a_facing_at_a_slant_that_reaches_the_stretch_in_the_jaws_gives_no_file() {
     }
 }
 
-/// None of the bar in the jaws, the facing passes over the chuck by 15.944
+/// None of the bar in the jaws, a facing laid with no wall passes over the chuck by 15.944
 /// less its radius: too near, into it, and as far off as is kept. Off the face
 /// as it first lay the last would be in it too.
 #[test]
@@ -105,7 +105,9 @@ fn least(t: &Timeline) -> f64 {
 /// up, 8 over the tip, and is kept 1 off it. With the face first up taken 4
 /// down before the turn the corner is 4 cos 30 = 3.464 lower, and the bit is
 /// asked that much less, up to two cells: it is the bar as it stands turned
-/// that is read, neither the box round it nor the bar as it first lay.
+/// that is read, neither the box round it nor the bar as it first lay. Read
+/// with no wall: beside one the bar is left as high as it was, under the
+/// holder, which is asked to stand over that however the rest was lowered.
 #[test]
 fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
     let _open = no_walls();
@@ -116,6 +118,8 @@ fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
     let t = timeline(&lowered(40.0)).unwrap();
     let (asked, want) = (least(&t), 9.0 - 4.0 * 30f64.to_radians().cos());
     assert!(asked >= want - 1e-3 && asked <= want + 2.0 * t.simulated_cell, "{asked} against {want}");
+    let beside = with_walls(|| least(&timeline(&lowered(40.0)).unwrap()));
+    assert!((8.94..=9.0 + 1e-3).contains(&beside), "{beside}");
     // A bit with 8 to give is long enough for the one and not for the other.
     least(&timeline(&lowered(18.0)).unwrap());
     let p = fresh(18.0);
@@ -130,7 +134,6 @@ fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
 /// as it first lay.
 #[test]
 fn how_far_down_a_facing_at_a_slant_reaches_is_reckoned_from_the_bar_as_it_stands() {
-    let _open = no_walls();
     let mut p = in_a_holder(vec![to("t30", 30.0), facing("f", 2.0)], 60.0);
     p.machine.axis.as_mut().unwrap().axis_below_top = Some(180.0);
     p.machine.travel_z = 130.0;

@@ -12,7 +12,6 @@
 //! either: the first line with an A is asked to be the file's first turn, before
 //! anything is cut.
 
-use super::no_walls::no_walls;
 use super::rapids_drawn::{drawn, of_kind, KINDS, NARROW, ROUND};
 use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN};
 use super::slant_tied::{drilling, held, held_from, tied, with, Way, PLAIN};
@@ -119,7 +118,6 @@ fn every_kind_of_step_on_the_axis_is_taken_for_the_4th_axis_and_on_the_bed_is_no
 /// faced at one.
 #[test]
 fn a_step_on_a_part_and_one_at_a_slant_are_taken_for_the_4th_axis() {
-    let _open = no_walls();
     let mut bars = vec![(held_from(Way { degrees: 90.0, ..PLAIN }, BAR, &[Face::Back], &[]), 90.0)];
     bars.extend([30.0, 212.5].map(|degrees| (held(Way { degrees, at: [20.0, 12.0], lift: 7.0, ..PLAIN }, BAR), degrees)));
     for (p, degrees) in bars {

@@ -18,7 +18,7 @@ const THICK: f64 = 16.02;
 const SAFE: f64 = 3.0;
 
 /// Pocketed at 0 and faced whole at `degrees`, on a small chuck that holds
-/// none of the bar, so that a facing of all of it clears it.
+/// none of the bar.
 fn faced(degrees: f64) -> Project {
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t", degrees), facing("f", 1.0)]);
     p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
@@ -50,7 +50,6 @@ pub(super) fn turned_at(gcode: &str, a: &str) -> f64 {
 /// diagonal, and not over the box it is seen in at the slant.
 #[test]
 fn the_tool_travels_over_the_circle_swept_at_a_slant_too() {
-    let _open = no_walls();
     let p = faced(30.0);
     let over = ((DEEP.hypot(THICK) / 2.0 + SAFE) * 1000.0).ceil() / 1000.0;
     for lying in [&p, &*as_it_lies(&p, 0), &*as_it_lies(&p, 2)] {
@@ -67,7 +66,6 @@ fn the_tool_travels_over_the_circle_swept_at_a_slant_too() {
 /// joined to the step at 0, and the same file twice.
 #[test]
 fn a_file_at_a_slant_is_measured_from_the_axis() {
-    let _open = no_walls();
     let p = faced(30.0);
     let (s, c) = (0.5, 3f64.sqrt() / 2.0);
     let (wide, high) = (DEEP * c + THICK * s, DEEP * s + THICK * c);
@@ -115,7 +113,7 @@ fn drawn(degrees: f64, from: f64, to: f64) -> f64 {
 /// The stretch in the jaws is not cut where the bar's own surface is, and not
 /// where only the box round it is: a bit a tenth over the roof cuts nothing,
 /// one a tenth under it does. At slants either way, whose ridge stands on
-/// either side of the middle.
+/// either side of the middle. Asked behind the wall, which refuses both.
 #[test]
 fn what_the_jaws_hold_is_the_bar_and_not_the_box_round_it() {
     let _open = no_walls();

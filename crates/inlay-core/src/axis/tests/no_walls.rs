@@ -3,9 +3,7 @@
 //!
 //! - what is said of a chuck as wide and as high as it is, of the bar in its
 //!   jaws, and of how far a bit sticks out over it. These checks stand behind
-//!   the wall as they were, and are held here to what they said before it;
-//! - what is read of a cut at a slant by a list whose facing there is of the
-//!   whole bar, the only one there is, which goes past both ends of it.
+//!   the wall as they were, and are held here to what they said before it.
 //!
 //! Only a test can: outside of them the walls always stand.
 

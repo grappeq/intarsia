@@ -8,7 +8,7 @@ use super::no_walls::no_walls;
 use super::places::{from_x, is_built, moves, pocketed, up_to_x, HELD, SIDES};
 use super::run::turned_bar;
 use super::second_chuck::{in_second, TIPS};
-use super::wall::{given_still, line, lying_at, refused_now, CHUCK};
+use super::wall::{given_still, line, lying_at, near, refused_now, CHUCK};
 use super::*;
 use crate::build::{build, Part};
 use crate::turn::tests::edges::SIZE;
@@ -38,13 +38,12 @@ fn what_stands_over_the_bit_is_kept_off_the_first_chucks_wall() {
         ] {
             // Where the shape begins, for the bit's middle to be `off` off.
             let at = |inside: f64| under(pocketed(degrees, region, from_x(HELD + off - 1.5875 - inside), false), holder, spindle);
-            let want = |p: &Project| [line(over, &p.tools[0].name, CHUCK, words)];
-            given_still(&at(0.0));
+                        given_still(&at(0.0));
             let p = at(0.01);
-            assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), want(&p), "{degrees} {over}");
+            assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [near(over, &p.tools[0].name, CHUCK, words)], "{degrees} {over}");
             // The bit alone is well clear of the jaws, and was given.
             let p = at(off - 1.5875 - 3.0);
-            refused_now(&p, &want(&p));
+            refused_now(&p, &[line(over, &p.tools[0].name, CHUCK, words)]);
         }
     }
 }
@@ -60,7 +59,7 @@ fn what_stands_over_the_bit_is_kept_off_the_wall_at_the_far_end() {
                 };
                 given_still(&at(0.0));
                 let p = at(0.01);
-                assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [line(over, &p.tools[0].name, what, words)], "{degrees} {over} {what}");
+                assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [near(over, &p.tools[0].name, what, words)], "{degrees} {over} {what}");
             }
         }
     }
@@ -81,11 +80,11 @@ fn a_holder_is_no_narrower_than_the_shank() {
         under(p, 5.0, None)
     };
     let p = at(HELD + 3.0, 9.0);
-    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [line("", &p.tools[0].name, CHUCK, "6.5")]);
+    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [near("", &p.tools[0].name, CHUCK, "6.5")]);
     // 6.5 less the 1.5875 of the edges.
     is_built(&at(HELD + 4.9125, 9.0));
     let p = at(HELD + 2.5, 3.175);
-    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [line(HOLDER_OF, &p.tools[0].name, CHUCK, "4.5")]);
+    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [near(HOLDER_OF, &p.tools[0].name, CHUCK, "4.5")]);
 }
 
 /// However high the move is, and at a slant: how high the holder stands is
@@ -107,8 +106,8 @@ fn the_furthest_in_of_two_bits_is_said_at_any_height() {
         };
         let name = &tools[0].tool.name;
         assert!(said(HELD + 12.0, HELD + 14.5).is_empty());
-        assert_eq!(said(HELD + 11.99, HELD + 14.5), [line(HOLDER_OF, name, CHUCK, "12")]);
-        assert_eq!(said(HELD + 12.0, HELD + 14.49), [line("", "Wide", CHUCK, "14.5")]);
+        assert_eq!(said(HELD + 11.99, HELD + 14.5), [near(HOLDER_OF, name, CHUCK, "12")]);
+        assert_eq!(said(HELD + 12.0, HELD + 14.49), [near("", "Wide", CHUCK, "14.5")]);
         assert_eq!(said(HELD + 8.0, HELD + 14.0), [line(HOLDER_OF, name, CHUCK, "12")]);
         assert_eq!(said(HELD + 11.0, HELD + 8.0), [line("", "Wide", CHUCK, "14.5")]);
     }

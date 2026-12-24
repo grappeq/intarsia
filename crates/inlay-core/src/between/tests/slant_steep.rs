@@ -12,7 +12,6 @@
 //!
 //! `cargo test -p inlay-core --lib -- --ignored --nocapture --test-threads=1 slant_steep`
 
-use crate::axis::tests::no_walls::no_walls;
 use super::slant::*;
 use super::slant_checked::*;
 use super::*;
@@ -330,19 +329,16 @@ fn beside_its_walls_nothing_is_left_and_what_is_left_is_said(degrees: f64) {
 
 #[test]
 fn a_block_cut_by_steps_seen_with_walls_60_steep_says_what_is_left_and_nothing_beside_them() {
-    let _open = no_walls();
     beside_its_walls_nothing_is_left_and_what_is_left_is_said(30.0);
 }
 
 #[test]
 fn a_block_cut_by_steps_seen_with_walls_75_steep_says_what_is_left_and_nothing_beside_them() {
-    let _open = no_walls();
     beside_its_walls_nothing_is_left_and_what_is_left_is_said(15.0);
 }
 
 #[test]
 fn a_block_cut_by_steps_seen_with_walls_85_steep_says_what_is_left_and_nothing_beside_them() {
-    let _open = no_walls();
     beside_its_walls_nothing_is_left_and_what_is_left_is_said(5.0);
 }
 
@@ -350,7 +346,6 @@ fn a_block_cut_by_steps_seen_with_walls_85_steep_says_what_is_left_and_nothing_b
 /// said from the smallest difference, as it was, and beside its walls nothing.
 #[test]
 fn at_quarter_angles_alone_the_same_block_says_what_is_left_from_the_smallest_difference() {
-    let _open = no_walls();
     let t = cut_by_steps(0.0, 180.0);
     // From below, 1 faced off what was under it.
     assert!((left_at_end(&t, 2).unwrap() - (THICK / 2.0 + 0.5 - 3.0 - 1.0)).abs() < 1e-3);

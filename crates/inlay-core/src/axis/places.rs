@@ -27,8 +27,8 @@
 //! tool's middle is to stay, which mends whatever else brings it too near
 //! the same chuck but the way across after a change of tool.
 
-use super::wall::Wall;
-use super::{far_end, said, said_kept, BarShape, InFile, Slanted, Widest, HOLDER};
+use super::wall::{Reach, Wall};
+use super::{far_end, said, said_kept, BarShape, FreeStretch, InFile, Slanted, Widest, HOLDER};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::sim::{kept, least, Holder, Place, SAME};
@@ -165,6 +165,12 @@ impl Places {
             },
             slanted,
         }))
+    }
+
+    /// What of the bar, `long` long, `tool` may cut from beside the walls that
+    /// stand; None where none does.
+    pub(crate) fn free_stretch(&self, tool: &Tool, long: f64) -> Option<FreeStretch> {
+        FreeStretch::between(self.walls, Reach::of(tool, self.holder, self.keep), tool, long)
     }
 
     /// What is wrong with a file, or a part of one, that makes the moves

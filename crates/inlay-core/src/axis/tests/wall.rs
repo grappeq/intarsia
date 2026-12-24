@@ -14,7 +14,7 @@ use super::slant_tied::{clearing, drilling, held, tied, with, Way, PLAIN, ROUND}
 use super::*;
 use crate::build::{build, Part};
 use crate::gcode::{interpret_on_axis, Segment};
-use crate::project::{FacingStop, Setup};
+use crate::project::Setup;
 use crate::timeline::timeline;
 use crate::toolpath::{ProgramTool, P3};
 use crate::turn::tests::contour;
@@ -29,6 +29,18 @@ pub(super) fn line(over: &str, name: &str, what: &str, mm: &str) -> String {
         _ => ("no move goes there, at any height", "the jaws' tips"),
     };
     format!("{over}\"{name}\" would pass over {what}: {rule}. Keep {whose} middle {mm} mm or more from {from}.")
+}
+
+/// As [`line`], where it comes nearer than the 2 mm kept and not over it.
+pub(super) fn near(over: &str, name: &str, what: &str, mm: &str) -> String {
+    within("2", over, name, what, mm)
+}
+
+/// As [`near`], `kept` mm being kept.
+fn within(kept: &str, over: &str, name: &str, what: &str, mm: &str) -> String {
+    let whose = if over.is_empty() { "its" } else { "the tool's" };
+    let from = if what == "the tailstock" { "the bar's end" } else { "the jaws' tips" };
+    format!("{over}\"{name}\" would come within {kept} mm of {what}: no move goes that near, at any height. Keep {whose} middle {mm} mm or more from {from}.")
 }
 
 pub(super) const CHUCK: &str = "the chuck's jaws";
@@ -80,9 +92,10 @@ pub(super) fn given_still(p: &Project) {
 fn a_pocket_past_the_bars_end_over_the_jaws_is_refused_however_high() {
     for (degrees, region) in SIDES {
         let p = |x: f64| holding(low_ends(pocketed(degrees, region, from_x(x), false)), 0.0);
-        let want = [line("", &p(0.0).tools[0].name, CHUCK, "3.59")];
-        for x in [-3.0, 0.5, 1.99] {
-            refused_now(&p(x), &want);
+        let name = &p(0.0).tools[0].name;
+        refused_now(&p(-3.0), &[line("", name, CHUCK, "3.59")]);
+        for x in [0.0, 0.5, 1.99] {
+            refused_now(&p(x), &[near("", name, CHUCK, "3.59")]);
         }
         given_still(&p(2.0));
         is_built(&p(2.0));
@@ -90,8 +103,8 @@ fn a_pocket_past_the_bars_end_over_the_jaws_is_refused_however_high() {
 }
 
 /// A bar wider than the chuck, 80 deep and 60 thick or 60 across, faced 2
-/// deep: 28 over the axis at the least, 3 over the jaws. A facing of all of
-/// the bar goes past its end at every angle, a slant too.
+/// deep: 28 over the axis at the least, 3 over the jaws. Of all of the bar
+/// it is laid clear of them (`wall_facing`).
 fn faced(shape: BarShape, degrees: f64) -> Project {
     let across = if shape == BarShape::Round { 60.0 } else { 80.0 };
     let mut p = round_bar(across, Vec::new(), vec![to("t", degrees), facing("cut", 2.0)]);
@@ -99,20 +112,6 @@ fn faced(shape: BarShape, degrees: f64) -> Project {
     p.base.thickness = 60.0;
     p.validate().unwrap();
     p
-}
-
-#[test]
-fn a_facing_of_all_of_the_bar_is_refused_over_the_jaws_at_every_angle() {
-    for shape in [BarShape::Rectangular, BarShape::Round] {
-        for degrees in [0.0, 90.0, 180.0, 270.0, 30.0, 112.5, 337.5] {
-            for stop in [FacingStop::Edge, FacingStop::Past, FacingStop::Inside] {
-                let mut p = faced(shape, degrees);
-                let Task::Facing { stop: at, stop_past, .. } = &mut p.steps[1].task else { panic!() };
-                (*at, *stop_past) = (stop, 2.5);
-                refused_now(&p, &[line("", &p.tools[0].name, CHUCK, "3.59")]);
-            }
-        }
-    }
 }
 
 /// Round a shape its middle goes to the edge of the rectangle round it: one
@@ -129,7 +128,7 @@ fn a_facing_that_ends_the_bound_short_of_the_jaws_is_given() {
         };
         given_still(&at(8.5875));
         let p = at(8.5775);
-        assert_eq!(refused(&p), [line("", &p.tools[0].name, CHUCK, "3.59")], "{degrees}");
+        assert_eq!(refused(&p), [near("", &p.tools[0].name, CHUCK, "3.59")], "{degrees}");
     }
 }
 
@@ -190,7 +189,7 @@ fn every_cut_is_given_at_the_bound_and_refused_a_hundredth_inside_it() {
         let [least, _] = reaches(&p);
         given_still(&holding(p.clone(), least - off));
         let inside = holding(p, least - off + 0.01);
-        assert_eq!(build(&inside, &inside.steps[1].id, Part::Pocket).unwrap_err(), [line("", &name, CHUCK, &up(off))], "{what}");
+        assert_eq!(build(&inside, &inside.steps[1].id, Part::Pocket).unwrap_err(), [near("", &name, CHUCK, &up(off))], "{what}");
     }
 }
 
@@ -220,7 +219,8 @@ pub(super) fn lying_at(p: &Project, degrees: f64) -> (Places, Vec<ProgramTool>, 
 fn a_move_over_the_jaws_is_refused_at_any_height_and_beside_the_bar_too() {
     for degrees in [0.0, 90.0, 180.0, 270.0, 30.0, 201.5] {
         let (places, tools, [_, wide, high]) = lying_at(&holding(turned_bar(Vec::new()), HELD), degrees);
-        let want = [line("", &tools[0].tool.name, CHUCK, "3.59")];
+        let name = &tools[0].tool.name;
+        let want = [line("", name, CHUCK, "3.59")];
         for z in [30.0, 60.0, 500.0].map(|over| over - high / 2.0) {
             for y in [wide / 2.0, -300.0] {
                 let at = |x: f64| [x, y, z];
@@ -239,10 +239,10 @@ fn a_move_over_the_jaws_is_refused_at_any_height_and_beside_the_bar_too() {
                         [at(-80.0), at(-60.0)],
                         // Up and down over them, going nowhere.
                         [at(5.0), [5.0, y, z + 10.0]],
-                        [at(HELD + 3.5775), at(35.0)],
                     ] {
                         assert_eq!(said(&through), want, "{degrees} {through:?}");
                     }
+                    assert_eq!(said(&[at(HELD + 3.5775), at(35.0)]), [near("", name, CHUCK, "3.59")], "{degrees}");
                     // Over the jaws between two moves clear of them.
                     assert_eq!(said(&[at(40.0), at(30.0), at(5.0), at(30.0)]), want);
                     assert!(said(&[at(HELD + 3.5875), at(35.0), [HELD + 3.5875, y + 9.0, z]]).is_empty(), "{degrees}");
@@ -256,15 +256,17 @@ fn a_move_over_the_jaws_is_refused_at_any_height_and_beside_the_bar_too() {
 /// little of it.
 #[test]
 fn the_wall_is_kept_off_by_what_the_machine_says() {
-    for (clearance, words) in [(3.25, "4.84"), (2.0, "3.59"), (0.002, "1.59"), (1e-6, "1.59")] {
+    for (clearance, kept, words) in [(3.25, "3.25", "4.84"), (2.0, "2", "3.59"), (0.002, "0.002", "1.59"), (1e-6, "0.000001", "1.59")] {
         let mut p = holding(turned_bar(Vec::new()), HELD);
         p.machine.axis.as_mut().unwrap().clearance = Some(clearance);
         let (places, tools, _) = lying_at(&p, 90.0);
         let over = |x: f64| places.too_near(&moves(&[[HELD + x, 0.0, 90.0], [40.0, 0.0, 90.0]], false), &tools);
         assert!(over(1.5875 + clearance).is_empty(), "{clearance}");
-        for x in [1.5874, 1.5875 + clearance - 0.002] {
-            assert_eq!(over(x), [line("", &tools[0].tool.name, CHUCK, words)], "{clearance}");
+        for x in [1.5874, (1.5875 + clearance - 0.002).max(1.5867)] {
+            assert_eq!(over(x), [within(kept, "", &tools[0].tool.name, CHUCK, words)], "{clearance}");
         }
+        // Its side a hundredth past the jaws' tips.
+        assert_eq!(over(1.5775), [line("", &tools[0].tool.name, CHUCK, words)], "{clearance}");
     }
 }
 
@@ -280,7 +282,7 @@ fn a_curve_is_held_off_the_wall_by_its_nearest() {
     };
     // Its nearest is 15 before the middle it goes round.
     assert!(at(30.0 + 0.5975).is_empty());
-    assert_eq!(at(30.0 + 0.57), [line("", &tools[0].tool.name, CHUCK, "3.59")]);
+    assert_eq!(at(30.0 + 0.57), [near("", &tools[0].tool.name, CHUCK, "3.59")]);
 }
 
 /// Where the tool would hit the jaws, or cut what they hold, or passes too
@@ -291,11 +293,11 @@ fn a_curve_is_held_off_the_wall_by_its_nearest() {
 fn one_line_is_said_of_the_chuck() {
     let name = |p: &Project| p.tools[0].name.clone();
     for (degrees, region) in SIDES {
-        for x in [HELD - 3.0, HELD + 0.8] {
+        for (x, said) in [(HELD - 3.0, line as fn(&str, &str, &str, &str) -> String), (HELD + 0.8, near)] {
             let mut p = pocketed(degrees, region, from_x(x), false);
-            assert_eq!(refused(&p), [line("", &name(&p), CHUCK, "3.59")], "{degrees} {x}");
+            assert_eq!(refused(&p), [said("", &name(&p), CHUCK, "3.59")], "{degrees} {x}");
             p.steps[1].setup = Some(Setup { safe_height: 1.0, ..Setup::default() });
-            assert_eq!(refused(&p), [line("", &name(&p), CHUCK, "3.59")], "{degrees} {x}");
+            assert_eq!(refused(&p), [said("", &name(&p), CHUCK, "3.59")], "{degrees} {x}");
         }
         let mut p = pocketed(degrees, region, from_x(HELD + 3.0), false);
         if degrees % 180.0 != 0.0 {

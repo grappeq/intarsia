@@ -4,7 +4,6 @@
 //! sides, of what joins and of the tabs. The bar is 60.04 long, 44.03 deep and
 //! 16.02 thick.
 
-use crate::axis::tests::no_walls::no_walls;
 use super::*;
 use crate::axis::tests::run::{turned_bar, BACK, DRAWN, UNDER, WIDE};
 use crate::axis::tests::slant::facing;
@@ -26,8 +25,8 @@ pub(super) fn askew(size: [f64; 3], turn: f64, lift: f64) -> PlacedModel {
     PlacedModel { turn, lift, ..placed(1, [43.0 - seen[0] / 2.0, 31.0 - seen[1] / 2.0], seen) }
 }
 
-/// The bar on a small chuck that holds none of it, so that a facing of all of
-/// it clears the jaws.
+/// The bar on a small chuck that holds none of it, half a millimetre kept
+/// off: a facing of all of it leaves 0.503 mm at that end.
 pub(super) fn held_free(steps: Vec<Step>) -> Project {
     let mut p = turned_bar(steps);
     p.base.held = crate::axis::Held::Axis(crate::axis::Bar { in_chuck: Some(0.0), ..Default::default() });
@@ -75,7 +74,6 @@ pub(super) fn cut_into(t: &Timeline, id: &str) -> Option<crate::against::Found> 
 /// depth nothing is; turned back after the slant too.
 #[test]
 fn a_step_at_a_quarter_angle_that_cuts_into_the_part_is_said_in_a_list_with_a_slant() {
-    let _open = no_walls();
     let size = [9.0, 7.0, 9.0];
     let lift = THICK - 4.0 - size[2];
     for (past, before) in [(0.3, true), (0.0, true), (0.3, false), (0.0, false)] {
@@ -127,7 +125,6 @@ fn the_parts_maps_are_on_the_cells_of_a_stock_laid_from_the_axis() {
 /// map the side is named.
 #[test]
 fn a_cut_from_an_edge_is_checked_in_a_list_with_a_slant() {
-    let _open = no_walls();
     // The block's back 3 mm inside the bar's, under the middle of the shape.
     let size = [6.0, 9.0, 4.0];
     for past in [0.3, 0.0] {
@@ -187,7 +184,6 @@ fn material_left_is_said_from_two_cells_in_a_list_with_a_slant() {
 /// of a list with a slant; one of quarter angles alone says what it said.
 #[test]
 fn a_list_with_a_slant_says_in_a_line_what_it_does_not_say() {
-    let _open = no_walls();
     // Pocketed over one another from 0 and 180, a web of 3 mm left.
     let web = || vec![pocket("top", WIDE, 6.0), to("t180", 180.0), pocket("under", UNDER, 7.0)];
     let part = [9.0, 7.0, 3.0];
@@ -229,7 +225,6 @@ fn a_list_with_a_slant_says_in_a_line_what_it_does_not_say() {
 /// with none.
 #[test]
 fn a_step_with_tabs_in_a_list_with_a_slant_is_built_and_says_they_are_not_checked() {
-    let _open = no_walls();
     const TABS: &str = "Its tabs are not checked: the list turns the bar to a slant.";
     let round = || {
         let mut round = crate::turn::tests::contour("round", DRAWN, Vec::new());

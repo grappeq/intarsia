@@ -1,7 +1,6 @@
 //! The maps a part has for the slants its list cuts on: which are wanted,
 //! their keys, and that they lie on the bar as it is seen there.
 
-use crate::axis::tests::no_walls::no_walls;
 use super::slant::*;
 use super::slant_checked::*;
 use super::*;
@@ -126,7 +125,6 @@ fn the_map_of_a_slant_is_where_the_part_lies_in_the_bar() {
 /// nothing more.
 #[test]
 fn a_part_with_no_map_for_a_slant_is_refused() {
-    let _open = no_walls();
     let p = with_part([9.0, 7.0, 9.0], 17.0, 2.0, vec![to("t", 30.0), facing("f", 1.0)]).0;
     let placed = &p.design.as_ref().unwrap().models[0];
     let mut maps = maps_of(&p, &[(1, plate(9.0, 7.0, 9.0))]);

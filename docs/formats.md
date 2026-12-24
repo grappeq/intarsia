@@ -652,6 +652,13 @@ stays half the widest of them and `clearance` from it. A step that comes nearer 
 says which of the three it is, and how far off its middle is to stay. So with `inChuck` and
 `inFarChuck` 0, the bar said to be only what is between the jaws, a cut past either end is refused.
 
+A facing without shapes, of all of the bar, is laid between the walls: along the bar the bit's
+middle ends that far off each, and at a free far end it goes as far as `stop` says. What it
+leaves uncut beside a wall stands as it did, with a straight side, for which `raster` passes end
+with one round the edge here; the step warns of how much is left. Where less than 0.01 mm is left
+for the bit's middle there is no file, and the step says how long the free stretch is and how
+long it must be. Every other step is refused where it reaches a wall.
+
 The lowest and highest are the heights the file's moves of the bit go to: the height a
 tool change parks the tool at, which the file does not name, is not one. A file says
 among what to do before a run one line for each bit it can say something of, such as

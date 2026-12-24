@@ -3,7 +3,6 @@
 //! lies, and a side whose step found the material gone. The bar is `slant`'s,
 //! 60.04 long, 44.03 deep and 16.02 thick, or a round one.
 
-use crate::axis::tests::no_walls::no_walls;
 use super::slant::*;
 use super::*;
 use crate::against::{Found, Verdict};
@@ -51,7 +50,6 @@ fn is_at(found: Option<Found>, most: f64, middle: [f64; 2]) {
 /// as not checked; with no map for the edge both are.
 #[test]
 fn a_side_whose_step_found_the_material_gone_is_checked() {
-    let _open = no_walls();
     let size = [9.0, 12.0, 4.0];
     for deep in [2.0, 5.0] {
         for back in [false, true] {
@@ -95,7 +93,6 @@ fn a_side_whose_step_found_the_material_gone_is_checked() {
 /// with one to 90.001 come to what each does on its own.
 #[test]
 fn the_parts_of_a_list_changed_from_90_to_a_slant_are_checked_anew() {
-    let _open = no_walls();
     let list = |degrees: f64| {
         let steps = vec![pocket("top", WIDE, 4.3), to("t", degrees), facing("f", 1.0), to("t270", 270.0), pocket("front", FRONT, 3.3), to("t0", 0.0), pocket("deep", WIDE, 6.0)];
         block_at(held_free(steps), [9.0, 7.0, 9.0], 0.0, [43.0, 31.0], THICK - 13.0)
@@ -162,7 +159,6 @@ fn a_cut_into_the_part_of_less_than_two_cells_is_said_in_a_list_with_a_slant() {
 /// it are told of what they took alone.
 #[test]
 fn a_cut_at_a_slant_into_the_part_is_said_at_the_end_and_on_no_other_step() {
-    let _open = no_walls();
     let steps = vec![to("t30", 30.0), facing("f", 8.0), to("t0", 0.0), pocket("over", WIDE, 2.0), pocket("beside", DRAWN, 3.0), pocket("deep", WIDE, 3.5)];
     for n in [3, 5, 6] {
         let (p, maps) = block_at(held_free(steps[..n].to_vec()), [8.0, 8.0, 7.0], 0.0, [44.0, 36.0], 6.0);
@@ -197,7 +193,6 @@ fn a_cut_at_a_slant_into_the_part_is_said_at_the_end_and_on_no_other_step() {
 /// height as the bar first lay; as the list without its slant says it.
 #[test]
 fn a_cut_into_a_part_off_the_middle_is_said_where_it_is_from_each_side() {
-    let _open = no_walls();
     let cases = [
         // Its bottom 4 up, its middle within the round pocket and off its middle.
         (180.0, pocket("cut", UNDER, 4.3), [4.0, 3.0, 6.0], 20.0, [44.7, 29.2], 4.0, [44.7, 29.2]),
@@ -234,7 +229,6 @@ fn a_cut_into_a_part_off_the_middle_is_said_where_it_is_from_each_side() {
 /// from 0, from 180 and from 90, and to its faces.
 #[test]
 fn a_part_in_a_round_bar_is_checked_at_the_quarter_angles_of_a_list_with_a_slant() {
-    let _open = no_walls();
     let across = 24.13;
     let r = across / 2.0;
     let size = [12.0, 6.0, 6.0];

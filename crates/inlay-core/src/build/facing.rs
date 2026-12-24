@@ -77,11 +77,12 @@ pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)>
     }
     // After a turn, on the material as it lies, from what this side's steps did.
     let lying = crate::turn::as_it_lies(project, index);
+    let cell = crate::against::Grid::of(project).map_or(0.0, |grid| grid.cell);
     let project = &*lying;
     let design = project.design.as_ref()?;
     let step = &project.steps[index];
     let Task::Facing {
-        above, above_auto, ..
+        above, above_auto, tool_id, ..
     } = &step.task
     else {
         return None;
@@ -94,12 +95,29 @@ pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)>
         ),
         facing_past(&step.task),
     );
+    // Beside a wall of what holds a bar the tool's edge ends short: what
+    // stands there is none of what it cuts. A cell off, which the stock may
+    // have half cut.
+    let tool = project.tools.iter().find(|tool| Some(&tool.id) == tool_id.as_ref());
+    let stretch = tool.filter(|_| step.region_ids.is_empty()).and_then(|tool| free_stretch(project, tool).ok().flatten());
+    let rect = stretch.map_or(rect, |stretch| {
+        let [x0, x1] = stretch.cut([rect[0], rect[2]], cell);
+        [x0, rect[1], x1, rect[3]]
+    });
     let above = if *above_auto {
         standing_in(project, index, rect)
     } else {
         *above
     };
     Some((rect, above))
+}
+
+/// The stretch of the bar of `project`, as it lies, that `tool` may cut from
+/// beside the walls of what holds it; None on the bed.
+fn free_stretch(project: &Project, tool: &Tool) -> Result<Option<crate::axis::FreeStretch>, String> {
+    let size = crate::views::size_of(project);
+    let places = crate::axis::Places::of(project, size)?;
+    Ok(places.and_then(|places| places.free_stretch(tool, size[0])))
 }
 
 /// How far glued-in material stands above the surface within `rect` when the
@@ -207,6 +225,10 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
 /// edge, its centre goes right to the edge of the area, so no wall is left
 /// around it above the surface; inside, its edge does, and its corners are
 /// left round; past it, its centre goes that far beyond.
+///
+/// On the 4th axis a facing of the whole stock is laid over the free stretch
+/// of the bar alone ([`crate::axis::FreeStretch`]), with a pass round its
+/// edge, which leaves what stands beside a chuck a straight side.
 pub(super) fn facing(
     ctx: &mut Context,
     regions: &[Region],
@@ -242,6 +264,17 @@ pub(super) fn facing(
     // With shapes, the rectangle around them: a plug's blank is one, whatever
     // the shapes on it.
     let whole = regions.is_empty();
+    let stretch = if whole {
+        match free_stretch(ctx.project, tool) {
+            Ok(stretch) => stretch,
+            Err(why) => {
+                ctx.errors.push(why);
+                return None;
+            }
+        }
+    } else {
+        None
+    };
     let rect = facing_rect(regions, stock, margin);
     let [x0, y0, x1, y1] = rect;
     let wanted = vec![Region::new(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]])];
@@ -283,12 +316,23 @@ pub(super) fn facing(
         }
         return None;
     }
+    let where_to = match &stretch {
+        Some(stretch) => match stretch.room(&where_to) {
+            Ok(room) => room,
+            Err(why) => {
+                ctx.errors.push(why);
+                return None;
+            }
+        },
+        None => where_to,
+    };
 
     let safe = ctx.setup().safe_height;
     let number = ctx.project.machine.first_tool;
     let mut path = ctx.path();
     path.start_tool(number, cutting.rpm);
-    // The area has no walls: straight passes need no pass round its edge.
+    // The area has no walls: straight passes need no pass round its edge, but
+    // beside what is left standing of a bar.
     // Below the surface the passes start at `start`; above it, at the
     // surface, and are lifted below.
     let params = ClearParams {
@@ -298,7 +342,7 @@ pub(super) fn facing(
     };
     match ctx.pattern {
         Pattern::Offset => clear_centres(&mut path, &where_to, &params),
-        Pattern::Raster => raster_centres(&mut path, &where_to, &params, false, ctx.direction),
+        Pattern::Raster => raster_centres(&mut path, &where_to, &params, stretch.is_some(), ctx.direction),
     };
     ctx.helices.add(path.helices());
     let mut moves = path.finish();
@@ -333,6 +377,7 @@ pub(super) fn facing(
         });
     }
     ctx.notes.extend(crate::axis::crown_said(ctx.project, ctx.step));
+    ctx.warnings.extend(stretch.as_ref().map(|stretch| stretch.said()));
     match (stop, whole) {
         (FacingStop::Inside, true) => ctx.notes.push(format!(
             "The tool stays on the stock: it leaves the stock's corners uncut, round to {} mm.",
@@ -341,6 +386,11 @@ pub(super) fn facing(
         (FacingStop::Inside, false) => ctx.notes.push(format!(
             "The tool stays inside the area: nothing beyond it is cut, and its corners are left round to {} mm.",
             num(radius)
+        )),
+        (_, true) if stretch.is_some() => ctx.notes.push(format!(
+            "The tool runs {} mm out over the bar's sides{}.",
+            num(reach),
+            if stretch.as_ref().is_some_and(|stretch| stretch.far_end_free()) { " and its free end" } else { "" }
         )),
         (_, true) => ctx.before.push(format!(
             "Keep clamps below the surface or out of the way: the tool runs {} mm out over every edge of the stock.",
@@ -381,14 +431,14 @@ pub(super) fn facing(
                     radius + 0.2,
                 )
             };
-            Gone::over(&reached, start)
+            Gone::over(&stretch.as_ref().map_or(reached.clone(), |stretch| stretch.of_cut(&reached, 0.2)), start)
         }),
         // What of the area is cut: all of it on the edge and past it, and
         // inside it, all but its corners, left round to the tool's radius.
         pocket: if stop == FacingStop::Inside {
             offset(&where_to, radius)
         } else {
-            wanted
+            stretch.as_ref().map_or(wanted.clone(), |stretch| stretch.of_cut(&wanted, 0.0))
         },
         ..Cut::default()
     })

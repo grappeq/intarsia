@@ -5,7 +5,6 @@
 //! face up. What the check says of the stretch and of the end is found as the
 //! timeline finds it, from the stock after the plunge.
 
-use crate::axis::tests::no_walls::no_walls;
 use super::slant::*;
 use super::slant_checked::*;
 use super::*;
@@ -87,7 +86,6 @@ fn holed(degrees: f64, middle: [f64; 3], past: f64) {
 
 #[test]
 fn a_hole_at_30_too_deep_is_said_and_one_to_its_depth_is_not() {
-    let _open = no_walls();
     for past in [0.3, 0.0] {
         holed(30.0, [43.0, 15.0, 0.0], past);
     }
@@ -95,7 +93,6 @@ fn a_hole_at_30_too_deep_is_said_and_one_to_its_depth_is_not() {
 
 #[test]
 fn a_hole_on_the_far_side_too_deep_is_said_and_one_to_its_depth_is_not() {
-    let _open = no_walls();
     for past in [0.3, 0.0] {
         holed(210.0, [43.0, -15.0, 0.0], past);
         holed(292.5, [24.0, -9.0, 1.0], past);
