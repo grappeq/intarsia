@@ -442,13 +442,15 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    material for the tailstock is a stretch at the bar's end no path enters. The firmware's
    `F` as the speed at the surface suits it.
 
-   **Proposed on 2026-12-25, not agreed: four parts in its place.** A small round job of
+   **Decided by the owner on 2026-12-25: four parts in its place.** A small round job of
    the owner's in brass, held against this plan, wants the bar to turn during a cut for
    nearly all it holds, and wants less than the round map: 8a, A in a cutting move and a
    round stock in the simulation; 8b, a profile turned with a flat end mill, with parting
    off; 8c, a cut along a helix, for grooves and for an outside thread; 8d, the carving
-   all round described above, last. The first three would come before slice 7. The
-   roadmap holds the parts, and what none of them covers, under "Further out".
+   all round described above, last. The order is 8a, 8b, 8c, then slice 7, then 8d. Each
+   of 8a to 8c gets a plan of its own beside this one, and all four are built behind the
+   lock: no file with an A is given out before the tries. The roadmap holds the parts,
+   and what none of them covers.
 
 ## Slice 5, as designed
 

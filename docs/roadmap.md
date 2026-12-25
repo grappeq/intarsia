@@ -140,15 +140,6 @@ Within a section the order is the order to take things in, where there is one.
       counts them, so two stand clear of the narrow faces.
     - The wording under the bar's picture and in the bands' box is not in the mockup the
       owner agreed to.
-- **Slice 8, carving all round: split it, and take its first parts sooner?** Asked on
-  2026-12-25, after a small round job of the owner's in brass was held against this list.
-  Of what its parts hold, only flats at fixed angles fit slice 6, and work along the
-  bar's axis is cut upright on the bed. Nearly all the rest needs the bar to turn during
-  a cut, and less than slice 8 describes: a profile turned as a lathe turns it, a cut
-  along a helix, a cut right through. A ball end mill on a round map leaves no square
-  shoulder and no narrow groove. The suggestion is four parts in place of slice 8,
-  listed under [Further out](#further-out), the first three before slice 7: that job has
-  no drawing on a side. The owner's word is wanted on the split and on the order.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock
@@ -606,6 +597,26 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - Some parts wholly outside the bar are still only warned of; none inside is refused.
     - The bed's pinned files (`build/tests/turned/bed_files.rs`) had run on Windows only
       when written.
+- **Slice 8 in four parts, 8a to 8c next** (the owner, 2026-12-25). Slice 8 is cut into
+  four parts, and 8a, 8b and 8c are built before slice 7, one after another: 8b and 8c
+  stand on 8a. 8d is under [Further out](#further-out). The split came of a small round
+  job of the owner's in brass held against this list: of what its parts hold, only flats
+  at fixed angles fit slice 6, and nearly all the rest needs the bar to turn during a
+  cut, and less than the carving all round: a ball end mill on a round map leaves no
+  square shoulder and no narrow groove. None of the three has a plan: each begins with
+  one under `design/`, and the owner's word on its open choices. All of it is built
+  behind the lock, which stays shut until the tries on the machine: **no file with an A
+  is given out before them.**
+  - **8a, A in a cutting move.** The move list, the post, the reader, and a round stock
+    in the simulation: the stock today is a map for each direction, and a turned bar is
+    read by none of them. Done when a bar cut while it turns is read and checked.
+  - **8b, a profile turned.** The part's outline along the axis (cylinders, cones, square
+    shoulders, narrow grooves, domed ends) roughed and finished with a flat end mill
+    while the bar turns. Parting off is its last cut. To settle in its plan: whether the
+    mill stands off the axis in Y, so that its edge cuts and not its middle.
+  - **8c, a cut along a helix.** X and A move together, one pass to a groove, and the
+    tool's shape is the groove's: grooves by their lead, count and hand from the part.
+    An outside thread is the same move with a 60° cutter.
 - **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
   it was looked at in the page, and its last two commits had the suites only:
   - It says what is left between and what still joins only where the list ends with a
@@ -697,7 +708,7 @@ hole, right or left hand, from the tables or typed. Not built:
 - External threads, "Add the drilling", and the fit kept on a tool's row: later, each by
   itself, as the plan has them. Those are threads on a peg that stands upright; on a bar
   on the 4th axis an outside thread is a cut along a helix, part 8c under
-  [Further out](#further-out).
+  [More than one setup](#more-than-one-setup).
 
 ### Tools and the log of cuts
 
@@ -960,28 +971,16 @@ From the original requirements' list of what version 1 would not do.
 
 **More than one setup**
 
-- **Slices 7 and 8** of [design/setups-plan.md](design/setups-plan.md): a drawing on a
-  side, carving all round. They come after slice 6, which is under "To build". Both can be
+- **Slice 7 and part 8d** of [design/setups-plan.md](design/setups-plan.md), in that
+  order by the owner's word of 2026-12-25: a drawing on a side, then carving all round.
+  They come after slice 6 and parts 8a to 8c, which are under "To build". Both can be
   designed and built behind the lock, and no file with an A is given out before the tries
-  on the machine. Slice 8 leans on what the tries show (an A word in a cutting move, the
-  feed while A turns).
-- **Slice 8 in four parts**, proposed on 2026-12-25 and not agreed (see "To decide").
-  None has a plan. Each can be built behind the lock, as slice 8 can, and 8a leans on
-  the same tries, so 8b and 8c wait on them too:
-  - **8a, A in a cutting move.** The move list, the post, the reader, and a round stock
-    in the simulation: the stock today is a map for each direction, and a turned bar is
-    read by none of them.
-  - **8b, a profile turned.** The part's outline along the axis (cylinders, cones, square
-    shoulders, narrow grooves, domed ends) roughed and finished with a flat end mill
-    while the bar turns. Parting off is its last cut. To settle in its plan: whether the
-    mill stands off the axis in Y, so that its edge cuts and not its middle.
-  - **8c, a cut along a helix.** X and A move together, one pass to a groove, and the
-    tool's shape is the groove's: grooves by their lead, count and hand from the part.
-    An outside thread is the same move with a 60° cutter.
-  - **8d, carving all round**, as slice 8 has it: a ball end mill on a round map. Last.
-    On that job only the rounded corners between flats and a blend from flats to round
-    want it.
-- **Left out by all four**, found on the same job:
+  on the machine. All of slice 8's parts lean on what the tries show (an A word in a
+  cutting move, the feed while A turns).
+  - **8d, carving all round**, as slice 8 had it: a ball end mill on a round map. Last
+    of the four parts. On the job in brass that brought the split only the rounded
+    corners between flats and a blend from flats to round want it.
+- **Left out by all four parts of slice 8**, found on the same job:
   - Work along the bar's axis (a bore, a thread inside) is cut with the part off the
     axis and upright on the bed, in a project of its own. Nothing carries the stock or
     the place from one project to the other, and the middle of a round part is found by
