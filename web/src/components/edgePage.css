@@ -8,6 +8,7 @@
   min-height: 0;
   position: relative;
   display: flex;
+  flex-direction: column;
 }
 .edge-page-svg {
   touch-action: none;
@@ -28,4 +29,11 @@
 }
 .picking-for .seg.picking-for-segments {
   flex-wrap: wrap;
+}
+/* Why shapes are not to be had: under the drawing, away from the toolbar over its top, and above the lines at its foot. */
+.edge-page-why {
+  padding: 0 8px 30px;
+}
+.edge-page-why .hint {
+  margin: 0;
 }

@@ -53,10 +53,18 @@ describe("the short lines where there is no slant", () => {
     expect(slantDrawn(undefined)).toBeNull();
   });
 
-  it("greys the compare tick in a view of an angle, not of a face", () => {
-    expect(notComparedWords({ page: {} } as never)).toBe("not from an angle");
-    expect(notComparedWords({} as never)).toBeUndefined();
-    expect(notComparedWords(null)).toBeUndefined();
+  it("greys the compare tick in a view of an angle, and on the axis of a face", () => {
+    const face = {} as never;
+    const angle = { page: {} } as never;
+    expect(notComparedWords(angle, "rectangular")).toBe("not from an angle");
+    expect(notComparedWords(angle, "round")).toBe("not from an angle");
+    expect(notComparedWords(face, "rectangular")).toBe("not from a face");
+    // A round bar's buttons say angles, not faces.
+    expect(notComparedWords(face, "round")).toBe("not from an angle");
+    // The bed keeps its tick as it was, and so does the view from above and one still asked for.
+    expect(notComparedWords(face)).toBeUndefined();
+    expect(notComparedWords(null, "rectangular")).toBeUndefined();
+    expect(notComparedWords(undefined, "round")).toBeUndefined();
   });
 
   it("says slants are not counted beside what no side reaches", () => {

@@ -140,7 +140,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(timeline.refused).toBeUndefined();
     expect(timeline.steps[1]).toMatchObject({ byHand: false, turnsOnAxis: true, turnsTo: 90, angle: 90 });
     // Drawn shapes are not cut on the face at the back: the drill at 90 says so in the core's words, and the others are in the file.
-    expect(timeline.steps[2].errors[0]).toContain("drawn shapes are not cut with the back edge up");
+    expect(timeline.steps[2].errors[0]).toContain("Drawn shapes are not cut with the bar turned to 90° yet");
     expect(timeline.files[0].turns).toEqual([180]);
     expect(timeline.files).toHaveLength(1);
     expect(timeline.files[0]).toMatchObject({ notGivenOut: LOCK, turns: expect.any(Array) });

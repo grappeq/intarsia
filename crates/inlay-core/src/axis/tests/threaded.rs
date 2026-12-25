@@ -145,8 +145,7 @@ fn a_thread_is_refused_in_words_with_an_edge_up_and_at_a_slant() {
             let why = build(&p, "thread right", Part::Pocket).unwrap_err();
             let [why] = why.as_slice() else { panic!("{why:?}") };
             let want = match degrees {
-                90.0 => "An edge has no page to draw on yet: drawn shapes are not cut with the back edge up. Choose the part's shapes seen from the back edge, which can be cut, or move the step.".to_string(),
-                270.0 => "An edge has no page to draw on yet: drawn shapes are not cut with the front edge up. Choose the part's shapes seen from the front edge, which can be cut, or move the step.".to_string(),
+                90.0 | 270.0 => format!("Drawn shapes are not cut with the bar turned to {degrees}° yet: they are cut with it at 0° or at 180°. Choose the part's shapes of this side, which can be cut, or move the step."),
                 _ => format!("Drawn shapes are not cut with the bar turned to {degrees}° yet: they are cut with it at 0° or at 180°. Move the step to such a side."),
             };
             assert_eq!(*why, want, "{section:?} {degrees}");

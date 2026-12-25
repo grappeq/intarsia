@@ -389,6 +389,16 @@ impl Face {
         }
     }
 
+    /// [`Face::words`], and `on_axis` of the side of a bar: none of its four
+    /// is an edge.
+    pub(crate) fn words_held(self, on_axis: bool) -> &'static str {
+        match self {
+            Face::Back if on_axis => "the back face",
+            Face::Front if on_axis => "the front face",
+            face => face.words(),
+        }
+    }
+
     /// The six, in the order a tie between them is settled by
     /// ([`super::nearest`]).
     pub const ALL: [Face; 6] = [Face::Top, Face::Bottom, Face::Front, Face::Right, Face::Back, Face::Left];

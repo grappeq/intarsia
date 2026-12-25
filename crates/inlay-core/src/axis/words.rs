@@ -24,6 +24,8 @@ pub const TYPE_ORIGIN: &str = "Set the origin for the 4th axis in the Controller
 pub const CLEAR_LEVELLING: &str = "Clear any levelling kept in the machine.";
 /// Before a run: A0, as the bar is held.
 pub const SET_A0: &str = "Have A0 set with the bar as it first lay, the face first up level.";
+/// [`SET_A0`] of a round bar, which has no face.
+pub const SET_A0_ROUND: &str = "Have A0 set with the bar as it first lay.";
 /// Before a run of a file that does not begin at the list's first step that
 /// cuts: its cuts meet the earlier ones only with A0 where it was.
 pub const KEEP_A0: &str = "Leave A0 where it was for the cuts before: the bar not taken out, A0 not set again.";
@@ -35,7 +37,8 @@ pub const SPINDLE_AT_BACK: &str = "Have the spindle at the back, behind the modu
 pub const STRAIGHT_BACK: &str = "From elsewhere those go in a slant, and the file first goes straight back: clear only from beside the bar out of the jaws.";
 
 /// What is to be done before any file on the axis is run, in its order: where
-/// the spindle is to be comes last, since all of the others may move it.
+/// the spindle is to be comes last, since all of the others may move it. Of a
+/// round bar [`SET_A0_ROUND`] stands for [`SET_A0`].
 pub const BEFORE_RUN: [&str; 6] = [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK];
 
 /// Why there is no file of steps that find nothing to cut: it would hold no
@@ -46,7 +49,9 @@ pub const NOTHING_TO_RUN: &str = "None of its steps finds anything to cut: there
 /// `places` in the list, in its order.
 pub(crate) fn before_run(project: &Project, places: &[usize]) -> Vec<String> {
     let kept = places.first().is_some_and(|&at| !is_first_cut(project, at));
-    BEFORE_RUN.into_iter().chain(kept.then_some(KEEP_A0)).map(str::to_string).collect()
+    let round = project.base.held.bar().is_some_and(|bar| bar.shape == BarShape::Round);
+    let held = BEFORE_RUN.into_iter().map(|line| if round && line == SET_A0 { SET_A0_ROUND } else { line });
+    held.chain(kept.then_some(KEEP_A0)).map(str::to_string).collect()
 }
 
 /// Whether step `index` is the first of the list that cuts, those
@@ -57,7 +62,7 @@ pub(crate) fn is_first_cut(project: &Project, index: usize) -> bool {
 
 /// Whether `line` is one of those of [`before_run`].
 pub(crate) fn is_before_run(line: &str) -> bool {
-    line == KEEP_A0 || BEFORE_RUN.contains(&line)
+    line == KEEP_A0 || line == SET_A0_ROUND || BEFORE_RUN.contains(&line)
 }
 
 /// `lines` with those of [`before_run`] put first, all else in its order.
@@ -99,7 +104,11 @@ pub(crate) fn header(project: &Project, places: &[usize]) -> Vec<String> {
     };
     let mut lines = vec![
         "X0 at the Controller point by the headstock, Y0 and Z0 on the axis".to_string(),
-        "For the 4th axis. A0 is the bar as it first lay, the face first up level".to_string(),
+        match bar.shape {
+            BarShape::Rectangular => "For the 4th axis. A0 is the bar as it first lay, the face first up level",
+            BarShape::Round => "For the 4th axis. A0 is the bar as it first lay",
+        }
+        .to_string(),
     ];
     lines.extend(of_the_bar(bar, crate::views::size_of(project), far_end::in_two_chucks(project)));
     lines.extend(of_the_sides(project, places));
@@ -108,11 +117,11 @@ pub(crate) fn header(project: &Project, places: &[usize]) -> Vec<String> {
     lines
 }
 
-/// The bar `long` by `deep` by `thick` as it first lay, and how it is held,
+/// The bar `long` by `wide` by `thick` as it first lay, and how it is held,
 /// in a chuck at each end where `two_chucks`.
-fn of_the_bar(bar: &Bar, [long, deep, thick]: [f64; 3], two_chucks: bool) -> Vec<String> {
+fn of_the_bar(bar: &Bar, [long, wide, thick]: [f64; 3], two_chucks: bool) -> Vec<String> {
     let mut lines = vec![match bar.shape {
-        BarShape::Rectangular => format!("Bar: rectangular, {} mm long, {} deep, {} thick", said(long), said(deep), said(thick)),
+        BarShape::Rectangular => format!("Bar: rectangular, {} mm long, {} wide, {} thick", said(long), said(wide), said(thick)),
         BarShape::Round => format!("Bar: round, {} mm long, {} across", said(long), said(thick)),
     }];
     // A step is refused, and gives no file, while either is not said.

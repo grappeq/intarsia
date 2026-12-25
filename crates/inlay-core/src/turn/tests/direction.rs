@@ -388,9 +388,9 @@ fn a_shape_of_30_degrees_is_refused_wherever_the_bar_is_not_there() {
         assert_eq!(on(&mut p, vec![cut.clone()]), [said("0°", "from the face first up")]);
         for (degrees, at, instead) in [
             (0.0, "0°", "from the face first up"),
-            (90.0, "90°", "from the back edge"),
+            (90.0, "90°", "from the back face"),
             (180.0, "180°", "from the face first underneath"),
-            (270.0, "270°", "from the front edge"),
+            (270.0, "270°", "from the front face"),
             (45.0, "45°", "with the bar turned to 45°"),
         ] {
             assert_eq!(on(&mut p, vec![turn_to("t", degrees), cut.clone()]), [said(at, instead)], "{degrees}");
@@ -404,7 +404,7 @@ fn a_shape_of_30_degrees_is_refused_wherever_the_bar_is_not_there() {
     let quarter = ids_at(&p, 90.0)[0];
     assert_eq!(
         on(&mut p, vec![turn_to("t", 90.0), pocket("on", quarter, 1.0)]),
-        ["Its shapes are the part's seen with the bar turned to 90°: no step cuts such shapes yet. Choose the part's shapes seen from the back edge."]
+        ["Its shapes are the part's seen with the bar turned to 90°: no step cuts such shapes yet. Choose the part's shapes seen from the back face."]
     );
     // One of 30 and one of 90 with the bar at 30: the other is named.
     let mut both = pocket("both", ids[0], 1.0);
@@ -417,7 +417,7 @@ fn a_shape_of_30_degrees_is_refused_wherever_the_bar_is_not_there() {
     assert!(on(&mut p, vec![turn_to("t", 90.0), pocket("back", back, 1.0)]).is_empty());
     assert_eq!(
         on(&mut p, vec![pocket("back", back, 1.0)]),
-        ["Its shapes are the part's seen from the back edge, which is not up on this side: choose the part's shapes seen from the face first up, or move the step."]
+        ["Its shapes are the part's seen from the back face, which is not up on this side: choose the part's shapes seen from the face first up, or move the step."]
     );
     // A turn that holds one turns the bar all the same: it is not refused for
     // the direction.

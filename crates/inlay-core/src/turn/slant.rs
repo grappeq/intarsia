@@ -65,7 +65,7 @@ impl Slant {
     }
 
     fn between_words(self) -> String {
-        let [one, other] = self.between().map(face);
+        let [one, other] = self.between().map(|side| side.words_held(true));
         format!("between {one} and {other}")
     }
 
@@ -107,11 +107,3 @@ pub(super) fn about_x(angle: Angle) -> [[f64; 3]; 3] {
     [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
 }
 
-/// A side of a bar in words: on the axis none of its four is an edge.
-fn face(face: Face) -> &'static str {
-    match face {
-        Face::Back => "the back face",
-        Face::Front => "the front face",
-        face => face.words(),
-    }
-}

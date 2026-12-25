@@ -133,7 +133,7 @@ fn a_step_on_drawn_shapes_of_a_round_bar_says_where_its_depth_is_from() {
 fn a_drawn_step_at_90_on_a_round_bar_is_refused_in_words() {
     let p = round_bar(40.0, vec![rect([20.0, 12.0, 40.0, 24.0])], vec![to("t", 90.0), pocket("a", 0, 4.0)]);
     let t = timeline(&p).unwrap();
-    assert!(t.steps[1].errors[0].starts_with("An edge has no page to draw on yet"), "{:?}", t.steps[1].errors);
+    assert_eq!(t.steps[1].errors[0], "Drawn shapes are not cut with the bar turned to 90° yet: they are cut with it at 0° or at 180°. Choose the part's shapes of this side, which can be cut, or move the step.");
     assert!(t.steps[1].segments.is_empty());
 }
 

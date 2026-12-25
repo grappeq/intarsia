@@ -144,11 +144,12 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
     if let Some(unlaid) = unlaid(project, step, lying) {
         return Some(unlaid);
     }
+    let on_axis = project.base.held.on_axis();
     let up = match lying {
-        Lying::Lie(lie) => format!("seen from {}", lie.up().words()),
+        Lying::Lie(lie) => format!("seen from {}", lie.up().words_held(on_axis)),
         Lying::Slant(slant) => format!("seen with the bar turned to {}", slant.angle()),
     };
-    let here = lying.angle().filter(|_| project.base.held.on_axis());
+    let here = lying.angle().filter(|_| on_axis);
     let Some(here) = here else {
         return Some(format!(
             "Its shapes are the part's seen with a bar turned to {first} on the 4th axis, and the material is held on the bed: choose the part's shapes {up}."

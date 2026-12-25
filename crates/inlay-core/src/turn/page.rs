@@ -171,20 +171,25 @@ pub(crate) fn lay(design: &mut Design, lie: Lie, size: [f64; 3]) {
 
 /// For a step at `index` that holds drawn shapes, with an edge up where it
 /// stands: the words that refuse it. An edge has no page to draw on yet:
-/// only the part's shapes of that edge lie there. None for every other
-/// step.
+/// only the part's shapes of that edge lie there. A bar on the 4th axis has
+/// no edge to name: it is said by its angle. None for every other step.
 pub(crate) fn drawn_on_edge(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
-    let up = lyings(project).get(index)?.lie()?.up();
+    let lying = *lyings(project).get(index)?;
+    let up = lying.lie()?.up();
     if !is_edge(up) {
         return None;
     }
     let drawn = project.design.iter().flat_map(|d| &d.regions).any(|r| r.feature.is_none() && step.region_ids.contains(&r.id));
-    drawn.then(|| {
-        format!(
+    let angle = lying.angle().filter(|_| project.base.held.on_axis());
+    drawn.then(|| match angle {
+        Some(angle) => format!(
+            "Drawn shapes are not cut with the bar turned to {angle} yet: they are cut with it at 0° or at 180°. Choose the part's shapes of this side, which can be cut, or move the step."
+        ),
+        None => format!(
             "An edge has no page to draw on yet: drawn shapes are not cut with {} up. Choose the part's shapes seen from {}, which can be cut, or move the step.",
             up.words(),
             up.words()
-        )
+        ),
     })
 }
