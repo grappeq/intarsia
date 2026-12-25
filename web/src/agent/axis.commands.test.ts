@@ -65,6 +65,7 @@ if (built) {
 }
 
 import type { Project, Tool } from "../core/types";
+import { JAWS_DEFAULT } from "../state/machineAxis";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { guarded } from "./axis";
@@ -99,7 +100,7 @@ const steps = (host: { now(): AppState }) => host.now().project.steps;
 const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
 /** What stands over the bit, and where the back is: invented numbers. */
 const OVER = { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50 };
-const AXIS = { chuckDiameter: 50, axisBelowTop: 80, backY: -20 };
+const AXIS = { jaws: "none", jawsFace: 44, chuckDiameter: 50, tailstockDiameter: 70, axisBelowTop: 80, backY: -20 };
 /** A made-up jaw. */
 const JAWS = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }, { wide: 9, out: 5 }], thick: 10 };
 
@@ -107,7 +108,7 @@ beforeEach(() => vi.stubGlobal("confirm", () => true));
 
 /** The machine typed, the bar on the axis with the given shape, and a pocket, a turn to 90, a drill, a turn to 180 and a pocket. */
 async function list(host: ReturnType<typeof app>, round = false) {
-  expect(await run(host, "machine_set", { ...OVER, axis: { ...AXIS, jawsFace: 44 } })).toMatchObject(OVER);
+  expect(await run(host, "machine_set", { ...OVER, axis: AXIS })).toMatchObject(OVER);
   const stock = await run(host, "stock_set", { held: "axis", ...(round ? { bar: "round", diameter: 50 } : { height: 60 }), sticksOut: 170, tailstock: true });
   expect(stock.refused).toBeUndefined();
   expect((await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } })).refused).toBeUndefined();
@@ -244,23 +245,22 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
     expect(await errors()).toContain("with Z fully up, is not known");
     await run(host, "machine_set", { axis: { axisBelowTop: 80 } });
-    expect(await errors()).toContain("Where the back is");
-    await run(host, "machine_set", { axis: { backY: -20 } });
-    expect(await errors()).toContain("diameter is not known");
-    await run(host, "machine_set", { holderDiameter: 30 });
-    expect(await errors()).toContain("How far the collet's flat bottom stands below");
-    await run(host, "machine_set", { holderHeight: 20 });
+    // The back and the collet have defaults: the bar is asked of next.
     expect(await errors()).toContain("in the chuck");
+    await run(host, "stock_set", { sticksOut: 100 });
+    expect(await errors()).toContain("jaws are not checked on this bar");
+    await run(host, "machine_set", { axis: { jaws: "none" } });
+    expect(await errors()).toContain("sweeps");
   });
 
   it("sets the jaws and the bar's face, reads what a caliper is to find, and cuts once the readings given are those", async () => {
     const host = app();
     const asked: string[] = [];
     vi.stubGlobal("confirm", (text: string) => (asked.push(text), true));
-    expect(await run(host, "machine_get")).toMatchObject({ axis: { jaws: { value: null, typed: false }, jawsFrom: { value: null, typed: false } } });
+    expect(await run(host, "machine_get")).toMatchObject({ axis: { jaws: { value: JAWS_DEFAULT, typed: false }, jawsFrom: { value: null, typed: false } } });
     const set = await run(host, "machine_set", { ...OVER, axis: { ...AXIS, chuckDiameter: null, jaws: JAWS, jawsFrom: 5, jawsTo: 28 } });
     expect(set.axis).toMatchObject({ jaws: { value: JAWS, typed: true }, jawsFrom: { value: 5, typed: true }, jawsTo: { value: 28, typed: true } });
-    expect(asked[0]).toContain("Chuck jaws, each step wide × out (mm): not typed -> 6 × 20, 7 × 12, 9 × 5; 10 thick");
+    expect(asked[0]).toContain("Chuck jaws, each step wide × out (mm): default -> 6 × 20, 7 × 12, 9 × 5; 10 thick");
     expect(host.now().machine.axis).toMatchObject({ jaws: JAWS, jawsFrom: 5, jawsTo: 28 });
     // Named again as it is, nothing is asked.
     expect(await run(host, "machine_set", { axis: { jaws: JAWS } })).toMatchObject({ unchanged: true });
@@ -283,14 +283,26 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     await run(host, "stock_set", { heldOn: "tip", jawsChecked: null });
     expect(host.now().project.base).not.toHaveProperty("heldOn");
     expect(host.now().project.base).not.toHaveProperty("jawsChecked");
-    await run(host, "machine_set", { axis: { jaws: null } });
+    expect((await run(host, "machine_set", { axis: { jaws: "none" } })).axis.jaws).toEqual({ value: "none", typed: true });
+    expect(asked.at(-1)).toContain("9 × 5; 10 thick -> none");
     expect(await jaws()).toBeNull();
     expect(await errors()).toContain("How far the chuck's jaws reach as they turn is not known");
+    // Cleared they are the Carvera Air's, to be measured across as any.
+    expect((await run(host, "machine_set", { axis: { jaws: null } })).axis.jaws).toEqual({ value: JAWS_DEFAULT, typed: false });
+    expect(await jaws()).toMatchObject({ readings: [68.4, 85.2, 103], checked: false });
+    expect(await errors()).toContain("a caliper reads 68.4, 85.2 and 103 mm across them");
+    // A reading over that is refused, and one under it is not.
+    await run(host, "stock_set", { jawsChecked: [68.4, 85.3, 103] });
+    expect(await jaws()).toMatchObject({ checked: false });
+    await run(host, "stock_set", { jawsChecked: [66, 85.2, 101.5] });
+    expect(await jaws()).toMatchObject({ checked: true });
+    expect(await errors()).toBe("");
+    expect((await run(host, "machine_set", { axis: { jaws: "some" } })).refused).toContain('must be one of "none"');
   });
 
   it("ticks readings for the jaw, the face and the bar as they are then, and any change of those takes them back", async () => {
     const host = app();
-    const machine = (axis: object) => run(host, "machine_set", { ...OVER, axis: { ...AXIS, chuckDiameter: null, ...axis } });
+    const machine = (axis: object) => run(host, "machine_set", { ...OVER, axis: { ...AXIS, chuckDiameter: null, jaws: undefined, ...axis } });
     const jaws = async () => (await run(host, "project_get")).holding.jaws;
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
     await machine({ jaws: JAWS });
@@ -304,7 +316,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     for (const other of [{ ...JAWS, thick: 30 }, { ...JAWS, steps: [JAWS.steps[0], { wide: 7, out: 17 }, JAWS.steps[2]] }]) {
       await machine({ jaws: other });
       expect(await jaws()).toMatchObject({ readings: [62, 76, 94], checked: false });
-      expect(await errors()).toContain("were checked for other sizes of a jaw than are typed");
+      expect(await errors()).toContain("were checked for other sizes of a jaw than the machine's settings have");
       expect((await run(host, "stock_set", { jawsChecked: [62, 76, 94] })).refused).toBeUndefined();
       expect(host.now().project.base.jawsChecked!.of.jaws).toEqual(other);
       expect(await jaws()).toMatchObject({ checked: true });
@@ -324,7 +336,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     const host = app();
     await list(host);
     const before = host.now().project;
-    expect((await run(host, "stock_set", { jawsChecked: [62], sticksOut: 160 })).refused).toContain("are not typed with the machine");
+    expect((await run(host, "stock_set", { jawsChecked: [62], sticksOut: 160 })).refused).toContain("say the chuck has no jaws");
     expect(host.now().project).toBe(before);
     await run(host, "machine_set", { axis: { jaws: JAWS } });
     const typed = host.now().project;
@@ -363,15 +375,17 @@ describe.skipIf(!built)("the machine's 4th-axis sizes", () => {
     const host = app();
     const had = await run(host, "machine_get");
     expect(had.holderDiameter).toBeNull();
-    expect(had.axis.jawsFace).toEqual({ value: 44, typed: false });
+    expect(had.axis.jawsFace).toEqual({ value: 39.4, typed: false });
     expect(had.axis.axisBelowTop).toEqual({ value: null, typed: false });
-    expect(had.axis.backY).toEqual({ value: null, typed: false });
+    expect(had.axis.backY).toEqual({ value: -21, typed: false });
+    expect(had.axis.tailstockDiameter).toEqual({ value: 47, typed: false });
+    expect(had.axis.jaws).toEqual({ value: JAWS_DEFAULT, typed: false });
     expect(had).toMatchObject({ holderHeight: null, spindleDiameter: null });
     const set = await run(host, "machine_set", { axis: { jawsFace: 40, aSign: -1 } });
     expect(set.axis.jawsFace).toEqual({ value: 40, typed: true });
     expect(set.axis.aSign).toEqual({ value: -1, typed: true });
     const cleared = await run(host, "machine_set", { axis: { jawsFace: null } });
-    expect(cleared.axis.jawsFace).toEqual({ value: 44, typed: false });
+    expect(cleared.axis.jawsFace).toEqual({ value: 39.4, typed: false });
   });
 
   it("sets and clears where the back is, the collet's height and the housing's width", async () => {
@@ -382,19 +396,19 @@ describe.skipIf(!built)("the machine's 4th-axis sizes", () => {
     // 0 is a place of the back too.
     expect((await run(host, "machine_set", { axis: { backY: 0 } })).axis.backY).toEqual({ value: 0, typed: true });
     const cleared = await run(host, "machine_set", { holderHeight: null, axis: { backY: null } });
-    expect(cleared).toMatchObject({ holderDiameter: 30, holderHeight: null, spindleDiameter: null, axis: { backY: { value: null, typed: false } } });
+    expect(cleared).toMatchObject({ holderDiameter: 30, holderHeight: null, spindleDiameter: null, axis: { backY: { value: -21, typed: false } } });
     expect(host.now().machine).not.toHaveProperty("spindleDiameter");
   });
 
-  it("asks in the words of a size with no default, as where the back is and the collet's height are set and cleared", async () => {
+  it("asks as where the back is and the collet's height are set and cleared, a default named where there is one", async () => {
     const host = app();
     const asked: string[] = [];
     vi.stubGlobal("confirm", (text: string) => (asked.push(text), true));
     const lines = () => asked.at(-1)!.split("\n").slice(2, -2);
     await run(host, "machine_set", { holderHeight: 20, axis: { backY: -20 } });
-    expect(lines()).toEqual(["Collet height (mm): not typed -> 20", "Where the back is (machine Y, mm): not typed -> -20"]);
+    expect(lines()).toEqual(["Collet height (mm): not typed -> 20", "Where the back is (machine Y, mm): default -> -20"]);
     await run(host, "machine_set", { holderHeight: null, axis: { backY: null } });
-    expect(lines()).toEqual(["Collet height (mm): 20 -> not typed", "Where the back is (machine Y, mm): -20 -> not typed"]);
+    expect(lines()).toEqual(["Collet height (mm): 20 -> not typed", "Where the back is (machine Y, mm): -20 -> default"]);
   });
 
   it("keeps a housing's width that is there when the collet's height alone is set", async () => {
@@ -653,7 +667,7 @@ describe.skipIf(!built)("a second chuck at the far end, by an agent", () => {
       "Which way A turns: default -> -1",
       "A turns at (° a minute): default -> 3000",
       "Axis below the collet, Z fully up (mm): not typed -> 80",
-      "Where the back is (machine Y, mm): not typed -> -20",
+      "Where the back is (machine Y, mm): default -> -20",
     ]);
   });
 

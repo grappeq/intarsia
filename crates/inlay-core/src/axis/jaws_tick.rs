@@ -57,7 +57,7 @@ impl TickedFor {
     /// of it is.
     fn another(&self, now: &TickedFor) -> Option<&'static str> {
         if !self.same_jaws(&now.jaws) {
-            Some("for other sizes of a jaw than are typed")
+            Some("for other sizes of a jaw than the machine's settings have")
         } else if self.on != now.on {
             Some("on another face of them")
         } else if !self.same_bar(now.bar) {
@@ -112,7 +112,8 @@ impl Serialize for TickedFor {
 /// Why what is ticked on a bar does not count.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Stale {
-    /// It was read as this, which is not what it is.
+    /// It was read as this, which is more than it is worked out as, or of
+    /// another number of stretches.
     Reads(Readings),
     /// It was read of something else, in words.
     Another(&'static str),
@@ -127,7 +128,7 @@ impl Ticked {
     /// Why it does not count for the jaws that read `readings` and stand as
     /// `now`; None where it does.
     pub(super) fn stale(&self, readings: &Readings, now: &TickedFor) -> Option<Stale> {
-        if !self.readings.same(readings) {
+        if !self.readings.no_larger_than(readings) {
             return Some(Stale::Reads(self.readings));
         }
         self.of.another(now).map(Stale::Another)

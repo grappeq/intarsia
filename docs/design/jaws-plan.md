@@ -9,8 +9,8 @@ move to the back are in `setups-plan.md`.
 
 - A jaw is a staircase. It is typed once, with the machine, from its long end: each
   step's `wide` (across the axis when mounted) and `out` (how far it stands out of the
-  chuck's face along the bar), and how `thick` the jaw is. The app ships no jaw: it is
-  measured and typed.
+  chuck's face along the bar), and how `thick` the jaw is. Where none is typed the
+  app takes the Carvera Air's own, as measured on one machine; `"none"` says there are none.
 - Both chucks are taken as having the same jaws, put in the same way.
 - A jaw has one face for each way of holding a bar:
   - **`tip`**, the usual way: the end of the long step grips. From the jaws' tips back
@@ -40,12 +40,12 @@ move to the back are in `setups-plan.md`.
    is as tall as the tallest of the jaws and the chuck's body, without end.
 3. **The bed.** As the bar turns, the jaws' furthest corner is what must clear the bed,
    where it reaches further than the chuck's body.
-4. **The caliper's tick.** With a jaw typed, no step is cut until the owner has measured
-   across the jaws at each stretch with a caliper and ticked that the readings are the
-   app's (`2 × (g + U)`). The tick is for the exact jaw, face and bar it was given for:
+4. **The caliper's tick.** Unless the machine's jaws are said to be none, no step is cut until the owner has measured
+   across the jaws at each stretch with a caliper and ticked that the readings are no
+   more than the app's (`2 × (g + U)`), but for 0.05 mm. The tick is for the exact jaw, face and bar it was given for:
    a change of any of them takes it back. It proves the widths only: how far each step
    stands out and how thick the jaw is must be measured with care.
-5. **Neither a jaw nor what the chuck sweeps typed**: no step is cut on the axis. The
+5. **The jaws said to be none, and what the chuck sweeps not typed**: no step is cut on the axis. The
    default width is the chuck's body alone and does not cover the jaws.
 6. **Reversed, too far in**: more of the bar in the jaws than the step lets in is
    refused.

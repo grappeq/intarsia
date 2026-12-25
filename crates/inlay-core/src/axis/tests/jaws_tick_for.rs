@@ -27,7 +27,7 @@ fn held(list: &[[f64; 2]], thick: f64, on: HeldOn) -> Project {
 }
 
 fn set_jaw(p: &mut Project, list: &[[f64; 2]], thick: f64) {
-    p.machine.axis.as_mut().unwrap().jaws = Some(Jaws::new(&steps(list), thick).unwrap());
+    p.machine.axis.as_mut().unwrap().jaws = Some(Jaws::new(&steps(list), thick).unwrap().into());
 }
 
 /// A round bar as thick as `run`'s is deep.
@@ -69,7 +69,7 @@ fn checked(how: &str, now: &str) -> String {
     format!("The chuck's jaws were checked {how}: check them again. By the machine's settings a caliper reads {now} mm across them on this bar, from their tips back. It does not show how far a step stands out or how thick a jaw is: measure those with care. No step is cut on the axis until it is ticked again.")
 }
 
-const SIZES: &str = "for other sizes of a jaw than are typed";
+const SIZES: &str = "for other sizes of a jaw than the machine's settings have";
 
 /// The caliper reads the same before and after: the housing would come down on
 /// a step that stands further out, or a corner that reaches further.
@@ -243,7 +243,7 @@ fn it_is_written_with_what_it_is_for() {
     let mut p = held(&WAS, THICK, HeldOn::Tip);
     p.base.held.bar_mut().unwrap().held_on = HeldOn::Outermost;
     assert!(TickedFor::now(&p).is_none() && !is_ticked(&p));
-    p.machine.axis.as_mut().unwrap().jaws = Some(jaw());
+    p.machine.axis.as_mut().unwrap().jaws = Some(jaw().into());
     p.base.held = Held::Bed;
     assert!(TickedFor::now(&p).is_none() && !is_ticked(&p));
 }

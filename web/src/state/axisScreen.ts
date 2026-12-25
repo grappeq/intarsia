@@ -2,6 +2,7 @@
 
 import type { Machine, MachineAxis } from "../core/types";
 import { farEndOf } from "./axisFarEnd";
+import { hasJaws, typedJaws } from "./axisJaws";
 import type { AxisSize } from "./machineAxis";
 
 /** The housing's reach from the tool's middle where neither a side nor the width is typed, mm: the core's `HOUSING_LEFT` and `HOUSING_RIGHT`. */
@@ -20,15 +21,15 @@ export interface ScreenShows {
 }
 
 export function screenShows(axis: MachineAxis | undefined): ScreenShows {
-  const jawTyped = axis?.jaws !== undefined;
+  const jawTyped = typedJaws(axis) !== undefined;
   const far = farEndOf(axis);
   const sweeps: AxisSize[] = jawTyped ? [] : far === "chuck" ? ["chuckDiameter", "farChuckDiameter"] : ["chuckDiameter"];
   return { jawTyped, tailstockBody: far === "tailstock", sweeps };
 }
 
-/** With no jaw typed and a sweep left empty no step is cut: said in one line. Null where the jaws or every sweep is typed. */
+/** With the chucks said to have no jaws and a sweep left empty no step is cut: said in one line. Null where there are jaws or every sweep is typed. */
 export function sweepsUnsaid(axis: MachineAxis | undefined): string | null {
   const { sweeps } = screenShows(axis);
-  if (!sweeps.some((size) => axis?.[size] === undefined)) return null;
+  if (hasJaws(axis) || !sweeps.some((size) => axis?.[size] === undefined)) return null;
   return `No step is cut until the jaws' steps or what ${sweeps.length > 1 ? "each chuck" : "the chuck"} sweeps are typed in the machine's settings.`;
 }

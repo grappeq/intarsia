@@ -33,7 +33,7 @@ pub(super) fn corner(gripped: f64, past: f64) -> f64 {
 
 /// `p` with the jaw typed, on the face `on`, and the caliper's readings ticked.
 pub(super) fn jawed(mut p: Project, on: HeldOn) -> Project {
-    p.machine.axis.as_mut().unwrap().jaws = Some(jaw());
+    p.machine.axis.as_mut().unwrap().jaws = Some(jaw().into());
     p.base.held.bar_mut().unwrap().held_on = on;
     ticked(p)
 }

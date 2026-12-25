@@ -39,7 +39,7 @@ export function sticksOut(project: Project): number | null {
  */
 export function axisRefusal(project: Project): string | null {
   for (const [key, value] of Object.entries(project.machine.axis ?? {})) {
-    const why = value === undefined ? null : key === "farEnd" ? farEndRefusal(value) : key === "jaws" ? jawsRefusal(value) : axisSizeRefusal(key as AxisSize, value);
+    const why = value === undefined ? null : key === "farEnd" ? farEndRefusal(value) : key === "jaws" ? (value === "none" ? null : jawsRefusal(value)) : axisSizeRefusal(key as AxisSize, value);
     if (why) return why;
   }
   const apart = travelRefusal(project.machine.axis);

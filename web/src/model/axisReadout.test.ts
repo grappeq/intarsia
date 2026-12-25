@@ -21,7 +21,7 @@ describe("the readout under the pointer", () => {
 
   it("takes the jaws' face the machine has, or its default", () => {
     expect(placeWords(project({ held: "axis", inChuck: 15 }, { axis: { jawsFace: 40 } }), { x: 0, y: 30, z: -20 }, 60, 40)).toContain("X 25.0 ");
-    expect(placeWords(project({ held: "axis", inChuck: 15 }), { x: 0, y: 30, z: -20 }, 60, 40)).toContain("X 29.0 ");
+    expect(placeWords(project({ held: "axis", inChuck: 15 }), { x: 0, y: 30, z: -20 }, 60, 40)).toContain("X 24.4 ");
   });
 
   it("gives no X where the zero along the bar is not known", () => {

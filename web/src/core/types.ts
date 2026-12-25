@@ -1121,9 +1121,9 @@ export interface Machine {
   travelZ?: number;
   /** From the bed up to the underside of the holder with Z fully up, mm. Until it is set, files are not checked against the Z travel. */
   holderAboveBed?: number;
-  /** The collet and what is round it, as wide as this, mm. Until it is set, files do not say how far a bit must stick out. */
+  /** The collet and what is round it, as wide as this, mm. Until it is set, files do not say how far a bit must stick out on the bed; on the 4th axis 16 is read. */
   holderDiameter?: number;
-  /** How tall the holder is, mm. */
+  /** How tall the holder is, mm. Absent: 20 on the 4th axis. */
   holderHeight?: number;
   /** The housing above the collet, as wide as this, mm. Absent: as wide as the collet on the bed, and by its sides' defaults on the 4th axis. */
   spindleDiameter?: number;
@@ -1224,13 +1224,13 @@ export interface JawsTicked {
 /** How the machine's jaws stand on the project's bar (`jawsOnBar`). */
 export interface JawsOnBar {
   heldOn: HeldOn;
-  /** The faces the typed jaw has. */
+  /** The faces the jaw has, typed or by default. */
   faces: HeldOn[];
   /** The face a bar newly put on the axis starts on: the page and stock_set take it. */
   startsOn: HeldOn;
   /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
   readings: number[] | null;
-  /** The bar's `jawsChecked` are those readings, of this very jaw, face and bar: no step is cut on the axis until then. */
+  /** The bar's `jawsChecked` are no larger than those readings, of this very jaw, face and bar: no step is cut on the axis until then. */
   checked: boolean;
   /** What readings given now are ticked for, to be kept beside them in `jawsChecked`; null for a face the jaw does not have. */
   tickedFor: JawsTickedFor | null;
@@ -1318,22 +1318,22 @@ export interface BarReach {
 export type BarShape = "rectangular" | "round";
 
 /**
- * The sizes of the machine's 4th-axis module (`machine.axis`, version 25), each left out for the Carvera Air's default, which nobody
- * has measured. Lengths mm.
+ * The sizes of the machine's 4th-axis module (`machine.axis`, version 25), each left out for the Carvera Air's default: the jaws'
+ * face, the tailstock, the jaws and the back as measured on one machine, the rest not measured. Lengths mm.
  */
 export interface MachineAxis {
   /** How far the face of the chuck's jaws stands from X0. */
   jawsFace?: number;
-  /** The circle the chuck sweeps as it turns with its jaws set on the bar. The default is the chuck's body alone: no step is cut on the axis with neither this nor `jaws` typed. */
+  /** The circle the chuck sweeps as it turns with its jaws set on the bar. The default is the chuck's body alone: no step is cut on the axis without this where `jaws` is "none". */
   chuckDiameter?: number;
   /** How wide the tailstock's body is. */
   tailstockDiameter?: number;
   /** What the module has at the bar's far end. Missing: a tailstock. */
   farEnd?: FarEnd;
-  /** The circle a second chuck sweeps with its jaws set on the bar. Missing: taken as the first chuck's, and no step is cut in one without `jaws`. */
+  /** The circle a second chuck sweeps with its jaws set on the bar. Missing: taken as the first chuck's, and no step is cut in one without this where `jaws` is "none". */
   farChuckDiameter?: number;
-  /** The chucks' jaws, step by step. They have no default. */
-  jaws?: ChuckJaws;
+  /** The chucks' jaws, step by step, or "none" for chucks that have none, whose sweep is then to be typed (version 29). Missing: the Carvera Air's. */
+  jaws?: ChuckJaws | "none";
   /** The nearest and the furthest a jaw's inner end comes to the axis, mm. Missing: not known, and nothing is warned of. */
   jawsFrom?: number;
   jawsTo?: number;
@@ -1352,7 +1352,7 @@ export interface MachineAxis {
    * default: no step is cut on the axis without it.
    */
   axisBelowTop?: number;
-  /** The machine's own Y behind the module, -1000 to 0, mm. It has no default: no step is cut on the axis without it. */
+  /** The machine's own Y behind the module, -1000 to 0, mm. */
   backY?: number;
 }
 
@@ -1362,7 +1362,7 @@ export interface ModuleSize<T = number> {
   typed: boolean;
 }
 
-/** How the project's material is held (`materialHeld`). All but `held` and `module` are there on the axis alone. */
+/** How the project's material is held (`materialHeld`). All but `held`, `module` and `collet` are there on the axis alone. */
 export interface MaterialHeld {
   held: "bed" | "axis";
   bar?: BarShape;
@@ -1383,8 +1383,8 @@ export interface MaterialHeld {
   /** The line where the bar sweeps more than `module.widestBar`; null where it does not. It refuses nothing. */
   swingWarning?: string | null;
   /**
-   * The places no tool goes, cylinders about the axis, mm. A chuck is as wide as its jaws' furthest corner sweeps on this bar, where they
-   * are typed and that is more than what is typed of the chuck. `reachesTo` is along the bar from its low end. The tailstock's `beginsAt` is
+   * The places no tool goes, cylinders about the axis, mm. A chuck is as wide as its jaws' furthest corner sweeps on this bar, where it
+   * has any and that is more than what is typed of the chuck. `reachesTo` is along the bar from its low end. The tailstock's `beginsAt` is
    * the bar's length; the second chuck's is where its jaws' tips lie, the length less `holds`.
    */
   noToolGoes?: {
@@ -1393,7 +1393,7 @@ export interface MaterialHeld {
     secondChuck: { diameter: number; beginsAt: number | null; holds: number | null } | null;
     clearance: number;
   };
-  /** The module's sizes, on the bed too, being the machine's. `axisBelowTop.value` and `backY.value` are null until typed. */
+  /** The module's sizes, on the bed too, being the machine's. `axisBelowTop.value` is null until typed, and `jaws.value` only where the machine says "none", `typed` then true. */
   module: {
     jawsFace: ModuleSize;
     chuckDiameter: ModuleSize;
@@ -1409,8 +1409,10 @@ export interface MaterialHeld {
     aSign: ModuleSize<1 | -1>;
     turnRate: ModuleSize;
     axisBelowTop: ModuleSize<number | null>;
-    backY: ModuleSize<number | null>;
+    backY: ModuleSize;
   };
+  /** The collet as a bar on the axis is held against it (`holderDiameter`, `holderHeight`), or its default: on the bed those not typed are not known. */
+  collet?: { diameter: ModuleSize; height: ModuleSize };
 }
 
 export interface Project {
@@ -1446,7 +1448,7 @@ export interface Project {
     inFarChuck?: number;
     /** Of a bar: the face of the chucks' jaws that holds it (version 28). Missing: `tip`. */
     heldOn?: HeldOn;
-    /** Of a bar: the caliper's tick. It counts while the readings are what the core works out, and the jaw, the face and the bar the same. */
+    /** Of a bar: the caliper's tick. It counts while no reading is over what the core works out, and the jaw, the face and the bar the same. */
     jawsChecked?: JawsTicked;
   };
   /** A copy of the machine set under Tools and settings. */

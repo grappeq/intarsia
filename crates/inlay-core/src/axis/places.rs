@@ -30,7 +30,7 @@
 //! these ([`Places::too_near_at_top`]).
 
 use super::wall::{Reach, Wall};
-use super::{far_end, said, said_kept, BarShape, FreeStretch, HousingOver, InFile, Slanted, Widest, HOLDER};
+use super::{far_end, said, said_kept, BarShape, FreeStretch, HousingOver, InFile, Slanted, Widest};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::stick_out::Side;
@@ -133,10 +133,6 @@ impl Places {
         if let Some(why) = far_end::unsaid(project) {
             return Err(why);
         }
-        // Of a housing not known the holder would say there is none.
-        if let Some(why) = super::unsaid_over_the_bit(&project.machine) {
-            return Err(why.into());
-        }
         // Only so much is asked here as says where the jaws reach: whether
         // they are checked is the step's to say ([`super::refusal`]).
         let jaws = super::set_on(project);
@@ -147,10 +143,10 @@ impl Places {
         // housing's side that faces them.
         let whole = |wide: f64| super::sweeps_with(jaws.as_ref(), wide);
         let over = |side: Side, tips: f64, wide: f64| {
-            let housing = crate::stick_out::towards(&project.machine, side)?.holder.spindle.map(|(up, reach)| (reach, up));
+            let housing = crate::stick_out::towards(&project.machine, side).holder.spindle.map(|(up, reach)| (reach, up));
             Some(HousingOver::new(&jaws?, side, tips, z, wide / 2.0, housing))
         };
-        let holder = crate::stick_out::round_on_axis(&project.machine).ok_or(HOLDER)?;
+        let holder = crate::stick_out::round_on_axis(&project.machine);
         let long = size[0];
         let (mut tailstock, mut second_chuck, mut in_second, mut over_second) = (None, None, None, None);
         let mut walls = [Some(Wall::chuck(in_chuck)), None, None];

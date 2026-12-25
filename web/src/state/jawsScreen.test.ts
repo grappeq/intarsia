@@ -212,15 +212,16 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
     return JSON.parse(wasm.stepCuts(JSON.stringify(probe.project), probe.stepId)!).refused[0];
   };
 
-  it("says the lines of a sweep and of the back by their fields", () => {
+  it("says the lines of a sweep by its field where the chucks are said to have no jaws, and none by the back", () => {
     for (const far of ["tailstock", "chuck"] as const) {
       const bare = barred(far);
-      const none = { ...bare, machine: { ...bare.machine, axis: { farEnd: far } } };
+      const none = { ...bare, machine: { ...bare.machine, axis: { jaws: "none" as const, farEnd: far } } };
       expect(line(none, "sweep")).toContain("jaws reach as they turn is not known");
-      expect(line(none, "backY")).toContain("back");
+      expect(lineProbe(none, "backY")).toBeNull();
+      expect(lineProbe({ ...bare, machine: { ...bare.machine, axis: { farEnd: far } } }, "sweep")).toBeNull();
     }
     const two = barred("chuck");
-    expect(line({ ...two, machine: { ...two.machine, axis: { farEnd: "chuck" } } }, "farSweep")).toContain("second chuck's jaws");
+    expect(line({ ...two, machine: { ...two.machine, axis: { jaws: "none", farEnd: "chuck" } } }, "farSweep")).toContain("second chuck's jaws");
   });
 
   it("holds what the jaws let in, and a tick that a change of the jaw takes back", () => {

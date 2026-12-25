@@ -141,10 +141,10 @@ describe("the origin of a bar on the axis", () => {
   const held = (): Project => ok(setSticksOut(bar(), 100));
 
   it("is on the axis, by the headstock", () => {
-    // 20 mm in the jaws, their face 44 from X0.
-    expect(axisOriginX(held())).toBe(-24);
-    expect(axisZero(held(), 40, 40)).toEqual([-24, 20, -20]);
-    expect(axisDrawingMark(held(), 40)).toEqual([-24, 20]);
+    // 20 mm in the jaws, their face 39.4 from X0 by default.
+    expect(axisOriginX(held())).toBe(-19.4);
+    expect(axisZero(held(), 40, 40)).toEqual([-19.4, 20, -20]);
+    expect(axisDrawingMark(held(), 40)).toEqual([-19.4, 20]);
   });
 
   it("is not shown where the stretch in the jaws is not said, and is never a corner", () => {

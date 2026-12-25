@@ -6,8 +6,8 @@ use super::jaws_tick::Stale;
 use super::{far_end, module_of, said, set_on, HeldOn, Readings, TickedFor};
 use crate::project::Project;
 
-/// What refuses a step that cuts where neither the jaws' steps nor how wide
-/// the chuck sweeps is typed: the module's default is the chuck's body alone,
+/// What refuses a step that cuts where the chuck is said to have no jaws
+/// ([`super::SaidJaws::None`]) and how wide it sweeps is not typed: the module's default is the chuck's body alone,
 /// and jaws stand out past it.
 pub const NO_SWEEP: &str = "How far the chuck's jaws reach as they turn is not known: type the jaws' steps, or how wide the chuck sweeps with its jaws set on the bar, in the machine's settings. No step is cut on the axis without one of them.";
 /// As [`NO_SWEEP`], of a second chuck.

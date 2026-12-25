@@ -24,7 +24,8 @@
 //! A radius that something is kept off is to the jaw's corner, as it is
 //! `thick` across; what a caliper reads is flat, without it.
 //!
-//! No jaw has a default: what a machine's jaws are is the machine's to say.
+//! A machine that says nothing of its jaws has the Carvera Air's
+//! ([`Jaws::AIR`]), and one that has none says so ([`super::SaidJaws`]).
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -38,8 +39,8 @@ use crate::views::Shape;
 pub const MOST_STEPS: usize = 4;
 pub const LEAST_STEPS: usize = 2;
 
-/// How far what a caliper read may be from what is worked out now and still be
-/// the same, mm.
+/// How far what a caliper read may be over what is worked out now and still be
+/// no more than it, mm: what a caliper is out by.
 pub const SAME_READING: f64 = 0.05;
 
 /// One step of a jaw.
@@ -62,9 +63,16 @@ pub struct Jaws {
     thick: f64,
 }
 
-const JAWS: &str = "the 4th axis: the chuck's jaws are \"steps\", from the long end, each \"wide\" and \"out\", and how \"thick\" a jaw is across";
+const JAWS: &str = "the 4th axis: the chuck's jaws are \"steps\", from the long end, each \"wide\" and \"out\", and how \"thick\" a jaw is across, or \"none\"";
 
 impl Jaws {
+    /// The jaws of the Carvera Air's chuck, as measured on one machine.
+    pub const AIR: Jaws = Jaws {
+        steps: [JawStep { wide: 9.2, out: 13.4 }, JawStep { wide: 8.4, out: 8.5 }, JawStep { wide: 8.9, out: 3.3 }, JawStep { wide: 0.0, out: 0.0 }],
+        count: 3,
+        thick: 10.0,
+    };
+
     /// Of steps from the long end. An error, in words, for what is no jaw.
     pub fn new(steps: &[JawStep], thick: f64) -> Result<Jaws, String> {
         if !(LEAST_STEPS..=MOST_STEPS).contains(&steps.len()) {
@@ -209,9 +217,11 @@ impl Readings {
         &self.at[..self.count]
     }
 
-    /// Whether they are the same but for what a caliper's reading is out by.
-    pub fn same(&self, other: &Readings) -> bool {
-        self.count == other.count && self.list().iter().zip(other.list()).all(|(a, b)| (a - b).abs() <= SAME_READING + 1e-9)
+    /// Whether each is no larger than that of `worked_out`, but for what a
+    /// caliper's reading is out by. Jaws that read less stand nearer to the axis
+    /// than they are counted, and a tool is kept off more than is there.
+    pub fn no_larger_than(&self, worked_out: &Readings) -> bool {
+        self.count == worked_out.count && self.list().iter().zip(worked_out.list()).all(|(read, now)| read - now <= SAME_READING + 1e-9)
     }
 }
 
@@ -305,7 +315,7 @@ pub(super) fn with_the_chuck(set: Option<&Set>, body: f64) -> ([JawStretch; MOST
 /// What each chuck of the machine sweeps with its jaws on the bar of
 /// `project`, from the jaws' tips back, the chuck's body last and without end:
 /// the first chuck's, and a second one's where the bar is held in one. Empty on
-/// the bed, and where a jaw is typed and how it stands is not known.
+/// the bed, and where the chucks have jaws and how they stand is not known.
 pub fn swept_by_chucks(project: &Project) -> Vec<Vec<JawStretch>> {
     let (module, set) = (module_of(project), set_on(project));
     if !project.base.held.on_axis() || (module.jaws.is_some() && set.is_none()) {
@@ -369,7 +379,7 @@ pub(super) fn gripped(project: &Project) -> Option<f64> {
 /// The machine's jaws, the face of them that is said to hold the bar of
 /// `project`, and how far from the axis it stands, mm. Of a bar thinner than its
 /// face can close to they stand as near as they come, and never nearer; of one
-/// wider than it can open to they are taken as on the bar. None with no jaw typed, on the bed and with no drawing.
+/// wider than it can open to they are taken as on the bar. None with no jaw, on the bed and with no drawing.
 pub(super) fn stands(project: &Project) -> Option<(Jaws, HeldOn, f64)> {
     let module = module_of(project);
     let (jaws, on) = (module.jaws?, project.base.held.bar()?.held_on);

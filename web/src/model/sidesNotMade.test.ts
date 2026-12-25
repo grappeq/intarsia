@@ -50,7 +50,7 @@ describe.skipIf(!built)("a drilling at 30 degrees that cannot be made, on the co
   const start: Project = {
     ...newProject("Bar"),
     base: { thickness: 40, material: "hardwood", held: "axis", inChuck: 15, tailstock: false } as Project["base"],
-    machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, backY: -20, chuckDiameter: 50, jawsFace: 44 } } as Project["machine"],
+    machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, backY: -20, jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44 } } as Project["machine"],
     tools: [drill],
     steps: [turn("t", 30)],
     design,

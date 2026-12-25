@@ -27,8 +27,8 @@ const settings = (axis: MachineAxis): string => {
 };
 
 describe("the settings of the 4th axis", () => {
-  it("has the four groups, the limits folded, and with no jaw the sweeps empty with their line", () => {
-    const html = settings({ farEnd: "chuck" });
+  it("has the four groups, the limits folded, and with the chucks said to have no jaws the sweeps empty with their line", () => {
+    const html = settings({ jaws: "none", farEnd: "chuck" });
     for (const title of ["The module", "The chucks&#x27; jaws", "The spindle", "Heights and the back"]) expect(html).toContain(`<h4>${title}</h4>`);
     expect(html).toContain("<summary>Limits and the A axis</summary>");
     expect(html).toContain("First chuck and jaws sweep");
@@ -44,14 +44,20 @@ describe("the settings of the 4th axis", () => {
   });
 
   it("marks only the sweep that is still missing, and says nothing once all are typed", () => {
-    const one = settings({ farEnd: "chuck", chuckDiameter: 60 });
+    const one = settings({ jaws: "none", farEnd: "chuck", chuckDiameter: 60 });
     expect(one.match(/class="sweep-missing"/g)).toHaveLength(1);
     expect(one).toContain("About: The second chuck&#x27;s sweep");
     expect(one.match(/no step is cut/g)).toHaveLength(1);
-    expect(settings({ farEnd: "tailstock" })).toContain("what the chuck sweeps");
-    const all = settings({ farEnd: "chuck", chuckDiameter: 60, farChuckDiameter: 60 });
+    expect(settings({ jaws: "none", farEnd: "tailstock" })).toContain("what the chuck sweeps");
+    const all = settings({ jaws: "none", farEnd: "chuck", chuckDiameter: 60, farChuckDiameter: 60 });
     expect(all).not.toContain("sweep-missing");
     expect(all).not.toContain("no step is cut");
+  });
+
+  it("asks for no sweep where the jaws are left out, for the default", () => {
+    const html = settings({ farEnd: "chuck" });
+    expect(html).not.toContain("sweep-missing");
+    expect(html).not.toContain("no step is cut");
   });
 
   it("has a row for each step of a typed jaw in place of the sweeps, and the tailstock's body with a tailstock", () => {

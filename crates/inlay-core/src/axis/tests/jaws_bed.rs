@@ -56,7 +56,7 @@ fn jaws_that_reach_the_bed_give_no_file_where_the_chucks_body_is_clear_of_it() {
         assert!(why.starts_with(&format!("The chuck's jaws would hit the bed as they turn: they reach {words} mm from the 4th axis, which stands {} mm over the bed ", said(hits))), "{why}");
         // The body alone would have passed.
         let mut bare = on(face, hits, [Some(50.0); 2], false);
-        bare.machine.axis.as_mut().unwrap().jaws = None;
+        bare.machine.axis.as_mut().unwrap().jaws = Some(SaidJaws::None);
         assert_eq!(said_at(&bare), Vec::<String>::new());
     }
 }

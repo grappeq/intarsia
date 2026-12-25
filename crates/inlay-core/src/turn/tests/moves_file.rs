@@ -122,8 +122,8 @@ fn a_turn_of_moves_of_another_form_is_refused_in_words() {
     assert_eq!(written(&read), serde_json::json!({ "type": "turn", "about": "x", "angle": 180, "origin": { "hole": 0 } }));
 }
 
-/// Every fixture with a turn reads and is written back to the byte: a turn
-/// of one move keeps its form.
+/// Every fixture with a turn reads and is written back to the byte but for its
+/// version: a turn of one move keeps its form.
 #[test]
 fn every_fixture_with_a_turn_is_written_back_to_the_byte() {
     for text in [
@@ -134,6 +134,7 @@ fn every_fixture_with_a_turn_is_written_back_to_the_byte() {
     ] {
         let read = project_from_file_json(text).unwrap();
         assert!(read.steps.iter().any(|s| matches!(s.task, Task::Turn(_))));
-        assert_eq!(project_to_file_json(&read).trim(), text.trim());
+        let now = format!("\"formatVersion\": {}", crate::project::PROJECT_FORMAT_VERSION);
+        assert_eq!(project_to_file_json(&read).trim(), text.replace("\"formatVersion\": 28", &now).trim());
     }
 }

@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { ChuckJaws, Machine } from "../core/types";
-import { travelRefusal, withJaws } from "../state/axisJaws";
+import { hasJaws, travelRefusal, typedJaws, withJaws } from "../state/axisJaws";
 import { screenShows } from "../state/axisScreen";
 import { addStep, applyDraft, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
 import { withAxisSize, type AxisSize } from "../state/machineAxis";
@@ -41,7 +41,7 @@ function Row(props: { label: string; children: ReactNode; what?: ReactNode }) {
 export function JawRows() {
   const { machine } = useApp();
   const dispatch = useDispatch();
-  const stored = machine.axis?.jaws;
+  const stored = typedJaws(machine.axis);
   const key = JSON.stringify(stored ?? null);
   // The draft of a jaw that is being typed: null while none is begun.
   const [draft, setDraft] = useState<JawDraft | null>(stored ? draftOf(stored) : null);
@@ -57,7 +57,7 @@ export function JawRows() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const keep = (jaws: ChuckJaws | undefined, was: Machine) => {
+  const keep = (jaws: ChuckJaws | "none", was: Machine) => {
     const made = withJaws(was, jaws);
     if (!("refused" in made)) dispatch({ type: "setMachine", machine: made.machine });
   };
@@ -76,8 +76,8 @@ export function JawRows() {
   };
   const waiting = draft !== null && "waiting" in jawOfDraft(draft);
   const shows = screenShows(machine.axis);
-  // The sweeps there is a field for and no number in.
-  const unsaid = shows.jawTyped ? [] : shows.sweeps.filter((size) => machine.axis?.[size] === undefined);
+  // The sweeps no step is cut without: there is a field for them and no number in it.
+  const unsaid = hasJaws(machine.axis) ? [] : shows.sweeps.filter((size) => machine.axis?.[size] === undefined);
   const num = (label: string, value: number | undefined, onChange: (v: number | undefined) => unknown, unit: string) => <Num deferred optional label={label} unit={unit} value={value} onChange={onChange} />;
 
   return (
@@ -143,7 +143,7 @@ export function JawRows() {
               onClick={() => {
                 setDraft(null);
                 setRefused(null);
-                if (stored) keep(undefined, machine);
+                if (stored) keep("none", machine);
               }}
             >
               Remove the jaws

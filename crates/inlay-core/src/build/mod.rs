@@ -1599,7 +1599,7 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
     let header = 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
-    let gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
+    let gcode = crate::stick_out::with_header_lines(gcode, frames.on_axis() || machine.holding_known(), &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A
     // failure here is a bug in this app, never the user's doing.

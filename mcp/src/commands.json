@@ -280,7 +280,7 @@
      "minItems": 1,
      "maxItems": 4,
      "nullable": true,
-     "description": "What the user read with a caliper across the jaws, mm, from their tips back: only numbers the user gave as read there, never the ones worked out in holding.jaws.readings. They are ticked for the jaw typed now, the face and the bar, and any change of those takes them back. null takes them back."
+     "description": "What the user read with a caliper across the jaws, mm, from their tips back: only numbers the user gave as read there, never the ones worked out in holding.jaws.readings. They are ticked for the jaw there now, typed or by default, the face and the bar, and any change of those takes them back. null takes them back."
     }
    },
    "required": [],
@@ -1834,7 +1834,7 @@
  {
   "name": "machine_get",
   "title": "The machine's 4th-axis sizes",
-  "description": "The machine's settings a bar on the 4th axis hangs on, to read: what stands over the bit, `holderDiameter` (the collet's width), `holderHeight` (how far the collet's flat bottom stands below the underside of the spindle's housing), `spindleDiameter` (the housing's width) and `spindleLeft` and `spindleRight` (how far the housing reaches from the tool's middle to the left, towards the first chuck, and to the right, towards the far end, seen from the front), each mm and null while not typed, and `axis`, the 4th axis module's sizes and what it has at its far end (farEnd) and the steps of its chucks' jaws (jaws), each { value, typed }. typed false: the default of the Carvera Air's module, which is the Controller's drawing, not measured; farChuckDiameter not typed is the first chuck's, not measured. axisBelowTop, backY (where the back is), jaws, jawsFrom and jawsTo have no default: value null until typed. No step is cut on the axis while one of holderDiameter, holderHeight, axisBelowTop or backY is not typed, or neither jaws nor chuckDiameter (nor farChuckDiameter, in a second chuck). A side of the housing not typed is half of spindleDiameter, and where that is not typed either the Carvera Air's, 35 to the left and 45 to the right, as measured on one machine. They are the user's own settings, kept for every project. machine_set changes them.",
+  "description": "The machine's settings a bar on the 4th axis hangs on, to read: what stands over the bit, `holderDiameter` (the collet's width), `holderHeight` (how far the collet's flat bottom stands below the underside of the spindle's housing), `spindleDiameter` (the housing's width) and `spindleLeft` and `spindleRight` (how far the housing reaches from the tool's middle to the left, towards the first chuck, and to the right, towards the far end, seen from the front), each mm and null while not typed, and `axis`, the 4th axis module's sizes and what it has at its far end (farEnd) and the steps of its chucks' jaws (jaws), each { value, typed }. typed false: the Carvera Air's default. Those of jawsFace, tailstockDiameter, jaws and backY (where the back is), and on the 4th axis a collet 16 wide and 20 high where holderDiameter and holderHeight are null, were measured on one Carvera Air; the others are the Controller's drawing, not measured. farChuckDiameter not typed is the first chuck's, not measured. axisBelowTop, jawsFrom and jawsTo have no default: value null until typed. No step is cut on the axis while axisBelowTop is not typed, or while jaws is \"none\" and chuckDiameter (or farChuckDiameter, in a second chuck) is not typed. A side of the housing not typed is half of spindleDiameter, and where that is not typed either the Carvera Air's, 35 to the left and 45 to the right, as measured on one machine. They are the user's own settings, kept for every project. machine_set changes them.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -1846,7 +1846,7 @@
  {
   "name": "machine_set",
   "title": "Set the machine's 4th-axis sizes",
-  "description": "Sets what stands over the bit (holderDiameter, holderHeight, spindleDiameter, spindleLeft, spindleRight), the 4th axis module's sizes, its chucks' jaws (jaws, all of a jaw at once) and what it has at its far end (farEnd) in the machine's settings: only what is named changes, and null clears a size back to the Carvera Air's default (farChuckDiameter to the first chuck's) or, of holderDiameter, holderHeight, spindleDiameter, axisBelowTop, backY, jaws, jawsFrom and jawsTo, which have none, back to not typed. spindleLeft and spindleRight cleared are half of spindleDiameter, or the Carvera Air's housing where that is not typed. Clearing holderHeight clears spindleDiameter too, and spindleDiameter is refused while there is no holderHeight. These are the user's own settings, kept for every project: call it only when the user asks, with numbers the user gave; the page asks them to allow the change. A size out of range, or a longest bar shorter than the open project's bar, is refused and nothing is changed. With dryRun, answers what would change without asking or changing.",
+  "description": "Sets what stands over the bit (holderDiameter, holderHeight, spindleDiameter, spindleLeft, spindleRight), the 4th axis module's sizes, its chucks' jaws (jaws, all of a jaw at once, or \"none\" for chucks without) and what it has at its far end (farEnd) in the machine's settings: only what is named changes, and null clears a size back to the Carvera Air's default (farChuckDiameter to the first chuck's) or, of holderDiameter, holderHeight, spindleDiameter, axisBelowTop, jawsFrom and jawsTo, back to not typed. spindleLeft and spindleRight cleared are half of spindleDiameter, or the Carvera Air's housing where that is not typed. Clearing holderHeight clears spindleDiameter too, and spindleDiameter is refused while there is no holderHeight. These are the user's own settings, kept for every project: call it only when the user asks, with numbers the user gave; the page asks them to allow the change. A size out of range, or a longest bar shorter than the open project's bar, is refused and nothing is changed. With dryRun, answers what would change without asking or changing.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1855,14 +1855,14 @@
      "nullable": true,
      "exclusiveMinimum": 0,
      "maximum": 200,
-     "description": "The collet's width, mm, where the tool comes out."
+     "description": "The collet's width, mm, where the tool comes out. Not typed: 16 on the 4th axis, as measured on one Carvera Air; on the bed it is then not known."
     },
     "holderHeight": {
      "type": "number",
      "nullable": true,
      "exclusiveMinimum": 0,
      "maximum": 500,
-     "description": "How far the collet's flat bottom stands below the underside of the spindle's housing, mm."
+     "description": "How far the collet's flat bottom stands below the underside of the spindle's housing, mm. Not typed: 20 on the 4th axis, as measured on one Carvera Air; on the bed it is then not known."
     },
     "spindleDiameter": {
      "type": "number",
@@ -1891,22 +1891,22 @@
       "jawsFace": {
        "type": "number",
        "nullable": true,
-       "description": "Jaws' tips from X0, mm."
+       "description": "Jaws' tips from X0, mm. Not typed: 39.4, as measured on one Carvera Air."
       },
       "chuckDiameter": {
        "type": "number",
        "nullable": true,
-       "description": "The circle the chuck sweeps as it turns with its jaws set on the bar, mm across. The default 50 is the chuck's body alone, not measured: no step is cut on the axis with neither this nor jaws typed. With jaws typed it is the chuck's body behind them."
+       "description": "The circle the chuck sweeps as it turns with its jaws set on the bar, mm across. The default 50 is the chuck's body alone, not measured: with jaws \"none\" no step is cut on the axis until it is typed. With jaws it is the chuck's body behind them."
       },
       "tailstockDiameter": {
        "type": "number",
        "nullable": true,
-       "description": "Tailstock's body, mm across."
+       "description": "Tailstock's body, mm across. Not typed: 47, as measured on one Carvera Air."
       },
       "farChuckDiameter": {
        "type": "number",
        "nullable": true,
-       "description": "The circle a second chuck sweeps with its jaws set on the bar, mm across. Not typed: taken as the first chuck's, not measured, and no step is cut in a second chuck with neither this nor jaws typed."
+       "description": "The circle a second chuck sweeps with its jaws set on the bar, mm across. Not typed: taken as the first chuck's, not measured, and with jaws \"none\" no step is cut in a second chuck until this is typed."
       },
       "jawsFrom": {
        "type": "number",
@@ -1951,46 +1951,56 @@
       "backY": {
        "type": "number",
        "nullable": true,
-       "description": "Where the back is: the machine's own Y behind the 4th axis module, mm, from -1000 to 0, as the Controller shows it. A file takes the tool there before each change of tool and at its end. It has no default: no step is cut on the axis until it is typed."
+       "description": "Where the back is: the machine's own Y behind the 4th axis module, mm, from -1000 to 0, as the Controller shows it. A file takes the tool there before each change of tool and at its end. Not typed: -21, as measured on one Carvera Air."
       },
       "jaws": {
-       "type": "object",
-       "properties": {
-        "steps": {
-         "type": "array",
-         "minItems": 2,
-         "maxItems": 4,
-         "items": {
-          "type": "object",
-          "properties": {
-           "wide": {
-            "type": "number",
-            "exclusiveMinimum": 0
-           },
-           "out": {
-            "type": "number",
-            "exclusiveMinimum": 0
+       "anyOf": [
+        {
+         "type": "object",
+         "properties": {
+          "steps": {
+           "type": "array",
+           "minItems": 2,
+           "maxItems": 4,
+           "items": {
+            "type": "object",
+            "properties": {
+             "wide": {
+              "type": "number",
+              "exclusiveMinimum": 0
+             },
+             "out": {
+              "type": "number",
+              "exclusiveMinimum": 0
+             }
+            },
+            "required": [
+             "wide",
+             "out"
+            ],
+            "additionalProperties": false
            }
           },
-          "required": [
-           "wide",
-           "out"
-          ],
-          "additionalProperties": false
-         }
+          "thick": {
+           "type": "number",
+           "exclusiveMinimum": 0
+          }
+         },
+         "required": [
+          "steps",
+          "thick"
+         ],
+         "additionalProperties": false
         },
-        "thick": {
-         "type": "number",
-         "exclusiveMinimum": 0
+        {
+         "type": "string",
+         "enum": [
+          "none"
+         ]
         }
-       },
-       "required": [
-        "steps",
-        "thick"
        ],
-       "additionalProperties": false,
        "nullable": true,
-       "description": "The chucks' jaws, alike on both, as a staircase told from the jaw's long end, the end that stands furthest out of the chuck's face: steps, two to four, each `wide` (along the jaw, towards the axis as it is mounted) and `out` (how far it stands out of the chuck's face, less for each step than for the one before), and `thick` (across), all mm. No default. With them the spindle's housing is kept above the jaws step by step, and each bar is asked for its caliper readings (stock_set heldOn, jawsChecked)."
+       "description": "The chucks' jaws, alike on both, as a staircase told from the jaw's long end, the end that stands furthest out of the chuck's face: steps, two to four, each `wide` (along the jaw, towards the axis as it is mounted) and `out` (how far it stands out of the chuck's face, less for each step than for the one before), and `thick` (across), all mm. Not typed: the jaws measured on one Carvera Air (machine_get gives them). \"none\": the chucks have no such jaws, and what each sweeps is then to be typed (chuckDiameter, farChuckDiameter). With jaws, typed or not, the spindle's housing is kept above the jaws step by step, and each bar is asked for its caliper readings (stock_set heldOn, jawsChecked)."
       },
       "farEnd": {
        "type": "string",

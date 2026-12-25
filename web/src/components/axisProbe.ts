@@ -2,6 +2,7 @@
 // the value in question left out, as it says one such line at a time. Free of the window.
 
 import type { Project } from "../core/types";
+import { hasJaws } from "../state/axisJaws";
 import { DEFAULT_SETUP, newStep } from "../state/model";
 
 export type MissingValue = "axisBelowTop" | "holder" | "inChuck" | "backY" | "sweep" | "farSweep";
@@ -21,11 +22,12 @@ export function lineProbe(project: Project, missing: MissingValue): { project: P
   if (base.held !== "axis") return null;
   const lacks = {
     axisBelowTop: machine.axis?.axisBelowTop === undefined,
-    holder: machine.holderDiameter === undefined,
+    // The collet and the back have defaults: no step is refused for want of them.
+    holder: false,
     inChuck: base.inChuck === undefined,
-    backY: machine.axis?.backY === undefined,
-    sweep: machine.axis?.jaws === undefined && machine.axis?.chuckDiameter === undefined,
-    farSweep: machine.axis?.jaws === undefined && machine.axis?.farEnd === "chuck" && machine.axis?.farChuckDiameter === undefined,
+    backY: false,
+    sweep: !hasJaws(machine.axis) && machine.axis?.chuckDiameter === undefined,
+    farSweep: !hasJaws(machine.axis) && machine.axis?.farEnd === "chuck" && machine.axis?.farChuckDiameter === undefined,
   };
   if (!lacks[missing]) return null;
   const step = { ...newStep("pocket", [], [], DEFAULT_SETUP), id: STEP_ID };

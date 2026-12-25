@@ -245,20 +245,22 @@ fn a_stick_out_is_asked_within_what_the_machine_lets_it() {
     assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, high.most);
 }
 
-/// Where the back is not typed no step is cut, and the stretches, which do not
+/// Where the jaws are not checked no step is cut, and the stretches, which do not
 /// hang on it, are there: of a tool of no known length as well, which can stick
 /// out as far as Z lifts it.
 #[test]
-fn with_no_back_typed_or_no_length_the_stretches_are_there() {
+fn with_jaws_not_checked_or_no_length_the_stretches_are_there() {
     let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
     let whole = reach(&p, &ask(&p, 0.0)).unwrap();
-    p.machine.axis.as_mut().unwrap().back_y = None;
+    p.base.held.bar_mut().unwrap().jaws_checked = None;
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
-    assert_eq!((got.refused.as_deref(), step_says(&p)), (Some(BACK_Y), vec![BACK_Y.to_string()]));
+    let line = refusal(&p, 1).unwrap();
+    assert!(line.starts_with("The chuck's jaws are not checked on this bar: "));
+    assert_eq!((got.refused.clone(), step_says(&p)), (Some(line.clone()), vec![line.clone()]));
     assert!(got.stretches.len() > 3);
     assert_eq!(Reach { refused: None, ..got }, whole);
     let at = at_a_spot(&p, &ask(&p, 0.0), super::reach_scene::spot([60.0, 61.0], 2.0)).unwrap();
-    assert_eq!((at.refused, at.stick_out.is_some(), at.uncut_bar), (vec![BACK_Y.to_string()], true, false));
+    assert_eq!((at.refused, at.stick_out.is_some(), at.uncut_bar), (vec![line], true, false));
 
     let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
     p.tools[0].length = None;

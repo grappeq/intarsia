@@ -5,12 +5,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{FarEnd, Jaws};
+use super::{FarEnd, Jaws, SaidJaws};
 use crate::project::Project;
 
 /// The module as the file has it. A size left out is None, and is written
-/// back left out: it has the default of [`Module`], which nobody has
-/// measured, and a size that was typed is told from it.
+/// back left out: it has the default of [`Module::AIR`], and a size that was
+/// typed is told from it.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "Value")]
 pub struct MachineAxis {
@@ -25,7 +25,7 @@ pub struct MachineAxis {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub far_chuck_diameter: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub jaws: Option<Jaws>,
+    pub jaws: Option<SaidJaws>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jaws_from: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -54,10 +54,10 @@ pub struct Module {
     pub jaws_face: f64,
     /// How wide the circle is that the chuck sweeps as it turns with its jaws
     /// set on this bar, mm. The jaws stand out past the body, the more the
-    /// thicker the bar: it is the sweep, not how wide the body is. Where the
-    /// jaws themselves are typed they are asked of `jaws`, and this is what
-    /// stands behind them. Not typed it is the body alone, and with no jaws
-    /// typed either no step is cut ([`super::NO_SWEEP`]).
+    /// thicker the bar: it is the sweep, not how wide the body is. Where
+    /// `jaws` are known they are asked of those, and this is what stands behind
+    /// them. Not typed it is the body alone, and with no jaws no step is cut
+    /// ([`super::NO_SWEEP`]).
     pub chuck_diameter: f64,
     /// How wide the tailstock's body is, mm.
     pub tailstock_diameter: f64,
@@ -65,10 +65,11 @@ pub struct Module {
     pub far_end: FarEnd,
     /// How wide the second chuck sweeps, as `chuck_diameter` is of the first,
     /// mm, where that is what is at the far end. Not typed it is taken as wide
-    /// as the first, typed or not, and with no jaws typed either no step is cut
+    /// as the first, typed or not, and with no jaws no step is cut
     /// ([`super::NO_FAR_SWEEP`]).
     pub far_chuck_diameter: f64,
-    /// The jaws of the chuck, and of a second one alike. They have no default.
+    /// The jaws of the chuck, and of a second one alike. None where the machine
+    /// says there are none ([`SaidJaws::None`]).
     pub jaws: Option<Jaws>,
     /// The nearest and the furthest a jaw's inner end comes to the axis, mm,
     /// whichever way in it is. None until they are typed.
@@ -92,22 +93,23 @@ pub struct Module {
     pub axis_below_top: Option<f64>,
     /// Where the back is: the machine's own Y behind the module, as the
     /// Controller shows it, mm, 0 or less. A file takes the tool straight
-    /// there before each change of tool and at its end. It has no default:
-    /// None until it is typed.
-    pub back_y: Option<f64>,
+    /// there before each change of tool and at its end.
+    pub back_y: f64,
 }
 
 impl Module {
-    /// The Carvera Air's module: the Controller's drawing and the maker's
-    /// own limits, none of them measured. The chuck's is how wide its body is:
-    /// jaws that stand out past it sweep more, and are not covered by it.
+    /// The Carvera Air's module. The jaws' face, the tailstock, the jaws and the
+    /// back are as measured on one machine; the rest is the Controller's drawing
+    /// and the maker's own limits, not measured. The chuck's is how wide its
+    /// body is: jaws that stand out past it sweep more, and are not covered by
+    /// it.
     pub const AIR: Module = Module {
-        jaws_face: 44.0,
+        jaws_face: 39.4,
         chuck_diameter: 50.0,
-        tailstock_diameter: 70.0,
+        tailstock_diameter: 47.0,
         far_end: FarEnd::Tailstock,
         far_chuck_diameter: 50.0,
-        jaws: None,
+        jaws: Some(Jaws::AIR),
         jaws_from: None,
         jaws_to: None,
         longest_bar: 200.0,
@@ -116,7 +118,7 @@ impl Module {
         a_sign: 1,
         turn_rate: 1800.0,
         axis_below_top: None,
-        back_y: None,
+        back_y: -21.0,
     };
 }
 
@@ -141,7 +143,7 @@ pub fn module_of(project: &Project) -> Module {
         tailstock_diameter: axis.tailstock_diameter.unwrap_or(air.tailstock_diameter),
         far_end: axis.far_end.unwrap_or(air.far_end),
         far_chuck_diameter: axis.far_chuck_diameter.unwrap_or(chuck_diameter),
-        jaws: axis.jaws,
+        jaws: SaidJaws::of(axis.jaws),
         jaws_from: axis.jaws_from,
         jaws_to: axis.jaws_to,
         longest_bar: axis.longest_bar.unwrap_or(air.longest_bar),
@@ -150,7 +152,7 @@ pub fn module_of(project: &Project) -> Module {
         a_sign: axis.a_sign.unwrap_or(air.a_sign),
         turn_rate: axis.turn_rate.unwrap_or(air.turn_rate),
         axis_below_top: axis.axis_below_top,
-        back_y: axis.back_y,
+        back_y: axis.back_y.unwrap_or(air.back_y),
     }
 }
 
@@ -194,7 +196,7 @@ impl TryFrom<Value> for MachineAxis {
             tailstock_diameter: number("tailstockDiameter", "mm", TAILSTOCK_DIAMETER)?,
             far_end: given("farEnd").map(FarEnd::read).transpose()?,
             far_chuck_diameter: number("farChuckDiameter", "mm", FAR_CHUCK_DIAMETER)?,
-            jaws: given("jaws").map(Jaws::read).transpose()?,
+            jaws: given("jaws").map(SaidJaws::read).transpose()?,
             jaws_from: number("jawsFrom", "mm", JAWS_FROM)?,
             jaws_to: number("jawsTo", "mm", JAWS_TO)?,
             longest_bar: number("longestBar", "mm", LONGEST_BAR)?,

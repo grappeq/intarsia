@@ -1,8 +1,9 @@
-// The caliper's tick as an agent gives it: the readings alone. What they are ticked for, the jaw typed now, the face and the bar, is the
+// The caliper's tick as an agent gives it: the readings alone. What they are ticked for, the jaw there now, the face and the bar, is the
 // core's to say, so that none are ticked for another jaw than that. No window here.
 
 import { core } from "../core/client";
 import type { HeldOn, JawsTickedFor, Project, ToolLists } from "../core/types";
+import { hasJaws } from "../state/axisJaws";
 import { heldAsked } from "../state/heldCache";
 import { endStartFace } from "../state/startFace";
 import { coreWords } from "./axis";
@@ -12,7 +13,7 @@ type Made = ReturnType<typeof axisStock>;
 
 /** The face the core offers a bar newly put on the axis: the usual way in where it says nothing. */
 async function startsOnFor(project: Project): Promise<HeldOn> {
-  if (!project.machine.axis?.jaws) return "tip";
+  if (!hasJaws(project.machine.axis)) return "tip";
   try {
     return (await core.call("jawsOnBar", heldAsked(project)))?.startsOn ?? "tip";
   } catch {
@@ -24,7 +25,7 @@ async function startsOnFor(project: Project): Promise<HeldOn> {
 async function ticksFor(project: Project): Promise<{ tickedFor: JawsTickedFor } | { refused: string }> {
   try {
     const jaws = await core.call("jawsOnBar", heldAsked(project));
-    if (!jaws) return { refused: "The steps of the chuck's jaws are not typed with the machine: there is nothing a caliper is to check." };
+    if (!jaws) return { refused: "The machine's settings say the chuck has no jaws: there is nothing a caliper is to check." };
     return jaws.tickedFor ? { tickedFor: jaws.tickedFor } : { refused: `The chuck's jaws have no ${jaws.heldOn} step: say which of them holds the bar first.` };
   } catch (e) {
     return { refused: coreWords(e instanceof Error ? e.message : String(e)) };

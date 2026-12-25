@@ -129,11 +129,12 @@ Within a section the order is the order to take things in, where there is one.
       is cut on the axis without it.
     - May that height be taken from a touch of the tool on a bar? Built: it is typed.
     - What each chuck sweeps with its jaws set on the bar is not measured: where the jaws
-      are not typed, it is to be measured and typed before any try with a bar.
+      are said to be none, it is to be measured and typed before any try with a bar.
     - A tailstock is a wall as a chuck is: no move past the bar's end held on it. Keep?
       Built on the careful side.
     - **Stepped jaws**: built in the core and on the screen (`docs/design/jaws-plan.md`).
-      With neither the jaws nor what a chuck sweeps typed, no step is cut on the axis.
+      Left out, the jaws are the Carvera Air's, as measured on one machine. Said to be
+      none, and with what a chuck sweeps not typed, no step is cut on the axis.
   - **The stepped jaws and the reach, on the screen**:
     - In 3D a rectangular bar's four jaws all stand at half its larger side, as the core
       counts them, so two stand clear of the narrow faces.
@@ -418,10 +419,10 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     code and tried on no machine. Read at the second try: whether the module has a home
     switch, and which version of the firmware runs.
   - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
-    and Makera's limits, not measured. How far the axis lies below the flat bottom of the
-    collet with Z fully up, where the back is and the collet's height
-    have no default, and a step on the axis is refused until each is typed; the owner
-    measures them.
+    and Makera's limits, not measured, but for the jaws, their tips from X0, the tailstock's
+    width, the back and the collet, which are as measured on one machine. How far the axis
+    lies below the flat bottom of the collet with Z fully up has no default, and a step on
+    the axis is refused until it is typed; the owner measures it.
   - Taken by the design's session while mending, for the owner to overrule: the try
     files are a piece of work of their own, never committed; the tailstock is one
     cylinder from the bar's free end.
