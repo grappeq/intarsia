@@ -24,19 +24,26 @@
 //!   cut too. It is no view, and no walk reads it.
 //! - **A turn back with nothing cut since** gives the view as it stood, to
 //!   the bit, and is not walked.
+//! - **What was cut while the bar turned** is in the round stock
+//!   ([`turning`]), kept beside the views by its own cuts alone, as each of
+//!   them is, once such a cut was made; a list without one has none.
 //! - **No piece is glued in**: a glue-up, a sawing off and an inlay's steps
 //!   are refused on the axis, so every cell is the bar's own.
 
 use std::rc::Rc;
 
 use super::own::{self, Lowered};
-use super::walk::{self, from_below, underside, walk, Bar};
+use super::walk::{self, from_below, underside_beside, walk_beside, Bar};
 use super::{round, Aside, Fresh, Shape, THROUGH};
 use crate::against::Grid;
 use crate::axis::{Angle, BarShape};
 use crate::sim::{cells_along, HeightMap};
 use crate::timeline::Workpiece;
 use crate::turn::{Face, Lie, Lying};
+
+mod turning;
+
+pub use turning::RoundUp;
 
 /// The views of a stock beside the one up, and what is known of that one.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +58,8 @@ pub(super) struct ByAngle {
     kept: Vec<Rc<Kept>>,
     /// The edges that were up and that no step has cut on, two at most.
     passed: Vec<Rc<Passed>>,
+    /// What was cut while the bar turned: None until something was.
+    round: Option<Rc<turning::Kept>>,
 }
 
 /// The bar as cut from one direction, not up now.
@@ -127,7 +136,7 @@ impl ByAngle {
     /// Of a bar `size` large as it first lies, on cells of `cell` mm, not
     /// cut, before any turn.
     pub(super) fn first(section: Shape, size: [f64; 3], cell: f64) -> ByAngle {
-        ByAngle { bar: Bar { len: size[0], cell, section }, up: Angle::of(0.0).expect("a finite angle"), was: None, kept: Vec::new(), passed: Vec::new() }
+        ByAngle { bar: Bar { len: size[0], cell, section }, up: Angle::of(0.0).expect("a finite angle"), was: None, kept: Vec::new(), passed: Vec::new(), round: None }
     }
 
     /// How large the bar is seen lying as `lying`, of a bar `size` large as
@@ -195,17 +204,18 @@ impl ByAngle {
         passed
     }
 
-    /// The bar seen at `angle` where `kept` are all the directions cut.
+    /// The bar seen at `angle` where `kept` are all the directions cut, and by
+    /// what was cut while it turned.
     fn coming(&self, kept: Vec<Rc<Kept>>, angle: Angle) -> Coming {
         let (mine, others): (Vec<_>, Vec<_>) = kept.into_iter().partition(|view| view.angle == angle);
         let mine = mine.into_iter().next();
         let own = mine.as_ref().map_or_else(|| Rc::new(self.bar.fresh(angle.degrees())), |view| view.own.clone());
         let z = match &mine {
-            _ if others.is_empty() => own.map.z.clone(),
-            Some(view) if others.iter().all(|other| other.cut_on < view.stood_on) => own::heights(&own.map.z, &view.stood).into_owned(),
+            _ if others.is_empty() && self.round.is_none() => own.map.z.clone(),
+            Some(view) if others.iter().all(|other| other.cut_on < view.stood_on) && self.round.as_ref().is_none_or(|round| round.cut_on < view.stood_on) => own::heights(&own.map.z, &view.stood).into_owned(),
             _ => {
                 let mut up = (*own).clone();
-                walk(&self.bar, &owns(&others), &mut up);
+                walk_beside(&self.bar, &owns(&others), self.sectors().as_ref(), &mut up);
                 up.map.z
             }
         };
@@ -214,17 +224,17 @@ impl ByAngle {
     }
 
     /// The underside seen at `angle` by every direction but that one, whose
-    /// cuts are in its heights: a height for each cell of the view up.
+    /// cuts are in its heights, and by what was cut while the bar turned: a height for each cell of the view up.
     fn under(&self, others: &[Rc<Kept>], angle: Angle) -> Vec<f32> {
         let below = opposite(angle);
         let mut below = match others.iter().find(|view| view.angle == below) {
             Some(view) => (*view.own).clone(),
             None => self.bar.fresh(below.degrees()),
         };
-        if others.is_empty() {
+        if others.is_empty() && self.round.is_none() {
             return from_below(&self.bar, &below);
         }
-        underside(&self.bar, &owns(others), &mut below)
+        underside_beside(&self.bar, &owns(others), self.sectors().as_ref(), &mut below)
     }
 }
 

@@ -10,7 +10,7 @@ mod laid;
 mod lines;
 mod measure;
 mod order;
-mod slow;
+pub(crate) mod slow;
 mod wrong_hand;
 mod wrong_place;
 mod wrong_radius;

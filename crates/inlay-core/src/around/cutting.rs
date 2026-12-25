@@ -24,6 +24,9 @@ use crate::views::walk::SLIVER;
 pub struct Cutting<'a> {
     stock: &'a mut Around,
     gaps: Gaps,
+    /// The same bar by the cuts of stretches like this alone, where it is
+    /// kept: it takes every cut too.
+    own: Option<Box<Cutting<'a>>>,
 }
 
 /// A stretch of a line that is gone, mm from the axis, nearer in than where
@@ -140,7 +143,13 @@ impl Gaps {
 impl<'a> Cutting<'a> {
     pub(super) fn new(stock: &'a mut Around) -> Cutting<'a> {
         let gaps = Gaps::none(stock.map.z.len());
-        Cutting { stock, gaps }
+        Cutting { stock, gaps, own: None }
+    }
+
+    /// Of a stock that other cuts have lowered, with `own` beside it, which
+    /// has none of theirs in it and takes each cut as well.
+    pub(crate) fn beside(stock: &'a mut Around, own: &'a mut Around) -> Cutting<'a> {
+        Cutting { own: Some(Box::new(Cutting::new(own))), ..Cutting::new(stock) }
     }
 
     /// The stock as it stands.
@@ -155,6 +164,9 @@ impl<'a> Cutting<'a> {
     /// point of it moves more than half a cell against the bar between two.
     /// What it takes between them is left standing: far under a cell.
     pub fn cut(&mut self, tool: &ToolProfile, stroke: &Stroke) -> bool {
+        if let Some(own) = &mut self.own {
+            own.cut(tool, stroke);
+        }
         let body = Body::whole(tool);
         let mut taken = false;
         for (tip, turned) in self.stock.stamps(stroke) {

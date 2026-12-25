@@ -14,14 +14,16 @@ struct Moment {
     cos: f64,
 }
 
-pub(super) struct Slow<'a> {
+pub(crate) struct Slow<'a> {
     shape: Shape,
     tool: &'a ToolProfile,
     moments: Vec<Moment>,
+    /// The moment that held the last point asked by [`Slow::held`].
+    last: std::cell::Cell<usize>,
 }
 
 impl Slow<'_> {
-    pub(super) fn of<'a>(shape: Shape, tool: &'a ToolProfile, strokes: &[Stroke]) -> Slow<'a> {
+    pub(crate) fn of<'a>(shape: Shape, tool: &'a ToolProfile, strokes: &[Stroke]) -> Slow<'a> {
         let mut moments = Vec::new();
         for Stroke { from, to, turned } in strokes {
             let way: f64 = (0..3).map(|k| (to[k] - from[k]).abs()).sum::<f64>() + (turned[1] - turned[0]).abs() * std::f64::consts::PI / 180.0 * shape.swept() / 2.0;
@@ -33,7 +35,7 @@ impl Slow<'_> {
                 moments.push(Moment { tip: [0, 1, 2].map(|i| mix(from[i], to[i])), sin: angle.sin(), cos: angle.cos() });
             }
         }
-        Slow { shape, tool, moments }
+        Slow { shape, tool, moments, last: Default::default() }
     }
 
     /// Whether the bar as it first lay has the point `y` to the back and `z`
@@ -52,6 +54,15 @@ impl Slow<'_> {
         let from_middle = ((x - m.tip[0]).powi(2) + (back - m.tip[1]).powi(2)).sqrt() - wider;
         let over_tip = up - m.tip[2] + wider;
         from_middle <= self.tool.radius && over_tip >= 0.0 && self.tool.height(from_middle.max(0.0)).is_some_and(|under| over_tip >= under)
+    }
+
+    /// Whether the tool, `wider` mm larger all over, ever held the point.
+    pub(crate) fn held(&self, x: f64, y: f64, z: f64, wider: f64) -> bool {
+        // What held the point before most likely holds this one.
+        let (last, count) = (self.last.get(), self.moments.len());
+        let mut near = (0..count).map(|k| (last + k + count - count.min(32)) % count);
+        let found = near.find(|i| self.holds(&self.moments[*i], x, y, z, wider));
+        found.inspect(|i| self.last.set(*i)).is_some()
     }
 
     /// How far out the furthest point is that stands on the line in the

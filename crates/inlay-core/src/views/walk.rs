@@ -13,13 +13,16 @@
 //! **What a view says**: over each of its cells, that no material stands
 //! above its height. What stands is what no view says is gone.
 //!
-//! **The walk** ([`walk`]) goes down each column of the view that comes up,
+//! **The walk** ([`walk_beside`]) goes down each column of the view that comes up,
 //! box by box, each a cell wide and a cell high. A box is gone where some
 //! view says all of it is, its lowest corner against the highest of the cells
 //! it stands over; or where the views say so between them, each of a part of
 //! it ([`rules`]), which is asked only of a box no one view takes whole. The
 //! first box left is where the material begins: the cell is lowered to that
 //! box's upper face, or keeps its own height where that is lower.
+//!
+//! **A bar cut while it turned** has a round stock beside the views
+//! ([`crate::around`]). It is asked of each box as they are ([`sectors`]).
 //!
 //! **Never less than stands.** A box is passed only where every point of it
 //! is held as cut by some view, or lies outside the bar. What lies within
@@ -31,8 +34,10 @@ use std::borrow::Borrow;
 use crate::sim::{cells_along, HeightMap};
 
 pub(in crate::views) mod rules;
+pub(in crate::views) mod sectors;
 
 use rules::Rules;
+use sectors::{Sectors, Seen};
 
 /// As `cubes` has it: what lies less than this into a surface, or over a
 /// cell beside, mm, is no material.
@@ -156,13 +161,20 @@ fn over(map: &HeightMap, u0: f64, u1: f64) -> Option<(usize, usize)> {
     (b >= 0.0 && a < map.ny as f64).then(|| (a.max(0.0) as usize, (b as usize).min(map.ny - 1)))
 }
 
-/// Lowers `up`, the view that comes up, to the top of the material by every
-/// view of `views`; a column with none left to right through, twice half the
-/// bar's height below its highest. `up` is the view as it was last cut, or
-/// [`Bar::fresh`] where its direction never was; that it is in `views` too
-/// changes nothing. Panics where a view, `up` too, is not laid as
-/// [`Bar::fresh`] lays it. Returns how many boxes were asked, for measuring.
+/// [`walk_beside`] of a bar with no round stock.
+#[cfg(test)]
 pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], up: &mut View) -> usize {
+    walk_beside(bar, views, None, up)
+}
+
+/// Lowers `up`, the view that comes up, to the top of the material by every
+/// view of `views` and by the round stock, where there is one; a column with
+/// none left to right through, twice half the bar's height below its highest.
+/// `up` is the view as it was last cut, or [`Bar::fresh`] where its direction
+/// never was; that it is in `views` too changes nothing. Panics where a view,
+/// `up` too, is not laid as [`Bar::fresh`] lays it, or the round stock is not
+/// on the cells of the bar. Returns how many boxes were asked, for measuring.
+pub(in crate::views) fn walk_beside<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], round: Option<&Sectors>, up: &mut View) -> usize {
     let views: Vec<&View> = views.iter().map(Borrow::borrow).collect();
     let (nx, ny, cell) = (up.map.nx, up.map.ny, bar.cell);
     let high = bar.section.half(up.angle)[1];
@@ -174,7 +186,9 @@ pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], up: &m
             Turned { c, s, top: bar.section.half(v.angle)[1] }
         })
         .collect();
-    let mut rules = Rules::new(bar, &views, &turned, up.angle);
+    assert!(round.is_none_or(|round| round.nx == nx && round.cell == cell), "a round stock not on the cells of the bar");
+    let round = round.map(|round| Seen::at(round, up.angle));
+    let mut rules = Rules::new(bar, &views, &turned, round.as_ref(), up.angle);
     let layers = (2.0 * high / cell).ceil() as usize + 1;
     // The columns of a row that start at each box, as chains.
     let none = u32::MAX;
@@ -229,9 +243,11 @@ pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], up: &m
             if beside {
                 continue;
             }
+            let around = round.as_ref().map(|round| (round, round.ask([u, v])));
             active.retain(|&i| {
                 let at = i as usize;
-                let gone = asks.iter().any(|([a, b, c], low)| a[at] <= *low && b[at] <= *low && c[at] <= *low);
+                let gone = asks.iter().any(|([a, b, c], low)| a[at] <= *low && b[at] <= *low && c[at] <= *low)
+                    || around.is_some_and(|(round, ask)| round.takes(ask, at));
                 if !gone {
                     stopped.push(i);
                 }
@@ -255,19 +271,25 @@ pub(crate) fn walk<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], up: &m
     asked
 }
 
+/// [`underside_beside`] of a bar with no round stock.
+#[cfg(test)]
+pub(crate) fn underside<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], below: &mut View) -> Vec<f32> {
+    underside_beside(bar, views, None, below)
+}
+
 /// The underside of the bar as the side up sees it, a height for each cell
 /// below the highest of the bar, where `below` is the view half a turn round
 /// from the one up: as it was last cut, or fresh, not yet lowered. Lowers it
-/// as [`walk`] does and gives its heights in the cells of the view up. A cell
-/// with no material left has its underside at 0, the highest of the bar,
-/// exactly, and no other cell has.
-pub(crate) fn underside<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], below: &mut View) -> Vec<f32> {
-    walk(bar, views, below);
+/// as [`walk_beside`] does and gives its heights in the cells of the view up.
+/// A cell with no material left has its underside at 0, the highest of the
+/// bar, exactly, and no other cell has.
+pub(in crate::views) fn underside_beside<S: Section>(bar: &Bar<S>, views: &[impl Borrow<View>], round: Option<&Sectors>, below: &mut View) -> Vec<f32> {
+    walk_beside(bar, views, round, below);
     from_below(bar, below)
 }
 
 /// The heights of the view half a turn round, `below`, as they are, as the
-/// underside in the cells of the view up: see [`underside`].
+/// underside in the cells of the view up: see [`underside_beside`].
 pub(super) fn from_below<S: Section>(bar: &Bar<S>, below: &View) -> Vec<f32> {
     let t = 2.0 * bar.section.half(below.angle)[1];
     let through = -t as f32;

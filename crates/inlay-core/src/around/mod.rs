@@ -14,6 +14,9 @@
 //! the bar is. While a stretch of cuts is taken, [`Cutting`] remembers such
 //! gaps, so that a line is cut back over them once its end goes.
 //!
+//! **Beside the flat views** of a bar cut at fixed angles too, it is lowered by
+//! them line by line (`from_flat`), and they by it (`views::walk::sectors`).
+//!
 //! **The frame of the tool.** X counts along the bar from its low end, as in
 //! every view. Y and Z are the file's, from the axis: Y to the back, Z up. The
 //! bar stands at an angle ([`Stroke::turned`]).
@@ -29,6 +32,7 @@ use crate::views::Shape;
 
 mod body;
 mod cutting;
+mod from_flat;
 mod stroke;
 
 pub use body::Body;
@@ -83,10 +87,23 @@ impl Around {
             let degrees = k as f64 * 360.0 / rows as f64;
             let (s, c) = degrees.to_radians().sin_cos();
             directions.push([s, c]);
-            // The line is straight up with the bar turned to its direction.
-            row.fill((shape.roof_over(degrees, 0.0, 0.0) - sweeps).min(0.0) as f32);
+            row.fill(Around::whole(shape, degrees));
         }
         Around { map, sweeps, directions }
+    }
+
+    /// The number of a line in the direction `degrees` that no cut has
+    /// shortened.
+    pub(crate) fn whole(shape: Shape, degrees: f64) -> f32 {
+        // The line is straight up with the bar turned to its direction.
+        (shape.roof_over(degrees, 0.0, 0.0) - shape.swept() / 2.0).min(0.0) as f32
+    }
+
+    /// The same bar with the numbers `z` in place of its own.
+    pub(crate) fn with(&self, z: Vec<f32>) -> Around {
+        assert_eq!(z.len(), self.map.z.len(), "a number for each line");
+        let HeightMap { cell, nx, ny, start, .. } = self.map;
+        Around { map: HeightMap { z, cell, nx, ny, start }, sweeps: self.sweeps, directions: self.directions.clone() }
     }
 
     /// The numbers as a map of heights: a column for each cell along the bar,
@@ -237,4 +254,4 @@ impl Lines<'_> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
