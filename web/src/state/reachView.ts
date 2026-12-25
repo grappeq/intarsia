@@ -42,4 +42,4 @@ export function createReachView(storage: () => Pick<Storage, "getItem" | "setIte
 /** The one choice there is for the page. */
 export const reachView = createReachView(() => localStorage);
 
-export const useReachShown = (): boolean => useSyncExternalStore(reachView.hear, reachView.get, reachView.get);
+export const useReachSwitchedOn = (): boolean => useSyncExternalStore(reachView.hear, reachView.get, reachView.get);

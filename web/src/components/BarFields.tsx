@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Design, Project } from "../core/types";
 import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
+import { sweepsUnsaid } from "../state/axisScreen";
 import { barStale, mended, setInFarChuck } from "../state/barStale";
 import { barLength, setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
 import { beginStartFace, endStartFace } from "../state/startFace";
@@ -12,6 +13,7 @@ import { fmt } from "../state/model";
 import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
+import { Tip } from "./HelpTip";
 import { JawBar, StaleLine } from "./JawFaces";
 import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
@@ -224,6 +226,10 @@ export function BarBelow() {
   const missing = useMissingLine(project, "inChuck");
   const [secondLine, second] = useTried();
   const [staleLine, put] = useTried();
+  const sweepLine = useMissingLine(project, "sweep");
+  const farSweepLine = useMissingLine(project, "farSweep");
+  const unsaid = sweepsUnsaid(project.machine.axis);
+  const why = sweepLine ?? farSweepLine;
   const farEnd = farEndOf(project.machine.axis);
   const far = farEndChoice(farEnd);
   const held = useMaterialHeld();
@@ -264,7 +270,13 @@ export function BarBelow() {
       <StaleLine stale={stale} put={put} />
       <Refused line={held?.swingWarning ?? null} />
       <p className="hint">{barNote(project.base.inChuck)}</p>
-      <p className="hint">No jaw typed: each chuck counts as one cylinder, as wide as its sweep.</p>
+      {unsaid === null ? (
+        <p className="hint">No jaw typed: each chuck counts as one cylinder, as wide as its sweep.</p>
+      ) : (
+        <p className="hint warn bar-line" role="alert">
+          {unsaid} {why && <Tip entry={{ title: "Why", text: why }} />}
+        </p>
+      )}
     </>
   );
 }

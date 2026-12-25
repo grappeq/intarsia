@@ -5,6 +5,7 @@ import type { BarReach, Design, Project, ReachAsk, ShapeCut, Step, Tool } from "
 import { coreWords } from "../agent/axis";
 import { barAngle } from "./axisTurn";
 import { resolveTool, stepSetup, stepToolIds } from "./model";
+import { reachAsk } from "./reachBit";
 import { flatOrOver, said, shapeSpots, shortLine, type Said, type ShapeSpot } from "./reachBands";
 
 export interface ReachQuestion {
@@ -70,14 +71,8 @@ export async function askReach(core: ReachCore, question: ReachQuestion): Promis
         throughDepth: thickness + stepSetup(step, project).throughCut,
       })
     : [];
-  const pass = step.cutOverrides?.[tool.id]?.stepdown;
-  const ask: ReachAsk = {
-    tool,
-    angle,
-    ...(step.setup ? { safeHeight: step.setup.safeHeight } : {}),
-    ...(pass !== undefined ? { pass } : {}),
-    ...(spots.length > 0 ? { spots: spots.map((s) => s.spot) } : {}),
-  };
+  // The bar's picture asks the same, without the shapes' places.
+  const ask = reachAsk(project, tool, project.steps.indexOf(step), spots.length > 0 ? { spots: spots.map((s) => s.spot) } : {});
   try {
     const reach = await core.reach(project, ask);
     if (!reach) return none("There is no drawing to say how long the bar is.");

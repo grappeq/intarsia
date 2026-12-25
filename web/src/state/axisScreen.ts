@@ -25,3 +25,10 @@ export function screenShows(axis: MachineAxis | undefined): ScreenShows {
   const sweeps: AxisSize[] = jawTyped ? [] : far === "chuck" ? ["chuckDiameter", "farChuckDiameter"] : ["chuckDiameter"];
   return { jawTyped, tailstockBody: far === "tailstock", sweeps };
 }
+
+/** With no jaw typed and a sweep left empty no step is cut: said in one line. Null where the jaws or every sweep is typed. */
+export function sweepsUnsaid(axis: MachineAxis | undefined): string | null {
+  const { sweeps } = screenShows(axis);
+  if (!sweeps.some((size) => axis?.[size] === undefined)) return null;
+  return `No step is cut until the jaws' steps or what ${sweeps.length > 1 ? "each chuck" : "the chuck"} sweeps are typed in the machine's settings.`;
+}

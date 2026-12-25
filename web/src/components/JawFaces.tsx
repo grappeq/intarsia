@@ -48,7 +48,7 @@ function Picture({ picture, label, className, children }: { picture: JawPicture;
           <line x1={d.x0} x2={d.x1} y1={d.y} y2={d.y} />
           <line x1={d.x0} x2={d.x0} y1={d.y - 2} y2={d.y + 2} />
           <line x1={d.x1} x2={d.x1} y1={d.y - 2} y2={d.y + 2} />
-          <text x={(d.x0 + d.x1) / 2} y={d.y - 1.5} textAnchor="middle" fontSize={picture.font}>
+          <text x={d.textX ?? (d.x0 + d.x1) / 2} y={d.y - 1.5} textAnchor={d.textX === undefined ? "middle" : "start"} fontSize={picture.font}>
             {d.label}
           </text>
         </g>

@@ -20,8 +20,8 @@ export interface JawPicture {
   sweeps: string[];
   /** The walls at the jaws' tips and at the tailstock: x of each. */
   walls: number[];
-  /** A dimension along x at height y, with its words. */
-  dims: { x0: number; x1: number; y: number; label: string }[];
+  /** A dimension along x at height y, with its words: in its middle, or starting at `textX`. */
+  dims: { x0: number; x1: number; y: number; label: string; textX?: number }[];
   /** The words' size, mm of the picture. */
   font: number;
 }
@@ -121,7 +121,8 @@ export function jawPicture(input: PictureInput): JawPicture {
   const dims: JawPicture["dims"] = [];
   if (!chuckOnly) {
     if (said) dims.push({ x0: 0, x1: shown, y: tallest + font * 0.9, label: `${to1(shown)} ${two ? "between the tips" : "sticks out"}` });
-    dims.push({ x0: 0, x1: clearance, y: -(half + 2), label: to1(clearance) });
+    // Too short to hold its words, which in its middle would lie on the tips' dashed line.
+    dims.push({ x0: 0, x1: clearance, y: -(half + 2), label: to1(clearance), textX: clearance + font * 0.3 });
   }
   return {
     viewBox: [n(left), n(-top - (chuckOnly ? 0 : font)), n(width), n(top + tallest + below + (chuckOnly ? 0 : font))],

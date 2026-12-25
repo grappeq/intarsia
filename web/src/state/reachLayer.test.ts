@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BarReach, ReachStretch } from "../core/types";
-import { reachLayer, reachLine, reachZones } from "./reachLayer";
+import { reachLayer, reachLine, sentences, reachZones } from "./reachLayer";
 
 const stretch = (from: number, to: number, cuts: number | null, boundBy: ReachStretch["boundBy"] = "housing"): ReachStretch => ({
   from,
@@ -74,6 +74,12 @@ describe("reachLayer", () => {
 
   it("is nothing without stretches", () => {
     expect(reachLayer(answer([]), frame)).toEqual({ rects: [], lines: [], labels: [] });
+  });
+});
+
+describe("sentences", () => {
+  it("puts one fact to a line and does not break a number", () => {
+    expect(sentences("Sticking out 30.5, it cuts 8. Out 17.1 to reach the axis everywhere.")).toEqual(["Sticking out 30.5, it cuts 8.", "Out 17.1 to reach the axis everywhere."]);
   });
 });
 

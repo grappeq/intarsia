@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Tool } from "../core/types";
-import { bitShown, noteStepOpen, pickBit, reachAsk, reachKey } from "./reachBit";
+import { bitShown, hearBit, lastStepOpen, noteStepOpen, pickBit, pickedBit, reachAsk, reachKey } from "./reachBit";
 
 const tool = (id: string) => ({ id, name: id }) as Tool;
 const project = (id: string) =>
@@ -40,6 +40,22 @@ describe("the bit whose reach is shown", () => {
     expect(bitShown(p, []).toolId).toBeNull();
     pickBit(p.id, "gone");
     expect(bitShown(p, []).toolId).toBeNull();
+  });
+});
+
+describe("the step and the bit the picture and the bands share", () => {
+  it("keeps a pick among the step's own tools when the step is opened again, and tells of each change once", () => {
+    let told = 0;
+    const off = hearBit(() => told++);
+    noteStepOpen("p3", "pocket", ["a", "b"]);
+    pickBit("p3", "b");
+    noteStepOpen("p3", "pocket", ["a", "b"]);
+    expect([lastStepOpen("p3"), pickedBit("p3"), told]).toEqual(["pocket", "b", 2]);
+    noteStepOpen("p3", "other", ["a"]);
+    expect([lastStepOpen("p3"), pickedBit("p3"), told]).toEqual(["other", null, 3]);
+    off();
+    pickBit("p3", "a");
+    expect(told).toBe(3);
   });
 });
 

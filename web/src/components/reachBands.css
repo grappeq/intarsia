@@ -20,7 +20,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.reach-line {
+.reach-told {
   margin: 0;
   padding: 3px 8px;
   max-width: min(100%, 34em);
@@ -30,12 +30,12 @@
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-.reach-line.bad {
+.reach-told.bad {
   color: var(--danger);
   background: var(--danger-soft);
   border-color: var(--danger);
 }
-.reach-line .help-mark {
+.reach-told .help-mark {
   margin-left: 4px;
 }
 

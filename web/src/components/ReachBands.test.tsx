@@ -10,7 +10,7 @@ vi.mock("react", async (original) => {
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
 const seen = vi.hoisted(() => ({ shown: false, app: null as object | null }));
-vi.mock("../state/reachView", () => ({ reachView: { set: () => undefined }, useReachShown: () => seen.shown }));
+vi.mock("../state/reachView", () => ({ reachView: { set: () => undefined }, useReachSwitchedOn: () => seen.shown }));
 vi.mock("../state/store", async (original) => {
   const store = await original<typeof import("../state/store")>();
   return { ...store, useApp: () => ({ ...store.useApp(), ...seen.app }) };
@@ -18,7 +18,7 @@ vi.mock("../state/store", async (original) => {
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { initial } from "../state/store";
-import { ReachLayer, ReachSwitch, useReach, type Reach } from "./ReachBands";
+import { ReachBandsLayer, ReachSwitch, useReach, type Reach } from "./ReachBands";
 import type { Design } from "../core/types";
 
 const design: Design = { sourceName: "", width: 100, height: 20, scale: 1, mirror: false, regions: [] };
@@ -28,7 +28,7 @@ const answered = {
   answer: { reach: { stretches: [stretch(10, 30, 4), stretch(30, 90, 10)] }, spots: [], said: { marked: [2], line: null, detail: null } },
 } as unknown as Reach;
 const layer = (reach: Reach, changing = false) =>
-  renderToStaticMarkup(<svg><ReachLayer reach={reach} design={design} pixel={0.5} laid={null} pathOf={(id) => `M${id} 0Z`} changing={changing} /></svg>);
+  renderToStaticMarkup(<svg><ReachBandsLayer reach={reach} design={design} pixel={0.5} laid={null} pathOf={(id) => `M${id} 0Z`} changing={changing} /></svg>);
 
 describe("the reach over the drawing", () => {
   it("draws the bands with their depths, the deepest left clear, and outlines the refused shape", () => {

@@ -2,14 +2,17 @@
 // bands across the bar where the bit cannot cut or cuts shallower, and the shapes refused where they lie. Every number is the core's
 // (`reachAsked`).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { core } from "../core/client";
 import type { Design } from "../core/types";
 import { upright, type Matrix } from "../model/asLies";
 import { askReach, questionOf, type ReachAnswer, type ReachCore, type ReachQuestion } from "../state/reachAsked";
 import { bandsOf, labelRows } from "../state/reachBands";
-import { reachView, useReachShown } from "../state/reachView";
+import { lastStepOpen, noteStepOpen, pickBit, pickedBit } from "../state/reachBit";
+import { reachView, useReachSwitchedOn } from "../state/reachView";
+import { stepToolIds } from "../state/model";
 import { useApp } from "../state/store";
+import { askBar, useBitKept } from "../state/useBarReach";
 import { Tip } from "./HelpTip";
 import "./reachBands.css";
 
@@ -18,7 +21,7 @@ const ASK_AFTER = 150;
 
 const CORE: ReachCore = {
   cuts: (project, stepId) => core.call("stepCuts", project, stepId),
-  reach: (project, ask) => core.call("reachOnBar", project, ask),
+  reach: askBar,
 };
 
 export interface Reach {
@@ -42,13 +45,20 @@ export interface Reach {
  */
 export function useReach(flat: boolean): Reach {
   const { project, tools, activeStepId, arranging } = useApp();
-  const shown = useReachShown();
+  const shown = useReachSwitchedOn();
   const offered = flat && project.base.held === "axis";
   const on = offered && shown;
-  const last = useRef<string | null>(null);
-  if (!arranging) last.current = activeStepId;
-  const stepId = arranging ? last.current : activeStepId;
-  const [chosen, setChosen] = useState<string | null>(null);
+  // The step and the bit are the bar's picture's too.
+  useBitKept();
+  const open = arranging ? undefined : project.steps.find((step) => step.id === activeStepId);
+  const openId = open?.id;
+  useEffect(() => {
+    if (open) noteStepOpen(project.id, open.id, stepToolIds(open));
+    // A step is noted when it is opened, not at each change of it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, openId]);
+  const stepId = arranging ? lastStepOpen(project.id) : activeStepId;
+  const chosen = pickedBit(project.id);
   const asked = useMemo(() => (on ? questionOf(project, stepId, tools, chosen) : null), [on, project, stepId, tools, chosen]);
   const question = asked && "question" in asked ? asked.question : null;
   const [kept, setKept] = useState<{ question: ReachQuestion; answer: ReachAnswer } | null>(null);
@@ -72,7 +82,7 @@ export function useReach(flat: boolean): Reach {
     stepName: arranging && question ? question.step.name : null,
     tools: asked && "tools" in asked ? asked.tools.map(({ id, name }) => ({ id, name })) : [],
     tool: question?.tool.id ?? null,
-    choose: setChosen,
+    choose: (id) => pickBit(project.id, id),
   };
 }
 
@@ -108,7 +118,7 @@ export function ReachSwitch({ reach }: { reach: Reach }) {
         {reach.on && <Tip entry={{ title: "Reach", text: HELP_TEXT }} />}
       </div>
       {reach.on && (line !== null || reach.stepName !== null) && (
-        <p className={`reach-line${said && said.marked.length > 0 ? " bad" : ""}`} role="status">
+        <p className={`reach-told${said && said.marked.length > 0 ? " bad" : ""}`} role="status">
           {reach.stepName !== null && <b>{reach.stepName}: </b>}
           {line}
           {said?.detail && said.detail !== line && <Tip entry={{ title: "Why", text: said.detail }} />}
@@ -123,7 +133,7 @@ export function ReachSwitch({ reach }: { reach: Reach }) {
  * `laid`: the picture's transform where it is shown as it lies. `pathOf`: the path of a shape as it is drawn. `changing`: something
  * is being dragged, and no shape is marked where it was.
  */
-export function ReachLayer(props: {
+export function ReachBandsLayer(props: {
   reach: Reach;
   design: Design;
   pixel: number;
@@ -139,7 +149,7 @@ export function ReachLayer(props: {
   const bands = bandsOf(answer.reach.stretches, length);
   const rows = labelRows(bands, 6.5 * pixel, 6 * pixel);
   return (
-    <g className="reach-layer" aria-hidden="true" pointerEvents="none">
+    <g className="reach-bands" aria-hidden="true" pointerEvents="none">
       {bands.map((band, i) => {
         const x = (band.from + band.to) / 2;
         const y = (14 + 15 * (rows[i] ?? 0)) * pixel;

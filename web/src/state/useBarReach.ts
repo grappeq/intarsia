@@ -1,10 +1,16 @@
 // The core's answer for how deep the shown bit reaches along the project's bar, asked again when anything it reads changes. An answer
 // is given only for the very question it was asked for.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { core } from "../core/client";
 import type { BarReach, Project, ReachAsk } from "../core/types";
-import { reachKey } from "./reachBit";
+import { bitVersion, hearBit, reachKey } from "./reachBit";
+
+/** The one way the page asks the core how deep a bit reaches: for the bar's picture and for the bands over the drawing. */
+export const askBar = (project: Project, ask: ReachAsk) => core.call("reachOnBar", project, ask);
+
+/** Draws the caller anew when the step or the bit the reach is shown for changes. */
+export const useBitKept = (): number => useSyncExternalStore(hearBit, bitVersion, bitVersion);
 
 export interface ReachAnswer {
   reach: BarReach | null;
@@ -19,7 +25,7 @@ export function useBarReach(project: Project, ask: ReachAsk | null): ReachAnswer
   useEffect(() => {
     if (key === null || !ask) return;
     let gone = false;
-    core.call("reachOnBar", project, ask).then(
+    askBar(project, ask).then(
       (reach) => !gone && setSaid({ key, answer: { reach, error: null } }),
       (e: unknown) => !gone && setSaid({ key, answer: { reach: null, error: e instanceof Error ? e.message : String(e) } }),
     );

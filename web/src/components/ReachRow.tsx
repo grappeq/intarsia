@@ -1,19 +1,18 @@
 // "Show the reach of": the bit whose depth is drawn in the bar's side picture, the layer itself, and the one line under it.
 
-import { useState } from "react";
 import { coreWords } from "../agent/axis";
 import { inTwoChucks } from "../state/barBetween";
 import { resolveTool } from "../state/model";
 import { bitShown, pickBit, reachAsk } from "../state/reachBit";
-import { reachLayer, reachLine, type Frame } from "../state/reachLayer";
+import { reachLayer, reachLine, sentences, type Frame } from "../state/reachLayer";
 import { useApp } from "../state/store";
-import { useBarReach } from "../state/useBarReach";
+import { useBarReach, useBitKept } from "../state/useBarReach";
 import { Tip } from "./HelpTip";
 import "./reach.css";
 
 export function useReachShown() {
   const { project, tools } = useApp();
-  const [, setPicked] = useState(0);
+  useBitKept();
   const { toolId, at } = bitShown(project, tools);
   const tool = resolveTool(toolId, tools, project);
   const answered = useBarReach(project, tool ? reachAsk(project, tool, at) : null);
@@ -23,10 +22,7 @@ export function useReachShown() {
     toolId,
     reach,
     said,
-    choose: (id: string | null) => {
-      pickBit(project.id, id);
-      setPicked((n) => n + 1);
-    },
+    choose: (id: string | null) => pickBit(project.id, id),
   };
 }
 
@@ -70,9 +66,13 @@ export function ReachRow({ shown }: { shown: ReachShown }) {
         </select>
       </label>
       {said && (
-        <p className={said.refused ? "hint warn bar-line reach-line" : "hint reach-line"} role="status">
-          {said.line} {said.detail && <Tip entry={{ title: "Reach of this bit", text: said.detail }} />}
-        </p>
+        <div className={said.refused ? "hint warn bar-line reach-line" : "hint reach-line"} role="status">
+          {sentences(said.line).map((fact, i, all) => (
+            <p key={fact}>
+              {fact} {i === all.length - 1 && said.detail && <Tip entry={{ title: "Reach of this bit", text: said.detail }} />}
+            </p>
+          ))}
+        </div>
       )}
     </>
   );

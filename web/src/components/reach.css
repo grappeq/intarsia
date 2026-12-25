@@ -29,6 +29,10 @@
 .reach-line {
   margin: 2px 0 8px;
 }
+/* One fact to a line. */
+.reach-line p {
+  margin: 0;
+}
 .jaw-legend i.reach {
   background: var(--accent);
   opacity: 0.45;

@@ -10,9 +10,10 @@ const { existsSync, readFileSync }: Files = await import("node:" + "fs");
 const wasmFile = new URL("../wasm/inlay_wasm_bg.wasm", import.meta.url);
 const built = existsSync(wasmFile);
 
-import type { Project, Step, Tool } from "../core/types";
+import type { Project, ReachAsk, Step, Tool } from "../core/types";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "./model";
 import { askReach, questionOf, type ReachCore } from "./reachAsked";
+import { reachAsk } from "./reachBit";
 
 const row = { material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1, stepdown: 1 };
 const mill = { id: "m", name: "Ø6", kind: "flat_end", diameter: 6, shankDiameter: 6, flutes: 2, length: 26, cutting: [row] } as unknown as Tool;
@@ -45,6 +46,18 @@ describe("the question", () => {
   it("is of the step's first tool, or the one chosen, at the angle the bar is at", () => {
     expect(questionOf(project(), "s", [mill, small], null)).toMatchObject({ question: { tool: { id: "m" }, angle: 180 }, tools: [{ id: "m" }, { id: "n" }] });
     expect(questionOf(project(), "s", [mill, small], "n")).toMatchObject({ question: { tool: { id: "n" } } });
+  });
+});
+
+describe("what the bands ask", () => {
+  it("is what the bar's picture asks, with the shapes' places added", async () => {
+    const of = project();
+    const { question } = questionOf(of, "s", [mill], null) as { question: Parameters<typeof askReach>[1] };
+    let asked: ReachAsk | undefined;
+    await askReach({ cuts: async () => null, reach: async (_, ask) => ((asked = ask), null) }, question);
+    const { spots, ...rest } = asked!;
+    expect(spots).toBeUndefined();
+    expect(rest).toEqual(reachAsk(of, mill, 1));
   });
 });
 

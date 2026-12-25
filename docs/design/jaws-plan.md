@@ -59,7 +59,7 @@ move to the back are in `setups-plan.md`.
 | J2 | The reach: how deep a step's bit cuts along the bar | built |
 | J3 | The 4th axis's settings on the screen, machine and bar | built |
 | J4 | The reach drawn in the bar's side picture | built |
-| J5 | The reach as bands over the drawing, switched on and off | to build |
+| J5 | The reach as bands over the drawing, switched on and off | built |
 | J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
 
 ## J2 to J5

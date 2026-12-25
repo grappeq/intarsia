@@ -1,22 +1,46 @@
-// Which bit's reach the bar's picture shows, and what is asked of the core for it. The bar's panel is up only while no step is open, so
-// the step last open is kept here, for the page's run and not in the file. Free of the window.
+// Which step and bit the reach is shown for, in the bar's side picture and over the drawing alike, and what is asked of the core for it.
+// The step last open and the bit picked are kept here, for the page's run and not in the file. Free of the window.
 
 import type { Project, ReachAsk, Tool } from "../core/types";
 import { barAngle } from "./axisTurn";
 import { heldKey } from "./heldCache";
 import { resolveTool, stepToolIds } from "./model";
 
-/** By project id: the step last open, and the bit picked since then (`null`: none). */
+/** By project id: the step last open, and the bit picked (`null`: none). */
 const seen = new Map<string, { step: string | null; picked?: string | null }>();
+const hearers = new Set<() => void>();
+let version = 0;
 
-/** A step was opened: its tool is the bit again. */
-export function noteStepOpen(projectId: string, stepId: string): void {
-  seen.set(projectId, { step: stepId });
+function keep(projectId: string, kept: { step: string | null; picked?: string | null }): void {
+  const before = seen.get(projectId);
+  if (before && before.step === kept.step && before.picked === kept.picked) return;
+  seen.set(projectId, kept);
+  version++;
+  for (const hearer of [...hearers]) hearer();
+}
+
+export function hearBit(hearer: () => void): () => void {
+  hearers.add(hearer);
+  return () => hearers.delete(hearer);
+}
+
+/** A number that changes when the step or the bit kept does. */
+export const bitVersion = (): number => version;
+
+/** A step was opened. A bit picked stays where it is one of the step's `own`; else the step's first tool is the bit again. */
+export function noteStepOpen(projectId: string, stepId: string, own: readonly string[] = []): void {
+  const picked = seen.get(projectId)?.picked;
+  keep(projectId, picked && own.includes(picked) ? { step: stepId, picked } : { step: stepId });
 }
 
 export function pickBit(projectId: string, toolId: string | null): void {
-  seen.set(projectId, { step: seen.get(projectId)?.step ?? null, picked: toolId });
+  keep(projectId, { step: seen.get(projectId)?.step ?? null, picked: toolId });
 }
+
+export const lastStepOpen = (projectId: string): string | null => seen.get(projectId)?.step ?? null;
+
+/** The bit picked by hand since it was last put back; null where none is. */
+export const pickedBit = (projectId: string): string | null => seen.get(projectId)?.picked ?? null;
 
 export interface Bit {
   toolId: string | null;

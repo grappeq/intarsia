@@ -1740,7 +1740,9 @@ bands across the bar for that step's bit: **no cut** where its middle cannot go,
 where it cuts no deeper than N mm, less than in the middle. A shape of the step that is refused
 where it lies is outlined, with a short line and how far to stick the bit out; the **?** has the
 whole of it. Nothing is moved or changed. While the drawing is edited the bands stay those of the
-step that was open.
+step that was open. The bit is the one the bar's picture shows where that is one of the step's own,
+else the step's first; with several of its own, choose one beside the switch, and the picture shows
+that one too.
 
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
 the size of the material as it lies, and the file's header says the edge too, but the file's name
@@ -1853,6 +1855,9 @@ tailstock** or **Free**, and its words follow what the machine has at the bar's 
 is **In the second chuck** or **Free** with a second chuck there, and **Free end** is **Held** or
 **Free** with nothing there.
 
+With no jaw typed and what a chuck sweeps left empty, the panel says that no step is cut until the
+jaws' steps or the sweeps are typed in the machine's settings; the **?** has the whole line.
+
 With the jaws' steps typed, the bar has one number in place of its length: **Material between the
 chucks**, jaw tip to jaw tip, with a second chuck, and **Sticks out of the jaws** otherwise. What is
 in each chuck is what the jaws let in (to the chuck's face, or reversed to the step the bar ends on),
@@ -1862,7 +1867,8 @@ them stand the caliper's readings with their tick, and the bar in the jaws drawn
 walls at the jaws' tips and the line of what the jaws and the chuck sweep.
 
 **How deep a bit cuts.** Under the bar's picture, **Show the reach of** picks one of the project's
-bits; it starts as the first tool of the step last open, else none. The picture then shades, from the
+bits; it starts as the first tool of the step last open, else none, and a bit chosen over the
+drawing among a step's own is chosen here too. The picture then shades, from the
 top of the bar down, how deep that bit cuts along the bar, with a number on each stretch, mm, and
 **no cut** where no tool goes. The line under it says the depth in the middle and beside the jaws,
 and how far the bit must stick out to reach the axis everywhere. The depths are counted with the bit

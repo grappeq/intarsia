@@ -128,6 +128,9 @@ export interface ReachLine {
   refused: boolean;
 }
 
+/** The line a fact at a time, to be shown one under another. */
+export const sentences = (line: string): string[] => line.split(/(?<=\.) (?=[A-Z])/);
+
 /** The first thing a refusal says, up to where it goes on to say why or what to do. */
 function first(refusal: string): string {
   const cut = /: |\. (?=[A-Z"])/.exec(refusal);

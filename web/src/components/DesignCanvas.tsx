@@ -57,7 +57,7 @@ import { asLiesMatrix, asLiesNote, cutLabel, drawnSide, laidPlace, laidRect, off
 import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
-import { ReachLayer, ReachSwitch, useReach } from "./ReachBands";
+import { ReachBandsLayer, ReachSwitch, useReach } from "./ReachBands";
 
 /** The ink of the shapes' lines on the stock: dark on a light stock, light on a dark one, whichever stands out more. */
 const INK_DARK = "#3a2c18";
@@ -1048,7 +1048,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             ))}
           </g>
         )}
-        <ReachLayer reach={reach} design={design} pixel={pixel} laid={laid} pathOf={(id) => paths.find((shape) => shape.id === id)?.d} changing={moving !== undefined} />
+        <ReachBandsLayer reach={reach} design={design} pixel={pixel} laid={laid} pathOf={(id) => paths.find((shape) => shape.id === id)?.d} changing={moving !== undefined} />
         {cuttable.length > 0 && (
           <g className="cuttable" aria-label="The outline that will be cut">
             {cuttable.map((ring, i) => (

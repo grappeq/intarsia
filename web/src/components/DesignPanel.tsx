@@ -66,6 +66,7 @@ import {
   grooverName,
   grooverNoun,
   sentenceCase,
+  stepToolIds,
 } from "../state/model";
 import { useFileActions } from "../state/files";
 import { pickable } from "../state/layers";
@@ -150,7 +151,9 @@ export function DesignPanel({ design }: { design: Design }) {
   // The bar's picture shows the reach of the step last open's tool.
   const openStep = active?.id;
   useEffect(() => {
-    if (openStep) noteStepOpen(project.id, openStep);
+    if (active) noteStepOpen(project.id, active.id, stepToolIds(active));
+    // A step is noted when it is opened, not at each change of it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id, openStep]);
   const page: PanelPage = project.steps.length > 0 ? panelPage : "list";
   const setPage = (to: PanelPage) => dispatch({ type: "setPanelPage", page: to });
