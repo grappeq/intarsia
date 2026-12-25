@@ -68,7 +68,8 @@ describe("where the tool's middle goes for a shape", () => {
   it("goes outside, inside or on a contour's line, and to the middle of a hole", () => {
     expect(spots({ type: "contour", side: "outside" } as Task)[0].spot).toMatchObject({ from: 17, to: 63, across: [1, 19] });
     expect(spots({ type: "contour", side: "on" } as Task)[0].spot).toMatchObject({ from: 20, to: 60 });
-    expect(spots({ type: "drill" })[0].spot).toMatchObject({ from: 40, to: 40, across: [10, 10] });
+    // The centre of area is the core's to say: the whole of the shape's box, which holds it.
+    expect(spots({ type: "drill" })[0].spot).toMatchObject({ from: 20, to: 60, across: [4, 16] });
   });
 
   it("asks a cut right through as deep as it goes, and nothing of a shape with nothing to cut, a chamfer or a face on its edge", () => {
@@ -102,11 +103,16 @@ describe("what is marked and said", () => {
     expect(said(reach({ spots: [refused("Too deep: the edges are short.", 11, true), no] }), asked)).toMatchObject({ line: "Shape 3: Too deep.", detail: "Too deep: the edges are short. Counted over the bar as no step has cut it." });
   });
 
-  it("says the core's line and marks nothing where no step is cut on the bar at all, with its stretches or without", () => {
+  it("says the core's line first and marks nothing where no step is cut on the bar at all, with its stretches or without", () => {
     const line = "The chuck's jaws are not checked on this bar: measure them there and tick it.";
     for (const stretches of [[], [stretch(0, 100, 10)]]) {
-      expect(said(reach({ refused: line, stretches, spots: [refused(line, null)] }), asked)).toEqual({ marked: [], line: "The chuck's jaws are not checked on this bar.", detail: line });
+      expect(said(reach({ refused: line, stretches, spots: [refused(line, null)] }), asked)).toEqual({ marked: [], line: "No step is cut on the 4th axis until this is put right: The chuck's jaws are not checked on this bar.", detail: line, stopped: true });
     }
+  });
+
+  it("says of a bit that cannot sit so that it is that bit no file is made with", () => {
+    const line = '"Ø6" cannot keep off the chuck.';
+    expect(said(reach({ refused: line }), asked, [], "Ø6").line).toBe(`No file is made with this bit until this is put right: ${line}`);
   });
 
   it("cuts a line at a colon or a full stop outside the tool's name", () => {

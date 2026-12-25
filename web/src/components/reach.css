@@ -33,11 +33,10 @@
 .reach-line p {
   margin: 0;
 }
+/* The colours of the layer as it shows over the material, in either theme: the same shares of the same colours. */
 .jaw-legend i.reach {
-  background: var(--accent);
-  opacity: 0.45;
+  background: color-mix(in srgb, var(--accent) 45%, var(--stock));
 }
 .jaw-legend i.nocut {
-  background: var(--danger);
-  opacity: 0.3;
+  background: color-mix(in srgb, var(--danger) 30%, var(--stock));
 }

@@ -1,12 +1,12 @@
 // What the bands of the reach ask of the core for a step, and the asking itself: the step's cuts (`stepCuts`), then the reach along
 // the bar with a spot for each shape (`reachOnBar`). One answer for one question; free of the window, so that it can be tested.
 
-import type { BarReach, Design, Project, ReachAsk, ShapeCut, Step, Tool } from "../core/types";
+import type { BarReach, Design, Project, ReachAsk, ReachSpot, ShapeCut, Step, Tool } from "../core/types";
 import { coreWords } from "../agent/axis";
 import { barAngle } from "./axisTurn";
 import { resolveTool, stepSetup, stepToolIds } from "./model";
 import { reachAsk } from "./reachBit";
-import { facingMargin, leftOut, notMarked, said, shapeSpots, shortLine, type Said, type ShapeSpot } from "./reachBands";
+import { facingMargin, leftOut, notMarked, said, shapeSpots, shortLine, shoulderUnjudged, throughAnswer, throughAsk, wholeSpot, type Said, type ShapeSpot } from "./reachBands";
 
 export interface ReachQuestion {
   project: Project;
@@ -88,15 +88,32 @@ export async function askReach(core: ReachCore, question: ReachQuestion): Promis
       : [];
   // The bar's picture asks the same, without the shapes' places.
   const at = project.steps.indexOf(step);
-  const askFor = (bit: Tool, spots: ShapeSpot[]) => core.reach(project, reachAsk(project, bit, at, spots.length > 0 ? { spots: spots.map((s) => s.spot) } : {}));
-  const spots = spotsFor(tool);
+  const send = (bit: Tool, spots: ReachSpot[]) => core.reach(project, reachAsk(project, bit, at, spots.length > 0 ? { spots } : {}));
+  // The answer has a spot for each of `spots`, a hole through the material's two asks made one.
+  const askFor = async (bit: Tool, spots: ShapeSpot[]): Promise<BarReach | null> => {
+    const extra = spots.filter((s) => s.through).map((s) => throughAsk(s.spot, thickness));
+    const got = await send(bit, [...spots.map((s) => s.spot), ...extra]);
+    if (!got || got.refused !== null || extra.length === 0) return got;
+    let next = spots.length;
+    return { ...got, spots: spots.map((s, i) => (s.through ? throughAnswer(got.spots[i], got.spots[next++], got.most, bit.name) : got.spots[i])) };
+  };
+  const wholeStock = step.task.type === "facing" && step.regionIds.length === 0 && whole === null && design !== null;
+  let spots = spotsFor(tool);
   try {
-    const reach = await askFor(tool, spots);
+    let reach = await askFor(tool, spots);
     if (!reach) return none("There is no drawing to say how long the bar is.");
-    let told = said(reach, spots);
+    // A facing of the whole stock goes where the core says a tool does: asked once that is known.
+    if (wholeStock && reach.refused === null) {
+      spots = wholeSpot(step.task, tool, reach.stretches, [design.width * design.scale, design.height * design.scale]);
+      reach = await askFor(tool, spots);
+      if (!reach) return none("There is no drawing to say how long the bar is.");
+    }
+    let told = said(reach, spots, reach.spots, reach.refused !== null ? tool.name : undefined);
     if (reach.refused === null && unchecked !== null && told.line === null) told = { marked: [], line: `Shapes are not checked: ${shortLine(unchecked)}`, detail: unchecked };
     const also: string[] = [];
     let note = whole ?? (design ? leftOut(design, step.task, cuts) : null);
+    const shoulder = all.find((bit) => shoulderUnjudged(bit, spotsFor(bit), thickness));
+    if (shoulder) note = `Through holes are not checked for how far down the shank of ${shoulder.name} comes.`;
     if (reach.refused === null) {
       for (const bit of all.filter((t) => t.id !== tool.id)) {
         const its = spotsFor(bit);

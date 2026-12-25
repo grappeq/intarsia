@@ -39,6 +39,17 @@ describe("the reach over the drawing", () => {
     expect(out).toContain('<path class="reach-refused" d="M2 0Z">');
   });
 
+  it("dims the bands and says no depth where the core refuses altogether", () => {
+    const stopped = { ...answered, answer: { ...answered.answer!, said: { marked: [], line: "No step is cut.", detail: null, stopped: true } } } as Reach;
+    const out = layer(stopped);
+    expect(out).toContain('class="reach-bands stopped"');
+    expect(out).not.toContain("<text");
+  });
+
+  it("rims the refused outline, so that it shows on the fill of a selected shape", () => {
+    expect(layer(answered)).toContain('<path class="reach-refused-rim" d="M2 0Z"></path><path class="reach-refused" d="M2 0Z">');
+  });
+
   it("marks no shape while one is dragged, and draws nothing while off or unanswered", () => {
     expect(layer(answered, true)).not.toContain("reach-refused");
     expect(layer({ ...answered, on: false })).toBe("<svg></svg>");

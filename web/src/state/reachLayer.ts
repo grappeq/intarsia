@@ -137,6 +137,17 @@ function first(refusal: string): string {
   return cut ? `${refusal.slice(0, cut.index)}.` : refusal;
 }
 
+/** How the words go beside a picture that has "no cut" stretches; null where it has none. */
+function noCut(zones: Zone[], twoChucks: boolean): { where: string; beside: string } | null {
+  if (zones.every((z) => z.cuts !== null)) return null;
+  const [first, last] = [zones[0].cuts === null, zones.at(-1)!.cuts === null];
+  const inner = zones.slice(1, -1).some((z) => z.cuts === null);
+  if (!inner && first && last) return twoChucks ? { where: "between the jaws", beside: "no cut beside them" } : { where: "between what holds the bar", beside: "no cut beside it" };
+  if (!inner && first) return { where: "past the jaws", beside: "no cut beside them" };
+  if (!inner && last) return { where: "up to the far end", beside: "no cut there" };
+  return { where: "where it cuts", beside: "no cut elsewhere" };
+}
+
 /** The depths along the bar in words, `ways` having both chucks' jaws where there are two. */
 function depths(zones: Zone[], twoChucks: boolean): string | null {
   const open = zones.filter((z): z is Zone & { cuts: number } => z.cuts !== null);
@@ -145,12 +156,16 @@ function depths(zones: Zone[], twoChucks: boolean): string | null {
   const [least, most] = [Math.min(...all), Math.max(...all)];
   const word = (v: number) => (v === 0 ? "nothing" : mm(v));
   if (most === 0) return "nothing anywhere";
-  if (least === most) return `${mm(most)} all along`;
+  const none = noCut(zones, twoChucks);
+  if (least === most) return none ? `${mm(most)} ${none.where}, ${none.beside}` : `${mm(most)} all along`;
   const centre = (open[0].from + open.at(-1)!.to) / 2;
   const middle = open.find((z) => z.from <= centre && centre <= z.to)?.cuts;
   const beside = [open[0].cuts, ...(twoChucks ? [open.at(-1)!.cuts] : [])];
-  if (middle === most && beside.includes(least)) return `${mm(most)} in the middle, ${word(least)} beside the jaws`;
-  return `from ${word(least)} to ${mm(most)} along the bar`;
+  if (middle === most && beside.includes(least)) {
+    return none ? `${mm(most)} in the middle, ${word(least)} toward the jaws, ${none.beside}` : `${mm(most)} in the middle, ${word(least)} beside the jaws`;
+  }
+  const span = `from ${word(least)} to ${mm(most)}`;
+  return none ? `${span} ${none.where}, ${none.beside}` : `${span} along the bar`;
 }
 
 /** The line under the picture, or null where the core says nothing to put in it. */

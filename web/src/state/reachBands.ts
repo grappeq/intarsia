@@ -137,8 +137,32 @@ export function facingMargin(steps: readonly Step[], step: Step): number {
 }
 
 export interface ShapeSpot {
+  /** `WHOLE` for a facing of the whole stock, which has no shape to outline. */
   shape: number;
   spot: ReachSpot;
+  /** A drill's hole right through the material: `spot` goes as deep as the drill does (`throughAsk`). */
+  through?: boolean;
+}
+
+export const WHOLE = -1;
+
+/**
+ * What to ask of a facing with no shapes, which cuts the whole of the bar between what holds it: the rectangle of the drawing, the
+ * stop beyond it, to the step's depth; along the bar no further than the core's stretches say a tool goes (a wall's keep-off is the
+ * core's to say, and the facing itself stops short of it). Where no tool goes anywhere the bar's middle is asked, for the core's line.
+ */
+export function wholeSpot(task: Task, tool: Tool, stretches: readonly ReachStretch[], plan: [number, number]): ShapeSpot[] {
+  if (task.type !== "facing") return [];
+  const beyond = task.stop === "inside" ? -tool.diameter / 2 : task.stop === "past" ? (task.stopPast ?? 0) : 0;
+  const open = stretches.filter((s) => s.cuts !== null);
+  // Just inside: the stretches' ends are said to a thousandth.
+  const inset = 0.01;
+  const middle = plan[0] / 2;
+  const from = open.length > 0 ? Math.max(open[0].from + inset, -beyond) : middle;
+  const to = open.length > 0 ? Math.min(open[open.length - 1].to - inset, plan[0] + beyond) : middle;
+  // A depth at or above the surface cuts only what stands over it: asked at the surface, for the walls.
+  const depth = Math.max(task.depth, 0.001);
+  return [{ shape: WHOLE, spot: { from, to: Math.max(from, to), across: span(0, plan[1], beyond), depth } }];
 }
 
 interface Box {
@@ -186,11 +210,11 @@ export function shapeSpots(of: {
   const onLine = task.type === "contour" && linesOf(design, ids).length > 0;
   const turned = (box: Box): Box => (coreAngle(angle) === 180 ? laidPlace(lie, plan, box) : box);
   const out: ShapeSpot[] = [];
-  const push = (shape: number, box: Box, by: number, depth: number) => {
-    // A drill goes to the middle of its hole.
-    const [from, to] = task.type === "drill" ? [box.x + box.width / 2, box.x + box.width / 2] : span(box.x, box.width, by);
-    const across: [number, number] = task.type === "drill" ? [box.y + box.height / 2, box.y + box.height / 2] : span(box.y, box.height, by);
-    out.push({ shape, spot: { from, to, across, depth } });
+  const push = (shape: number, box: Box, by: number, depth: number, through = false) => {
+    // A drill goes to the centre of area of its shape, which the core alone works out: the whole of the box is asked, which holds it.
+    const reach = task.type === "drill" ? 0 : by;
+    const [from, to] = span(box.x, box.width, reach);
+    out.push({ shape, spot: { from, to, across: span(box.y, box.height, reach), depth }, ...(through ? { through } : {}) });
   };
   if (task.type === "facing") {
     // One rectangle is cut, round all the shapes, the margin beyond it.
@@ -208,7 +232,9 @@ export function shapeSpots(of: {
     const region = design.regions.find((r) => r.id === cut.shape);
     if (!region || cut.nothingToCut !== undefined || runsOut(task, region)) continue;
     const side = onLine ? "on" : (cut.side ?? (task.type === "contour" ? task.side : undefined));
-    const ask = (ring: readonly [number, number][], depth: number) => push(cut.shape, turned(boxOfRing(design, region, ring as [number, number][])), off(task, tool, side, of.allowance ?? 0), depth);
+    // A drill's hole through the material is no cut "deeper than the stock": see `throughAsk`. An end mill's is refused nothing for that.
+    const through = task.type === "drill" && tool.kind === "drill" && cut.through;
+    const ask = (ring: readonly [number, number][], depth: number) => push(cut.shape, turned(boxOfRing(design, region, ring as [number, number][])), off(task, tool, side, of.allowance ?? 0), depth, through);
     const levels = cut.levels ? levelsOf(region) : [];
     if (levels.length > 0) {
       for (const level of cut.levels!) {
@@ -223,6 +249,35 @@ export function shapeSpots(of: {
   return out;
 }
 
+/** What the core says of a cut deeper than the material, of a tool that is not to go through it (`past_the_stock`). */
+const PAST_THE_STOCK = /^The cut is .* but the stock is only .* thick\./;
+
+/**
+ * A drill's hole through the material, asked twice, since a spot cannot say that it goes through: `spot`, as deep as the drill goes,
+ * for how far the bit must be out and what its edges do not reach; and this, just short of the material's thickness, for what comes too
+ * near there, which the core does not ask once it has called a cut too deep.
+ */
+export const throughAsk = (spot: ReachSpot, thickness: number): ReachSpot => ({ ...spot, depth: thickness - 0.001 });
+
+/** The two answers as one, without the line that the cut is deeper than the material. */
+export function throughAnswer(deep: AtReachSpot, short: AtReachSpot, most: number | null, bit: string): AtReachSpot {
+  const stickOut = deep.stickOut === null || short.stickOut === null ? null : Math.max(deep.stickOut, short.stickOut);
+  const refused = [...new Set([...short.refused, ...deep.refused.filter((line) => !PAST_THE_STOCK.test(line))])];
+  // Refused for nothing but what no file can do: it cannot stick out as far as the bottom of the hole asks.
+  if (refused.length === 0 && (stickOut === null || (most !== null && stickOut > most + 1e-9))) refused.push(`"${bit}" comes too near the bar or what holds it at the bottom of the hole.`);
+  return { stickOut, refused, uncutBar: deep.uncutBar || short.uncutBar };
+}
+
+/**
+ * The one through hole the two asks cannot judge: a shank wider than the drill from a shoulder between the material's thickness and the
+ * drill's depth, with no cutting length typed. The core's line of it stands behind the one that is dropped; with a length typed, which is
+ * no longer than the shoulder, the line of the edges is given instead.
+ */
+export function shoulderUnjudged(tool: Tool, spots: readonly ShapeSpot[], thickness: number): boolean {
+  const neck = tool.shoulderLength;
+  return tool.fluteLength == null && neck != null && tool.shankDiameter > tool.diameter && spots.some((s) => s.through && neck >= thickness - 0.001 && neck < s.spot.depth);
+}
+
 /** The first thing a line of the core says, up to its first colon or full stop outside a tool's name in quotes. */
 export function shortLine(line: string): string {
   const found = /^(?:"[^"]*"|[^":.]|[.:](?!\s|$)|")*/.exec(line);
@@ -235,17 +290,26 @@ export interface Said {
   marked: number[];
   line: string | null;
   detail: string | null;
+  /** The core refuses altogether: the bands are no go-ahead. */
+  stopped?: boolean;
+  /** A facing of the whole stock is refused: nothing to outline. */
+  whole?: boolean;
 }
 
 const NOTHING_SAID: Said = { marked: [], line: null, detail: null };
 
 /** What a core's answer says of the step: the shapes refused where they lie, or why no step is cut on the bar at all. */
 export function said(reach: BarReach, asked: readonly ShapeSpot[], answers: readonly AtReachSpot[] = reach.spots, bit?: string): Said {
-  // No step is cut on the bar at all: every shape would be refused in this one line, wherever it lies.
-  if (reach.refused !== null) return { marked: [], line: shortLine(reach.refused), detail: reach.refused };
+  // No step is cut on the bar at all: every shape would be refused in this one line, wherever it lies. A line that names the bit first is
+  // of how this bit sits, and another bit may be cut with.
+  if (reach.refused !== null) {
+    const own = bit !== undefined && reach.refused.startsWith(`"${bit}"`);
+    const first = own ? "No file is made with this bit until this is put right:" : "No step is cut on the 4th axis until this is put right:";
+    return { marked: [], line: `${first} ${shortLine(reach.refused)}`, detail: reach.refused, stopped: true };
+  }
   const refused = asked.flatMap((one, i) => (answers[i] && answers[i].refused.length > 0 ? [{ shape: one.shape, answer: answers[i] }] : []));
   if (refused.length === 0) return NOTHING_SAID;
-  const marked = [...new Set(refused.map((r) => r.shape))].sort((a, b) => a - b);
+  const marked = [...new Set(refused.map((r) => r.shape))].filter((shape) => shape !== WHOLE).sort((a, b) => a - b);
   const lines = [...new Set(refused.flatMap((r) => r.answer.refused))];
   // How far out it must be, where that is further than the bit is now.
   const needs = refused.flatMap((r) => (r.answer.stickOut === null ? [] : [r.answer.stickOut]));
@@ -254,9 +318,10 @@ export function said(reach: BarReach, asked: readonly ShapeSpot[], answers: read
   if (need !== null && reach.stickOut !== null && need > reach.stickOut) {
     out = reach.most !== null && need > reach.most + 1e-9 ? ` It needs ${fmt(need)} mm out; this bit can be ${fmt(down(reach.most))} at most.` : ` Stick it out ${fmt(need)} mm.`;
   }
-  const which = `${marked.length === 1 ? `Shape ${marked[0]}` : `Shapes ${marked.join(", ")}`}${bit === undefined || refused[0].answer.refused[0].includes(bit) ? "" : ` with ${bit}`}`;
+  const whole = refused.some((r) => r.shape === WHOLE);
+  const which = `${whole ? "The facing" : marked.length === 1 ? `Shape ${marked[0]}` : `Shapes ${marked.join(", ")}`}${bit === undefined || refused[0].answer.refused[0].includes(bit) ? "" : ` with ${bit}`}`;
   const uncut = refused.some((r) => r.answer.uncutBar) ? " Counted over the bar as no step has cut it." : "";
-  return { marked, line: `${which}: ${shortLine(refused[0].answer.refused[0])}${out}`, detail: `${lines.join(" ")}${uncut}` };
+  return { marked, line: `${which}: ${shortLine(refused[0].answer.refused[0])}${out}`, detail: `${lines.join(" ")}${uncut}`, ...(whole ? { whole } : {}) };
 }
 
 /** The overlay's lines, one fact each: how far out the bit is counted, what N is where no cutting length is typed, the shapes. */

@@ -35,12 +35,12 @@ describe.skipIf(!built)("the reach over the core's answer", () => {
       ["nocut", 15, 40],
       ["reach", 27, 9.5],
     ]);
-    expect(reachLine(got, false)!.line).toBe("Sticking out 30, it cuts 9.5 all along. Its cutting edges are 9.5 long. To reach the axis everywhere it must be out 31, and no file lets it out more than 30.");
+    expect(reachLine(got, false)!.line).toBe("Sticking out 30, it cuts 9.5 past the jaws, no cut beside them. Its cutting edges are 9.5 long. To reach the axis everywhere it must be out 31, and no file lets it out more than 30.");
   });
 
   it("says where no file lets the bit out as far as the axis asks, and that the edges are not known", () => {
     expect(reachLine(asked(mill), false)!.line).toBe(
-      "Sticking out 30, it has room for 20 in the middle, 19 beside the jaws. How long its cutting edges are is not known, so nor is how deep it cuts. To reach the axis everywhere it must be out 31, and no file lets it out more than 30.",
+      "Sticking out 30, it has room for 20 in the middle, 19 toward the jaws, no cut beside them. How long its cutting edges are is not known, so nor is how deep it cuts. To reach the axis everywhere it must be out 31, and no file lets it out more than 30.",
     );
   });
 });

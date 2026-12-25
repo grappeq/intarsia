@@ -87,7 +87,7 @@ export function useReach(flat: boolean): Reach {
 }
 
 const HELP_TEXT =
-  "Across the bar, where the bit's middle cannot go, or goes less deep than in the middle. \"to 6\": up to 6 mm deep there, below the top of the bar. The edge of the bit reaches half its width further than its middle. The outlined shapes are a first look: what holds is the step's own check when its file is made.";
+  "Across the bar, where the bit's middle cannot go, or goes less deep than in the middle. \"to 6\": up to 6 mm deep there, below the top of the bar. The edge of the bit reaches half its width further than its middle. The outlined shapes are a first look: what holds is the step's own check when its file is made. A mark is taken from a shape's outer box, so a ring or a turned shape near a jaw may be marked though its file builds.";
 
 /** The switch, with the drawing's other view controls. */
 export function ReachSwitch({ reach }: { reach: Reach }) {
@@ -125,7 +125,7 @@ export function ReachTold({ reach }: { reach: Reach }) {
   const facts = reach.words !== null ? [reach.words] : reach.answer ? toldFacts(reach.answer.reach, reach.answer) : [];
   if (!reach.on || (facts.length === 0 && reach.stepName === null)) return null;
   return (
-    <div className={`reach-told${said && said.marked.length > 0 ? " bad" : ""}`} role="status">
+    <div className={`reach-told${said && (said.marked.length > 0 || said.whole) ? " bad" : ""}${said?.stopped ? " stopped" : ""}`} role="status">
       {reach.stepName !== null && <b>{reach.stepName}</b>}
       {facts.map((fact) => (
         <p key={fact}>
@@ -157,15 +157,17 @@ export function ReachBandsLayer(props: {
   const depth = design.height * design.scale;
   const bands = bandsOf(answer.reach.stretches, length);
   const rows = labelRows(bands, 6.5 * pixel, 6 * pixel);
+  // Where the core refuses altogether no "to N" is to read as a go-ahead: the bands are dimmed and say nothing.
+  const stopped = !!answer.said.stopped;
   return (
-    <g className="reach-bands" aria-hidden="true" pointerEvents="none">
+    <g className={`reach-bands${stopped ? " stopped" : ""}`} aria-hidden="true" pointerEvents="none">
       {bands.map((band, i) => {
         const x = (band.from + band.to) / 2;
         const y = (14 + 15 * (rows[i] ?? 0)) * pixel;
         return (
           <g key={i} className={`reach-band ${band.kind}`}>
             {band.kind !== "full" && <rect x={band.from} y={0} width={Math.max(0, band.to - band.from)} height={depth} />}
-            {pixel > 0 && band.label !== null && (
+            {pixel > 0 && !stopped && band.label !== null && (
               <text x={x} y={y} textAnchor="middle" transform={upright(laid, [x, y])} style={{ fontSize: 11 * pixel, strokeWidth: 3 * pixel }}>
                 {band.label}
               </text>
@@ -176,7 +178,13 @@ export function ReachBandsLayer(props: {
       {!changing &&
         answer.said.marked.map((id) => {
           const d = pathOf(id);
-          return d === undefined ? null : <path key={id} className="reach-refused" d={d} />;
+          // A light rim under the red, so that it shows on the fill of a selected shape too.
+          return d === undefined ? null : (
+            <g key={id}>
+              <path className="reach-refused-rim" d={d} />
+              <path className="reach-refused" d={d} />
+            </g>
+          );
         })}
     </g>
   );

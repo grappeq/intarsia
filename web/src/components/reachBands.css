@@ -46,6 +46,12 @@
   background: var(--danger-soft);
   border-color: var(--danger);
 }
+.reach-told.stopped {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn);
+  font-weight: 600;
+}
 .reach-told .help-mark {
   margin-left: 4px;
 }
@@ -68,6 +74,15 @@
 .canvas .reach-band.full text {
   font-weight: 500;
   fill: var(--muted);
+}
+.canvas .reach-bands.stopped {
+  opacity: 0.45;
+}
+.canvas .reach-refused-rim {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 6px;
+  vector-effect: non-scaling-stroke;
 }
 /* A red of its own, the material being light in the dark theme too. Whole, so that it is told from the dashed outline of the open step's own shapes under it. */
 .canvas .reach-refused {

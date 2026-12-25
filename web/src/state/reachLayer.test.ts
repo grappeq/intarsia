@@ -85,7 +85,7 @@ describe("sentences", () => {
 
 describe("reachLine", () => {
   it("says the middle, beside the jaws and how far out reaches the axis, never short", () => {
-    expect(line(answer(usual))).toBe("Sticking out 30, it cuts 8 in the middle, 3 beside the jaws. Out 17.1 to reach the axis everywhere.");
+    expect(line(answer(usual))).toBe("Sticking out 30, it cuts 8 in the middle, 3 toward the jaws, no cut beside them. Out 17.1 to reach the axis everywhere.");
   });
 
   it("says one depth, a depth that is not so split, and none", () => {
@@ -94,6 +94,17 @@ describe("reachLine", () => {
     expect(line(answer([stretch(5, 95, 0)]))).toContain("cuts nothing anywhere.");
     expect(line(answer([stretch(5, 15, 0), stretch(15, 75, 8), stretch(75, 95, 0)]))).toContain("8 in the middle, nothing beside the jaws");
     expect(line(answer([stretch(5, 95, null)]))).toBe("No tool goes anywhere along the bar.");
+  });
+
+  it("says one depth as between the jaws, not all along, where the picture has no cut", () => {
+    const ends = [stretch(5, 15, null), stretch(15, 85, 8, "axis"), stretch(85, 95, null)];
+    expect(line(answer(ends))).toContain("cuts 8 between the jaws, no cut beside them.");
+    expect(line(answer(ends, { cuttingLength: null }))).toContain("has room for 8 between the jaws, no cut beside them.");
+    expect(line(answer(ends), false)).toContain("cuts 8 between what holds the bar, no cut beside it.");
+    expect(line(answer(ends.slice(0, 2)), false)).toContain("cuts 8 past the jaws, no cut beside them.");
+    expect(line(answer(ends.slice(1)), false)).toContain("cuts 8 up to the far end, no cut there.");
+    expect(line(answer([stretch(5, 30, 8), stretch(30, 40, null), stretch(40, 95, 8)]))).toContain("cuts 8 where it cuts, no cut elsewhere.");
+    expect(line(answer([ends[0], stretch(15, 25, 8), stretch(25, 75, 3), stretch(75, 85, 8), ends[2]]))).toContain("cuts from 3 to 8 between the jaws, no cut beside them.");
   });
 
   it("counts the far end as jaws only with two chucks", () => {
@@ -109,7 +120,7 @@ describe("reachLine", () => {
 
   it("does not say a depth is cut where the cutting length is not known", () => {
     expect(line(answer(usual, { cuttingLength: null }))).toBe(
-      "Sticking out 30, it has room for 8 in the middle, 3 beside the jaws. How long its cutting edges are is not known, so nor is how deep it cuts. Out 17.1 to reach the axis everywhere.",
+      "Sticking out 30, it has room for 8 in the middle, 3 toward the jaws, no cut beside them. How long its cutting edges are is not known, so nor is how deep it cuts. Out 17.1 to reach the axis everywhere.",
     );
   });
 
