@@ -98,7 +98,7 @@ mod cubes;
 mod own;
 mod round;
 pub(crate) mod runs;
-mod walk;
+pub(crate) mod walk;
 
 pub use bar::Shape;
 pub use cubes::Side;
