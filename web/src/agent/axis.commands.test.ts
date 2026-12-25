@@ -21,6 +21,8 @@ vi.mock("../core/client", () => {
         return JSON.parse(w().stepSides(JSON.stringify(args[0])));
       case "materialHeld":
         return JSON.parse(w().materialHeld(JSON.stringify(args[0])));
+      case "jawsOnBar":
+        return JSON.parse(w().jawsOnBar(JSON.stringify(args[0])));
       case "exportSteps":
         return JSON.parse(w().exportSteps(JSON.stringify(args[0]), JSON.stringify(args[1])));
       case "modelMapsLacking":
@@ -97,7 +99,9 @@ const steps = (host: { now(): AppState }) => host.now().project.steps;
 const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
 /** What stands over the bit, and where the back is: invented numbers. */
 const OVER = { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50 };
-const AXIS = { axisBelowTop: 80, backY: -20 };
+const AXIS = { chuckDiameter: 50, axisBelowTop: 80, backY: -20 };
+/** A made-up jaw. */
+const JAWS = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }, { wide: 9, out: 5 }], thick: 10 };
 
 beforeEach(() => vi.stubGlobal("confirm", () => true));
 
@@ -247,6 +251,56 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(await errors()).toContain("How far the collet's flat bottom stands below");
     await run(host, "machine_set", { holderHeight: 20 });
     expect(await errors()).toContain("in the chuck");
+  });
+
+  it("sets the jaws and the bar's face, reads what a caliper is to find, and cuts once the readings given are those", async () => {
+    const host = app();
+    const asked: string[] = [];
+    vi.stubGlobal("confirm", (text: string) => (asked.push(text), true));
+    expect(await run(host, "machine_get")).toMatchObject({ axis: { jaws: { value: null, typed: false }, jawsFrom: { value: null, typed: false } } });
+    const set = await run(host, "machine_set", { ...OVER, axis: { ...AXIS, chuckDiameter: null, jaws: JAWS, jawsFrom: 5, jawsTo: 28 } });
+    expect(set.axis).toMatchObject({ jaws: { value: JAWS, typed: true }, jawsFrom: { value: 5, typed: true }, jawsTo: { value: 28, typed: true } });
+    expect(asked[0]).toContain("Chuck jaws, each step wide × out (mm): not typed -> 6 × 20, 7 × 12, 9 × 5; 10 thick");
+    expect(host.now().machine.axis).toMatchObject({ jaws: JAWS, jawsFrom: 5, jawsTo: 28 });
+    // Named again as it is, nothing is asked.
+    expect(await run(host, "machine_set", { axis: { jaws: JAWS } })).toMatchObject({ unchanged: true });
+    expect(asked).toHaveLength(1);
+
+    await run(host, "stock_set", { held: "axis", bar: "round", diameter: 50, sticksOut: 170 });
+    await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } });
+    const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
+    const jaws = async () => (await run(host, "project_get")).holding.jaws;
+    expect(await jaws()).toMatchObject({ heldOn: "tip", faces: ["tip", "inner", "outer"], readings: [62, 76, 94], checked: false, mostIn: null, rangeWarning: null });
+    expect(await errors()).toContain("a caliper reads 62, 76 and 94 mm across them, from their tips back.");
+    expect((await run(host, "stock_set", { jawsChecked: [62, 76.03, 94] })).refused).toBeUndefined();
+    expect(await jaws()).toMatchObject({ checked: true });
+    expect(await errors()).toBe("");
+    // Another face takes them back.
+    expect((await run(host, "stock_set", { heldOn: "outer" })).refused).toBeUndefined();
+    expect(host.now().project.base).toMatchObject({ heldOn: "outer", jawsChecked: [62, 76.03, 94] });
+    expect(await jaws()).toMatchObject({ heldOn: "outer", readings: [62], checked: false, mostIn: 8 });
+    expect(await errors()).toContain("15 mm of the bar are said to be in the chuck's jaws");
+    await run(host, "stock_set", { heldOn: "tip", jawsChecked: null });
+    expect(host.now().project.base).not.toHaveProperty("heldOn");
+    expect(host.now().project.base).not.toHaveProperty("jawsChecked");
+    await run(host, "machine_set", { axis: { jaws: null } });
+    expect(await jaws()).toBeNull();
+    expect(await errors()).toContain("How far the chuck's jaws reach as they turn is not known");
+  });
+
+  it("refuses what is no jaw, no face and no reading, and changes nothing", async () => {
+    const host = app();
+    await list(host);
+    const { machine, project } = host.now();
+    for (const jaws of [{ steps: [JAWS.steps[0]], thick: 10 }, { steps: [JAWS.steps[1], JAWS.steps[0]], thick: 10 }, { steps: JAWS.steps }, { ...JAWS, thick: 0 }])
+      expect((await run(host, "machine_set", { axis: { jaws } })).refused, JSON.stringify(jaws)).toBeTruthy();
+    expect((await run(host, "machine_set", { axis: { jawsFrom: 9, jawsTo: 8 } })).refused).toContain("no more than the furthest");
+    expect((await run(host, "stock_set", { heldOn: "middle" })).refused).toBeTruthy();
+    for (const jawsChecked of [[], [0], [1, 2, 3, 4, 5]]) expect((await run(host, "stock_set", { jawsChecked })).refused).toBeTruthy();
+    expect(host.now().machine).toBe(machine);
+    expect(host.now().project).toBe(project);
+    const bed = app();
+    expect((await run(bed, "stock_set", { heldOn: "inner" })).refused).toBe("The stock is held on the bed.");
   });
 
   it("gives a step that would hit the chuck its error word for word", async () => {

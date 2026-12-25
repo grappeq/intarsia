@@ -173,6 +173,7 @@ fn sample_with_tilt() -> Project {
 /// Version 26 holds a tilted part. A version 25 file becomes the same but for
 /// the version, and says nothing of a tilt. The one test of this version's
 /// fixtures: to renumber it, rename the fixtures and the numbers here.
+/// It is written back as it was but for the version of now.
 #[test]
 fn version_26_fixtures_load_and_are_what_version_25_becomes() {
     macro_rules! both {
@@ -183,22 +184,22 @@ fn version_26_fixtures_load_and_are_what_version_25_becomes() {
             )),*]
         };
     }
+    let now = |v26: &str| v26.replace("\"formatVersion\": 26", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
     for (v26, v25) in both!("" "-axis" "-bottom-shapes" "-depths" "-hole-tabs" "-levels" "-locate" "-model" "-model-shapes" "-partial-edges" "-plain-edges" "-quarter-turns" "-tabs" "-threads" "-to-model" "-turns" "-typed-ends" "-widths") {
         assert_eq!(v25.replace("\"formatVersion\": 25", "\"formatVersion\": 26"), v26);
         let project = project_from_file_json(v26).unwrap();
         assert_eq!(project_from_file_json(v25).unwrap(), project);
-        assert_eq!(project_to_file_json(&project).trim(), v26.trim());
+        assert_eq!(project_to_file_json(&project).trim(), now(v26).trim());
         assert!(!v26.contains("\"tilt\""));
     }
     let v26 = include_str!("../../tests/fixtures/project-v26-tilt.json");
     let project = project_from_file_json(v26).unwrap();
     assert_eq!(project, sample_with_tilt());
-    assert_eq!(project_to_file_json(&project).trim(), v26.trim());
+    assert_eq!(project_to_file_json(&project).trim(), now(v26).trim());
     // A tilt that is none squarely up is refused on reading.
     let square = v26.replace("30.0,\n            -12.5", "90.0,\n            0.0");
     assert_ne!(square, v26);
     assert!(project_from_file_json(&square).unwrap_err().to_string().contains("squarely up"));
-    assert_eq!(PROJECT_FORMAT_VERSION, 26);
 }
 
 /// The keys of a part with a side squarely up are the ones they were, to the

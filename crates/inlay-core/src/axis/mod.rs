@@ -17,6 +17,11 @@
 //! ([`Places`]), or the second chuck a machine may have in its place
 //! ([`FarEnd`]), nor one that passes over any of them, however high (`wall`).
 //!
+//! The chucks' jaws are a staircase ([`Jaws`]) and stand on the bar as the
+//! face says that holds it ([`Set`]): the spindle's housing is kept above them
+//! step by step (`housing_over`), and they are held off the bed. How they are
+//! set is the user's to have checked with a caliper (`jaws_words`).
+//!
 //! What a project may not hold is refused as it is read ([`validate`]); what
 //! a step may not do on the axis, or on the bed, is refused of the step
 //! ([`refusal`]). Which goes where follows the lies of slice 5
@@ -37,7 +42,10 @@ mod directions;
 mod far_end;
 mod free_stretch;
 mod held;
+mod housing_over;
 mod in_file;
+mod jaws;
+mod jaws_words;
 mod lock;
 mod module;
 mod no_a;
@@ -63,8 +71,11 @@ pub(crate) use directions::warn_of_many;
 pub use far_end::{FarEnd, IN_FAR_CHUCK, NOT_IN_SECOND_CHUCK, NO_FAR_END};
 pub(crate) use free_stretch::FreeStretch;
 pub use held::{Bar, BarShape, Held};
+pub(crate) use housing_over::HousingOver;
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
+pub use jaws::{set_on, starts_on, swept_by_chucks, HeldOn, JawStep, JawStretch, Jaws, Readings, Set, LEAST_STEPS, MOST_STEPS, SAME_READING};
+pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};
 pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module, HOUSING_LEFT, HOUSING_RIGHT};
 pub use no_a::not_to_run;
@@ -88,6 +99,13 @@ pub(crate) use words::SPOILBOARD;
 fn said(value: f64) -> String {
     let text = format!("{value:.3}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// What a step on the bar of `project` warns of whatever it cuts: that the bar
+/// sweeps more than the module is said to take, and that the jaws do not reach
+/// it as they are typed to travel.
+pub(crate) fn warnings_of_the_bar(project: &crate::project::Project) -> Vec<String> {
+    swing_warning(project).into_iter().chain(range_warning(project)).collect()
 }
 
 /// How what is kept off the chuck and the tailstock is said: with as many

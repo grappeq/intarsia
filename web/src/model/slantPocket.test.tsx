@@ -69,7 +69,7 @@ describe.skipIf(!built)("a pocket in a flat at 30 degrees, picked on the page of
   const start: Project = {
     ...made,
     base: { thickness: 40, material: "hardwood", held: "axis", inChuck: 15, tailstock: false } as Project["base"],
-    machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, backY: -20, jawsFace: 44 } } as Project["machine"],
+    machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, backY: -20, chuckDiameter: 50, jawsFace: 44 } } as Project["machine"],
     tools: [mill],
     steps: [turn],
     design,

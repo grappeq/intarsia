@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { AnglePage, Attention, BroughtUp, Built, Design, EdgePlan, Face, FacePage, Feature, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
+import type { AnglePage, Attention, BroughtUp, Built, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -175,6 +175,8 @@ export interface CoreApi {
   materialHeld(project: Project): MaterialHeld;
   /** How the material is held, the bar, the places no tool goes and the module's sizes. */
   materialHeld(project: Project): MaterialHeld;
+  /** How the machine's stepped jaws stand on the bar, and what a caliper reads across them; null on the bed and with no jaw typed. */
+  jawsOnBar(project: Project): JawsOnBar | null;
   /** The page of a face of the material: the top and the bottom have the drawing's, an edge the material stood on it, seen from above. Fails for a project with no drawing. */
   facePage(project: Project, face: Face): FacePage;
   /** The face of the material nearest a direction of the material as it first lay (a part's face's normal), how far off it is, and the turn that brings it up from the lie `rotation` (a `StepSide`'s). A sloped face is the page's to refuse. */

@@ -14,7 +14,9 @@
 //!   before for its wall ([`Places::too_near`]).
 //!   How far the housing reaches is asked of its side that faces the place:
 //!   the left faces the chuck and the right what is at the far end
-//!   ([`super::housing_side`]).
+//!   ([`super::housing_side`]). Over a chuck whose jaws are typed it is asked
+//!   of them step by step ([`crate::axis::HousingOver`]), and otherwise of the
+//!   one cylinder the chuck sweeps.
 //! - A tool that goes to the back and one that comes from there go across
 //!   over the bar where the file lifts them to, [`LIFT_Z`] under the top of Z,
 //!   and keep as much off the circle it sweeps. No chuck counts there, nor a
@@ -114,15 +116,20 @@ impl OnAxis {
             return Err(vec![why.to_string()]);
         }
         let mut kept_off = Vec::new();
-        for (place, off) in [(Some(places.chuck), Off::Chuck), (places.tailstock, Off::Tailstock), (places.second_chuck, Off::SecondChuck)] {
+        let [jaws, second_jaws] = places.housing_over;
+        for (place, off, jaws) in [
+            (Some(places.chuck), Off::Chuck, jaws),
+            (places.tailstock, Off::Tailstock, None),
+            (places.second_chuck, Off::SecondChuck, second_jaws),
+        ] {
             let Some(place) = place else { continue };
-            kept_off.push((place, off, towards(machine, off.side()).ok_or_else(|| vec![HOLDER.to_string()])?));
+            kept_off.push((place, off, jaws, towards(machine, off.side()).ok_or_else(|| vec![HOLDER.to_string()])?));
         }
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
                 return Err(vec![format!("Internal error: line {} moves with a tool the file does not name.", s.line)]);
             };
-            for (place, off, towards) in &kept_off {
+            for (place, off, jaws, towards) in &kept_off {
                 let off = *off;
                 for (one, over) in over_a_bit(towards.holder, tool.shank_diameter).into_iter().zip([Over::Collet, Over::Housing]) {
                     let Some(one) = one else { continue };
@@ -132,8 +139,12 @@ impl OnAxis {
                     };
                     let known = self.asked.iter().position(|a| (a.number, a.over, a.off) == (s.tool, over, off));
                     let (than, hits) = known.map_or((0.0, 0.0), |k| (self.asked[k].least, self.asked[k].clear));
-                    let least = place.least_out(places.keep, one, from, to, than);
-                    let clear = place.least_out(places.keep.min(SAME), one, from, to, hits);
+                    let out = |keep: f64, than: f64| match (over, jaws) {
+                        (Over::Housing, Some(jaws)) => jaws.least_out(keep, s.from, s.to, than),
+                        _ => place.least_out(keep, one, from, to, than),
+                    };
+                    let least = out(places.keep, than);
+                    let clear = out(places.keep.min(SAME), hits);
                     if least.is_none() && clear.is_none() {
                         continue;
                     }

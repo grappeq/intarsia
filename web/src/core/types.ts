@@ -1181,6 +1181,47 @@ export interface Setup {
 /** What the 4th axis module has at the bar's far end: its tailstock, a second chuck like the first, or nothing. */
 export type FarEnd = "tailstock" | "chuck" | "none";
 
+/**
+ * A jaw of the chucks, alike on both, as a staircase (`machine.axis.jaws`, version 27): its steps from the long end, the one that stands
+ * furthest out of the chuck's face. `wide` is along the jaw, towards the axis as it is mounted, `out` how far the step stands out of the
+ * chuck's face, less for each step than for the one before, and `thick` how thick the jaw is across. Two to four steps, mm.
+ */
+export interface ChuckJaws {
+  steps: { wide: number; out: number }[];
+  thick: number;
+}
+
+/** Which face of the jaws grips a bar: `tip`, the long end, the usual way in; or reversed a riser, `inner` the one nearest the short end. */
+export type HeldOn = "tip" | "inner" | "outer" | "outermost";
+
+/** A stretch the jaws sweep, mm from their tips back towards the chuck; `to` null for what stands behind them, which has no end. */
+export interface JawStretch {
+  from: number;
+  to: number | null;
+  /** From the axis to the jaw's corner. */
+  radius: number;
+}
+
+/** How the machine's jaws stand on the project's bar (`jawsOnBar`). */
+export interface JawsOnBar {
+  heldOn: HeldOn;
+  /** The faces the typed jaw has. */
+  faces: HeldOn[];
+  /** The face a bar newly put on the axis is to start on. */
+  startsOn: HeldOn;
+  /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
+  readings: number[] | null;
+  /** The bar's `jawsChecked` are those readings: no step is cut on the axis until they are. */
+  checked: boolean;
+  /** The most of the bar the jaws let in from their tips, mm, reversed; null the usual way in. */
+  mostIn: number | null;
+  /** The line where the bar is outside what the face can hold; null where it is not. It refuses nothing. */
+  rangeWarning: string | null;
+  chuck: JawStretch[] | null;
+  /** Null where the bar is in no second chuck. */
+  secondChuck: JawStretch[] | null;
+}
+
 /** The section of a bar on the 4th axis. */
 export type BarShape = "rectangular" | "round";
 
@@ -1191,14 +1232,19 @@ export type BarShape = "rectangular" | "round";
 export interface MachineAxis {
   /** How far the face of the chuck's jaws stands from X0. */
   jawsFace?: number;
-  /** The circle the chuck sweeps as it turns with its jaws set on the bar. The default is the chuck's body alone. */
+  /** The circle the chuck sweeps as it turns with its jaws set on the bar. The default is the chuck's body alone: no step is cut on the axis with neither this nor `jaws` typed. */
   chuckDiameter?: number;
   /** How wide the tailstock's body is. */
   tailstockDiameter?: number;
   /** What the module has at the bar's far end. Missing: a tailstock. */
   farEnd?: FarEnd;
-  /** The circle a second chuck sweeps with its jaws set on the bar. Missing: taken as the first chuck's. */
+  /** The circle a second chuck sweeps with its jaws set on the bar. Missing: taken as the first chuck's, and no step is cut in one without `jaws`. */
   farChuckDiameter?: number;
+  /** The chucks' jaws, step by step. They have no default. */
+  jaws?: ChuckJaws;
+  /** The nearest and the furthest a jaw's inner end comes to the axis, mm. Missing: not known, and nothing is warned of. */
+  jawsFrom?: number;
+  jawsTo?: number;
   /** The longest bar the module takes. */
   longestBar?: number;
   /** The widest circle a bar may sweep as it turns with no warning. It refuses nothing. */
@@ -1261,6 +1307,9 @@ export interface MaterialHeld {
     tailstockDiameter: ModuleSize;
     farEnd: ModuleSize<FarEnd>;
     farChuckDiameter: ModuleSize;
+    jaws: ModuleSize<ChuckJaws | null>;
+    jawsFrom: ModuleSize<number | null>;
+    jawsTo: ModuleSize<number | null>;
     longestBar: ModuleSize;
     widestBar: ModuleSize;
     clearance: ModuleSize;
@@ -1302,6 +1351,10 @@ export interface Project {
     tailstock?: boolean;
     /** Of a bar: how much of it is in the second chuck's jaws, mm, from its high end in X. Missing: not said, which is not 0. */
     inFarChuck?: number;
+    /** Of a bar: the face of the chucks' jaws that holds it (version 27). Missing: `tip`. */
+    heldOn?: HeldOn;
+    /** Of a bar: what a caliper read across the jaws, mm from their tips back, as it was ticked. It counts while it is what the core works out. */
+    jawsChecked?: number[];
   };
   /** A copy of the machine set under Tools and settings. */
   machine: Machine;

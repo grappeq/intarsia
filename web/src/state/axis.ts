@@ -5,6 +5,7 @@
 import type { BarShape, Material, Project, Step, TurnStep } from "../core/types";
 import { coreAngle } from "../model/slant";
 import { farEndOf, farEndRefusal, inFarChuckRefusal } from "./axisFarEnd";
+import { heldInJawsRefusal, jawsRefusal, travelRefusal } from "./axisJaws";
 import { barAngle, isAxisTurn, nextQuarter } from "./axisTurn";
 import { AXIS_DEFAULTS, axisSizeRefusal, type AxisSize } from "./machineAxis";
 import { fmt, newId } from "./model";
@@ -38,14 +39,18 @@ export function sticksOut(project: Project): number | null {
  */
 export function axisRefusal(project: Project): string | null {
   for (const [key, value] of Object.entries(project.machine.axis ?? {})) {
-    const why = value === undefined ? null : key === "farEnd" ? farEndRefusal(value) : axisSizeRefusal(key as AxisSize, value);
+    const why = value === undefined ? null : key === "farEnd" ? farEndRefusal(value) : key === "jaws" ? jawsRefusal(value) : axisSizeRefusal(key as AxisSize, value);
     if (why) return why;
   }
+  const apart = travelRefusal(project.machine.axis);
+  if (apart) return apart;
   const axis = onAxis(project);
   for (const step of project.steps) if (step.task?.type === "turn" && isAxisTurn(step.task) !== axis) return axis ? HAND_TURN : AXIS_TURN;
   if (!axis) return null;
   const { inChuck, bar, thickness } = project.base;
   if (inChuck !== undefined && !(Number.isFinite(inChuck) && inChuck >= 0)) return "The bar cannot stick out further than it is long.";
+  const jaws = heldInJawsRefusal(project.base);
+  if (jaws) return jaws;
   if (!project.design) return inFarChuckRefusal(project.base, null, farEndOf(project.machine.axis));
   const long = project.design.width * project.design.scale;
   const deep = project.design.height * project.design.scale;
@@ -110,13 +115,13 @@ function made(project: Project): AxisResult {
 
 /**
  * Holds the material on the bed or on the axis. To the axis the bar is rectangular, and nothing is said of the jaws or the tailstock;
- * to the bed `bar`, `inChuck`, `tailstock` and `inFarChuck` are dropped. The page's size stays. Turns are never converted: a list with turns of the
+ * to the bed `bar`, `inChuck`, `tailstock`, `inFarChuck`, `heldOn` and `jawsChecked` are dropped. The page's size stays. Turns are never converted: a list with turns of the
  * other kind is refused.
  */
 export function holdOn(project: Project, held: "bed" | "axis"): AxisResult {
   if ((project.base.held === "axis") === (held === "axis")) return { project };
   if (held === "axis") return made({ ...project, base: { ...project.base, held: "axis" } });
-  const { held: _held, bar: _bar, inChuck: _inChuck, tailstock: _tailstock, inFarChuck: _inFarChuck, ...base } = project.base;
+  const { held: _held, bar: _bar, inChuck: _inChuck, tailstock: _tailstock, inFarChuck: _inFarChuck, heldOn: _heldOn, jawsChecked: _jawsChecked, ...base } = project.base;
   return made({ ...project, base });
 }
 

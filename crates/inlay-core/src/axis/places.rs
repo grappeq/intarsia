@@ -3,7 +3,8 @@
 //! too near one.
 //!
 //! Each is a cylinder about the axis ([`Place`]), as wide as the machine's
-//! module says: the chuck from the bar's end in it outward, and in as far as
+//! module says, or as the furthest corner of a chuck's jaws where those are typed
+//! and reach further: the chuck from the bar's end in it outward, and in as far as
 //! the bar is in the jaws; the tailstock from the bar's free end outward, as
 //! wide as its body, its point not taken apart; a second chuck in its place
 //! from its jaws' tips outward, which lie in from the bar's far end by what it
@@ -29,9 +30,10 @@
 //! these ([`Places::too_near_at_top`]).
 
 use super::wall::{Reach, Wall};
-use super::{far_end, said, said_kept, BarShape, FreeStretch, InFile, Slanted, Widest, HOLDER};
+use super::{far_end, said, said_kept, BarShape, FreeStretch, HousingOver, InFile, Slanted, Widest, HOLDER};
 use crate::gcode::Segment;
 use crate::project::Project;
+use crate::stick_out::Side;
 use crate::sim::{kept, least, Holder, Place, SAME};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
@@ -65,6 +67,10 @@ pub(crate) struct Places {
     /// which is not: round, and as wide as its wider side.
     pub(super) walls: [Option<Wall>; 3],
     pub(super) holder: Holder,
+    /// The jaws of the chuck and of a second one, stretch by stretch, for the
+    /// housing over them: where they are typed it is asked of these, and of the
+    /// cylinder of a chuck otherwise.
+    pub(crate) housing_over: [Option<HousingOver>; 2],
     /// What of the bar the jaws hold, the chuck's and a second one's.
     held: [Option<Stretch>; 2],
     /// How wide and how high the bar lies, mm, and its shape as it lies.
@@ -131,14 +137,28 @@ impl Places {
         if let Some(why) = super::unsaid_over_the_bit(&project.machine) {
             return Err(why.into());
         }
+        // Only so much is asked here as says where the jaws reach: whether
+        // they are checked is the step's to say ([`super::refusal`]).
+        let jaws = super::set_on(project);
+        if module.jaws.is_some() && jaws.is_none() {
+            return Err(super::NO_SUCH_FACE.into());
+        }
+        // A chuck as wide as the furthest of it, and its jaws under the
+        // housing's side that faces them.
+        let whole = |wide: f64| jaws.map_or(wide, |jaws| wide.max(2.0 * jaws.furthest()));
+        let over = |side: Side, tips: f64, wide: f64| {
+            let housing = crate::stick_out::towards(&project.machine, side)?.holder.spindle.map(|(up, reach)| (reach, up));
+            Some(HousingOver::new(&jaws?, side, tips, z, wide / 2.0, housing))
+        };
         let holder = crate::stick_out::round_on_axis(&project.machine).ok_or(HOLDER)?;
         let long = size[0];
-        let (mut tailstock, mut second_chuck, mut in_second) = (None, None, None);
+        let (mut tailstock, mut second_chuck, mut in_second, mut over_second) = (None, None, None, None);
         let mut walls = [Some(Wall::chuck(in_chuck)), None, None];
         match far_end::standing(bar, &module) {
             Some((Widest::SecondChuck, wide)) => {
                 let holds = bar.in_far_chuck.ok_or(super::IN_FAR_CHUCK)?;
-                second_chuck = Some(place(long - holds, f64::INFINITY, wide));
+                second_chuck = Some(place(long - holds, f64::INFINITY, whole(wide)));
+                over_second = over(Side::Right, long - holds, wide);
                 in_second = Some(Stretch { from: long - holds, to: long, long: holds, jaws: SECOND_JAWS });
                 walls[2] = Some(Wall::second_chuck(long - holds));
             }
@@ -149,7 +169,7 @@ impl Places {
             None => {}
         }
         Ok(Some(Places {
-            chuck: place(f64::NEG_INFINITY, in_chuck, module.chuck_diameter),
+            chuck: place(f64::NEG_INFINITY, in_chuck, whole(module.chuck_diameter)),
             tailstock,
             second_chuck,
             keep: module.clearance,
@@ -160,6 +180,7 @@ impl Places {
             #[cfg(not(test))]
             walls,
             holder,
+            housing_over: [over(Side::Left, in_chuck, module.chuck_diameter), over_second],
             held: [Some(Stretch { from: 0.0, to: in_chuck, long: in_chuck, jaws: JAWS }), in_second],
             across: size[1],
             high: size[2],

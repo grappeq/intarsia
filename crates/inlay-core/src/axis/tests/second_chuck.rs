@@ -22,9 +22,12 @@ use crate::turn::tests::edges::SIZE;
 pub(super) const FAR: f64 = 10.0;
 pub(super) const TIPS: f64 = SIZE[0] - FAR;
 
-/// `p` with the bar's far end `holds` in a second chuck.
+/// `p` with the bar's far end `holds` in a second chuck, which sweeps as much
+/// as the first where the test says nothing of it.
 pub(super) fn in_second(mut p: Project, holds: f64) -> Project {
-    p.machine.axis.as_mut().unwrap().far_end = Some(FarEnd::Chuck);
+    let axis = p.machine.axis.as_mut().unwrap();
+    axis.far_end = Some(FarEnd::Chuck);
+    axis.far_chuck_diameter = axis.far_chuck_diameter.or(axis.chuck_diameter);
     let bar = p.base.held.bar_mut().unwrap();
     (bar.tailstock, bar.in_far_chuck) = (true, Some(holds));
     p.validate().unwrap();
@@ -117,17 +120,17 @@ fn a_cut_over_a_second_chuck_as_wide_as_typed_is_held_to_that() {
     };
     is_built(&at(Some(4.0)));
     assert_eq!(refused(&at(Some(5.0))), [format!("{} passes 1.5 mm from the second chuck's jaws, and 2 mm are kept off them.", name(&at(None)))]);
-    assert_eq!(refused(&at(None)), [format!("{} would hit the second chuck's jaws: 2 mm are kept off them.", name(&at(None)))]);
+    assert_eq!(refused(&at(Some(50.0))), [format!("{} would hit the second chuck's jaws: 2 mm are kept off them.", name(&at(None)))]);
 }
 
 /// The tool travels over the bar's circle alone, 23.43, however wide what
 /// stands at either end sweeps.
 #[test]
 fn the_height_of_travel_is_not_raised_by_the_second_chuck() {
-    for (first, second) in [(None, None), (None, Some(64.0)), (None, Some(49.0)), (Some(20.0), Some(30.0)), (Some(83.0), None)] {
+    for (first, second) in [(50.0, 50.0), (50.0, 64.0), (50.0, 49.0), (20.0, 30.0), (83.0, 83.0)] {
         let mut p = up_to(90.0, BACK, TIPS - 3.0);
         let axis = p.machine.axis.as_mut().unwrap();
-        (axis.chuck_diameter, axis.far_chuck_diameter) = (first, second);
+        (axis.chuck_diameter, axis.far_chuck_diameter) = (Some(first), Some(second));
         let file = InFile::of(&p).unwrap().unwrap();
         assert_eq!(file.travel(5.0), UP);
         let gcode = build(&p, "cut", Part::Pocket).unwrap().gcode;

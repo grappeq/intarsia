@@ -44,13 +44,17 @@ use wasm_bindgen::prelude::*;
 /// keeps off each.
 ///
 /// `module` is there on the bed too, being the machine's: `{ jawsFace,
-/// chuckDiameter, tailstockDiameter, farEnd, farChuckDiameter, longestBar, widestBar, clearance, aSign,
-/// turnRate, axisBelowTop, backY }`, each `{ value, typed }`. `typed` is false for
+/// chuckDiameter, tailstockDiameter, farEnd, farChuckDiameter, jaws, jawsFrom, jawsTo, longestBar,
+/// widestBar, clearance, aSign, turnRate, axisBelowTop, backY }`, each `{ value, typed }`. `typed` is false for
 /// the default of the Carvera Air's module, which nobody has measured.
 /// `chuckDiameter` is the circle the chuck sweeps with its jaws set on the bar,
 /// not its body. `farEnd` is `tailstock`, `chuck` or `none`, and
 /// `farChuckDiameter` the second chuck's sweep, where not typed the first's as it
 /// is read.
+/// `jaws` is `{ steps: [{ wide, out }], thick }`, the steps from the long end,
+/// and `jawsFrom` and `jawsTo` how near a jaw's inner end comes to the axis and
+/// how far from it: none has a default, and `value` is null until typed. How
+/// they stand on the bar is `jawsOnBar`'s (`jaws.rs`).
 /// `widestBar` is held against `sweptDiameter`. `axisBelowTop` is how far the
 /// axis lies below the flat bottom of the collet, where the
 /// tool comes out, with Z fully up, and has no default: its `value` is null
@@ -122,6 +126,9 @@ fn module(project: &Project) -> Value {
         tailstock_diameter,
         far_end,
         far_chuck_diameter,
+        jaws,
+        jaws_from,
+        jaws_to,
         longest_bar,
         widest_bar,
         clearance,
@@ -136,6 +143,9 @@ fn module(project: &Project) -> Value {
         "tailstockDiameter": { "value": tailstock_diameter, "typed": typed.tailstock_diameter.is_some() },
         "farEnd": { "value": far_end, "typed": typed.far_end.is_some() },
         "farChuckDiameter": { "value": far_chuck_diameter, "typed": typed.far_chuck_diameter.is_some() },
+        "jaws": { "value": jaws, "typed": typed.jaws.is_some() },
+        "jawsFrom": { "value": jaws_from, "typed": typed.jaws_from.is_some() },
+        "jawsTo": { "value": jaws_to, "typed": typed.jaws_to.is_some() },
         "longestBar": { "value": longest_bar, "typed": typed.longest_bar.is_some() },
         "widestBar": { "value": widest_bar, "typed": typed.widest_bar.is_some() },
         "clearance": { "value": clearance, "typed": typed.clearance.is_some() },

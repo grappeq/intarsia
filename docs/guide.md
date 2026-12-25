@@ -1894,7 +1894,8 @@ slant the block is the box round the bar.
 one are filled for the Carvera Air's module from the Controller's drawing and marked **not
 measured**: change what differs on yours. The chuck's width is what it sweeps as it turns with
 its jaws set on the bar. Jaws that stand out past the chuck's body sweep more than the 50 mm
-filled in, so measure it.
+filled in, so no step is cut until you type it, or an agent sets the jaws' own steps (below). A
+second chuck is asked for its own.
 
 No step is cut on the axis until these are typed too. None has a default:
 
@@ -1912,6 +1913,20 @@ front it reaches 35 mm to the left of the tool's middle and 45 mm to the right. 
 type **Housing width**: twice the furthest its underside reaches sideways from the tool's middle.
 A side an agent has set (`spindleLeft`, `spindleRight`) counts before the width and has no field
 on the screen yet: `machine_get` shows it.
+
+**Stepped jaws.** With the steps of the chucks' jaws typed, the housing may come over a low step
+lower than over a high one, so that a bit sticks out less. They have no fields on the screen yet:
+an agent sets them.
+
+- With the machine: each step's width and how far it stands out of the chuck's face, from the long
+  end, how thick a jaw is, and, if you like, how near its inner end comes to the axis and how far
+  from it. A bar outside what a face can then hold is warned of.
+- With each bar: which face of the jaws holds it. That is the long end, or with the jaws reversed
+  the inner or the outer step. Both chucks are taken to be set alike.
+- With each bar: a caliper's readings across the jaws, from their tips back. Each step that cuts
+  says what they should be. No step is cut until you have measured them there, and a change of the
+  bar's size, the face or the jaws asks again. It is what catches a wrong face.
+- Reversed, the bar's end is on a step: more of it said to be in the jaws than that gives no file.
 
 **What holds the bar** is a wall. No move brings the tool or the collet over the chuck's jaws, a
 second chuck's or the tailstock, or within 2 mm of them (the module's clearance), at any height.
@@ -1942,7 +1957,9 @@ Where a step would ask for a
 spoilboard, a cut through the bar says that it comes out into air under it and that what it frees
 is loose.
 
-**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock` and `inFarChuck`.
+**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock`, `inFarChuck`,
+`heldOn` (`tip`, `inner`, `outer`, `outermost`) and `jawsChecked`, the readings you gave it: it is
+not to pass the ones the page works out.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
 looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).
 `project_get` says how the bar is held (`holding`), each step's `angle`, and the `angle` of a
@@ -1950,8 +1967,10 @@ part's shape seen at a slant, whose place is on the page of that angle. `stock_r
 `seenAtAngle` for an angle that was cut. `machine_get` and `machine_set` read and set the module's
 sizes, the collet's width and height (`holderDiameter`, `holderHeight`), the housing's width
 (`spindleDiameter`) and how far the housing reaches to the left and to the right of the tool's middle
-(`spindleLeft`, `spindleRight`); the page asks you to allow a change. Those two and where the back is
-(`backY` of `axis`) have no field on the screen yet, so only an agent can set them. `gcode_export`
+(`spindleLeft`, `spindleRight`); the page asks you to allow a change. The jaws are `jaws` of `axis`,
+as `{ steps: [{ wide, out }], thick }`, with `jawsFrom` and `jawsTo`; `holding.jaws` of `project_get`
+says how they stand on the bar and what a caliper should read. Those two sides, the jaws and where the
+back is (`backY` of `axis`) have no field on the screen yet, so only an agent can set them. `gcode_export`
 writes nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
 to.
 

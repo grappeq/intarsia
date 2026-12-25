@@ -1,7 +1,7 @@
 //! What is refused of the 4th axis, in words: of a project as it is read
 //! ([`validate`]), and of a step where it stands ([`refusal`]).
 
-use super::{far_end, module_of, over_bed, said, unsaid_over_the_bit, BarShape};
+use super::{far_end, jaws_words, module_of, over_bed, said, unsaid_over_the_bit, BarShape};
 use crate::project::{Project, Task};
 use crate::turn::Turn;
 
@@ -54,7 +54,8 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// step that cuts while a size of the module is missing, one of what stands
 /// over the bit ([`super::over_the_bit`]), or how much of the bar is in the chuck, or where what holds its
 /// far end is not said, contradicts itself or is a second chuck the bar is not
-/// in ([`far_end::unsaid`]), or where
+/// in ([`far_end::unsaid`]), where how its chucks' jaws reach is not said or
+/// not checked ([`jaws_words::unsaid`]), or where
 /// the bar or a chuck would hit the bed as it turns ([`over_bed`]): the first
 /// of these alone, in this order. None
 /// for every step of a project on the bed with no turn to an angle.
@@ -88,7 +89,7 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         (true, None) if step.task.cuts() => {
             let in_chuck = || project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none()).then_some(IN_CHUCK);
             let why = unsaid_over_the_bit(&project.machine).or_else(in_chuck).map(str::to_string);
-            return why.or_else(|| far_end::unsaid(project)).or_else(|| over_bed::hits_the_bed(project));
+            return why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project)).or_else(|| over_bed::hits_the_bed(project));
         }
         (_, None) => return None,
     };
