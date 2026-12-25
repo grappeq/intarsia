@@ -19,10 +19,11 @@ today no step is cut on the axis until it is typed.
    Checks 2 and 3 are then the machine's limit alone. Where "The number afterwards"
    below says "proposed", this stands in its place: the key `axis.axisBelowTop` is still
    read from a file that has it, and is not written.
-3. **Open: check 6**, the bar and the jaws against the bed. With the number gone it is
-   dropped, or reads a new optional number, how high the axis stands over the bed. Put
-   to the owner, not answered. Until it is, slice 2 leaves `over_bed.rs` reading the
-   key as it does.
+3. **Check 6 is dropped**, the bar and the jaws against the bed (`axis/over_bed.rs`),
+   put to the owner beside a picture: it is off today unless both heights are typed, and
+   no new number is wanted for it. Nothing then warns of jaws that would reach the bed:
+   the operator sees it setting the jaws and turning the bar by hand. The warning for a
+   bar wider than `widestBar` stays. Slice 2 removes the check with the number.
 
 ## What the number does today
 
