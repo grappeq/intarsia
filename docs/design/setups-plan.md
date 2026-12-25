@@ -2173,20 +2173,10 @@ straight back behind the module, then along the back.**
   firmware's own design: left as it is. The two lines of it among the six before a run
   are `SPINDLE_AT_BACK` and `STRAIGHT_BACK` (`axis/words.rs`).
 
-#### Stepped jaws (proposed, not built)
+#### Stepped jaws
 
-The owner wants the steps of the jaws taken into account, since jaws can be put in either
-way round. The chuck is a four-jaw self-centring one whose jaws have a fixed stepped
-profile. No dimensioned drawing of the jaws is published, so there are no defaults: the
-profile is measured once with a caliper. A mockup is with the owner, and nothing is built
-before the owner's word.
-
-- **In the setup**, a choice of which way the jaws are in, picked from a picture.
-- **Proposed home**: the jaws' steps under `machine.axis`, as they are the machine's; the
-  way in and which step holds the bar under the stock's `base`, as they are the setup's.
-- **What follows**: the sweep at each stretch along the bar comes from the step measures,
-  in place of one diameter.
-- **Open**: points 41 to 44.
+Built in the core, with the housing's two sides: `jaws-plan.md` has the rules, what is
+built and what is to come.
 
 ### What is built on which lying
 
@@ -2836,13 +2826,14 @@ meanwhile.
     back, then along the back, before each change of tool and at a file's end; the rest
     said before a run. Where "back" is: `machine.axis.backY`, no default. Built.
 
-**Stepped jaws, 2026-12-24.** Open; a mockup is with the owner ("The wall").
+**Stepped jaws, 2026-12-24.** Answered by the owner; built as `jaws-plan.md` says.
 
-41. Is which face of the jaws grips the bar asked, or does it follow from the bar's size?
-42. How is a rectangular bar held under four jaws taken?
-43. Is the jaws' profile measured once, or on each bar?
-44. Are the jaws' steps under `machine.axis`, and the way in and the holding step under the
-    stock's `base`, as proposed?
+41. Which face of the jaws grips the bar is asked, by a picture.
+42. A rectangular bar is taken as centred, gripped on its larger side. Not tried on the
+    machine.
+43. The jaws' profile is typed once, with the machine; a caliper's check is ticked for
+    each bar.
+44. The jaws' steps are under `machine.axis`; the face is the bar's `heldOn`.
 
 ## To decide
 
