@@ -61,6 +61,7 @@ move to the back are in `setups-plan.md`.
 | J4 | The reach drawn in the bar's side picture | built |
 | J5 | The reach as bands over the drawing, switched on and off | built |
 | J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
+| J7 | A spot that says "through", and where a drilling's holes go | built |
 
 ## J2 to J5
 
@@ -91,6 +92,41 @@ move to the back are in `setups-plan.md`.
   bands are of the open step's first tool, or the one chosen among its own; while the drawing is
   edited, which closes the step, they stay those of the step that was open. Shapes are marked
   with the bar at 0 or 180; a chamfer's are not. The bands are where the tool's middle goes.
+
+## J7, a cut that goes through, and a drilling's holes
+
+Two things the core says for the bands, so that the page works out neither.
+
+- **A spot can say `through`.** The cut goes right through the bar there, to `depth`,
+  which is past the bar's far side by what the step goes past it and a drill's point.
+  - Asked: a spot as before (`from`, `to`, `across`, `depth`), with `through`.
+  - Answered: as any spot, `stickOut`, `refused`, `uncutBar`. For a tool that may go
+    through (a drill; an end mill never was refused for it) the line that the cut is
+    deeper than the stock is not said, and the rest is asked at the whole depth: the
+    cutting edges and the shank where it is wider than the drill, as the drilling's
+    build asks them, then the collet and the housing down to the far side, and the
+    range the bit can stick out. A ball end mill and a V-bit do not cut through, and
+    are refused as before.
+  - Without `through`, a depth at or past the bar's thickness is refused as before.
+- **Where a drilling's holes go.** For a drilling step and a tool, each shape's hole as
+  a spot: the centre of area of its outline along the bar and across it, in the frame
+  the bar is cut in at the step's angle; the depth of the tool's tip as the build takes
+  it, a drill's point included; and `through`. It is the build's own working of the
+  centre and the depth, and copies none of it. Where the step's cuts are refused, the
+  lines.
+  - `reachOnBar` takes `holesOf`, a drilling step's id, and answers `holes`: each with
+    its shape, its place and depth, and what the spot there asks.
+- **The page's two workarounds go.**
+  - A drilling was asked over its shape's whole box, the page not knowing the centre.
+    It is asked at its hole. A shape whose box comes into a band where the tool's
+    middle never goes is no longer marked.
+  - A hole through was asked twice, at its depth and just short of the thickness, the
+    line of the stock dropped and the two made one; a shank wider than the drill, with
+    no cutting length typed, was then not judged, and a note said so. It is asked once,
+    with `through`, and the note is gone: such a hole is marked, in the build's line.
+- **For an agent.** `bar_reach` takes `through` on a spot, and with `stepId` of a
+  drilling answers `holes`.
+- Nothing on the bed changes, and no file is made by either.
 
 ## J6, the spindle at the tool's place
 
