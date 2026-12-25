@@ -1,0 +1,37 @@
+//! A profile turned with a flat end mill: the geometry of it (8b of
+//! `docs/design/turning-plan.md`). No step and no move is here yet, and nothing
+//! calls it.
+//!
+//! X counts along the bar, Y and Z from the bar's axis, all in millimetres.
+//!
+//! - [`Outline`]: how far a part reaches from the axis at each place along it,
+//!   worked out from its triangles, with its corners and grown by what is left
+//!   for the finish.
+//! - [`round_along`]: over which stretches the part is round.
+//! - [`FlatMill`]: a flat mill standing over the turning bar. How low its tip may
+//!   go ([`Heights`]), what it leaves, and how far it may go on a turn.
+//! - [`what_is_left`]: what several mills in turn leave ([`Pass`]), and
+//!   [`left_over`], where that stands over the part.
+//!
+//! **Which way each is rounded.** An outline, the heights of a tip and what a mill
+//! leaves are chains of straight pieces that stand in for curves. Each is never
+//! under the curve and at most a few thousandths over it: a cut that follows them
+//! leaves that much, and never takes it.
+
+mod chain;
+mod groove;
+mod left;
+mod outline;
+mod reach;
+mod ridge;
+mod round;
+mod search;
+mod staircase;
+
+pub use left::{left_over, what_is_left, LeftOver, Pass};
+pub use outline::{Corner, Outline};
+pub use reach::{FlatMill, Heights};
+pub use round::{round_along, RoundStretch};
+
+#[cfg(test)]
+mod tests;
