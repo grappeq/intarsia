@@ -11,6 +11,7 @@ import "./axis3d.css";
 import { axisCaption, axisOriginX, axisView, axisZero, boxDistance, isSlantLie } from "../model/axisView";
 import { placeWords } from "../model/axisReadout";
 import { barOf } from "../state/axisWords";
+import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { addAxisLabels } from "./axisLabels";
@@ -180,11 +181,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const made = stage === "timeline" ? (timeline?.project ?? project) : project;
   const filed = of ?? made;
   const held = useMaterialHeldOf(made);
+  const jaws = useJawsOnBar(made)?.now;
   const open = project.steps.find((s) => s.id === activeStepId);
   const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
   const designDepth = made.design ? made.design.height * made.design.scale : 0;
   const axisKey =
-    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height)) : "null";
+    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height, jaws)) : "null";
   // The same sizes give the same object, so that the view is not made anew for nothing.
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof axisView>, [axisKey]);
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);

@@ -9,7 +9,8 @@
 // The chucks and the tailstock are drawn as the core says no tool goes (`MaterialHeld.noToolGoes`), so as large as they are checked. How
 // far outward they reach is the page's.
 
-import type { MaterialHeld, Project } from "../core/types";
+import type { JawsOnBar, MaterialHeld, Project } from "../core/types";
+import { jawBlocks, type JawBlocks } from "./axisJawBlocks";
 import { isSlantAngle } from "./slant";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 
@@ -46,6 +47,8 @@ export interface AxisView {
   tailstock: Span | null;
   /** The second chuck, the first mirrored: its body outward from the bar's far end, and over the bar from its jaws' tips. */
   secondChuck: { body: Span; over: Span | null } | null;
+  /** The stepped jaws of each chuck in place of its plain sweep, where a jaw is typed and the bar says how much of it is in them. */
+  jaws: JawBlocks | null;
   /**
    * The mark over the stretch in the chuck: a box's section for a rectangular bar, a round bar's radius. Null where there is no stretch.
    * `tilt`: at a slant, how far that section is turned about the axis, radians; at a quarter angle its sides have changed places instead.
@@ -94,7 +97,7 @@ function turned(lie: string, y: number, z: number): [number, number] {
  * `lie`: how the stock drawn lies against how it first lay (`lieShownKey`). At a slant the axis is in the middle of the page the stock
  * is drawn on, `seenDepth` deep and `thickness` high as the core says it; without that depth nothing is drawn.
  */
-export function axisView(held: MaterialHeld | undefined, first: { depth: number; thickness: number }, thickness: number, turnOpen: boolean, lie = "", seenDepth?: number): AxisView | null {
+export function axisView(held: MaterialHeld | undefined, first: { depth: number; thickness: number }, thickness: number, turnOpen: boolean, lie = "", seenDepth?: number, onBar?: JawsOnBar | null): AxisView | null {
   if (!held || held.held !== "axis" || !held.noToolGoes || held.length === null || held.length === undefined) return null;
   const length = held.length;
   const slant = isSlantLie(lie) ? rows(lie) : null;
@@ -133,20 +136,27 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
   if (tail) labels.push({ at: [(tail.from + tail.to) / 2, y, z + tail.radius + LABEL_OVER], text: "tailstock" });
   if (secondChuck) labels.push({ at: [length + CHUCK_BODY / 2, y, z + secondChuck.body.radius + LABEL_OVER], text: "second chuck" });
   if (tool) labels.push({ at: [tool.to[0], y, tool.to[2] + LABEL_OVER], text: "tool, above the circle swept" });
-  const from = -CHUCK_BODY;
-  const to = tail ? tail.to : secondChuck ? secondChuck.body.to : length;
+  // With the jaws drawn, each chuck is its body behind them and nothing over the bar.
+  const tilt = slant ? Math.atan2(slant[7], slant[4]) : 0;
+  const jaws = jawBlocks(onBar, held, tilt);
+  const bodies = jaws && {
+    first: { from: jaws.first.face - CHUCK_BODY, to: jaws.first.face, radius: held.module.chuckDiameter.value / 2 },
+    second: jaws.second && { from: jaws.second.face, to: jaws.second.face + CHUCK_BODY, radius: held.module.farChuckDiameter.value / 2 },
+  };
+  const from = bodies ? Math.min(bodies.first.from, -CHUCK_BODY) : -CHUCK_BODY;
+  const to = tail ? tail.to : secondChuck ? Math.max(secondChuck.body.to, bodies?.second?.to ?? 0) : length;
   const across = Math.max(chuck.diameter, tail ? tail.radius * 2 : 0, secondChuck ? secondChuck.body.radius * 2 : 0, circle ? circle.radius * 2 : 0, deep, high);
   // The tool and its name stand above the circle swept, further from the axis than anything else: the view takes them in too.
   const above = Math.max(across / 2, ...labels.map((label) => label.at[2] - z + LABEL_OVER));
   return {
     y,
     z,
-    chuck: {
-      body: { from, to: 0, radius: chuck.diameter / 2 },
-      over: reach > 0 ? { from: 0, to: reach, radius: chuck.diameter / 2 } : null,
-    },
+    chuck: bodies
+      ? { body: bodies.first, over: null }
+      : { body: { from, to: 0, radius: chuck.diameter / 2 }, over: reach > 0 ? { from: 0, to: reach, radius: chuck.diameter / 2 } : null },
     tailstock: tail,
-    secondChuck,
+    secondChuck: bodies?.second ? { body: bodies.second, over: null } : secondChuck,
+    jaws,
     band,
     farBand,
     circle,

@@ -13,7 +13,7 @@ import { object, type Schema } from "./schema";
 
 /** The module's sizes, each with its words on the page. */
 const SIZES: Record<AxisSize, string> = {
-  jawsFace: "Jaws' face from X0, mm.",
+  jawsFace: "Jaws' tips from X0, mm.",
   chuckDiameter: "The circle the chuck sweeps as it turns with its jaws set on the bar, mm across. The default 50 is the chuck's body alone, not measured: no step is cut on the axis with neither this nor jaws typed. With jaws typed it is the chuck's body behind them.",
   tailstockDiameter: "Tailstock's body, mm across.",
   farChuckDiameter: "The circle a second chuck sweeps with its jaws set on the bar, mm across. Not typed: taken as the first chuck's, not measured, and no step is cut in a second chuck with neither this nor jaws typed.",
@@ -35,7 +35,7 @@ const JAWS =
 
 const FAR_END = 'What the module has at the bar\'s far end: "tailstock" (the default), "chuck" (a second chuck) or "none".';
 
-/** The sizes with no row in the settings yet, by the short name the page's question gives them; `unit` empty where it has none. */
+/** The sizes `SIZE_ROWS` has no row for, by the short name the page's question gives them; `unit` empty where it has none. */
 const UNSHOWN: Partial<Record<AxisSize, { label: string; unit: string }>> = {
   farChuckDiameter: { label: "Second chuck and jaws sweep", unit: "mm across" },
   jawsFrom: { label: "Jaws' inner end from the axis, nearest", unit: "mm" },

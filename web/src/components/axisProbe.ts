@@ -4,7 +4,7 @@
 import type { Project } from "../core/types";
 import { DEFAULT_SETUP, newStep } from "../state/model";
 
-export type MissingValue = "axisBelowTop" | "holder" | "inChuck";
+export type MissingValue = "axisBelowTop" | "holder" | "inChuck" | "backY" | "sweep" | "farSweep";
 
 /** Stand-ins for what is missing besides the value asked about: any the core takes, as it reads none of them here. */
 const AXIS_STAND_IN = 100;
@@ -12,6 +12,7 @@ const HOLDER_STAND_IN = 20;
 const BACK_STAND_IN = -20;
 const COLLET_STAND_IN = 10;
 const HOUSING_STAND_IN = 50;
+const SWEEP_STAND_IN = 60;
 const STEP_ID = "axis-line";
 
 /** The project the core is asked about, or null where the stock is on the bed or the value is there. */
@@ -22,13 +23,26 @@ export function lineProbe(project: Project, missing: MissingValue): { project: P
     axisBelowTop: machine.axis?.axisBelowTop === undefined,
     holder: machine.holderDiameter === undefined,
     inChuck: base.inChuck === undefined,
+    backY: machine.axis?.backY === undefined,
+    sweep: machine.axis?.jaws === undefined && machine.axis?.chuckDiameter === undefined,
+    farSweep: machine.axis?.jaws === undefined && machine.axis?.farEnd === "chuck" && machine.axis?.farChuckDiameter === undefined,
   };
   if (!lacks[missing]) return null;
   const step = { ...newStep("pocket", [], [], DEFAULT_SETUP), id: STEP_ID };
-  const axis = missing === "axisBelowTop" ? machine.axis : { ...machine.axis, axisBelowTop: machine.axis?.axisBelowTop ?? AXIS_STAND_IN, backY: machine.axis?.backY ?? BACK_STAND_IN };
-  const holderDiameter = missing === "inChuck" ? (machine.holderDiameter ?? HOLDER_STAND_IN) : machine.holderDiameter;
+  const sweeps = missing === "sweep" || missing === "farSweep";
+  let axis = machine.axis;
+  if (missing !== "axisBelowTop") {
+    const axisBelowTop = machine.axis?.axisBelowTop ?? AXIS_STAND_IN;
+    axis = { ...machine.axis, axisBelowTop, ...(missing === "backY" ? {} : { backY: machine.axis?.backY ?? BACK_STAND_IN }) };
+  }
+  // The first chuck's line is asked with the second's sweep known, and the other way round.
+  if (missing === "farSweep") axis = { ...axis, chuckDiameter: axis?.chuckDiameter ?? SWEEP_STAND_IN };
+  const holderDiameter = missing === "inChuck" || missing === "backY" || sweeps ? (machine.holderDiameter ?? HOLDER_STAND_IN) : machine.holderDiameter;
   const design = project.design && { ...project.design, regions: [], layers: undefined, models: undefined };
+  // A sweep's line comes after those of how the bar is held: said as held, and in the second chuck where there is one.
+  const two = machine.axis?.farEnd === "chuck";
+  const held = sweeps || missing === "backY" ? { ...base, inChuck: 0, ...(two ? { tailstock: true, inFarChuck: 0 } : { tailstock: false, inFarChuck: undefined }) } : base;
   // What else stands over the bit has no field's line here: stood in for where it is missing.
   const over = { holderDiameter, holderHeight: machine.holderHeight ?? COLLET_STAND_IN, spindleDiameter: machine.spindleDiameter ?? HOUSING_STAND_IN };
-  return { project: { ...project, design, steps: [step], tools: [], machine: { ...machine, ...over, axis } }, stepId: STEP_ID };
+  return { project: { ...project, base: held, design, steps: [step], tools: [], machine: { ...machine, ...over, axis } }, stepId: STEP_ID };
 }

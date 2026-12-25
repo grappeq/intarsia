@@ -2,13 +2,17 @@
 // how far it sticks out of the jaws and what its far end is on.
 
 import { useState } from "react";
+import { core } from "../core/client";
 import type { Design, Project } from "../core/types";
 import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
+import { startOnFace } from "../state/barBetween";
+import { heldAsked } from "../state/heldCache";
 import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
-import { useApp } from "../state/store";
+import { useApp, useDispatch } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
+import { JawBar } from "./JawFaces";
 import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
@@ -57,6 +61,15 @@ export function HeldFields() {
   // What the last change of the bar's shape made of its width, said while the bar is as that change left it.
   const [note, setNote] = useState<SwitchNote | null>(null);
   const axis = project.base.held === "axis";
+  const dispatch = useDispatch();
+  // A bar newly put on the axis starts on the face of the jaws the core offers.
+  const startFace = (after: AxisResult) => {
+    if (!("project" in after) || !after.project.machine.axis?.jaws) return;
+    core.call("jawsOnBar", heldAsked(after.project)).then(
+      (jaws) => jaws && dispatch({ type: "updateProject", update: (p) => (p.id === project.id ? startOnFace(p, jaws.startsOn) : p) }),
+      () => {},
+    );
+  };
   return (
     <>
       <Choice
@@ -66,7 +79,10 @@ export function HeldFields() {
           ["bed", "On the bed"],
           ["axis", "On the 4th axis"],
         ]}
-        onChange={(held) => hold((p) => holdOn(p, held))}
+        onChange={(held) => {
+          const refused = hold((p) => holdOn(p, held));
+          if (held === "axis" && !refused) startFace(holdOn(project, held));
+        }}
       />
       <Refused line={heldLine} />
       {axis && (
@@ -109,6 +125,8 @@ export function BarSizes(props: { design: Design; onDesign: (change: Partial<Des
     if ("refused" in made) return NOT_TAKEN;
     apply();
   };
+  // With a jaw typed the length follows the bar's one number (`JawBar`).
+  const jawTyped = project.base.held === "axis" && !!project.machine.axis?.jaws;
   const field = (size: BarSize) => {
     switch (size) {
       case "length":
@@ -123,7 +141,11 @@ export function BarSizes(props: { design: Design; onDesign: (change: Partial<Des
   };
   return (
     <>
-      <div className="row">{barSizes(project.base.bar === "round" ? "round" : "rectangular").map(field)}</div>
+      <div className="row">
+        {barSizes(project.base.bar === "round" ? "round" : "rectangular")
+          .filter((size) => !(jawTyped && size === "length"))
+          .map(field)}
+      </div>
       <Refused line={line ?? (refused?.of === project ? refused.line : null)} />
     </>
   );
@@ -199,6 +221,8 @@ export function BarBelow() {
   const [endLine, end] = useTried();
   const missing = useMissingLine(project, "inChuck");
   const far = farEndChoice(farEndOf(project.machine.axis));
+  const held = useMaterialHeld();
+  if (project.machine.axis?.jaws) return <JawBar />;
   return (
     <>
       <BarSide />
@@ -216,7 +240,9 @@ export function BarBelow() {
       </div>
       <Refused line={outLine ?? missing} />
       <Refused line={endLine} />
+      <Refused line={held?.swingWarning ?? null} />
       <p className="hint">{barNote(project.base.inChuck)}</p>
+      <p className="hint">No jaw typed: each chuck counts as one cylinder, as wide as its sweep.</p>
     </>
   );
 }

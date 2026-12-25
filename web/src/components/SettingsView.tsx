@@ -240,13 +240,13 @@ function MachinePage() {
         </Row>
       </Rows>
       <Rows title="Collet">
-        <Row label="Size" what="The collet, which grips the tool. Until its width is set, files do not say how far a bit must stick out." own={<MissingLine missing="holder" />}>
+        <Row label="Size" what="The collet, which grips the tool. Until its width is set, files do not say how far a bit must stick out. The 4th axis shows the same two sizes." own={<MissingLine missing="holder" />}>
           <span className="pair">
             <Num label="Collet width" unit="mm wide" optional min={SMALL} max={hold.holderDiameter.max} value={machine.holderDiameter} onChange={(v) => set({ holderDiameter: v })} />
             <Num label="Collet height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />
           </span>
         </Row>
-        <Row label="Housing above it" what="Needs the collet's height. Empty: as wide as the collet on the bed; on the 4th axis the Carvera Air's, 35 mm to the left and 45 to the right.">
+        <Row label="Housing above it" what="Needs the collet's height. Empty: as wide as the collet on the bed; on the 4th axis the two sides typed under 4th axis count first, then half of this, then the Carvera Air's.">
           <Num label="Housing width" unit="mm wide" optional disabled={machine.holderHeight === undefined} min={SMALL} max={hold.spindleDiameter.max} value={machine.spindleDiameter} onChange={(v) => set({ spindleDiameter: v })} />
         </Row>
         <Row label="Grips at least" what="The least of a bit that must be inside the collet. A file that needs a bit to stick out further is refused or flagged.">

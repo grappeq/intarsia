@@ -643,7 +643,7 @@ describe.skipIf(!built)("a second chuck at the far end, by an agent", () => {
       "Collet height (mm): not typed -> 20",
       "Housing width (mm): not typed -> 50",
       "Far end: default -> nothing",
-      "Jaws' face from X0 (mm): default -> 44",
+      "Jaws' tips from X0 (mm): default -> 44",
       "Chuck and jaws sweep (mm across): default -> 60",
       "Tailstock's body (mm across): default -> 40",
       "Second chuck and jaws sweep (mm across): default -> 70",

@@ -23,7 +23,13 @@ export function Num(p: { label: string; value: number | undefined; /** May give 
   const [off, setOff] = useState(false);
   const focused = useRef(false);
   // Plain decimal numbers only: no exponents, no hexadecimal, no "Infinity".
-  const parse = (t: string) => (t.trim() === "" ? undefined : /^\d+([.,]\d*)?$|^[.,]\d+$/.test(t.trim()) ? Number(t.trim().replace(",", ".")) : NaN);
+  // A minus is taken only where the field's least is below 0.
+  const signed = p.min !== undefined && p.min < 0;
+  const parse = (t: string) => {
+    const typed = t.trim();
+    const bare = signed ? typed.replace(/^-/, "") : typed;
+    return typed === "" ? undefined : /^\d+([.,]\d*)?$|^[.,]\d+$/.test(bare) ? Number(typed.replace(",", ".")) : NaN;
+  };
   // Follow changes from elsewhere (a suggestion taken, the diameter changed) unless the text already says the same.
   useEffect(() => {
     // Not while it is typed in: a value rounded on its way round must not rewrite the text under the cursor.
