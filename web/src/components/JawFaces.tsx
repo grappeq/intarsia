@@ -165,8 +165,8 @@ export function JawBar() {
           </div>
         )}
       </div>
-      {/* The core's line asks what sticks out of the jaws: with two chucks the field asks something else. */}
-      <Warn line={refused?.of === project ? refused.line : missing !== null && two ? "The material between the chucks is not said: no step is cut on the axis." : missing} />
+      {/* The core's line asks what sticks out of the jaws: with two chucks the field asks something else, empty too where only the second chuck's stretch is not said. */}
+      <Warn line={refused?.of === project ? refused.line : two ? (number === null ? "The material between the chucks is not said: no step is cut on the axis." : null) : missing} />
       <StaleLine stale={stale} put={tried} />
       <Warn line={held?.swingWarning} />
       {jaws && (
@@ -209,7 +209,9 @@ export function JawBar() {
                   A caliper across the jaws, from the tips back, reads <b>{jaws.readings.map(hundredth).join(", ")}</b> mm
                 </span>
               </label>
-              {!jaws.checked && <Warn line="Not ticked: no file for this bar." />}
+              {current && !jaws.checked && (
+                <Warn line={project.base.jawsChecked ? "The tick was for another jaw, face or bar: no file until it is measured again." : "Not ticked: no file for this bar."} />
+              )}
             </>
           )}
         </>

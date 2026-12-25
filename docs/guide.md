@@ -1851,7 +1851,11 @@ in each chuck is what the jaws let in (to the chuck's face, or reversed to the s
 and the bar's length follows. **How the jaws hold it** is a picture to tap for each way the jaw can
 grip; a bar newly put on the axis starts on the only one that can hold it, else the usual way. Under
 them stand the caliper's readings with their tick, and the bar in the jaws drawn to scale, with the
-walls at the jaws' tips and the line the housing stays above.
+walls at the jaws' tips and the line of what the jaws and the chuck sweep.
+
+A change of the machine changes no bar. Where a bar no longer fits it (the far end changed, the
+jaws removed or changed), its panel says so in a line with a button that puts it right and says how
+long that leaves the bar; typing the shown number again does it too.
 
 Y0 and Z0 are on the axis and X0 is by the headstock, so there is no work origin to
 pick. A bar too long for the module is refused, and so is the switch while the list
@@ -1864,8 +1868,8 @@ list and a turn's panel say a round bar's size as how long it is and how far acr
 50 across".
 
 A module may have a second chuck in the tailstock's place: **Far end** in the machine's settings.
-With no jaw typed the bar has no field for how much of it that chuck holds (`stock_set`,
-`inFarChuck`). A project opened here takes this browser's machine, not the one in its file. On a
+With no jaw typed, **In the second chuck's jaws** says how much of the bar that chuck holds
+(`stock_set`, `inFarChuck`). A project opened here takes this browser's machine, not the one in its file. On a
 machine with a second chuck a bar is cut only where its far end is held in it, and a bar that
 says how much is in a second chuck only where the machine has one; otherwise each step that cuts
 says why.
@@ -1983,6 +1987,7 @@ is loose.
 **For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock`, `inFarChuck`,
 `heldOn` (`tip`, `inner`, `outer`, `outermost`) and `jawsChecked`, the readings you gave it: it is
 not to pass the ones the page works out. The page ticks them for the jaw typed now, the face and the bar.
+A bar put on the axis with no `heldOn` starts on the same face as in the page.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
 looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).
 `project_get` says how the bar is held (`holding`), each step's `angle`, and the `angle` of a

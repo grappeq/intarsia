@@ -17,6 +17,7 @@ import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, ty
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
 import "./barFields.css";
+import "./jaws.css";
 
 /** A change of the bar, and the line it was refused with: said until the project changes. */
 function useTried(): [string | null, (change: (project: Project) => AxisResult) => typeof NOT_TAKEN | void] {
@@ -226,7 +227,7 @@ export function BarBelow() {
   return (
     <>
       <BarSide />
-      <div className="row bar-row">
+      <div className={farEnd === "chuck" ? "row bar-row two-chucks" : "row bar-row"}>
         <NumberField deferred optional label="Sticks out of the jaws" unit="mm" value={sticksOut(project) ?? undefined} retake={stale !== null} onChange={(v) => out((p) => setSticksOut(mended(p), v))} />
         {farEnd === "chuck" && (
           <NumberField

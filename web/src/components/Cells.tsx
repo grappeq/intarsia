@@ -1,7 +1,7 @@
 // Fields that sit in a cell of a sheet or a table: no label of their own
 // beside them, sized by the cell.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { round6 } from "../state/feedsView";
 import { commitNumber, entryKind } from "./numberEntry";
 
@@ -24,6 +24,8 @@ export function Num(p: { label: string; value: number | undefined; /** May give 
   const focused = useRef(false);
   // Typed in since it was last taken: a field left untouched hands nothing over, `retake` or not.
   const dirty = useRef(false);
+  // The browser's own event: React's `onChange` is not called where the same number is put over itself, which is typed all the same.
+  const typedIn = useCallback((input: HTMLInputElement | null) => input?.addEventListener("input", () => (dirty.current = true)), []);
   // Plain decimal numbers only: no exponents, no hexadecimal, no "Infinity".
   // A minus is taken only where the field's least is below 0.
   const signed = p.min !== undefined && p.min < 0;
@@ -75,6 +77,7 @@ export function Num(p: { label: string; value: number | undefined; /** May give 
           if (usable && !p.deferred) p.onChange(n);
         }}
         onFocus={() => (focused.current = true)}
+        ref={typedIn}
         onKeyDown={(e) => {
           // Enter must not save a sheet whose field shows something that was not kept.
           if (e.key === "Enter" && bad) e.preventDefault();

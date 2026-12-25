@@ -75,6 +75,16 @@ describe("the bar's panel", () => {
     expect(panel({ ...made, base: { ...made.base, heldOn: undefined } }, said)).toContain("Put it so: the bar becomes 136 mm long");
   });
 
+  it("says the number between the chucks is missing where only the second chuck's stretch is not said", () => {
+    expect(panel(project({ jaws, farEnd: "chuck" }, { inFarChuck: undefined }), said)).toContain("The material between the chucks is not said");
+  });
+
+  it("says why where readings ticked before no longer count", () => {
+    const ticked = { jawsChecked: { readings: [32, 46, 64], of: { jaws, heldOn: "tip" as const, at: 10, bar: { diameter: 20 } } } };
+    expect(panel(project({ jaws, farEnd: "chuck" }, ticked), said)).toContain("The tick was for another jaw, face or bar");
+    expect(panel(project({ jaws, farEnd: "chuck" }), said)).toContain("Not ticked: no file for this bar.");
+  });
+
   it("draws the line of what is swept from the core's radii, the chuck's body with them", () => {
     const html = panel(project({ jaws, farEnd: "tailstock" }, { inFarChuck: undefined }), said);
     expect(html).toContain("L-34 -40");

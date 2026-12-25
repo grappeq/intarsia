@@ -154,3 +154,22 @@
   padding: 3px 6px;
   font-size: 12px;
 }
+
+/* The height's picture stands taller than a line: its row's words are beside its middle, not under it. */
+.axis-settings tr:has(.axis-height) > * {
+  vertical-align: middle;
+}
+.axis-settings > .hint {
+  padding: 4px 12px 8px;
+  margin: 0;
+}
+
+/* With no jaw typed and two chucks the row has two fields: what the far end is on goes under them, in one piece. Not the grid a row
+ * with a hint is laid out in. */
+.row.bar-row.two-chucks,
+.row.bar-row.two-chucks:has(> .field > .hint) {
+  display: flex;
+}
+.row.bar-row.two-chucks > .field:has(.seg) {
+  flex-basis: 100%;
+}

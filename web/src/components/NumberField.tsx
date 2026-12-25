@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fmt } from "../state/model";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
@@ -51,6 +51,8 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
   const [invalid, setInvalid] = useState(false);
   // Typed in since it was last taken: a field left untouched hands nothing over, `retake` or not.
   const dirty = useRef(false);
+  // The browser's own event: React's `onChange` is not called where the same number is put over itself, which is typed all the same.
+  const typedIn = useCallback((input: HTMLInputElement | null) => input?.addEventListener("input", () => (dirty.current = true)), []);
 
   // Follow outside changes (another project opened, a reset) unless the user is mid-edit.
   useEffect(() => {
@@ -110,6 +112,7 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
           disabled={disabled}
           readOnly={readOnly}
           onChange={(e) => change(e.target.value)}
+          ref={typedIn}
           onFocus={onFocusChange && (() => onFocusChange(true))}
           onBlur={() => {
             onFocusChange?.(false);
