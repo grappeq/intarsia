@@ -158,7 +158,7 @@ export function makeWorld(wasm: Wasm, k: OcctKernel, files: Record<string, Uint8
   };
   /** The shapes the app has of a part of `project`, of each face and angle its list asks for, as `featuresBoth` in live.ts. */
   const find = async (part: ReadPart, model: PlacedModel, project: Project): Promise<Found> => {
-    const faces = await withFacesFound(faceOf(part, model, project, "top"), facesAsked(project).map((face) => [face, async () => faceOf(part, model, project, face)] as const));
+    const faces = await withFacesFound(faceOf(part, model, project, "top"), facesAsked(project).map((face) => [face, async () => faceOf(part, model, project, face)] as const), project.base.held === "axis");
     return withAnglesFound(faces, anglesAsked(project).map((angle) => [angle, async () => angleOf(part, model, project, angle)] as const));
   };
 

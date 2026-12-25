@@ -87,7 +87,9 @@ fn the_same((axis, bed): (Project, Project)) -> (Project, Timeline) {
     for (a, b) in a.steps.iter().zip(&b.steps) {
         let id = &a.step_id;
         assert_eq!((&a.against, &a.cut_loose, &a.short_of, &a.tabs_held), (&b.against, &b.cut_loose, &b.short_of, &b.tabs_held), "{id}");
-        assert_eq!((&a.warnings, a.feed_minutes, a.air_minutes), (&b.warnings, b.feed_minutes, b.air_minutes), "{id}");
+        // On the axis the side is a face, where by hand it is an edge.
+        let warnings: Vec<String> = b.warnings.iter().map(|w| w.replace("back edge as it stands", "back face as it stands").replace("front edge as it stands", "front face as it stands")).collect();
+        assert_eq!((&a.warnings, a.feed_minutes, a.air_minutes), (&warnings, b.feed_minutes, b.air_minutes), "{id}");
     }
     assert_eq!(a.snapshots, b.snapshots);
     (axis, a)

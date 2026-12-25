@@ -110,7 +110,7 @@ async function featuresBoth(part: ReadPart, model: PlacedModel): Promise<Found> 
   const top = await featuresNoted(part, model);
   const project = host()?.state().project;
   const faces = project?.design ? facesAsked(project) : [];
-  const found = await withFacesFound(top, project ? faces.map((face) => [face, () => faceNoted(part, model, project, face)] as const) : []);
+  const found = await withFacesFound(top, project ? faces.map((face) => [face, () => faceNoted(part, model, project, face)] as const) : [], project?.base.held === "axis");
   const angles = project?.design ? anglesAsked(project) : [];
   return withAnglesFound(found, project ? angles.map((angle) => [angle, () => angleNoted(part, model, project, angle)] as const) : []);
 }

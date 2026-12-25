@@ -177,7 +177,7 @@ fn a_turn_to_the_slant_the_bar_is_at_begins_no_side() {
 fn shapes_wait_at_a_slant_with_their_reason_and_not_after_it() {
     let p = turned_bar(vec![to("t", 30.0), pocket("drawn", DRAWN, 2.0), pocket("part", BACK, 2.0), facing("f", 1.0), to("0", 0.0), pocket("back at 0", DRAWN, 2.0), to("90", 90.0), pocket("at 90", BACK, 2.0)]);
     let drawn = "Drawn shapes are not cut with the bar turned to 30° yet: they are cut with it at 0° or at 180°. Move the step to such a side.";
-    let part = "Its shapes are the part's seen from the back edge, and here the bar is turned to 30°: choose the part's shapes seen with the bar turned to 30°, or move the step.";
+    let part = "Its shapes are the part's seen from the back face, and here the bar is turned to 30°: choose the part's shapes seen with the bar turned to 30°, or move the step.";
     for (index, why) in [(1, drawn), (2, part)] {
         assert_eq!(refusals(&p, index), [why]);
         assert_eq!(step_refusals(&p, index), [why]);
@@ -188,10 +188,10 @@ fn shapes_wait_at_a_slant_with_their_reason_and_not_after_it() {
         assert!(step_refusals(&p, index).is_empty(), "{index}: {:?}", step_refusals(&p, index));
         assert!(refusals(&p, index).is_empty(), "{index}: {:?}", refusals(&p, index));
     }
-    // Back at 90 drawn shapes are refused as on any edge.
+    // Back at 90 drawn shapes are refused too, with no edge named.
     let mut wrong = p.clone();
     wrong.steps[7] = pocket("at 90", DRAWN, 2.0);
-    assert!(step_refusals(&wrong, 7)[0].starts_with("An edge has no page to draw on yet"));
+    assert_eq!(step_refusals(&wrong, 7), ["Drawn shapes are not cut with the bar turned to 90° yet: they are cut with it at 0° or at 180°. Choose the part's shapes of this side, which can be cut, or move the step."]);
 }
 
 /// The project at a slant: the page and the thickness of the box round the

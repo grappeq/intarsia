@@ -79,7 +79,7 @@ fn a_drawn_engraving_is_cut_on_its_line_at_0_and_180() {
             let p = drawn(section, true, 60.0, vec![to("t", degrees), of_kind("engraving")]);
             let why = build(&p, "engraving", Part::Pocket).map(|b| b.gcode).unwrap_err();
             let [why] = why.as_slice() else { panic!("{why:?}") };
-            assert!(why.contains(if degrees % 90.0 == 0.0 { "drawn shapes are not cut with the" } else { "Drawn shapes are not cut with the bar turned to" }), "{why}");
+            assert!(why.contains("Drawn shapes are not cut with the bar turned to"), "{why}");
         }
     }
 }

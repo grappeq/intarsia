@@ -377,6 +377,8 @@ pub(crate) struct Kept<'m> {
     grid: Option<Grid>,
     /// The list has a slant, and its stock is laid from the axis.
     has_slant: bool,
+    /// The stock is a bar on the 4th axis: its sides are faces in words.
+    on_axis: bool,
     /// Of each stretch, how the material lies; of each step, its stretch.
     lyings: Vec<Lying>,
     stretches: Vec<usize>,
@@ -450,7 +452,8 @@ pub(crate) fn seen<'m>(cache: &mut Seen, project: &Project, checked: &[(u32, &st
     // under the key of the list it came from.
     cache.maps = used;
     let grid = checked.first().map(|(_, _, map)| map.grid());
-    Kept { size, grid, has_slant: crate::turn::has_slant(project), lyings, stretches, up, below }
+    let on_axis = project.base.held.on_axis();
+    Kept { size, grid, has_slant: crate::turn::has_slant(project), on_axis, lyings, stretches, up, below }
 }
 
 impl<'m> Kept<'m> {
@@ -621,7 +624,7 @@ impl<'a> Sides<'a> {
         }
         let lie = self.lie(now);
         if crate::turn::unbuilt::on_edge(lie) {
-            format!(" on {} as it stands", lie.up().words())
+            format!(" on {} as it stands", lie.up().words_held(self.kept.on_axis))
         } else {
             String::new()
         }

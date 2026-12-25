@@ -9,6 +9,7 @@ import { isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
+import { isOnAxis } from "./axis";
 import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns, pageSaid, SLANT_MEANING } from "./between";
 import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
 import { sidesNotMade, type NotMade } from "../model/sidesNotMade";
@@ -56,7 +57,7 @@ function byStep(found: (Found & { stepId: string }) | null | undefined, project:
     stepId: found.stepId,
     step: project.steps.find((s) => s.id === found.stepId)?.name ?? found.stepId,
     ...(side ? { side: side.side } : {}),
-    ...(said.at && pageSaid(side) ? { atIsOn: pageSaid(side) } : {}),
+    ...(said.at && pageSaid(side, isOnAxis(project)) ? { atIsOn: pageSaid(side, isOnAxis(project)) } : {}),
   };
 }
 
@@ -67,7 +68,7 @@ function looseAs(loose: PartChecked["cutLoose"], project: Project, result: Stock
   return {
     stepId: loose.stepId,
     step: project.steps.find((s) => s.id === loose.stepId)?.name ?? loose.stepId,
-    ...(Array.isArray(loose.at) && usable(loose.at[0]) && usable(loose.at[1]) ? { at: [r3(loose.at[0]), r3(loose.at[1])], ...(side?.face === null ? { atIsOn: pageSaid(side) } : {}) } : {}),
+    ...(Array.isArray(loose.at) && usable(loose.at[0]) && usable(loose.at[1]) ? { at: [r3(loose.at[0]), r3(loose.at[1])], ...(side?.face === null ? { atIsOn: pageSaid(side, isOnAxis(project)) } : {}) } : {}),
     ...(usable(loose.area) ? { area: r3(loose.area) } : {}),
   };
 }
@@ -137,15 +138,15 @@ export function shapesAs(all: ShapeJudged[], project: Pick<Project, "design">) {
 }
 
 /** What the stock holds over a part at some point of the list; `side` the side of the step it is told after. */
-function heldAs(held: Compared | undefined, side: StepSide | null | undefined) {
+function heldAs(held: Compared | undefined, side: StepSide | null | undefined, onAxis: boolean) {
   if (!held) return {};
-  return { left: placeAs(held.left, side), leftSloped: placeAs(held.leftSloped, side), cutInto: placeAs(held.cutInto, side) };
+  return { left: placeAs(held.left, side, onAxis), leftSloped: placeAs(held.leftSloped, side, onAxis), cutInto: placeAs(held.cutInto, side, onAxis) };
 }
 
 /** A found place as `foundAs` says it, with `atIsOn` where its step is cut with an edge up or at a slant: the place is then on that page. */
-function placeAs(found: Found | null | undefined, side: StepSide | null | undefined) {
+function placeAs(found: Found | null | undefined, side: StepSide | null | undefined, onAxis: boolean) {
   const said = foundAs(found);
-  return said && said.at && pageSaid(side) ? { ...said, atIsOn: pageSaid(side) } : said;
+  return said && said.at && pageSaid(side, onAxis) ? { ...said, atIsOn: pageSaid(side, onAxis) } : said;
 }
 
 /** What a step at a slant is told where the core names the part as not checked on its side. */
@@ -266,8 +267,8 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
       name: modelName(result, project, a.model),
       says: heldSays(a.held, a.cutInto, uncheckedAtSlant(result, project, a.model, step.side)),
       ...(side ? { side: side.side } : {}),
-      ...heldAs(a.held, side),
-      cutIntoByThisStep: placeAs(a.cutInto, side),
+      ...heldAs(a.held, side, isOnAxis(project)),
+      cutIntoByThisStep: placeAs(a.cutInto, side, isOnAxis(project)),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };
@@ -288,7 +289,7 @@ export function describeLastStep(result: StockTimeline, project: Project, at: nu
       step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
       ...(side ? { side: side.side } : {}),
       // Null would read as nothing taken, which is not known of a side not checked.
-      ...(!a.cutInto && uncheckedAtSlant(result, project, a.model, step.side) ? { says: uncheckedAtSlant(result, project, a.model, step.side) } : { tookOutOfThePart: placeAs(a.cutInto, side) }),
+      ...(!a.cutInto && uncheckedAtSlant(result, project, a.model, step.side) ? { says: uncheckedAtSlant(result, project, a.model, step.side) } : { tookOutOfThePart: placeAs(a.cutInto, side, isOnAxis(project)) }),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };

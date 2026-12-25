@@ -88,8 +88,15 @@ export function lookStatus(look: Look, seen: Seen | null | undefined, bar: BarSh
   return seen === null ? "No view of that face is kept here: work the stock out again." : "Looking at it from that face…";
 }
 
-/** Why "Compare with the part" is greyed in a view: a view of an angle comes with no difference from the parts. */
-export const notComparedWords = (view: Seen | null | undefined): string | undefined => (view?.page ? "not from an angle" : undefined);
+/**
+ * Why "Compare with the part" is greyed in a view, or undefined where the colours can be drawn. A view of an angle, and on the axis
+ * (`bar`) a face's view too, comes with no difference from the parts. A round bar's face views are named by their angles.
+ */
+export function notComparedWords(view: Seen | null | undefined, bar?: BarShape): string | undefined {
+  if (!view) return undefined;
+  if (view.page || bar === "round") return "not from an angle";
+  return bar ? "not from a face" : undefined;
+}
 
 /**
  * The line of the stock's detail in a list with a slant: how much fuller than it is the stock may be said, about a cell and a half of the

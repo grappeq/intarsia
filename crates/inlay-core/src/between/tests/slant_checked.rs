@@ -233,7 +233,7 @@ fn the_words_after_a_place_of_a_slant_say_the_angle() {
     let mut cache = Seen::default();
     let kept = crate::between::seen(&mut cache, &p, &checked, &edges);
     let sides = kept.sides(&checked);
-    assert_eq!([0, 1, 2, 3].map(|now| sides.page_said(now)), ["", " with the bar turned to 22.5°", " on the back edge as it stands", ""]);
+    assert_eq!([0, 1, 2, 3].map(|now| sides.page_said(now)), ["", " with the bar turned to 22.5°", " on the back face as it stands", ""]);
     assert_eq!(sides.point(1, [3.254, 7.5]), [3.25, 7.5]);
     assert!(sides.checks(1) && !sides.missing(1, 0));
 }

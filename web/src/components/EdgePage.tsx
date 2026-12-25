@@ -172,9 +172,13 @@ export function EdgePage({ design, face, slant }: { design: Design; face: Face; 
       <p className="edge-page-size muted">
         {slant?.size ? slantSize(slant.size, bar!) : pageSize(page, bar)}
       </p>
-      {why.map((line) => (
-        <p key={line} className="hint warn">{line}</p>
-      ))}
+      {why.length > 0 && (
+        <div className="edge-page-why">
+          {why.map((line) => (
+            <p key={line} className="hint warn">{line}</p>
+          ))}
+        </div>
+      )}
       {slant && why.length === 0 && shapes.length === 0 && (design.models ?? []).length > 0 && <p className="edge-page-size muted">No shapes at {slant.angle}° yet.</p>}
     </div>
   );

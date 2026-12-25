@@ -4,9 +4,10 @@
 
 import type { Face, Found, Joint, LastCut, LeftBetween, PartChecked, Project, StockTimeline, TimelineStep } from "../core/types";
 import { BESIDE_BREAK, furthest, PERHAPS, thinnestBesideBreak } from "../model/between";
-import { faceShort } from "../model/lie";
+import { pageName } from "../model/edgeView";
 import { isEdgeFace } from "../model/shapeFaces";
 import { coreAngle } from "../model/slant";
+import { isOnAxis } from "./axis";
 import { NONE_NOT_MADE, type NotMade } from "../model/sidesNotMade";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -20,11 +21,11 @@ export const BETWEEN_MEANING =
 export const SLANT_MEANING =
   " A side at a slant has `angle` and no face, and its places are not in the drawing's frame either: they are on the page of the bar as it lies turned to that angle (X along the bar from its left end, Y to the back from the front of the bar as it is seen there, mm), and atIsOn beside one says so.";
 
-/** The page a place of a side is on, where that is not the drawing's frame: an edge's, or at a slant that of the bar turned to the side's angle. Null else. */
-export function pageSaid(side: { face?: Face | null; angle?: number } | null | undefined): string | null {
+/** The page a place of a side is on, where that is not the drawing's frame: an edge's (on the 4th axis a face of the bar, as the screen says it), or at a slant that of the bar turned to the side's angle. Null else. */
+export function pageSaid(side: { face?: Face | null; angle?: number } | null | undefined, onAxis: boolean): string | null {
   if (!side) return null;
   if (side.face === null) return `the page of the bar ${side.angle === undefined ? "at a slant" : `turned to ${coreAngle(side.angle)}°`}`;
-  return side.face && isEdgeFace(side.face) ? `the ${faceShort(side.face)}'s page` : null;
+  return side.face && isEdgeFace(side.face) ? pageName(side.face, onAxis) : null;
 }
 
 /** Beside a thickness, how far it is said to and that it is perhaps cut through: nothing where it is exact. */
@@ -47,19 +48,19 @@ function stepName(project: Project, id: string): string {
 }
 
 /** A difference with where it is; `side` the side it was found on, which says the page `at` is on where that is not the drawing's frame. */
-function foundIn(found: Found | null | undefined, side?: { face?: Face | null; angle?: number }) {
+function foundIn(found: Found | null | undefined, project: Project, side?: { face?: Face | null; angle?: number }) {
   if (!found || !usable(found.most)) return null;
   const at = Array.isArray(found.at) && usable(found.at[0]) && usable(found.at[1]) ? [r3(found.at[0]), r3(found.at[1])] : null;
   return {
     most: r3(found.most),
     ...(at ? { at } : {}),
-    ...(at && pageSaid(side) ? { atIsOn: pageSaid(side) } : {}),
+    ...(at && pageSaid(side, isOnAxis(project)) ? { atIsOn: pageSaid(side, isOnAxis(project)) } : {}),
     ...(usable(found.area) ? { area: r3(found.area) } : {}),
   };
 }
 
 function worstIn(found: (Found & { stepId: string }) | null | undefined, project: Project, side: { face?: Face | null; angle?: number }) {
-  const said = foundIn(found, side);
+  const said = foundIn(found, project, side);
   return said && found ? { ...said, stepId: found.stepId, step: stepName(project, found.stepId) } : null;
 }
 
@@ -121,7 +122,7 @@ export function betweenAs(part: PartChecked, project: Project, notMade: NotMade 
             ...(side.notChecked ? { notChecked: true } : {}),
             tookOutByStepTiedToTheModel: worstIn(side.tied, project, side),
             tookOutByDrawnStep: worstIn(side.drawn, project, side),
-            ...(side.end ? { left: foundIn(side.end.left, side), leftSloped: foundIn(side.end.leftSloped, side), cutInto: foundIn(side.end.cutInto, side) } : {}),
+            ...(side.end ? { left: foundIn(side.end.left, project, side), leftSloped: foundIn(side.end.leftSloped, project, side), cutInto: foundIn(side.end.cutInto, project, side) } : {}),
             ...(side.places ? { placesLeft: { count: side.places.count, area: r3(side.places.area) } } : {}),
           })),
         }

@@ -316,7 +316,7 @@ fn a_shape_marked_lost_says_what_may_have_come_of_it() {
         }
     };
     lost(&mut p, &[hole]);
-    let one = format!("Shape {hole} was found before the part was moved or turned, or its file replaced. Write the part's shapes anew, or take it out of the step.");
+    let one = format!("Shape {hole} was found before the bar was changed, the part moved or turned, or its file replaced. Write the part's shapes anew, or take it out of the step.");
     assert_eq!(refused(&p), [one.clone()]);
     p.design.as_mut().unwrap().models[0].at[1] += 3.0;
     assert_eq!(refused(&p), [one]);
@@ -328,7 +328,7 @@ fn a_shape_marked_lost_says_what_may_have_come_of_it() {
     let (a, b) = (hole.min(clear), hole.max(clear));
     assert_eq!(
         refused(&with(&p, vec![turn_to("t", 30.0), cut])),
-        [format!("Shapes {a} and {b} were found before the part was moved or turned, or its file replaced. Write the part's shapes anew, or take them out of the step.")]
+        [format!("Shapes {a} and {b} were found before the bar was changed, the part moved or turned, or its file replaced. Write the part's shapes anew, or take them out of the step.")]
     );
     // Of a part that is gone there is nothing to write anew.
     let mut p = with(&p, vec![turn_to("t", 30.0), clearing(&p)]);

@@ -367,5 +367,8 @@ fn a_width_alone_gives_the_files_it_gave() {
     p.tools[0].flute_length = None;
     let t = timeline(&p).unwrap();
     texts.extend(t.files.iter().map(|file| file.built.as_ref().map(|built| format!("{}{:?}", built.gcode, built.stick_out)).unwrap()));
-    assert_eq!((texts.len(), hash(&texts)), (263, 0xaa1c_2add_01a8_1350));
+    // The header of that core said "deep" of the bar's width: nothing else of
+    // a file differs from its.
+    let as_then: Vec<String> = texts.iter().map(|t| t.replace(" mm long, 44.03 wide, ", " mm long, 44.03 deep, ")).collect();
+    assert_eq!((texts.len(), hash(&as_then)), (263, 0xaa1c_2add_01a8_1350));
 }
