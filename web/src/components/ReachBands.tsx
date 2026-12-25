@@ -87,7 +87,7 @@ export function useReach(flat: boolean): Reach {
 }
 
 const HELP_TEXT =
-  "Across the bar, where the bit's middle cannot go, or goes less deep than in the middle. \"to 6\": up to 6 mm deep there, below the top of the bar. The edge of the bit reaches half its width further than its middle. The outlined shapes are a first look: what holds is the step's own check when its file is made. A mark is taken from a shape's outer box, so a ring or a turned shape near a jaw may be marked though its file builds.";
+  "Across the bar, where the bit's middle cannot go, or goes less deep than in the middle. \"to 6\": up to 6 mm deep there, below the top of the bar. The edge of the bit reaches half its width further than its middle. The outlined shapes are a first look: what holds is the step's own check when its file is made. A mark is taken from a shape's outer box, a drilling's from its hole, so a ring or a turned shape near a jaw may be marked though its file builds.";
 
 /** The switch, with the drawing's other view controls. */
 export function ReachSwitch({ reach }: { reach: Reach }) {

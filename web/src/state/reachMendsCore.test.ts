@@ -153,15 +153,37 @@ describe.skipIf(!built)("a hole drilled right through", () => {
   });
 });
 
-describe.skipIf(!built)("a drilling the core cannot say the holes of", () => {
-  it("is not marked, and says the shapes are not checked, with the core's line", async () => {
+describe.skipIf(!built)("a drilling the build refuses", () => {
+  const TOO_DEEP = 'The cut is 25 mm deep but the stock is only 20 mm thick. To cut right through, choose "through the stock".';
+
+  it("is marked at its hole in the core's line, where it is too deep and not through", async () => {
     const p = bar({ type: "drill", depth: 25, toolId: "d" }, [drill], [square(90)]);
+    expect(refusal(p)).toContain("stock is only");
     const got = await answer(p);
-    expect(got.said).toEqual({
-      marked: [],
-      line: "Shapes are not checked: The cut is 25 mm deep but the stock is only 20 mm thick.",
-      detail: 'The cut is 25 mm deep but the stock is only 20 mm thick. To cut right through, choose "through the stock".',
-    });
+    expect(got.said).toEqual({ marked: [1], line: "Shape 1: The cut is 25 mm deep but the stock is only 20 mm thick.", detail: TOO_DEEP });
+  });
+
+  it("is marked at every hole, one in the open and one past the wall by the jaws", async () => {
+    const got = await answer(bar({ type: "drill", depth: 25, toolId: "d" }, [drill], [square(90), square(31)]));
+    expect(got.said).toMatchObject({ marked: [1, 2], line: "Shapes 1, 2: The cut is 25 mm deep but the stock is only 20 mm thick." });
+  });
+
+  it("is marked in the core's line where its tool drills none", async () => {
+    const ball = tool("b", { name: "Ball 6", kind: "ball_end", fluteLength: 25 });
+    const p = bar({ type: "drill", depth: 8, toolId: "b" }, [ball], [square(90)]);
+    const why = refusal(p);
+    const got = await answer(p);
+    expect(got.said.marked).toEqual([1]);
+    expect(why).toContain(got.said.detail);
+    expect(got.said.line).toBe('Shape 1: "Ball 6" is a ball end mill, which leaves a round bottom.');
+  });
+
+  it("says the shapes are not checked, with the core's line, where it has no shape to drill", async () => {
+    const p = bar({ type: "drill", depth: 8, toolId: "d" }, [drill]);
+    const got = await answer(p);
+    expect(got.said.marked).toEqual([]);
+    expect(got.said.line).toBe("Shapes are not checked: The operation has no shapes.");
+    expect(got.said.detail).toMatch(/^The operation has no shapes\./);
   });
 });
 
