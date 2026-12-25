@@ -7,8 +7,9 @@
 //! worst, over the axis, as a move that stays there, and it is held to all that
 //! every other move of a file is: the walls and the places
 //! ([`Places::too_near`]), and through how far the bit sticks out the collet and
-//! the housing over them ([`crate::stick_out::OnAxis::keep_off`]). Nothing of
-//! how high the machine's own Z goes is asked.
+//! the housing over them ([`crate::stick_out::OnAxis::keep_off`]). How high the
+//! machine's own Z goes is not known: a bit that sticks out too far to be lifted
+//! to that height is the machine's own limit to stop.
 
 use super::Places;
 use crate::gcode::{Crossing, Segment};

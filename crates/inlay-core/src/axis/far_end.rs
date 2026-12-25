@@ -12,7 +12,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{module_of, said, Bar, Module, Widest};
+use super::{module_of, said, Bar, Module};
 use crate::project::Project;
 
 /// What the module has at the far end, as `machine.axis.farEnd` says it.
@@ -57,11 +57,11 @@ pub const NOT_IN_SECOND_CHUCK: &str = "The machine's settings have a second chuc
 /// What stands at the far end of `bar` on `module`, and how wide it sweeps or
 /// is, mm. None where the bar's far end is free, which beside a second chuck
 /// [`unsaid`] refuses, or the machine has nothing there.
-pub(super) fn standing(bar: &Bar, module: &Module) -> Option<(Widest, f64)> {
+pub(super) fn standing(bar: &Bar, module: &Module) -> Option<(FarEnd, f64)> {
     match module.far_end {
         _ if !bar.tailstock => None,
-        FarEnd::Tailstock => Some((Widest::Tailstock, module.tailstock_diameter)),
-        FarEnd::Chuck => Some((Widest::SecondChuck, module.far_chuck_diameter)),
+        FarEnd::Tailstock => Some((FarEnd::Tailstock, module.tailstock_diameter)),
+        FarEnd::Chuck => Some((FarEnd::Chuck, module.far_chuck_diameter)),
         FarEnd::Nothing => None,
     }
 }
@@ -69,7 +69,7 @@ pub(super) fn standing(bar: &Bar, module: &Module) -> Option<(Widest, f64)> {
 /// Whether the bar of `project` is held by a second chuck. Not on the bed.
 pub(super) fn in_two_chucks(project: &Project) -> bool {
     let at = project.base.held.bar().and_then(|bar| standing(bar, &module_of(project)));
-    matches!(at, Some((Widest::SecondChuck, _)))
+    matches!(at, Some((FarEnd::Chuck, _)))
 }
 
 /// Why no step is cut on the bar of `project` for what holds its far end, in

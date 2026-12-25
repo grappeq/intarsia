@@ -94,7 +94,7 @@ fn beside(end: End, side: (f64, u32), off: f64, out: f64, housing: Typed) -> Pro
 }
 
 fn least(p: &Project) -> f64 {
-    one(&build(p, "cut", Part::Pocket).unwrap().stick_out).0.unwrap()
+    one(&build(p, "cut", Part::Pocket).unwrap().stick_out).0.unwrap_or(0.0)
 }
 
 /// With the bit no longer than its cut asks, `reach` and the 2 kept is the
@@ -105,7 +105,7 @@ fn reaches_to(end: End, housing: Typed, reach: f64) {
         let what = format!("{end:?} {housing:?} {side:?}");
         let p = beside(end, side, reach + 2.0, 6.0, housing);
         let built = build(&p, "cut", Part::Pocket).unwrap_or_else(|why| panic!("{what}: {why:?}"));
-        assert_eq!(one(&built.stick_out), (Some(0.0), Some(6.0), true), "{what}");
+        assert_eq!(one(&built.stick_out), (None, Some(6.0), true), "{what}");
         assert_eq!(built.gcode, build(&p, "cut", Part::Pocket).unwrap().gcode, "{what}");
         let t = timeline(&p).unwrap();
         assert!(t.steps[1].errors.is_empty() && t.files[0].complete && t.files[0].problems.is_empty(), "{what}: {:?} {:?}", t.steps[1].errors, t.files[0].problems);
@@ -191,7 +191,7 @@ fn at_a_slant_each_side_is_asked_of_its_own_end() {
             p.validate().unwrap();
             let built = build(&p, "f", Part::Pocket).unwrap();
             assert_eq!(built.gcode, build(&p, "f", Part::Pocket).unwrap().gcode);
-            one(&built.stick_out).0.unwrap()
+            one(&built.stick_out).0.unwrap_or(0.0)
         };
         let (s, c) = f64::to_radians(degrees).sin_cos();
         let over = (SIZE[1] * s.abs() + SIZE[2] * c.abs()) / 2.0 - 2.0;
@@ -209,7 +209,7 @@ fn at_a_slant_each_side_is_asked_of_its_own_end() {
 
 /// On the way over the bar to the back each side stands for itself, as on every
 /// other move: the left with the 2 kept off the first chuck, the right off the
-/// second. It would be 77 over the axis, where the bit is lifted to 60 at the most.
+/// second. It would be 77 over the axis, for which the bit is to stick out 45.2, and has 44 to give.
 #[test]
 fn over_the_bar_to_the_back_each_side_stands_for_itself() {
     for (housing, left, right) in [
@@ -218,9 +218,9 @@ fn over_the_bar_to_the_back_each_side_stands_for_itself() {
         ([None, None, None], 35.0, 45.0),
         ([Some(66.0), Some(LEFT), None], LEFT, 33.0),
     ] {
-        let mut p = beside(Second, SIDES[0], 20.0, 50.0, housing);
+        let mut p = beside(Second, SIDES[0], 20.0, 44.0, housing);
         let axis = p.machine.axis.as_mut().unwrap();
-        (axis.chuck_diameter, axis.far_chuck_diameter, axis.axis_below_top) = (Some(150.0), Some(150.0), Some(60.0));
+        (axis.chuck_diameter, axis.far_chuck_diameter) = (Some(150.0), Some(150.0));
         // A bar long enough to be beside both.
         let at = |x: f64| crossed_at(&p, [200.0, SIZE[1], SIZE[2]], x, UP);
         let refused = |x: f64, what: &str| {
@@ -228,8 +228,8 @@ fn over_the_bar_to_the_back_each_side_stands_for_itself() {
             assert!(why.starts_with(&format!("The housing over {} would pass nearer than the 2 mm kept off {what}: the bit must stick out at least ", name(&p))), "{housing:?}: {why}");
         };
         refused(left + 1.9, "the chuck's jaws");
-        assert_eq!(at(left + 2.0).unwrap().0, Some(0.0), "{housing:?}");
-        assert_eq!(at(200.0 - right - 2.0).unwrap().0, Some(0.0), "{housing:?}");
+        assert_eq!(at(left + 2.0).unwrap().0, None, "{housing:?}");
+        assert_eq!(at(200.0 - right - 2.0).unwrap().0, None, "{housing:?}");
         refused(200.0 - right - 1.9, "the second chuck's jaws");
     }
 }
@@ -345,7 +345,7 @@ fn in_the_order_before(text: &str) -> String {
 
 /// Files with the housing's width alone typed, and how far their bits stick
 /// out, are those of the core before it knew of the sides: the hash is that
-/// core's. At the four quarters over the middle and beside it, at slants, and
+/// core's, which gave a bit that is asked nothing a least of 0. At the four quarters over the middle and beside it, at slants, and
 /// a list in one file.
 #[test]
 fn a_width_alone_gives_the_files_it_gave() {
@@ -384,6 +384,6 @@ fn a_width_alone_gives_the_files_it_gave() {
     // The header of that core said "deep" of the bar's width, and its files
     // went to the back and out from it in another order: nothing else of a
     // file differs from its.
-    let as_then: Vec<String> = texts.iter().map(|t| in_the_order_before(t).replace(" mm long, 44.03 wide, ", " mm long, 44.03 deep, ")).collect();
+    let as_then: Vec<String> = texts.iter().map(|t| in_the_order_before(t).replace(" mm long, 44.03 wide, ", " mm long, 44.03 deep, ").replace("least: None", "least: Some(0.0)")).collect();
     assert_eq!((texts.len(), hash(&as_then)), (263, 0xaa1c_2add_01a8_1350));
 }

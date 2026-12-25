@@ -267,9 +267,9 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     await run(host, "stock_set", { held: "axis", height: 60 });
     await run(host, "step_add", { type: "pocket", shapeIds: [0] });
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
-    expect(await errors()).toContain("with Z fully up, is not known");
+    // How far the axis lies below the collet is not asked, typed or not.
+    expect(await errors()).toContain("in the chuck");
     await run(host, "machine_set", { axis: { axisBelowTop: 80 } });
-    // The back and the collet have defaults: the bar is asked of next.
     expect(await errors()).toContain("in the chuck");
     await run(host, "stock_set", { sticksOut: 100 });
     expect(await errors()).not.toContain("in the chuck");

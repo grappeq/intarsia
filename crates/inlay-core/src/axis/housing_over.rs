@@ -91,11 +91,4 @@ impl HousingOver {
         }
         most
     }
-
-    /// Whether the housing passes nearer than `keep` to the jaws or the chuck
-    /// with the tool's middle at `x` and the collet's underside `collet` over
-    /// the axis.
-    pub(super) fn too_low(&self, keep: f64, x: f64, collet: f64) -> bool {
-        self.housing.is_some_and(|(reach, up)| self.circles(reach, keep).any(|(within, radius)| self.off(x) < within && collet + up < radius + kept(keep)))
-    }
 }

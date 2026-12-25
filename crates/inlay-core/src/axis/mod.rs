@@ -21,7 +21,7 @@
 //!
 //! The chucks' jaws are a staircase ([`Jaws`]) and stand on the bar as the
 //! face says that holds it ([`Set`]): the spindle's housing is kept above them
-//! step by step (`housing_over`), and they are held off the bed. How they are
+//! step by step (`housing_over`). How they are
 //! set is the user's to see to; what is said of it is in `jaws_words`, and the
 //! jaws' steps as a picture draws them in [`jaws_drawn`].
 //!
@@ -40,8 +40,8 @@ mod against_material;
 mod air;
 mod angle;
 mod angles;
-mod at_the_top;
 mod before_defaults;
+mod crossings;
 mod crown;
 mod directions;
 mod far_end;
@@ -56,7 +56,6 @@ mod jaws_words;
 mod lock;
 mod module;
 mod no_a;
-mod over_bed;
 mod over_the_bit;
 mod past_machine;
 mod places;
@@ -98,12 +97,11 @@ pub(crate) use past_machine::past_the_machine;
 pub(crate) use places::{over_the_edges, widest, Places, JAWS, SECOND_JAWS};
 pub use said_jaws::SaidJaws;
 pub use slanted::Slanted;
-pub(crate) use swept::Widest;
 pub use swing::swing_warning;
 pub use reach::{at_a_hole, at_a_spot, reach, AtSpot, Reach, ReachAsk, ReachStretch, Spot};
 pub use reach_bounds::BoundBy;
 pub use refused::{refusal, takes, validate};
-pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+pub use refused::{BY_HAND_ON_AXIS, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
 pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, SET_A0_ROUND, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};

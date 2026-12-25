@@ -3,7 +3,7 @@
 
 use super::housing_sides::typed;
 use super::jaws_scene::{corner, jawed};
-use super::reach_scene::{ask, bar_of, cut, deepest, held, low_over_the_bed, step_says, Far, Lies, HELD, HITS_THE_BED, LONG, OUTS};
+use super::reach_scene::{ask, bar_of, cut, deepest, held, not_said_held, step_says, Far, Lies, HELD, LONG, OUTS};
 use super::run::turned_bar;
 use super::second_chuck::in_second;
 use super::slant::facing;
@@ -153,7 +153,6 @@ fn at_a_slant_a_facing_goes_as_deep_as_the_shallowest_stretch() {
             (p.tools[0].flute_length, p.tools[0].length) = (None, Some(10.0 + out));
             over_the_bit(&mut p, 3.0, 6.0, 3.0);
             p.machine.min_grip = Some(10.0);
-            p.machine.axis.as_mut().unwrap().axis_below_top = Some(150.0);
             let p = jawed(typed(in_second(p, HELD[1]), [None, Some(30.0), Some(40.0)]), HeldOn::Tip);
             p.validate().unwrap();
             p
@@ -186,44 +185,34 @@ fn with_neither_jaw_nor_sweep_typed_the_refusal_is_answered() {
     }
 }
 
-/// A bar too low over the bed refuses every step, and how deep the bit would
-/// reach is there to be seen all the same.
+/// Where no step is cut on the bar for how it is held, its line is answered and
+/// there is nothing to count a stretch from: not how much of it is in the chuck,
+/// nor on a step the jaw has not.
 #[test]
-fn with_the_bar_too_low_the_stretches_stand_beside_the_line() {
+fn a_bar_no_step_is_cut_on_has_its_line_and_no_stretch() {
     let p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
-    let clear = reach(&p, &ask(&p, 0.0)).unwrap();
-    let mut p = low_over_the_bed(&p);
-    let got = reach(&p, &ask(&p, 0.0)).unwrap();
-    assert_eq!(got.refused, step_says(&p).pop());
-    assert!(got.refused.as_ref().unwrap().contains(HITS_THE_BED));
-    let got_line = got.refused.clone().unwrap();
-    assert_eq!(Reach { refused: None, ..got }, clear);
-    // Nor can the bit stick out so far: both are said, and how deep it gets as
-    // far out as it can.
-    let far = reach(&p, &ReachAsk { stick_out: Some(200.0), ..ask(&p, 0.0) }).unwrap();
-    let name = &p.tools[0].name;
-    assert_eq!(far.refused, Some(format!("{} \"{name}\" cannot stick out 200 mm in a file on this bar: from 0 to 30 mm.", got_line)));
-    assert_eq!(Reach { refused: None, ..far }, clear);
-    // On a step the jaw has not, there is nothing to count from.
-    p.base.held.bar_mut().unwrap().held_on = HeldOn::Outermost;
-    let got = reach(&p, &ask(&p, 0.0)).unwrap();
-    assert_eq!((got.refused.as_deref(), got.stretches.len()), (Some(NO_SUCH_FACE), 0));
+    let mut turned = p.clone();
+    turned.base.held.bar_mut().unwrap().held_on = HeldOn::Outermost;
+    for (p, line) in [(not_said_held(&p), IN_CHUCK), (turned, NO_SUCH_FACE)] {
+        for stick_out in [None, Some(200.0)] {
+            let got = reach(&p, &ReachAsk { stick_out, ..ask(&p, 0.0) }).unwrap();
+            assert_eq!((got.refused.as_deref(), got.stretches.len(), got.to_the_axis), (Some(line), 0, None));
+        }
+        assert_eq!(step_says(&p), [line]);
+    }
 }
 
 /// The stick-out asked for stands in the place of the bit's most: as deep as
-/// with a bit that can stick out no more. Past what the machine lifts, or with
+/// with a bit that can stick out no more. Past what the bit has to give, or with
 /// the cutting edges in the collet, there is no file: that is said, and the
 /// stretches are those of the nearest it can.
 #[test]
-fn a_stick_out_is_asked_within_what_the_machine_lets_it() {
-    let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 60.0);
+fn a_stick_out_is_asked_within_what_the_bit_lets_it() {
+    let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 51.57);
     p.tools[0].flute_length = Some(12.0);
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(80.0);
     let at = |out: Option<f64>| reach(&p, &ReachAsk { stick_out: out, ..ask(&p, 0.0) }).unwrap();
-    // It travels 5 over the 23.427 the bar sweeps.
-    let most = 80.0 - 28.427;
     let whole = at(None);
-    assert_eq!((whole.least, whole.most, whole.stick_out), (Some(12.0), Some((most * 100.0f64).floor() / 100.0), whole.most));
+    assert_eq!((whole.least, whole.most, whole.stick_out), (Some(12.0), Some(51.57), Some(51.57)));
     assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, whole.most);
     let short = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
     let own = reach(&short, &ask(&short, 0.0)).unwrap();
@@ -238,53 +227,42 @@ fn a_stick_out_is_asked_within_what_the_machine_lets_it() {
         let nearest = if wrong < 12.0 { 12.0 } else { 51.57 };
         assert_eq!(Reach { refused: None, ..got }, at(Some(nearest)));
     }
-    // A safe height of the step's own lifts it further.
-    let high = reach(&p, &ReachAsk { safe_height: Some(9.0), ..ask(&p, 0.0) }).unwrap();
-    assert_eq!(high.most, Some(47.57));
-    p.setup.safe_height = 9.0;
-    assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, high.most);
 }
 
-/// Where the bar is too low over the bed no step is cut, and the stretches, which
-/// do not hang on it, are there: of a tool of no known length as well, which can stick
-/// out as far as Z lifts it.
+/// Nothing bounds how far a tool of no known length sticks out: how far it does
+/// is not known, nor the most, and the axis is reached wherever a tool goes, the
+/// answer saying how far out it must be for that. Asked to stick out some, it is
+/// as one that can stick out no more.
 #[test]
-fn with_the_bar_too_low_or_no_length_the_stretches_are_there() {
+fn with_no_length_typed_nothing_bounds_the_stick_out() {
     let p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
     let whole = reach(&p, &ask(&p, 0.0)).unwrap();
-    let p = low_over_the_bed(&p);
-    let got = reach(&p, &ask(&p, 0.0)).unwrap();
-    let line = refusal(&p, 1).unwrap();
-    assert!(line.contains(HITS_THE_BED));
-    assert_eq!((got.refused.clone(), step_says(&p)), (Some(line.clone()), vec![line.clone()]));
-    assert!(got.stretches.len() > 3);
-    assert_eq!(Reach { refused: None, ..got }, whole);
-    let at = at_a_spot(&p, &ask(&p, 0.0), super::reach_scene::spot([60.0, 61.0], 2.0)).unwrap();
-    assert_eq!((at.refused, at.stick_out.is_some(), at.uncut_bar), (vec![line], true, false));
-
     let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
     p.tools[0].length = None;
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
-    // It travels 5 over the 23.427 the bar sweeps, under the 120 of the collet.
-    assert_eq!((&got.refused, got.stick_out, got.most), (&None, Some(91.57), Some(91.57)));
-    assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, got.most);
-    assert!(got.stretches.iter().filter(|one| one.why.is_none()).all(|one| one.deepest == Some(8.01) && one.bound_by == Some(BoundBy::Axis)), "{got:?}");
+    assert_eq!((&got.refused, got.stick_out, got.least, got.most), (&None, None, None, None));
+    assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, None);
+    assert!(got.stretches.len() > 1 && got.stretches.iter().filter(|one| one.why.is_none()).all(|one| one.deepest == Some(8.01) && one.bound_by == Some(BoundBy::Axis)), "{got:?}");
+    assert_eq!(got.to_the_axis, whole.to_the_axis);
     let at_30 = reach(&p, &ReachAsk { stick_out: Some(30.0), ..ask(&p, 0.0) }).unwrap();
-    assert_eq!(at_30.stretches, whole.stretches);
+    assert_eq!((at_30.stick_out, &at_30.refused, &at_30.stretches), (Some(30.0), &None, &whole.stretches));
+    // Its cutting edges stay out of the collet all the same.
+    p.tools[0].flute_length = Some(12.0);
+    let short = reach(&p, &ReachAsk { stick_out: Some(11.9), ..ask(&p, 0.0) }).unwrap();
+    let line = format!("\"{}\" cannot stick out 11.9 mm in a file on this bar: 12 mm at least.", p.tools[0].name);
+    assert_eq!((short.refused, short.stick_out, short.least), (Some(line), Some(12.0), Some(12.0)));
 }
 
-/// The axis so little under the top of Z that the housing on the way over the bar
-/// to the back is too low over the tallest step of the jaws, however far the bit
-/// sticks out: nothing is cut there, however shallow, and the line is the step's.
+/// The bit so short that the housing on the way over the bar to the back, at
+/// 28.427, is a tenth too low over the tallest step of the jaws: nothing is cut
+/// there, however shallow, and the line is the step's.
 #[test]
 fn where_the_way_to_the_back_is_too_low_no_tool_goes() {
-    let mut p = bar_of(Lies::Flat, Far::Free, Some(HeldOn::Tip), 40.0);
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(corner(22.015, 22.0) + 2.0 - 6.0 - 0.1);
+    let p = bar_of(Lies::Flat, Far::Free, Some(HeldOn::Tip), corner(22.015, 22.0) + 2.0 - 6.0 - 28.427 - 0.1);
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
     let way = [22.0, 23.0];
     assert_eq!((deepest(&got, way), got.stretches[1].bound_by), (Some(0.0), Some(BoundBy::Housing)));
     let shallow = cut(&p, Lies::Flat, way, 0.2);
-    // The housing over the jaws is said first, where the bit is too short too.
     let [why] = step_says(&shallow).try_into().unwrap();
     assert!(why.starts_with("The housing over ") && why.contains(" the chuck's jaws: the bit must stick out at least "), "{why}");
     assert!(deepest(&got, [60.0, 61.0]).unwrap() > 1.0, "{got:?}");

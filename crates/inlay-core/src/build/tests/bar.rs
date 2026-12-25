@@ -9,11 +9,14 @@ use crate::project::FacingStop;
 use crate::turn::tests::{pocket, step};
 use crate::turn::{as_it_lies, FileSide, Turn};
 
-/// `p` with its stock a bar on the axis, 2 mm of it in the chuck.
+/// `p` with its stock a bar on the axis, 2 mm of it in the chuck, and every bit
+/// 60 long, so that how far it sticks out is always said.
 fn on_axis(mut p: Project) -> Project {
     p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
-    p.machine.axis = Some(crate::axis::tests::typed(120.0));
+    p.machine.axis = Some(crate::axis::tests::typed());
     (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
+    p.machine.min_grip = Some(10.0);
+    p.tools.iter_mut().for_each(|tool| tool.length = Some(60.0));
     p
 }
 
@@ -51,7 +54,7 @@ fn a_cut_through_a_bar_says_it_comes_out_into_air_and_asks_for_no_spoilboard() {
         ("drill of a model's hole", of_a_model),
     ] {
         // How far the bits stick out is not the same: on the axis the holder
-        // keeps off the chuck too, and it is always said.
+        // keeps off the chuck too, and how long they are is known.
         bed.machine.holder_diameter = Some(3.0);
         let axis = on_axis(bed.clone());
         let said = |p: &Project| build(p, "j", Part::Pocket).unwrap_or_else(|e| panic!("{what}: {e:?}")).before;

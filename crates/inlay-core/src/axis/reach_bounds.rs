@@ -1,6 +1,6 @@
 //! What bounds how deep a bit cuts at a place along a bar on the 4th axis, and
 //! by how much each does: the collet and the housing over the bar's own
-//! material, the housing over what holds it, how low Z goes, and the bit's own
+//! material, the housing over what holds it, and the bit's own
 //! cutting edges. Asked for [`super::reach`], which says how.
 //!
 //! Over the bar's own material the simulation is what finds a bit too short,
@@ -37,8 +37,6 @@ pub enum BoundBy {
     Collet,
     /// The spindle's housing, over the bar or over what holds it.
     Housing,
-    /// How low the collet gets with Z fully down.
-    ZTravel,
     /// How long the tool's cutting edges are, or how high its cone is.
     CuttingLength,
     /// Where its shank begins, which is wider than it cuts, with no length of

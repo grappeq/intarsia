@@ -19,8 +19,7 @@ fn turn(id: &str, task: Value) -> Value {
 
 /// The bar, 80 long, 40 deep and 20 thick, and its list: not square, no
 /// shape its own mirror nor a rectangle, one step that clears only what is
-/// left. On the axis its depth below the top of Z is typed, so that the
-/// steps are built.
+/// left.
 fn scene(on_axis: bool) -> Value {
     let text = include_str!("../../../inlay-core/tests/fixtures/project-v21-turns.json");
     let mut project = serde_json::to_value(inlay_core::project::project_from_file_json(text).unwrap()).unwrap();
@@ -64,7 +63,7 @@ fn scene(on_axis: bool) -> Value {
     if on_axis {
         project["base"]["held"] = json!("axis");
         project["base"]["inChuck"] = json!(8.0);
-        project["machine"]["axis"] = json!({ "jawsFace": 44.0, "chuckDiameter": 50.0, "tailstockDiameter": 70.0, "jaws": "none", "axisBelowTop": 60.0, "backY": -20.0 });
+        project["machine"]["axis"] = json!({ "jawsFace": 44.0, "chuckDiameter": 50.0, "tailstockDiameter": 70.0, "jaws": "none", "backY": -20.0 });
         project["machine"]["holderDiameter"] = json!(20.0);
         project["machine"]["holderHeight"] = json!(30.0);
         project["machine"]["spindleDiameter"] = json!(60.0);

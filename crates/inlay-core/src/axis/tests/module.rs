@@ -6,7 +6,7 @@ use super::*;
 use crate::project::{project_from_file_json, project_to_file_json};
 
 #[test]
-fn a_machine_with_no_axis_written_has_the_airs_module_and_no_height_of_the_axis() {
+fn a_machine_with_no_axis_written_has_the_airs_module() {
     let p = bar(Vec::new());
     assert_eq!(p.machine.axis, None);
     assert_eq!(
@@ -25,7 +25,6 @@ fn a_machine_with_no_axis_written_has_the_airs_module_and_no_height_of_the_axis(
             clearance: 2.0,
             a_sign: 1,
             turn_rate: 1800.0,
-            axis_below_top: None,
             back_y: -21.0,
         }
     );
@@ -40,7 +39,7 @@ fn the_modules_sizes_are_kept_as_they_are_typed() {
     let every = json!({
         "jawsFace": 43.0, "chuckDiameter": 61.0, "tailstockDiameter": 72.0, "farEnd": "chuck", "farChuckDiameter": 59.5,
         "jaws": { "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }, "jawsFrom": 0.0, "jawsTo": 31.5, "longestBar": 240.0, "widestBar": 90.0,
-        "clearance": 3.0, "aSign": -1, "turnRate": 900.0, "axisBelowTop": 81.5, "backY": -20.5
+        "clearance": 3.0, "aSign": -1, "turnRate": 900.0, "backY": -20.5
     });
     for axis in [every.clone(), json!({ "jawsFace": 39.4 }), json!({ "aSign": -1 }), json!({ "backY": -21.0 }), json!({})] {
         let mut file: serde_json::Value = serde_json::from_str(&project_to_file_json(&bar(Vec::new()))).unwrap();
@@ -64,7 +63,6 @@ fn the_modules_sizes_are_kept_as_they_are_typed() {
                 clearance: 3.0,
                 a_sign: -1,
                 turn_rate: 900.0,
-                axis_below_top: Some(81.5),
                 back_y: -20.5,
             };
             assert_eq!(module, all);
@@ -97,7 +95,6 @@ fn a_size_of_the_module_of_another_kind_is_refused_in_words() {
         ("widestBar", "the largest bar across must be a number of mm"),
         ("clearance", "how much is kept off the chuck and the tailstock must be a number of mm"),
         ("turnRate", "how fast A turns must be a number of degrees a minute"),
-        ("axisBelowTop", "how far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, must be a number of mm"),
     ] {
         for wrong in [json!("44"), json!(false), json!([44])] {
             let mut axis = json!({});
@@ -117,7 +114,7 @@ fn a_size_of_the_module_of_another_kind_is_refused_in_words() {
 
 #[test]
 fn a_size_of_the_module_out_of_range_is_refused_in_words() {
-    let sizes: [(fn(&mut MachineAxis, f64), &str); 9] = [
+    let sizes: [(fn(&mut MachineAxis, f64), &str); 8] = [
         (|a, v| a.jaws_face = Some(v), "how far the jaws' face stands from X0"),
         (|a, v| a.chuck_diameter = Some(v), "how wide the chuck sweeps as it turns, with its jaws set on the bar,"),
         (|a, v| a.far_chuck_diameter = Some(v), "how wide the second chuck sweeps as it turns, with its jaws set on the bar,"),
@@ -126,7 +123,6 @@ fn a_size_of_the_module_out_of_range_is_refused_in_words() {
         (|a, v| a.widest_bar = Some(v), "the largest bar across"),
         (|a, v| a.clearance = Some(v), "how much is kept off the chuck and the tailstock"),
         (|a, v| a.turn_rate = Some(v), "how fast A turns"),
-        (|a, v| a.axis_below_top = Some(v), "how far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up,"),
     ];
     let mut p = bar(Vec::new());
     for (set, words) in sizes {

@@ -47,7 +47,8 @@ describe.skipIf(!existsSync(wasmFile))("the lines against the core", async () =>
     const machine = { ...project.machine };
     delete machine.holderDiameter;
     const bare = { ...project, machine };
-    expect(line(bare, "axisBelowTop")).toContain("with Z fully up, is not known");
+    // The core asks nothing of the axis's height: the line is the next one's.
+    expect(line(bare, "axisBelowTop")).toContain("how far the bar sticks out");
     expect(line(bare, "inChuck")).toContain("how far the bar sticks out");
   });
 });

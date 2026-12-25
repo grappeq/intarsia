@@ -60,20 +60,23 @@ struct AskedSpot {
 /// no step has cut it yet, and over what holds it, and not how long the bit's
 /// cutting edges are. `cuts` is how deep the tool cuts there: `deepest`, or
 /// `cuttingLength` where that is less. `boundBy` is what `cuts` ends at: `axis`,
-/// `collet`, `housing`, `zTravel` (how low the collet gets), `cuttingLength`, or
+/// `collet`, `housing`, `cuttingLength`, or
 /// `shank`, where that is wider than the bit and only where it begins is typed.
 /// `cuttingLength` is how deep the edges let the tool cut from the top of the
 /// bar, a V-bit's no more than its cone is high, and null where it is not typed:
 /// `cuts` is then `deepest`. A step that cuts deeper than the edges are long is
 /// refused, and with no length typed warned. `toTheAxis` is how far the bit must
 /// stick out to reach the axis there, and for the whole answer everywhere a tool
-/// may go. `least` and `most` are what any file on this bar lets it stick out.
+/// may go. `least` and `most` are what any file on this bar lets it stick out, each
+/// null where nothing sets it: only the bit's own length sets `most`. With that not
+/// typed and no `stickOut` asked, `stickOut` is null, and the stretches are of a bit
+/// that sticks out as far as each cut needs.
 ///
 /// `refused` is the line where no step is cut on the bar at all, and the one that
 /// the bit cannot stick out as far as asked: both, with a space between, where
 /// both are so. In the second case `stickOut` and the stretches are those of the
-/// nearest it can. `stretches` are empty where the first leaves nothing to count
-/// by, and where no seating of the bit works at all.
+/// nearest it can. `stretches` are empty where the first is so
+/// and where no seating of the bit works at all.
 ///
 /// `spots` answers each of the asked `{ from, to?, across?, depth, through? }`, a cut as a
 /// shape of a step has it: `{ stickOut, refused, uncutBar }`, how far the bit must

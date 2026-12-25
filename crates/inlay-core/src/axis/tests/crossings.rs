@@ -27,37 +27,25 @@ pub(super) fn crossed_at(p: &Project, size: [f64; 3], x: f64, travel: f64) -> Re
     Ok((list[0].least, list[0].most))
 }
 
-/// The housing over a tailstock 48 from the axis is to be 50 over it. It is
-/// `up` over the collet, which is what the bit sticks out over the tip, and
-/// that is at 28.427. So the bit is to stick out 17.573, and with the collet no
-/// higher than `top` it can only do 16.573. Going over 3 under the top of Z, as
-/// files did, the housing is at 46 there, too low as well.
+/// The housing over a tailstock 48 from the axis is to be 50 over it. It is 4
+/// over the collet, which is what the bit sticks out over the tip, and
+/// that is at 28.427. So the bit is to stick out 17.573: a bit of no known
+/// length is said to, and one that has less to give than that is refused.
 #[test]
 fn a_housing_too_low_over_a_tailstock_is_refused_or_asks_a_longer_bit() {
-    let at = |top: f64, up: f64| {
-        let mut p = pocketed(90.0, BACK, from_x(30.0), true);
-        (p.tools[0].flute_length, p.tools[0].length) = (None, None);
-        over_the_bit(&mut p, 3.0, up, 40.0);
-        let axis = p.machine.axis.as_mut().unwrap();
-        (axis.tailstock_diameter, axis.axis_below_top) = (Some(2.0 * 48.0), Some(top));
-        let said = crossed_at(&p, SIZE, SIZE[0] - 10.0, UP);
-        (p, said)
+    let mut p = pocketed(90.0, BACK, from_x(30.0), true);
+    over_the_bit(&mut p, 3.0, 4.0, 40.0);
+    p.machine.axis.as_mut().unwrap().tailstock_diameter = Some(2.0 * 48.0);
+    p.machine.min_grip = Some(10.0);
+    let mut at = |length: Option<f64>| {
+        (p.tools[0].flute_length, p.tools[0].length) = (None, length);
+        crossed_at(&p, SIZE, SIZE[0] - 10.0, UP).map_err(|why| why.concat().replace(&name(&p), "it"))
     };
-    let (top, up) = (45.0, 4.0);
-    assert!(top - 3.0 + up < 50.0);
-    let (p, said) = at(top, up);
-    let line = format!(
-        "The housing over {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 17.6 mm, and at most 16.5 mm for the Carvera Air to lift it 28.43 mm over the 4th axis, clear of the bar as it turns, with Z fully up.",
-        name(&p)
-    );
-    assert_eq!(said.unwrap_err(), [line]);
-    // Two higher there is room for the bit it asks.
-    assert_eq!(at(top + 2.0, up).1, Ok((Some(17.58), Some(18.57))));
-    // And one short of that is not said to do.
-    let (mut p, _) = at(top + 2.0, up);
-    (p.tools[0].length, p.machine.min_grip) = (Some(27.0), Some(10.0));
-    let [why] = crossed_at(&p, SIZE, SIZE[0] - 10.0, UP).unwrap_err().try_into().unwrap();
-    assert!(why.ends_with("the bit must stick out at least 17.6 mm, but it is 27 mm long and the collet grips at least 10 mm."), "{why}");
+    assert_eq!(at(None), Ok((Some(17.58), None)));
+    assert_eq!(at(Some(27.6)), Ok((Some(17.58), Some(17.6))));
+    let line = |what: &str, long: f64| format!("The housing over it would {what} the tailstock: the bit must stick out at least 17.6 mm, but it is {long} mm long and the collet grips at least 10 mm.");
+    assert_eq!(at(Some(27.0)), Err(line("pass nearer than the 2 mm kept off", 27.0)));
+    assert_eq!(at(Some(25.0)), Err(line("hit", 25.0)));
 }
 
 /// No Y the tool may be at between its cut and the back asks more than the one
@@ -73,6 +61,7 @@ fn over_the_axis_a_crossing_asks_the_most() {
                 p = super::second_chuck::in_second(p, 9.0);
             }
             over_the_bit(&mut p, 3.0, 2.0, 40.0);
+            p.tools[0].flute_length = None;
             let axis = p.machine.axis.as_mut().unwrap();
             (axis.chuck_diameter, axis.far_chuck_diameter, axis.tailstock_diameter) = (Some(96.0), Some(83.0), Some(90.0));
             let p = super::housing_sides::typed(p, typed);
@@ -81,8 +70,7 @@ fn over_the_axis_a_crossing_asks_the_most() {
             let least = |moves: &[Segment]| {
                 let mut on = OnAxis::of(&places);
                 on.keep_off(&places, moves, &tools, &p.machine).unwrap();
-                let still = crate::stick_out::asked_on_axis(&p.machine, &tools[0], &Interpreted::default(), SIZE[2], None, &on);
-                still.0.least.unwrap()
+                crate::stick_out::asked_on_axis(&p.machine, &tools[0], None, &on).0.least.unwrap_or(0.0)
             };
             for x in [17.0, 26.5, 33.0, 41.0, 48.0] {
                 let z = UP - SIZE[2] / 2.0;
@@ -131,9 +119,6 @@ fn every_crossing_of_a_joined_file_is_at_its_one_height_over_the_axis() {
         }
     }
     assert_eq!(built.gcode, timeline(&p).unwrap().files[0].built.as_ref().unwrap().gcode);
-    // Every bit is lifted there, whatever its own step travels at.
-    let most = p.machine.axis.unwrap().axis_below_top.unwrap() - high;
-    assert!(built.stick_out.len() == 2 && built.stick_out.iter().all(|s| s.most.is_some_and(|m| m <= most + 1e-9)), "{:?} {most}", built.stick_out);
 }
 
 /// A step's own file over each side: what is asked of its crossings is within
@@ -145,14 +130,15 @@ fn a_steps_file_says_no_less_than_its_crossings_ask() {
         (p.tools[0].flute_length, p.tools[0].length) = (None, None);
         over_the_bit(&mut p, 3.0, 2.0, 40.0);
         let axis = p.machine.axis.as_mut().unwrap();
-        (axis.chuck_diameter, axis.tailstock_diameter, axis.axis_below_top) = (Some(90.0), Some(84.0), Some(120.0));
+        (axis.chuck_diameter, axis.tailstock_diameter) = (Some(90.0), Some(84.0));
         let size = crate::turn::lies(&p)[1].size(SIZE);
         let built = build(&p, "cut", Part::Pocket).unwrap();
         let (least, most, _) = one(&built.stick_out);
+        assert_eq!(most, None);
         assert_eq!(built.interpreted.crossings.len(), 2);
         for c in &built.interpreted.crossings {
-            let (asks, lifts) = crossed_at(&p, size, c.x, c.z + size[2] / 2.0).unwrap();
-            assert!(asks.unwrap() > 0.0 && asks <= least && most <= lifts, "{degrees}: {asks:?} {lifts:?} {least:?} {most:?}");
+            let (asks, _) = crossed_at(&p, size, c.x, c.z + size[2] / 2.0).unwrap();
+            assert!(asks.unwrap() > 0.0 && asks <= least, "{degrees}: {asks:?} {least:?}");
         }
     }
 }

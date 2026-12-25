@@ -285,7 +285,8 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const p = made();
     const back = read(p);
     expect(back.base).toEqual(p.base);
-    expect(back.machine.axis).toEqual({ axisBelowTop: 81 });
+    // But for the axis's height, which the core reads past and does not write.
+    expect(back.machine.axis).toEqual({});
     expect(back.steps[0].task).toEqual({ type: "turn", to: 180 });
   });
 
@@ -325,7 +326,7 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const said = held(made());
     expect(said).toMatchObject({ held: "axis", bar: "round", diameter: 40, length: 185, inChuck: 15, sticksOut: 170, tailstock: true });
     expect(said.noToolGoes).toMatchObject({ chuck: { reachesTo: 15 }, tailstock: { beginsAt: 185 } });
-    expect(said.module.axisBelowTop).toEqual({ value: 81, typed: true });
+    expect(said.module).not.toHaveProperty("axisBelowTop");
     const sides: StepSide[] = JSON.parse(wasm.stepSides(JSON.stringify(made())));
     expect(sides[0]).toMatchObject({ angle: 180, turnsOnAxis: true, turnsTo: 180, turn: "turned to 180°" });
   });

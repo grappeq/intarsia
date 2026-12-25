@@ -48,7 +48,7 @@ use wasm_bindgen::prelude::*;
 ///
 /// `module` is there on the bed too, being the machine's: `{ jawsFace,
 /// chuckDiameter, tailstockDiameter, farEnd, farChuckDiameter, jaws, jawsFrom, jawsTo, longestBar,
-/// widestBar, clearance, aSign, turnRate, axisBelowTop, backY }`, each `{ value, typed }`. `typed` is false for
+/// widestBar, clearance, aSign, turnRate, backY }`, each `{ value, typed }`. `typed` is false for
 /// the default of the Carvera Air's module: the jaws' face, the tailstock, the
 /// jaws and the back as measured on one machine, the rest not measured.
 /// `chuckDiameter` is the circle the chuck sweeps with its jaws set on the bar,
@@ -61,10 +61,7 @@ use wasm_bindgen::prelude::*;
 /// has none (`"none"`), and `typed` is then true. The other two have no default:
 /// their `value` is null until typed. How
 /// they stand on the bar is `jawsOnBar`'s (`jaws.rs`).
-/// `widestBar` is held against `sweptDiameter`. `axisBelowTop` is how far the
-/// axis lies below the flat bottom of the collet, where the
-/// tool comes out, with Z fully up, and has no default: its `value` is null
-/// until it is typed. `backY` is the machine's own Y behind the module, as the
+/// `widestBar` is held against `sweptDiameter`. `backY` is the machine's own Y behind the module, as the
 /// Controller shows it, 0 or less, where a file takes the tool before each
 /// change of it and at its end.
 ///
@@ -153,7 +150,6 @@ fn module(project: &Project) -> Value {
         clearance,
         a_sign,
         turn_rate,
-        axis_below_top,
         back_y,
     } = module_of(project);
     json!({
@@ -170,7 +166,6 @@ fn module(project: &Project) -> Value {
         "clearance": { "value": clearance, "typed": typed.clearance.is_some() },
         "aSign": { "value": a_sign, "typed": typed.a_sign.is_some() },
         "turnRate": { "value": turn_rate, "typed": typed.turn_rate.is_some() },
-        "axisBelowTop": { "value": axis_below_top, "typed": typed.axis_below_top.is_some() },
         "backY": { "value": back_y, "typed": typed.back_y.is_some() },
     })
 }

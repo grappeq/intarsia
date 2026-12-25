@@ -41,8 +41,6 @@ pub struct MachineAxis {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_rate: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub axis_below_top: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub back_y: Option<f64>,
 }
 
@@ -87,10 +85,6 @@ pub struct Module {
     pub a_sign: i8,
     /// How fast A turns, degrees a minute.
     pub turn_rate: f64,
-    /// How far the axis lies below the flat bottom of the nut that grips the
-    /// tool, where the tool comes out, with Z fully up, mm: the holder's
-    /// underside. It has no default: None until it is typed.
-    pub axis_below_top: Option<f64>,
     /// Where the back is: the machine's own Y behind the module, as the
     /// Controller shows it, mm, 0 or less. A file takes the tool straight
     /// there before each change of tool and at its end.
@@ -117,7 +111,6 @@ impl Module {
         clearance: 2.0,
         a_sign: 1,
         turn_rate: 1800.0,
-        axis_below_top: None,
         back_y: -21.0,
     };
 }
@@ -151,7 +144,6 @@ pub fn module_of(project: &Project) -> Module {
         clearance: axis.clearance.unwrap_or(air.clearance),
         a_sign: axis.a_sign.unwrap_or(air.a_sign),
         turn_rate: axis.turn_rate.unwrap_or(air.turn_rate),
-        axis_below_top: axis.axis_below_top,
         back_y: axis.back_y.unwrap_or(air.back_y),
     }
 }
@@ -166,12 +158,13 @@ const LONGEST_BAR: &str = "the longest bar";
 const WIDEST_BAR: &str = "the largest bar across";
 const CLEARANCE: &str = "how much is kept off the chuck and the tailstock";
 const TURN_RATE: &str = "how fast A turns";
-const BELOW_TOP: &str = "how far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up,";
 const BACK: &str = "where the back is, the machine's own Y behind the module,";
 const A_SIGN: &str = "the 4th axis: the sign of the A that brings the back face up is 1 or -1";
 
 /// The sizes as a file or the page may give them, what they cannot be
-/// refused in words. `null` is a size left out.
+/// refused in words. `null` is a size left out. A key that is none of them is
+/// passed over, whatever it holds: older files have `axisBelowTop`, how far the
+/// axis lay below the collet with Z fully up, which nothing asks any more.
 impl TryFrom<Value> for MachineAxis {
     type Error = String;
 
@@ -204,7 +197,6 @@ impl TryFrom<Value> for MachineAxis {
             clearance: number("clearance", "mm", CLEARANCE)?,
             a_sign,
             turn_rate: number("turnRate", "degrees a minute", TURN_RATE)?,
-            axis_below_top: number("axisBelowTop", "mm", BELOW_TOP)?,
             back_y: number("backY", "mm", BACK)?,
         })
     }
@@ -235,7 +227,6 @@ impl MachineAxis {
             (self.widest_bar, length, "mm", WIDEST_BAR),
             (self.clearance, length, "mm", CLEARANCE),
             (self.turn_rate, rate, "degrees a minute", TURN_RATE),
-            (self.axis_below_top, length, "mm", BELOW_TOP),
         ] {
             if value.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= most)) {
                 return Err(format!("the 4th axis: {what} must be greater than 0 and at most {most} {unit}"));

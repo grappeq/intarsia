@@ -232,15 +232,13 @@ fn a_file_on_the_bed_says_nothing_of_the_back() {
 }
 
 /// The back is asked for by no step: left out it is the default's
-/// (`defaults`), and how far the axis lies below the collet is asked still.
+/// (`defaults`).
 #[test]
 fn the_back_is_written_as_it_is_typed() {
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 9.0)]);
     let mut none = p.clone();
     none.machine.axis.as_mut().unwrap().back_y = None;
     assert!((0..3).all(|at| refusal(&none, at).is_none()));
-    none.machine.axis.as_mut().unwrap().axis_below_top = None;
-    assert_eq!(refusal(&none, 0).as_deref(), Some(AXIS_BELOW_TOP));
     // Typed, 0 too, it is written as it is, to three places.
     for (y, line) in [(0.0, "G53 G0 Y0.000"), (-0.0, "G53 G0 Y0.000"), (-17.25, "G53 G0 Y-17.250"), (-1000.0, "G53 G0 Y-1000.000")] {
         p.machine.axis.as_mut().unwrap().back_y = Some(y);
