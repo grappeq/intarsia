@@ -45,7 +45,8 @@
 //!
 //! - **A list that turns the bar to a slant** is none of the above but the
 //!   last: its views are kept by angle, laid from the axis and read by the
-//!   walk at every turn ([`by_angle`]).
+//!   walk at every turn ([`by_angle`]). What was cut from it while the bar
+//!   turned is one more, kept round the axis ([`crate::around`]).
 //!
 //! **How a cell of one view is found in another**: every view's grid lies on
 //! the one sheet ([`crate::sheet`]): along an axis a lie reverses, its grid
@@ -98,9 +99,10 @@ mod cubes;
 mod own;
 mod round;
 pub(crate) mod runs;
-mod walk;
+pub(crate) mod walk;
 
 pub use bar::Shape;
+pub use by_angle::RoundUp;
 pub use cubes::Side;
 pub(crate) use round::Fresh;
 

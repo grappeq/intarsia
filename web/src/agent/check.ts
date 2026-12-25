@@ -1,7 +1,7 @@
 // What an agent is told of how the stock differs from the parts of the 3D models: the numbers the core found as the stock was worked
 // out, in words an agent cannot misread, and what the picture's colours mean. Free of the window and of the core.
 
-import type { Compared, Found, PartChecked, Project, ShapeJudged, StepSide, StockTimeline } from "../core/types";
+import type { Compared, CutRound, Found, PartChecked, Project, ShapeJudged, StepSide, StockTimeline } from "../core/types";
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
 import { isPlainEdge } from "../model/features";
@@ -58,6 +58,68 @@ function byStep(found: (Found & { stepId: string }) | null | undefined, project:
     step: project.steps.find((s) => s.id === found.stepId)?.name ?? found.stepId,
     ...(side ? { side: side.side } : {}),
     ...(said.at && pageSaid(side, isOnAxis(project)) ? { atIsOn: pageSaid(side, isOnAxis(project)) } : {}),
+  };
+}
+
+/** What the answer's own names of a cut made while the bar turned mean, said once with an answer that has one. */
+const ROUND_MEANING =
+  " A cut with whileTheBarTurned was made as the 4th axis turned: its place is alongTheBar, mm from the bar's low end, and degreesRound the bar as its angle counts, not a point of the drawing. It counts as any other: tied to the model a FAULT, drawn no fault. A cut that stands at the end in a part cut so (cutIntoPerhapsWhileTheBarTurned) is seen from above, and may be that cut.";
+
+const roundUsable = (cut: CutRound | null | undefined): cut is CutRound => !!cut && usable(cut.most);
+
+/** What was cut into a part while the bar turned, with where. Null where there is none. */
+function roundAs(cut: CutRound | null | undefined) {
+  if (!roundUsable(cut)) return null;
+  return { most: r3(cut.most), whileTheBarTurned: true, alongTheBar: r3(cut.along), degreesRound: r3(cut.round), area: r3(cut.area) };
+}
+
+/** The same with the step that cut it, as `byStep` names one. */
+function roundByStep(cut: (CutRound & { stepId: string }) | null | undefined, project: Project, result?: StockTimeline) {
+  const said = roundAs(cut);
+  if (!said || !cut) return null;
+  const side = result?.steps.find((s) => s.stepId === cut.stepId)?.side;
+  return { ...said, stepId: cut.stepId, step: project.steps.find((s) => s.id === cut.stepId)?.name ?? cut.stepId, ...(side ? { side: side.side } : {}) };
+}
+
+/** How deep a cut made while the bar turned went and where, for a line. */
+const roundSays = (cut: CutRound) => `up to ${r3(cut.most)} mm of material out of the part while the bar turned, deepest ${r3(cut.along)} mm along the bar and ${r3(cut.round)} degrees round it`;
+
+/** What the steps of one kind took: under the one name, and where some took it as the bar turned and some not, the first under a name of its own. */
+function tookAs(name: string, still: ReturnType<typeof byStep>, turned: ReturnType<typeof roundByStep>) {
+  return { [name]: still ?? turned, ...(still && turned ? { [`${name}WhileTheBarTurned`]: turned } : {}) };
+}
+
+/** The lines `betweenAs` gives a side of which nothing was found. */
+const SIDE_HAS_NOTHING = ["this side is as the part has it", "nothing cut into the part is found of this side"];
+
+/** What `betweenAs` says of a part's sides, with what the steps of each side cut into it while the bar turned, which the core's own sides do not have. */
+function sidesWithRound(between: ReturnType<typeof betweenAs>, result: StockTimeline, project: Project, model: number) {
+  if (!between.sides) return between;
+  const worstOf = (side: number, tied: boolean) => {
+    let worst: (CutRound & { stepId: string }) | null = null;
+    for (const step of result.steps) {
+      const cut = step.side?.side === side && !!step.tied === tied ? step.against?.find((a) => a.model === model)?.cutRound : undefined;
+      if (roundUsable(cut) && (!worst || cut.most > worst.most)) worst = { ...cut, stepId: step.stepId };
+    }
+    return worst;
+  };
+  return {
+    ...between,
+    sides: between.sides.map((side) => {
+      const [tied, drawn] = [worstOf(side.side, true), worstOf(side.side, false)];
+      if (!tied && !drawn) return side;
+      const bits = [
+        ...(tied ? [`FAULT: a step of this side tied to the model took ${roundSays(tied)}`] : []),
+        ...(drawn ? [`a drawn step of this side took ${roundSays(drawn)}, as drawn`] : []),
+        ...(SIDE_HAS_NOTHING.includes(side.says) ? [] : [side.says]),
+      ];
+      return {
+        ...side,
+        says: bits.join("; "),
+        ...tookAs("tookOutByStepTiedToTheModel", side.tookOutByStepTiedToTheModel, roundByStep(tied, project)),
+        ...tookAs("tookOutByDrawnStep", side.tookOutByDrawnStep, roundByStep(drawn, project)),
+      };
+    }),
   };
 }
 
@@ -167,19 +229,23 @@ function uncheckedAtSlant(result: StockTimeline, project: Project, model: number
 }
 
 /** A line of what the stock holds over a part at a point of the list. */
-function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, unchecked: string | null = null): string {
+function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, cutRound: CutRound | undefined, unchecked: string | null = null): string {
   const bits: string[] = [];
   if (held?.cutInto && usable(held.cutInto.most)) bits.push(`the stock stands up to ${r3(held.cutInto.most)} mm below the part`);
   if (cutByStep && usable(cutByStep.most)) bits.push(`this step took up to ${r3(cutByStep.most)} mm out of the part`);
+  if (roundUsable(cutRound)) bits.push(`this step took ${roundSays(cutRound)}`);
   if (held?.left && usable(held.left.most)) bits.push(`material left up to ${r3(held.left.most)} mm`);
   if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
   if (bits.length > 0) return bits.join("; ");
   return unchecked ?? "the stock is as the part has it";
 }
 
+/** Whether some step cut into the part while the bar turned. Its depth is towards the axis, and cannot be held against one seen from above. */
+const cutWhileTurned = (part: PartChecked) => roundUsable(part.tiedRound) || roundUsable(part.drawnRound);
+
 /** What the end of the list came to for a part, as a line. A cut that was made is told in the past: a later step may have filled it. */
 function said(part: PartChecked, project: Project, smallest: number, notMade: NotMade): string {
-  if (part.cells === 0) return "the part has no cells on the stock to compare";
+  if (part.cells === 0 && !cutWhileTurned(part)) return "the part has no cells on the stock to compare";
   const bits: string[] = [];
   const stepName = (id: string) => project.steps.find((s) => s.id === id)?.name ?? id;
   const tied = part.tied && usable(part.tied.most) ? part.tied : null;
@@ -188,8 +254,12 @@ function said(part: PartChecked, project: Project, smallest: number, notMade: No
   if (cutLoose && typeof cutLoose.stepId === "string") bits.push(`FAULT: cut loose by "${stepName(cutLoose.stepId)}": nothing holds it`);
   if (tied) bits.push(`FAULT: a step tied to the model took up to ${r3(tied.most)} mm out of the part (${stepName(tied.stepId)})`);
   if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
+  const { tiedRound, drawnRound } = part;
+  if (roundUsable(tiedRound)) bits.push(`FAULT: a step tied to the model took ${roundSays(tiedRound)} (${stepName(tiedRound.stepId)})`);
+  if (roundUsable(drawnRound)) bits.push(`a drawn step took ${roundSays(drawnRound)}, as drawn (${stepName(drawnRound.stepId)})`);
   const standing = unaccountedCut(part, smallest);
-  if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
+  if (standing && cutWhileTurned(part)) bits.push(`seen from above the stock stands up to ${r3(standing.most)} mm below the part, which may be what was cut while the bar turned`);
+  else if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
   if (part.leftBetween && usable(part.leftBetween.thickest)) bits.push(`FAULT: ${leftBetweenSays(part.leftBetween)}, joining the part to the stock (the file is still given)`);
   if (part.end?.left && usable(part.end.left.most)) bits.push(`material left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}${usable(part.places.area) ? `, ${r3(part.places.area)} mm² in all` : ""}` : ""}`);
   if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
@@ -209,8 +279,9 @@ export function describeAgainst(result: StockTimeline, project: Project) {
   const models = result.models;
   if (!models || models.length === 0) return {};
   const smallest = usable(result.smallest) ? result.smallest : smallestSaid(project);
+  const turning = listTurns(result) ? result : undefined;
   return {
-    againstMeaning: listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING + (models.some((m) => m.sides?.some((s) => s.face === null)) ? SLANT_MEANING : "") + (models.some((m) => notCheckedAs(m).notChecked) ? NOT_CHECKED_MEANING : "") : AGAINST_MEANING,
+    againstMeaning: (listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING + (models.some((m) => m.sides?.some((s) => s.face === null)) ? SLANT_MEANING : "") + (models.some((m) => notCheckedAs(m).notChecked) ? NOT_CHECKED_MEANING : "") : AGAINST_MEANING) + (models.some(cutWhileTurned) ? ROUND_MEANING : ""),
     smallestDifference: smallest,
     againstModels: models.map((part) => {
       if (typeof part.unchecked === "string") {
@@ -235,13 +306,14 @@ export function describeAgainst(result: StockTimeline, project: Project) {
               },
             }
           : {}),
-        ...betweenAs(part, project, notMade),
+        ...sidesWithRound(betweenAs(part, project, notMade), result, project, part.model),
         ...notCheckedAs(part, notMade),
         cutLooseByStep: looseAs(part.cutLoose, project, result),
-        tookOutByStepTiedToTheModel: byStep(part.tied, project, listTurns(result) ? result : undefined),
-        tookOutByDrawnStep: byStep(part.drawn, project, listTurns(result) ? result : undefined),
+        ...tookAs("tookOutByStepTiedToTheModel", byStep(part.tied, project, turning), roundByStep(part.tiedRound, project, turning)),
+        ...tookAs("tookOutByDrawnStep", byStep(part.drawn, project, turning), roundByStep(part.drawnRound, project, turning)),
         cutIntoAtTheEnd: foundAs(part.end?.cutInto),
-        cutIntoWithNoStepKnown: foundAs(standing),
+        cutIntoWithNoStepKnown: cutWhileTurned(part) ? null : foundAs(standing),
+        ...(standing && cutWhileTurned(part) ? { cutIntoPerhapsWhileTheBarTurned: foundAs(standing) } : {}),
         ...(part.shapes ? { shapes: shapesAs(part.shapes, project) } : {}),
         overlaps: overlaps.slice(0, OVERLAPS_MOST).map((o) => {
           const other = o.models[0] === part.model ? o.models[1] : o.models[0];
@@ -265,10 +337,10 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
     heldAtThisPoint: step.against.map((a) => ({
       model: a.model,
       name: modelName(result, project, a.model),
-      says: heldSays(a.held, a.cutInto, uncheckedAtSlant(result, project, a.model, step.side)),
+      says: heldSays(a.held, a.cutInto, a.cutRound, uncheckedAtSlant(result, project, a.model, step.side)),
       ...(side ? { side: side.side } : {}),
       ...heldAs(a.held, side, isOnAxis(project)),
-      cutIntoByThisStep: placeAs(a.cutInto, side, isOnAxis(project)),
+      cutIntoByThisStep: placeAs(a.cutInto, side, isOnAxis(project)) ?? roundAs(a.cutRound),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };
@@ -289,7 +361,7 @@ export function describeLastStep(result: StockTimeline, project: Project, at: nu
       step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
       ...(side ? { side: side.side } : {}),
       // Null would read as nothing taken, which is not known of a side not checked.
-      ...(!a.cutInto && uncheckedAtSlant(result, project, a.model, step.side) ? { says: uncheckedAtSlant(result, project, a.model, step.side) } : { tookOutOfThePart: placeAs(a.cutInto, side, isOnAxis(project)) }),
+      ...(!a.cutInto && !a.cutRound && uncheckedAtSlant(result, project, a.model, step.side) ? { says: uncheckedAtSlant(result, project, a.model, step.side) } : { tookOutOfThePart: placeAs(a.cutInto, side, isOnAxis(project)) ?? roundAs(a.cutRound) }),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };

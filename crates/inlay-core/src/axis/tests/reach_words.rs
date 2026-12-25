@@ -1,7 +1,7 @@
 //! What is said of a shape before its step is built is what the step is then
 //! refused in, word for word.
 
-use super::reach_scene::{ask, bar_of, cut, spot, step_says, Far, Lies, HELD, LONG};
+use super::reach_scene::{ask, bar_of, cut, low_over_the_bed, spot, step_says, Far, Lies, HELD, HITS_THE_BED, LONG};
 use super::*;
 
 /// Every place of a grid from end to end, at depths from shallow to past the
@@ -62,14 +62,14 @@ words! {
     round_reversed: Round Chuck Some(HeldOn::Outer), 17.0, [true, true, true, true, false];
 }
 
-/// The jaws not ticked, each step is refused in that line alone, and so is the
+/// The bar too low over the bed, each step is refused in that line alone, and so is the
 /// place; how far the bit must stick out there is said all the same.
 #[test]
 fn a_bar_no_step_is_cut_on_says_the_steps_line() {
-    let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 24.0);
-    p.base.held.bar_mut().unwrap().jaws_checked = None;
+    let p = low_over_the_bed(&bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 24.0));
     let way = [50.0, 52.0];
     let got = at_a_spot(&p, &ask(&p, 0.0), spot(way, 7.0)).unwrap();
+    assert!(got.refused.len() == 1 && got.refused[0].contains(HITS_THE_BED), "{:?}", got.refused);
     assert_eq!((got.refused, got.uncut_bar), (step_says(&cut(&p, Lies::Flat, way, 7.0)), false));
     assert!(got.stick_out.is_some());
 }

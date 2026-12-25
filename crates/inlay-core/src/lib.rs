@@ -3,6 +3,7 @@
 //! Pure Rust with no browser dependencies, so everything here is tested natively.
 
 pub mod against;
+pub mod around;
 pub mod asked;
 pub mod axis;
 pub mod between;

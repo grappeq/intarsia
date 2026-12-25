@@ -18,7 +18,7 @@ pub fn coming(bar: &Bar<impl Section>, views: &[View], angle: f64) -> View {
 
 /// A slot `deep` into the face up, from `a` to `b`, as `edge_time.rs` has it.
 fn slot(a: [f64; 2], b: [f64; 2], deep: f64) -> Vec<Segment> {
-    let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1 };
+    let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1, turns: None };
     vec![feed([a[0], a[1], 2.0], [a[0], a[1], -deep]), feed([a[0], a[1], -deep], [b[0], b[1], -deep]), feed([b[0], b[1], -deep], [b[0], b[1], 2.0])]
 }
 

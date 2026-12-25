@@ -1,0 +1,60 @@
+//! A part as the round stock of its bar sees it: the lines it reaches to round
+//! the axis ([`crate::around::lines_of`]), made for a list that cuts while the
+//! bar turns, and the key they are kept by among the parts' maps.
+//!
+//! They are given as a part's map for a slant is ([`super::edge_maps`]): from
+//! the model's triangles, set in the stock as the part is placed, and found
+//! again by their key. **Nothing asks for them yet**: no step says that it
+//! turns the bar in its cuts. The step that does is to have [`give_round`]
+//! called where the page gives a part's maps, and [`round_key`] among the keys
+//! a part wants. A step that turns with none at hand for a part says so.
+
+use super::laying::Laying;
+use crate::against::{map_key, valid_key, Grid, Maps, ModelMap};
+use crate::around::{lines_of, Around};
+use crate::model::Triangle;
+use crate::project::{PlacedModel, Project};
+use crate::views::Shape;
+
+/// The key the lines of a part placed as `placed` are kept by: that of its own
+/// map, with the bar's shape and size to the bit. None in a list not laid from
+/// the axis, which has no round stock, and for a part that is not a valid one.
+pub fn round_key(project: &Project, placed: &PlacedModel) -> Option<String> {
+    let laying = Laying::of(project).filter(Laying::from_the_axis)?;
+    let size = laying.size();
+    valid_key(placed, laying.first(), size[2]).ok()?;
+    let key = map_key(placed, laying.first(), size[2]);
+    Some(format!("{key}|round|size {:?}|{:?}|laid from the axis", size.map(f64::to_bits), laying.shape()))
+}
+
+/// Makes and keeps in `maps` the lines of a part placed as `placed`, `triangles`
+/// being the model's, unless `maps` has them or knows it cannot. Nothing in a
+/// list that has no round stock.
+pub fn give_round(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: &PlacedModel) {
+    let (Some(key), Some(laying), Some(bar)) = (round_key(project, placed), Laying::of(project), Shape::of(project)) else {
+        return;
+    };
+    if maps.get(&key).is_some() || maps.why_none(&key).is_some() {
+        return;
+    }
+    let size = laying.size();
+    match super::edge_maps::set_in_the_stock(triangles, placed) {
+        Ok(part) => {
+            // From the bar's lower corner to its axis, which is its middle.
+            let part: Vec<Triangle> = part.iter().map(|t| t.map(|[x, y, z]| [x, y - size[1] / 2.0, z - size[2] / 2.0])).collect();
+            let like = Around::uncut(bar, size[0], laying.first().cell);
+            let map = like.map();
+            let grid = Grid { cell: map.cell, nx: map.nx, ny: map.ny, start: map.start };
+            // No room is remembered by `maps` itself.
+            let _ = maps.keep(ModelMap::of_lines(lines_of(&part, &like), grid, key));
+        }
+        Err(why) => maps.refuse(key, why),
+    }
+}
+
+/// The lines at hand of the parts `checked`, by their ids.
+pub(super) fn found<'m>(project: &Project, maps: &'m Maps, checked: &[(u32, &str, &ModelMap)]) -> Vec<(u32, &'m ModelMap)> {
+    let models = project.design.as_ref().map_or(&[][..], |design| &design.models);
+    let of = |id: u32| maps.get(&round_key(project, models.iter().find(|m| m.id == id)?)?);
+    checked.iter().filter_map(|(id, ..)| Some((*id, of(*id)?))).collect()
+}

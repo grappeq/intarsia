@@ -34,7 +34,7 @@ use crate::project::{
 };
 use crate::sim::{self, HeightMap, ToolProfile};
 use crate::toolpath::{
-    fit_arcs, measured_from, thin, Helices, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
+    fit_arcs_in_a_file, measured_from, thin, Helices, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
 };
 use crate::tools::{CuttingSettings, Material, Profile, Tool, ToolKind};
 
@@ -46,6 +46,7 @@ mod thread;
 pub(crate) use self::thread::*;
 mod drill;
 use self::drill::*;
+pub(crate) use self::drill::drilled_holes;
 mod chamfer;
 pub use self::chamfer::*;
 mod facing;
@@ -53,7 +54,7 @@ pub use self::facing::*;
 mod reach;
 pub use self::reach::*;
 mod too_deep;
-pub(crate) use self::too_deep::{cutting_length, of_a_cut};
+pub(crate) use self::too_deep::{cutting_length, of_a_cut, of_a_hole};
 mod down_to_part;
 mod in_the_bar;
 pub(crate) use self::in_the_bar::{goes_through, right_through};
@@ -1649,15 +1650,12 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
             .tools
             .iter()
             .map(|t| {
-                let mine = || interpreted.segments.iter().filter(|s| s.tool == t.number);
                 ToolStats {
                     number: t.number,
                     tool_id: t.tool.id.clone(),
                     name: t.tool.name.clone(),
-                    cutting_length: mine().filter(|s| !s.rapid).map(|s| s.length()).sum(),
-                    minutes: mine()
-                        .map(|s| s.length() / if s.rapid { machine.rapid_rate } else { s.feed })
-                        .sum::<f64>()
+                    cutting_length: interpreted.cutting_length_with(Some(t.number)),
+                    minutes: interpreted.moving_minutes(machine.rapid_rate, Some(t.number))
                         + interpreted.dwell_minutes(Some(t.number))
                         + frames.turn_minutes(&interpreted, Some(t.number)),
                     profile: crate::sim::ToolProfile::of(&t.tool),

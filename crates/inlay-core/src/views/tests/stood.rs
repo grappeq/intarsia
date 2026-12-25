@@ -24,7 +24,7 @@ pub(crate) const EDGES: [Face; 4] = [Face::Front, Face::Back, Face::Left, Face::
 pub(crate) const R: f64 = 3.175 / 2.0;
 
 fn feed(from: [f64; 3], to: [f64; 3]) -> Segment {
-    Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1 }
+    Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1, turns: None }
 }
 
 /// A place of the material as it first lay, in the frame of `lie`, as

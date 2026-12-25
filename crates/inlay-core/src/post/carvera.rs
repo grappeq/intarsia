@@ -19,6 +19,8 @@
 //!   and three places, alone on its line, and there is no `G54`, since the
 //!   controller sets the origin in the work coordinates in use, whichever they
 //!   are. [`write_on_axis`] writes one, and [`lint_on_axis`] checks it.
+//! - A cut that turns the 4th axis is a `G1` with an A, timed by `G93`: see
+//!   `post/turning.rs`.
 //! - On the 4th axis a change of tool, and the `G28` at the end, go in a slant
 //!   from wherever the tool stands. So before each the file itself takes the
 //!   tool up and straight back behind the module, in the machine's coordinates:
@@ -117,7 +119,11 @@ pub fn write(program: &Program) -> String {
 
 /// As [`write`], of a program on the 4th axis: with no `G54`, and with the
 /// tool taken up and straight back to the machine's Y `back`, behind the
-/// module, before each change of tool and before the end.
+/// module, before each change of tool and before the end. Cuts that turn the
+/// axis are timed by `G93`, and the angle is called back within one turn
+/// after those that wind past it. A cut that turns it with no angle said
+/// since the tool was put in is written with no F, and [`lint_on_axis`]
+/// refuses the file.
 pub fn write_on_axis(program: &Program, back: f64) -> String {
     written(program, Some(back))
 }
@@ -129,6 +135,8 @@ fn written(program: &Program, back: Option<f64>) -> String {
         y: None,
         z: None,
         a: None,
+        called_back: false,
+        by_time: false,
         feed: None,
         back,
     };
@@ -149,7 +157,9 @@ fn written(program: &Program, back: Option<f64>) -> String {
     out.line("G21");
 
     let mut work_offset_selected = false;
-    for m in &program.moves {
+    let stretches = super::turning::stretches(&program.moves);
+    for (at, m) in program.moves.iter().enumerate() {
+        out.before(at, m, &stretches);
         match *m {
             Move::Comment { ref text } => out.comment(text),
             Move::ToolChange { number } => {
@@ -181,6 +191,9 @@ fn written(program: &Program, back: Option<f64>) -> String {
             Move::Rapid { to } => {
                 out.motion("G0", Some(to[0]), Some(to[1]), Some(to[2]), None, None)
             }
+            Move::Unwind => out.call_back(),
+            Move::FeedTurn { to, a, feed } => out.cut_by_time(to, Some(a), feed),
+            Move::Feed { to, feed } if out.by_time => out.cut_by_time(to, None, feed),
             Move::Feed { to, feed } => out.motion(
                 "G1",
                 Some(to[0]),
@@ -207,7 +220,9 @@ fn written(program: &Program, back: Option<f64>) -> String {
                 );
             }
         }
+        out.after(at, &stretches);
     }
+    out.call_back_if_wound();
     out.go_back();
     // Clearance position: Z up first, then away from the work.
     out.line("G28");
@@ -215,17 +230,22 @@ fn written(program: &Program, back: Option<f64>) -> String {
     out.text
 }
 
-struct Writer {
+pub(super) struct Writer {
     text: String,
     // Last written position and feed, as written (rounded).
-    x: Option<f64>,
-    y: Option<f64>,
-    z: Option<f64>,
+    pub(super) x: Option<f64>,
+    pub(super) y: Option<f64>,
+    pub(super) z: Option<f64>,
     /// The angle the file last said, since the last change of tool.
-    a: Option<f64>,
-    feed: Option<f64>,
+    pub(super) a: Option<f64>,
+    /// Whether `a` is what was left when its whole turns were called off: the
+    /// next turn is then said whatever it is to.
+    pub(super) called_back: bool,
+    /// Whether the file is in `G93`.
+    pub(super) by_time: bool,
+    pub(super) feed: Option<f64>,
     /// The machine's Y behind the module, of a file on the 4th axis.
-    back: Option<f64>,
+    pub(super) back: Option<f64>,
 }
 
 impl Writer {
@@ -236,7 +256,7 @@ impl Writer {
         }
     }
 
-    fn line(&mut self, line: &str) {
+    pub(super) fn line(&mut self, line: &str) {
         debug_assert!(line.len() <= MAX_LINE_LENGTH);
         self.text.push_str(line);
         self.text.push('\n');
@@ -251,10 +271,10 @@ impl Writer {
     /// the angle the file last said.
     fn turn(&mut self, a: f64) {
         let a = round3(a);
-        if self.a == Some(a) {
+        if self.a == Some(a) && !self.called_back {
             return;
         }
-        self.a = Some(a);
+        (self.a, self.called_back) = (Some(a), false);
         // A rapid, whose speed does not carry over to the next cut.
         self.feed = None;
         self.line(&format!("G0 A{}", fixed3(a)));
@@ -307,7 +327,7 @@ impl Writer {
     }
 }
 
-fn round3(v: f64) -> f64 {
+pub(super) fn round3(v: f64) -> f64 {
     let r = (v * 1000.0).round() / 1000.0;
     if r == 0.0 {
         0.0 // never "-0.000"
@@ -316,7 +336,7 @@ fn round3(v: f64) -> f64 {
     }
 }
 
-fn fixed3(v: f64) -> String {
+pub(super) fn fixed3(v: f64) -> String {
     format!("{:.3}", round3(v))
 }
 
@@ -334,8 +354,9 @@ pub fn lint(gcode: &str) -> Vec<String> {
 }
 
 /// As [`lint`], for a file on the 4th axis: an A only as `G0 A` and a number
-/// of three places, alone on its line, within one turn of 0; at least one of
-/// them, since the controller runs a file with none as a flat job and probes
+/// of three places, alone on its line, within one turn of 0, or on a cut under
+/// `G93` as the post writes one, at any angle; at least one of
+/// the first, since the controller runs a file with none as a flat job and probes
 /// Z on the bar; no choice of work coordinates; the machine's coordinates
 /// only to take the tool up and straight back, right before each change of
 /// tool and the end; and comments of only the
@@ -347,6 +368,7 @@ pub fn lint_on_axis(gcode: &str) -> Vec<String> {
         problems.push("the file has no A word: the controller would run it as a flat job and probe Z on the bar".into());
     }
     problems.extend(super::back::problems(gcode));
+    problems.extend(super::turning::problems(gcode));
     problems
 }
 
@@ -360,6 +382,9 @@ fn axis_problem(line: &str) -> Option<&'static str> {
     if words().any(|w| ["G54", "G55", "G56", "G57", "G58", "G59"].iter().any(|g| w.starts_with(g))) {
         return Some("a file on the 4th axis is cut by the work coordinates in use: no G54 and none like it");
     }
+    if crate::gcode::call_back_line(line) {
+        return None;
+    }
     if words().any(|w| w.starts_with("G92.")) {
         return Some("G92 is not supported or not safe on this firmware");
     }
@@ -367,9 +392,9 @@ fn axis_problem(line: &str) -> Option<&'static str> {
         let ours = crate::gcode::machine_line(line).is_some();
         return (!ours).then_some("G53 takes the tool up or straight back alone: G53 G0 and Z-3.000, or G53 G0 and a Y of three places");
     }
-    if line.contains('A') {
+    if line.contains('A') && crate::gcode::cut_line(line).is_none() {
         return match crate::gcode::turn_line(line) {
-            None => Some("an A must be G0 A and a number of three places, alone on its line"),
+            None => Some(super::turning::AN_A),
             Some(a) if a.abs() > crate::gcode::ONE_TURN => Some("an A must be within one turn of 0"),
             Some(_) => None,
         };

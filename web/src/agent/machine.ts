@@ -31,7 +31,7 @@ const SIZES: Record<AxisSize, string> = {
 };
 
 const JAWS =
-  "The chucks' jaws, alike on both, as a staircase told from the jaw's long end, the end that stands furthest out of the chuck's face: steps, two to four, each `wide` (along the jaw, towards the axis as it is mounted) and `out` (how far it stands out of the chuck's face, less for each step than for the one before), and `thick` (across), all mm. Not typed: the jaws measured on one Carvera Air (machine_get gives them). \"none\": the chucks have no such jaws, and what each sweeps is then to be typed (chuckDiameter, farChuckDiameter). With jaws, typed or not, the spindle's housing is kept above the jaws step by step, and each bar is asked for its caliper readings (stock_set heldOn, jawsChecked).";
+  "The chucks' jaws, alike on both, as a staircase told from the jaw's long end, the end that stands furthest out of the chuck's face: steps, two to four, each `wide` (along the jaw, towards the axis as it is mounted) and `out` (how far it stands out of the chuck's face, less for each step than for the one before), and `thick` (across), all mm. Not typed: the jaws measured on one Carvera Air (machine_get gives them). \"none\": the chucks have no such jaws, and what each sweeps is then to be typed (chuckDiameter, farChuckDiameter). With jaws, typed or not, the spindle's housing is kept above the jaws step by step, and project_get's holding.jaws.readings says what a caliper should read across them on a bar, for the person to compare (stock_set heldOn says which face holds it).";
 
 const FAR_END = 'What the module has at the bar\'s far end: "tailstock" (the default), "chuck" (a second chuck) or "none".';
 

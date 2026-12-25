@@ -1,4 +1,4 @@
-// The settings and the bar's panel of the stepped jaws: the rows' logic, the bar's one number, the pictures, the tick and the 3D
+// The settings and the bar's panel of the stepped jaws: the rows' logic, the bar's one number, the pictures, the caliper's marks and the 3D
 // blocks, with a made-up jaw, and against the core where the page's copy of it is built (`npm run wasm`).
 
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { jawBlocks } from "../model/axisJawBlocks";
 import { axisView } from "../model/axisView";
 import { holdOn } from "./axis";
 import { screenShows, sideDefault } from "./axisScreen";
-import { barNumber, holdDepth, holdsAsJaws, setBarNumber, setFace, setTick } from "./barBetween";
+import { barNumber, holdDepth, holdsAsJaws, setBarNumber, setFace } from "./barBetween";
 import { addStep, draftOf, jawOfDraft, removeStep, setStep } from "./jawDraft";
 import { jawPicture, type PictureInput } from "./jawPictures";
 import { withAxisSize } from "./machineAxis";
@@ -32,8 +32,15 @@ const said = (over: Partial<JawsOnBar> = {}): JawsOnBar => ({
   faces: ["tip", "inner", "outer"],
   startsOn: "tip",
   readings: [32, 46, 64],
-  checked: false,
-  tickedFor: { jaws: JAWS, heldOn: "tip", bar: { diameter: 20 }, at: 10 },
+  gripsAt: 10,
+  gripped: 10,
+  steps: [
+    { from: 0, to: 6, inner: 10, outer: 16 },
+    { from: 6, to: 13, inner: 10, outer: 23 },
+    { from: 13, to: 20, inner: 10, outer: 32 },
+    // One wholly past the axis.
+    { from: 20, to: 21, inner: 0, outer: 0 },
+  ],
   mostIn: null,
   rangeWarning: null,
   chuck: [
@@ -130,12 +137,6 @@ describe("the bar's one number", () => {
     expect(holdsAsJaws(barred(), 12)).toBe(true);
   });
 
-  it("keeps the readings with what they are ticked for, and takes them off", () => {
-    const ticked = setTick(barred(), said(), true);
-    expect(ticked.base.jawsChecked).toEqual({ readings: [32, 46, 64], of: said().tickedFor });
-    expect(setTick(ticked, said(), false).base).not.toHaveProperty("jawsChecked");
-    expect(setTick(barred(), said({ readings: null }), true).base.jawsChecked).toBeUndefined();
-  });
 });
 
 const input = (over: Partial<PictureInput> = {}): PictureInput => ({
@@ -151,13 +152,15 @@ const input = (over: Partial<PictureInput> = {}): PictureInput => ({
   ...over,
 });
 
-describe("the pictures from the core's stretches", () => {
-  it("draw a step for each stretch, mirrored at a second chuck, with the walls at the tips", () => {
+describe("the pictures from the core's steps and stretches", () => {
+  it("draw a rect on each side of the axis for each step, mirrored at a second chuck, with the walls at the tips", () => {
     const picture = jawPicture(input());
     const jaws = picture.rects.filter((r) => r.kind === "jaw");
     expect(jaws).toHaveLength(12);
-    // The first stretch is at the tips, from where the jaw grips to half the reading.
-    expect(jaws[1]).toMatchObject({ x: -8, width: 8, y: 10, height: 6 });
+    // The first step is at the tips, from its inner to its outer; one wholly past the axis draws nothing.
+    expect(jaws[1]).toMatchObject({ x: -6, width: 6, y: 10, height: 6 });
+    // Mirrored at the second chuck.
+    expect(jaws[7]).toMatchObject({ x: 80, width: 6, y: 10, height: 6 });
     expect(picture.walls).toEqual([0, 80]);
     expect(picture.sweeps).toHaveLength(2);
     // What the jaws sweep, as the core says it, and no more.
@@ -167,13 +170,34 @@ describe("the pictures from the core's stretches", () => {
   });
 
   it("draw the bar to the step reversed, and a tailstock or nothing at the far end", () => {
-    const reversed = jawPicture(input({ jaws: said({ mostIn: 12, chuck: [{ from: 0, to: 20, radius: 33 }, { from: 20, to: null, radius: 33 }], readings: [46] }), farEnd: "none" }));
+    const reversed = jawPicture(input({ jaws: said({ mostIn: 12, chuck: [{ from: 0, to: 20, radius: 33 }, { from: 20, to: null, radius: 33 }], readings: [46], steps: [{ from: 4, to: 12, inner: 10, outer: 23 }] }), farEnd: "none" }));
     expect(reversed.rects.find((r) => r.kind === "bar")).toMatchObject({ x: -12, width: 92 });
     expect(reversed.walls).toEqual([0]);
+    // The step the core gives, and no other made up behind where the bar ends.
+    expect(reversed.rects.filter((r) => r.kind === "jaw")).toEqual([
+      { kind: "jaw", x: -12, width: 8, y: -23, height: 13 },
+      { kind: "jaw", x: -12, width: 8, y: 10, height: 13 },
+    ]);
     const tail = jawPicture(input({ farEnd: "tailstock" }));
     expect(tail.paths).toHaveLength(1);
     expect(tail.rects.some((r) => r.kind === "tail")).toBe(true);
     expect(jawPicture(input({ chuckOnly: true })).walls).toEqual([0]);
+  });
+
+  it("mark where a caliper is held at each stretch, with its reading and room for it, only where asked", () => {
+    expect(jawPicture(input({ chuckOnly: true })).calipers).toEqual([]);
+    const picture = jawPicture(input({ chuckOnly: true, caliper: true }));
+    expect(picture.calipers).toEqual([
+      { at: -4, half: 16, label: "32" },
+      { at: -11.5, half: 23, label: "46" },
+      { at: -17.5, half: 32, label: "64" },
+    ]);
+    const [x, y, width, height] = picture.viewBox;
+    for (const c of picture.calipers) {
+      expect(c.at + 2 + c.label.length * 0.6 * picture.font).toBeLessThan(x + width);
+      expect(-c.half - picture.font / 2).toBeGreaterThan(y);
+      expect(c.half).toBeLessThan(y + height);
+    }
   });
 
   it("make the 3D jaws' blocks at each chuck, and none while the bar does not say how much is in it", () => {
@@ -187,9 +211,13 @@ describe("the pictures from the core's stretches", () => {
     } as unknown as MaterialHeld;
     const blocks = jawBlocks(said(), held)!;
     expect(blocks.first.face).toBe(0);
-    expect(blocks.first.blocks[0]).toEqual({ from: 12, to: 20, inner: 10, outer: 16 });
+    expect(blocks.first.blocks).toEqual([
+      { from: 14, to: 20, inner: 10, outer: 16 },
+      { from: 7, to: 14, inner: 10, outer: 23 },
+      { from: 0, to: 7, inner: 10, outer: 32 },
+    ]);
     expect(blocks.second!.face).toBe(120);
-    expect(blocks.second!.blocks[0]).toEqual({ from: 100, to: 108, inner: 10, outer: 16 });
+    expect(blocks.second!.blocks[0]).toEqual({ from: 100, to: 106, inner: 10, outer: 16 });
     expect(jawBlocks(said(), { ...held, inChuck: null })).toBeNull();
     expect(jawBlocks(null, held)).toBeNull();
     const view = axisView(held, { depth: 20, thickness: 20 }, 20, false, "", undefined, said())!;
@@ -223,17 +251,35 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
     expect(line({ ...two, machine: { ...two.machine, axis: { jaws: "none", farEnd: "chuck" } } }, "farSweep")).toContain("second chuck's jaws");
   });
 
-  it("holds what the jaws let in, and a tick that a change of the jaw takes back", () => {
+  it("holds what the jaws let in", () => {
     const bar = barred();
-    const jaws = jawsOn(bar);
-    const hold = holdDepth(jaws)!;
+    const hold = holdDepth(jawsOn(bar))!;
     expect(hold).toBe(20);
     const inner = holdDepth(jawsOn(made(setFace(bar, "inner", null)).project))!;
     expect(inner).toBeLessThan(hold);
-    const numbered = made(setBarNumber(bar, 80, hold)).project;
-    const ticked = setTick(numbered, jawsOn(numbered), true);
-    expect(jawsOn(ticked).checked).toBe(true);
-    const other = { ...ticked, machine: { ...ticked.machine, axis: { ...ticked.machine.axis, jaws: { ...JAWS, thick: 11 } } } };
-    expect(jawsOn(other).checked).toBe(false);
+  });
+
+  it("draws every face's picture from the core's steps, with a caliper reading for each stretch", () => {
+    const bar = barred();
+    for (const on of jawsOn(bar).faces) {
+      const jaws = jawsOn(made(setFace(bar, on, null)).project);
+      const picture = jawPicture(input({ jaws, half: jaws.gripped!, chuckOnly: true, caliper: true }));
+      const drawn = jaws.steps!.filter((s) => s.outer > s.inner);
+      expect(picture.rects.filter((r) => r.kind === "jaw"), on).toHaveLength(2 * drawn.length);
+      expect(picture.calipers.map((c) => c.half * 2), on).toEqual(jaws.readings!.map((r) => expect.closeTo(r, 1)));
+      expect(jaws.readings, on).toHaveLength(jaws.chuck!.length - 1);
+    }
+  });
+
+  it("opens a project that holds the old jawsChecked, of any shape, without it", () => {
+    const bar = barred();
+    for (const jawsChecked of [{ readings: [32], of: { jaws: JAWS, heldOn: "tip", at: 10, bar: { diameter: 20 } } }, [1, 2], "yes", 5, null]) {
+      const opened: Project = JSON.parse(wasm.projectFromFile(wasm.projectToFile(JSON.stringify({ ...bar, base: { ...bar.base, jawsChecked } }))));
+      expect(opened.base, JSON.stringify(jawsChecked)).not.toHaveProperty("jawsChecked");
+      expect(opened.base.held).toBe("axis");
+      const file = JSON.parse(wasm.projectToFile(JSON.stringify(bar)));
+      file.project.base.jawsChecked = jawsChecked;
+      expect(JSON.parse(wasm.projectFromFile(JSON.stringify(file))).base, JSON.stringify(jawsChecked)).not.toHaveProperty("jawsChecked");
+    }
   });
 });

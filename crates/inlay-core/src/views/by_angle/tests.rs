@@ -17,15 +17,15 @@ const DEEP: f64 = 23.3;
 const THICK: f64 = 17.1;
 const CELL: f64 = 0.5;
 
-fn flat() -> Shape {
+pub(super) fn flat() -> Shape {
     Shape::Rectangular { deep: DEEP, thick: THICK }
 }
 
-fn round_bar() -> Shape {
+pub(super) fn round_bar() -> Shape {
     Shape::Round { diameter: 21.3 }
 }
 
-fn at(degrees: f64) -> Angle {
+pub(super) fn at(degrees: f64) -> Angle {
     Angle::of(degrees).unwrap()
 }
 
@@ -74,7 +74,7 @@ impl Taken {
         let moves = |shift: f64| -> Vec<Segment> {
             let of = |s: &Slot| {
                 let p = |[x, u]: [f64; 2], z: f64| [x, u + shift, z];
-                let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1 };
+                let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1, turns: None };
                 [feed(p(s.a, 2.0), p(s.a, -s.deep)), feed(p(s.a, -s.deep), p(s.b, -s.deep)), feed(p(s.b, -s.deep), p(s.b, 2.0))]
             };
             slots.iter().flat_map(of).collect()
@@ -164,13 +164,13 @@ fn a_round_bar_turned_through_a_list_is_never_said_less_than_stands() {
 }
 
 /// Two maps' heights the same, to the bit; where the first differs, if not.
-fn bit_for_bit(a: &[f32], b: &[f32]) {
+pub(super) fn bit_for_bit(a: &[f32], b: &[f32]) {
     assert_eq!(a.len(), b.len());
     let differ = a.iter().zip(b).position(|(a, b)| a.to_bits() != b.to_bits());
     assert!(differ.is_none(), "at {differ:?}: {:?} and {:?}", a[differ.unwrap()], b[differ.unwrap()]);
 }
 
-fn same(a: &Workpiece, b: &Workpiece) {
+pub(super) fn same(a: &Workpiece, b: &Workpiece) {
     assert_eq!((a.map.nx, a.map.ny, a.map.start), (b.map.nx, b.map.ny, b.map.start));
     bit_for_bit(&a.map.z, &b.map.z);
     bit_for_bit(a.underside().unwrap().0, b.underside().unwrap().0);

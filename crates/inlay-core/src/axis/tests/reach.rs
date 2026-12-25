@@ -3,7 +3,7 @@
 
 use super::housing_sides::typed;
 use super::jaws_scene::{corner, jawed};
-use super::reach_scene::{ask, bar_of, cut, deepest, held, step_says, Far, Lies, HELD, LONG, OUTS};
+use super::reach_scene::{ask, bar_of, cut, deepest, held, low_over_the_bed, step_says, Far, Lies, HELD, HITS_THE_BED, LONG, OUTS};
 use super::run::turned_bar;
 use super::second_chuck::in_second;
 use super::slant::facing;
@@ -186,24 +186,24 @@ fn with_neither_jaw_nor_sweep_typed_the_refusal_is_answered() {
     }
 }
 
-/// The caliper's tick missing refuses every step, and how deep the bit would
+/// A bar too low over the bed refuses every step, and how deep the bit would
 /// reach is there to be seen all the same.
 #[test]
-fn with_the_jaws_not_ticked_the_stretches_stand_beside_the_line() {
-    let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
-    let ticked = reach(&p, &ask(&p, 0.0)).unwrap();
-    p.base.held.bar_mut().unwrap().jaws_checked = None;
+fn with_the_bar_too_low_the_stretches_stand_beside_the_line() {
+    let p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
+    let clear = reach(&p, &ask(&p, 0.0)).unwrap();
+    let mut p = low_over_the_bed(&p);
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
     assert_eq!(got.refused, step_says(&p).pop());
-    assert!(got.refused.as_ref().unwrap().contains("are not checked on this bar"));
+    assert!(got.refused.as_ref().unwrap().contains(HITS_THE_BED));
     let got_line = got.refused.clone().unwrap();
-    assert_eq!(Reach { refused: None, ..got }, ticked);
+    assert_eq!(Reach { refused: None, ..got }, clear);
     // Nor can the bit stick out so far: both are said, and how deep it gets as
     // far out as it can.
     let far = reach(&p, &ReachAsk { stick_out: Some(200.0), ..ask(&p, 0.0) }).unwrap();
     let name = &p.tools[0].name;
     assert_eq!(far.refused, Some(format!("{} \"{name}\" cannot stick out 200 mm in a file on this bar: from 0 to 30 mm.", got_line)));
-    assert_eq!(Reach { refused: None, ..far }, ticked);
+    assert_eq!(Reach { refused: None, ..far }, clear);
     // On a step the jaw has not, there is nothing to count from.
     p.base.held.bar_mut().unwrap().held_on = HeldOn::Outermost;
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
@@ -245,17 +245,17 @@ fn a_stick_out_is_asked_within_what_the_machine_lets_it() {
     assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, high.most);
 }
 
-/// Where the jaws are not checked no step is cut, and the stretches, which do not
-/// hang on it, are there: of a tool of no known length as well, which can stick
+/// Where the bar is too low over the bed no step is cut, and the stretches, which
+/// do not hang on it, are there: of a tool of no known length as well, which can stick
 /// out as far as Z lifts it.
 #[test]
-fn with_jaws_not_checked_or_no_length_the_stretches_are_there() {
-    let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
+fn with_the_bar_too_low_or_no_length_the_stretches_are_there() {
+    let p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
     let whole = reach(&p, &ask(&p, 0.0)).unwrap();
-    p.base.held.bar_mut().unwrap().jaws_checked = None;
+    let p = low_over_the_bed(&p);
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
     let line = refusal(&p, 1).unwrap();
-    assert!(line.starts_with("The chuck's jaws are not checked on this bar: "));
+    assert!(line.contains(HITS_THE_BED));
     assert_eq!((got.refused.clone(), step_says(&p)), (Some(line.clone()), vec![line.clone()]));
     assert!(got.stretches.len() > 3);
     assert_eq!(Reach { refused: None, ..got }, whole);
@@ -296,7 +296,7 @@ fn where_the_way_to_the_back_is_too_low_no_tool_goes() {
 #[test]
 fn a_round_housing_is_asked_where_the_cut_is_across_the_bar() {
     let p = typed(bar_of(Lies::Flat, Far::Free, None, 20.0), [Some(60.0), None, None]);
-    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 40.0, to: 41.0, across, depth: 5.0 }).unwrap().stick_out.unwrap();
+    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 40.0, to: 41.0, across, depth: 5.0, through: false }).unwrap().stick_out.unwrap();
     let middle = at(None);
     assert_eq!(at(Some([10.0, 30.0])), middle);
     assert!(at(Some([40.0, 42.0])) < middle - 0.5, "{} {middle}", at(Some([40.0, 42.0])));

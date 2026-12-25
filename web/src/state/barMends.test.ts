@@ -1,13 +1,13 @@
-// The bar on the 4th axis after the machine changed under it, the face it starts on, the jaws' rows, the tick's storing and the fields
+// The bar on the 4th axis after the machine changed under it, the face it starts on, the jaws' rows and the fields
 // that take a number typed anew. With a made-up jaw, and no window.
 
 import { describe, expect, it } from "vitest";
 import { commitNumber, entryKind } from "../components/numberEntry";
-import type { ChuckJaws, FarEnd, JawsOnBar, Machine, MachineAxis, Project } from "../core/types";
+import type { ChuckJaws, FarEnd, Machine, MachineAxis, Project } from "../core/types";
 import { barLength, holdOn, setSticksOut, sticksOut } from "./axis";
 import { withFarEnd } from "./axisFarEnd";
 import { typedJaws, withJaws } from "./axisJaws";
-import { barNumber, setBarNumber, tickAction } from "./barBetween";
+import { barNumber, setBarNumber } from "./barBetween";
 import { barStale, mended, setInFarChuck } from "./barStale";
 import { addStep, applyDraft, draftOf, removeStep, setStep } from "./jawDraft";
 import { withAxisSize } from "./machineAxis";
@@ -113,25 +113,12 @@ describe("the face a bar newly on the axis starts on", () => {
     expect(startFaceNow(bar, "inner")).toBeNull();
   });
 
-  it("leaves a face that was changed elsewhere, ticked readings, and a project opened as it was", () => {
+  it("leaves a face that was changed elsewhere, and a project opened as it was", () => {
     const bar = barred();
     beginStartFace(bar.id);
     expect(startFaceNow(faced(bar, "inner"), "outer")).toBeNull();
     expect(startFaceNow(bar, "outer")).toBeNull();
-    beginStartFace(bar.id);
-    const ticked = { ...bar, base: { ...bar.base, jawsChecked: { readings: [32], of: { jaws: JAWS, heldOn: "tip" as const, at: 10, bar: { diameter: 20 } } } } };
-    expect(startFaceNow(ticked, "outer")).toBeNull();
     expect(startFaceNow(barred(), "outer")).toBeNull();
-  });
-});
-
-describe("the tick", () => {
-  it("is stored from the box as it was tapped, whatever the box says later", () => {
-    const jaws = { readings: [32, 46], tickedFor: { jaws: JAWS, heldOn: "tip", bar: { diameter: 20 }, at: 10 } } as unknown as JawsOnBar;
-    const box = { checked: true };
-    const action = tickAction(jaws, box);
-    box.checked = false;
-    expect(action.update(barred()).base.jawsChecked).toEqual({ readings: [32, 46], of: jaws.tickedFor });
   });
 });
 

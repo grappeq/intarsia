@@ -1,14 +1,13 @@
 // The stepped jaws of the chucks on the 4th axis as the page keeps them: the jaw's steps with the machine (`machine.axis.jaws`), and with
-// the bar which face of them holds it and the caliper's readings that were ticked, with what they were ticked for (`base.heldOn`,
-// `base.jawsChecked`). The words and the
+// the bar which face of them holds it (`base.heldOn`). The words and the
 // ranges are the core's (`axis/jaws.rs`); how the jaws stand on a bar is the core's alone (`jawsOnBar`). Free of the window.
 
-import type { ChuckJaws, HeldOn, JawsTicked, JawsTickedFor, Machine, MachineAxis, Project } from "../core/types";
+import type { ChuckJaws, HeldOn, Machine, MachineAxis, Project } from "../core/types";
 
 /** The usual way in first, and reversed from the riser nearest the jaw's short end outward. */
 export const HELD_ON: readonly HeldOn[] = ["tip", "inner", "outer", "outermost"];
 
-/** How many steps a jaw may have, how long a size of one may be, mm, and how many readings a bar may have. */
+/** How many steps a jaw may have, and how long a size of one may be, mm. */
 export const LEAST_STEPS = 2;
 export const MOST_STEPS = 4;
 const MOST_LENGTH = 1000;
@@ -53,20 +52,8 @@ export function travelRefusal(axis: MachineAxis | undefined): string | null {
   return jawsFrom !== undefined && jawsTo !== undefined && jawsFrom > jawsTo ? "The nearest a jaw's inner end comes to the axis is no more than the furthest it does." : null;
 }
 
-/** Whether the core would read `of` as what a tick is for: whether it is what is there now is the core's to say (`JawsOnBar.checked`). */
-function isTickedFor(of: Partial<JawsTickedFor> | null | undefined): boolean {
-  const number = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v);
-  const { diameter, sides } = (of?.bar ?? {}) as { diameter?: unknown; sides?: unknown };
-  const bar = sides === undefined ? number(diameter) : diameter === undefined && Array.isArray(sides) && sides.length === 2 && sides.every(number);
-  return bar && jawsRefusal(of?.jaws) === null && HELD_ON.includes(of?.heldOn as HeldOn) && number(of?.at);
-}
-
 /** Why the core would not read what the bar says of the jaws, in one line; null where it would. */
-export function heldInJawsRefusal({ heldOn, jawsChecked }: Project["base"]): string | null {
+export function heldInJawsRefusal({ heldOn }: Project["base"]): string | null {
   if (heldOn !== undefined && !HELD_ON.includes(heldOn)) return 'What of the chuck\'s jaws holds the bar is "tip", "inner", "outer" or "outermost".';
-  if (jawsChecked === undefined) return null;
-  const { readings, of } = (jawsChecked ?? {}) as Partial<JawsTicked>;
-  const good = Array.isArray(readings) && readings.length > 0 && readings.length <= MOST_STEPS && readings.every((r) => typeof r === "number" && Number.isFinite(r) && r > 0);
-  if (good) return isTickedFor(of) ? null : "What a caliper read across the jaws is kept with the jaw, the face and the bar it was read on.";
-  return `What a caliper read across the jaws is 1 to ${MOST_STEPS} numbers of mm over 0, from their tips back.`;
+  return null;
 }

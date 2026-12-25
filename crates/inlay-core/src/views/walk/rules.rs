@@ -15,6 +15,9 @@
 //! - **Two that are not opposite** leave nothing where their cuts overlap
 //!   within the box, however little.
 //!
+//! - **The round stock**, of a bar cut while it turned, is asked last, of what
+//!   the views leave ([`Seen::leaves`]).
+//!
 //! It is on the safe side: the box stands where any point of it is left. A
 //! point of material deeper than [`NEAR`] under every surface is never cut
 //! off, and a shape that comes to more corners than there is room for is left
@@ -25,11 +28,12 @@
 //! a column cut to the same heights as the one asked before it, in every row
 //! the shape can reach into however little, has the same answer.
 
+use super::sectors::{Seen, Span};
 use super::{turn, Bar, Section, Turned, View};
 use crate::sim::THROUGH;
 
 /// How far under a surface material begins, mm.
-const NEAR: f64 = THROUGH / 2.0;
+pub(super) const NEAR: f64 = THROUGH / 2.0;
 
 /// What a line cuts off a shape less deep than this, mm, is the rounding of
 /// the sums and not a part of it.
@@ -109,6 +113,7 @@ pub(super) struct Rules<'a, S> {
     bar: &'a Bar<S>,
     views: &'a [&'a View],
     turned: &'a [Turned],
+    round: Option<&'a Seen<'a>>,
     /// The angle of the view that comes up, and how high above the middle its
     /// heights are counted from.
     angle: f64,
@@ -124,6 +129,10 @@ pub(super) struct Rules<'a, S> {
     /// that leaves it, and as much for each view, with the view's row there.
     own: Vec<f32>,
     asks: Vec<(&'a [f32], f32)>,
+    /// The same of the round stock; empty where there is none.
+    round_asks: Vec<(&'a [f32], f32)>,
+    /// The sectors of it the box lies over, once a shape is asked for.
+    span: Span,
     /// The point that was left the last time one was.
     lucky: usize,
     /// Every row of a view that the box, or a rounding beside it, lies over:
@@ -137,13 +146,14 @@ pub(super) struct Rules<'a, S> {
 }
 
 impl<'a, S: Section> Rules<'a, S> {
-    pub(super) fn new(bar: &'a Bar<S>, views: &'a [&'a View], turned: &'a [Turned], angle: f64) -> Self {
+    pub(super) fn new(bar: &'a Bar<S>, views: &'a [&'a View], turned: &'a [Turned], round: Option<&'a Seen<'a>>, angle: f64) -> Self {
         let high = bar.section.half(angle)[1];
         let faces = [0.0, 90.0, 180.0, 270.0, 0.0].map(|to| face(bar, angle, to));
         Rules {
             bar,
             views,
             turned,
+            round,
             angle,
             high,
             faces,
@@ -151,6 +161,8 @@ impl<'a, S: Section> Rules<'a, S> {
             inside: None,
             own: Vec::new(),
             asks: Vec::new(),
+            round_asks: Vec::new(),
+            span: Span::default(),
             lucky: 0,
             rows: Vec::new(),
             under: Vec::new(),
@@ -169,6 +181,7 @@ impl<'a, S: Section> Rules<'a, S> {
         self.rows.clear();
         self.own.clear();
         self.asks.clear();
+        self.round_asks.clear();
         // The lower ones first: material is mostly there.
         for k in 0..POINTS {
             let off = |k: usize| (k as f64 - 1.0) * 0.49 * self.bar.cell;
@@ -189,6 +202,7 @@ impl<'a, S: Section> Rules<'a, S> {
             }
             if self.asks.len() == asks + self.views.len() {
                 self.own.push((p[1] - self.high + NEAR) as f32);
+                self.round_asks.extend(self.round.map(|round| (round.row_at(p), (p[0].hypot(p[1]) + NEAR) as f32)));
             } else {
                 self.asks.truncate(asks);
             }
@@ -199,8 +213,8 @@ impl<'a, S: Section> Rules<'a, S> {
     /// `z`.
     pub(super) fn gone(&mut self, i: usize, z: f32) -> bool {
         let n = self.views.len();
-        let (own, points) = (&self.own, &self.asks);
-        let left = |k: usize| z >= own[k] && points[k * n..(k + 1) * n].iter().all(|(row, least)| row[i] >= *least);
+        let (own, points, round) = (&self.own, &self.asks, &self.round_asks);
+        let left = |k: usize| z >= own[k] && points[k * n..(k + 1) * n].iter().chain(round.get(k)).all(|(row, least)| row[i] >= *least);
         if self.lucky < own.len() && left(self.lucky) {
             return false;
         }
@@ -239,13 +253,17 @@ impl<'a, S: Section> Rules<'a, S> {
                 self.rows.extend((a as usize..=b as usize).map(|j| &map.z[j * map.nx..(j + 1) * map.nx]));
             }
         }
+        if let Some(round) = self.round {
+            self.span = round.over(self.middle, self.bar.cell / 2.0 + TOUCH);
+            self.rows.extend(round.rows(self.span));
+        }
     }
 
-    /// Whether the views from the `k`th on leave anything of `shape` in
+    /// Whether the views from the `k`th on, and the round stock, leave anything of `shape` in
     /// column `i`.
     fn left(&self, shape: &Shape, k: usize, i: usize) -> bool {
         let (Some(View { map, .. }), Some(&Turned { c, s, top })) = (self.views.get(k), self.turned.get(k)) else {
-            return true;
+            return self.round.is_none_or(|round| round.leaves(shape, self.span, i));
         };
         let (mut from, mut to, mut most) = (f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
         for [u, v] in shape.corners() {

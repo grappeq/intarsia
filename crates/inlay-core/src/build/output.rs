@@ -238,7 +238,7 @@ pub fn join_at(
                         }
                     }
                 }
-                m @ (Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. }) => {
+                m @ (Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } | Move::Arc { to, .. }) => {
                     at = Some(*to);
                     moves.extend(marker.take());
                     moves.push(m.clone());

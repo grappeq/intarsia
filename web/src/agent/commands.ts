@@ -164,9 +164,10 @@ import { ANGLES_SAID, ANGLES_SCHEMA, anglesRefused, standingSaid, turnByAngles }
 import { AXIS_SAID, axisStepSaid, axisTurnHasNoFile, coreRefuses, coreWords, guarded, holdingSaid, isOnAxis, isTurnOnAxis, stepsGivenIn, turnSettings, turnsOfFile } from "./axis";
 import { AXIS_STOCK_FIELDS, touchesAxis } from "./axisStock";
 import { barReachCommand } from "./barReach";
-import { stockTicked } from "./jawsTick";
+import { stockWithStartFace } from "./jawsStart";
 import { machineCommands } from "./machine";
 import { scaleCommand } from "./scaleModel";
+import { isHeld } from "../components/givenOut";
 import { boardSaid, fileBoardSaid, seenAtAngleSaid, shapeAngleSaid, shapesKept, thicknessSaid, withFaceAngle } from "./slant";
 import { isAxisTurn } from "../state/axisTurn";
 import { differencesSaid, settingsOf, setupDifferences } from "./defaults";
@@ -1769,7 +1770,7 @@ export const COMMANDS: Command[] = [
       if (input.origin !== undefined && Object.keys(input.origin).length === 0)
         throw new CommandError("invalid_input", "origin names none of x, y or z.");
       if (touchesAxis(host.state().project, input)) {
-        const asked = await stockTicked(host.state().project, input, () => host.state().lists);
+        const asked = await stockWithStartFace(host.state().project, input, () => host.state().lists);
         if ("refused" in asked) throw new CommandError("invalid_input", asked.refused);
         const { make } = asked;
         if (!host.state().project.design) await host.apply({ type: "addDrawing", design: emptyDesign(), replace: false });
@@ -3801,9 +3802,18 @@ export const COMMANDS: Command[] = [
         checks?: string[],
         stepIds: readonly string[] = [],
       ) => {
+        // The file as it is said: its angles on the axis, and its board as the core has it at a slant.
+        const told = () => ({
+          steps,
+          ...fileSide(project.steps, sides, stepIds, stockSizeOf(project)),
+          ...turnsOfFile(project, stepIds),
+          ...describeBuilt(withBitsNamed(built, stepIds, project, host.state().tools, widths), checks),
+          ...(isOnAxis(project) && stepIds.length > 0 ? { board: undefined, ...fileBoardSaid(project, stepIds, built.stock, sides) } : {}),
+          ...firstProblems(problems),
+        });
         // No text, no file: the core's line stands where the file would.
         if (built.notGivenOut) {
-          notGivenOut.push({ steps, ...fileSide(project.steps, sides, stepIds, stockSizeOf(project)), ...turnsOfFile(project, stepIds), ...describeBuilt(withBitsNamed(built, stepIds, project, host.state().tools, widths), checks), board: undefined, ...fileBoardSaid(project, stepIds, built.stock, sides), ...firstProblems(problems) });
+          notGivenOut.push(told());
           return false;
         }
         if (problems.length > 0 && input.withProblems !== true) {
@@ -3816,12 +3826,7 @@ export const COMMANDS: Command[] = [
           return false;
         }
         files.push({ name: built.fileName, text: built.gcode });
-        made.push({
-          steps,
-          ...fileSide(project.steps, sides, stepIds, stockSizeOf(project)),
-          ...describeBuilt(withBitsNamed(built, stepIds, project, host.state().tools, widths), checks),
-          ...firstProblems(problems),
-        });
+        made.push(told());
         return true;
       };
       // Left out of the list: there is no file to give.
@@ -3843,11 +3848,6 @@ export const COMMANDS: Command[] = [
         if (picked.length === 0) continue;
         const names = picked.map((s) => name(s.stepId));
         const cuts = (of: readonly string[]) => of.filter((id) => !isTurnOnAxis(project, id)).length;
-        // Locked, a whole run is named by the list's own file, also where a step of it failed: a file joined here has no name.
-        if (isOnAxis(project) && file.built?.notGivenOut && cuts(asked.map((s) => s.stepId)) === cuts(file.stepIds)) {
-          put(file.built, names, file.problems, cutFreeOf(picked), picked.map((s) => s.stepId));
-          continue;
-        }
         // A turn on the axis is in the run and in no file of its own.
         if (
           picked.length === cuts(file.stepIds) &&
@@ -3871,8 +3871,8 @@ export const COMMANDS: Command[] = [
           )
             given.push(...ids);
         } catch (e) {
-          // On the axis a file joined here is refused by the core with the lock's line: said as a file not given out.
-          if (isOnAxis(project)) notGivenOut.push({ steps: names, ...turnsOfFile(project, picked.map((s) => s.stepId)), notGivenOut: message(e) });
+          // A file the core holds back is refused in its line rather than made: said as one not given out.
+          if (isHeld(null, [message(e)])) notGivenOut.push({ steps: names, ...turnsOfFile(project, picked.map((s) => s.stepId)), notGivenOut: message(e) });
           else notMade.push({ steps: names, errors: message(e).split("\n") });
         }
       }

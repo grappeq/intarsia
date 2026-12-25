@@ -102,16 +102,6 @@ describe.skipIf(!built)("the answer of the core", () => {
     expect((await answer(project({}, 4))).said.marked).toEqual([]);
   });
 
-  it("says the jaws' tick and marks nothing where the jaws are not checked", async () => {
-    const p = project();
-    const jaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }, { wide: 9, out: 5 }], thick: 10 };
-    p.machine = { ...p.machine, axis: { ...p.machine.axis, jaws } };
-    const got = await answer(p);
-    expect(got.said.marked).toEqual([]);
-    expect(got.said.line).toContain("not checked");
-    expect(got.reach?.stretches.length).toBeGreaterThan(0);
-  });
-
   it("says the core's line where no step is cut on the bar", async () => {
     const got = await answer(project({ inChuck: undefined }));
     expect(got.said.marked).toEqual([]);

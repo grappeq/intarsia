@@ -1,7 +1,7 @@
-// The stepped jaws of the chucks as the 3D view draws them: a block for each stretch the core says the jaws sweep, from where they grip
-// to what a caliper reads across it. Free of the window and of three.js.
+// The stepped jaws of the chucks as the 3D view draws them: a block for each of the jaw's steps, as the core says they stand on the
+// bar. Free of the window and of three.js.
 
-import type { JawStretch, JawsOnBar, MaterialHeld } from "../core/types";
+import type { JawsOnBar, MaterialHeld } from "../core/types";
 
 /** A block from x `from` to x `to`, from `inner` to `outer` from the axis. */
 export interface JawBlock {
@@ -27,16 +27,16 @@ export interface JawBlocks {
  */
 export function jawBlocks(jaws: JawsOnBar | null | undefined, held: MaterialHeld, tilt = 0): JawBlocks | null {
   const thick = held.module.jaws?.value?.thick;
-  const grip = jaws?.tickedFor?.at;
-  if (!jaws?.chuck || !jaws.readings || grip === undefined || thick === undefined || held.inChuck === null || held.inChuck === undefined) return null;
-  const stretches = jaws.chuck.filter((s): s is JawStretch & { to: number } => s.to !== null);
+  if (!jaws?.chuck || !jaws.steps || thick === undefined || held.inChuck === null || held.inChuck === undefined) return null;
+  // A step wholly past the axis is none.
+  const steps = jaws.steps.filter((s) => s.outer > s.inner);
   const face = jaws.chuck.at(-1)!.from;
   // `towards`: which way from the tips the chuck lies, -1 the first and 1 the second.
   const chuck = (tips: number, towards: 1 | -1) => ({
     face: tips + towards * face,
-    blocks: stretches.map((s, i) => {
+    blocks: steps.map((s) => {
       const [a, b] = [tips + towards * s.from, tips + towards * s.to];
-      return { from: Math.min(a, b), to: Math.max(a, b), inner: grip, outer: jaws.readings![i] / 2 };
+      return { from: Math.min(a, b), to: Math.max(a, b), inner: s.inner, outer: s.outer };
     }),
   });
   const far = held.noToolGoes?.secondChuck?.beginsAt;

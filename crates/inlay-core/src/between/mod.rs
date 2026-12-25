@@ -75,6 +75,7 @@ pub(crate) mod end;
 mod freed;
 pub(crate) mod joins;
 pub mod laying;
+pub mod round_maps;
 pub(crate) mod shot;
 mod slant;
 mod slant_end;
@@ -387,6 +388,8 @@ pub(crate) struct Kept<'m> {
     /// underneath, after a turn, none with an edge up.
     up: Vec<Vec<Up<'m>>>,
     below: Vec<Vec<Rc<ModelMap>>>,
+    /// The parts as the round stock sees them, those at hand.
+    round: Vec<(u32, &'m ModelMap)>,
 }
 
 /// A part as one stretch sees it with the face up.
@@ -453,7 +456,7 @@ pub(crate) fn seen<'m>(cache: &mut Seen, project: &Project, checked: &[(u32, &st
     cache.maps = used;
     let grid = checked.first().map(|(_, _, map)| map.grid());
     let on_axis = project.base.held.on_axis();
-    Kept { size, grid, has_slant: crate::turn::has_slant(project), on_axis, lyings, stretches, up, below }
+    Kept { size, grid, has_slant: crate::turn::has_slant(project), on_axis, lyings, stretches, up, below, round: edges.round().to_vec() }
 }
 
 impl<'m> Kept<'m> {
@@ -502,6 +505,12 @@ impl<'a> Sides<'a> {
     /// The parts checked as step `index` sees them.
     pub(crate) fn list(&self, index: usize) -> &[(u32, &'a str, &'a ModelMap)] {
         &self.lists[self.stretch(index)]
+    }
+
+    /// Part `model` as the round stock sees it ([`round_maps`]). None where that
+    /// is not at hand.
+    pub(crate) fn round(&self, model: u32) -> Option<&'a ModelMap> {
+        self.kept.round.iter().find(|(id, _)| *id == model).map(|(_, map)| *map)
     }
 
     /// Whether the list turns the material.

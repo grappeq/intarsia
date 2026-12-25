@@ -30,6 +30,10 @@ vi.mock("../core/client", () => {
         return [];
       case "stepCuts":
         return null;
+      case "libraryToFile":
+        return w().libraryToFile(JSON.stringify(args[0]));
+      case "validateTool":
+        return w().validateTool(JSON.stringify(args[0])) ?? null;
       case "oneTrackWidths":
         return JSON.parse(w().oneTrackWidths(JSON.stringify(args[0]), args[1]));
       default:
@@ -69,6 +73,8 @@ import { JAWS_DEFAULT } from "../state/machineAxis";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { drawnOnAxisWords } from "../model/undersideWaits";
+import { takeFiles } from "../components/givenOut";
+import { exportStepsOf, stockOf } from "../state/work";
 import { guarded } from "./axis";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
@@ -98,7 +104,6 @@ async function run(host: Host, name: string, input: Record<string, unknown> = {}
   }
 }
 const steps = (host: { now(): AppState }) => host.now().project.steps;
-const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
 /** What stands over the bit, and where the back is: invented numbers. */
 const OVER = { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50 };
 const AXIS = { jaws: "none", jawsFace: 44, chuckDiameter: 50, tailstockDiameter: 70, axisBelowTop: 80, backY: -20 };
@@ -121,7 +126,7 @@ async function list(host: ReturnType<typeof app>, round = false) {
 }
 
 describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
-  it("is held, read back, built, looked at and refused its file with the core's line", async () => {
+  it("is held, read back, built, looked at and given its file", async () => {
     const host = app();
     const stock = await list(host);
     expect(stock.holding).toMatchObject({ held: "axis", bar: "rectangular", length: 185, inChuck: 15, sticksOut: 170, tailstock: true });
@@ -144,7 +149,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(timeline.steps[2].errors).toEqual([drawnOnAxisWords(90)]);
     expect(timeline.files[0].turns).toEqual([180]);
     expect(timeline.files).toHaveLength(1);
-    expect(timeline.files[0]).toMatchObject({ notGivenOut: LOCK, turns: expect.any(Array) });
+    expect(timeline.files[0]).not.toHaveProperty("notGivenOut");
     expect(timeline.files[0].before[0]).toContain("Tick the Z probe");
     expect(timeline.files[0]).not.toHaveProperty("turnBefore");
     expect(timeline.files[0]).not.toHaveProperty("onEdge");
@@ -155,32 +160,50 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(under.from).toBe("below");
 
     const out = await run(host, "gcode_export");
-    expect(out.files).toEqual([]);
-    expect(out.made).toEqual([]);
+    expect(out).not.toHaveProperty("notGivenOut");
     expect(out).not.toHaveProperty("turns");
-    expect(out.notGivenOut).toHaveLength(1);
-    expect(out.notGivenOut[0]).toMatchObject({ notGivenOut: LOCK, fileName: timeline.files[0].fileName, turns: timeline.files[0].turns });
-    expect(out.notGivenOut[0].steps).toEqual(["Pocket 1", "Under"]);
+    expect(out.files).toHaveLength(1);
+    expect(out.files[0].text).toMatch(/^G0 A180(\.0+)?$/m);
+    expect(out.made).toHaveLength(1);
+    // The drill failed, so the other two are joined into a file of their own, named as the bed's are.
+    expect(out.files[0].name).toBe(out.made[0].fileName);
+    expect(out.made[0].fileName).toMatch(/\.(nc|cnc)$/);
+    expect(out.made[0]).toMatchObject({ steps: ["Pocket 1", "Under"], turns: [180] });
     expect(out.notMade.map((n: any) => n.step)).toEqual(["Drilling 1"]);
   });
 
-  it("refuses the file on every path: picked steps, one step, and with problems", async () => {
+  it("gives the file on every path: picked steps, one step, and with problems", async () => {
     const host = app();
     await list(host);
     const ids = steps(host).map((s) => s.id);
     for (const input of [{ stepIds: [ids[0], ids[2]] }, { stepIds: [ids[4]] }, { withProblems: true }, { stepIds: ids, withProblems: true }]) {
       const out = await run(host, "gcode_export", input);
-      expect(out.files, JSON.stringify(input)).toEqual([]);
-      expect(out.made).toEqual([]);
-      expect(out.notGivenOut[0].notGivenOut).toBe(LOCK);
-      expect(out.notGivenOut[0].turns).toEqual(expect.any(Array));
+      expect(out, JSON.stringify(input)).not.toHaveProperty("notGivenOut");
+      expect(out.files).toHaveLength(1);
+      expect(out.files[0].text).toContain("G0 A");
+      expect(out.made[0].turns).toEqual(expect.any(Array));
     }
     const turnOnly = await run(host, "gcode_export", { stepIds: [ids[1]] });
     expect(turnOnly.files).toEqual([]);
     expect(turnOnly.notMade[0].errors[0]).toContain("turn on the 4th axis");
     const one = await run(host, "step_build", { id: ids[0] });
-    expect(one.parts.pocket.notGivenOut).toBe(LOCK);
+    expect(one.parts.pocket).not.toHaveProperty("notGivenOut");
     expect((await run(host, "step_build", { id: ids[1] })).refused).toContain("turn on the 4th axis");
+  });
+
+  it("is saved by the page's own way, the whole file of the list and the joined file of picked steps", async () => {
+    const host = app();
+    await list(host);
+    const project = host.now().project;
+    const ids = steps(host).map((s) => s.id);
+    const result = await stockOf(project);
+    const whole = result.files[0].built!;
+    const joined = await exportStepsOf(project, [ids[0], ids[4]]);
+    expect(joined.fileName).not.toBe("");
+    const saved: [string, string][] = [];
+    for (const built of [whole, joined]) expect(takeFiles([{ built, cuts: [{ stepId: ids[0] }] }], (name, text) => saved.push([name, text]))).toEqual([ids[0]]);
+    expect(saved.map(([name]) => name)).toEqual([whole.fileName, joined.fileName]);
+    for (const [, text] of saved) expect(text).toContain("G0 A");
   });
 
   it("holds a round bar, with an underside from the fresh stock", async () => {
@@ -249,12 +272,12 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     // The back and the collet have defaults: the bar is asked of next.
     expect(await errors()).toContain("in the chuck");
     await run(host, "stock_set", { sticksOut: 100 });
-    expect(await errors()).toContain("jaws are not checked on this bar");
+    expect(await errors()).not.toContain("in the chuck");
     await run(host, "machine_set", { axis: { jaws: "none" } });
     expect(await errors()).toContain("sweeps");
   });
 
-  it("sets the jaws and the bar's face, reads what a caliper is to find, and cuts once the readings given are those", async () => {
+  it("sets the jaws and the bar's face, and says what a caliper should read, with nothing to give back", async () => {
     const host = app();
     const asked: string[] = [];
     vi.stubGlobal("confirm", (text: string) => (asked.push(text), true));
@@ -271,83 +294,37 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } });
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
     const jaws = async () => (await run(host, "project_get")).holding.jaws;
-    expect(await jaws()).toMatchObject({ heldOn: "tip", faces: ["tip", "inner", "outer"], readings: [62, 76, 94], checked: false, mostIn: null, rangeWarning: null });
-    expect(await errors()).toContain("a caliper reads no more than 62, 76 and 94 mm across them, from their tips back, and not more than 4 mm under that.");
-    expect((await run(host, "stock_set", { jawsChecked: [62, 76.03, 94] })).refused).toBeUndefined();
-    expect(await jaws()).toMatchObject({ checked: true });
+    const said = await jaws();
+    expect(said).toMatchObject({ heldOn: "tip", faces: ["tip", "inner", "outer"], readings: [62, 76, 94], gripsAt: 25, gripped: 25, mostIn: null, rangeWarning: null });
+    expect(said.steps).toHaveLength(3);
+    expect(said).not.toHaveProperty("checked");
     expect(await errors()).toBe("");
-    // Another face takes them back.
     expect((await run(host, "stock_set", { heldOn: "outer" })).refused).toBeUndefined();
-    expect(host.now().project.base).toMatchObject({ heldOn: "outer", jawsChecked: { readings: [62, 76.03, 94], of: { heldOn: "tip" } } });
-    expect(await jaws()).toMatchObject({ heldOn: "outer", readings: [62], checked: false, mostIn: 8 });
+    expect(await jaws()).toMatchObject({ heldOn: "outer", readings: [62], mostIn: 8 });
     expect(await errors()).toContain("15 mm of the bar are said to be in the chuck's jaws");
-    await run(host, "stock_set", { heldOn: "tip", jawsChecked: null });
+    await run(host, "stock_set", { heldOn: "tip" });
     expect(host.now().project.base).not.toHaveProperty("heldOn");
-    expect(host.now().project.base).not.toHaveProperty("jawsChecked");
     expect((await run(host, "machine_set", { axis: { jaws: "none" } })).axis.jaws).toEqual({ value: "none", typed: true });
     expect(asked.at(-1)).toContain("9 × 5; 10 thick -> none");
     expect(await jaws()).toBeNull();
     expect(await errors()).toContain("How far the chuck's jaws reach as they turn is not known");
-    // Cleared they are the Carvera Air's, to be measured across as any.
+    // Cleared they are the Carvera Air's.
     expect((await run(host, "machine_set", { axis: { jaws: null } })).axis.jaws).toEqual({ value: JAWS_DEFAULT, typed: false });
-    expect(await jaws()).toMatchObject({ readings: [68.4, 85.2, 103], checked: false });
-    expect(await errors()).toContain("a caliper reads no more than 68.4, 85.2 and 103 mm across them");
-    // A reading over that is refused, and one under it is not.
-    await run(host, "stock_set", { jawsChecked: [68.4, 85.3, 103] });
-    expect(await jaws()).toMatchObject({ checked: false });
-    await run(host, "stock_set", { jawsChecked: [66, 85.2, 101.5] });
-    expect(await jaws()).toMatchObject({ checked: true });
-    expect(await errors()).toBe("");
+    expect(await jaws()).toMatchObject({ readings: [68.4, 85.2, 103] });
     expect((await run(host, "machine_set", { axis: { jaws: "some" } })).refused).toContain('must be one of "none"');
   });
 
-  it("ticks readings for the jaw, the face and the bar as they are then, and any change of those takes them back", async () => {
-    const host = app();
-    const machine = (axis: object) => run(host, "machine_set", { ...OVER, axis: { ...AXIS, chuckDiameter: null, jaws: undefined, ...axis } });
-    const jaws = async () => (await run(host, "project_get")).holding.jaws;
-    const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
-    await machine({ jaws: JAWS });
-    // All in one call: ticked for the bar it makes.
-    expect((await run(host, "stock_set", { held: "axis", bar: "round", diameter: 50, sticksOut: 170, jawsChecked: [62, 76, 94] })).holding.jaws).toMatchObject({ checked: true });
-    expect(host.now().project.base.jawsChecked).toEqual({ readings: [62, 76, 94], of: { jaws: JAWS, heldOn: "tip", bar: { diameter: 50 }, at: 25 } });
-    expect(await jaws()).not.toHaveProperty("tickedFor");
-    await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } });
-    expect(await errors()).toBe("");
-    // The caliper reads the same across a jaw whose second step stands further out, and across a thicker one.
-    for (const other of [{ ...JAWS, thick: 30 }, { ...JAWS, steps: [JAWS.steps[0], { wide: 7, out: 17 }, JAWS.steps[2]] }]) {
-      await machine({ jaws: other });
-      expect(await jaws()).toMatchObject({ readings: [62, 76, 94], checked: false });
-      expect(await errors()).toContain("were checked for other sizes of a jaw than the machine's settings have");
-      expect((await run(host, "stock_set", { jawsChecked: [62, 76, 94] })).refused).toBeUndefined();
-      expect(host.now().project.base.jawsChecked!.of.jaws).toEqual(other);
-      expect(await jaws()).toMatchObject({ checked: true });
-    }
-    // Another bar, of a size a caliper would not tell; then ticked for that one.
-    await run(host, "stock_set", { diameter: 50.02 });
-    expect(await jaws()).toMatchObject({ checked: false });
-    await run(host, "stock_set", { jawsChecked: [62, 76, 94] });
-    expect(await jaws()).toMatchObject({ checked: true });
-    // What bears on no jaw leaves it.
-    await run(host, "stock_set", { sticksOut: 171, material: "softwood" });
-    await machine({ jawsFace: 45 });
-    expect(await jaws()).toMatchObject({ checked: true });
-  });
-
-  it("ticks nothing where there is no jaw, or not that step of it, and changes nothing", async () => {
+  it("takes no jawsChecked, as it takes no input it does not have", async () => {
     const host = app();
     await list(host);
     const before = host.now().project;
-    expect((await run(host, "stock_set", { jawsChecked: [62], sticksOut: 160 })).refused).toContain("say the chuck has no jaws");
+    const unknown = (await run(host, "stock_set", { nonsense: [62], sticksOut: 160 })).refused;
+    expect(unknown).toBeTruthy();
+    expect((await run(host, "stock_set", { jawsChecked: [62], sticksOut: 160 })).refused).toBe(unknown.replaceAll("nonsense", "jawsChecked"));
     expect(host.now().project).toBe(before);
-    await run(host, "machine_set", { axis: { jaws: JAWS } });
-    const typed = host.now().project;
-    expect((await run(host, "stock_set", { heldOn: "outermost", jawsChecked: [62] })).refused).toContain("have no outermost step");
-    // Nor for another jaw than the one typed.
-    expect((await run(host, "stock_set", { jawsChecked: { readings: [62], of: {} } })).refused).toBeTruthy();
-    expect(host.now().project).toBe(typed);
   });
 
-  it("refuses what is no jaw, no face and no reading, and changes nothing", async () => {
+  it("refuses what is no jaw and no face, and changes nothing", async () => {
     const host = app();
     await list(host);
     const { machine, project } = host.now();
@@ -355,7 +332,6 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
       expect((await run(host, "machine_set", { axis: { jaws } })).refused, JSON.stringify(jaws)).toBeTruthy();
     expect((await run(host, "machine_set", { axis: { jawsFrom: 9, jawsTo: 8 } })).refused).toContain("no more than the furthest");
     expect((await run(host, "stock_set", { heldOn: "middle" })).refused).toBeTruthy();
-    for (const jawsChecked of [[], [0], [1, 2, 3, 4, 5]]) expect((await run(host, "stock_set", { jawsChecked })).refused).toBeTruthy();
     expect(host.now().machine).toBe(machine);
     expect(host.now().project).toBe(project);
     const bed = app();
@@ -571,11 +547,13 @@ describe.skipIf(!built)("how a bar lies, as an agent is told it", () => {
   });
 });
 
-describe.skipIf(!built)("a run of a file that was not given out", () => {
-  it("is not logged, dry run or not, and the line is the core's", async () => {
+describe.skipIf(!built)("a run of a file on the axis", () => {
+  it("is logged, as on the bed", async () => {
     const host = app();
     await list(host);
-    for (const dryRun of [true, false]) expect((await run(host, "step_log_run", { id: steps(host)[0].id, dryRun })).refused).toBe(`Nothing was logged. ${LOCK}`);
+    const said = await run(host, "step_log_run", { id: steps(host)[0].id, dryRun: true });
+    expect(said.refused).toBeUndefined();
+    expect(said.logged.map((row: any) => row.toolId)).toEqual(["m"]);
     expect(host.now().tools).toEqual([mill, drill]);
   });
 });

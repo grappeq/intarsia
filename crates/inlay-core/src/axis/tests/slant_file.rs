@@ -134,7 +134,7 @@ fn what_the_jaws_hold_is_the_bar_and_not_the_box_round_it() {
         let places = Places::lying(&p, lying).unwrap().unwrap();
         let cuts = |u: f64, over: f64| {
             let at = |x: f64| [x, u + wide / 2.0, over - high / 2.0];
-            let moves = [Segment { from: at(8.0), to: at(9.0), rapid: false, feed: 600.0, tool: 1, rpm: 12000, line: 1 }];
+            let moves = [Segment { from: at(8.0), to: at(9.0), rapid: false, feed: 600.0, tool: 1, rpm: 12000, line: 1, turns: None }];
             !places.too_near(&moves, &tools).is_empty()
         };
         for k in -20..=20 {

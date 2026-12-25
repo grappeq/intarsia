@@ -11,7 +11,8 @@ fn thousandths(v: f64) -> f64 {
 /// Each problem as `{ line, message, kind }`, and for a rapid move through
 /// material `at` beside them: `{ from: [x, y, z], to: [x, y, z], tool, x, y,
 /// stood, bit }`. `kind` is one of `rapid`, `bottom`, `flutes`, `shank`,
-/// `no-tool`, `stick-out`, `not-flat`, `glued-in` and `locator`. In `at`, mm to the micrometre, in the frame of
+/// `no-tool`, `stick-out`, `not-flat`, `glued-in`, `locator`, `turning` and
+/// `to-axis`. In `at`, mm to the micrometre, in the frame of
 /// the board the file is cut on: x and y from its lower-left corner, z from
 /// its uncut top face (negative below it), whatever the file's work origin.
 /// `from` and `to` are the move's ends, `tool` the file's T number, `x` and

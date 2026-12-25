@@ -1,5 +1,5 @@
 //! A bar on the 4th axis pocketed at 0, 90, 180 and 270, and the same
-//! shapes on the bed, turned by hand between them.
+//! shapes on the bed, turned by hand between them; and the bar cut at slants.
 
 use serde_json::{json, Value};
 
@@ -82,3 +82,22 @@ pub(crate) fn on_bed() -> Value {
 
 /// The steps of the scene that cut.
 pub(crate) const CUTS: [&str; 5] = ["top", "left", "back", "under", "front"];
+
+/// The same bar pocketed at 0 and faced at 37.5 and at 210: two slants, none
+/// a quarter turn.
+pub(crate) fn at_slants() -> Value {
+    let mut project = on_axis();
+    let facing = |id: &str, depth: f64| turn(id, json!({ "type": "facing", "depth": depth, "toolId": "t-endmill" }));
+    let to = |id: &str, angle: f64| turn(id, json!({ "type": "turn", "to": angle }));
+    project["steps"] = json!([
+        pocket("top", 0, 4.0, false),
+        to("t37", 37.5),
+        facing("edge", 2.0),
+        to("t210", 210.0),
+        facing("under", 1.0),
+    ]);
+    project
+}
+
+/// The steps of [`at_slants`] that cut.
+pub(crate) const SLANT_CUTS: [&str; 3] = ["top", "edge", "under"];

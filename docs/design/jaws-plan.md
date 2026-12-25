@@ -40,11 +40,12 @@ move to the back are in `setups-plan.md`.
    is as tall as the tallest of the jaws and the chuck's body, without end.
 3. **The bed.** As the bar turns, the jaws' furthest corner is what must clear the bed,
    where it reaches further than the chuck's body.
-4. **The caliper's tick.** Unless the machine's jaws are said to be none, no step is cut until the owner has measured
-   across the jaws at each stretch with a caliper and ticked that the readings are no
-   more than the app's (`2 × (g + U)`), but for 0.05 mm, and no more than 4 mm under them (the grips are hollow; another face is further off). The tick is for the exact jaw, face and bar it was given for:
-   a change of any of them takes it back. It proves the widths only: how far each step
-   stands out and how thick the jaw is must be measured with care.
+4. **The caliper is advice.** A tick on the caliper's readings, without which no step was
+   cut, was built and then removed on the owner's word of 2026-12-25. In its place a "?"
+   beside "How the jaws hold it" draws the jaws from the side with the reading to expect
+   (`2 × (g + U)`) at each step, reversed one, across the widest place. Nothing waits on it,
+   and nothing in the app catches jaws that stand out further than typed or are mounted
+   another way than said.
 5. **The jaws said to be none, and what the chuck sweeps not typed**: no step is cut on the axis. The
    default width is the chuck's body alone and does not cover the jaws.
 6. **Reversed, too far in**: more of the bar in the jaws than the step lets in is
@@ -55,12 +56,13 @@ move to the back are in `setups-plan.md`.
 | Slice | What | State |
 |---|---|---|
 | J0 | The housing's two sides | built |
-| J1 | The jaw, its faces, the housing by stretch, the bed, the tick | built |
+| J1 | The jaw, its faces, the housing by stretch, the bed, the tick (later removed, rule 4) | built |
 | J2 | The reach: how deep a step's bit cuts along the bar | built |
 | J3 | The 4th axis's settings on the screen, machine and bar | built |
 | J4 | The reach drawn in the bar's side picture | built |
 | J5 | The reach as bands over the drawing, switched on and off | built |
 | J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
+| J7 | A spot that says "through", and where a drilling's holes go | built |
 
 ## J2 to J5
 
@@ -77,8 +79,8 @@ move to the back are in `setups-plan.md`.
   chucks' jaws, or what each chuck sweeps where no jaw is typed; the spindle with the
   housing's two sides; heights and the back. Limits and the A axis are folded away. The
   bar's panel: with two chucks one number, the material between the jaws' tips; the
-  jaws' faces as pictures to tap; the caliper's readings and their tick; the picture
-  with what is kept off the chucks. The axis's height below the collet is typed, with a
+  jaws' faces as pictures to tap; the caliper's readings (their tick later removed, rule 4);
+  the picture with what is kept off the chucks. The axis's height below the collet is typed, with a
   picture of what to measure.
 - **J4.** In the bar's side picture, for one bit: the depth it reaches along the bar,
   shaded, a number on each stretch, no cut at the tips. One line says how far to stick
@@ -91,6 +93,45 @@ move to the back are in `setups-plan.md`.
   bands are of the open step's first tool, or the one chosen among its own; while the drawing is
   edited, which closes the step, they stay those of the step that was open. Shapes are marked
   with the bar at 0 or 180; a chamfer's are not. The bands are where the tool's middle goes.
+
+## J7, a cut that goes through, and a drilling's holes
+
+Two things the core says for the bands, so that the page works out neither.
+
+- **A spot can say `through`.** The cut goes right through the bar there, to `depth`,
+  which is past the bar's far side by what the step goes past it and a drill's point.
+  - Asked: a spot as before (`from`, `to`, `across`, `depth`), with `through`.
+  - Answered: as any spot, `stickOut`, `refused`, `uncutBar`. For a tool that may go
+    through (a drill; an end mill never was refused for it) the line that the cut is
+    deeper than the stock is not said, and the rest is asked at the whole depth: the
+    cutting edges and the shank where it is wider than the drill, as the drilling's
+    build asks them, then the collet and the housing down to the far side, and the
+    range the bit can stick out. A ball end mill and a V-bit do not cut through, and
+    are refused as before.
+  - Without `through`, a depth at or past the bar's thickness is refused as before.
+- **Where a drilling's holes go.** For a drilling step and a tool, each shape's hole as
+  a spot: the centre of area of its outline along the bar and across it, in the frame
+  the bar is cut in at the step's angle; the depth of the tool's tip as the build takes
+  it, a drill's point included; and `through`. It is the build's own working of the
+  centre and the depth, and copies none of it. What the build refuses of a hole's
+  depth or of the tool is said in that hole's `refused`, at its place, so that its
+  shape is marked. Only a step with no place to say (no shapes, a step refused as a
+  whole) gives lines and no holes (`holesRefused`).
+  - A hole is asked as cut from the top of the bar: one that starts below it may be
+    marked for its cutting edges where its step is cut.
+  - `reachOnBar` takes `holesOf`, a drilling step's id, and answers `holes`: each with
+    its shape, its place and depth, and what the spot there asks.
+- **The page's two workarounds go.**
+  - A drilling was asked over its shape's whole box, the page not knowing the centre.
+    It is asked at its hole. A shape whose box comes into a band where the tool's
+    middle never goes is no longer marked.
+  - A hole through was asked twice, at its depth and just short of the thickness, the
+    line of the stock dropped and the two made one; a shank wider than the drill, with
+    no cutting length typed, was then not judged, and a note said so. It is asked once,
+    with `through`, and the note is gone: such a hole is marked, in the build's line.
+- **For an agent.** `bar_reach` takes `through` on a spot, and with `stepId` of a
+  drilling answers `holes`.
+- Nothing on the bed changes, and no file is made by either.
 
 ## J6, the spindle at the tool's place
 
@@ -108,7 +149,7 @@ A slice of its own, to be built when the owner says.
   shortfall where refused, the place is the move's, and it agrees with the check on what
   is refused.
 - **On the page.** `axisScene.ts`, and new files for the spindle's shape and its state.
-  A refusal with no place (the tick, a size not typed) shows no spindle.
+  A refusal with no place (a size not typed) shows no spindle.
 - **From the owner before it is built.** How far the housing reaches to the front and
   to the back of the tool's middle, how tall it is drawn, and a word on a mockup of the
   3D look.

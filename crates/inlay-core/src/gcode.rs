@@ -8,10 +8,13 @@
 use crate::toolpath::P3;
 
 mod back;
+mod turning;
 
 pub(crate) use back::{machine_line, machine_lines, MachineLine};
 pub use back::{AtTop, LIFT_Z};
 use back::Stands;
+pub(crate) use turning::{call_back_line, cut_line, CALL_BACK};
+pub use turning::{called_back, TurningCut};
 
 /// Whether `text` is a number as the post writes one: an optional minus,
 /// digits, and a fraction of digits after a point if any. Rust's parser also
@@ -26,16 +29,23 @@ pub fn is_plain_number(text: &str) -> bool {
     all(whole) && fraction.is_none_or(all)
 }
 
-/// The furthest from 0 an A may be, degrees: A never winds up.
+/// The furthest from 0 the A of a turn alone may be, degrees. Only a cut
+/// winds further.
 pub(crate) const ONE_TURN: f64 = 360.0;
 
 /// The angle a line of the file turns the 4th axis to, where it is one as
 /// the post writes it: `G0 A` and a number of three places, nothing else,
 /// and never `-0.000`.
 pub(crate) fn turn_line(line: &str) -> Option<f64> {
-    let number = line.strip_prefix("G0 A").filter(|n| is_plain_number(n) && *n != "-0.000")?;
-    let a: f64 = number.parse().ok()?;
-    (format!("{a:.3}") == number).then_some(a)
+    line.strip_prefix("G0 A").and_then(three_places)
+}
+
+/// The number `text` says where it is written to three places as the post
+/// writes one, and not `-0.000`.
+fn three_places(text: &str) -> Option<f64> {
+    let number = Some(text).filter(|n| is_plain_number(n) && *n != "-0.000")?;
+    let value: f64 = number.parse().ok()?;
+    (format!("{value:.3}") == number).then_some(value)
 }
 
 /// Height the tool is taken to be at after a tool change: well above any work.
@@ -50,15 +60,23 @@ pub struct Segment {
     pub to: P3,
     /// True for a rapid (`G0`), false for a cutting move.
     pub rapid: bool,
-    /// mm/min; 0 for a rapid.
+    /// mm/min; 0 for a rapid. Of a cut that turns the 4th axis, of the
+    /// middle of the tool's tip against the material.
     pub feed: f64,
     pub tool: u32,
     pub rpm: u32,
     /// Line of the file this came from, starting at 1.
     pub line: u32,
+    /// Of a cut that turns the 4th axis, the angle the file has at its start
+    /// and at its end, in degrees; the tool goes evenly along while it turns.
+    /// None of every other move, a cut with the bar standing still too.
+    pub turns: Option<[f64; 2]>,
 }
 
 impl Segment {
+    /// How far the tool goes in the machine's frame, mm. Of a cut that turns
+    /// the 4th axis that is not how far it goes against the material: see
+    /// [`TurningCut::length`].
     pub fn length(&self) -> f64 {
         let d = [
             self.to[0] - self.from[0],
@@ -93,6 +111,12 @@ pub struct Interpreted {
     pub dwells: Vec<(u32, f64)>,
     /// Every turn of the 4th axis, in order. None in a file on the bed.
     pub turns: Vec<Turned>,
+    /// Every cut that turns the 4th axis, in order: how far it goes against
+    /// the material and how long the file has it take. None in a file on the bed.
+    pub turning: Vec<TurningCut>,
+    /// Every place where the file calls the 4th axis's angle back within one
+    /// turn, in order, with the angle it has from there. Nothing moves.
+    pub called_back: Vec<Turned>,
     /// Every move of Y alone at the top of Z, to the back and out from it, in
     /// order: none is among the segments. None in a file on the bed.
     pub at_top: Vec<AtTop>,
@@ -100,23 +124,35 @@ pub struct Interpreted {
 }
 
 impl Interpreted {
-    /// Total length of cutting moves, mm.
+    /// Total length of cutting moves, mm: of those that turn the 4th axis
+    /// how far they go against the material.
     pub fn cutting_length(&self) -> f64 {
-        self.segments
-            .iter()
-            .filter(|s| !s.rapid)
-            .map(Segment::length)
-            .sum()
+        self.cutting_length_with(None)
+    }
+
+    /// As [`Interpreted::cutting_length`], with one tool or with any.
+    pub fn cutting_length_with(&self, tool: Option<u32>) -> f64 {
+        let straight = self.segments.iter().filter(|s| !s.rapid && s.turns.is_none() && tool.is_none_or(|t| t == s.tool));
+        straight.map(Segment::length).sum::<f64>() + self.turning_with(tool).map(|c| c.length).sum::<f64>()
     }
 
     /// Running time in minutes, waits included, not counting tool changes,
     /// spindle start or acceleration (so a real run takes somewhat longer).
+    /// Cuts that turn the 4th axis are in it as long as the file has them
+    /// take; what they take longer than that, and the turns between cuts, are
+    /// in [`Interpreted::turn_minutes`].
     pub fn minutes(&self, rapid_rate: f64) -> f64 {
+        self.moving_minutes(rapid_rate, None) + self.dwell_minutes(None)
+    }
+
+    /// As [`Interpreted::minutes`] with no waits, with one tool or with any.
+    pub fn moving_minutes(&self, rapid_rate: f64, tool: Option<u32>) -> f64 {
         self.segments
             .iter()
+            .filter(|s| s.turns.is_none() && tool.is_none_or(|t| t == s.tool))
             .map(|s| s.length() / if s.rapid { rapid_rate } else { s.feed })
             .sum::<f64>()
-            + self.dwell_minutes(None)
+            + self.turning_with(tool).map(|c| c.minutes).sum::<f64>()
     }
 
     /// How long the file waits, in minutes: with one tool, or with any.
@@ -128,25 +164,25 @@ impl Interpreted {
             .sum()
     }
 
-    /// The angle the file last said before segment `index`, or None where
-    /// it had said none.
+    /// The angle the 4th axis stands at, as the file says it, where segment
+    /// `index` begins, or None where the file had said none.
     pub fn angle_at(&self, index: usize) -> Option<f64> {
-        let after = self.turns.partition_point(|t| t.before <= index);
-        after.checked_sub(1).map(|last| self.turns[last].a)
+        self.said_before(self.segments.get(index).map_or(u32::MAX, |s| s.line)).map(|(a, _)| a)
     }
 
-    /// How long the file turns the 4th axis, in minutes, at `turn_rate`
-    /// degrees a minute: with one tool in, or with any. Each turn goes
-    /// straight from the angle before it, the first from 0. It is not in
-    /// [`Interpreted::minutes`].
+    /// How long the 4th axis adds to [`Interpreted::minutes`], at the
+    /// `turn_rate` degrees a minute the machine turns it: with one tool in, or
+    /// with any. Each turn goes straight from the angle before it, the first
+    /// from 0. A cut that asks the axis for more than `turn_rate` is run at
+    /// that, and is counted here with what it takes longer than the file says.
     pub fn turn_minutes(&self, turn_rate: f64, tool: Option<u32>) -> f64 {
-        let from = std::iter::once(0.0).chain(self.turns.iter().map(|t| t.a));
-        self.turns
+        let turns: f64 = self
+            .turns
             .iter()
-            .zip(from)
-            .filter(|(turn, _)| tool.is_none_or(|t| t == turn.tool))
-            .map(|(turn, from)| (turn.a - from).abs() / turn_rate)
-            .sum()
+            .filter(|turn| tool.is_none_or(|t| t == turn.tool))
+            .map(|turn| (turn.a - self.said_before(turn.line).map_or(0.0, |(a, _)| a)).abs() / turn_rate)
+            .sum();
+        turns + self.turning_with(tool).map(|c| (c.turned() / turn_rate - c.minutes).max(0.0)).sum::<f64>()
     }
 }
 
@@ -184,6 +220,11 @@ struct State {
     work_offset: bool,
     /// How far a file on the axis is on the way to the back or out from it.
     stands: Stands,
+    /// The angle of the 4th axis, as the file has it, since the tool was put in.
+    angle: Option<f64>,
+    /// Whether an F is one over the minutes its line takes (`G93`), and not a
+    /// speed (`G94`).
+    by_time: bool,
     ended: bool,
 }
 
@@ -211,6 +252,12 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
 /// A turn is taken as the post writes it, and given back in
 /// [`Interpreted::turns`]. It is refused where the tool is below `travel`,
 /// but not at the back, where a change of tool has just been made with Z up.
+///
+/// A cut may turn the axis as it goes: an A on a `G1`, under `G93`, where
+/// every `G1` says its F. It is a segment with [`Segment::turns`], and is in
+/// [`Interpreted::turning`]. It may wind past one turn, and `G92.4 A0 S0`
+/// calls the angle back ([`called_back`]). Y0 and Z0 of the file are on the
+/// axis, whatever `origin` is.
 ///
 /// A tool is changed, and the file ends, only once the file has gone up and
 /// straight back in the machine's coordinates, and after a change it comes
@@ -256,6 +303,9 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             if s.spindle_on {
                 return Err(fail("the tool goes to the back while the spindle is running".into()));
             }
+            if s.by_time {
+                return Err(fail(turning::STILL_BY_TIME.into()));
+            }
             s.stands = match (read, s.stands) {
                 (MachineLine::Up, Stands::Out | Stands::Changed) => Stands::Up,
                 (MachineLine::Back(_), Stands::Up) => {
@@ -268,6 +318,12 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 _ => return Err(fail("the tool is lifted and then taken straight back, once and in that order".into())),
             };
             (s.z, s.said_z, s.feed) = (None, None, None);
+            continue;
+        }
+
+        if let Some(travel) = travel.filter(|_| call_back_line(raw)) {
+            let said = turning::call_back(&mut s, travel).map_err(fail)?;
+            out.called_back.push(Turned { a: said.0, before: out.segments.len(), tool: said.1, line });
             continue;
         }
 
@@ -320,6 +376,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 0..=3 if motion.is_none() => motion = Some(code),
                 0..=3 => return Err(fail("two motion commands on one line".into())),
                 4 => dwell = true,
+                93 | 94 if travel.is_some() => turning::feed_mode(&mut s, raw, code == 93).map_err(fail)?,
                 17 | 94 => {}
                 21 => s.millimetres = true,
                 90 => s.absolute = true,
@@ -341,13 +398,15 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             }
         }
 
+        // A cut that turns the 4th axis goes on below as any cut does.
+        if word('A').is_some() && motion == Some(1) {
+            turning::may_cut(&s, raw).map_err(fail)?;
+        }
         // A turn of the 4th axis: `G0 A` and three places, alone on its line,
         // with the tool where the file has taken it above all that turns.
-        if let (Some(_), Some(travel)) = (word('A'), travel) {
-            match motion {
-                Some(1) => return Err(fail("an A on a cut".into())),
-                Some(2 | 3) => return Err(fail("an A on an arc".into())),
-                _ => {}
+        if let (Some(_), Some(travel)) = (word('A').filter(|_| motion != Some(1)), travel) {
+            if matches!(motion, Some(2 | 3)) {
+                return Err(fail("an A on an arc".into()));
             }
             if "XYZ".chars().any(|c| word(c).is_some()) {
                 return Err(fail("an A beside X, Y or Z: a turn is alone on its line".into()));
@@ -364,6 +423,9 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             let Some(tool) = s.tool else {
                 return Err(fail("a turn before a tool was loaded".into()));
             };
+            if s.by_time {
+                return Err(fail(turning::STILL_BY_TIME.into()));
+            }
             if s.stands != Stands::Changed {
                 let Some(z) = s.said_z else {
                     return Err(fail("a turn on the way to the back or out from it".into()));
@@ -374,6 +436,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             }
             // A rapid, whose speed does not carry over to the next cut.
             s.feed = None;
+            s.angle = Some(a);
             out.turns.push(Turned { a, before: out.segments.len(), tool, line });
             continue;
         }
@@ -439,7 +502,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                     out.tool_changes.push(t as u32);
                     // The machine measures the tool and parks it high above the work.
                     (s.x, s.y, s.z, s.feed) = (None, None, Some(TOOL_CHANGE_Z), None);
-                    s.said_z = None;
+                    (s.said_z, s.angle) = (None, None);
                     if travel.is_some() {
                         // It comes back to where it was at the back, at the top of Z.
                         (s.z, s.stands) = (None, Stands::Changed);
@@ -492,7 +555,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 "motion before the work offset (G54) was selected".into(),
             ));
         }
-        if !"XYZ".chars().any(|c| word(c).is_some()) {
+        if !"XYZA".chars().any(|c| word(c).is_some()) {
             return Err(fail("a motion command with nowhere to go".into()));
         }
         let rapid = code == 0;
@@ -518,7 +581,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                     // it, and on from there as any rapid.
                     if let (Some(x), Some(y), Some(z), Some(below)) = (s.x, s.y, s.z, written_z.filter(|z| *z < travel)) {
                         let from = ((z + travel - below) * 1000.0).round() / 1000.0;
-                        out.segments.push(Segment { from: [x, y, from], to: [x, y, z], rapid, feed: 0.0, tool, rpm: s.rpm, line });
+                        out.segments.push(Segment { from: [x, y, from], to: [x, y, z], rapid, feed: 0.0, tool, rpm: s.rpm, line, turns: None });
                     }
                     Stands::Out
                 }
@@ -554,12 +617,24 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             word('Y').unwrap_or(y0),
             word('Z').unwrap_or(z0),
         ];
+        let turns = s.angle.zip(word('A')).map(|(from, to)| [from, to]);
         let feed = if rapid {
             s.feed = None;
             0.0
         } else {
             if !s.spindle_on {
                 return Err(fail("cutting move with the spindle off".into()));
+            }
+            if s.by_time {
+                if code != 1 {
+                    return Err(fail("an arc under G93".into()));
+                }
+                let cut = turning::by_time([from, to], origin, turns, word('F')).map_err(fail)?;
+                if let Some([_, to]) = turns {
+                    out.turning.push(TurningCut { segment: out.segments.len(), line, tool, ..cut });
+                    s.angle = Some(to);
+                }
+                s.feed = Some(cut.length / cut.minutes);
             }
             s.feed
                 .ok_or_else(|| fail("cutting move without a feed since the last rapid".into()))?
@@ -573,6 +648,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 tool,
                 rpm: s.rpm,
                 line,
+                turns,
             })
         };
 

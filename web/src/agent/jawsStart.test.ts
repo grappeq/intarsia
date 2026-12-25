@@ -8,7 +8,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.resolve(offer) } 
 import type { Project, ToolLists } from "../core/types";
 import { emptyDesign, newProject } from "../state/model";
 import { AXIS_SAID } from "./axis";
-import { stockTicked } from "./jawsTick";
+import { stockWithStartFace } from "./jawsStart";
 
 const JAWS = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }], thick: 10 };
 
@@ -18,7 +18,7 @@ function start(): Project {
 }
 
 const stocked = async (project: Project, input: Record<string, unknown>): Promise<Project> => {
-  const asked = await stockTicked(project, input, () => ({}) as ToolLists);
+  const asked = await stockWithStartFace(project, input, () => ({}) as ToolLists);
   if ("refused" in asked) throw new Error(asked.refused);
   const made = asked.make(project);
   if ("refused" in made) throw new Error(made.refused);

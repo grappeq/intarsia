@@ -1204,21 +1204,12 @@ export interface JawStretch {
   radius: number;
 }
 
-/**
- * The jaw, the face and the bar that a caliper's readings were ticked for, as the core says them (`jawsOnBar`): kept as they are, never
- * put together by the page. `at` is how far from the axis the face was counted, mm.
- */
-export interface JawsTickedFor {
-  jaws: ChuckJaws;
-  heldOn: HeldOn;
-  bar: { diameter: number } | { sides: [number, number] };
-  at: number;
-}
-
-/** What a caliper read across the jaws, mm from their tips back, and what it was read of. */
-export interface JawsTicked {
-  readings: number[];
-  of: JawsTickedFor;
+/** One of the jaw's steps as it stands on the bar, for a picture: along the bar from the jaws' tips back, and from the axis, mm. One wholly past the axis has both at 0. */
+export interface JawStep {
+  from: number;
+  to: number;
+  inner: number;
+  outer: number;
 }
 
 /** How the machine's jaws stand on the project's bar (`jawsOnBar`). */
@@ -1228,12 +1219,14 @@ export interface JawsOnBar {
   faces: HeldOn[];
   /** The face a bar newly put on the axis starts on: the page and stock_set take it. */
   startsOn: HeldOn;
-  /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
+  /** What a caliper should read across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have, and with no drawing. */
   readings: number[] | null;
-  /** The bar's `jawsChecked` are no more than 0.05 over those readings and no more than 4 under them, of this very jaw, face and bar: no step is cut on the axis until then. */
-  checked: boolean;
-  /** What readings given now are ticked for, to be kept beside them in `jawsChecked`; null for a face the jaw does not have. */
-  tickedFor: JawsTickedFor | null;
+  /** How far from the axis the face that holds the bar stands, mm; null as `readings` is. */
+  gripsAt: number | null;
+  /** Half of how far across the bar is where the jaws grip it, mm; null as `readings` is. */
+  gripped: number | null;
+  /** A jaw's steps from its long end, as they stand on the bar; null as `readings` is. */
+  steps: JawStep[] | null;
   /** The most of the bar the jaws let in from their tips, mm, reversed; null the usual way in. */
   mostIn: number | null;
   /** The line where the bar is outside what the face can hold; null where it is not. It refuses nothing. */
@@ -1256,6 +1249,8 @@ export interface ReachAsk {
   /** How deep the step goes at a time, where it changes the tool's row; else the deepest row for the bar's material. Only for an end mill wider than the collet. */
   pass?: number;
   spots?: ReachSpot[];
+  /** The id of a drilling: its holes are answered (`holes`), with this tool. */
+  holesOf?: string;
 }
 
 /** A cut as a shape of a step has it: from where to where the tool's middle goes along the bar, and how deep. */
@@ -1266,6 +1261,8 @@ export interface ReachSpot {
   /** And across it, from the front of the page the bar is cut on there; else the bar's middle, with the material beside it as high as the bar is anywhere, which asks the most. */
   across?: [number, number];
   depth: number;
+  /** The cut goes right through the bar there: a drill is not refused for being deeper than the bar. */
+  through?: boolean;
 }
 
 /** A stretch along the bar in which a bit reaches as deep all over: X of the tool's middle from the bar's end in the chuck. */
@@ -1294,6 +1291,17 @@ export interface AtReachSpot {
   uncutBar: boolean;
 }
 
+/** A hole of a drilling on the bar, the core's own, with what it asks as a spot does. */
+export interface ReachHole extends AtReachSpot {
+  shape: number;
+  /** Where its middle is along the bar, and across it, from the front of the page the bar is cut on at the step. */
+  from: number;
+  across: number;
+  /** How deep the tool's tip goes, a drill's point in it. */
+  depth: number;
+  through: boolean;
+}
+
 /** How deep a bit reaches along the bar (`reachOnBar`), mm. */
 export interface BarReach {
   /** Why no step is cut on the bar at all, and that the bit cannot stick out so far; null where neither is so. */
@@ -1312,6 +1320,9 @@ export interface BarReach {
   stretches: ReachStretch[];
   /** For each of the asked `spots`. */
   spots: AtReachSpot[];
+  /** With `holesOf`: a hole for each of the step's shapes that has one, and the lines where they cannot be said. */
+  holes?: ReachHole[];
+  holesRefused?: string[];
 }
 
 /** The section of a bar on the 4th axis. */
@@ -1448,8 +1459,6 @@ export interface Project {
     inFarChuck?: number;
     /** Of a bar: the face of the chucks' jaws that holds it (version 28). Missing: `tip`. */
     heldOn?: HeldOn;
-    /** Of a bar: the caliper's tick. It counts while no reading is more than 0.05 over what the core works out or more than 4 under it, and the jaw, the face and the bar the same. */
-    jawsChecked?: JawsTicked;
   };
   /** A copy of the machine set under Tools and settings. */
   machine: Machine;
@@ -1549,8 +1558,8 @@ export interface Built {
   fileName: string;
   gcode: string;
   /**
-   * Why no file's text is given out, one line of the core's: `gcode` is then empty. Of a project on the 4th axis, and of a file there
-   * with no A that finds nothing to cut. Missing otherwise.
+   * Why no file's text is given out, one line of the core's: `gcode` is then empty. Of a file on the 4th axis with no A, which finds
+   * nothing to cut, and of one that cuts while the bar turns. Missing otherwise.
    */
   notGivenOut?: string;
   stats: BuildStats;
@@ -1643,8 +1652,8 @@ export interface EdgePlan {
 }
 
 /** What the simulation found wrong in a file: the line it is at, what it says, and of what kind. */
-/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. */
-export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in";
+/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. `turning`: a cut made while the 4th axis turns was given to a flat stock, a fault of the app's own. `to-axis`: a tool goes to the axis or past it, the bar cut through. */
+export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in" | "locator" | "turning" | "to-axis";
 
 /** Where a rapid move went through material: its two ends, mm from the board's lower-left corner and below its top face (z up, 0 at the top). */
 export interface RapidAt {
@@ -1750,8 +1759,18 @@ export interface StepAgainst {
   /** The part's id among the drawing's models. */
   model: number;
   held: Compared;
-  /** What the step took of the part itself: from where the stock stood before it, or the part's lowest, down to where it stands, held at the part's bottom. Null for a step done by hand. */
+  /** What the step took of the part itself: from where the stock stood before it, or the part's lowest, down to where it stands, held at the part's bottom. Null for a step done by hand, and for one that turned the bar in its cuts. */
   cutInto: Found | null;
+  /** The same of a step that turned the bar in its cuts. Missing from every other. */
+  cutRound?: CutRound;
+}
+
+/** A cut into a part while the bar turned: how deep at most towards the axis (mm), where that is, mm along the bar from its low end and degrees round it, and how much of the part's surface is cut into (mm²). */
+export interface CutRound {
+  most: number;
+  along: number;
+  round: number;
+  area: number;
 }
 
 /** A part of the drawing's models as the whole list leaves it. */
@@ -1769,6 +1788,9 @@ export interface PartChecked {
   /** The worst any step tied to the model ever took of it, and the worst any drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. */
   tied: (Found & { stepId: string }) | null;
   drawn: (Found & { stepId: string }) | null;
+  /** The same of the steps that turned the bar in their cuts, which `tied` and `drawn` say nothing of. Missing where none cut into it. */
+  tiedRound?: CutRound & { stepId: string };
+  drawnRound?: CutRound & { stepId: string };
   /** The step that cut it loose, right through all round, the middle of the piece's box and its area, mm²: the last of the list to do so. Null where none did; missing from an older core. */
   cutLoose?: { stepId: string; at: [number, number]; area: number } | null;
   /** Where material is left on its level faces at the end of the list. Missing from an older core. */

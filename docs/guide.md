@@ -1869,8 +1869,9 @@ With jaws, typed or the Carvera Air's, the bar has one number in place of its le
 chucks**, jaw tip to jaw tip, with a second chuck, and **Sticks out of the jaws** otherwise. What is
 in each chuck is what the jaws let in (to the chuck's face, or reversed to the step the bar ends on),
 and the bar's length follows. **How the jaws hold it** is a picture to tap for each way the jaw can
-grip; a bar newly put on the axis starts on the only one that can hold it, else the usual way. Under
-them stand the caliper's readings with their tick, and the bar in the jaws drawn to scale, with the
+grip; a bar newly put on the axis starts on the only one that can hold it, else the usual way. The
+**?** beside it shows what a caliper should read across the jaws (below). Under
+them stands the bar in the jaws drawn to scale, with the
 walls at the jaws' tips and the line of what the jaws and the chuck sweep.
 
 **How deep a bit cuts.** Under the bar's picture, **Show the reach of** picks one of the project's
@@ -1981,19 +1982,20 @@ lower than over a high one, so that a bit sticks out less.
   from it. A bar outside what a face can then hold is warned of.
 - With each bar: which face of the jaws holds it. That is the long end, or with the jaws reversed
   the inner or the outer step. Both chucks are taken to be set alike.
-- With each bar: a caliper's readings across the jaws, from their tips back. Each step that cuts
-  says what they should be. No step is cut until you have measured them there. A reading
-  may be up to 4 mm less than that, as the grips are hollow and a rod sits into them, and not
-  more: one further off is of another face, or of a jaw of other sizes. Any change of the
-  bar's size or shape, the face, or a size of the jaws asks again.
+- With each bar, if you like: measure across the jaws with a caliper. The **?** beside **How the
+  jaws hold it** draws the jaws from the side, for this bar and face, with the caliper across two
+  opposite jaws at each step from their tips back and the reading to expect at each; reversed, one
+  reading, across the widest place. A little less is usual, as the grips are hollow. More means
+  the jaws stand out further than the app counts: check the jaw's sizes in the machine's
+  settings. It only tells; no step waits on it.
 - Look at which way round the jaws are. Set the usual way in, each of their steps but the
   widest reads the same across as one of the reversed faces: the tips as the outer step, the
-  middle one as the inner step. A bar said to be on a reversed face, with the jaws really the
-  usual way in, is sure to be caught only if you measure across the widest place.
-- The caliper proves how far across the jaws stand, and no more. How far each step stands out of the
-  chuck's face and how thick a jaw is nothing checks: measure those with care, as the housing is
-  kept above the jaws by them.
+  middle one as the inner step. Only a reading across the widest place tells them apart.
+- **The app cannot check the jaws themselves.** It does not catch jaws that stand out further
+  than typed, or jaws mounted another way than said, most likely where a reversed face is said.
+  Measure the jaw's sizes with care, as the housing is kept above the jaws by them.
 - Reversed, the bar's end is on a step: more of it said to be in the jaws than that gives no file.
+  A face the jaw does not have gives no file either.
 
 **What holds the bar** is a wall. No move brings the tool or the collet over the chuck's jaws, a
 second chuck's or the tailstock, or within 2 mm of them (the module's clearance), at any height.
@@ -2007,10 +2009,19 @@ there. A bar with too little free length for a pass gives no file.
 takes the tool up and straight back behind the module. After a change the bar is turned with the
 tool at the back. The tool then goes along the back, out over the bar and down.
 
-**No file yet.** The 4th axis has not been tried on the machine, so the text of no file of a bar
-on the axis is given out: Export says "Not given out: the 4th axis has not been tried on this
-machine." The list, the simulation, the check, the pictures and the times work. Under the file
-stands what is to be done before a run:
+**The file.** A file of a bar on the axis is saved as one of the bed is: from the step's card,
+from Export, and joined from picked steps. Two try files have run on a Carvera Air with firmware
+2.3.1c and Controller 2.3.0: one that cut nothing, with a change of tool, A to 90 degrees and back
+and the way to the back; and one the app's core wrote, with marks 0.2 mm deep at 0 and 180 degrees
+on a round bar 20 mm across held in two chucks. Other
+versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rectangular bar and
+how its A0 is set, a tailstock or runout.
+
+A file that cuts nothing turns no A and is not one to run: Export says why in its place. A file
+that cuts while the bar turns would not be given out either, since no such cut has been tried; no
+step makes one yet.
+
+Under the file stands what is to be done before a run:
 
 - Tick the Z probe in the Controller.
 - Set the origin for the 4th axis with 0 and 0 typed.
@@ -2025,8 +2036,7 @@ spoilboard, a cut through the bar says that it comes out into air under it and t
 is loose.
 
 **For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock`, `inFarChuck`,
-`heldOn` (`tip`, `inner`, `outer`, `outermost`) and `jawsChecked`, the readings you gave it: it is
-not to pass the ones the page works out. The page ticks them for the jaw there now, the face and the bar.
+`heldOn` (`tip`, `inner`, `outer`, `outermost`).
 A bar put on the axis with no `heldOn` starts on the same face as in the page.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
 looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).
@@ -2042,9 +2052,12 @@ how deep a tool cuts at each place along the bar (`cuts`), what ends that (`boun
 it out to reach the axis, and for a cut at a place the lines its step would be refused in for how deep
 it goes and what it comes too near. `deepest` beside `cuts` is only how far the collet and the housing
 let the tip go. Off the middle of a round bar, and at a slant, give a cut its `across`: without it the
-bar is taken to be as high there as it is anywhere. `gcode_export`
-writes nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
-to.
+bar is taken to be as high there as it is anywhere. A cut that goes right through the bar says
+`through`, and a drill is then not refused for going deeper than the bar. With `stepId` of a drilling
+it also answers `holes`, one for each shape, with its place, its depth and in `refused` the lines it
+is refused in, the drilling's own among them. `gcode_export`
+writes the files as it does the bed's, each in `made` with the angles it turns to (`turns`). One
+that is not given out is listed in `notGivenOut` with the line that says why.
 
 ### The stock, step by step
 

@@ -145,7 +145,7 @@ describe("reachLine", () => {
   it("says the core's refusal short, with all of it in the detail", () => {
     const refused = "How far the chuck's jaws reach as they turn is not known: type the jaws' steps. No step is cut.";
     expect(reachLine(answer(usual, { refused }), true)).toEqual({ line: "How far the chuck's jaws reach as they turn is not known.", detail: refused, refused: true });
-    expect(reachLine(answer([], { refused: "The jaws are not ticked." }), true)).toEqual({ line: "The jaws are not ticked.", detail: null, refused: true });
+    expect(reachLine(answer([], { refused: "The bar is not said." }), true)).toEqual({ line: "The bar is not said.", detail: null, refused: true });
   });
 
   it("says nothing where the core says nothing", () => {

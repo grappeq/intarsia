@@ -42,6 +42,13 @@ pub enum ProblemKind {
     /// there to be found as the turn's side comes up, or has too little
     /// wall. Said on the turn: line 0.
     Locator,
+    /// A cut made while the 4th axis turns was given to a flat stock, which
+    /// cannot hold what it takes off: a fault of the app's own.
+    Turning,
+    /// A cut made while the 4th axis turns the bar, or in the same step, goes
+    /// down to the axis or past it with the tool over it: the bar is cut
+    /// through.
+    ToAxis,
 }
 
 impl ProblemKind {
@@ -57,9 +64,14 @@ impl ProblemKind {
             ProblemKind::NotFlat => "not-flat",
             ProblemKind::GluedIn => "glued-in",
             ProblemKind::Locator => "locator",
+            ProblemKind::Turning => "turning",
+            ProblemKind::ToAxis => "to-axis",
         }
     }
 }
+
+/// What is said of a cut made while the 4th axis turns, given to a flat stock.
+pub const TURNS_ON_FLAT: &str = "Internal error: a cut made while the 4th axis turns was given to a flat stock. Nothing is taken off for it, and it is not checked.";
 
 /// What is said of a rapid move through material.
 pub const RAPID: &str = "a rapid move goes through the stock";

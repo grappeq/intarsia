@@ -100,8 +100,9 @@ describe("the bar in the stepped jaws", () => {
     heldOn: "tip",
     faces: ["tip", "inner", "outer"],
     readings: [32, 46, 64],
-    checked: false,
-    tickedFor: { bar: { diameter: 20 }, at: 10 },
+    gripsAt: 10,
+    gripped: 10,
+    steps: [{ from: 0, to: 20, inner: 10, outer: 16 }],
     mostIn: null,
     rangeWarning: null,
     chuck: [{ from: 0, to: 8, radius: 16.8 }, { from: 8, to: 15, radius: 23.5 }, { from: 15, to: 20, radius: 32.4 }, { from: 20, to: null, radius: 32.4 }],
@@ -112,16 +113,15 @@ describe("the bar in the stepped jaws", () => {
     return renderToStaticMarkup(<BarBelow />);
   };
 
-  it("asks the material between the chucks, draws the faces, and says no file while not ticked", () => {
+  it("asks the material between the chucks, draws the faces, and has the caliper behind a ? with no tick", () => {
     const html = panel(said);
     expect(html).toContain("Material between the chucks");
     expect(html).toContain('value="80"');
     expect(html).not.toContain("Sticks out");
     for (const face of ["Usual", "Reversed, inner", "Reversed, outer"]) expect(html).toContain(face);
-    expect(html).toContain("reads <b>28 to 32, 42 to 46, 60 to 64</b> mm");
-    expect(html).toContain("Less than that: check which face holds the bar.");
-    expect(html).toContain("About: The caliper&#x27;s span");
-    expect(html).toContain("Not ticked: no file for this bar.");
-    expect(panel({ ...said, checked: true })).not.toContain("Not ticked");
+    expect(html).toContain("About: Where the caliper is held");
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toContain("Not ticked");
+    expect(panel({ ...said, readings: null })).not.toContain("Where the caliper is held");
   });
 });
