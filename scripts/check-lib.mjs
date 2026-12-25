@@ -64,12 +64,13 @@ export function parseArgs(argv) {
 export function lanesFor(mode) {
   const guard = { name: "scratch-file guard", guard: "scratch" };
   const size = { name: "file-size guard", guard: "size" };
+  const outside = { name: "outside-import guard", guard: "outside" };
   const mcp = { name: "MCP tests", cmd: "npm test", cwd: "." };
   const webTests = { name: "page tests", cmd: "npm test", cwd: "web", needs: ["node_modules", "wasm"] };
-  if (mode === "guard") return { before: [guard, size], lanes: [] };
-  if (mode === "quick") return { before: [guard, size], lanes: [[mcp, webTests]] };
+  if (mode === "guard") return { before: [guard, size, outside], lanes: [] };
+  if (mode === "quick") return { before: [guard, size, outside], lanes: [[mcp, webTests]] };
   return {
-    before: [guard, size],
+    before: [guard, size, outside],
     lanes: [
       [{ name: "cargo test", cmd: "cargo test --workspace", cwd: "." }],
       [
