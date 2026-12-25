@@ -2,8 +2,8 @@
 //! and an agent: worked out in `inlay_core::axis`, by the check a step's file is
 //! held to; this only reads what is asked and says it in JSON.
 
-use inlay_core::axis::{at_a_spot, reach, Angle, ReachAsk, Spot};
-use inlay_core::project::{Project, Setup};
+use inlay_core::axis::{as_the_step, at_a_hole, at_a_spot, drilled_on_bar, reach, Angle, HoleOnBar, ReachAsk, Spot};
+use inlay_core::project::{Project, Setup, Task};
 use inlay_core::tools::Tool;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,6 +21,8 @@ struct Asked {
     pass: Option<f64>,
     #[serde(default)]
     spots: Vec<AskedSpot>,
+    /// The id of a drilling of the project.
+    holes_of: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +32,8 @@ struct AskedSpot {
     to: Option<f64>,
     across: Option<[f64; 2]>,
     depth: f64,
+    #[serde(default)]
+    through: bool,
 }
 
 /// How deep a bit reaches along the project's bar, as `BarReach` JSON, null on
@@ -38,7 +42,7 @@ struct AskedSpot {
 /// its end in the chuck and of the tool's middle, and depths are below the top of
 /// the bar as it lies.
 ///
-/// `ask_json` is `{ tool, stickOut?, angle?, safeHeight?, pass?, spots? }`: `tool` the
+/// `ask_json` is `{ tool, stickOut?, angle?, safeHeight?, pass?, spots?, holesOf? }`: `tool` the
 /// id of one of the project's tools or a `Tool`; `stickOut` how far it sticks
 /// out of the collet, else as far as a file on this bar lets it at the most,
 /// which is what its steps are refused by; `angle` the bar is turned to, degrees
@@ -71,7 +75,7 @@ struct AskedSpot {
 /// nearest it can. `stretches` are empty where the first leaves nothing to count
 /// by, and where no seating of the bit works at all.
 ///
-/// `spots` answers each of the asked `{ from, to?, across?, depth }`, a cut as a
+/// `spots` answers each of the asked `{ from, to?, across?, depth, through? }`, a cut as a
 /// shape of a step has it: `{ stickOut, refused, uncutBar }`, how far the bit must
 /// stick out for it, null where no tool goes, and the lines a step that makes it
 /// is refused in, empty where it is not. They are the bit's as it is, whatever
@@ -80,6 +84,42 @@ struct AskedSpot {
 /// cut is over the bar's middle and the material beside it is taken to be as high
 /// as the bar is anywhere, which asks the most: off the middle of a round bar, and
 /// at a slant, a step may be cut that is refused so.
+///
+/// `through`, false where not said: the cut goes right through the bar there, and
+/// `depth` is still that of the tool's tip, past the bar's far side. A drill is then
+/// not refused for a cut deeper than the bar, and all the rest is asked at that
+/// depth. An end mill is never refused for it, and a ball end mill and a V-bit, which
+/// do not cut through, always are.
+///
+/// `holesOf` is the id of a drilling in the list; one that is not there, and a step
+/// that is no drilling, is an error in words. The answer then has two more, which it
+/// has not without it. `holes` is `[{ shape, from, across, depth, through, stickOut,
+/// refused, uncutBar }]`, one for each of the step's shapes, in its order: `shape` the
+/// shape's id, `from` and `across` (one number) where the middle of its hole is,
+/// `depth` how deep the tip of `tool` goes, a drill's point in it, and `through`, all as
+/// the step's file has them, with the tool asked in the place of the step's own; and
+/// what the hole asks and is refused in, as of a spot. Two shapes on one centre, one
+/// hole in the file, have that hole each, and a shape the build leaves out has none,
+/// but where it leaves out all of them.
+///
+/// A hole that the step's build refuses has its place all the same. What refuses the
+/// whole drilling for its depth or its tool (deeper than the bar and not through, a
+/// drill's point past it, a tool that drills none, edges or a shank too short) is in
+/// `refused` of each hole, and what refuses one hole of a part (its flat floor on the
+/// bar's bottom, a tool wider than it) in that one's alone, word for word as the build
+/// says it. Nothing more is then said of the hole, and `uncutBar` is false. Where the
+/// build refuses a hole before it works out how deep the tip goes, `depth` is what the
+/// step asks: the depth typed, else the part's own, else the bar and what the step goes
+/// past it, with no drill's point.
+///
+/// They are asked at the angle the bar is turned to at the step, whatever `angle` was
+/// asked, and with the step's own safe height and changed pass where neither is.
+/// An end mill's holes have a drilling's lines, not a pocket's. A hole is taken to start at
+/// the surface: one whose step starts lower may be cut where it is refused so.
+/// `holesRefused` is the lines where no hole has a place to say, `holes` being then
+/// empty: the step has no shapes to drill, or is refused as a whole where it stands
+/// (shapes of another side of the bar, or of a part that is gone). It is empty
+/// otherwise.
 ///
 /// The lines are those of how deep the cut goes (past the tool's cutting edges;
 /// through the bar, for a tool that does not cut through; right through a bar at a
@@ -115,15 +155,41 @@ fn said(project_json: &str, ask_json: &str) -> Result<Value, String> {
         return Err("How deep a pass goes must be greater than 0 mm.".into());
     }
     let angle = Angle::of(asked.angle).ok_or("Internal error: the angle is no number.")?;
+    if let Some(id) = &asked.holes_of {
+        let step = project.steps.iter().find(|step| step.id == *id).ok_or(format!("There is no step \"{id}\" in this project."))?;
+        if !matches!(step.task, Task::Drill { .. }) {
+            return Err(format!("\"{}\" is no drilling: only a drilling has holes.", step.name));
+        }
+    }
     let ask = ReachAsk { tool, stick_out: asked.stick_out, angle, safe_height: asked.safe_height, pass: asked.pass };
     let Some(answer) = reach(&project, &ask) else {
         return Ok(Value::Null);
     };
-    let spots = asked.spots.iter().map(|spot| at_a_spot(&project, &ask, Spot { from: spot.from, to: spot.to.unwrap_or(spot.from), across: spot.across, depth: spot.depth }));
+    let spots = asked.spots.iter().map(|spot| at_a_spot(&project, &ask, Spot { from: spot.from, to: spot.to.unwrap_or(spot.from), across: spot.across, depth: spot.depth, through: spot.through }));
     let spots: Vec<_> = spots.collect();
     let mut said = json!(answer);
     said["spots"] = json!(spots);
+    let Some((id, ask)) = asked.holes_of.and_then(|id| as_the_step(&project, &id, &ask).map(|ask| (id, ask))) else {
+        return Ok(said);
+    };
+    let (holes, refused) = match drilled_on_bar(&project, &id, &ask.tool) {
+        Some(Err(refused)) => (Vec::new(), refused),
+        holes => (holes.and_then(Result::ok).unwrap_or_default(), Vec::new()),
+    };
+    let holes: Vec<Value> = holes.iter().map(|hole| said_of(hole, at_a_hole(&project, &ask, hole).map(|at| json!(at)))).collect();
+    (said["holes"], said["holesRefused"]) = (json!(holes), json!(refused));
     Ok(said)
+}
+
+/// A hole and what it asks, in one, its lengths to the thousandth.
+fn said_of(hole: &HoleOnBar, at: Option<Value>) -> Value {
+    let thousandth = |value: f64| (value * 1000.0).round() / 1000.0;
+    let mut said = at.unwrap_or_else(|| json!({}));
+    let spot = hole.spot;
+    (said["shape"], said["through"]) = (json!(hole.shape), json!(spot.through));
+    (said["from"], said["depth"]) = (json!(thousandth(spot.from)), json!(thousandth(spot.depth)));
+    said["across"] = json!(spot.across.map(|[y, _]| thousandth(y)));
+    said
 }
 
 #[cfg(test)]

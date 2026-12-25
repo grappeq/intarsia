@@ -2050,7 +2050,10 @@ how deep a tool cuts at each place along the bar (`cuts`), what ends that (`boun
 it out to reach the axis, and for a cut at a place the lines its step would be refused in for how deep
 it goes and what it comes too near. `deepest` beside `cuts` is only how far the collet and the housing
 let the tip go. Off the middle of a round bar, and at a slant, give a cut its `across`: without it the
-bar is taken to be as high there as it is anywhere. `gcode_export`
+bar is taken to be as high there as it is anywhere. A cut that goes right through the bar says
+`through`, and a drill is then not refused for going deeper than the bar. With `stepId` of a drilling
+it also answers `holes`, one for each shape, with its place, its depth and in `refused` the lines it
+is refused in, the drilling's own among them. `gcode_export`
 writes the files as it does the bed's, each in `made` with the angles it turns to (`turns`). One
 that is not given out is listed in `notGivenOut` with the line that says why.
 
