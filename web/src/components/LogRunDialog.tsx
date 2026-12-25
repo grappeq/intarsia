@@ -15,7 +15,7 @@ import { BusyButton } from "./Progress";
 
 /**
  * The menu's "Log a run…": the step's files, those on screen or made first (as the menu's own work, `mine` of `useStepFiles`, under
- * a task of its own while they are made), then the form. A part that cannot be made or whose simulation found problems is said,
+ * a task of its own while they are made), then the form. A part that is refused (`stepRun`) is said,
  * and no form opens.
  */
 export function useLogRun(mine: (work: () => Promise<void>) => Promise<void>) {
