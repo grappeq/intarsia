@@ -26,8 +26,8 @@
 //! nothing goes at any height ([`super::wall`]). What a file is refused for is
 //! said of the wall where it is passed: that line says how far off it the
 //! tool's middle is to stay, which mends whatever else brings it too near
-//! the same chuck. The moves a file makes at the top of Z are asked beside
-//! these ([`Places::too_near_at_top`]).
+//! the same chuck. The moves a file makes over the bar to the back and out from
+//! it are asked as every other ([`Places::crossed`]).
 
 use super::wall::{Reach, Wall};
 use super::{far_end, said, said_kept, BarShape, FreeStretch, HousingOver, InFile, Slanted, Widest};

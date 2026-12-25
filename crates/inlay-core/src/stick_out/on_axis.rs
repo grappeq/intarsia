@@ -17,15 +17,17 @@
 //!   ([`super::housing_side`]). Over a chuck whose jaws are typed it is asked
 //!   of them step by step ([`crate::axis::HousingOver`]), and otherwise of the
 //!   one cylinder the chuck sweeps.
-//! - A tool that goes to the back and one that comes from there go across
-//!   over the bar where the file lifts them to, [`LIFT_Z`] under the top of Z,
-//!   and keep as much off the circle it sweeps. No chuck counts there, nor a
-//!   tailstock: no file takes a tool over one.
+//! - A tool that goes to the back and one that comes from there cross over the
+//!   bar at the height of travel ([`crate::gcode::Crossing`]), and what stands
+//!   over the bit is asked there as on every other move, over the axis, where
+//!   that asks the most ([`Places::crossed`]). The tip is then over the circle
+//!   the bar sweeps by the safe height, as on every rapid, and the bit is to be
+//!   short enough to be lifted there.
 
 use super::housing_side::{towards, Side};
 use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, mm, over_the_bit, up, Bounds, Cap, Why};
 use crate::axis::{said_kept, Places, JAWS, SECOND_JAWS};
-use crate::gcode::{Segment, LIFT_Z};
+use crate::gcode::Segment;
 use crate::project::Machine;
 use crate::sim::{over_a_bit, SAME};
 use crate::toolpath::ProgramTool;
@@ -187,18 +189,6 @@ impl OnAxis {
         }
     }
 
-    /// The most a tool may stick out to be put in: it goes across over the bar
-    /// where the file lifts it to, which is a little under the top of Z.
-    pub(super) fn change(&self) -> (f64, Cap) {
-        (self.top - self.over_the_bar(), Cap::Change)
-    }
-
-    /// How far over the axis the tip must be with Z fully up for it to pass
-    /// over the bar on the way to the back and from there.
-    fn over_the_bar(&self) -> f64 {
-        self.sweeps + self.keep - LIFT_Z
-    }
-
     /// Why no seating of the bit works, where none does. The height of a
     /// [`Cap::Room`] is over the axis.
     pub(super) fn fault(&self, bounds: &Bounds, of: &ProgramTool, machine: &Machine) -> Option<String> {
@@ -209,17 +199,10 @@ impl OnAxis {
         let (name, machine_name, what) = (&tool.name, &machine.name, "the bar as it turns");
         let at_most = match cap {
             Cap::Room { high } if none => return Some(self.too_low(name, machine_name, high)),
-            Cap::Change if none => return Some(self.too_low(name, machine_name, self.over_the_bar())),
             Cap::Room { high } => format!(
                 "and at most {} mm for the {machine_name} to lift it {} mm over the 4th axis, clear of {what}, with Z fully up",
                 down(most),
                 mm(high)
-            ),
-            Cap::Change => format!(
-                "and at most {} mm to pass {} mm over {what} when it is put in, as it goes across {} mm under the top of Z",
-                down(most),
-                said_kept(self.keep),
-                mm(-LIFT_Z)
             ),
             Cap::Grip { length, grip } => match why {
                 Why::Place if !none => {

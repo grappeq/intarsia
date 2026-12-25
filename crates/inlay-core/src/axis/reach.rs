@@ -29,7 +29,7 @@ use serde::Serialize;
 use super::reach_bounds::{cuts, Bound, BoundBy, OverTheBar};
 use super::{far_end, jaws_words, refused, said, swept, Angle, HoleOnBar, InFile, Places};
 use crate::build::{cutting_length, goes_through, kept_off, of_a_cut, of_a_hole, right_through};
-use crate::gcode::{AtTop, Interpreted, Segment};
+use crate::gcode::{Crossing, Interpreted, Segment};
 use crate::project::{Machine, Project};
 use crate::sim::{kept, Shank};
 use crate::stick_out::{asked_on_axis, ceil_to, towards, OnAxis, Side, StickOut};
@@ -200,7 +200,7 @@ impl Over<'_> {
         let segment = |(k, pair): (usize, &[[f64; 3]])| Segment { from: pair[0], to: pair[1], rapid: k == 2, feed: 1.0, tool: 1, rpm: 0, line: k as u32 + 1, turns: None };
         Interpreted {
             segments: way.windows(2).enumerate().map(segment).collect(),
-            at_top: [from, to].map(|x| AtTop { x, tool: 1, line: 1 }).to_vec(),
+            crossings: [from, to].map(|x| Crossing { x, z: self.travel, tool: 1, line: 1 }).to_vec(),
             ..Interpreted::default()
         }
     }
@@ -251,13 +251,14 @@ impl Over<'_> {
     /// far it sticks out.
     fn kept_off(&self, spot: Spot) -> Result<(Interpreted, OnAxis), Vec<String>> {
         let (read, tools) = (self.moves(spot), std::slice::from_ref(&self.tool));
-        let mut near = self.places.too_near(&read.segments, tools);
-        near.extend(self.places.too_near_at_top(&read.at_top, tools));
+        let crossed = self.places.crossed(&read.crossings);
+        let moves = read.segments.iter().chain(&crossed);
+        let near = self.places.too_near(moves.clone(), tools);
         if !near.is_empty() {
             return Err(near);
         }
         let mut on_axis = OnAxis::of(&self.places);
-        on_axis.keep_off(&self.places, &read.segments, tools, self.machine)?;
+        on_axis.keep_off(&self.places, moves, tools, self.machine)?;
         Ok((read, on_axis))
     }
 

@@ -1,14 +1,17 @@
-//! The height a file travels at, and the top of Z, with the jaws stepped. The
+//! The height a file travels at, and the moves at it over the bar to the back,
+//! with the jaws stepped. The
 //! bar here travels at 28.427 over the axis. What holds it does not raise that:
 //! a rapid ends where a cut begins or ended, so that beside the jaws the cut
 //! under it asks for more, and it is the bit that must stick out.
 
+use super::crossings::crossed_at;
 use super::holder::one;
 use super::jaws_scene::{beside, corner, tip, End, GRIPPED};
 use super::places::{name, refused, SIDES};
+use super::run::UP;
 use super::*;
 use crate::build::{build, Built, Part};
-use crate::gcode::{AtTop, Segment};
+use crate::gcode::Segment;
 use crate::stick_out::OnAxis;
 use crate::toolpath::ProgramTool;
 use crate::turn::tests::edges::SIZE;
@@ -71,28 +74,29 @@ fn past_the_top_of_z_there_is_no_file() {
     }
 }
 
-/// On the way to the back, 3 under the top of Z, the housing is held to each
-/// stretch by its side that faces the chuck, and to the chuck's body behind.
+/// On the way over the bar to the back the housing is held to each stretch by
+/// its side that faces the chuck, and to the chuck's body behind: how far the
+/// bit must stick out for it, and no file where the machine cannot lift it so.
 #[test]
-fn at_the_top_of_z_the_housing_is_asked_stretch_by_stretch() {
+fn over_the_bar_to_the_back_the_housing_is_asked_stretch_by_stretch() {
     for end in End::BOTH {
         let p = beside(end, SIDES[0], 20.0, 80.0, HeldOn::Tip);
-        let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
         let near = |off: f64, top: f64, body: f64| {
             let mut p = p.clone();
+            p.machine.holder_height = Some(1.0);
             let axis = p.machine.axis.as_mut().unwrap();
             (axis.axis_below_top, axis.chuck_diameter, axis.far_chuck_diameter) = (Some(top), Some(body), Some(body));
-            let places = Places::of(&p, SIZE).unwrap().unwrap();
-            let x = if end == End::First { off } else { SIZE[0] - off };
-            places.too_near_at_top(&[AtTop { x, tool: 1, line: 3 }], &tools)
+            crossed_at(&p, SIZE, if end == End::First { off } else { SIZE[0] - off }, UP)
         };
-        let line = format!("The housing over {} would pass nearer than the 2 mm kept off {} at the top of Z, on the way to the back or from there.", name(&p), end.words());
-        // The housing 2 over the collet is to be 2 over the circle.
+        // The housing 1 over the collet is to be 2 over the circle.
         for (from, radius, body) in [(0.0, corner(GRIPPED, 6.0), 50.0), (8.0, corner(GRIPPED, 13.0), 50.0), (15.0, corner(GRIPPED, 22.0), 50.0), (20.0, 60.0, 120.0)] {
-            let (off, top) = (end.reach() + 2.0 - from, radius + 3.0);
-            assert_eq!(near(off - 0.1, top - 0.1, body), [line.clone()], "{end:?} {from}");
-            assert_eq!(near(off - 0.1, top, body), Vec::<String>::new(), "{end:?} {from}");
-            assert_eq!(near(off, top - 0.1, body), Vec::<String>::new(), "{end:?} {from}");
+            let off = end.reach() + 2.0 - from;
+            let [why] = near(off - 0.1, radius + 0.9, body).unwrap_err().try_into().unwrap();
+            let line = format!("The housing over {} would pass nearer than the 2 mm kept off {}: the bit must stick out at least ", name(&p), end.words());
+            assert!(why.starts_with(&line), "{end:?} {from}: {why}");
+            let least = near(off - 0.1, radius + 1.02, body).unwrap().0.unwrap();
+            assert!((least - (radius + 1.0 - UP)).abs() < 0.011, "{end:?} {from}: {least}");
+            assert!(near(off, radius + 0.9, body).unwrap().0.unwrap() < least - 0.5, "{end:?} {from}");
         }
     }
 }

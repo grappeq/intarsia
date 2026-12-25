@@ -125,8 +125,6 @@ enum Cap {
     Room { high: f64 },
     /// The bit's length less the grip.
     Grip { length: f64, grip: Option<f64> },
-    /// On the 4th axis, the way across over the bar when it is put in.
-    Change,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -169,15 +167,15 @@ impl Tip {
 }
 
 /// The lowest and the highest over the bed, or the 4th axis, that a file
-/// sends the tip of tool `number`: of the heights its moves go to. The height
-/// a tool change parks the tool at, which no move of the file names, is not
-/// one.
+/// sends the tip of tool `number`: of the heights its moves go to, those over
+/// the bar to the back and out from it too. The height a tool change parks the
+/// tool at, which no move of the file names, is not one.
 fn heights(interpreted: &Interpreted, number: u32, thick: &Thick, on_axis: bool) -> Option<(Tip, Tip)> {
-    interpreted
-        .segments
-        .iter()
-        .filter(|s| s.tool == number)
-        .map(|s| Tip::new(s.to[2], thick.at(s.line), on_axis))
+    let moves = interpreted.segments.iter().filter(|s| s.tool == number).map(|s| (s.to[2], s.line));
+    let crossings = interpreted.crossings.iter().filter(|c| c.tool == number).map(|c| (c.z, c.line));
+    moves
+        .chain(crossings)
+        .map(|(z, line)| Tip::new(z, thick.at(line), on_axis))
         .fold(None, |range: Option<(Tip, Tip)>, tip| {
             Some(range.map_or((tip, tip), |(low, high)| {
                 (if tip.is_under(low) { tip } else { low }, if high.is_under(tip) { tip } else { high })
@@ -214,7 +212,6 @@ fn bounds(machine: &Machine, tool: &Tool, heights: Option<(Tip, Tip)>, holder: O
     let room = top
         .zip(heights)
         .map(|(above, (_, high))| (above - high.over, Cap::Room { high: if axis.is_some() { high.over } else { high.z } }));
-    let change = axis.map(|(axis, _)| axis.change());
     let grip = tool.length.map(|length| {
         (
             length - machine.min_grip.unwrap_or(0.0),
@@ -224,7 +221,7 @@ fn bounds(machine: &Machine, tool: &Tool, heights: Option<(Tip, Tip)>, holder: O
             },
         )
     });
-    let most = [room, change, grip]
+    let most = [room, grip]
         .into_iter()
         .flatten()
         .fold(None, |least: Option<(f64, Cap)>, m| match least {
@@ -433,8 +430,8 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
             up(least),
             grips(length, grip)
         ),
-        // Neither bounds a bit on the bed, and on the axis it is said there.
-        (Why::Place, _) | (_, Cap::Change) => {
+        // It bounds no bit on the bed, and on the axis it is said there.
+        (Why::Place, _) => {
             format!("Internal error: no seating of \"{name}\" works, for what holds on the 4th axis alone.")
         }
     })

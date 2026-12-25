@@ -111,9 +111,9 @@ fn a_facing_above_the_surface_turns_the_bar_at_the_height_it_travels_at() {
     let p = on_axis(p);
     p.validate().unwrap();
     assert_eq!(InFile::of(&p).unwrap().unwrap().travel(5.0), 25.397);
-    // The highest the file goes.
+    // The highest the file goes, which is where it crosses over the bar.
     let highest = |built: &Built| {
-        let read = crate::gcode::interpret_on_axis(&built.gcode, [0.0; 3], 0.0).unwrap();
+        let read = crate::gcode::interpret_on_axis(&built.gcode, [0.0; 3], 37.897).unwrap();
         read.segments.iter().map(|s| s.to[2]).fold(0.0, f64::max)
     };
     let own = build(&p, "face", Part::Pocket).unwrap();
@@ -125,7 +125,7 @@ fn a_facing_above_the_surface_turns_the_bar_at_the_height_it_travels_at() {
     let on = OnAxis::of(&lying, &p.steps[2], &FileSide::of(&p, 2)).unwrap().unwrap();
     let frames = on.frames(&own.program.moves);
     assert_eq!(frames.read(&own.gcode, frames.first()).unwrap(), own.interpreted);
-    let then = |z: &str| own.gcode.replacen("G0 Z37.897\n", &format!("G0 Z37.897\nG0 Z{z}\nG0 A0.000\nG0 Z37.897\n"), 1);
+    let then = |z: &str| own.gcode.replacen("G0 Z37.897\nM5\n", &format!("G0 Z37.897\nG0 Z{z}\nG0 A0.000\nG0 Z37.897\nM5\n"), 1);
     assert_eq!(frames.read(&then("37.897"), frames.first()).unwrap().turns.len(), 2);
     let lower = then("37.896");
     let why = frames.read(&lower, frames.first()).unwrap_err();

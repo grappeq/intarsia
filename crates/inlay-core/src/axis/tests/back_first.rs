@@ -1,8 +1,9 @@
 //! The moves of a file on the axis in the machine's coordinates, read from its
-//! text alone: before each change of tool and before the `G28` at the end the
-//! tool up and then Y alone to the back, with nothing between, beside the free
-//! stretch of the bar; and after a change along the back in X alone, straight
-//! out in Y alone, and down.
+//! text alone: before each change of tool and before the `G28` at the end Y
+//! alone to the back at the height of travel, beside the free stretch of the
+//! bar, and the tool up there, with nothing between; before the first tool up
+//! and then back; and after a change along the back in X alone, to the height
+//! of travel in Z alone and straight out in Y alone.
 //!
 //! [`goes_back`] asks it of any file; every file of `rapids` is put to it too.
 
@@ -25,6 +26,11 @@ const STRAIGHT: &str = "G53 G0 Y-20.000";
 /// The one number of a line that is `G0` and `letter` alone.
 fn alone(line: Option<&&str>, letter: char) -> Option<f64> {
     line?.strip_prefix("G0 ")?.strip_prefix(letter)?.parse().ok()
+}
+
+/// The height a file crosses over the bar at, a Z of it: the first it says.
+pub(crate) fn height_of(gcode: &str) -> f64 {
+    gcode.lines().find_map(|line| alone(Some(&line), 'Z')).unwrap()
 }
 
 /// What is wrong with how `built`, a file of `p`, goes to the back and comes
@@ -51,16 +57,21 @@ pub(in crate::axis::tests) fn goes_back(p: &Project, built: &Built) -> Result<us
         let off = wide / 2.0 + axis.clearance.unwrap_or(2.0) - 0.002;
         x >= low + off && x <= high - off
     };
-    // The tool in the spindle, and the X the file last said with it.
+    // The tool in the spindle, the X and the Z the file last said with it, and
+    // the one height it goes over the bar at.
     let mut said: Option<(u32, f64)> = None;
+    let (mut height, mut travel): (Option<&str>, Option<&str>) = (None, None);
     let mut tool = 0;
     for (at, line) in lines.iter().enumerate() {
         let fail = |why: &str| Err(format!("line {}, {line}: {why}", at + 1));
         if leaves.contains(&at) {
-            if lines[at - 2..at] != [UP, STRAIGHT] {
-                return fail("not right after the tool goes up and straight back");
+            if lines[at - 2..at] != if said.is_some() { [STRAIGHT, UP] } else { [UP, STRAIGHT] } {
+                return fail("not right after the tool goes straight back and up there");
             }
             if let Some((tool, x)) = said {
+                if height != travel {
+                    return fail("back at another height than that of travel");
+                }
                 if !beside(x, tool) {
                     return fail("back from a place that is not beside the free stretch");
                 }
@@ -73,12 +84,19 @@ pub(in crate::axis::tests) fn goes_back(p: &Project, built: &Built) -> Result<us
             if after.next().is_none_or(|l| !l.starts_with("G0 A")) {
                 return fail("the bar is not turned first");
             }
-            let (x, y, z) = (alone(after.next(), 'X'), alone(after.next(), 'Y'), alone(after.next(), 'Z'));
-            if y.is_none() || z.is_none() || x.is_none_or(|x| !beside(x, tool)) {
-                return fail("it does not come out along the back, straight and down beside the free stretch");
+            let (x, down) = (alone(after.next(), 'X'), after.next());
+            if alone(down, 'Z').is_none() || alone(after.next(), 'Y').is_none() || x.is_none_or(|x| !beside(x, tool)) {
+                return fail("it does not come out along the back, down there and straight beside the free stretch");
+            }
+            let down = down.and_then(|line| line.strip_prefix("G0 Z"));
+            if *travel.get_or_insert(down.unwrap()) != down.unwrap() {
+                return fail("out at another height than before");
             }
         } else if let Some(x) = line.split(' ').skip(1).find_map(|word| word.strip_prefix('X')).filter(|_| !line.starts_with('(')) {
             said = Some((tool, x.parse().unwrap()));
+        }
+        if !line.starts_with('(') && !line.contains("G53") {
+            height = line.split(' ').skip(1).find_map(|word| word.strip_prefix('Z')).or(height);
         }
     }
     Ok(leaves.len())
@@ -120,10 +138,10 @@ fn the_lines_at_a_change_of_tool_and_at_the_end_are_these() {
     let lines: Vec<&str> = built.gcode.lines().collect();
     let second = lines.iter().rposition(|line| line.starts_with("M6 ")).unwrap();
     assert!(lines[second - 4].starts_with("G0 Z28.427"), "{:?}", lines[second - 4]);
-    assert_eq!(lines[second - 3..second], ["M5", UP, STRAIGHT]);
+    assert_eq!(lines[second - 3..second], ["M5", STRAIGHT, UP]);
     assert!(lines[second + 1].ends_with(" M3") && lines[second + 2] == "G0 A90.000", "{:?}", &lines[second..second + 7]);
-    assert!(lines[second + 3].starts_with("G0 X") && lines[second + 4].starts_with("G0 Y") && lines[second + 5] == "G0 Z28.427");
-    assert_eq!(lines[lines.len() - 6..], ["G0 Z28.427", "M5", UP, STRAIGHT, "G28", "M30"]);
+    assert!(lines[second + 3].starts_with("G0 X") && lines[second + 4] == "G0 Z28.427" && lines[second + 5].starts_with("G0 Y"));
+    assert_eq!(lines[lines.len() - 6..], ["G0 Z28.427", "M5", STRAIGHT, UP, "G28", "M30"]);
     // Before the first tool too, straight after the header.
     let first = lines.iter().position(|line| line.starts_with("M6 ")).unwrap();
     assert_eq!(lines[first - 3..first], ["G21", UP, STRAIGHT]);
@@ -180,11 +198,15 @@ fn a_file_that_does_not_go_to_the_back_is_found() {
         goes_back(&p, &Built { gcode: built.gcode.replacen(from, to, 1), ..built.clone() })
     };
     assert_eq!(goes_back(&p, &built), Ok(3));
-    let both = format!("{UP}\n{STRAIGHT}\n");
-    let x = built.interpreted.at_top[0].x + 42.0;
+    let (first, both) = (format!("{UP}\n{STRAIGHT}\n"), format!("{STRAIGHT}\n{UP}\n"));
+    let x = built.interpreted.crossings[0].x + 42.0;
     for (from, to) in [
+        (first.as_str(), String::new()),
+        (first.as_str(), both.clone()),
         (both.as_str(), String::new()),
-        (both.as_str(), format!("{STRAIGHT}\n{UP}\n")),
+        (both.as_str(), first.clone()),
+        ("G0 Z28.427\nM5\n", "G0 Z28.426\nM5\n".into()),
+        ("G0 Z28.427\nG0 Y", "G0 Z28.426\nG0 Y".into()),
         (STRAIGHT, format!("{STRAIGHT}\nG4 S1")),
         ("G28\n", "G28\nG28\n".into()),
         (&format!("G0 X{x:.3}\n"), format!("G0 X{:.3}\n", 44.0 + 3.0)),
@@ -228,6 +250,15 @@ fn the_back_is_written_as_it_is_typed() {
     }
 }
 
+/// What the check every file goes through says of one whose only move is back
+/// over the bar from within the chuck's wall.
+fn built_past_a_wall(p: &Project, places: Places) -> Vec<String> {
+    let tools = [crate::toolpath::ProgramTool { number: 1, tool: p.tools[0].clone() }];
+    let crossings = vec![crate::gcode::Crossing { x: HELD - 5.0, z: 20.0, tool: 1, line: 9 }];
+    let read = crate::gcode::Interpreted { crossings, ..Default::default() };
+    crate::build::kept_off(&mut String::new(), &read, &tools, &p.machine, 16.02, false, Some(&places)).unwrap_err()
+}
+
 /// A move back that is not beside the free stretch is refused by the wall's
 /// own line, though every other move of a file is clear. No file makes one: the
 /// X of each is where a segment ended or the next begins, which the wall holds
@@ -242,19 +273,22 @@ fn a_move_back_from_over_what_holds_the_bar_is_refused() {
     let size = crate::turn::tests::edges::SIZE;
     let places = Places::of(&p, size).unwrap().unwrap();
     let tools = [crate::toolpath::ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let at = |x: f64| places.too_near_at_top(&[crate::gcode::AtTop { x, tool: 1, line: 9 }], &tools);
+    let z = super::run::UP - size[2] / 2.0;
+    let at = |x: f64| places.too_near(&places.crossed(&[crate::gcode::Crossing { x, z, tool: 1, line: 9 }]), &tools);
     assert_eq!(at(size[0] / 2.0), Vec::<String>::new());
     let name = &p.tools[0].name;
     assert_eq!(at(HELD - 5.0), [super::wall::line("", name, "the chuck's jaws", "3.59")]);
     assert_eq!(at(HELD + 3.0), [super::wall::near("", name, "the chuck's jaws", "3.59")]);
     assert_eq!(at(size[0] - 10.0), [super::wall::line("", name, "the second chuck's jaws", "3.59")]);
     // Every one of a file is where one of its segments ends or begins.
+    let past = built_past_a_wall(&p, places);
+    assert_eq!(past, [super::wall::line("", name, "the chuck's jaws", "3.59")]);
     let mut p = p;
     p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
     p.base.held.bar_mut().unwrap().in_far_chuck = Some(0.0);
     let built = timeline(&p).unwrap().files[0].built.clone().unwrap();
-    assert_eq!(built.interpreted.at_top.len(), 2 * built.interpreted.tool_changes.len());
-    for at in &built.interpreted.at_top {
+    assert_eq!(built.interpreted.crossings.len(), 2 * built.interpreted.tool_changes.len());
+    for at in &built.interpreted.crossings {
         let near = |s: &crate::gcode::Segment| s.tool == at.tool && (s.from[0] == at.x || s.to[0] == at.x);
         assert!(built.interpreted.segments.iter().any(near), "{at:?}");
     }

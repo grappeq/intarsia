@@ -23,19 +23,19 @@ pub(crate) fn kept_off(
     blank: bool,
     places: Option<&Places>,
 ) -> Result<(Vec<StickOut>, Option<OnAxis>), Vec<String>> {
-    let too_near = places.map_or_else(Vec::new, |places| places.too_near(&read.segments, tools));
+    // The moves over the bar, to the back and out from there, are held to all
+    // that every other move is.
+    let crossed = places.map_or_else(Vec::new, |places| places.crossed(&read.crossings));
+    let moves = read.segments.iter().chain(&crossed);
+    let too_near = places.map_or_else(Vec::new, |places| places.too_near(moves.clone(), tools));
     if !too_near.is_empty() {
         return Err(too_near);
     }
     let mut on_axis = None;
     if let Some(places) = places {
-        on_axis.insert(OnAxis::of(places)).keep_off(places, &read.segments, tools, machine)?;
+        on_axis.insert(OnAxis::of(places)).keep_off(places, moves, tools, machine)?;
     }
     let thick = Thick { whole: thickness, from: &[] };
     let stick_out = of_heights(gcode, machine, tools, read, thick, blank, on_axis.as_ref())?;
-    let at_top = places.map_or_else(Vec::new, |places| places.too_near_at_top(&read.at_top, tools));
-    if !at_top.is_empty() {
-        return Err(at_top);
-    }
     Ok((stick_out, on_axis))
 }

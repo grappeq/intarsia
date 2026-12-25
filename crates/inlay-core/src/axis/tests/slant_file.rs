@@ -78,7 +78,7 @@ fn a_file_at_a_slant_is_measured_from_the_axis() {
     assert_eq!(turned_at(&joined.built.gcode, "30.000"), turned_at(&joined.built.gcode, "0.000"));
     assert!(joined.built.gcode.contains("(Side 2: the bar at 30 degrees)"), "{}", joined.built.gcode);
     for (gcode, from) in [(&face.gcode, 0), (&joined.built.gcode, joined.starts[1])] {
-        let read = interpret_on_axis(gcode, [0.0; 3], 0.0).unwrap();
+        let read = interpret_on_axis(gcode, [0.0; 3], super::back_first::height_of(gcode)).unwrap();
         let cut: Vec<&Segment> = read.segments.iter().filter(|m| m.line >= from && !m.rapid).collect();
         let least = |k: usize| cut.iter().flat_map(|m| [m.from[k], m.to[k]]).fold(f64::INFINITY, f64::min);
         let most = |k: usize| cut.iter().flat_map(|m| [m.from[k], m.to[k]]).fold(f64::NEG_INFINITY, f64::max);

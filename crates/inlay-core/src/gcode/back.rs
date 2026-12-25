@@ -1,20 +1,27 @@
-//! The moves of a file on the 4th axis in the machine's own coordinates: the
-//! tool up, then straight back behind the module, before each change of tool
+//! The moves of a file on the 4th axis in the machine's own coordinates:
+//! straight back behind the module and up there, before each change of tool
 //! and before the `G28` at the end; and the way out again after a change.
 //!
-//! How the reader carries them: none is a [`super::Segment`]. A segment is in
-//! the frame of the bar, and where the machine's Y or the top of its Z lies
-//! there no file says. What is known of them is all that is asked: the lift
-//! is straight up from where the last segment ended, and each move between
-//! there and the back is of Y alone at the top of Z, at an X the file has
-//! said ([`AtTop`]). The rest is made behind the module, where nothing of it
-//! stands.
+//! The tool crosses over the bar at one height alone, the height of travel,
+//! which is a Z of the file: the machine reckons it from the tool it has
+//! measured. The order is the reader's to hold ([`Stands`]). From its cuts the
+//! file goes to that height, back at it, and is lifted only behind the module,
+//! and there alone the tool is changed or the file ends. After a change it goes
+//! along the back in X alone, to the height of travel in Z alone, still behind
+//! the module, and straight out in Y alone. So no move goes across in a slant,
+//! whatever X the change left the tool at, and a bit that is too long to be
+//! lifted so high meets the machine's limit before it comes out.
 //!
-//! The order is the reader's to hold ([`Stands`]): from its cuts the file
-//! goes up, back, and only there changes the tool or ends; after a change it
-//! goes along the back in X alone, straight out in Y alone, and down. So no
-//! move at the top goes across in a slant, whatever X the change left the
-//! tool at, which for the first tool of a file is not known.
+//! Before the first tool of a file, and with one that was put in and has moved
+//! nowhere, the tool is lifted first and then taken back. What is in the
+//! spindle then, and how high it stands, no file says, so there is no height
+//! of the file to go back at; nor does the file take anything over the bar.
+//!
+//! How the reader carries a move over the bar: as a [`Crossing`], which is no
+//! [`super::Segment`]. A segment is from one place to another in the frame of
+//! the bar, and where the machine's Y lies there no file says. What is known of
+//! a crossing is its X and its Z, and it is to be asked at every Y. The moves
+//! made behind the module are not given: nothing of the bar stands there.
 
 use crate::axis::MachineAxis;
 
@@ -31,7 +38,8 @@ pub(crate) enum MachineLine {
     Back(f64),
 }
 
-/// The lines that lift the tool and take it to the machine's Y `back`.
+/// The line that lifts the tool, and the one that takes it to the machine's Y
+/// `back`: in which order they stand is said above.
 pub(crate) fn machine_lines(back: f64) -> [String; 2] {
     let y = (back * 1000.0).round() / 1000.0 + 0.0;
     [format!("G53 G0 Z{LIFT_Z:.3}"), format!("G53 G0 Y{y:.3}")]
@@ -56,23 +64,29 @@ pub(super) enum Stands {
     /// Among its own moves, or before the first tool.
     #[default]
     Out,
-    /// Lifted by a line of the machine's coordinates.
-    Up,
-    /// At the back since: the tool may be changed, or the file end.
+    /// Straight back from the bar at the height of travel, to be lifted there.
     Back,
+    /// Lifted with nothing to cross the bar with, before the first tool or with
+    /// one that has moved nowhere, to be taken back.
+    Lifted,
+    /// At the back and lifted: the tool may be changed, or the file end.
+    Behind,
     /// At the back, a tool just put in, at the top of Z.
     Changed,
     /// At the back still, at the X the file has said since.
     Along,
-    /// Straight out from there, at the top of Z yet.
-    Over,
+    /// At the back there, down at the height of travel.
+    Down,
 }
 
-/// A move of Y alone at the top of Z, between the bar and the back.
+/// A move of Y alone at the height of travel, between the bar and the back:
+/// over every Y from where the file has the tool to the back.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AtTop {
-    /// The X it is made at, all of the way, in the frame the file is read in.
+pub struct Crossing {
+    /// The X and the Z it is made at, all of the way, in the frame the file
+    /// is read in.
     pub x: f64,
+    pub z: f64,
     /// The tool in the spindle.
     pub tool: u32,
     /// Line of the file, starting at 1.

@@ -273,21 +273,20 @@ fn with_the_bar_too_low_or_no_length_the_stretches_are_there() {
     assert_eq!(at_30.stretches, whole.stretches);
 }
 
-/// The axis so little under the top of Z that the housing on the way to the
-/// back is too low over the tallest step of the jaws: nothing is cut there,
-/// however shallow, and the line is the step's.
+/// The axis so little under the top of Z that the housing on the way over the bar
+/// to the back is too low over the tallest step of the jaws, however far the bit
+/// sticks out: nothing is cut there, however shallow, and the line is the step's.
 #[test]
 fn where_the_way_to_the_back_is_too_low_no_tool_goes() {
     let mut p = bar_of(Lies::Flat, Far::Free, Some(HeldOn::Tip), 40.0);
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(corner(22.015, 22.0) + 2.0 - 6.0 + 3.0 - 0.1);
+    p.machine.axis.as_mut().unwrap().axis_below_top = Some(corner(22.015, 22.0) + 2.0 - 6.0 - 0.1);
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
     let way = [22.0, 23.0];
-    assert_eq!(deepest(&got, way), None);
-    let why = got.stretches[1].why.clone().unwrap();
-    assert!(why.contains(" at the top of Z, on the way to the back"), "{why}");
+    assert_eq!((deepest(&got, way), got.stretches[1].bound_by), (Some(0.0), Some(BoundBy::Housing)));
     let shallow = cut(&p, Lies::Flat, way, 0.2);
     // The housing over the jaws is said first, where the bit is too short too.
-    assert!(!step_says(&shallow).is_empty());
+    let [why] = step_says(&shallow).try_into().unwrap();
+    assert!(why.starts_with("The housing over ") && why.contains(" the chuck's jaws: the bit must stick out at least "), "{why}");
     assert!(deepest(&got, [60.0, 61.0]).unwrap() > 1.0, "{got:?}");
 }
 

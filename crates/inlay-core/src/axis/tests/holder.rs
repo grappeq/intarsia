@@ -255,12 +255,11 @@ fn a_bit_too_long_for_the_top_of_z_is_refused_at_the_step_that_asks_for_it() {
     }
 }
 
-/// With more kept off them than the safe height it is the way across at the
-/// change that bounds it: 88 - 50 - 8 - 3 = 27 of it, the file lifting it to 3
-/// under the top of Z, not the 33 it is lifted with. The chuck counts for
-/// nothing there, as wide as it may be.
+/// With more kept off the chuck than the safe height, it is still the height of
+/// travel that bounds a bit put in, over which it crosses the bar: 88 - 50 - 5 =
+/// 33 of it. The chuck counts for nothing there, as wide as it may be.
 #[test]
-fn what_is_kept_off_the_bar_is_kept_as_a_tool_is_put_in() {
+fn a_bit_put_in_is_bounded_by_the_height_it_crosses_the_bar_at() {
     let at = |edges: f64| {
         let mut p = two_bits(80.0, 60.0, false, 88.0, edges);
         let axis = p.machine.axis.as_mut().unwrap();
@@ -268,10 +267,10 @@ fn what_is_kept_off_the_bar_is_kept_as_a_tool_is_put_in() {
         p
     };
     assert_eq!(
-        refused_at_the_change(&at(27.5)),
-        "\"Long\" must stick out at least 27.5 mm to keep its cutting edges out of the collet, and at most 27 mm to pass 8 mm over the bar as it turns when it is put in, as it goes across 3 mm under the top of Z."
+        refused_at_the_change(&at(33.5)),
+        "\"Long\" must stick out at least 33.5 mm to keep its cutting edges out of the collet, and at most 33 mm for the Carvera Air to lift it 55 mm over the 4th axis, clear of the bar as it turns, with Z fully up."
     );
-    is_whole(&at(27.0));
+    is_whole(&at(33.0));
 }
 
 /// The bar 80 by 60 sweeps 50 round the axis and is travelled over at 55:
@@ -287,13 +286,10 @@ fn a_bar_too_tall_for_the_travel_in_z_is_refused() {
     let name = name(&at(60.0));
     let why = |top: f64| build(&at(top), "cut", Part::Pocket).unwrap_err();
     assert_eq!(why(51.0), [format!("The bar is too tall for the Carvera Air: as it turns it reaches 50 mm from the 4th axis, and {name} must be lifted 55 mm over the axis to clear it, where with Z fully up the flat bottom of the collet is 51 mm over it.")]);
-    // No lower safe height mends it: the way to the back is 3 under the top of
-    // Z, and 2 are kept off the bar there. From 57 on there is some of the bit.
+    // A lower safe height mends that: it goes over the bar at 52, to the back too.
     assert_eq!(why(54.0), [format!("With Z fully up the flat bottom of the collet is 54 mm over the 4th axis, too low for the Carvera Air to lift {name} 55 mm over it, clear of the bar as it turns.")]);
     let mut lower = at(54.0);
     lower.steps[0].setup = Some(Setup { safe_height: 2.0, ..Setup::default() });
-    assert_eq!(build(&lower, "cut", Part::Pocket).unwrap_err(), why(54.0));
-    lower.machine.axis.as_mut().unwrap().axis_below_top = Some(57.0);
     assert_eq!(one(&build(&lower, "cut", Part::Pocket).unwrap().stick_out), (Some(0.0), Some(2.0), true));
     let t = timeline(&at(51.0)).unwrap();
     assert!(t.steps[0].errors.len() == 1 && t.files[0].built.is_none());

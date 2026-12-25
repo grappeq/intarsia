@@ -81,8 +81,8 @@ fn a_step_built_alone_begins_with_its_own_turn_and_the_way_from_the_back() {
             let lines = code(&built);
             let start = lines.iter().position(|l| l.starts_with("M6")).unwrap();
             assert_eq!(lines[start + 1..start + 3], ["S12000 M3", turn]);
-            assert!(lines[start + 3].starts_with("G0 X") && lines[start + 4].starts_with("G0 Y"), "{:?}", &lines[start..start + 6]);
-            assert_eq!(lines[start + 5], TRAVEL);
+            assert!(lines[start + 3].starts_with("G0 X") && lines[start + 5].starts_with("G0 Y"), "{:?}", &lines[start..start + 6]);
+            assert_eq!(lines[start + 4], TRAVEL);
         }
     }
     // With no turn in the list too.
@@ -121,9 +121,9 @@ fn the_bar_is_turned_at_the_highest_of_the_steps_heights() {
     for k in turns {
         let said = lines[..k].iter().rev().find(|l| l.contains(" Z") || l.starts_with("M6")).unwrap();
         assert!(*said == "G0 Z34.927" || said.starts_with("M6"), "{}", lines[k]);
-        let next = lines[k..].iter().find(|l| l.contains(" Z")).unwrap();
-        // Down from the top of Z it stops where its own step travels.
-        assert!(!said.starts_with("M6") || *next == TRAVEL, "{next}");
+        let next: Vec<&&str> = lines[k..].iter().filter(|l| l.contains(" Z")).take(2).collect();
+        // It comes out at the highest, and stops where its own step travels.
+        assert!(!said.starts_with("M6") || (*next[0] == "G0 Z34.927" && *next[1] == TRAVEL), "{next:?}");
     }
 }
 

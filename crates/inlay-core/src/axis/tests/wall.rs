@@ -276,7 +276,7 @@ fn a_curve_is_held_off_the_wall_by_its_nearest() {
     let (places, tools, [_, wide, high]) = lying_at(&holding(low_ends(turned_bar(Vec::new())), HELD), 0.0);
     let at = |x: f64| {
         let side = 15.0 * 60f64.to_radians().sin();
-        let text = format!("G90\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nM3 S12000\nG0 X{:.3}\nG0 Y{side:.3}\nG0 Z60\nG1 Z25 F300\nG3 X{:.3} Y{:.3} I7.5 J{:.3} F600\nM5\nM30\n", x - 7.5, x - 7.5, -side, -side);
+        let text = format!("G90\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nM3 S12000\nG0 X{:.3}\nG0 Z60\nG0 Y{side:.3}\nG1 Z25 F300\nG3 X{:.3} Y{:.3} I7.5 J{:.3} F600\nM5\nM30\n", x - 7.5, x - 7.5, -side, -side);
         let read = interpret_on_axis(&text, [0.0, wide / 2.0, -high / 2.0], 60.0).unwrap();
         places.too_near(&read.segments, &tools)
     };

@@ -28,7 +28,8 @@ pub(super) struct Frames {
 /// How a file on the 4th axis is read back and timed.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Turning {
-    /// The height of travel, a Z of the file: no turn is made below it.
+    /// The height of travel, a Z of the file: no turn is made below it, and the
+    /// tool crosses over the bar at it alone, to the back and out from there.
     pub(super) travel: f64,
     /// Degrees a minute.
     pub(super) rate: f64,
@@ -126,7 +127,7 @@ impl Frames {
     /// one that turns nothing, which is none to run.
     pub(super) fn text(&self, program: &Program) -> String {
         match self.turning.filter(|_| program.on_axis()) {
-            Some(turning) => carvera::write_on_axis(program, turning.back),
+            Some(turning) => carvera::write_on_axis(program, turning.back, turning.travel),
             None => carvera::write(program),
         }
     }
@@ -157,7 +158,7 @@ impl Frames {
 }
 
 /// What was `read` back of `gcode` with the first of `origins`, each part's
-/// segments, from its line of `starts` to the next part's, read with its own
+/// segments and crossings, from its line of `starts` to the next part's, read with its own
 /// of `origins` instead: in the frame of the side the part is cut from.
 pub(super) fn read_by_part(frames: &Frames, gcode: &str, mut read: Interpreted, starts: &[u32], origins: &[[f64; 3]]) -> Result<Interpreted, Vec<String>> {
     let Some(first) = origins.first() else { return Ok(read) };
@@ -170,7 +171,7 @@ pub(super) fn read_by_part(frames: &Frames, gcode: &str, mut read: Interpreted, 
     let part_of = |line: u32| starts.iter().rposition(|start| *start <= line);
     for origin in others {
         let again = frames.read(gcode, origin)?;
-        if again.segments.len() != read.segments.len() {
+        if again.segments.len() != read.segments.len() || again.crossings.len() != read.crossings.len() {
             return Err(vec!["Internal error: the G-code reads back otherwise from another side.".to_string()]);
         }
         for (segment, again) in read.segments.iter_mut().zip(again.segments) {
@@ -179,6 +180,11 @@ pub(super) fn read_by_part(frames: &Frames, gcode: &str, mut read: Interpreted, 
             }
             if part_of(segment.line).is_some_and(|k| origins[k] == origin) {
                 *segment = again;
+            }
+        }
+        for (crossing, again) in read.crossings.iter_mut().zip(again.crossings) {
+            if part_of(crossing.line).is_some_and(|k| origins[k] == origin) {
+                *crossing = again;
             }
         }
     }
