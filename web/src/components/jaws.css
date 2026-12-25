@@ -123,20 +123,31 @@
   background: var(--danger);
   opacity: 0.5;
 }
-.jaw-tick-row {
+/* The card of where the caliper is held: its picture over its two lines, no wider than a phone. */
+.jaw-hold {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
 }
-.jaw-tick {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 13px;
-  margin-bottom: 4px;
+.help-card.with-picture.stacked {
+  width: 320px;
+  grid-template-columns: minmax(0, 1fr);
 }
-.jaw-tick input {
-  margin-top: 2px;
+.help-card.stacked strong + span {
+  white-space: pre-line;
+}
+.jaw-picture .caliper {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.jaw-picture .caliper-reading {
+  fill: var(--text);
+  stroke: var(--surface-2);
+  stroke-width: 3;
+  paint-order: stroke;
+  vector-effect: non-scaling-stroke;
 }
 
 /* The far end's three choices stay on one row in the 208 px of a desktop's field; on a narrower screen they wrap. */

@@ -1,5 +1,5 @@
 // The bar in the chucks' stepped jaws, seen from the side: shapes in mm, the jaws' tips of the first chuck at x 0 and the axis at y 0,
-// drawn from the stretches the core says the jaws sweep and what a caliper reads across them. Free of the window.
+// drawn from the jaw's steps and the stretches the core says the jaws sweep, and where a caliper is held across them. Free of the window.
 
 import type { JawStretch, JawsOnBar } from "../core/types";
 
@@ -22,6 +22,8 @@ export interface JawPicture {
   walls: number[];
   /** A dimension along x at height y, with its words: in its middle, or starting at `textX`. */
   dims: { x0: number; x1: number; y: number; label: string; textX?: number }[];
+  /** Where a caliper is held: a line across the axis at x `at`, `half` to each side, and its reading beside the top end. */
+  calipers: { at: number; half: number; label: string }[];
   /** The words' size, mm of the picture. */
   font: number;
 }
@@ -46,6 +48,8 @@ export interface PictureInput {
   tailstockRadius: number;
   /** One chuck and a little of the bar, for the picture of a face. */
   chuckOnly?: boolean;
+  /** A caliper at each stretch of the first chuck's jaws, with what it should read. */
+  caliper?: boolean;
 }
 
 const BODY = 14;
@@ -57,14 +61,10 @@ const jawStretches = (chuck: JawStretch[] | null): (JawStretch & { to: number })
 /** How far behind their tips the chuck's face is, mm: where what stands behind the jaws begins. */
 export const faceDepth = (jaws: JawsOnBar): number => jaws.chuck?.at(-1)?.from ?? 0;
 
-/** Where the jaws grip from the axis: as the core counts it, not nearer than the face closes. */
-const gripAt = (jaws: JawsOnBar, half: number): number => jaws.tickedFor?.at ?? half;
-
 /** One chuck, its jaws' tips at x 0 with the chuck towards -x, or mirrored about `tips` with the chuck towards +x. */
 function chuckShapes(input: PictureInput, tips: number, mirrored: boolean): { rects: Shape[]; sweep: string } {
-  const { jaws, half, bodyRadius } = input;
+  const { jaws, bodyRadius } = input;
   const long = faceDepth(jaws);
-  const g = gripAt(jaws, half);
   // From `from` to `to` mm behind the tips, as x.
   const along = (from: number, to: number): [number, number] => (mirrored ? [tips + from, to - from] : [tips - to, to - from]);
   const both = (from: number, to: number, lo: number, hi: number, kind: Shape["kind"]): Shape[] => {
@@ -73,9 +73,8 @@ function chuckShapes(input: PictureInput, tips: number, mirrored: boolean): { re
   };
   const [bx, bw] = along(long, long + BODY);
   const rects: Shape[] = [{ x: bx, width: bw, y: -bodyRadius, height: 2 * bodyRadius, kind: "body" }];
-  jawStretches(jaws.chuck).forEach((s, i) => rects.push(...both(s.from, s.to, g, (jaws.readings?.[i] ?? 2 * g) / 2, "jaw")));
-  // Reversed, the bar's end stands on a step of the jaw, short of the chuck's face. Its depth into the axis is only drawn.
-  if (jaws.mostIn !== null && jaws.mostIn < long) rects.push(...both(jaws.mostIn, long, g * 0.55, g, "jaw"));
+  // A step wholly past the axis has nothing from its inner to its outer: `both` draws none.
+  for (const s of jaws.steps ?? []) rects.push(...both(s.from, s.to, s.inner, s.outer, "jaw"));
   const x = (from: number) => (mirrored ? tips + from : tips - from);
   // The last stretch is what stands behind the jaws, without end: drawn to the back of the body.
   const sweep = ((mirrored ? jaws.secondChuck : null) ?? jaws.chuck ?? [])
@@ -88,7 +87,7 @@ const n = (v: number): number => Math.round(v * 100) / 100;
 const to1 = (v: number): string => String(Math.round(v * 10) / 10);
 
 export function jawPicture(input: PictureInput): JawPicture {
-  const { jaws, half, free, said, clearance, bodyRadius, farEnd, held, tailstockRadius, chuckOnly } = input;
+  const { jaws, half, free, said, clearance, bodyRadius, farEnd, held, tailstockRadius, chuckOnly, caliper } = input;
   const seen = input.seen ?? half;
   const long = faceDepth(jaws);
   const in_ = jaws.mostIn ?? long;
@@ -103,7 +102,8 @@ export function jawPicture(input: PictureInput): JawPicture {
   const left = -(long + BODY + 2);
   const right = two ? shown + long + BODY + 2 : tail ? shown + TAIL + 2 : shown + 2;
   const width = right - left;
-  const font = width / 30;
+  // With a caliper the picture stands in a help card, narrow as a phone: its numbers are set larger.
+  const font = width / (caliper ? 20 : 30);
   const below = chuckOnly ? 2 : font * 1.8;
   // Past the tips no tool and no collet goes.
   const off: Shape[] = [{ x: left, width: -left, y: -top, height: top + tallest, kind: "off" }];
@@ -127,6 +127,7 @@ export function jawPicture(input: PictureInput): JawPicture {
     // Too short to hold its words, which in its middle would lie on the tips' dashed line.
     dims.push({ x0: 0, x1: clearance, y: -(seen + 2), label: to1(clearance), textX: clearance + font * 0.3 });
   }
+  const calipers = caliper ? jawStretches(jaws.chuck).flatMap((s, i) => (jaws.readings?.[i] === undefined ? [] : [{ at: n(-(s.from + s.to) / 2), half: n(jaws.readings[i] / 2), label: to1(jaws.readings[i]) }])) : [];
   return {
     viewBox: [n(left), n(-top - (chuckOnly ? 0 : font)), n(width), n(top + tallest + below + (chuckOnly ? 0 : font))],
     rects,
@@ -134,6 +135,7 @@ export function jawPicture(input: PictureInput): JawPicture {
     sweeps: [first.sweep, ...(second ? [second.sweep] : [])],
     walls: two || tail ? [0, shown] : [0],
     dims,
+    calipers,
     font,
   };
 }

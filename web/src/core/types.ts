@@ -1204,21 +1204,12 @@ export interface JawStretch {
   radius: number;
 }
 
-/**
- * The jaw, the face and the bar that a caliper's readings were ticked for, as the core says them (`jawsOnBar`): kept as they are, never
- * put together by the page. `at` is how far from the axis the face was counted, mm.
- */
-export interface JawsTickedFor {
-  jaws: ChuckJaws;
-  heldOn: HeldOn;
-  bar: { diameter: number } | { sides: [number, number] };
-  at: number;
-}
-
-/** What a caliper read across the jaws, mm from their tips back, and what it was read of. */
-export interface JawsTicked {
-  readings: number[];
-  of: JawsTickedFor;
+/** One of the jaw's steps as it stands on the bar, for a picture: along the bar from the jaws' tips back, and from the axis, mm. One wholly past the axis has both at 0. */
+export interface JawStep {
+  from: number;
+  to: number;
+  inner: number;
+  outer: number;
 }
 
 /** How the machine's jaws stand on the project's bar (`jawsOnBar`). */
@@ -1228,12 +1219,14 @@ export interface JawsOnBar {
   faces: HeldOn[];
   /** The face a bar newly put on the axis starts on: the page and stock_set take it. */
   startsOn: HeldOn;
-  /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
+  /** What a caliper should read across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have, and with no drawing. */
   readings: number[] | null;
-  /** The bar's `jawsChecked` are no more than 0.05 over those readings and no more than 4 under them, of this very jaw, face and bar: no step is cut on the axis until then. */
-  checked: boolean;
-  /** What readings given now are ticked for, to be kept beside them in `jawsChecked`; null for a face the jaw does not have. */
-  tickedFor: JawsTickedFor | null;
+  /** How far from the axis the face that holds the bar stands, mm; null as `readings` is. */
+  gripsAt: number | null;
+  /** Half of how far across the bar is where the jaws grip it, mm; null as `readings` is. */
+  gripped: number | null;
+  /** A jaw's steps from its long end, as they stand on the bar; null as `readings` is. */
+  steps: JawStep[] | null;
   /** The most of the bar the jaws let in from their tips, mm, reversed; null the usual way in. */
   mostIn: number | null;
   /** The line where the bar is outside what the face can hold; null where it is not. It refuses nothing. */
@@ -1466,8 +1459,6 @@ export interface Project {
     inFarChuck?: number;
     /** Of a bar: the face of the chucks' jaws that holds it (version 28). Missing: `tip`. */
     heldOn?: HeldOn;
-    /** Of a bar: the caliper's tick. It counts while no reading is more than 0.05 over what the core works out or more than 4 under it, and the jaw, the face and the bar the same. */
-    jawsChecked?: JawsTicked;
   };
   /** A copy of the machine set under Tools and settings. */
   machine: Machine;

@@ -1,17 +1,17 @@
-// A bar held in the chucks' stepped jaws: the one number that says how it lies, the face of the jaws as a picture to tap, what a caliper
-// reads across them with its tick, and the bar between the chucks drawn to scale.
+// A bar held in the chucks' stepped jaws: the one number that says how it lies, the face of the jaws as a picture to tap, where a caliper
+// is held across them behind a "?", and the bar between the chucks drawn to scale.
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { HeldOn, JawsOnBar, Project } from "../core/types";
 import { barLength, setTailstock, type AxisResult } from "../state/axis";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
-import { barNumber, holdDepth, inTwoChucks, readingSpans, setBarNumber, setFace, tickAction, tickLine } from "../state/barBetween";
+import { barNumber, holdDepth, inTwoChucks, setBarNumber, setFace } from "../state/barBetween";
 import { barStale, type BarStale } from "../state/barStale";
 import { jawPicture, type JawPicture, type PictureInput } from "../state/jawPictures";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 import { fmt } from "../state/model";
 import { endStartFace, startFaceNow } from "../state/startFace";
-import { useApp, useDispatch } from "../state/store";
+import { useApp } from "../state/store";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
@@ -42,6 +42,14 @@ function Picture({ picture, label, className, children }: { picture: JawPicture;
         <line key={at} x1={at} x2={at} y1={picture.viewBox[1]} y2={picture.viewBox[1] + picture.viewBox[3]} className="wall" />
       ))}
       <line x1={x} x2={x + width} y1={0} y2={0} className="axis" />
+      {picture.calipers.map((c) => (
+        <g key={c.at}>
+          <path d={`M${c.at} ${-c.half}V${c.half}M${c.at - 1.5} ${-c.half}h3M${c.at - 1.5} ${c.half}h3`} className="caliper" />
+          <text x={c.at + 2} y={-c.half} dominantBaseline="central" fontSize={picture.font} className="caliper-reading">
+            {c.label}
+          </text>
+        </g>
+      ))}
       {picture.dims.map((d) => (
         <g key={d.label} className="dim">
           <line x1={d.x0} x2={d.x1} y1={d.y} y2={d.y} />
@@ -77,7 +85,6 @@ export function StaleLine({ stale, put }: { stale: BarStale | null; put: (change
 
 export function JawBar() {
   const { project } = useApp();
-  const dispatch = useDispatch();
   const edit = useAxisEdit();
   const held = useMaterialHeld();
   const asked = useJawsOnBar(project, true);
@@ -112,16 +119,14 @@ export function JawBar() {
 
   const stale = barStale(project, hold);
   const clearance = held?.module.clearance.value ?? AXIS_DEFAULTS.clearance;
-  const bar = jaws?.tickedFor?.bar;
-  const half = bar ? ("diameter" in bar ? bar.diameter : Math.max(...bar.sides)) / 2 : project.base.thickness / 2;
   const long = barLength(project);
-  const picture = (of: JawsOnBar, chuckOnly: boolean): JawPicture => {
+  const picture = (of: JawsOnBar, chuckOnly: boolean, caliper = false): JawPicture => {
     const depth = holdDepth(of) ?? 0;
     // Before the number is said, the bar as long as the drawing is drawn.
     const free = number ?? Math.max((long ?? 4 * depth) - depth * (two ? 2 : 1), 2 * depth);
     const input: PictureInput = {
       jaws: of,
-      half,
+      half: of.gripped ?? project.base.thickness / 2,
       // The whole bar is drawn as it lies for the reach shown; a face's picture stays as the jaws grip it.
       seen: chuckOnly ? undefined : reach.reach?.axisDepth,
       free,
@@ -132,6 +137,7 @@ export function JawBar() {
       held: !!project.base.tailstock,
       tailstockRadius: (held?.module.tailstockDiameter.value ?? AXIS_DEFAULTS.tailstockDiameter) / 2,
       chuckOnly,
+      caliper,
     };
     return jawPicture(input);
   };
@@ -175,7 +181,10 @@ export function JawBar() {
       <Warn line={held?.swingWarning} />
       {jaws && (
         <>
-          <span className="field-label">How the jaws hold it</span>
+          <span className="field-label jaw-hold">
+            How the jaws hold it
+            {jaws.readings && <HelpTip topic="jawReadings" picture={<Picture picture={picture(jaws, true, true)} label="A caliper across the jaws, at each step" className="caliper-card" />} />}
+          </span>
           <div className="jaw-faces" role="group" aria-label="How the jaws hold the bar">
             {jaws.faces.map((on) => {
               const answer = asked!.byFace[on];
@@ -197,31 +206,6 @@ export function JawBar() {
             })}
           </div>
           <Warn line={jaws.rangeWarning} />
-          {jaws.readings && (
-            <>
-              <div className="jaw-tick-row">
-                <label className="jaw-tick">
-                  <input
-                    type="checkbox"
-                    checked={jaws.checked}
-                    disabled={!current}
-                    onChange={(e) => {
-                      endStartFace(project.id);
-                      dispatch(tickAction(jaws, e.target));
-                    }}
-                  />
-                  <span>
-                    A caliper across the jaws, from the tips back, reads <b>{readingSpans(jaws.readings)}</b> mm
-                  </span>
-                </label>
-                <HelpTip topic="jawReadings" />
-              </div>
-              <p className="hint bar-line">Less than that: check which face holds the bar.</p>
-              {current && !jaws.checked && (
-                <Warn line={tickLine(project.base.jawsChecked, jaws)} />
-              )}
-            </>
-          )}
         </>
       )}
       {whole && (

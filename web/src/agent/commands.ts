@@ -164,7 +164,7 @@ import { ANGLES_SAID, ANGLES_SCHEMA, anglesRefused, standingSaid, turnByAngles }
 import { AXIS_SAID, axisStepSaid, axisTurnHasNoFile, coreRefuses, coreWords, guarded, holdingSaid, isOnAxis, isTurnOnAxis, stepsGivenIn, turnSettings, turnsOfFile } from "./axis";
 import { AXIS_STOCK_FIELDS, touchesAxis } from "./axisStock";
 import { barReachCommand } from "./barReach";
-import { stockTicked } from "./jawsTick";
+import { stockWithStartFace } from "./jawsStart";
 import { machineCommands } from "./machine";
 import { scaleCommand } from "./scaleModel";
 import { boardSaid, fileBoardSaid, seenAtAngleSaid, shapeAngleSaid, shapesKept, thicknessSaid, withFaceAngle } from "./slant";
@@ -1769,7 +1769,7 @@ export const COMMANDS: Command[] = [
       if (input.origin !== undefined && Object.keys(input.origin).length === 0)
         throw new CommandError("invalid_input", "origin names none of x, y or z.");
       if (touchesAxis(host.state().project, input)) {
-        const asked = await stockTicked(host.state().project, input, () => host.state().lists);
+        const asked = await stockWithStartFace(host.state().project, input, () => host.state().lists);
         if ("refused" in asked) throw new CommandError("invalid_input", asked.refused);
         const { make } = asked;
         if (!host.state().project.design) await host.apply({ type: "addDrawing", design: emptyDesign(), replace: false });
