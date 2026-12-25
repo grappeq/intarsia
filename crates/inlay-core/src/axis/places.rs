@@ -79,7 +79,7 @@ pub(crate) struct Places {
     shape: Shape,
     /// At a slant the bar's own section, whose surface is asked in the place
     /// of the box `shape` round it.
-    slanted: Option<Slanted>,
+    pub(super) slanted: Option<Slanted>,
 }
 
 /// A stretch of the bar that a chuck's jaws hold: no step cuts it.

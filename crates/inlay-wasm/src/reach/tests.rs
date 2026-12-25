@@ -73,7 +73,28 @@ fn a_tool_a_stick_out_and_an_angle_are_asked_for() {
     let no = |ask: Value| said(&project.to_string(), &ask.to_string()).unwrap_err();
     assert_eq!(no(json!({ "tool": "none" })), "There is no tool \"none\" in this project.");
     assert_eq!(no(json!({ "tool": "t-endmill", "stickOut": 0 })), "How far the bit sticks out must be greater than 0 mm.");
+    for height in [-1.0, 0.0, 0.5, 50.1] {
+        assert_eq!(no(json!({ "tool": "t-endmill", "safeHeight": height })), "The safe height must be from 1 to 50 mm.");
+    }
+    assert_eq!(no(json!({ "tool": "t-endmill", "pass": 0 })), "How deep a pass goes must be greater than 0 mm.");
     assert!(no(json!({ "tool": "t-endmill", "deep": 3 })).starts_with("Internal error: what is asked of the bar is not understood"));
+}
+
+/// How long the cutting edges are is told beside how deep the bit reaches, and
+/// a pocket past them is refused, in the list the page has, in the spot's line.
+#[test]
+fn the_page_has_how_deep_the_bit_cuts() {
+    let mut project = bar(60.0);
+    let known = |project: &Value| {
+        let got = asked(project, json!({ "tool": "t-endmill", "spots": [{ "from": 25.0, "to": 30.0, "across": [15.0, 20.0], "depth": 5.5 }] }));
+        let last = got["stretches"].as_array().unwrap().last().unwrap().clone();
+        (got["cuttingLength"].clone(), last["deepest"].clone(), last["cuts"].clone(), last["boundBy"].clone(), got["spots"][0]["refused"].clone())
+    };
+    assert_eq!(known(&project), (Value::Null, json!(10.0), json!(10.0), json!("axis"), json!([])));
+    project["tools"].as_array_mut().unwrap().iter_mut().find(|tool| tool["id"] == "t-endmill").unwrap()["fluteLength"] = json!(5.0);
+    let (length, deepest, cuts, by, line) = known(&project);
+    assert_eq!((length, deepest, cuts, by), (json!(5.0), json!(10.0), json!(5.0), json!("cuttingLength")));
+    assert_eq!((line.as_array().unwrap().len(), &line), (1, &errors(&project, 5.5)));
 }
 
 #[test]

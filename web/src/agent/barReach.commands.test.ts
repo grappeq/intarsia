@@ -36,8 +36,8 @@ const row = { material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepove
 const mill = { id: "m", name: "Ø6", kind: "flat_end", diameter: 6, shankDiameter: 6, flutes: 2, length: 40, cutting: [row] } as unknown as Tool;
 
 /** A round bar 40 across and 160 long, 15 of it in a chuck that sweeps 70, with a step at 90. */
-function host(base: Partial<Project["base"]> = {}): Host {
-  const step = { id: "s", name: "Pocket", material: "hardwood", regionIds: [], setup: { ...DEFAULT_SETUP, safeHeight: 9 }, task: { type: "pocket", depth: 3, startDepth: 0, pattern: "offset", clearingToolIds: ["m"], rest: false } } as unknown as Step;
+function host(base: Partial<Project["base"]> = {}, tool: Partial<Tool> = {}, own: Partial<Step> = {}): Host {
+  const step = { id: "s", name: "Pocket", material: "hardwood", regionIds: [], setup: { ...DEFAULT_SETUP, safeHeight: 9 }, task: { type: "pocket", depth: 3, startDepth: 0, pattern: "offset", clearingToolIds: ["m"], rest: false }, ...own } as unknown as Step;
   const turn = { id: "t", name: "Turn", material: "hardwood", regionIds: [], task: { type: "turn", to: 90 } } as unknown as Step;
   const project: Project = {
     ...newProject("Bar"),
@@ -46,7 +46,7 @@ function host(base: Partial<Project["base"]> = {}): Host {
     machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 6, spindleDiameter: undefined, spindleLeft: 30, spindleRight: 40, minGrip: 10, axis: { chuckDiameter: 70, axisBelowTop: 120, backY: -20 } },
     steps: [turn, step],
   };
-  let state = { ...initial, ready: true, tools: [mill], machine: project.machine, defaults: DEFAULT_SETUP, project };
+  let state = { ...initial, ready: true, tools: [{ ...mill, ...tool }], machine: project.machine, defaults: DEFAULT_SETUP, project };
   return { state: () => state, preview: (a: Action) => reducer(state, a), apply: async (a: Action) => (state = reducer(state, a)) };
 }
 
@@ -65,6 +65,31 @@ describe.skipIf(!built)("bar_reach", () => {
   it("takes a step's tool, angle and safe height, and a stick-out of its own", async () => {
     expect(await asked({ stepId: "s", stickOut: 20 })).toMatchObject({ toolId: "m", angle: 90, stickOut: 20, most: 30, stretches: [{}, { deepest: 9 }, { deepest: 19 }] });
     expect((await asked({ toolId: "m", stickOut: 31 })).refused).toBe('"Ø6" cannot stick out 31 mm in a file on this bar: from 0 to 30 mm.');
+  });
+
+  it("tells how deep the tool cuts apart from how deep it reaches, and refuses a cut past its edges", async () => {
+    const unknown = await asked({ toolId: "m" });
+    expect(unknown.cuttingLength).toBeNull();
+    expect(unknown.stretches.map((s: any) => [s.deepest, s.cuts, s.boundBy])).toEqual([[null, null, null], [19, 19, "housing"], [20, 20, "axis"]]);
+    const got = await asked({ toolId: "m", spots: [{ from: 100, depth: 9 }, { from: 100, depth: 12 }] }, host({}, { fluteLength: 9.5 }));
+    expect(got.cuttingLength).toBe(9.5);
+    expect(got.stretches.map((s: any) => [s.deepest, s.cuts, s.boundBy])).toEqual([[null, null, null], [19, 9.5, "cuttingLength"], [20, 9.5, "cuttingLength"]]);
+    expect(got.spots.map((s: any) => s.refused)).toEqual([[], ['The cut goes 12 mm deep, but "Ø6" reaches only 9.5 mm there: the material beside it stands from 0 mm.']]);
+  });
+
+  it("takes where a cut lies across the bar", async () => {
+    // Its edges, 9.5 long, count from the round bar's own surface: 32 from the front and more it is under 20 - 14.3 of the crown.
+    const at = host({}, { fluteLength: 9.5 });
+    const got = await asked({ toolId: "m", spots: [{ from: 100, across: [35, 36], depth: 12 }, { from: 100, across: [19, 21], depth: 12 }] }, at);
+    expect(got.spots.map((s: any) => s.refused.length)).toEqual([0, 1]);
+  });
+
+  it("takes how deep a step goes at a time from what it changes of the tool's row", async () => {
+    // Wider than its collet of 20 the bit goes into its cut with it: a pass and 1 are asked.
+    const wide: Partial<Tool> = { diameter: 30 };
+    const spots = [{ from: 100, depth: 6 }];
+    expect((await asked({ stepId: "s", spots }, host({}, wide))).spots[0].stickOut).toBe(2);
+    expect((await asked({ stepId: "s", spots }, host({}, wide, { cutOverrides: { m: { stepdown: 4 } } }))).spots[0].stickOut).toBe(5);
   });
 
   it("refuses the bed, no tool and no step, in words", async () => {

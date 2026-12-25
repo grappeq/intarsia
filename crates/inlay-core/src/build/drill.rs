@@ -676,19 +676,7 @@ pub(super) fn drill(
         "a drill or an end mill",
     )?;
     let cents = |v: f64| num((v * 100.0).round() / 100.0);
-    if let Some(flutes) = tool.flute_length.filter(|flutes| reach > *flutes) {
-        ctx.errors.push(format!(
-            "The holes go {} mm deep{}, but the cutting edges of \"{}\" are only {} mm long.",
-            cents(bottom),
-            if reach < bottom {
-                format!(", {} mm of it below where the drill starts to feed", cents(reach))
-            } else {
-                String::new()
-            },
-            tool.name,
-            num(flutes)
-        ));
-    }
+    ctx.errors.extend(too_deep::holes_past_the_edges(tool, bottom, reach));
     if !ctx.errors.is_empty() || regions.is_empty() {
         return None;
     }
@@ -853,13 +841,7 @@ pub(super) fn drill(
             // Where the cutting edges are not known to be too short, the
             // shoulder still is: the shank does not go into the hole.
             if reach > neck {
-                ctx.errors.push(format!(
-                    "The holes go {} mm deep, but \"{}\" is as wide as its shank, {} mm, from {} mm up.",
-                    cents(bottom),
-                    tool.name,
-                    num(tool.shank_diameter),
-                    num(neck)
-                ));
+                ctx.errors.push(too_deep::holes_past_the_neck(tool, bottom, neck));
                 return None;
             }
             ctx.before.push(format!(

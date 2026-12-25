@@ -115,7 +115,7 @@ fn what_a_list_with_a_slant_does_not_say_reaches_the_page() {
     assert_eq!(
         part["notSaid"],
         json!([
-            "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 2.",
+            "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made: side 2.",
             "What is left between the sides, what still joins and the tabs held are not said: the list turns the bar to a slant."
         ])
     );

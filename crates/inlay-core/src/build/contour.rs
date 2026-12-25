@@ -455,14 +455,8 @@ pub(super) fn contour(
             tool.cutting_width_at((depth - start).max(0.0)) / 2.0
         } else if engraving {
             let (half, tip) = vbit_shape(tool);
-            let reach = edge_bit(tool).map_or(f64::INFINITY, |b| b.cut_height());
-            if depth - start > reach + 1e-9 {
-                ctx.errors.push(format!(
-                    "The cut goes {} mm deep, but the cutting edges of \"{}\" only reach {} mm up from its tip.",
-                    num(depth - start),
-                    tool.name,
-                    num((reach * 100.0).floor() / 100.0)
-                ));
+            if let Some(why) = too_deep::past_the_cone(tool, depth - start) {
+                ctx.errors.push(why);
                 return None;
             }
             tip + (depth - start).max(0.0) * half.tan()
