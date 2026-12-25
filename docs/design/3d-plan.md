@@ -2153,6 +2153,78 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     the slope until a ball end mill follows (stages 6 and 7); nothing of stages 3 to 5
     has been on the machine.
 
+## Stage 7 in slices
+
+Written on 2026-12-25 from the code at `40de02fd`. Material held on the bed only.
+
+### Decided by the owner, 2026-12-25
+
+- One step does both kinds of pass: side by side, along X or along Y as the step says,
+  where a face is gentle, and round the part at even heights where it is steep. The app
+  picks for each region, so that no band is left rough, and the owner does not choose.
+- The ball goes over slopes and curves only, and leaves flat floors and upright walls to
+  the end mill. The step has a tick to go over everything inside its shapes instead.
+- Built before the machine trials. The time of such a step is said to be an estimate.
+
+Decided by default, with no objection: a step type of its own, "Finish to the model", for
+a ball end mill alone; it never cuts into the part, and what it cannot reach stays and is
+told by the end check; a ridge of 0.01 mm unless typed, the stepover following from it and
+the other way round; stairs higher than the ball should take in one pass are warned of;
+with a bar on the 4th axis it waits, with a line that says so.
+
+### How finishing is built
+
+- **The kernel** (`finish/kernel.rs`). A placed part in, and one question answered: with
+  the ball's axis at (x, y), how low may its tip go before it touches the part, and what
+  does it touch there (which triangles, and the way the surface faces). It knows nothing
+  of the stock, the step or how the material is held. Triangles or a height map: decision
+  10, by measurement. Everything after it asks through that one function.
+- **What is gone over** is told by what the ball touches, not by where its axis is: a
+  place counts where the ball touches a sloped or curved triangle of the step's shapes.
+  So a pass ends where the ball first touches the floor at a slope's foot, or a wall, and
+  does not roll round the part's outer edge into the waste. With everything asked for, a
+  place counts where the ball touches anything within the shapes.
+- **Gentle and steep** (`finish/passes.rs`). A region is steep where the surface touched
+  stands at more than 45 degrees. Pieces too small to be worth a region join the one round
+  them, and neighbours overlap by a pass, so that no band between them is rough.
+- **The ridge typed holds everywhere.** On a slope, passes a stepover apart seen from
+  above lie further apart along the surface. So a region's side by side passes are laid as
+  close as its steepest place across them asks, and its passes at even heights as close in
+  height as its gentlest place asks.
+- **Never into the part.** Every point of the path is asked of the kernel, and so are the
+  stretches between points, which are cut shorter until the straight move stays off the
+  part. The path is lifted by what thinning, the file's thousandths and that test may
+  lose. The tip never goes below the stock's bottom less the step's tab thickness, as in
+  a pocket down to the part.
+- **Other parts and the stock.** The ball keeps off the other parts' outlines, as such a
+  pocket does.
+- **Moves.** A link between two passes stays on the surface where it is short and inside
+  the region; any other goes up to the safe height. A move going down is slowed so that it
+  goes down no faster than the tool's plunge feed. Rapids come down to 1 mm above the
+  material that stands there, never into it.
+- **The stock as it stands.** The step is built through the list, as a pocket of what is
+  left is, and the material an earlier step left over the path is measured on that stock.
+  Where more stands than the tool's depth per pass, a warning says how high and what to
+  do. Built by itself, with the stock not known, it says so.
+- **The project file**: version 30. `type: "finish"`, with `along` (`x` or `y`), `ridge`
+  in mm (0.01 when not given), `everything` and `toolId`. The stepover is not kept: it is
+  worked out from the ridge and the ball, so that the two can never disagree.
+
+### The slices of stage 7
+
+| Slice | What | Files | After |
+|---|---|---|---|
+| 7.1 | The kernel, on triangles and on a height map, both measured, one kept | `finish/` | – |
+| 7.2 | The simulation's cost on a finishing file: measured, then cells under the move only, and moves not kept several times | `sim/`, `gcode.rs`, `toolpath.rs` | – |
+| 7.3 | The step in the project file, version 30, in every place a step is named; its build refused in words | `project.rs`, `heights.rs`, `parts.rs`, wasm, `build/finish.rs` | – |
+| 7.4 | The passes over a part: regions, both kinds, links, thinning, slowed going down | `finish/` | 7.1 |
+| 7.5 | The step's file: feeds, the stock as it stands, the warnings, the bar's line, the estimate | `build/finish.rs` | 7.3, 7.4 |
+| 7.6 | A finer simulation over the finished faces, so that ridges and a cut into the part are seen | `sim/`, `against`, `between/` | 7.2, 7.5 |
+| 7.7 | The panel, as on the mockup the owner agreed | `web/` | 7.5, the owner's word |
+| 7.8 | The agents' commands, the guide, the formats | `web/src/agent`, `mcp/`, `docs/` | 7.7 |
+
+The try file of short moves in the air is made beside these, for `machine-tries/`.
+
 ## In every stage
 
 Not repeated in each stage of the checklist beyond one line.
