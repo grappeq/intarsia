@@ -14,6 +14,7 @@ import { blockPart } from "./edgeMesh";
 import { unsaidRows } from "./notChecked";
 import { cardOf } from "./partCard";
 import { ofShown } from "./shapeFaces";
+import { partName } from "./scaledPart";
 import { sidesNotMade } from "./sidesNotMade";
 import type { PartFace } from "./reader";
 
@@ -57,7 +58,7 @@ describe.skipIf(!built)("a drilling at 30 degrees that cannot be made, on the co
 
   let project = start;
   const calls = createAngleCalls(wasm, () => null, () => ({ part: { triangles: mesh, faces }, setAside: false }));
-  const look = createAngleKeeper(async (model, now, angle) => calls.modelFeaturesOfAngle(model.fingerprint, model, null, now, angle).shapes);
+  const look = createAngleKeeper(async (model, now, angle) => calls.modelFeaturesOfAngle(partName(model), model, null, now, angle).shapes);
   await Promise.all(look(project, (update) => void (project = update(project))));
   const hole = project.design!.regions.find((region) => region.feature!.hole && ofShown(region.feature, "a30"))!;
   // Picked by a click, as a user picks it: the drilling then takes its depth from the part.

@@ -43,6 +43,7 @@ import { lowPart } from "./rapid";
 import { slantRotation } from "./slant";
 import type { PartFace } from "./reader";
 import { ofShown } from "./shapeFaces";
+import { partName } from "./scaledPart";
 import { shownThickness } from "./slantThickness";
 
 // A block 30 by 20 by 10 with a pocket 4 deep, tipped 30 degrees back in its file: its flat is up with the bar turned to 30.
@@ -77,7 +78,7 @@ describe.skipIf(!built)("the depths said of a level on a 60 by 40 bar turned to 
   const made = async () => {
     let project = start;
     const calls = createAngleCalls(wasm, () => null, () => ({ part: POCKETED, setAside: false }));
-    const look = createAngleKeeper(async (model, now, angle) => calls.modelFeaturesOfAngle(model.fingerprint, model, null, now, angle).shapes);
+    const look = createAngleKeeper(async (model, now, angle) => calls.modelFeaturesOfAngle(partName(model), model, null, now, angle).shapes);
     await Promise.all(look(project, (update) => void (project = update(project))));
     const sidesOf = (of: Project): StepSide[] => JSON.parse(wasm.stepSides(JSON.stringify(sidesQuestion(of))));
     const outline = project.design!.regions.find((region) => region.feature!.kind === "outline" && ofShown(region.feature, "a30"))!;
