@@ -1340,8 +1340,8 @@ Designed on 2026-12-22, before building, from the code as it is on main at `6e5a
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
 **6a to 6j are built and on main (6a and 6b since 2026-12-22, 6c to 6j since
 2026-12-23); 6t and 6k are not built, and no file has been run on the machine**: the
-sizes marked as measured in `docs/4th-axis-sizes.md` are from the owner's probing of
-2026-12-24. What is
+sizes marked as measured in `docs/4th-axis-sizes.md` were measured on the owner's
+machine, those of the probe on 2026-12-24. What is
 reasoned and not measured says so. **The
 owner gave their word on the page's mockup on 2026-12-22**, after four comments that
 were taken into it: the page is built from it as it stands, in 6i and 6j, once the core
@@ -2630,7 +2630,7 @@ jaws are said to be none: the 50 mm is the body alone.
 | | At the machine | Look at | What it changes here |
 |---|---|---|---|
 | 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop. On the Air the change is by hand: the machine goes to its place of change and waits | The way the spindle goes to the place of change and to the tool setter: over the module or past it, and how near. Whether the collet can be reached with the module on. Where it stands, and how high, when the change is done | The owner knows a tool is changed by hand with the module on. What is left: whether the longest tool clears the module on the way, which bounds the longest tool of a list, and where the spindle stands after a change, which sets whether the file may go to the height of travel from there |
-| 2. The Controller and a file with an A | Mount the module, with no bar for the run and a scrap bar in it for the looks after. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Whether the reading holds: X0 at the Controller's own point with 0 and 0 typed, Y0 and Z0 on the axis. If any does not, stop: the offset of every file changes. How far the jaws' face stands from X0, for the machine's settings. If levelling stays on, the header and the page warn of it |
+| 2. The Controller and a file with an A | Mount the module, with no bar for the run and a scrap bar in it for the looks after. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Whether the reading holds: X0 at the Controller's own point with 0 and 0 typed, Y0 and Z0 on the axis. If any does not, stop: the offset of every file changes. How far the jaws' tips stand from X0, for the machine's settings. If levelling stays on, the header and the page warn of it |
 | 3. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
 | 4. How far the axis lies below the flat bottom of the collet, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the collet noted: the two together are the number to type | The room above the axis for that tool | `axisBelowTop`, which has no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over is refused |
 | 5. Runout | A ground rod or a drill's shank in the chuck, a dial gauge on it near the chuck and near the free end, then with the tailstock on. Turn A through a full turn | The gauge's swing at each place | A number the app says, not a change of design: how far two sides may be off where they meet. Past about 0.1 mm the page says to turn the bar round before cutting faces on it, or to use the tailstock |
@@ -2649,9 +2649,9 @@ jaws are said to be none: the 50 mm is the body alone.
   changed with the module on, the collet reached. What is left of it is to watch the
   way the spindle goes with the longest tool in.
 - **Beside the five**, while the module is on: how A0 is set (whether A is homed, and how
-  a rectangular bar's face is brought level: by the probe's `M465`, or by a gauge); what
-  the chuck and its jaws sweep, and the tailstock's body, as measured sizes to hold the
-  defaults against.
+  a rectangular bar's face is brought level: by the probe's `M465`, or by a gauge); the
+  jaws' steps and the tailstock's body, as measured sizes to hold the defaults against
+  (what a chuck sweeps only where its jaws are said to be none).
 - **The checklist, to take to the machine**, in this order. Write each answer down;
   where one differs from what is expected, stop and say so before the next.
   1. The firmware's and the Controller's version. Expected: the community's, of late
@@ -2669,8 +2669,10 @@ jaws are said to be none: the 50 mm is the body alone.
   5. Jog to X0 Y0. Is the tool over the axis, across the module? Where is it against
      the headstock and the jaws' tips? Measure the jaws' tips from X0. Expected: on the
      axis, and 39.4 mm, the default since 2026-12-25, which rests on one probing.
-  6. A round bar of known diameter in the chuck: lower the tool onto its top and read
-     Z. Expected: its radius.
+  6. A round bar of known diameter in the chuck. Before anything else with a bar in:
+     measure across the jaws with a caliper and tick the readings on the bar's panel,
+     and so for each bar after it. Then lower the tool onto its top and read Z.
+     Expected: its radius.
   7. With Z at the top of its travel, read Z, and note which tool is in and how far it
      sticks out of the collet. Z plus that length is how far the flat bottom of the
      collet is over the axis: `axisBelowTop`, which has no default.
@@ -2678,10 +2680,9 @@ jaws are said to be none: the 50 mm is the body alone.
      that the tool stays clear of the jaws. Then with the scrap bar the file was
      written for, A0 set. Expected: at A90 the first scratch, cut on top, has gone to
      the front; each scratch 10 mm long at the feed typed.
-  9. Set each chuck's jaws on the bar, measure across them with a caliper and tick the
-     readings on the bar's panel; measure across the tailstock's body, expected at
-     47 mm. What a chuck sweeps is measured and typed only where its jaws are said to be
-     none: jaws that stand out past the body sweep more than 50 mm.
+  9. Measure across the tailstock's body, expected at 47 mm. What a chuck sweeps is
+     measured and typed only where its jaws are said to be none: jaws that stand out
+     past the body sweep more than 50 mm. The caliper across the jaws is in step 6.
   10. Runout, with a dial gauge, near the chuck and at the free end.
 - **What a try file would hold**: for 2, a comment, the units and the plane as every
   file has them, a lift to the machine's top, one `G0 A90`, one `G0 A0`, the end as every
