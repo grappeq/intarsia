@@ -7,7 +7,7 @@ export type ShownSize = "jawsFace" | "chuckDiameter" | "tailstockDiameter" | "ax
 
 /** `spot`: where the size is measured, said beside its field. */
 export const SIZE_ROWS: { size: ShownSize; label: string; unit: string; spot?: string }[] = [
-  { size: "jawsFace", label: "Jaws' face from X0", unit: "mm" },
+  { size: "jawsFace", label: "Jaws' tips from X0", unit: "mm" },
   { size: "chuckDiameter", label: "Chuck and jaws sweep", unit: "mm across" },
   { size: "tailstockDiameter", label: "Tailstock's body", unit: "mm across" },
   { size: "axisBelowTop", label: "Axis below the collet, Z fully up", unit: "mm", spot: "From the flat bottom of the collet, where the tool comes out." },

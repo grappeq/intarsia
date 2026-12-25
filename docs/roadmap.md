@@ -130,17 +130,12 @@ Within a section the order is the order to take things in, where there is one.
     - May a step be built without the height of the axis, with a warning? Built: no step
       is cut on the axis without it.
     - May that height be taken from a touch of the tool on a bar? Built: it is typed.
-    - The picture by that field: the mockup is with the owner.
-    - The second chuck's settings and the bar's field: the mockup is with the owner.
-    - With two chucks, ask the bar's place as one number, the free length between the
-      jaws? Built: two numbers in the core, none on the page.
     - What each chuck sweeps with its jaws set on the bar is not measured, and the default
       50 mm is the body alone: to measure and type before any try with a bar.
     - A tailstock is a wall as a chuck is: no move past the bar's end held on it. Keep?
       Built on the careful side.
-    - **Stepped jaws**: built in the core (`docs/design/jaws-plan.md`). Only an agent can
-      type them until the 4th axis's settings are on the screen. With neither the jaws nor
-      what a chuck sweeps typed, no step is cut on the axis.
+    - **Stepped jaws**: built in the core and on the screen (`docs/design/jaws-plan.md`).
+      With neither the jaws nor what a chuck sweeps typed, no step is cut on the axis.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock

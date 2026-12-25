@@ -1,0 +1,27 @@
+// What the machine's 4th-axis settings show, by what is at the far end and whether a jaw is typed. Free of the window.
+
+import type { Machine, MachineAxis } from "../core/types";
+import { farEndOf } from "./axisFarEnd";
+import type { AxisSize } from "./machineAxis";
+
+/** The housing's reach from the tool's middle where neither a side nor the width is typed, mm: the core's `HOUSING_LEFT` and `HOUSING_RIGHT`. */
+export const HOUSING_SHIPPED = { spindleLeft: 35, spindleRight: 45 } as const;
+
+/** What an empty field of a side of the housing shows: what the core then counts, half of the typed width or the shipped reach. */
+export const sidePlaceholder = (machine: Machine, side: keyof typeof HOUSING_SHIPPED): string =>
+  String(machine.spindleDiameter === undefined ? HOUSING_SHIPPED[side] : machine.spindleDiameter / 2);
+
+export interface ScreenShows {
+  /** The jaws are typed: their rows, and no sweep. */
+  jawTyped: boolean;
+  tailstockBody: boolean;
+  /** The sweeps typed by hand: none with a jaw, the second chuck's only where there is one. Each is shown empty until typed. */
+  sweeps: AxisSize[];
+}
+
+export function screenShows(axis: MachineAxis | undefined): ScreenShows {
+  const jawTyped = axis?.jaws !== undefined;
+  const far = farEndOf(axis);
+  const sweeps: AxisSize[] = jawTyped ? [] : far === "chuck" ? ["chuckDiameter", "farChuckDiameter"] : ["chuckDiameter"];
+  return { jawTyped, tailstockBody: far === "tailstock", sweeps };
+}

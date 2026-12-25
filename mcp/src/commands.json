@@ -1891,7 +1891,7 @@
       "jawsFace": {
        "type": "number",
        "nullable": true,
-       "description": "Jaws' face from X0, mm."
+       "description": "Jaws' tips from X0, mm."
       },
       "chuckDiameter": {
        "type": "number",
