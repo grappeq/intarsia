@@ -49,11 +49,11 @@ const MIGRATIONS: &[Migration] = &[
 ];
 
 /// Version 27 to 28. The machine may say its chucks' jaws (`axis.jaws`,
-/// `jawsFrom`, `jawsTo`), and a bar which face of them holds it and what a
-/// caliper read across them (`base.heldOn`, `jawsChecked`): see
-/// [`crate::axis`]. Nothing in an older file changes: it says no jaws. The
-/// version is raised so that an older app does not leave them out and take the
-/// chuck as narrower than it is.
+/// `jawsFrom`, `jawsTo`), and a bar which face of them holds it
+/// (`base.heldOn`): see [`crate::axis`]. A file may also have `jawsChecked`
+/// beside it, which is read past, whatever it holds, and not written. Nothing
+/// in an older file changes: it says no jaws. The version is raised so that an
+/// older app does not leave them out and take the chuck as narrower than it is.
 fn chuck_jaws(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 28.into();
     Ok(file)

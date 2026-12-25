@@ -100,6 +100,16 @@ pub(super) fn bar_of(lies: Lies, far: Far, on: Option<HeldOn>, out: f64) -> Proj
     p
 }
 
+/// `p` with the bed so near under the axis that no step is cut on the bar, as
+/// each step then says ([`HITS_THE_BED`]).
+pub(super) fn low_over_the_bed(p: &Project) -> Project {
+    let mut p = p.clone();
+    p.machine.holder_above_bed = Some(p.machine.axis.unwrap().axis_below_top.unwrap() + 10.0);
+    p
+}
+
+pub(super) const HITS_THE_BED: &str = " would hit the bed as ";
+
 /// `p` with its cut `depth` deep, the bit's middle from `from` to `to`.
 pub(super) fn cut(p: &Project, lies: Lies, [from, to]: [f64; 2], depth: f64) -> Project {
     let mut p = p.clone();

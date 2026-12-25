@@ -2,7 +2,7 @@
 //! files that drill them and to numbers worked out by hand. The bars, 160 long,
 //! are `reach_scene`'s, and no shape is a rectangle.
 
-use super::reach_scene::{ask, bar_of, list_says, Far, Lies, HELD, LONG};
+use super::reach_scene::{ask, bar_of, list_says, low_over_the_bed, Far, Lies, HELD, HITS_THE_BED, LONG};
 use super::run::{BACK, DRAWN};
 use super::slant_tied::{drilling, held as part_held, hole as part_hole, with, PLAIN};
 use super::*;
@@ -224,14 +224,14 @@ fn holes_that_are_refused_have_the_steps_lines() {
 #[test]
 fn a_bar_no_step_is_cut_on_has_its_holes() {
     let base = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 62.0);
-    let mut p = drilled(&base, Lies::Flat, triangle([64.0, 14.0], 12.0), serde_json::json!({}), Tool { flute_length: Some(9.0), ..bit(62.0) });
+    let p = drilled(&base, Lies::Flat, triangle([64.0, 14.0], 12.0), serde_json::json!({}), Tool { flute_length: Some(9.0), ..bit(62.0) });
     let place = the_hole(&p);
     let said = |p: &Project| at_a_hole(p, &ask(p, 0.0), &the_hole(p)).unwrap().refused;
     assert_eq!(said(&p), build(&p, "cut", Part::Pocket).unwrap_err());
-    p.base.held.bar_mut().unwrap().jaws_checked = None;
+    let p = low_over_the_bed(&p);
     assert_eq!(the_hole(&p), place);
     let why = build(&p, "cut", Part::Pocket).unwrap_err();
-    assert!(why.len() == 1 && !why[0].contains("cutting edges"), "{why:?}");
+    assert!(why.len() == 1 && why[0].contains(HITS_THE_BED), "{why:?}");
     assert_eq!(said(&p), why);
 }
 

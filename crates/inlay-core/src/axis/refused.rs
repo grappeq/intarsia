@@ -45,8 +45,8 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// step that cuts while how far the axis lies below the collet is missing, or
 /// how much of the bar is in the chuck, or where what holds its
 /// far end is not said, contradicts itself or is a second chuck the bar is not
-/// in ([`far_end::unsaid`]), where how its chucks' jaws reach is not said or
-/// not checked ([`jaws_words::unsaid`]), or where
+/// in ([`far_end::unsaid`]), where how its chucks' jaws reach is not said
+/// ([`jaws_words::unsaid`]), or where
 /// the bar or a chuck would hit the bed as it turns ([`over_bed`]): the first
 /// of these alone, in this order. None
 /// for every step of a project on the bed with no turn to an angle.

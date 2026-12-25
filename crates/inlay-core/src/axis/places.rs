@@ -134,7 +134,7 @@ impl Places {
             return Err(why);
         }
         // Only so much is asked here as says where the jaws reach: whether
-        // they are checked is the step's to say ([`super::refusal`]).
+        // they let in as much of the bar as is said is the step's to say ([`super::refusal`]).
         let jaws = super::set_on(project);
         if module.jaws.is_some() && jaws.is_none() {
             return Err(super::NO_SUCH_FACE.into());

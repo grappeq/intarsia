@@ -62,8 +62,8 @@ pub struct ReachAsk {
 pub struct Reach {
     /// Why no step is cut on the bar as it is, and why not with the bit seated
     /// so, in words, one after the other where both are so. Where it is that the
-    /// jaws are not ticked, or that the bar or a chuck would hit the bed or the
-    /// back is not typed, the stretches are there all the same.
+    /// bar or a chuck would hit the bed or the back is not typed, the stretches
+    /// are there all the same.
     pub refused: Option<String>,
     /// How deep the axis lies below the top of the bar as it lies, mm.
     pub axis_depth: f64,
@@ -168,7 +168,7 @@ fn over<'a>(project: &'a Project, ask: &ReachAsk) -> Option<Result<Over<'a>, Str
     let lying = Lying::at(ask.angle);
     let size = lying.size_in(project);
     let made = || {
-        let not_known = far_end::unsaid(project).or_else(|| jaws_words::not_known(project));
+        let not_known = far_end::unsaid(project).or_else(|| jaws_words::unsaid(project));
         let places = Places::lying(project, lying).and_then(|places| not_known.map_or(Ok(places), Err))?;
         let file = InFile::of(project)?.ok_or("Internal error: the bar is not on the 4th axis.")?;
         let safe = ask.safe_height.unwrap_or(project.setup.safe_height);
@@ -429,7 +429,7 @@ fn at(project: &Project, ask: &ReachAsk, spot: Spot, hole: Option<&[String]>) ->
     let spot = Spot { from: thousandth(spot.from), to: thousandth(spot.to), across, depth: thousandth(spot.depth), through: spot.through };
     let (asked, read) = (over.asked(spot), over.moves(spot));
     // In the order a step is asked, which ends at the first that refuses it. The
-    // jaws not ticked, say: no step is cut, whatever it cuts.
+    // bar would hit the bed, say: no step is cut, whatever it cuts.
     let mut of_step: Vec<String> = refused::of_the_bar(project).into_iter().collect();
     if of_step.is_empty() {
         of_step.extend(hole.into_iter().flatten().cloned());

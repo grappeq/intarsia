@@ -39,17 +39,6 @@ use crate::views::Shape;
 pub const MOST_STEPS: usize = 4;
 pub const LEAST_STEPS: usize = 2;
 
-/// How far what a caliper read may be over what is worked out now and still be
-/// no more than it, mm: what a caliper is out by.
-pub const SAME_READING: f64 = 0.05;
-
-/// How far what a caliper read may be under what is worked out now and still be
-/// of the same face of the same jaw, mm. The grips of a jaw are hollow and a rod
-/// sits into them, so that the jaws read about 2.5 under what their widths give:
-/// 70.5 where 73 is worked out. Another face reads a whole step's width or two
-/// off, which is far more.
-pub(super) const MOST_UNDER: f64 = 4.0;
-
 /// One step of a jaw.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct JawStep {
@@ -124,13 +113,13 @@ impl Jaws {
     }
 
     /// How far from the long end its first `steps` steps reach, mm.
-    fn reach(&self, steps: usize) -> f64 {
+    pub(super) fn reach(&self, steps: usize) -> f64 {
         self.steps[..steps].iter().map(|step| step.wide).sum()
     }
 
     /// How many of its steps are on the long end's side of what grips; None
     /// where it has no such riser. 0 is the long end itself.
-    fn before(&self, on: HeldOn) -> Option<usize> {
+    pub(super) fn before(&self, on: HeldOn) -> Option<usize> {
         let from_short = match on {
             HeldOn::Tip => return Some(0),
             HeldOn::Inner => 1,
@@ -206,36 +195,8 @@ pub struct Readings {
 }
 
 impl Readings {
-    pub fn new(readings: &[f64]) -> Result<Readings, String> {
-        if !(1..=MOST_STEPS).contains(&readings.len()) || !readings.iter().all(|r| r.is_finite() && *r > 0.0) {
-            return Err(format!("what a caliper read across the chuck's jaws is 1 to {MOST_STEPS} numbers of mm over 0, from their tips back"));
-        }
-        let mut at = [0.0; MOST_STEPS];
-        at[..readings.len()].copy_from_slice(readings);
-        Ok(Readings { at, count: readings.len() })
-    }
-
-    pub(super) fn read(value: &Value) -> Result<Readings, String> {
-        let list = value.as_array().map(|list| list.iter().map(|v| v.as_f64().unwrap_or(f64::NAN)).collect::<Vec<_>>());
-        Readings::new(&list.unwrap_or_default())
-    }
-
     pub fn list(&self) -> &[f64] {
         &self.at[..self.count]
-    }
-
-    /// Whether each is no larger than that of `worked_out`, but for what a
-    /// caliper's reading is out by. Jaws that read less stand nearer to the axis
-    /// than they are counted, and a tool is kept off more than is there.
-    pub fn no_larger_than(&self, worked_out: &Readings) -> bool {
-        self.count == worked_out.count && self.list().iter().zip(worked_out.list()).all(|(read, now)| read - now <= SAME_READING + 1e-9)
-    }
-
-    /// Whether one is further under that of `worked_out` than the hollow of the
-    /// grips lets it be ([`MOST_UNDER`]): the jaws are then on another face, or
-    /// of other sizes, and may stand further out elsewhere than they are counted.
-    pub(super) fn too_small_for(&self, worked_out: &Readings) -> bool {
-        self.list().iter().zip(worked_out.list()).any(|(read, now)| now - read > MOST_UNDER + 1e-9)
     }
 }
 
@@ -375,7 +336,7 @@ impl Range {
 
 /// The bar's own section, also of a project as its bar lies at a slant. None on
 /// the bed, and with no drawing.
-pub(super) fn section(project: &Project) -> Option<Shape> {
+fn section(project: &Project) -> Option<Shape> {
     let bar = project.base.held.bar()?;
     bar.slanted.map_or_else(|| Shape::of(project), |bar| Some(bar.section()))
 }

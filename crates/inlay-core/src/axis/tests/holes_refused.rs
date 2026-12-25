@@ -4,7 +4,7 @@
 //! on `turn::tests::flat`'s, its part's hole laid more than once along the bar.
 
 use super::holes::{bit, drilled, holes, triangle};
-use super::reach_scene::{ask, bar_of, Far, Lies};
+use super::reach_scene::{ask, bar_of, low_over_the_bed, Far, Lies, HITS_THE_BED};
 use super::run::DRAWN;
 use super::slant_tied::{drilling, hole as part_hole, with};
 use super::*;
@@ -112,14 +112,13 @@ fn holes_a_tool_is_too_short_for_are_where_they_are() {
     both_refused(&apart(serde_json::json!({ "depth": 3.0, "startDepth": 4.0 }), bit(62.0)), 3.0, &["The holes start 4 mm deep, but they go only 3 mm deep."]);
 }
 
-/// The jaws not ticked, no step is cut whatever its depth: that is said first
+/// The bar too low over the bed, no step is cut whatever its depth: that is said first
 /// and alone, as by the build.
 #[test]
 fn what_keeps_every_step_off_the_bar_is_before_the_depth() {
-    let mut p = apart(serde_json::json!({ "depth": 20.0 }), bit(62.0));
-    p.base.held.bar_mut().unwrap().jaws_checked = None;
+    let p = low_over_the_bed(&apart(serde_json::json!({ "depth": 20.0 }), bit(62.0)));
     let want = lines(&p, "cut");
-    assert!(want.len() == 1 && !want[0].contains("20 mm deep"), "{want:?}");
+    assert!(want.len() == 1 && want[0].contains(HITS_THE_BED), "{want:?}");
     for (hole, at) in each(&p, "cut") {
         assert_eq!((at.refused, hole.refused.len()), (want.clone(), 1));
     }
@@ -371,7 +370,7 @@ fn a_scaled_and_a_mirrored_drawings_holes_are_where_the_file_has_them() {
         let design = p.design.as_mut().unwrap();
         design.models.clear();
         design.regions = vec![DesignRegion { outer: triangle([64.0, 14.0], 12.0), ..like.clone() }, DesignRegion { id: 31, outer: triangle([90.0, 30.0], -9.0), ..like.clone() }];
-        // The bar itself is as wide as it was, for the jaws ticked on it.
+        // The bar itself is as wide as it was.
         (design.scale, design.mirror) = (scale, mirror);
         (design.width, design.height) = (design.width / scale, design.height / scale);
         p.steps[1].region_ids = vec![DRAWN, 31];

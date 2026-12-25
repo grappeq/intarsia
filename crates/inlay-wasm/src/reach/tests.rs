@@ -5,11 +5,10 @@ use serde_json::{json, Value};
 
 use super::said;
 use crate::gate::scene::{on_axis, on_bed};
-use crate::jaws::jaws_on_bar;
 use crate::stock_timeline_now;
 
 /// The gate's bar with its first pocket alone, 20 to 38 along it, whose end mill
-/// is `long` long and gripped by 10, in ticked jaws under an uneven housing.
+/// is `long` long and gripped by 10, in jaws under an uneven housing.
 fn bar(long: f64) -> Value {
     let mut project = on_axis();
     project["steps"] = json!([project["steps"][0].clone()]);
@@ -22,8 +21,6 @@ fn bar(long: f64) -> Value {
     let tool = project["tools"].as_array_mut().unwrap().iter_mut().find(|tool| tool["id"] == "t-endmill").unwrap();
     tool.as_object_mut().unwrap().remove("fluteLength");
     tool["length"] = json!(10.0 + long);
-    let jaws: Value = serde_json::from_str(&jaws_on_bar(&project.to_string()).ok().unwrap()).unwrap();
-    project["base"]["jawsChecked"] = json!({ "readings": jaws["readings"], "of": jaws["tickedFor"] });
     project
 }
 
