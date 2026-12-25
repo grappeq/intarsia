@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Built, FitCheck, Project, Step, Part, PocketPreview } from "../core/types";
 import { fmt, isInlay, missingFor, missingSettings, partName, partsOf, resolveTool } from "../state/model";
-import { heldFor } from "../model/undersideWaits";
+import { heldFor, waitingOf } from "../model/undersideWaits";
+import { underGenerate } from "../model/underGenerate";
 import { stageMade } from "../state/route";
 import { useApp, useDispatch, type Stage } from "../state/store";
 import { tasks } from "../state/tasks";
@@ -82,28 +83,30 @@ export function useOutput(step: Step) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore, step.id]);
 
-  return { mine, stale, busy, missing, generate: () => generate() };
+  // What the step's detail warns of above, which is not said again under the button while no files are shown.
+  const noted = waitingOf(project, step);
+
+  return { mine, stale, busy, missing, noted, generate: () => generate() };
 }
 
 type OutputState = ReturnType<typeof useOutput>;
 
 /** The bar at the foot of the panel: the one button that makes the files, and where things stand. */
 export function GenerateBar({ step, state }: { step: Step; state: OutputState }) {
-  const { mine, stale, busy, missing, generate } = state;
+  const { mine, stale, busy, missing, noted, generate } = state;
   const second = partName("plug", step);
   const single = !isInlay(step.task);
   // While the files are made, this stands for the first moments only: then the line with the bar takes its place.
-  const status = missing
-    ? missing
-    : !mine
-      ? single
-        ? "Makes the file for this operation and simulates it."
-        : `Makes the pocket file and the ${second} file${step.task.type === "vcarve" ? ", and checks how they fit" : ""}.`
-      : stale
-        ? "Settings have changed since the files were made."
-        : mine.errors.length > 0
-          ? "Not everything could be made. See why above."
-          : "The files match the current settings.";
+  const usual = !mine
+    ? single
+      ? "Makes the file for this operation and simulates it."
+      : `Makes the pocket file and the ${second} file${step.task.type === "vcarve" ? ", and checks how they fit" : ""}.`
+    : stale
+      ? "Settings have changed since the files were made."
+      : mine.errors.length > 0
+        ? "Not everything could be made. See why above."
+        : "The files match the current settings.";
+  const status = underGenerate(missing, noted, mine !== null, { text: usual, warn: mine !== null && stale });
   return (
     <div className="generate-bar">
       <button className="primary" disabled={busy !== null || missing !== null} aria-busy={busy !== null || undefined} onClick={generate}>
@@ -122,9 +125,11 @@ export function GenerateBar({ step, state }: { step: Step; state: OutputState })
       {busy?.shown ? (
         <ProgressLine task={busy} />
       ) : (
-        <p className={`bar-status${!busy && (missing || (mine && stale)) ? " warn" : ""}`} role="status">
-          {status}
-        </p>
+        status && (
+          <p className={`bar-status${!busy && status.warn ? " warn" : ""}`} role="status">
+            {status.text}
+          </p>
+        )
       )}
     </div>
   );
