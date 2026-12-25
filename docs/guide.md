@@ -1980,7 +1980,9 @@ sizes, the collet's width and height (`holderDiameter`, `holderHeight`), the hou
 (`spindleLeft`, `spindleRight`); the page asks you to allow a change. The jaws are `jaws` of `axis`,
 as `{ steps: [{ wide, out }], thick }`, with `jawsFrom` and `jawsTo`; `holding.jaws` of `project_get`
 says how they stand on the bar and what a caliper should read. Those two sides, the jaws and where the
-back is (`backY` of `axis`) have no field on the screen yet, so only an agent can set them. `gcode_export`
+back is (`backY` of `axis`) have no field on the screen yet, so only an agent can set them. `bar_reach` says
+how deep a tool reaches at each place along the bar, how far to stick it out to reach the axis, and for
+a cut at a place the line its step would be refused in. `gcode_export`
 writes nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
 to.
 

@@ -57,6 +57,16 @@ impl HousingOver {
         self.stretches[..self.count].iter().map(move |stretch| (reach + kept(keep) - stretch.from, stretch.radius))
     }
 
+    /// Where along the bar the tool's middle is as the housing begins to be
+    /// over each circle.
+    pub(super) fn changes(&self, keep: f64) -> Vec<f64> {
+        let at = |off: f64| match self.side {
+            Side::Left => self.tips + off,
+            Side::Right => self.tips - off,
+        };
+        self.housing.map_or_else(Vec::new, |(reach, _)| self.circles(reach, keep).map(|(within, _)| at(within)).collect())
+    }
+
     /// How far a bit must stick out for the housing over it to pass above the
     /// jaws and the chuck by `keep` on the straight move of the tip from `from`
     /// to `to`, mm: said only where that is more than `than` and than 0. None

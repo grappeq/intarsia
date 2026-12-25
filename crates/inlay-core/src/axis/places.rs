@@ -198,6 +198,19 @@ impl Places {
         FreeStretch::between(self.walls, Reach::of(tool, self.holder, self.keep), tool, long)
     }
 
+    /// `span` along the bar less what of it the middle of `tool` stays off for
+    /// the walls that stand.
+    pub(super) fn off_the_walls(&self, span: [f64; 2], tool: &Tool) -> [f64; 2] {
+        let off = Reach::of(tool, self.holder, self.keep).least();
+        self.walls.iter().flatten().fold(span, |span, wall| wall.off_from(span, off))
+    }
+
+    /// The highest the bar reaches as it lies from `from` to `to` across, all
+    /// counted from the axis, mm.
+    pub(super) fn roof(&self, from: f64, to: f64) -> f64 {
+        self.slanted.map_or_else(|| self.shape.roof_over(0.0, from, to), |bar| bar.roof(from, to))
+    }
+
     /// What is wrong with a file, or a part of one, that makes the moves
     /// `segments` with `tools`, in words: at most one of the chuck and one of
     /// the tailstock or second chuck. Where its wall is passed that is what is

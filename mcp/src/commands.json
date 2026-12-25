@@ -2015,6 +2015,60 @@
   }
  },
  {
+  "name": "bar_reach",
+  "title": "How deep a tool reaches along the bar",
+  "description": "For a bar on the 4th axis (stock_set held: \"axis\"): how deep a tool reaches at each place along it, before a step is made. It asks the check a step's file is refused by. X is along the bar from its end in the chuck, of the tool's middle; depths are below the top of the bar as it lies; all mm. `angle` is what the bar is turned to, degrees from how it first lay, or `stepId` takes the angle, the safe height and, where toolId is not given, the first tool of a step. `stickOut` is how far the bit sticks out of the collet; not given, as far as a file on this bar lets it at the most (its length less the grip, or what Z can lift), which is what a step is refused by. Answers refused (the core's line where no step is cut on the bar at all, or where the bit cannot stick out so far; null otherwise), axisDepth (how deep the axis lies: no reach goes past it), stickOut, least and most (what a file lets the bit stick out), toTheAxis (how far it must stick out to reach the axis everywhere a tool may go; more than most where it cannot) and stretches from the first chuck's jaws' tips to what holds the far end, or to the bar's free end: from, to, deepest (0 where the bit reaches none of the bar, null where no tool goes), toTheAxis there, and why, the line where no tool goes. The collet and the housing are counted over the bar as no step has cut it yet, and over the jaws step by step. How long the cutting edges are is not counted in the depth. With `spots`, each a cut from X `from` to `to` (of the tool's middle, not the shape's edge) and `depth` deep, answers for each stickOut, how far the bit must stick out for it (null where no tool goes), and refused, the lines a step that cuts there is refused in with the bit as long as it is, whatever stickOut was given; empty where it is not. uncutBar true: that line is of the collet or the housing over the bar's own material, and is so where no step before has cut it there. Tell the user how far to stick a bit out from these numbers, never from your own.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "toolId": {
+     "type": "string",
+     "description": "The tool's id, from tools_list."
+    },
+    "stepId": {
+     "type": "string",
+     "description": "A step that cuts: its angle, its safe height and its first tool."
+    },
+    "stickOut": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "How far the bit sticks out of the collet, mm."
+    },
+    "angle": {
+     "type": "number",
+     "description": "What the bar is turned to, degrees. Not given: the step's, or 0."
+    },
+    "spots": {
+     "type": "array",
+     "maxItems": 200,
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "number"
+       },
+       "to": {
+        "type": "number"
+       },
+       "depth": {
+        "type": "number",
+        "minimum": 0
+       }
+      },
+      "required": [
+       "from",
+       "depth"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "readOnly": true
+ },
+ {
   "name": "model_scale",
   "title": "Scale a model's part",
   "description": "Makes the part of a 3D model another size, the same in every direction. scale is how many times the size in its file, whatever it is now: 1 is the file's size, 1.2 is 120 %, from 0.1 to 10. The point about names of the part's box stays where it is, and a part on the stock's bottom stays on it; one that is not is refused a size that would reach the bottom. The side up, turn, tilt and body are kept. Its shapes are worked out anew, which takes a moment, and the call waits for them: a step keeps the part's shapes and cuts them as they now are, and numbers typed in a step, such as a depth, stay as they are, so a step whose tool no longer fits, as a drill in a hole that is wider now, says so when it is built. One undo step; the size it has already changes nothing. Answers how it went (scaled; same), the part as it lies, with scale where it is not 1, the ids of its shapes changed (inSteps: those of them a step holds whose cut is not as it was), the same, new, lost in steps and gone, what the app says of it (said), found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm².",

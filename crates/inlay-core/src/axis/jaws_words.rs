@@ -41,6 +41,12 @@ fn listed(readings: &Readings) -> String {
 /// not ticked for this very jaw, face and bar. The first of these alone. None on
 /// the bed.
 pub(super) fn unsaid(project: &Project) -> Option<String> {
+    not_known(project).or_else(|| not_checked(project))
+}
+
+/// The first of [`unsaid`] that leaves where the jaws reach not known: all of
+/// it but the caliper's tick.
+pub(super) fn not_known(project: &Project) -> Option<String> {
     let bar = project.base.held.bar()?;
     let module = module_of(project);
     let two = far_end::in_two_chucks(project);
@@ -54,7 +60,7 @@ pub(super) fn unsaid(project: &Project) -> Option<String> {
     }
     // With no drawing there is no step to refuse.
     gripped(project)?;
-    let Some((set, stands)) = set_on(project).zip(TickedFor::now(project)) else {
+    let Some(set) = set_on(project).filter(|_| TickedFor::now(project).is_some()) else {
         return Some(NO_SUCH_FACE.to_string());
     };
     if let Some(most) = set.most_in {
@@ -69,6 +75,14 @@ pub(super) fn unsaid(project: &Project) -> Option<String> {
             }
         }
     }
+    None
+}
+
+/// That the caliper's readings are not ticked for this very jaw, face and bar.
+/// None where no jaw stands on the bar.
+fn not_checked(project: &Project) -> Option<String> {
+    let bar = project.base.held.bar()?;
+    let (set, stands) = set_on(project).zip(TickedFor::now(project))?;
     let now = listed(&set.readings);
     let Some(ticked) = bar.jaws_checked else {
         return Some(format!(

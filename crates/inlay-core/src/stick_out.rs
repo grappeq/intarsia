@@ -522,6 +522,35 @@ fn put_header(gcode: &mut String, lines: &[(u32, String)]) {
     *gcode = out;
 }
 
+/// The bounds of the bit `t` of a file read back as `interpreted`, and why no
+/// seating of it works, where none does. `holder`: the least the simulation
+/// found it needs to keep the holder off the material, where that is known.
+fn of_bit(
+    machine: &Machine,
+    t: &ProgramTool,
+    interpreted: &Interpreted,
+    thick: &Thick,
+    word: &str,
+    holder: Option<f64>,
+    axis: Option<&OnAxis>,
+) -> (Bounds, Option<String>) {
+    let heights = heights(interpreted, t.number, thick, axis.is_some());
+    let b = bounds(machine, &t.tool, heights, holder, axis.map(|axis| (axis, t.number)));
+    let why = match axis {
+        Some(axis) => axis.fault(&b, t, machine),
+        None => fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word),
+    };
+    (b, why)
+}
+
+/// What the moves `read` ask of the bit `t` on a bar that lies `high` high on
+/// the 4th axis, and why no seating of it works, as a file with those moves
+/// says both ([`of_bit`]).
+pub(crate) fn asked_on_axis(machine: &Machine, t: &ProgramTool, read: &Interpreted, high: f64, holder: Option<f64>, axis: &OnAxis) -> (StickOut, Option<String>) {
+    let (b, why) = of_bit(machine, t, read, &Thick { whole: high, from: &[] }, on_axis::BAR, holder, Some(axis));
+    (stick_out(t.number, &t.tool, &b), why)
+}
+
 /// The range of each bit of a file just read back, from its heights alone,
 /// and its header lines put in; or why no seating of some bit works, which
 /// the heights alone show. The board is as thick as `thick` has it, and
@@ -545,12 +574,8 @@ pub(crate) fn of_heights(
     let mut list = Vec::new();
     let mut lines = Vec::new();
     for t in tools {
-        let heights = heights(interpreted, t.number, &thick, axis.is_some());
-        let b = bounds(machine, &t.tool, heights, None, axis.map(|axis| (axis, t.number)));
-        faults.extend(match axis {
-            Some(axis) => axis.fault(&b, t, machine),
-            None => fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word),
-        });
+        let (b, why) = of_bit(machine, t, interpreted, &thick, word, None, axis);
+        faults.extend(why);
         lines.push((t.number, header_line(t.number, Some((&b, &t.tool)))));
         list.push(stick_out(t.number, &t.tool, &b));
     }
@@ -605,12 +630,7 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
         };
         let found = greatest.iter().find(|(n, ..)| *n == t.number);
         let holder = found.map_or(0.0, |g| g.1);
-        let heights = heights(&built.interpreted, t.number, &thick, axis.is_some());
-        let b = bounds(machine, &t.tool, heights, Some(holder), axis.map(|axis| (axis, t.number)));
-        let why = match axis {
-            Some(axis) => axis.fault(&b, t, machine),
-            None => fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word),
-        };
+        let (b, why) = of_bit(machine, t, &built.interpreted, &thick, word, Some(holder), axis);
         if let Some(message) = why {
             problems.push(SimProblem::new(ProblemKind::StickOut, found.map_or(1, |g| g.2), message));
         }

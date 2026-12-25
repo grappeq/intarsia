@@ -1243,6 +1243,69 @@ export interface JawsOnBar {
   secondChuck: JawStretch[] | null;
 }
 
+/** What is asked of how deep a bit reaches along the bar (`reachOnBar`). Lengths are mm. */
+export interface ReachAsk {
+  /** The id of one of the project's tools, or a tool itself. */
+  tool: string | Tool;
+  /** How far it sticks out of the collet; else as far as a file on this bar lets it at the most, which is what its steps are refused by. */
+  stickOut?: number;
+  /** What the bar is turned to, degrees from how it first lay; else 0. */
+  angle?: number;
+  /** The step's safe height; else the project's. */
+  safeHeight?: number;
+  spots?: ReachSpot[];
+}
+
+/** A cut as a shape of a step has it: from where to where the tool's middle goes along the bar, and how deep. */
+export interface ReachSpot {
+  from: number;
+  /** Else `from`. */
+  to?: number;
+  /** And across it, from the front of the page the bar is cut on there; else the bar's middle, which asks the most. */
+  across?: [number, number];
+  depth: number;
+}
+
+/** A stretch along the bar in which a bit reaches as deep all over: X of the tool's middle from the bar's end in the chuck. */
+export interface ReachStretch {
+  from: number;
+  to: number;
+  /** The deepest cut below the top of the bar as it lies: never past the axis, 0 where the bit reaches none of the bar, null where no tool goes. */
+  deepest: number | null;
+  /** How far the bit must stick out to reach the axis here; null where no tool goes. */
+  toTheAxis: number | null;
+  /** The line where no tool goes. */
+  why: string | null;
+}
+
+/** What a `ReachSpot` asks. */
+export interface AtReachSpot {
+  /** How far the bit must stick out; null where no tool goes. */
+  stickOut: number | null;
+  /** The lines a step that makes the cut is refused in, with the bit as long as it is; empty where it is not. */
+  refused: string[];
+  /** The line is of the collet or the housing over the bar itself: so where no step before cut the bar there. */
+  uncutBar: boolean;
+}
+
+/** How deep a bit reaches along the bar (`reachOnBar`), mm. */
+export interface BarReach {
+  /** Why no step is cut on the bar at all, or that the bit cannot stick out so far; null where neither is so. */
+  refused: string | null;
+  /** How deep the axis is below the top of the bar as it lies. */
+  axisDepth: number;
+  /** How far the bit sticks out here, and the least and the most any file on this bar lets it. */
+  stickOut: number | null;
+  least: number | null;
+  most: number | null;
+  /** How far it must stick out to reach the axis everywhere a tool may go. */
+  toTheAxis: number | null;
+  /** From the first chuck's jaws' tips to what holds the far end, or to the bar's free end; empty where they cannot be told. */
+  stretches: ReachStretch[];
+  /** For each of the asked `spots`. */
+  spots: AtReachSpot[];
+}
+
 /** The section of a bar on the 4th axis. */
 export type BarShape = "rectangular" | "round";
 

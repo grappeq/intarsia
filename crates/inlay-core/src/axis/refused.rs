@@ -84,16 +84,25 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         (true, Some(above)) if above.origin.is_some() => MEASURED,
         (true, Some(_)) => UNDER_BY_HAND,
         (false, Some(_)) => UNDER_TO,
-        (true, None) if step.task.cuts() && module_of(project).axis_below_top.is_none() => AXIS_BELOW_TOP,
-        (true, None) if step.task.cuts() && module_of(project).back_y.is_none() => BACK_Y,
-        (true, None) if step.task.cuts() => {
-            let in_chuck = || project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none()).then_some(IN_CHUCK);
-            let why = unsaid_over_the_bit(&project.machine).or_else(in_chuck).map(str::to_string);
-            return why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project)).or_else(|| over_bed::hits_the_bed(project));
-        }
+        (true, None) if step.task.cuts() => return of_the_bar(project),
         (_, None) => return None,
     };
     Some(why.to_string())
+}
+
+/// What keeps every step that cuts from being cut on the bar of `project`, on
+/// the axis, in words, whatever it cuts: the first alone of what [`refusal`]
+/// says of the module, the machine and how the bar is held.
+pub(super) fn of_the_bar(project: &Project) -> Option<String> {
+    let module = module_of(project);
+    let missing = {
+        let in_chuck = project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none());
+        let height = module.axis_below_top.is_none().then_some(AXIS_BELOW_TOP);
+        let back = module.back_y.is_none().then_some(BACK_Y);
+        height.or(back).or_else(|| unsaid_over_the_bit(&project.machine)).or(in_chuck.then_some(IN_CHUCK))
+    };
+    let why = missing.map(str::to_string);
+    why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project)).or_else(|| over_bed::hits_the_bed(project))
 }
 
 /// What a project cannot hold of the 4th axis, refused as it is read: the
