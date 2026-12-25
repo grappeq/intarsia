@@ -5,6 +5,9 @@ Slice 8 of [the setups plan](setups-plan.md) was cut into four parts by the owne
 turned with a flat end mill) and 8c (a cut along a helix) add their parts under their own
 headings at its end, and stand on what 8a makes.
 
+8b's part begins at [8b: a profile turned](#8b-a-profile-turned-with-a-flat-end-mill): designed,
+not built.
+
 **8a: an A word in a cutting move (the move list, the post, the reader), and a round
 stock in the simulation, so that a bar cut while it turns is read and checked.**
 
@@ -525,3 +528,355 @@ they were asked.
    and warned of in 8a, bounded by 8b (recommended), or refused?
 9. **One plan for 8a, 8b and 8c**, this file, each part under its own heading
    (recommended), or a file each?
+
+# 8b: a profile turned with a flat end mill
+
+**Designed on 2026-12-25, nothing built.** Written from the code at `40de02fd`. The owner's
+word is asked on three choices ([Open, for the owner: 8b](#open-for-the-owner-8b)).
+The numbers below are worked out from the geometry, for a mill of 3.175 mm unless said
+otherwise. **None is tried on the machine**, and no file of it is given out: the lock stays
+as it is.
+
+The words used here: the **outline** is how far the part reaches from the axis at each
+place along it. The **low end** is the one in the chuck, the **free end** the other.
+
+## Two kinds of step
+
+- **The profile** (`Task::Lathe`, `lathe` in the file): a part's outline, roughed and
+  finished.
+- **Parting off** (`Task::PartOff`, `part_off`): the slot at the part's low end. Proposed as
+  a step of its own (choice 2): flats at locked angles and 8c's grooves are cut between the
+  two, while the bar still holds the part.
+- `Task::Turn` is the bar turned by itself, so neither is called a turn, in the code or on
+  the screen. The name on the screen is the mockup's to settle; "Lathe profile" is proposed.
+- Both turn the bar in their cuts. **`Task::cuts_while_turning`** says so before anything is
+  built, and a list that holds one not suppressed is laid from the axis from its first stock.
+  What such a list leaves unsaid is choice 7 of 8a.
+
+### What the user picks
+
+| | Profile | Parting off |
+|---|---|---|
+| The part | One part on the bar | One part on the bar |
+| The stretch | All of the part, or from one place to another along it, in mm from the part's low end, so that it goes with the part when that is moved. The page offers the outline's corners | None: at the part's low end |
+| The mills | One flat end mill or more, in the order used. Each cuts only what those before it left, as in a pocket | One flat end mill |
+| Left for the finish | 0.2 mm, on radii and on shoulders | None |
+| Ridge on slopes | 0.02 mm, the most the finish leaves standing on a cone or a dome | None |
+| Neck | Where the far end is held: 2 mm across | 2 mm across; 0 is right through (choice 3) |
+
+Speeds and depths come from each mill's cutting row, as in every step.
+
+## The outline, from the part
+
+- **At each place along the bar, the furthest any of the part reaches from the axis**, all
+  the way round: the circle the part sweeps there. It is taken from the triangles as the
+  part lies in the bar. On a triangle cut across at one place the furthest point is an
+  end of the cut, so it is worked out and not sampled.
+- **So the outline is never inside the part.** Flats, grooves along a helix, cross holes
+  and bores do not show in it: what they take off is left for other steps.
+- **Between two places** the outline is a chain of straight pieces with its upright steps
+  kept as steps: a shoulder is one place with two radii, not a steep slope.
+- **How true**: the reader's triangles have their corners on the surface. Between two rings
+  of them a dome is a straight piece, up to about 0.00125 of its radius inside: 0.005 mm at 4 mm.
+- **What counts as round**: a place is round where the part stands within 0.05 mm of its
+  outline over a tenth of the turn or more. It is asked of the triangles, so a mesh and a
+  STEP part are read alike.
+  - A cylinder with flats milled on it is round between them, and is turned.
+  - A square or hexagonal stretch is not. It is turned to the circle its corners sweep, and
+    the step says so with its place: "Not round from 12 to 20 mm: turned to the circle its
+    corners sweep."
+
+**Refused, in words:**
+
+- A stock on the bed.
+- A stretch where nothing is round about the bar's axis. It says how far off the axis the
+  part's own middle lies, where a cylinder of it lies along the bar beside the axis.
+- A part that reaches out of the bar over the stretch.
+- A stretch nearer to a chuck or the tailstock than the mill or the collet may come, with how
+  much is missing. It is not cut short without a word.
+- A tool that is not a flat end mill.
+- A turning step of a part after that part's parting off.
+
+## Where the mill stands across the bar
+
+This is the question the owner left to this plan. A bar turned under a mill that stands on
+its tip has one line on top, over the axis, where the final size is made.
+
+The three places are drawn on the owner's page, <https://claude.ai/artifact/3taQEEU2C45aTbR8kMWH3a>.
+
+With the tip at height `h` over the axis, the mill's radius `r` and its middle `e` off the
+axis, the mill leaves at `d` along the bar from its middle the radius
+
+    sqrt(h² + g²), where g = max(0, e - sqrt(r² - d²))
+
+| | Middle over the axis (`e` = 0) | **Rim over the axis (`e` = `r`)** | Beside the bar (tip below the axis) |
+|---|---|---|---|
+| What cuts | The mill's side takes the outside of a deep cut. The last 0.3 mm or so, and all of a thin finishing cut, rises into the end face. Where the mill goes straight down, its middle has to cut there, and hardly moves | The bar comes at the mill's side. Always the edge at full speed, as in flat work | The mill's side |
+| Radius cut | The tip's height | The tip's height. Y out by 0.1 mm too far makes 0.001 mm at radius 4 | The mill's own width and Y, mm for mm |
+| A cylinder | Exact, up to the mill's width a turn | 0.002 mm of ridge at radius 4 and 0.006 at 1.5, at 1.27 mm a turn | 0.13 mm of ridge at 1.27 mm a turn |
+| A square corner | Square | Not square: over the last part of the mill's radius it rises, to 0.30 mm at radius 4, 0.68 at 1.5 | A rounding of the mill's radius |
+| A cone or a dome | Steps like a stair: 0.04 mm a turn at 45° for a ridge of 0.02 | 0.13 to 0.27 mm a turn at 45° | 0.50 mm a turn at any slope |
+| Room | None needed | None needed | The mill must reach down past the axis with the collet over the bar |
+
+**Recommended: the rim over the axis for all cuts, and onto the axis only to square up a
+corner.**
+
+- **Which side**: the one the top of the bar moves towards. The bar then meets the mill's
+  side at full height. On the other side it would rise into the end face, the middle too.
+- **Going down is off the axis too**, so the mill's middle never cuts: in a groove as wide as
+  the mill, it goes down with its rim over the axis, turns once at depth, and then slides in Y
+  onto the axis over one turn and back. The slide takes only the thin strips at the
+  two walls, with the mill's outer edge.
+- **The same slide at every square corner** of the outline, on the finish.
+- **Beside the chucks nothing changes**: they are kept off along X, at any Y. The housing and
+  the holder are checked move by move in the machine's frame, as built.
+- **The round stock takes it as built**: a stroke has any Y. Its tests are at Y 0 and at the
+  mill's radius and 2 mm; 8b adds the rim exactly over the axis.
+- **Beside the bar is left out.** It would save a little more on slopes, but the size then
+  hangs on the mill's true width, and a cone would not meet its cylinder.
+
+## Which way it goes
+
+- **Along X from the free end towards the chuck**, on every pass: the material still thick
+  stands on the chuck's side, and the push is into the jaws. Back again it goes by a rapid
+  at the height of travel.
+- **The bar's top moves away from the operator, to the back**: `Angle` counts down, since at
+  90 the back face has come up. The mill then stands at plus Y by its radius.
+- **So it climbs**: with the spindle turning clockwise from above, the edge at the front of
+  the cut (towards the chuck) moves to the back, as the material does. A test holds the
+  sign with the machine's `a_sign` both ways.
+- Climbing pulls the bar along with the cut. If the axis has play it would jerk: that is a
+  try's to show, and the other way round is one sign of A and of Y.
+
+## How fast
+
+- **The bar turns so that the material furthest out in the cut goes at the row's feed.** The
+  tip is nearer the axis and slower. The step works out the turning; the `feed` of its
+  `FeedTurn` is then the tip's own speed, by `axis::against_material`, and the post writes the
+  time (8a's rule).
+- **Never faster than the axis turns** (`turnRate`, 1800° a minute, 5 turns). This is the
+  usual bound, not the feed:
+
+| At radius | The material passes at |
+|---|---|
+| 10 mm | 314 mm a minute |
+| 6 mm | 188 |
+| 3 mm | 94 |
+| 1 mm | 31 |
+
+- So on a small part the mill takes much thinner chips than its row means. **The step does not
+  change the row's speed**: it says in its detail how slow the slowest cut is against the row's
+  feed. A row with a lower spindle speed is the user's to make.
+- **Going down**: over one turn or more for each depth, at the row's plunge feed at the most.
+
+## Roughing
+
+- **Depths** from the bar's swept circle inwards, by the row's depth a pass. With a second
+  mill, from what the first left, by the formula above.
+- **How low the tip may go at each place** is one function: the highest of what the outline
+  under the mill asks for, by the formula above turned round. The outline is first grown by
+  what is left for the finish, both outwards and along the bar. The path never goes lower.
+- **At each depth**, over each stretch where the tip may stand that low:
+  - Down at the end nearest the free end, or from the air past the bar's end.
+  - One full turn there.
+  - Along towards the chuck, X and A together on one line, by the row's stepover a turn.
+  - One full turn at the other end; up; back.
+- **A last roughing pass follows the outline** at the finish's allowance, so that the finish
+  meets an even skin on slopes too.
+- **The angle is called back after each pass** (`Move::Unwind`, at the height of travel), so
+  that no number of degrees grows long.
+- **Lines along the bar at locked angles were weighed** for the roughing: about 41 minutes against
+  49 on the example below, with facets for the finish to take. Not worth a second way.
+
+## Finishing
+
+- **Cylinders** by the row's stepover a turn.
+- **Slopes** by as much a turn as leaves the ridge, measured square to the surface, worked
+  out for the slope and the radius. X, Z and A go together.
+- **Shoulders and grooves**: down along the wall, a full turn at depth, the slide onto the
+  axis. **A corner between a slope and a wall** is finished with the middle over the axis for
+  the last stretch the rim cannot reach.
+- **A groove as wide as the mill** is one place. **A wider one** is a stretch with two walls.
+  **A narrower one is not cut**: the mill stays over it, and the step says where, how wide
+  and how deep, unless a later mill of the step takes it. "As wide" has 0.01 mm of slack.
+- **What no mill of the step reaches** over 0.05 mm is said so: the outline against what the
+  mills leave, by the same formula, before anything is simulated.
+
+**An example**, a part of 58 mm in a 14 mm bar: collars of 12 mm, a groove as wide as the
+mill, a neck of 8 mm, a cone, a domed end of radius 5.5. Rows of 0.5 mm deep and 1.27 across.
+
+| | Turns | Minutes at 5 turns a minute |
+|---|---|---|
+| Roughing, 13 depths | 246 | 49 |
+| Finishing, the rim over the axis | 138 | 28 |
+| Finishing, the middle over the axis | 251 | 50 |
+
+Rapids are not in it, nor is the last roughing pass along the outline. **Turning a small
+part takes more than an hour and a quarter**, and nearly all of it is the axis's own speed.
+
+## The ends of the part
+
+- **A free end** (nothing holds it): all the bar past the part is turned away down to the
+  axis, and a dome is finished to its middle. More than two mill widths of waste there is said,
+  with how long it takes: a shorter bar saves it.
+- **An end on a tailstock or in a second chuck**: the bar must keep holding. The profile
+  leaves the neck there, and a dome ends in it.
+- **The low end**: a stem stays until the parting off, half as thick as the outline beside
+  it and no thinner than the neck. The profile does not cut below the stem there; parting off
+  finishes that end's own rounding and then cuts the slot.
+
+## Parting off
+
+- **With a flat end mill** of the user's choice, in a slot wholly in the waste, beside the
+  part's low end. The slot is a quarter wider than the mill, cut by going down at two places in
+  turn, so that the mill does not bind in a deep slot. Its side is the part's end face, and
+  gets a finishing turn and the slide onto the axis.
+- **How the part is held as it comes free**: by a **neck** of 2 mm across at the part's end face
+  (choice 3). The mill stops there; the part stays on the bar, and the operator saws or snaps
+  the neck with the spindle off and files the stub.
+- **Right through** (a neck of 0) is allowed only where the far end is held. With the far end
+  free it is refused: "Nothing holds the part once it is cut free. Leave a neck."
+- **It is the last cut of its part.** A step below it that cuts the same part is refused. The far
+  end's neck is cut by the profile, before it: the chuck drives the bar through the low end.
+- **What the operator does** is among the lines before a run: which necks, how thick, where.
+- **The mill must reach**: its cutting edges as long as the slot is deep. 8a's check says it.
+
+### A cut to the axis
+
+- 8a makes a tip at or past the axis an error, `to-axis`. **It stays one everywhere but where
+  the step says it is meant**: past the part at a free end, at a free end's dome, and in a slot
+  with a neck of 0. The step hands the run those stretches along the bar; anywhere else, and
+  in any other step, it is an error as now.
+- **8a asks it of the tip, and only with the tool over the axis.** With the rim over the axis a
+  rounding to a thousandth puts the mill just off it, and the question would be missed. So it is
+  asked of the stock too: a place along the bar with material on both sides of it, left
+  thinner than 0.1 mm across, is cut through.
+- **A neck thinner than was asked** is the same question with the neck's size.
+- **The piece cut free** is not followed: the round stock keeps it where it was. The step says
+  that it is free.
+
+## What 8a left
+
+| Left | In 8b |
+|---|---|
+| `give_round`, `round_key` | **Taken.** Called in `inlay-wasm` where the page gives a part's maps, beside the maps for the edges; the key is among those a part wants in a list laid from the axis |
+| A turning step whose part lines are not at hand, marked | **Taken**, as `notCheckedRound` on the step's line for that part, so that an agent is not told that it took nothing |
+| The part's card for a turned cut | **Taken, after its mockup**: "Cut into while the bar turned", with the step, how deep, where along and round. Not "by no step known" |
+| The firmware line | **Taken**: a file with `G92.4 A0 S0` in it says in its header and before a run that it needs the community firmware 2.2.0c or later. Read from the file's text. The owner's 2.3.1c is later |
+| The round stock in 3D | **Taken, after its mockup** |
+| Material left over the part, seen round | **Taken**: beside what the mills cannot reach, by the round stock less the part's lines. Under a flat of the part it is not a fault, and is said as left for other steps |
+| Stick-out and `in_the_bar` | **Taken**: looked at in 8b-5. A tester's inference, and first a test |
+| How long the simulation takes | **Taken**: 390 turns is eight times what 8a timed. By 8a's 68 ms a turn, on a 20 mm bar with a 6 mm mill, that is about 27 s natively. Measured first, in the page too |
+| `misturned` with no angle; `build/pocket.rs`; arcs in a stretch that turns; `InFile::zero` | **Minded**: both steps are laid with Y and Z on the axis (0 across, 0 high), hold no arc, and go through none of the pocket's code |
+| The feed's length leaves out the hand of turning | **Left**: only the slide onto the axis moves in Y while the bar turns, 1.6 mm on a way of 25 |
+
+## The project file
+
+**A new `formatVersion` is needed: 30.** An older app stops on a type of step it does not know,
+with words of a fault in the file; the version has it say that the file is newer, as for threads
+(20) and turns (21). Both kinds of step go in at once, so that 8b takes one number. Nothing in an
+older file changes.
+
+## The screen
+
+Each is a mockup first, published as an Artifact, after the choices below and before any page
+slice:
+
+1. **The step's panel**: the outline drawn along the bar with the stretch to drag, its corners
+   caught, what the mills cannot reach marked on it; the mills, the allowance, the ridge; the
+   time. Parting off: the slot and the neck drawn. No paragraphs: what is said at length is
+   behind the **?** of its field.
+2. **The part's card**: the row for a turned cut, and what is left for other steps.
+3. **The 3D view**: the bar as the round stock has it, with its shoulders, in place of the view
+   from above, once a list has turned it; the difference from the part in colour on it; the mill
+   beside the axis.
+4. **The words** of 8a's problems and of this plan's refusals.
+
+An agent gets the same: both kinds of step in `web/src/agent/`, with their fields and refusals.
+
+## How it is tried
+
+- **A test part of its own**, made by `tools/step-trial/make-turned-part.mjs`: collars, a square
+  shoulder, a groove as wide as the mill and one narrower, a cone, a domed end, one flat, a
+  cross hole. Written for this, and like no part of the owner's.
+- **Steps built from it, posted and read back below the gate**, cut on the round stock and held
+  against the part.
+- **The tests that must fail on a wrong cut:**
+
+| Wrong | The test |
+|---|---|
+| A radius | Each cylinder stands at its radius, within 0.01 mm and never under, with the rim over the axis and in the middle of it |
+| A place along the bar | The shoulder's step lies at its X, with a stretch in the jaws. The part moved 3 mm moves it 3 mm |
+| A shoulder cut into | A planted path one mill radius too far is said by the step and by the card. A built one says nothing |
+| A corner left | With the slide taken out, 0.30 mm is found left at radius 4 |
+| A groove missed | The groove as wide as the mill is cut to its depth. The narrower one is said, with its place, and is cut by a second, narrower mill |
+| The hand | The mill stands on the side the top moves to, for both signs of A |
+| Cut through | A neck of 2 stands 2 across. With 0 and the far end free it is refused |
+
+- **The gate**: a test holds that `Gate::built`, `Gate::passed`, the page's export and an agent's
+  answers give out no file of either step.
+- **By hand in the page** on the test part, and on the owner's own only where they point to it.
+
+## The sub-slices of 8b
+
+One slice, one fresh builder, one at a time. The core and the page are apart. A new file each in the
+core, with its tests beside it: `lathe/` for the geometry, `build/lathe.rs` and `build/part_off.rs`
+for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take only a call.
+
+| | What | Done when | Builder |
+|---|---|---|---|
+| 8b-1 | **The outline and what a mill can reach.** The outline from triangles, what is round, its corners; how low the tip may stand and what it leaves, for any `e`; how far a turn for a ridge. The test part. No step | Each is held against a slow reckoning in the tests; a shoulder stays a step; a flat does not show; the table of "Where the mill stands" comes out of the code | `builder-core` |
+| 8b-2 | **The two steps in the project.** Version 30, both tasks in a file of their own, their checks and refusals, `cuts_while_turning`, the list laid from the axis | A file of 29 reads as it did, one of 30 goes round. Each refusal has a test. Neither step writes a move yet, and says so | `builder-core` |
+| 8b-3 | **The profile, roughed.** Depths, passes, the way round, the speed, the calling back, several mills, both ends | On the test part no cut goes within the allowance of the outline. The turning never passes `turnRate`. The hand's test | `builder-core` |
+| 8b-4 | **The profile, finished.** Cylinders, slopes, corners squared, grooves, what is not reached | The first five of the table of wrong cuts | `builder-core` |
+| 8b-5 | **Parting off, and the checks.** The slot, the neck, right through; `to-axis` where it is meant, and cut through by the stock; stick-out and `in_the_bar` | The table's last row; each stretch that is not meant is still an error; the profile, flats at a locked angle and the parting off in one list | `builder-core` |
+| 8b-6 | **What the page is given.** `give_round` in the wasm, the mark, the material left, the firmware line, the round stock as numbers for 3D. The simulation timed, natively and in the page, and made faster if the example takes over 10 s in the page | The part is checked in the page with no step's word that it is not. The times are written here. The gate's test | `builder-core` |
+| 8b-7 | **The steps on the screen**, after the mockup: the panel, the list, the lines before a run, the agent's commands | A user and an agent can add both steps; the page and an agent give out no file, with the lock's line | `builder` |
+| 8b-8 | **The card and the 3D view**, after their mockups | A turned cut into a part is named with its step; the bar is seen round, step by step | `builder` |
+| 8b-9 | **The documents**: `formats.md`, `guide.md`, `agent-brief.md`, this plan as built | A reviewer finds no line that is untrue | `builder` |
+
+- A tester and a reviewer after 8b-5, on what is cut, and after 8b-8, on the whole.
+- 8b-3 needs nothing in `gcode.rs` or `post/`. 8b-6 adds the firmware line to the header: main is
+  merged in before it, with the new order after a change of tool.
+- 8b-7 and 8b-8 wait on the mockups; the core's slices do not.
+
+**What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
+`give_round`, the round stock in 3D and the card's row.
+
+## Limits of 8b
+
+- A groove narrower than the narrowest mill is left. Undercuts and hollows are not cut.
+- The size hangs on Z0, mm for mm on the radius: twice that on the diameter. There is no field
+  to correct it after measuring.
+- How far a thin bar bends under the cut is not worked out. A stretch sticking out more than
+  five times its own thickness with a free end is said.
+- Between two rings of the reader's triangles a dome may be cut 0.005 mm small.
+- What is left between sides, what still joins and the tabs stay unsaid in such a list.
+
+## Only the machine can answer: 8b
+
+After 8a's six, on scrap, each a light cut:
+
+- **Whether the axis has play** that a climbing cut jerks, and holds at the depth of the rows.
+- **Whether the edge cuts cleanly** at the slow speeds of a small radius, or rubs.
+- **The size**: a cylinder turned and measured with a caliper, for Z0's error.
+- **The corner**: whether the slide onto the axis leaves it square to the eye.
+- **The neck**: whether 2 mm holds through the parting off, in brass and in wood.
+- **How long a file takes** against what the app says: many short lines on a slope, under `G93`.
+
+## Open, for the owner: 8b
+
+1. **Where the mill stands across the bar**: its middle over the axis; **its rim over the axis,
+   and onto it only to square up corners (recommended)**; or beside the bar?
+2. **Parting off**: the end of the profile step, or **a step of its own, so that flats and
+   grooves can be cut in between (recommended)**?
+3. **How the part is held as it comes free**: **a neck of 2 mm is left and sawn by hand, and right
+   through only where the far end is held (recommended)**; or cut right through always?
+
+Decided here unless the owner objects:
+
+- The outline is the circle the part sweeps, so flats and grooves are left for other steps.
+- The finish leaves a ridge of 0.02 mm at the most on cones and domes. 0.2 mm is left for it.
+- Passes go from the free end towards the chuck, climbing.
+- The spindle's speed stays the row's, and the step says how much slower than its feed it cuts.
+- A square or hexagonal stretch is turned to the circle of its corners, and said.
