@@ -2203,14 +2203,16 @@ that cut in them. Each row gets one entry in its field log:
   held: an earlier failed or provisional result of the row still counts, and still shows.
 
 The same row in both files of an inlay is one entry, its minutes added up. A file that
-could not be made, or whose simulation found problems, is not logged. A tool that is only
+could not be made, whose simulation found problems, or that the stock, step by step,
+says not to run, is not logged. A tool that is only
 in the project, not in your tool list, has no log here: it is left out, and said.
 
 **From the page:** right-click the step's line in the list of operations and choose **Log a
 run…**, under "Export its G-code". A step done by hand has none, and a suppressed step's is
 greyed. When the files on screen are not the step's as the project is now, the step opens
-and they are made first, as **Generate** makes them. A file that cannot be made, or that
-the simulation found problems in, is said in one line, and nothing is logged.
+and they are made first, as **Generate** makes them. A file that cannot be made, that
+the simulation found problems in, or that the stock, step by step, says not to run, is said
+in one line, and nothing is logged.
 
 Then a form, **Log a run of "Rose"**:
 

@@ -11,8 +11,11 @@ import type { Timeline } from "./store";
 /** Unknown where the stock is not worked out for the project the file was built from. */
 export type ListSays = { known: false } | { known: true; problems: SimProblem[]; errors: string[]; checks: string[] };
 
+/** The card's words for what the list says not to run, of `where`. */
+export const listHeading = (where: string) => `Stock, step by step finds problems in ${where}. Do not run this file`;
+
 /** What heads the card's alert. */
-export const LIST_HEADING = "Stock, step by step finds problems in this step. Do not run this file.";
+export const LIST_HEADING = `${listHeading("this step")}.`;
 
 /** What the list says of the file of `part` of a step, built from `project`. */
 export function listSays(timeline: Pick<Timeline, "project" | "result"> | null, project: Project, stepId: string, part: Part): ListSays {

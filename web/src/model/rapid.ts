@@ -10,6 +10,7 @@ import { pointLying, sizeLying, upOf, type Rot } from "./lie";
 import { sizeOfStock } from "./lyingAt";
 import { isFirstLie, lieOf } from "./lying";
 import { isTied } from "./tie";
+import { isSlantRotation } from "./slant";
 
 /** Whether the problems have a rapid move through material: told by the kind the simulation gives each. */
 export function hasRapid(problems: readonly { kind: string }[]): boolean {
@@ -49,6 +50,8 @@ export function lowPart(project: Pick<Project, "steps" | "design" | "base">, ste
   const design = project.design;
   if (!step || !design || !isTied(step)) return null;
   const side = sides.find((one) => one.stepId === stepId);
+  // At a slant the part's tops as they stand are not known here: none is said, rather than the tops and thickness as first laid.
+  if (isSlantRotation(side?.rotation)) return null;
   const lie = lieOf(side?.rotation);
   // The first lie, or one with the first face still up (a spin on the bed): the stock's thickness and the parts' tops are what they first were.
   const first = !lie || isFirstLie(lie);

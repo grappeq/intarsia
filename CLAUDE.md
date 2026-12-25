@@ -49,7 +49,7 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
 |---|---|---|---|
 | Everything quick: the guard, the page's and the MCP tests | root | `npm run check` | 15 s |
 | Everything CI runs, side by side, with one summary | root | `npm run check -- --full` | 3.5 minutes, 5 after a change in `crates/` |
-| No scratch files in the tree, no file grown too long | root | `npm run check -- --guard` | 1 s |
+| No scratch files in the tree, no file grown too long, no page path leaving `web/` | root | `npm run check -- --guard` | 1 s |
 | Core tests | root | `cargo test --workspace` | 5 minutes: 2 to build, 3 to run |
 | Page tests | `web/` | `npm test` | 10 s |
 | MCP tests and the check's own | root | `npm test` | 4 s |

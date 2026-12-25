@@ -79,15 +79,15 @@ test("guardReport names each file", () => {
 });
 
 test("stepsFor: quick is guard, MCP, page tests; full builds the wasm before the page's tests", () => {
-  assert.deepEqual(stepsFor("guard").map((s) => s.name), ["scratch-file guard", "file-size guard"]);
-  assert.deepEqual(stepsFor("quick").map((s) => s.name), ["scratch-file guard", "file-size guard", "MCP tests", "page tests"]);
+  assert.deepEqual(stepsFor("guard").map((s) => s.name), ["scratch-file guard", "file-size guard", "outside-import guard"]);
+  assert.deepEqual(stepsFor("quick").map((s) => s.name), ["scratch-file guard", "file-size guard", "outside-import guard", "MCP tests", "page tests"]);
   const full = stepsFor("full").map((s) => s.name);
-  assert.deepEqual(full, ["scratch-file guard", "file-size guard", "cargo test", "wasm build", "page tests", "page build", "MCP tests"]);
+  assert.deepEqual(full, ["scratch-file guard", "file-size guard", "outside-import guard", "cargo test", "wasm build", "page tests", "page build", "MCP tests"]);
 });
 
 test("lanesFor: full has cargo test first, then the wasm-tests-build lane, then MCP; the guards come before", () => {
   const { before, lanes } = lanesFor("full");
-  assert.deepEqual(before.map((s) => s.name), ["scratch-file guard", "file-size guard"]);
+  assert.deepEqual(before.map((s) => s.name), ["scratch-file guard", "file-size guard", "outside-import guard"]);
   assert.deepEqual(lanes.map((l) => l.map((s) => s.name)), [["cargo test"], ["wasm build", "page tests", "page build"], ["MCP tests"]]);
   assert.equal(lanes[1][0].skipWhenUpToDate, true);
   assert.deepEqual(lanesFor("guard").lanes, []);
@@ -206,13 +206,13 @@ test("runLanes: calls onStart and onEnd for each step", async () => {
 });
 
 test("missingFor: says what to run when the page's dependencies or wasm are absent", () => {
-  const page = stepsFor("quick")[3];
+  const page = stepsFor("quick")[4];
   assert.deepEqual(missingFor(page, { node_modules: true, wasm: true }), []);
   const both = missingFor(page, { node_modules: false, wasm: false });
   assert.equal(both.length, 2);
   assert.match(both[0], /npm ci/);
   assert.match(both[1], /npm run wasm/);
-  assert.deepEqual(missingFor(stepsFor("quick")[2], { node_modules: false, wasm: false }), []);
+  assert.deepEqual(missingFor(stepsFor("quick")[3], { node_modules: false, wasm: false }), []);
 });
 
 test("summary: one line per step with its seconds, and a verdict", () => {
@@ -396,7 +396,7 @@ test("check.mjs: runs, refuses an unknown option with 2, and passes its guards o
   assert.equal(bad.status, 2, bad.stderr);
   assert.match(bad.stderr, /Unknown option: --nope/);
   const guard = spawnSync(process.execPath, [script, "--guard"], { encoding: "utf8" });
-  assert.match(guard.stdout, /Summary[\s\S]*scratch-file guard[\s\S]*file-size guard[\s\S]*Whole check:/);
+  assert.match(guard.stdout, /Summary[\s\S]*scratch-file guard[\s\S]*file-size guard[\s\S]*outside-import guard[\s\S]*Whole check:/);
   assert.equal(guard.status, /FAILED/.test(guard.stdout) ? 1 : 0, guard.stdout);
 });
 

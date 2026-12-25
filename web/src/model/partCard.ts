@@ -19,7 +19,8 @@ import { smallestSaid } from "./smallest";
 import { cleanSides, leftBetweenRow, sideRows, stillJoinedRow, type JoinedTable, type Say } from "./between";
 import { fromSideLine, sideToCutLines } from "./sideLines";
 import { otherFaceComesUp } from "./shapeFaces";
-import { NOT_CHECKED_KEY, somethingUnsaid, unsaidRows } from "./notChecked";
+import { NOT_CHECKED_KEY, somethingUnsaid, TONES, unsaidRows } from "./notChecked";
+import { sidesNotMade } from "./sidesNotMade";
 import { sidesOf } from "./undersideWaits";
 import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
@@ -217,7 +218,10 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
   const otherSides = twoFaced && project.design ? [...sideToCutLines(project.design, model.id, stepSides, project.steps, first), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
   // What the check did not say of a side where the part as its edge sees it was not at hand: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
-  const unsaid = unsaidRows(part);
+  const unsaid = unsaidRows(part, TONES, sidesNotMade(result, part, (id) => {
+    const name = names.get(id);
+    return name !== undefined ? quoted(name, false) : "A step";
+  }));
   faults.push(...unsaid.filter((line) => line.tone === "check"));
   // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;

@@ -123,6 +123,48 @@ describe("step_log_run", () => {
     expect(dry.logged).toEqual(done.logged);
   });
 
+  /** The stock, step by step, worked out for the project as it is, finding these of the inlay's two files. */
+  const list = (host: Host, pocket: unknown[], plug: unknown[] = []) => {
+    const found = (problems: unknown[]) => ({ stepId: "rose", problems, errors: [], warnings: [], checks: [] });
+    return host.apply({ type: "setTimeline", timeline: { project: host.state().project, result: { steps: [found(pocket)], parts: [found(plug)] }, errors: [] } as never });
+  };
+  const through = { kind: "rapid", line: 90, message: "A rapid move goes through the stock." };
+
+  it("refuses a file the stock, step by step, says not to run, dry run too, unless only the other part is named", async () => {
+    const host = app();
+    await list(host, [through]);
+    for (const dryRun of [true, false])
+      expect(await refused(host, "step_log_run", { id: "rose", dryRun })).toBe(
+        "Nothing was logged. Stock, step by step finds problems in Rose - pocket.nc. Do not run this file: 1 rapid move through material. To log a run of the plug alone, name it in files.",
+      );
+    expect(logOf(host, "v")).toEqual([]);
+    expect((await run(host, { id: "rose", files: ["plug"] })).files).toEqual(["Rose - plug.nc"]);
+  });
+
+  it("refuses a plug's file by what the list holds for the plug's board", async () => {
+    const host = app();
+    await list(host, [], [through]);
+    expect(await refused(host, "step_log_run", { id: "rose", files: ["plug"] })).toBe(
+      "Nothing was logged. Stock, step by step finds problems in Rose - plug.nc. Do not run this file: 1 rapid move through material.",
+    );
+  });
+
+  it("logs as before where the list is not known for the project as it is", async () => {
+    const host = app();
+    await list(host, [through], [through]);
+    await host.apply({ type: "updateStep", id: "rose", update: (s) => ({ ...s, name: "Rose 2" }) });
+    expect((await run(host, { id: "rose" })).files).toEqual(["Rose - pocket.nc", "Rose - plug.nc"]);
+  });
+
+  it("says the file's own problems where the list finds no more than those", async () => {
+    const host = app();
+    core.made.plug = { ...BUILT("Rose - plug.nc", [["v", 5.5]]), problems: [through] };
+    await list(host, [], [through]);
+    expect(await refused(host, "step_log_run", { id: "rose", files: ["plug"] })).toBe(
+      "Nothing was logged. The simulation found a problem in Rose - plug.nc, and a file with problems is not one to run: line 90: A rapid move goes through the stock.",
+    );
+  });
+
   it("refuses a part whose simulation found problems, unless only the other part is named", async () => {
     const host = app();
     core.made.plug = { ...BUILT("Rose - plug.nc", [["v", 5.5]]), problems: [{ line: 40, message: "A cut goes below the board." }] };

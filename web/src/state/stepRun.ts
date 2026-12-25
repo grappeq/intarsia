@@ -4,10 +4,11 @@
 
 import type { Host } from "../agent/host";
 import type { CutResult, Step, Tool } from "../core/types";
+import { listFindings, listHeading, listSays } from "./listSays";
 import { missingFor, missingSettings, resolveTool } from "./model";
 import { heldFor, type Waiting } from "../model/undersideWaits";
 import { runFiles, runRefused, sameButLogs, sameEntry, withRun, type RunFile, type RunGroup, type RunSaid } from "./runLog";
-import type { AppState, Output, Stage } from "./store";
+import type { AppState, Output, Stage, Timeline } from "./store";
 import { stepWhereNow } from "./stepWhere";
 import { tasks } from "./tasks";
 import { buildBegins, builtByOutput, generateKey, recordBuilt, remakeOutput } from "./work";
@@ -61,16 +62,29 @@ export interface StepRun {
   files: RunFile[];
 }
 
-/** The step's files as on screen, or made by `make` when those are not of the project as it is, with the rows that ran in them. */
-export async function stepRun(host: Host, step: Step, make: () => Promise<Output>): Promise<StepRun> {
-  const out = shownFor(host.state(), step) ?? (await make());
-  await host.freshTools?.();
-  const built = out.project.steps.find((s) => s.id === step.id) ?? step;
-  return { out, step: built, files: runFiles(built, out, host.state().tools) };
+/** A file the list says not to run (`listFindings`) is refused too, in the card's words. */
+function byList(file: RunFile, timeline: Timeline | null, out: Output, stepId: string): RunFile {
+  const preview = out.parts[file.part];
+  if (file.refused !== null || !preview) return file;
+  const found = listFindings(listSays(timeline, out.project, stepId, file.part), preview.problems);
+  return found ? { ...file, refused: `${listHeading(file.file ?? file.name)}: ${found.map((line) => line.replace(/\.$/, "")).join("; ")}.` } : file;
 }
 
 /**
- * Why a run of these files is not logged: those of them that could not be made or whose simulation found problems. Parts that
+ * The step's files as on screen, or made by `make` when those are not of the project as it is, with the rows that ran in them.
+ * A file with problems of its own, or that the stock, step by step, says not to run, is refused.
+ */
+export async function stepRun(host: Host, step: Step, make: () => Promise<Output>): Promise<StepRun> {
+  // Taken before the files are made, which records what they cut and so points the list at a newer project than theirs.
+  const listed = host.state().timeline;
+  const out = shownFor(host.state(), step) ?? (await make());
+  await host.freshTools?.();
+  const built = out.project.steps.find((s) => s.id === step.id) ?? step;
+  return { out, step: built, files: runFiles(built, out, host.state().tools).map((file) => byList(file, listed, out, step.id)) };
+}
+
+/**
+ * Why a run of these files is not logged: those of them that are refused (`stepRun`). Parts that
  * could not be made for the same reasons are said together: the step's errors are not told apart by part.
  */
 export function refusedSaid(files: RunFile[]): string {
