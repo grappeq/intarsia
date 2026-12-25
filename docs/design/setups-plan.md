@@ -2821,7 +2821,9 @@ meanwhile.
     each chuck's sweep) is refused where both heights are typed, with
     no margin: only touching refuses. Built so, on the careful side: confirm?
 33. May a step be built without `axisBelowTop`, with a warning? Asked of the owner; no
-    step is cut on the axis without it, as built.
+    step is cut on the axis without it, as built. Decided against the number by the
+    owner on 2026-12-25; how, and what takes the place of its checks, is designed in
+    `axis-height-plan.md`, not built.
 34. May `axisBelowTop` be taken from a touch of the tool on a bar? Asked of the owner.
 35. Should the bar's place with two chucks be asked as one number, the free length between
     their jaws? If so, the core is to refuse any cut below the bar's surface past either
