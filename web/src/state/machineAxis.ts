@@ -25,6 +25,9 @@ export const AXIS_DEFAULTS = {
 /** The jaws the core reads where the machine says nothing of them. */
 export const JAWS_DEFAULT: ChuckJaws = { steps: [{ wide: 9.2, out: 13.4 }, { wide: 8.4, out: 8.5 }, { wide: 8.9, out: 3.3 }], thick: 10 };
 
+/** The jaws the settings show: the typed ones, else the default's; undefined where the chucks are said to have none. */
+export const shownJaws = (axis: MachineAxis | undefined): ChuckJaws | undefined => (axis?.jaws === "none" ? undefined : (axis?.jaws ?? JAWS_DEFAULT));
+
 /** The most a length of the module may be, mm, and the most A may be said to turn at, degrees a minute. */
 export const MOST_LENGTH = 1000;
 export const MOST_TURN_RATE = 100_000;

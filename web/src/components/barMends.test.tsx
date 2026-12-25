@@ -105,7 +105,8 @@ describe("the settings' fields", () => {
   it("have hints of one short sentence", () => {
     const html = settings({ jaws });
     const hints = [...html.matchAll(/<td class="set-what">(.*?)<\/td>/g)].map((m) => m[1].replace(/<button.*?<\/button>|<span class="axis-[^"]*"[^>]*>.*?<\/span>|<[^>]+>/g, "").trim());
-    for (const hint of hints) expect(hint).not.toMatch(/\. .*\./);
+    // The height's two are the owner's own words.
+    for (const hint of hints) expect(hint.replace("With a rule. It sets every depth.", "")).not.toMatch(/\. .*\./);
     for (const hint of hints) expect(hint.length).toBeLessThanOrEqual(80);
   });
 });

@@ -1944,12 +1944,13 @@ slant the block is the box round the bar.
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds them in four groups, with the
 limits and the A axis folded under them. All but one have a default, the Carvera Air's: the jaws'
 steps, how far their tips stand from X0 (39.4 mm), the tailstock's body (47 mm), the back (-21) and
-the collet on the axis (16 mm wide, 20 mm high) as measured on one machine, the rest from the
-Controller's drawing and not measured. Change what differs on yours.
+the collet on the axis (16 mm wide, 20 mm high) as measured on one machine and marked so, the
+longest and widest bar and A's rate the maker's. Confirm them on yours.
+[Every number of the 4th axis](4th-axis-sizes.md) shows with pictures what each one measures.
 
 - **The module**: how far the jaws' tips stand from X0, what is at the **Far end** (Tailstock,
   Second chuck or Nothing), the tailstock's body, and how much is **Kept off the chucks**.
-- **The chucks' jaws**: their steps (below). With none typed they are the Carvera Air's. With the
+- **The chucks' jaws**: their steps (below), shown as the Carvera Air's until you type one. With the
   jaws removed, what each chuck sweeps as it turns with its jaws set on the bar is to be typed: no
   step is cut until then.
 - **The spindle**: **Collet, across** and **Collet's bottom below the housing** (the same two sizes
@@ -1968,7 +1969,7 @@ No step is cut on the axis until the first of these is typed: it has no default.
 - **Collet's bottom below the housing**: how far the collet's flat bottom stands below the
   underside of the spindle's housing.
 
-A side of the housing left empty is half of **Housing width** (under **Collet**) where that is
+A side of the housing not typed is half of **Housing width** (under **Collet**) where that is
 typed, and otherwise the Carvera Air's as measured on one machine: 35 mm to the left of the tool's
 middle and 45 mm to the right.
 

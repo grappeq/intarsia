@@ -211,7 +211,7 @@ export function JawBar() {
                   }}
                 />
                 <span>
-                  A caliper across the jaws, from the tips back, reads <b>{jaws.readings.map(hundredth).join(", ")}</b> mm
+                  A caliper across the jaws, from the tips back, reads no more than <b>{jaws.readings.map(hundredth).join(", ")}</b> mm
                 </span>
               </label>
               {current && !jaws.checked && (

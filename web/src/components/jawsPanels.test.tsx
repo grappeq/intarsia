@@ -27,48 +27,71 @@ const settings = (axis: MachineAxis): string => {
 };
 
 describe("the settings of the 4th axis", () => {
-  it("has the four groups, the limits folded, and with the chucks said to have no jaws the sweeps empty with their line", () => {
+  it("has the four groups, the limits folded, and with the chucks said to have no jaws the sweeps empty, each to be measured", () => {
     const html = settings({ jaws: "none", farEnd: "chuck" });
     for (const title of ["The module", "The chucks&#x27; jaws", "The spindle", "Heights and the back"]) expect(html).toContain(`<h4>${title}</h4>`);
     expect(html).toContain("<summary>Limits and the A axis</summary>");
     expect(html).toContain("First chuck and jaws sweep");
     expect(html).toContain("Second chuck and jaws sweep");
-    // Said once for both fields, each only marked.
-    expect(html.match(/no step is cut/g)).toHaveLength(1);
-    expect(html).toContain("Type the jaws&#x27; steps or what each chuck sweeps: no step is cut on the 4th axis until then.");
-    expect(html.match(/class="sweep-missing"/g)).toHaveLength(2);
+    // The two sweeps and the height.
+    expect(html.match(/class="axis-measure"/g)).toHaveLength(3);
     expect(html).toContain("About: The first chuck&#x27;s sweep");
     expect(html).toContain("About: The second chuck&#x27;s sweep");
     expect(html).toMatch(/aria-label="First chuck and jaws sweep"[^>]*value=""/);
+    expect(html).toContain("Put back the jaws&#x27; steps");
+    expect(html).toContain("The circle the chuck and its jaws sweep");
+    expect(html).not.toContain("One jaw from the side");
     expect(html).not.toContain("Tailstock&#x27;s body");
   });
 
-  it("marks only the sweep that is still missing, and says nothing once all are typed", () => {
+  it("marks only the sweep that is still missing", () => {
     const one = settings({ jaws: "none", farEnd: "chuck", chuckDiameter: 60 });
-    expect(one.match(/class="sweep-missing"/g)).toHaveLength(1);
+    expect(one.match(/class="axis-measure"/g)).toHaveLength(2);
     expect(one).toContain("About: The second chuck&#x27;s sweep");
-    expect(one.match(/no step is cut/g)).toHaveLength(1);
-    expect(settings({ jaws: "none", farEnd: "tailstock" })).toContain("what the chuck sweeps");
     const all = settings({ jaws: "none", farEnd: "chuck", chuckDiameter: 60, farChuckDiameter: 60 });
-    expect(all).not.toContain("sweep-missing");
-    expect(all).not.toContain("no step is cut");
+    expect(all.match(/class="axis-measure"/g)).toHaveLength(1);
   });
 
-  it("asks for no sweep where the jaws are left out, for the default", () => {
-    const html = settings({ farEnd: "chuck" });
-    expect(html).not.toContain("sweep-missing");
-    expect(html).not.toContain("no step is cut");
+  it("shows every default in its field, marked with where it comes from", () => {
+    const html = settings({});
+    const field = (label: string, value: string) => expect(html).toMatch(new RegExp(`aria-label="${label}"[^>]*value="${value}"`));
+    field("Jaws&#x27; tips from X0", "39.4");
+    field("Tailstock&#x27;s body", "47");
+    field("Step 1 wide", "9.2");
+    field("Step 1 out", "13.4");
+    field("Step 3 out", "3.3");
+    field("Jaw thick across", "10");
+    field("Collet across", "16");
+    field("Collet&#x27;s bottom below the housing", "20");
+    field("Housing to the left", "35");
+    field("Housing to the right", "45");
+    field("Where the back is", "-21");
+    field("Axis below the collet, Z fully up", "");
+    expect(html).toContain("measured on one Carvera Air");
+    expect(html).toContain("Makera&#x27;s");
+    expect(html).not.toContain("not measured");
+    expect(html).not.toContain("Put back");
+    expect(html).not.toContain("chuck and jaws sweep");
+    expect(html.match(/class="axis-measure"/g)).toHaveLength(1);
+    expect(html).toContain("With a rule. It sets every depth.");
+    expect(html).toContain("Defaults were measured on one Carvera Air. Confirm the exact sizes on your machine.");
+    expect(html).toContain("One jaw from the side");
   });
 
-  it("has a row for each step of a typed jaw in place of the sweeps, and the tailstock's body with a tailstock", () => {
-    const html = settings({ jaws });
+  it("has a row for each step of a typed jaw, to be put back as one, and the tailstock's body with a tailstock", () => {
+    const html = settings({ jaws, jawsFace: 41 });
     expect(html).toContain("Step 1, the long one");
     expect(html).toContain("Step 3");
+    expect(html).toContain("Put back the Carvera Air&#x27;s jaw");
+    expect(html).toContain("Put back 39.4");
+    expect(html).toContain("Remove the jaws");
     expect(html).not.toContain("chuck and jaws sweep");
     expect(html).toContain("Tailstock&#x27;s body");
     expect(html).toContain("How far the jaws travel");
-    expect(html).toMatch(/aria-label="Housing to the left"[^>]*placeholder="35"/);
-    expect(html).toContain('aria-label="Where the back is"');
+  });
+
+  it("offers to remove the default jaw as a typed one", () => {
+    expect(settings({})).toContain("Remove the jaws");
   });
 });
 
@@ -95,7 +118,7 @@ describe("the bar in the stepped jaws", () => {
     expect(html).toContain('value="80"');
     expect(html).not.toContain("Sticks out");
     for (const face of ["Usual", "Reversed, inner", "Reversed, outer"]) expect(html).toContain(face);
-    expect(html).toContain("<b>32, 46, 64</b>");
+    expect(html).toContain("reads no more than <b>32, 46, 64</b> mm");
     expect(html).toContain("Not ticked: no file for this bar.");
     expect(panel({ ...said, checked: true })).not.toContain("Not ticked");
   });

@@ -8,7 +8,7 @@ import type { ChuckJaws, FarEnd, JawsOnBar, MaterialHeld, Project } from "../cor
 import { jawBlocks } from "../model/axisJawBlocks";
 import { axisView } from "../model/axisView";
 import { holdOn } from "./axis";
-import { screenShows, sidePlaceholder } from "./axisScreen";
+import { screenShows, sideDefault } from "./axisScreen";
 import { barNumber, holdDepth, holdsAsJaws, setBarNumber, setFace, setTick } from "./barBetween";
 import { addStep, draftOf, jawOfDraft, removeStep, setStep } from "./jawDraft";
 import { jawPicture, type PictureInput } from "./jawPictures";
@@ -66,10 +66,10 @@ describe("the jaws' rows", () => {
     expect(jawOfDraft(removeStep(draftOf(JAWS), 1))).toEqual({ jaws: { steps: [JAWS.steps[0], JAWS.steps[2]], thick: 10 } });
   });
 
-  it("show the sweeps of the chucks there are only with no jaw, and the tailstock's body only with a tailstock", () => {
-    expect(screenShows(undefined)).toEqual({ jawTyped: false, tailstockBody: true, sweeps: ["chuckDiameter"] });
-    expect(screenShows({ farEnd: "chuck" })).toEqual({ jawTyped: false, tailstockBody: false, sweeps: ["chuckDiameter", "farChuckDiameter"] });
-    expect(screenShows({ farEnd: "none" })).toEqual({ jawTyped: false, tailstockBody: false, sweeps: ["chuckDiameter"] });
+  it("show the sweeps of the chucks there are only with the jaws removed, and the tailstock's body only with a tailstock", () => {
+    expect(screenShows(undefined)).toEqual({ jaws: true, tailstockBody: true, sweeps: [] });
+    expect(screenShows({ farEnd: "chuck", jaws: "none" })).toEqual({ jaws: false, tailstockBody: false, sweeps: ["chuckDiameter", "farChuckDiameter"] });
+    expect(screenShows({ farEnd: "none", jaws: "none" })).toEqual({ jaws: false, tailstockBody: false, sweeps: ["chuckDiameter"] });
     expect(screenShows({ farEnd: "chuck", jaws: JAWS }).sweeps).toEqual([]);
   });
 
@@ -80,10 +80,10 @@ describe("the jaws' rows", () => {
     expect(made(withAxisSize(newProject().machine, "chuckDiameter", 50)).machine.axis).toEqual({ chuckDiameter: 50 });
   });
 
-  it("show in an empty side of the housing half of the typed width, else what the core ships", () => {
+  it("show in a side of the housing that is not typed half of the typed width, else what the core ships", () => {
     const machine = newProject().machine;
-    expect([sidePlaceholder(machine, "spindleLeft"), sidePlaceholder(machine, "spindleRight")]).toEqual(["35", "45"]);
-    expect(sidePlaceholder({ ...machine, spindleDiameter: 60 }, "spindleRight")).toBe("30");
+    expect([sideDefault(machine, "spindleLeft"), sideDefault(machine, "spindleRight")]).toEqual([35, 45]);
+    expect(sideDefault({ ...machine, spindleDiameter: 60 }, "spindleRight")).toBe(30);
   });
 });
 
@@ -212,12 +212,11 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
     return JSON.parse(wasm.stepCuts(JSON.stringify(probe.project), probe.stepId)!).refused[0];
   };
 
-  it("says the lines of a sweep by its field where the chucks are said to have no jaws, and none by the back", () => {
+  it("says the lines of a sweep by its field where the chucks are said to have no jaws, and none where the jaws are by default", () => {
     for (const far of ["tailstock", "chuck"] as const) {
       const bare = barred(far);
       const none = { ...bare, machine: { ...bare.machine, axis: { jaws: "none" as const, farEnd: far } } };
       expect(line(none, "sweep")).toContain("jaws reach as they turn is not known");
-      expect(lineProbe(none, "backY")).toBeNull();
       expect(lineProbe({ ...bare, machine: { ...bare.machine, axis: { farEnd: far } } }, "sweep")).toBeNull();
     }
     const two = barred("chuck");

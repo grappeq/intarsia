@@ -1,33 +1,23 @@
-// The "4th axis" settings of the machine, in four groups: the module with what is at its far end, the chucks' jaws, the spindle, and
-// the heights and the back; the limits and A are folded away. A value the module cannot have is not kept, and the core's line for a
-// step on the axis stands by the field whose value it lacks.
+// The "4th axis" settings of the machine, in four groups, each with its pictures: the module with what is at its far end, the chucks'
+// jaws, the spindle, and the heights and the back; the limits and A are folded away. A default stands in its field until a number is
+// typed, marked with where it comes from. A value the module cannot have is not kept.
 
 import { useState, type ReactNode } from "react";
 import type { FarEnd, Machine } from "../core/types";
 import { farEndOf, withFarEnd } from "../state/axisFarEnd";
-import { screenShows, sidePlaceholder } from "../state/axisScreen";
+import { screenShows } from "../state/axisScreen";
 import { withAxisSize, type AxisSize } from "../state/machineAxis";
 import { fmt, MACHINE_HOLDING, MOST_HOUSING_SIDE, withMachineChange } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
-import { useMissingLine, type MissingValue } from "./axisLines";
-import { linesAfterEntry, notMeasured, SIZE_ROWS, sizeSaid, withLine, type SizeLines } from "./axisSettingsRows";
+import { useMissingLine } from "./axisLines";
+import { HeightPictures, ModulePicture, SpindlePicture, TurnPicture } from "./AxisPictures";
+import { defaultMark, housingMark, linesAfterEntry, overSaid, SIZE_ROWS, sizeSaid, withLine, type OverKey, type SizeLines } from "./axisSettingsRows";
 import { Num } from "./Cells";
-import { HelpTip } from "./HelpTip";
+import { HelpTip, Tip } from "./HelpTip";
 import { JawRows } from "./JawRows";
 import { NOT_TAKEN } from "./numberEntry";
 import "./axisSettings.css";
 import "./jaws.css";
-
-/** The core's line for a value of the machine a step on the axis lacks, by the field where it is typed. */
-export function MissingLine({ missing }: { missing: MissingValue }) {
-  const { project } = useApp();
-  const line = useMissingLine(project, missing);
-  return line === null ? null : (
-    <span className="axis-line" role="alert">
-      {line}
-    </span>
-  );
-}
 
 function Row(props: { label: string; children: ReactNode; what?: ReactNode }) {
   return (
@@ -39,9 +29,10 @@ function Row(props: { label: string; children: ReactNode; what?: ReactNode }) {
   );
 }
 
-const Group = ({ title, children }: { title: string; children: ReactNode }) => (
+const Group = ({ title, picture, children }: { title: string; picture?: ReactNode; children: ReactNode }) => (
   <>
     <h4>{title}</h4>
+    {picture}
     <table className="set-table">
       <tbody>{children}</tbody>
     </table>
@@ -54,22 +45,14 @@ const FAR_CHOICES: [FarEnd, string][] = [
   ["none", "Nothing"],
 ];
 
-/** From the collet's flat bottom down to the axis. */
-const HeightPicture = () => (
-  <svg viewBox="0 0 120 150" role="img" aria-label="Measured from the collet's flat bottom down to the axis">
-    <rect x="30" y="4" width="64" height="38" rx="3" fill="var(--part)" stroke="var(--line-strong)" />
-    <path d="M48 42h24l-3 18H51z" fill="var(--muted)" />
-    <rect x="58" y="60" width="4" height="24" fill="var(--muted)" />
-    <line x1="18" y1="60" x2="102" y2="60" stroke="var(--accent)" strokeWidth="1.6" />
-    <circle cx="60" cy="124" r="20" fill="var(--part)" stroke="var(--line-strong)" />
-    <circle cx="60" cy="124" r="8" fill="var(--stock)" />
-    <line x1="14" y1="124" x2="106" y2="124" stroke="var(--line-strong)" strokeDasharray="7 3 2 3" />
-    <line x1="100" y1="62" x2="100" y2="122" stroke="var(--accent)" strokeWidth="1.4" />
-    <path d="M100 60l-4 8h8zM100 124l-4-8h8z" fill="var(--accent)" />
-    <text x="2" y="56">collet</text>
-    <text x="2" y="147">axis</text>
-  </svg>
-);
+/** Why the height has no default, behind its "?"; the core's line for a step on the axis where it has one. */
+const HEIGHT_WHY = "From the flat bottom of the collet, where the tool comes out, straight down to the axis. No step is cut on the 4th axis without it.";
+
+function HeightWhy() {
+  const { project } = useApp();
+  const line = useMissingLine(project, "axisBelowTop");
+  return <Tip entry={{ title: "Axis below the collet", text: line ?? HEIGHT_WHY }} />;
+}
 
 export function AxisSettings() {
   const { machine } = useApp();
@@ -82,9 +65,10 @@ export function AxisSettings() {
     dispatch({ type: "setMachine", machine: made.machine });
   };
   const change = (part: Partial<Machine>) => dispatch({ type: "setMachine", machine: withMachineChange(machine, part) });
+  const marked = (text: string | null) => text !== null && <span className="axis-unmeasured">{text}</span>;
   const mark = (size: AxisSize, standard: string | undefined) => (
     <>
-      {notMeasured(machine.axis, size) && <span className="axis-unmeasured">not measured</span>}
+      {marked(defaultMark(machine.axis, size))}
       {sizeSaid(machine.axis, size).typed && standard !== undefined && (
         <button type="button" className="link set-own" onClick={() => set(size, undefined)}>
           Put back {standard}
@@ -141,14 +125,42 @@ export function AxisSettings() {
   const shows = screenShows(machine.axis);
   const hold = MACHINE_HOLDING;
   const SMALL = 0.001;
-  const side = (key: "spindleLeft" | "spindleRight", to: string) => (
-    <Num deferred optional label={`Housing to the ${to}`} unit={`mm ${to}`} min={SMALL} max={MOST_HOUSING_SIDE} hint={sidePlaceholder(machine, key)} value={machine[key]} onChange={(v) => change({ [key]: v })} />
+  /** A field of what stands over the bit, with its default shown in it until it is typed; emptied, it keeps what it had. */
+  const over = (key: OverKey, label: string, unit: string, max: number) => {
+    const said = overSaid(machine, key);
+    return <Num deferred retake={!said.typed} label={label} unit={unit} min={SMALL} max={max} value={said.value} onChange={(v) => change({ [key]: v })} />;
+  };
+  const putBack = (key: OverKey, to = "") => {
+    const said = overSaid(machine, key);
+    return (
+      said.typed && (
+        <button type="button" className="link set-own" onClick={() => change({ [key]: undefined })}>
+          Put back {fmt(said.standard)}
+          {to}
+          {/* The housing's width is kept only with the collet's height. */}
+          {key === "holderHeight" && machine.spindleDiameter !== undefined && " (clears the housing width)"}
+        </button>
+      )
+    );
+  };
+  const collet = (key: "holderDiameter" | "holderHeight", label: string, name: string) => (
+    <Row
+      label={label}
+      what={
+        <>
+          {marked(overSaid(machine, key).mark)}
+          {putBack(key)}
+        </>
+      }
+    >
+      {over(key, name, "mm", hold[key === "holderDiameter" ? "holderDiameter" : "holderHeight"].max)}
+    </Row>
   );
 
   return (
     <section className="block axis-settings">
       <h3>4th axis</h3>
-      <Group title="The module">
+      <Group title="The module" picture={<ModulePicture farEnd={far} />}>
         {sized("jawsFace", label("jawsFace"), "mm")}
         <Row label="Far end">
           <span className="seg wrap far-end" role="group" aria-label="Far end">
@@ -168,53 +180,45 @@ export function AxisSettings() {
           </span>
         </Row>
         {shows.tailstockBody && sized("tailstockDiameter", label("tailstockDiameter"), "mm across")}
-        {sized("clearance", "Kept off the chucks", "mm", "Gap kept off the jaws. ")}
+        {sized("clearance", "Kept off the chucks", "mm")}
       </Group>
       <JawRows />
-      <Group title="The spindle">
-        <Row label="Collet, across" what={<MissingLine missing="holder" />}>
-          <Num deferred optional label="Collet across" unit="mm" min={SMALL} max={hold.holderDiameter.max} value={machine.holderDiameter} onChange={(v) => change({ holderDiameter: v })} />
-        </Row>
-        <Row label="Collet's bottom below the housing">
-          <Num deferred optional label="Collet's bottom below the housing" unit="mm" min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => change({ holderHeight: v })} />
-        </Row>
+      <Group title="The spindle" picture={<SpindlePicture />}>
+        {collet("holderDiameter", "Collet, across", "Collet across")}
+        {collet("holderHeight", "Collet's bottom below the housing", "Collet's bottom below the housing")}
         <Row
           label="Housing, from the tool's middle"
           what={
             <>
-              Seen from the front. <HelpTip topic="axisHousingSides" />
+              {marked(housingMark(machine))} <HelpTip topic="axisHousingSides" />
+              {putBack("spindleLeft", " left")}
+              {putBack("spindleRight", " right")}
             </>
           }
         >
           <span className="pair">
-            {side("spindleLeft", "left")}
-            {side("spindleRight", "right")}
+            {over("spindleLeft", "Housing to the left", "mm left", MOST_HOUSING_SIDE)}
+            {over("spindleRight", "Housing to the right", "mm right", MOST_HOUSING_SIDE)}
           </span>
         </Row>
       </Group>
-      <Group title="Heights and the back">
+      <Group title="Heights and the back" picture={<HeightPictures />}>
         <Row
           label={label("axisBelowTop")}
           what={
             <>
-              {SIZE_ROWS.find((row) => row.size === "axisBelowTop")!.spot}
+              {!sizeSaid(machine.axis, "axisBelowTop").typed && <span className="axis-measure">measure it</span>} With a rule. It sets every depth. <HeightWhy />
               {mark("axisBelowTop", undefined)}
-              <MissingLine missing="axisBelowTop" />
             </>
           }
         >
-          <span className="axis-height">
-            <HeightPicture />
-            {field("axisBelowTop", label("axisBelowTop"), "mm")}
-          </span>
+          {field("axisBelowTop", label("axisBelowTop"), "mm")}
         </Row>
         <Row
           label="The back: Y behind the module"
           what={
             <>
-              As the Controller shows it, 0 or less. <HelpTip topic="axisBack" />
-              {mark("backY", undefined)}
-              <MissingLine missing="backY" />
+              {mark("backY", fmt(sizeSaid(machine.axis, "backY").standard!))} {sizeSaid(machine.axis, "backY").typed ? "As the Controller shows it, 0 or less." : "Where the machine parks itself."} <HelpTip topic="axisBack" />
             </>
           }
         >
@@ -223,6 +227,7 @@ export function AxisSettings() {
       </Group>
       <details>
         <summary>Limits and the A axis</summary>
+        <TurnPicture />
         <table className="set-table">
           <tbody>
             {sized("longestBar", "Longest bar", "mm")}
@@ -240,7 +245,7 @@ export function AxisSettings() {
           </tbody>
         </table>
       </details>
-      <p className="hint">Filled sizes are the Carvera Air's, not measured.</p>
+      <p className="hint">Defaults were measured on one Carvera Air. Confirm the exact sizes on your machine.</p>
     </section>
   );
 }

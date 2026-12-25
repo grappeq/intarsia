@@ -689,7 +689,7 @@ export const HELP = {
   profileCut: { title: "Cut", text: "How this profile's rows are cut, which shapes what is suggested for them. It changes no row and no file." },
   
   // Settings and the bar on the 4th axis: what a short line beside a field leaves out.
-  axisHousingSides: { title: "Housing, from the tool's middle", text: "How far it reaches to each side. Empty: half the housing width under Collet, else the Carvera Air's." },
+  axisHousingSides: { title: "Housing, from the tool's middle", text: "How far it reaches to each side. Not typed: 35 and 45, or half of Housing width under Collet." },
   axisBack: { title: "The back", text: "The tool goes there before each change of tool." },
   colletHousing: { title: "Housing above the collet", text: "Empty: as wide as the collet on the bed. On the 4th axis the two sides typed there count first, then half of this, then the Carvera Air's." },
   barBetween: { title: "Material between the chucks", text: "From one chuck's jaw tips to the other's. What the two chucks hold is added to the bar's length." },
