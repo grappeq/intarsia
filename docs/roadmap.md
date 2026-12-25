@@ -973,8 +973,9 @@ Looked at, and left for the reason given. None is waiting to be built.
   - A corner that cuts have made reads up to half a cell low between lines, and the
     holder's reach up to half a cell short there. A rectangular bar's own corners are
     exact within 0.007 mm.
-  - Rapids shallower than the slack are not said: from 0.02 mm on an uncut face, the
-    larger of 0.02 mm and half a cell elsewhere.
+  - Rapids shallower than the slack are not said: from 0.02 mm on an uncut face, or
+    with a pointed tool the larger of 0.02 mm and a quarter of a cell; the larger of
+    0.02 mm and half a cell elsewhere.
   - A hollow part counts to the axis.
   - The length a feed is counted over leaves out the hand of turning where the tool moves
     in Y while the bar turns.
