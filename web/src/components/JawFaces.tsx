@@ -183,7 +183,7 @@ export function JawBar() {
         <>
           <span className="field-label jaw-hold">
             How the jaws hold it
-            {jaws.readings && <HelpTip topic="jawReadings" picture={<Picture picture={picture(jaws, true, true)} label="A caliper across the jaws, at each step" className="caliper-card" />} />}
+            {jaws.readings && <HelpTip topic="jawReadings" picture={<Picture picture={picture(jaws, true, true)} label="A caliper across the jaws, where it is held" className="caliper-card" />} />}
           </span>
           <div className="jaw-faces" role="group" aria-label="How the jaws hold the bar">
             {jaws.faces.map((on) => {

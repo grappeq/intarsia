@@ -102,8 +102,9 @@ export function jawPicture(input: PictureInput): JawPicture {
   const left = -(long + BODY + 2);
   const right = two ? shown + long + BODY + 2 : tail ? shown + TAIL + 2 : shown + 2;
   const width = right - left;
-  // With a caliper the picture stands in a help card, narrow as a phone: its numbers are set larger.
-  const font = width / (caliper ? 20 : 30);
+  // With a caliper the picture stands in a help card, narrow as a phone and kept low: its numbers are set larger, by whichever of
+  // its sides is the longer.
+  const font = caliper ? Math.max(width, 2 * tallest) / 20 : width / 30;
   const below = chuckOnly ? 2 : font * 1.8;
   // Past the tips no tool and no collet goes.
   const off: Shape[] = [{ x: left, width: -left, y: -top, height: top + tallest, kind: "off" }];
