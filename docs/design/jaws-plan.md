@@ -112,8 +112,12 @@ Two things the core says for the bands, so that the page works out neither.
   a spot: the centre of area of its outline along the bar and across it, in the frame
   the bar is cut in at the step's angle; the depth of the tool's tip as the build takes
   it, a drill's point included; and `through`. It is the build's own working of the
-  centre and the depth, and copies none of it. Where the step's cuts are refused, the
-  lines.
+  centre and the depth, and copies none of it. What the build refuses of a hole's
+  depth or of the tool is said in that hole's `refused`, at its place, so that its
+  shape is marked. Only a step with no place to say (no shapes, a step refused as a
+  whole) gives lines and no holes (`holesRefused`).
+  - A hole is asked as cut from the top of the bar: one that starts below it may be
+    marked for its cutting edges where its step is cut.
   - `reachOnBar` takes `holesOf`, a drilling step's id, and answers `holes`: each with
     its shape, its place and depth, and what the spot there asks.
 - **The page's two workarounds go.**
