@@ -83,7 +83,7 @@ export function useOutput(step: Step) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore, step.id]);
 
-  // What the step's detail warns of above, which is not said again under the button.
+  // What the step's detail warns of above, which is not said again under the button while no files are shown.
   const noted = waitingOf(project, step);
 
   return { mine, stale, busy, missing, noted, generate: () => generate() };
@@ -106,7 +106,7 @@ export function GenerateBar({ step, state }: { step: Step; state: OutputState })
       : mine.errors.length > 0
         ? "Not everything could be made. See why above."
         : "The files match the current settings.";
-  const status = underGenerate(missing, noted, { text: usual, warn: mine !== null && stale });
+  const status = underGenerate(missing, noted, mine !== null, { text: usual, warn: mine !== null && stale });
   return (
     <div className="generate-bar">
       <button className="primary" disabled={busy !== null || missing !== null} aria-busy={busy !== null || undefined} onClick={generate}>
