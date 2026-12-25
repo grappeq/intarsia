@@ -2,7 +2,8 @@
 // asked with and how they are read. Every depth, refusal and stick-out is the core's: this only says where the tool's middle goes for
 // a shape, as the core asks it, and merges what comes back. Free of the window, so that it can be tested.
 
-import type { AtReachSpot, BarReach, Design, DesignRegion, ReachSpot, ReachStretch, ShapeCut, Task, Tool } from "../core/types";
+import type { AtReachSpot, BarReach, Design, DesignRegion, ReachSpot, ReachStretch, ShapeCut, Side, Step, Task, Tool } from "../core/types";
+import { linesOf } from "./arrange";
 import { lieOfAngle } from "../model/lie";
 import { laidPlace } from "../model/asLies";
 import { coreAngle } from "../model/slant";
@@ -75,22 +76,64 @@ export function labelRows(bands: readonly Band[], charWidth: number, gap: number
 /** True where the bar lies with the face its drawing is of up or down, so that the drawing's Y is a place across the bar. */
 export const flatOrOver = (angle: number): boolean => coreAngle(angle) === 0 || coreAngle(angle) === 180;
 
-/** How far the tool's middle goes from a shape's outline: outward where more than 0. */
-function off(task: Task, tool: Tool): number | null {
+/**
+ * How far the tool's middle goes from a shape's outline, outward where more than 0: never nearer the outline than the build lets it
+ * go. `side`: the side this shape's cut is on. `allowance`: what a roughing pass stays further out by.
+ */
+function off(task: Task, tool: Tool, side: Side | undefined, allowance: number): number {
   const r = tool.diameter / 2;
-  switch (task.type) {
-    case "pocket":
-    case "drill":
-    case "thread":
-      return -r;
-    case "contour":
-      return task.side === "outside" ? r : task.side === "inside" ? -r : 0;
-    case "facing":
-      return 0;
-    default:
-      // A chamfer's depth is its bit's: it is not asked here.
-      return null;
-  }
+  if (task.type !== "contour") return -r;
+  // A V-bit's and a ball's groove is narrower than the bit: the outline itself covers where its middle goes inside.
+  const grooves = tool.kind === "v_bit" || tool.kind === "ball_end";
+  if (side === "outside") return r + Math.max(0, allowance);
+  return side === "inside" && !grooves ? -r : 0;
+}
+
+/** How deep a drill's point goes below where it cuts its full width, as the core's `drill_point`: 0 for any other bit. */
+export const drillPoint = (tool: Tool): number => (tool.kind === "drill" ? tool.diameter / 2 / Math.tan((((tool.tipAngle ?? 118) / 2) * Math.PI) / 180) : 0);
+
+/** How deep the build takes the tool's tip for a cut, mm below the surface; null where the cut has no depth of its own. */
+function tipDepth(task: Task, tool: Tool, cut: ShapeCut, throughDepth: number): number | null {
+  const base = cut.end ?? cut.depth ?? (cut.through ? throughDepth : null);
+  if (base === null || task.type !== "drill") return base;
+  // Of a part's hole the point is added to whatever it ends at: never less than what is drilled.
+  const full = !!task.fromModel || cut.through || task.depthOf === "full_width";
+  return full ? base + drillPoint(tool) : base;
+}
+
+/** Why the shapes of this step are not marked at all, in a few words; null where they are. */
+export function notMarked(task: Task, angle: number): string | null {
+  if (task.type === "chamfer") return "Chamfers are not marked.";
+  if (task.type === "thread") return "Threads are not marked.";
+  if (task.type === "vcarve" || task.type === "flat") return "Inlays are not marked.";
+  if (task.type === "pocket" && task.fromModel?.toModel) return "A pocket down to the part is not marked.";
+  return flatOrOver(angle) ? null : `Not marked with the bar at ${fmt(coreAngle(angle))}°.`;
+}
+
+/** A pocket of a part's outline that runs out past an open edge into the waste round it, which the drawing does not hold. */
+function runsOut(task: Task, region: DesignRegion): boolean {
+  const feature = region.feature;
+  return task.type === "pocket" && !!task.fromModel && (task.fromModel.margin ?? 6) > 0 && feature?.kind === "outline" && !!feature.areas?.some((area) => area.open);
+}
+
+/** What is said of the shapes of the step left unmarked among marked ones; null where none is. */
+export function leftOut(design: Design, task: Task, cuts: readonly ShapeCut[]): string | null {
+  const out = cuts.filter((cut) => {
+    const region = design.regions.find((r) => r.id === cut.shape);
+    return !region || runsOut(task, region);
+  });
+  if (out.length === 0) return null;
+  return `${out.length === 1 ? `Shape ${out[0].shape} is` : `Shapes ${out.map((c) => c.shape).join(", ")} are`} not marked: cut past the part's open edges.`;
+}
+
+/** How far beyond the rectangle round its shapes a facing reaches, as the core's `facing_margin`. */
+export function facingMargin(steps: readonly Step[], step: Step): number {
+  if (step.task.type !== "facing") return 0;
+  if (!step.task.marginAuto) return step.task.margin;
+  const margins = steps
+    .filter((other) => other.regionIds.some((id) => step.regionIds.includes(id)))
+    .flatMap((other) => (other.task.type === "vcarve" ? [other.task.plugMargin] : other.task.type === "flat" && other.task.insertStyle === "backer" ? [other.task.insertMargin] : []));
+  return margins.length > 0 ? Math.max(...margins) : step.task.margin;
 }
 
 export interface ShapeSpot {
@@ -118,8 +161,8 @@ const span = (from: number, size: number, by: number): [number, number] => (size
 
 /**
  * What to ask the core of each of a step's shapes: where the tool's middle goes, along the bar and across it in the frame it is cut
- * in there, and how deep, as the core's cuts say. A cut right through goes `throughDepth` deep. Empty at an angle where the drawing's
- * Y is no place across the bar.
+ * in there, and how deep, as the core's cuts say and as the build goes past them (a drill's point, a facing's rectangle, a roughing
+ * pass). Nothing for a step `notMarked` gives words for, nor for a shape `leftOut` names.
  */
 export function shapeSpots(of: {
   design: Design;
@@ -130,31 +173,50 @@ export function shapeSpots(of: {
   plan: [number, number];
   angle: number;
   throughDepth: number;
+  /** The step's shapes, the margin of a facing and the finishing allowance of a contour: left out, the cuts' own and none. */
+  regionIds?: number[];
+  margin?: number;
+  allowance?: number;
 }): ShapeSpot[] {
   const { design, task, tool, cuts, plan, angle, throughDepth } = of;
-  const by = off(task, tool);
-  if (by === null || !flatOrOver(angle)) return [];
+  if (notMarked(task, angle) !== null) return [];
   const lie = lieOfAngle(angle);
+  const ids = of.regionIds ?? cuts.map((c) => c.shape);
+  // An open line has no inside and no outside: with one among them the whole contour runs on the line.
+  const onLine = task.type === "contour" && linesOf(design, ids).length > 0;
+  const turned = (box: Box): Box => (coreAngle(angle) === 180 ? laidPlace(lie, plan, box) : box);
   const out: ShapeSpot[] = [];
+  const push = (shape: number, box: Box, by: number, depth: number) => {
+    // A drill goes to the middle of its hole.
+    const [from, to] = task.type === "drill" ? [box.x + box.width / 2, box.x + box.width / 2] : span(box.x, box.width, by);
+    const across: [number, number] = task.type === "drill" ? [box.y + box.height / 2, box.y + box.height / 2] : span(box.y, box.height, by);
+    out.push({ shape, spot: { from, to, across, depth } });
+  };
+  if (task.type === "facing") {
+    // One rectangle is cut, round all the shapes, the margin beyond it.
+    const boxes = design.regions.filter((r) => ids.includes(r.id)).map((r) => boxOfRing(design, r, r.outer));
+    const depth = Math.max(...cuts.map((c) => c.depth ?? (c.through ? throughDepth : 0)));
+    if (boxes.length === 0 || cuts.length === 0) return [];
+    const margin = of.margin ?? task.margin;
+    const beyond = task.stop === "inside" ? -tool.diameter / 2 : task.stop === "past" ? (task.stopPast ?? 0) : 0;
+    const [x, y] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
+    const rect = { x: x - margin, y: y - margin, width: Math.max(...boxes.map((b) => b.x + b.width)) - x + 2 * margin, height: Math.max(...boxes.map((b) => b.y + b.height)) - y + 2 * margin };
+    for (const cut of cuts) push(cut.shape, turned(rect), beyond, depth);
+    return out;
+  }
   for (const cut of cuts) {
     const region = design.regions.find((r) => r.id === cut.shape);
-    if (!region || cut.nothingToCut !== undefined) continue;
-    const ask = (ring: readonly [number, number][], depth: number) => {
-      let box = boxOfRing(design, region, ring as [number, number][]);
-      if (coreAngle(angle) === 180) box = laidPlace(lie, plan, box);
-      // A drill goes to the middle of its hole.
-      const [from, to] = task.type === "drill" ? [box.x + box.width / 2, box.x + box.width / 2] : span(box.x, box.width, by);
-      const across: [number, number] = task.type === "drill" ? [box.y + box.height / 2, box.y + box.height / 2] : span(box.y, box.height, by);
-      out.push({ shape: cut.shape, spot: { from, to, across, depth } });
-    };
+    if (!region || cut.nothingToCut !== undefined || runsOut(task, region)) continue;
+    const side = onLine ? "on" : (cut.side ?? (task.type === "contour" ? task.side : undefined));
+    const ask = (ring: readonly [number, number][], depth: number) => push(cut.shape, turned(boxOfRing(design, region, ring as [number, number][])), off(task, tool, side, of.allowance ?? 0), depth);
     const levels = cut.levels ? levelsOf(region) : [];
     if (levels.length > 0) {
       for (const level of cut.levels!) {
         const area = levels.find((a) => a.key === level.key);
-        if (area && level.nothingToCut === undefined) ask(area.outer, level.depth);
+        if (level.nothingToCut === undefined) ask(area?.outer ?? region.outer, level.depth);
       }
     } else {
-      const depth = cut.depth ?? (cut.through ? throughDepth : null);
+      const depth = tipDepth(task, tool, cut, throughDepth);
       if (depth !== null) ask(region.outer, depth);
     }
   }
@@ -178,7 +240,7 @@ export interface Said {
 const NOTHING_SAID: Said = { marked: [], line: null, detail: null };
 
 /** What a core's answer says of the step: the shapes refused where they lie, or why no step is cut on the bar at all. */
-export function said(reach: BarReach, asked: readonly ShapeSpot[], answers: readonly AtReachSpot[] = reach.spots): Said {
+export function said(reach: BarReach, asked: readonly ShapeSpot[], answers: readonly AtReachSpot[] = reach.spots, bit?: string): Said {
   // No step is cut on the bar at all: every shape would be refused in this one line, wherever it lies.
   if (reach.refused !== null) return { marked: [], line: shortLine(reach.refused), detail: reach.refused };
   const refused = asked.flatMap((one, i) => (answers[i] && answers[i].refused.length > 0 ? [{ shape: one.shape, answer: answers[i] }] : []));
@@ -192,7 +254,19 @@ export function said(reach: BarReach, asked: readonly ShapeSpot[], answers: read
   if (need !== null && reach.stickOut !== null && need > reach.stickOut) {
     out = reach.most !== null && need > reach.most + 1e-9 ? ` It needs ${fmt(need)} mm out; this bit can be ${fmt(down(reach.most))} at most.` : ` Stick it out ${fmt(need)} mm.`;
   }
-  const which = marked.length === 1 ? `Shape ${marked[0]}` : `Shapes ${marked.join(", ")}`;
+  const which = `${marked.length === 1 ? `Shape ${marked[0]}` : `Shapes ${marked.join(", ")}`}${bit === undefined ? "" : ` with ${bit}`}`;
   const uncut = refused.some((r) => r.answer.uncutBar) ? " Counted over the bar as no step has cut it." : "";
   return { marked, line: `${which}: ${shortLine(refused[0].answer.refused[0])}${out}`, detail: `${lines.join(" ")}${uncut}` };
+}
+
+/** The overlay's lines, one fact each: how far out the bit is counted, what N is where no cutting length is typed, the shapes. */
+export function toldFacts(reach: BarReach | null, told: { said: Said; also: readonly string[]; note: string | null }): string[] {
+  const bar = reach !== null && reach.refused === null;
+  return [
+    bar && reach.stickOut !== null ? `Counted with the bit out ${fmt(down(reach.stickOut))} mm, the most a file lets it.` : null,
+    bar && reach.cuttingLength === null ? "Cutting length not typed: N is the room, not what it cuts." : null,
+    told.said.line,
+    ...told.also,
+    told.note,
+  ].filter((line): line is string => line !== null);
 }

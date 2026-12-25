@@ -30,6 +30,9 @@
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+.reach-told p {
+  margin: 0;
+}
 .reach-told.bad {
   color: var(--danger);
   background: var(--danger-soft);

@@ -6,12 +6,15 @@ import { coreWords } from "../agent/axis";
 import { barAngle } from "./axisTurn";
 import { resolveTool, stepSetup, stepToolIds } from "./model";
 import { reachAsk } from "./reachBit";
-import { flatOrOver, said, shapeSpots, shortLine, type Said, type ShapeSpot } from "./reachBands";
+import { facingMargin, leftOut, notMarked, said, shapeSpots, shortLine, type Said, type ShapeSpot } from "./reachBands";
 
 export interface ReachQuestion {
   project: Project;
   step: Step;
+  /** The bit the bands are of. */
   tool: Tool;
+  /** All of the step's bits, each of which the shapes are checked for. */
+  all: Tool[];
   /** What the bar is turned to as the step is cut, degrees. */
   angle: number;
 }
@@ -28,7 +31,7 @@ export function questionOf(project: Project, stepId: string | null, tools: Tool[
   const own = stepToolIds(step).flatMap((id) => resolveTool(id, tools, project) ?? []);
   const tool = own.find((t) => t.id === chosen) ?? own[0];
   if (!tool) return { words: "Choose the step's tool to see how deep it reaches." };
-  return { question: { project, step, tool, angle: barAngle(project.steps, at) }, tools: own };
+  return { question: { project, step, tool, all: own, angle: barAngle(project.steps, at) }, tools: own };
 }
 
 /** The calls of the core the answer is made of. */
@@ -41,45 +44,77 @@ export interface ReachAnswer {
   reach: BarReach | null;
   spots: ShapeSpot[];
   said: Said;
+  /** What the step's other bits are refused, a line each. */
+  also: string[];
+  /** What is not marked and why, so that no mark is not read as "fits". */
+  note: string | null;
 }
 
 const words = (e: unknown) => coreWords(e instanceof Error ? e.message : String(e));
 
 export async function askReach(core: ReachCore, question: ReachQuestion): Promise<ReachAnswer> {
-  const { project, step, tool, angle } = question;
-  const none = (line: string, detail = line): ReachAnswer => ({ reach: null, spots: [], said: { marked: [], line, detail } });
+  const { project, step, tool, all, angle } = question;
+  const none = (line: string, detail = line): ReachAnswer => ({ reach: null, spots: [], said: { marked: [], line, detail }, also: [], note: null });
+  const whole = notMarked(step.task, angle);
   // Shapes the core cannot say the cuts of are not marked, and the line says so: the bands are still the bit's.
   let cuts: ShapeCut[] = [];
   let unchecked: string | null = null;
-  try {
-    const got = await core.cuts(project, step.id);
-    if (got && "cuts" in got) cuts = got.cuts;
-    else if (got) unchecked = got.refused.join(" ");
-  } catch (e) {
-    unchecked = words(e);
+  if (whole === null) {
+    try {
+      const got = await core.cuts(project, step.id);
+      if (got && "cuts" in got) cuts = got.cuts;
+      else if (got) unchecked = got.refused.join(" ");
+    } catch (e) {
+      unchecked = words(e);
+    }
   }
   const design: Design | null = project.design;
   const thickness = project.base.thickness;
-  const spots = design
-    ? shapeSpots({
-        design,
-        task: step.task,
-        tool,
-        cuts,
-        plan: [design.width * design.scale, design.height * design.scale],
-        angle,
-        throughDepth: thickness + stepSetup(step, project).throughCut,
-      })
-    : [];
+  const setup = stepSetup(step, project);
+  const spotsFor = (bit: Tool) =>
+    design
+      ? shapeSpots({
+          design,
+          task: step.task,
+          tool: bit,
+          cuts,
+          plan: [design.width * design.scale, design.height * design.scale],
+          angle,
+          throughDepth: thickness + setup.throughCut,
+          regionIds: step.regionIds,
+          margin: facingMargin(project.steps, step),
+          allowance: setup.finishAllowance,
+        })
+      : [];
   // The bar's picture asks the same, without the shapes' places.
-  const ask = reachAsk(project, tool, project.steps.indexOf(step), spots.length > 0 ? { spots: spots.map((s) => s.spot) } : {});
+  const at = project.steps.indexOf(step);
+  const askFor = (bit: Tool, spots: ShapeSpot[]) => core.reach(project, reachAsk(project, bit, at, spots.length > 0 ? { spots: spots.map((s) => s.spot) } : {}));
+  const spots = spotsFor(tool);
   try {
-    const reach = await core.reach(project, ask);
+    const reach = await askFor(tool, spots);
     if (!reach) return none("There is no drawing to say how long the bar is.");
     let told = said(reach, spots);
-    if (told.line === null && unchecked !== null) told = { marked: [], line: `Shapes are not checked: ${shortLine(unchecked)}`, detail: unchecked };
-    else if (told.line === null && !flatOrOver(angle)) told = { marked: [], line: "Shapes are checked with the bar at 0 or 180 only.", detail: null };
-    return { reach, spots, said: told };
+    if (reach.refused === null && unchecked !== null && told.line === null) told = { marked: [], line: `Shapes are not checked: ${shortLine(unchecked)}`, detail: unchecked };
+    const also: string[] = [];
+    let note = whole ?? (design ? leftOut(design, step.task, cuts) : null);
+    if (reach.refused === null) {
+      for (const bit of all.filter((t) => t.id !== tool.id)) {
+        const its = spotsFor(bit);
+        if (its.length === 0) continue;
+        const got = await askFor(bit, its);
+        const more = got && got.refused === null ? said(got, its, got.spots, bit.name) : null;
+        if (!got || got.refused !== null) note = `Shapes are not checked for ${bit.name}.`;
+        if (!more || more.line === null) continue;
+        const marked = [...new Set([...told.marked, ...more.marked])].sort((a, b) => a - b);
+        const detail = [told.detail, more.detail].filter(Boolean).join(" ");
+        if (told.line === null) told = { marked, line: more.line, detail };
+        else {
+          told = { ...told, marked, detail };
+          also.push(more.line);
+        }
+      }
+    }
+    return { reach, spots, said: told, also, note };
   } catch (e) {
     const line = words(e);
     return none(shortLine(line), line);

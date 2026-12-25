@@ -20,12 +20,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { initial } from "../state/store";
 import { ReachBandsLayer, ReachSwitch, useReach, type Reach } from "./ReachBands";
 import type { Design } from "../core/types";
+import { noteStepOpen } from "../state/reachBit";
 
 const design: Design = { sourceName: "", width: 100, height: 20, scale: 1, mirror: false, regions: [] };
 const stretch = (from: number, to: number, cuts: number) => ({ from, to, deepest: cuts, cuts, boundBy: "axis" as const, toTheAxis: null, why: null });
 const answered = {
   on: true,
-  answer: { reach: { stretches: [stretch(10, 30, 4), stretch(30, 90, 10)] }, spots: [], said: { marked: [2], line: null, detail: null } },
+  answer: { reach: { stretches: [stretch(10, 30, 4), stretch(30, 90, 10)] }, spots: [], said: { marked: [2], line: null, detail: null }, also: [], note: null },
 } as unknown as Reach;
 const layer = (reach: Reach, changing = false) =>
   renderToStaticMarkup(<svg><ReachBandsLayer reach={reach} design={design} pixel={0.5} laid={null} pathOf={(id) => `M${id} 0Z`} changing={changing} /></svg>);
@@ -69,5 +70,21 @@ describe("the reach's switch", () => {
 
   it("says a step is to be open when on", () => {
     expect(draw("axis", true)).toContain("Open a step to see how deep its bit reaches.");
+  });
+});
+
+describe("the bands through Edit", () => {
+  it("stay those of the step last open, named, though no step is open", () => {
+    const step = { id: "s", name: "Pocket 1", regionIds: [], task: { type: "pocket", clearingToolIds: ["m"] } };
+    const project = { ...initial.project, base: { ...initial.project.base, held: "axis" as const }, steps: [step], tools: [{ id: "m", name: "Six" }] };
+    noteStepOpen(project.id, "s", ["m"]);
+    seen.shown = true;
+    seen.app = { activeStepId: null, arranging: true, project, tools: [] };
+    function Page() {
+      return <ReachSwitch reach={useReach(true)} />;
+    }
+    const out = renderToStaticMarkup(<Page />);
+    expect(out).toContain("<b>Pocket 1</b>");
+    expect(out).toContain("Six");
   });
 });

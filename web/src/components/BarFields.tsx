@@ -154,10 +154,12 @@ function BarSide() {
   const held = useMaterialHeld();
   const { project } = useApp();
   const reach = useReachShown();
-  const picture = held && heldPicture(held, project.base.thickness);
+  // With a reach shown the bar is drawn as it lies for it, so that the shading starts at its surface.
+  const seen = reach.reach ? 2 * reach.reach.axisDepth : undefined;
+  const picture = held && heldPicture(held, project.base.thickness, seen);
   if (!picture) return null;
   // Here X 0 of the core, the bar's end in the chuck, is where the bar is drawn from, and its height stands for how far across it is.
-  const frame = { originX: picture.bar.x, kx: picture.bar.width / (held.length ?? 1), axisY: PICTURE.axis, ky: picture.bar.height / (held.diameter ?? project.base.thickness), font: 11 };
+  const frame = { originX: picture.bar.x, kx: picture.bar.width / (held.length ?? 1), axisY: PICTURE.axis, ky: picture.bar.height / (seen ?? held.diameter ?? project.base.thickness), font: 11 };
   const { chuck, jaws, bar, tailstock, secondChuck } = picture;
   return (
     <>

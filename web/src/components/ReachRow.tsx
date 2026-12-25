@@ -3,7 +3,7 @@
 import { coreWords } from "../agent/axis";
 import { inTwoChucks } from "../state/barBetween";
 import { resolveTool } from "../state/model";
-import { bitShown, pickBit, reachAsk } from "../state/reachBit";
+import { bitShown, countedFor, pickBit, reachAsk } from "../state/reachBit";
 import { reachLayer, reachLine, sentences, type Frame } from "../state/reachLayer";
 import { useApp } from "../state/store";
 import { useBarReach, useBitKept } from "../state/useBarReach";
@@ -22,6 +22,7 @@ export function useReachShown() {
     toolId,
     reach,
     said,
+    counted: countedFor(project, at),
     choose: (id: string | null) => pickBit(project.id, id),
   };
 }
@@ -67,7 +68,7 @@ export function ReachRow({ shown }: { shown: ReachShown }) {
       </label>
       {said && (
         <div className={said.refused ? "hint warn bar-line reach-line" : "hint reach-line"} role="status">
-          {sentences(said.line).map((fact, i, all) => (
+          {[...(said.refused ? [] : [shown.counted]), ...sentences(said.line)].map((fact, i, all) => (
             <p key={fact}>
               {fact} {i === all.length - 1 && said.detail && <Tip entry={{ title: "Reach of this bit", text: said.detail }} />}
             </p>

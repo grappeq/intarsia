@@ -72,6 +72,12 @@ export function reachAsk(project: Project, tool: Tool, at: number, own: Pick<Rea
   };
 }
 
+/** Which step and which lying the bar's picture counts the reach for: the step at `at` (-1: none). */
+export function countedFor(project: Project, at: number): string {
+  const step = project.steps[at];
+  return step ? `For ${step.name}, the bar at ${barAngle(project.steps, at)}°.` : "For no step, the bar at 0°.";
+}
+
 /** A text that changes when the answer may: the bar, the jaws and their tick, the face, the machine, the tool and the step's own numbers. */
 export function reachKey(project: Project, ask: ReachAsk): string {
   return JSON.stringify([project.id, heldKey(project), project.machine, project.setup.safeHeight, ask]);

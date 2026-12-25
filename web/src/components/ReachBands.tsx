@@ -7,7 +7,7 @@ import { core } from "../core/client";
 import type { Design } from "../core/types";
 import { upright, type Matrix } from "../model/asLies";
 import { askReach, questionOf, type ReachAnswer, type ReachCore, type ReachQuestion } from "../state/reachAsked";
-import { bandsOf, labelRows } from "../state/reachBands";
+import { bandsOf, labelRows, toldFacts } from "../state/reachBands";
 import { lastStepOpen, noteStepOpen, pickBit, pickedBit } from "../state/reachBit";
 import { reachView, useReachSwitchedOn } from "../state/reachView";
 import { stepToolIds } from "../state/model";
@@ -87,13 +87,13 @@ export function useReach(flat: boolean): Reach {
 }
 
 const HELP_TEXT =
-  "Across the bar, where the bit's middle cannot go, or goes less deep than in the middle. \"to 6\": it cuts up to 6 mm deep there, below the top of the bar. The edge of the bit reaches half its width further than its middle.";
+  "Across the bar, where the bit's middle cannot go, or goes less deep than in the middle. \"to 6\": up to 6 mm deep there, below the top of the bar. The edge of the bit reaches half its width further than its middle. The outlined shapes are a first look: what holds is the step's own check when its file is made.";
 
 /** The switch, and under it the line of what the open step's shapes meet. */
 export function ReachSwitch({ reach }: { reach: Reach }) {
   if (!reach.offered) return null;
   const said = reach.answer?.said;
-  const line = reach.words ?? said?.line ?? null;
+  const facts = reach.words !== null ? [reach.words] : reach.answer ? toldFacts(reach.answer.reach, reach.answer) : [];
   return (
     <div className="reach-switch">
       <div className="picking-for" role="group" aria-label="Reach">
@@ -117,12 +117,16 @@ export function ReachSwitch({ reach }: { reach: Reach }) {
         {reach.on && reach.tools.length === 1 && <span className="reach-tool">{reach.tools[0].name}</span>}
         {reach.on && <Tip entry={{ title: "Reach", text: HELP_TEXT }} />}
       </div>
-      {reach.on && (line !== null || reach.stepName !== null) && (
-        <p className={`reach-told${said && said.marked.length > 0 ? " bad" : ""}`} role="status">
-          {reach.stepName !== null && <b>{reach.stepName}: </b>}
-          {line}
-          {said?.detail && said.detail !== line && <Tip entry={{ title: "Why", text: said.detail }} />}
-        </p>
+      {reach.on && (facts.length > 0 || reach.stepName !== null) && (
+        <div className={`reach-told${said && said.marked.length > 0 ? " bad" : ""}`} role="status">
+          {reach.stepName !== null && <b>{reach.stepName}</b>}
+          {facts.map((fact) => (
+            <p key={fact}>
+              {fact}
+              {fact === said?.line && said.detail && said.detail !== fact && <Tip entry={{ title: "Why", text: said.detail }} />}
+            </p>
+          ))}
+        </div>
       )}
     </div>
   );

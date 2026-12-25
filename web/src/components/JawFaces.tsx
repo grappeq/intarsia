@@ -123,6 +123,8 @@ export function JawBar() {
     const input: PictureInput = {
       jaws: of,
       half,
+      // The whole bar is drawn as it lies for the reach shown; a face's picture stays as the jaws grip it.
+      seen: chuckOnly ? undefined : reach.reach?.axisDepth,
       free,
       said: number !== null,
       clearance,

@@ -168,7 +168,7 @@ export function reachLine(reach: BarReach, twoChucks: boolean): ReachLine | null
   const stuck = reach.stickOut === null ? "It" : `Sticking out ${mm(depth(reach.stickOut))}, it`;
   const sentences = [edges === null ? `${stuck} has room for ${said}.` : `${stuck} cuts ${said}.`];
   if (edges === null) sentences.push("How long its cutting edges are is not known, so nor is how deep it cuts.");
-  else if (bounds.includes("cuttingLength")) sentences.push(`Its cutting edges are ${mm(edges)} long.`);
+  else if (bounds.includes("cuttingLength")) sentences.push(`Its cutting edges are ${mm(depth(edges))} long.`);
   if (bounds.includes("shank")) sentences.push("Its shank is wider than the bit.");
   const need = reach.toTheAxis === null ? null : out(reach.toTheAxis);
   if (need !== null) {
