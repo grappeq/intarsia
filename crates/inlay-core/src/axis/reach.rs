@@ -27,7 +27,7 @@
 use serde::Serialize;
 
 use super::reach_bounds::{cuts, Bound, BoundBy, OverTheBar};
-use super::{far_end, jaws_words, refused, said, swept, Angle, InFile, Places};
+use super::{far_end, jaws_words, refused, said, swept, Angle, HoleOnBar, InFile, Places};
 use crate::build::{cutting_length, goes_through, kept_off, of_a_cut, of_a_hole, right_through};
 use crate::gcode::{AtTop, Interpreted, Segment};
 use crate::project::{Machine, Project};
@@ -402,18 +402,24 @@ pub fn reach(project: &Project, ask: &ReachAsk) -> Option<Reach> {
 /// what a step that makes it is refused in: how far the bit of `ask` is said to
 /// stick out is not asked there. None on the bed, and with no drawing.
 pub fn at_a_spot(project: &Project, ask: &ReachAsk, spot: Spot) -> Option<AtSpot> {
-    at(project, ask, spot, false)
+    at(project, ask, spot, None)
 }
 
 /// As [`at_a_spot`], of a hole of a drilling ([`super::drilled_on_bar`]): of a
 /// drill they are one, and a flat end mill standing in for one is held to what a
 /// drilling refuses it in, not a pocket. It is taken to start at the surface:
 /// one that starts lower may be cut where it is refused so.
-pub fn at_a_hole(project: &Project, ask: &ReachAsk, hole: Spot) -> Option<AtSpot> {
-    at(project, ask, hole, true)
+///
+/// What the build of its step refuses it in ([`HoleOnBar::refused`]) is said
+/// first, after what keeps every step off the bar, and is then all that is said,
+/// as the build stops there; `uncut_bar` is false of it. How far the bit must
+/// stick out is said all the same, None where no tool goes.
+pub fn at_a_hole(project: &Project, ask: &ReachAsk, hole: &HoleOnBar) -> Option<AtSpot> {
+    at(project, ask, hole.spot, Some(&hole.refused))
 }
 
-fn at(project: &Project, ask: &ReachAsk, spot: Spot, hole: bool) -> Option<AtSpot> {
+/// `hole`: the cut is a hole of a drilling, whose build refuses it in these.
+fn at(project: &Project, ask: &ReachAsk, spot: Spot, hole: Option<&[String]>) -> Option<AtSpot> {
     let over = match over(project, ask)? {
         Ok(over) => over,
         Err(why) => return Some(AtSpot { stick_out: None, refused: vec![why], uncut_bar: false }),
@@ -426,7 +432,10 @@ fn at(project: &Project, ask: &ReachAsk, spot: Spot, hole: bool) -> Option<AtSpo
     // jaws not ticked, say: no step is cut, whatever it cuts.
     let mut of_step: Vec<String> = refused::of_the_bar(project).into_iter().collect();
     if of_step.is_empty() {
-        of_step = over.too_deep(spot, hole);
+        of_step.extend(hole.into_iter().flatten().cloned());
+    }
+    if of_step.is_empty() {
+        of_step = over.too_deep(spot, hole.is_some());
     }
     if of_step.is_empty() {
         let tools = std::slice::from_ref(&over.tool);

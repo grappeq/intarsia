@@ -89,7 +89,8 @@ pub(crate) fn cutting_length(tool: &Tool) -> Option<f64> {
 /// drilling, all from the surface down on a stock `thickness` thick no step has
 /// cut. `through`: it goes right through the stock on purpose, which a drill may
 /// and a ball end mill and a V-bit do not. `stands`: how deep below the surface
-/// the highest material is within so far of the tool's middle, mm. Nothing is said of a chamfer or a thread.
+/// the highest material is within so far of the tool's middle, mm. Nothing is
+/// said of a chamfer or a thread.
 pub(crate) fn of_a_cut(tool: &Tool, depth: f64, thickness: f64, through: bool, stands: impl Fn(f64) -> f64) -> Vec<String> {
     let past = (depth >= thickness && groove_kind(tool.kind).is_some()).then(|| past_the_stock(depth, thickness, Some(tool), true));
     match tool.kind {

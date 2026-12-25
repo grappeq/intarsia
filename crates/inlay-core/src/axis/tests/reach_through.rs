@@ -49,10 +49,11 @@ fn as_the_drilling_says(lies: Lies, far: Far, out: f64) -> [usize; 4] {
         for x in [17.0, 18.5, 24.0, 41.0, 80.0, 118.0, 144.0, 146.0] {
             let what = format!("{lies:?} {far:?} {out} {name} {x}");
             let p = drilled(&base, lies, triangle([x, y], 9.0), serde_json::json!({}), tool.clone());
-            let hole = the_hole(&p);
+            let one = the_hole(&p);
+            let hole = one.spot;
             assert!(hole.through && hole.depth > thick, "{what}");
             let ask = as_the_step(&p, "cut", &ask(&p, 0.0)).unwrap();
-            let got = at_a_hole(&p, &ask, hole).unwrap();
+            let got = at_a_hole(&p, &ask, &one).unwrap();
             let (want, least) = list_says(&p);
             // A drill wider than the collet lets it into its hole, and is asked all
             // of the depth all the same (`reach_bounds`): never less than its step.
@@ -126,7 +127,7 @@ through! {
 fn through_and_not_through_are_not_the_same() {
     let base = bar_of(Lies::Flat, Far::Chuck, TIP, 62.0);
     let p = drilled(&base, Lies::Flat, triangle([80.0, 18.0], 9.0), serde_json::json!({}), bit(62.0));
-    let (hole, ask) = (the_hole(&p), ask(&p, 0.0));
+    let (hole, ask) = (the_hole(&p).spot, ask(&p, 0.0));
     let got = at_a_spot(&p, &ask, hole).unwrap();
     assert!(got.refused.is_empty() && !got.uncut_bar, "{got:?}");
     let not = at_a_spot(&p, &ask, Spot { through: false, ..hole }).unwrap();
@@ -145,11 +146,11 @@ fn through_and_not_through_are_not_the_same() {
 fn what_only_the_whole_depth_asks_is_said() {
     let long = bar_of(Lies::Flat, Far::Chuck, TIP, 62.0);
     let p = drilled(&long, Lies::Flat, triangle([24.0, 18.0], 9.0), serde_json::json!({}), bit(62.0));
-    let needs = at_a_hole(&p, &ask(&p, 0.0), the_hole(&p)).unwrap().stick_out.unwrap();
+    let needs = at_a_hole(&p, &ask(&p, 0.0), &the_hole(&p)).unwrap().stick_out.unwrap();
     for (out, refused) in [(needs, false), (needs - 0.5, true)] {
         let base = bar_of(Lies::Flat, Far::Chuck, TIP, out);
         let p = drilled(&base, Lies::Flat, triangle([24.0, 18.0], 9.0), serde_json::json!({}), bit(out));
-        let (hole, ask) = (the_hole(&p), ask(&p, 0.0));
+        let (hole, ask) = (the_hole(&p).spot, ask(&p, 0.0));
         let short = at_a_spot(&p, &ask, Spot { through: false, depth: 16.019, ..hole }).unwrap();
         assert!(short.refused.is_empty(), "{short:?}");
         let got = at_a_spot(&p, &ask, hole).unwrap();

@@ -54,10 +54,10 @@ pub(super) fn holes(p: &Project, id: &str) -> Vec<HoleOnBar> {
     drilled_on_bar(p, id, tool).unwrap().unwrap()
 }
 
-pub(super) fn the_hole(p: &Project) -> Spot {
+pub(super) fn the_hole(p: &Project) -> HoleOnBar {
     let all = holes(p, "cut");
     let [one] = all.as_slice() else { panic!("{all:?}") };
-    one.spot
+    one.clone()
 }
 
 /// The holes are where the file goes down, as deep as it does.
@@ -153,7 +153,7 @@ fn another_tool_has_its_own_point() {
     let ball = Tool { kind: ToolKind::BallEnd, name: "Ball".into(), ..bit(62.0) };
     let mut own = p.clone();
     own.tools[0] = Tool { cutting: p.tools[0].cutting.clone(), ..ball.clone() };
-    assert_eq!(drilled_on_bar(&p, "cut", &ball).unwrap().unwrap_err(), build(&own, "cut", Part::Pocket).unwrap_err());
+    assert_eq!(drilled_on_bar(&p, "cut", &ball).unwrap().unwrap()[0].refused, build(&own, "cut", Part::Pocket).unwrap_err());
 }
 
 /// 6 are kept from the jaws' tips to the tool's middle: 4 of the collet and 2.
@@ -171,7 +171,7 @@ fn a_hole_by_the_jaws_is_free_on_its_own_side_of_the_wall() {
     ] {
         for task in [serde_json::json!({ "depth": 7.0 }), serde_json::json!({})] {
             let p = drilled(&base, Lies::Flat, triangle([x, 14.0], long), task, bit(62.0));
-            let got = at_a_hole(&p, &as_the_step(&p, "cut", &ask(&p, 0.0)).unwrap(), the_hole(&p)).unwrap();
+            let got = at_a_hole(&p, &as_the_step(&p, "cut", &ask(&p, 0.0)).unwrap(), &the_hole(&p)).unwrap();
             assert_eq!(got.refused, list_says(&p).0, "{x}");
             assert_eq!((got.refused.is_empty(), got.stick_out.is_some()), (free, free), "{x}: {got:?}");
             assert!(free || got.refused[0].contains(whose), "{got:?}");
@@ -197,9 +197,10 @@ fn each_shape_has_its_hole() {
     near(all[0].spot.from, 90.0);
 }
 
-/// Depths the material does not take: the build's own lines.
+/// Depths the material does not take: the build's own lines, of the hole at its
+/// place. A step that holds no shape of its side has no place to say.
 #[test]
-fn holes_that_cannot_be_said_have_the_steps_lines() {
+fn holes_that_are_refused_have_the_steps_lines() {
     let base = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 62.0);
     for task in [
         serde_json::json!({ "depth": 16.02 }),
@@ -208,8 +209,9 @@ fn holes_that_cannot_be_said_have_the_steps_lines() {
         serde_json::json!({ "startDepth": 17.0 }),
     ] {
         let p = drilled(&base, Lies::Flat, triangle([64.0, 14.0], 12.0), task, bit(62.0));
-        let lines = drilled_on_bar(&p, "cut", &p.tools[0]).unwrap().unwrap_err();
-        assert_eq!((lines.len(), &lines), (1, &build(&p, "cut", Part::Pocket).unwrap_err()));
+        let hole = the_hole(&p);
+        assert_eq!((hole.refused.len(), &hole.refused), (1, &build(&p, "cut", Part::Pocket).unwrap_err()));
+        near(hole.spot.from, 64.0);
     }
     // Drawn shapes at a slant.
     let mut p = drilled(&base, Lies::Flat, triangle([64.0, 14.0], 12.0), serde_json::json!({}), bit(62.0));
@@ -224,7 +226,7 @@ fn a_bar_no_step_is_cut_on_has_its_holes() {
     let base = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 62.0);
     let mut p = drilled(&base, Lies::Flat, triangle([64.0, 14.0], 12.0), serde_json::json!({}), Tool { flute_length: Some(9.0), ..bit(62.0) });
     let place = the_hole(&p);
-    let said = |p: &Project| at_a_hole(p, &ask(p, 0.0), the_hole(p)).unwrap().refused;
+    let said = |p: &Project| at_a_hole(p, &ask(p, 0.0), &the_hole(p)).unwrap().refused;
     assert_eq!(said(&p), build(&p, "cut", Part::Pocket).unwrap_err());
     p.base.held.bar_mut().unwrap().jaws_checked = None;
     assert_eq!(the_hole(&p), place);

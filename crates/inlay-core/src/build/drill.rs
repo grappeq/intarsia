@@ -16,6 +16,79 @@ struct ModelHole {
     through: bool,
 }
 
+impl ModelHole {
+    /// What refuses `tool`, wider than the hole, which cuts into the part round it.
+    fn too_wide(&self, tool: &Tool) -> Option<String> {
+        use crate::heights::{capital, shapes_named};
+        (tool.diameter > self.diameter + HOLE_SIZE_TOLERANCE).then(|| {
+            format!(
+                "{} a hole {} mm wide, and \"{}\" is {} mm: it would cut into the part round it. Choose one no wider than the hole.",
+                capital(&shapes_named(&self.shapes, "is", "are")),
+                cents(self.diameter),
+                tool.name,
+                num(tool.diameter)
+            )
+        })
+    }
+
+    /// What the cutting edges of `tool` have to reach, as a drawn drilling
+    /// holds them: a drill's from where it starts to feed, `clearance` above the
+    /// start, an end mill's the whole depth.
+    fn reach(&self, tool: &Tool, clearance: f64) -> f64 {
+        if tool.kind == ToolKind::FlatEnd {
+            self.bottom
+        } else {
+            self.bottom - (self.start - clearance).max(0.0)
+        }
+    }
+
+    /// What refuses the hole where the edges of `tool` are too short for it.
+    fn past_the_edges(&self, tool: &Tool, clearance: f64) -> Option<String> {
+        use crate::heights::{capital, shapes_named};
+        let reach = self.reach(tool, clearance);
+        let flutes = tool.flute_length.filter(|flutes| reach > *flutes)?;
+        Some(format!(
+            "{} drilled {} mm deep{}, but the cutting edges of \"{}\" are only {} mm long.",
+            capital(&shapes_named(&self.shapes, "is", "are")),
+            cents(self.bottom),
+            if reach < self.bottom {
+                format!(", {} mm of it below where the drill starts to feed", cents(reach))
+            } else {
+                String::new()
+            },
+            tool.name,
+            num(flutes)
+        ))
+    }
+
+    /// And where the shank of a drill, wider than it drills, would go into it.
+    fn past_the_neck(&self, tool: &Tool, clearance: f64) -> Option<String> {
+        use crate::heights::{capital, shapes_named};
+        let neck = neck_of(tool).filter(|neck| self.reach(tool, clearance) > *neck)?;
+        Some(format!(
+            "{} drilled {} mm deep, but \"{}\" is as wide as its shank, {} mm, from {} mm up.",
+            capital(&shapes_named(&self.shapes, "is", "are")),
+            cents(self.bottom),
+            tool.name,
+            num(tool.shank_diameter),
+            num(neck)
+        ))
+    }
+}
+
+/// To the hundredth, as a drilling's lengths are said.
+fn cents(v: f64) -> String {
+    num((v * 100.0).round() / 100.0)
+}
+
+/// How far over its tip a drill is as wide as its shank, where that is wider
+/// than it drills: from the shoulder up, or from its cutting edges where that
+/// is not typed. None of a drill no wider there, and of an end mill.
+fn neck_of(tool: &Tool) -> Option<f64> {
+    let wider = tool.kind == ToolKind::Drill && tool.shank_diameter > tool.diameter + 1e-9;
+    tool.shoulder_length.or(tool.flute_length).filter(|_| wider)
+}
+
 /// The holes of a drilling tied to the model, worked out for a tool.
 #[derive(Default)]
 struct ModelHoles {
@@ -24,8 +97,8 @@ struct ModelHoles {
     flat_with_a_drill: Vec<u32>,
     /// What is said of a shape, and whether it is worth checking.
     said: Vec<(bool, String)>,
-    /// Why a shape is not drilled, which refuses the step.
-    refused: Vec<String>,
+    /// The shapes that are not drilled, each with why, which refuses the step.
+    refused: Vec<DrilledHole>,
 }
 
 /// Where `tool` drills the shapes `shapes` of `step`, tied to the model, and
@@ -59,7 +132,6 @@ fn model_holes(project: &Project, step: &Step, shapes: &[TiedShape], tool: &Tool
     let thickness = project.base.thickness;
     let leave = step.from_model.as_ref().map_or(0.0, |f| f.leave);
     let Tip { mill, point } = Tip::of(Some(tool));
-    let cents = |v: f64| num((v * 100.0).round() / 100.0);
     // To a thousandth, upwards, as the file is written: rounded there a cut
     // right through could end a hair above what it is said to cut.
     let upwards = |v: f64| (v * 1000.0 - 1e-6).ceil() / 1000.0;
@@ -72,12 +144,13 @@ fn model_holes(project: &Project, step: &Step, shapes: &[TiedShape], tool: &Tool
     let on_the_bottom = |depth: f64| depth >= thickness - crate::heights::ON_THE_BOTTOM;
     for s in shapes {
         let n = s.shape;
+        let not_drilled = |bottom: f64, through: bool, why: String| DrilledHole { shape: n, at: Hole::of(&s.region).at, bottom, through, refused: vec![why] };
         // Said as a tied thread says it: the step is refused, so that no
         // file is written with a hole missing from it.
         let Some(hole) = s.feature.hole else {
-            refused.push(format!(
-                "Shape {n} is a hole whose width the part does not give, so it is not drilled."
-            ));
+            let (bottom, through) = asked_of(&s.cut, thickness, setup.through_cut);
+            let why = format!("Shape {n} is a hole whose width the part does not give, so it is not drilled.");
+            refused.push(not_drilled(bottom, through, why));
             continue;
         };
         let start = s.cut.start;
@@ -116,9 +189,9 @@ fn model_holes(project: &Project, step: &Step, shapes: &[TiedShape], tool: &Tool
             }
             HoleEnd::Flat => {
                 if s.cut.through || on_the_bottom(full) {
-                    refused.push(format!(
+                    refused.push(not_drilled(full, false, format!(
                         "Shape {n} has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."
-                    ));
+                    )));
                     continue;
                 }
                 if !mill {
@@ -132,9 +205,9 @@ fn model_holes(project: &Project, step: &Step, shapes: &[TiedShape], tool: &Tool
                     None => hole.tip.map(|tip| thickness - tip - leave),
                 };
                 if tip.is_some_and(on_the_bottom) || on_the_bottom(full) {
-                    refused.push(format!(
+                    refused.push(not_drilled(tip.unwrap_or(full), false, format!(
                         "Shape {n} ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."
-                    ));
+                    )));
                     continue;
                 }
                 match tip {
@@ -228,12 +301,12 @@ fn model_holes(project: &Project, step: &Step, shapes: &[TiedShape], tool: &Tool
             }
         };
         if bottom <= start + 1e-9 {
-            refused.push(format!(
+            refused.push(not_drilled(bottom, through, format!(
                 "Shape {n} starts {} mm deep, and the {} would go only {} mm deep in it.",
                 cents(start),
                 if mill { "end mill" } else { "drill" },
                 cents(bottom)
-            ));
+            )));
             continue;
         }
         let at = Hole::of(&s.region).at;
@@ -289,23 +362,9 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
     if !ctx.errors.is_empty() || shapes.is_empty() {
         return None;
     }
-    let cents = |v: f64| num((v * 100.0).round() / 100.0);
     let ModelHoles { mut holes, flat_with_a_drill, said, refused } = model_holes(ctx.project, ctx.step, shapes, tool);
-    ctx.errors.extend(refused);
-    // A tool wider than a hole cuts into the part round it.
-    let wide: Vec<&ModelHole> = holes
-        .iter()
-        .filter(|h| tool.diameter > h.diameter + HOLE_SIZE_TOLERANCE)
-        .collect();
-    for hole in &wide {
-        ctx.errors.push(format!(
-            "{} a hole {} mm wide, and \"{}\" is {} mm: it would cut into the part round it. Choose one no wider than the hole.",
-            capital(&shapes_named(&hole.shapes, "is", "are")),
-            cents(hole.diameter),
-            tool.name,
-            num(tool.diameter)
-        ));
-    }
+    ctx.errors.extend(refused.into_iter().flat_map(|hole| hole.refused));
+    ctx.errors.extend(holes.iter().filter_map(|hole| hole.too_wide(tool)));
     if !ctx.errors.is_empty() {
         return None;
     }
@@ -324,50 +383,20 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
             num(tool.diameter)
         ));
     }
-    // What the cutting edges have to reach, hole by hole, as a drawn
-    // drilling holds them: a drill's from where it starts to feed, an end
-    // mill's the whole depth.
-    let reach_of = |h: &ModelHole| {
-        if mill {
-            h.bottom
-        } else {
-            h.bottom - (h.start - setup.plunge_clearance).max(0.0)
-        }
-    };
-    let deepest = holes
-        .iter()
-        .max_by(|a, b| reach_of(a).total_cmp(&reach_of(b)))?
-        .clone();
-    if let Some(flutes) = tool.flute_length.filter(|f| reach_of(&deepest) > *f) {
-        let reach = reach_of(&deepest);
-        ctx.errors.push(format!(
-            "{} drilled {} mm deep{}, but the cutting edges of \"{}\" are only {} mm long.",
-            capital(&shapes_named(&deepest.shapes, "is", "are")),
-            cents(deepest.bottom),
-            if reach < deepest.bottom {
-                format!(", {} mm of it below where the drill starts to feed", cents(reach))
-            } else {
-                String::new()
-            },
-            tool.name,
-            num(flutes)
-        ));
+    // What the cutting edges have to reach, hole by hole: the deepest is said.
+    let reach_of = |h: &ModelHole| h.reach(tool, setup.plunge_clearance);
+    let deepest = holes.iter().max_by(|a, b| reach_of(a).total_cmp(&reach_of(b)))?;
+    if let Some(why) = deepest.past_the_edges(tool, setup.plunge_clearance) {
+        ctx.errors.push(why);
         return None;
     }
     // Above its cutting edges a drill is as wide as its shank from the
     // shoulder up: below the surface only the user knows how wide the material
     // above a hole is gone.
-    let neck = tool.shoulder_length.or(tool.flute_length);
-    if let Some(neck) = neck.filter(|_| !mill && tool.shank_diameter > tool.diameter + 1e-9) {
-        if let Some(hole) = holes.iter().filter(|h| reach_of(h) > neck).max_by(|a, b| a.bottom.total_cmp(&b.bottom)) {
-            ctx.errors.push(format!(
-                "{} drilled {} mm deep, but \"{}\" is as wide as its shank, {} mm, from {} mm up.",
-                capital(&shapes_named(&hole.shapes, "is", "are")),
-                cents(hole.bottom),
-                tool.name,
-                num(tool.shank_diameter),
-                num(neck)
-            ));
+    if let Some(neck) = neck_of(tool) {
+        let into = holes.iter().filter(|h| reach_of(h) > neck).max_by(|a, b| a.bottom.total_cmp(&b.bottom));
+        if let Some(why) = into.and_then(|hole| hole.past_the_neck(tool, setup.plunge_clearance)) {
+            ctx.errors.push(why);
             return None;
         }
         let lowest = holes.iter().map(|h| h.bottom).fold(0.0, f64::max);
@@ -563,6 +592,19 @@ impl DrawnHoles {
         }
     }
 
+    /// What the cutting edges have to reach. A drill's only meet the material it
+    /// drills. In holes that start below the surface that is taken from
+    /// where it starts to feed, the plunge height above the start, and not
+    /// from the start itself: material left standing higher than that is run
+    /// into at full speed, which the simulation of the stock reports, but
+    /// material standing lower is drilled without a word. The build's check is
+    /// the only one for it: the simulation sees a hole the drill's own pecks
+    /// have opened, and no material above its cutting edges. An end mill's are
+    /// held to the whole depth, as in any other cut.
+    fn reach(&self, bottom: f64, mill: bool, clearance: f64) -> f64 {
+        if mill { bottom } else { bottom - (self.start - clearance).max(0.0) }
+    }
+
     /// What refuses holes whose tip ends `bottom` deep, against the stock and
     /// where they start. A depth at or past the stock's own is refused before
     /// this ([`too_deep::past_the_stock`]).
@@ -591,68 +633,161 @@ impl DrawnHoles {
 }
 
 /// A hole of a drilling as its shape has it, before there is a file.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DrilledHole {
     pub(crate) shape: u32,
     pub(crate) at: Point,
-    /// How deep the tool's tip goes, mm.
+    /// How deep the tool's tip goes, mm; of one refused before that is worked
+    /// out, how deep the step asks for it.
     pub(crate) bottom: f64,
     /// Right through the stock.
     pub(crate) through: bool,
+    /// What the build refuses the hole in, or the whole drilling, word for word.
+    pub(crate) refused: Vec<String>,
 }
 
 /// Where the drilling `step` of `project`, the project as the material lies at
 /// it, would drill each of its shapes with `tool` in the place of its own, and
 /// how deep: in the order it names them, each once, two on one centre with the
-/// one hole they are. A shape the build leaves out has none. Fails with what
-/// refuses the step whatever its tool's width and length: of its shapes, of
-/// their depths, and a tool that drills none.
+/// one hole they are. A shape the build leaves out has none, but where it
+/// leaves out all of them: that refuses the step.
+///
+/// What a build refuses for a hole or its shape is with that hole, as a
+/// drilling of it alone would be refused, and what it refuses for the depth
+/// or the tool of all of them is with each: in the order it asks, to where it
+/// stops. Not asked is which row the tool is cut by. Fails with what refuses
+/// the step whatever its depths and its tool, and leaves its shapes no place.
 pub(crate) fn drilled_holes(project: &Project, step: &Step, tool: &Tool) -> Result<Vec<DrilledHole>, Vec<String>> {
     let (Task::Drill { depth, depth_of, start_depth, .. }, Some(design)) = (&step.task, &project.design) else {
         return Ok(Vec::new());
     };
-    // In the order a build asks them.
-    let cuts = step.from_model.is_some().then(|| crate::heights::shape_cuts(project, step)).transpose()?;
-    let refused = crate::heights::refusals(project, step);
-    if !refused.is_empty() {
-        return Err(refused);
-    }
-    let shapes = cuts.map(|cuts| tied_shapes(project, step, &cuts)).transpose()?;
-    if !matches!(tool.kind, ToolKind::Drill | ToolKind::FlatEnd) {
-        let mut errors = Vec::new();
-        let with_it = Project { tools: vec![tool.clone()], ..project.clone() };
-        checked_tool(&with_it, &step.task, Some(&tool.id), ToolKind::Drill, "a drill or an end mill", &mut errors);
-        return Err(errors);
-    }
     let mut ids: Vec<u32> = Vec::new();
     for id in &step.region_ids {
         if !ids.contains(id) {
             ids.push(*id);
         }
     }
-    if let Some((shapes, _)) = shapes {
-        let found = model_holes(project, step, &shapes, tool);
-        if !found.refused.is_empty() {
-            return Err(found.refused);
-        }
-        let of = |shape: u32| found.holes.iter().find(|h| h.shapes.contains(&shape)).map(|h| DrilledHole { shape, at: h.at, bottom: h.bottom, through: h.through });
-        return Ok(ids.into_iter().filter_map(of).collect());
+    if step.from_model.is_some() {
+        let holes = tied_holes(project, step, &ids, tool)?;
+        return Ok(ids.iter().filter_map(|id| holes.iter().find(|hole| hole.shape == *id).cloned()).collect());
     }
-    let thickness = project.base.thickness;
+    let refused = crate::heights::refusals(project, step);
+    if !refused.is_empty() {
+        return Err(refused);
+    }
+    let (thickness, setup) = (project.base.thickness, Setup::of(project, step));
     let drawn = DrawnHoles { asked: depth.unwrap_or(0.0), start: *start_depth, through: depth.is_none(), full_width: *depth_of == DrillDepth::FullWidth };
-    let bottom = drawn.bottom(thickness, Setup::of(project, step).through_cut, Tip::of(Some(tool)).point);
+    let Tip { mill, point } = Tip::of(Some(tool));
+    let bottom = drawn.bottom(thickness, setup.through_cut, point);
+    // In the order a build asks: the first two are said together.
     let past = depth.filter(|depth| *depth >= thickness).map(|depth| too_deep::past_the_stock(depth, thickness, None, true));
-    if let Some(why) = past.or_else(|| drawn.refused(bottom, thickness)) {
-        return Err(vec![why]);
+    let mut refused: Vec<String> = past.into_iter().collect();
+    let drills_none = no_drill(project, step, tool);
+    if drills_none.is_empty() {
+        let reach = drawn.reach(bottom, mill, setup.plunge_clearance);
+        refused.extend(too_deep::holes_past_the_edges(tool, bottom, reach));
+        if refused.is_empty() {
+            refused.extend(drawn.refused(bottom, thickness));
+        }
+        if let (true, Some(neck)) = (refused.is_empty(), neck_of(tool).filter(|neck| reach > *neck)) {
+            refused.push(too_deep::holes_past_the_neck(tool, bottom, neck));
+        }
     }
+    refused.extend(drills_none);
     let holes = holes_in_order(&design.placed_regions(&ids));
     let of = |shape: u32| {
         let own = Hole::of(design.placed_regions(&[shape]).first()?).at;
         // Of shapes with one centre, the one hole that is drilled.
         let at = holes.iter().map(|hole| hole.at).find(|at| distance(*at, own) <= SAME_CENTRE).unwrap_or(own);
-        Some(DrilledHole { shape, at, bottom, through: drawn.through })
+        Some(DrilledHole { shape, at, bottom, through: drawn.through, refused: refused.clone() })
     };
     Ok(ids.into_iter().filter_map(of).collect())
+}
+
+/// What refuses `tool` for `step`, a drilling, where it drills none.
+fn no_drill(project: &Project, step: &Step, tool: &Tool) -> Vec<String> {
+    let mut errors = Vec::new();
+    if !matches!(tool.kind, ToolKind::Drill | ToolKind::FlatEnd) {
+        let with_it = Project { tools: vec![tool.clone()], ..project.clone() };
+        checked_tool(&with_it, &step.task, Some(&tool.id), ToolKind::Drill, "a drill or an end mill", &mut errors);
+    }
+    errors
+}
+
+/// How deep `cut` is asked to go by itself, no tool in it, and whether through.
+fn asked_of(cut: &crate::heights::ShapeCut, thickness: f64, through_cut: f64) -> (f64, bool) {
+    (cut.depth.unwrap_or(thickness + through_cut).max(0.0), cut.through)
+}
+
+/// [`drilled_holes`] of a step tied to the model, in no order. Each shape is
+/// asked for itself where the build stops at the first that is refused.
+fn tied_holes(project: &Project, step: &Step, ids: &[u32], tool: &Tool) -> Result<Vec<DrilledHole>, Vec<String>> {
+    let (thickness, setup) = (project.base.thickness, Setup::of(project, step));
+    let (cuts, mut holes) = cuts_and_refused(project, step, ids)?;
+    let place = |shape: u32| Some(Hole::of(project.design.as_ref()?.placed_regions(&[shape]).first()?).at);
+    let refused_so = |cut: &crate::heights::ShapeCut, refused: Vec<String>| {
+        let (bottom, through) = asked_of(cut, thickness, setup.through_cut);
+        Some(DrilledHole { shape: cut.shape, at: place(cut.shape)?, bottom, through, refused })
+    };
+    let laid: Vec<_> = cuts.iter().map(|cut| tied_shapes(project, step, std::slice::from_ref(cut))).collect();
+    if holes.is_empty() && laid.iter().all(Result::is_err) {
+        // Nothing else is left, which refuses the step.
+        return Ok(cuts.iter().zip(laid).filter_map(|(cut, laid)| refused_so(cut, laid.err()?)).collect());
+    }
+    let shapes: Vec<TiedShape> = laid.into_iter().flatten().flat_map(|(shapes, _)| shapes).collect();
+    let drills_none = no_drill(project, step, tool);
+    if !drills_none.is_empty() {
+        holes.extend(shapes.iter().filter_map(|shape| refused_so(&shape.cut, drills_none.clone())));
+        return Ok(holes);
+    }
+    let found = model_holes(project, step, &shapes, tool);
+    holes.extend(found.refused);
+    for hole in found.holes {
+        let clearance = setup.plunge_clearance;
+        let why = hole.too_wide(tool).or_else(|| hole.past_the_edges(tool, clearance)).or_else(|| hole.past_the_neck(tool, clearance));
+        let refused: Vec<String> = why.into_iter().collect();
+        holes.extend(hole.shapes.iter().map(|shape| DrilledHole { shape: *shape, at: hole.at, bottom: hole.bottom, through: hole.through, refused: refused.clone() }));
+    }
+    Ok(holes)
+}
+
+/// How the shapes `ids` of `step`, tied to the model, are cut, and those that
+/// are refused a cut, each in its own lines, as deep as is typed for it or as
+/// the part has it. Fails where the step is refused for more than its shapes'
+/// cuts, and where one of them is not in the drawing, in the build's lines.
+#[allow(clippy::type_complexity)]
+fn cuts_and_refused(project: &Project, step: &Step, ids: &[u32]) -> Result<(Vec<crate::heights::ShapeCut>, Vec<DrilledHole>), Vec<String>> {
+    use crate::heights::{refusals, shape_cuts, ON_THE_BOTTOM};
+    let all = match shape_cuts(project, step) {
+        Ok(cuts) => return Ok((cuts, Vec::new())),
+        Err(all) if !refusals(project, step).is_empty() => return Err(all),
+        Err(all) => all,
+    };
+    let thickness = project.base.thickness;
+    let of = |ids: Vec<u32>| Step { region_ids: ids, ..step.clone() };
+    let (mut cut, mut refused) = (Vec::new(), Vec::new());
+    for &shape in ids {
+        let Err(why) = shape_cuts(project, &of(vec![shape])) else {
+            cut.push(shape);
+            continue;
+        };
+        let design = project.design.as_ref();
+        let feature = design.and_then(|d| d.regions.iter().find(|r| r.id == shape)?.feature.as_ref());
+        let lies = design.and_then(|d| d.placed_regions(&[shape]).into_iter().next());
+        let (Some(feature), Some(lies)) = (feature, lies) else {
+            return Err(all);
+        };
+        let floor = feature.hole.and_then(|hole| hole.tip).unwrap_or(feature.floor);
+        let (bottom, through) = match step.from_model.as_ref().and_then(|tie| tie.depth_of(shape)) {
+            Some(depth) => (depth, depth >= thickness - ON_THE_BOTTOM),
+            None if floor <= ON_THE_BOTTOM => (thickness + Setup::of(project, step).through_cut, true),
+            None => ((thickness - floor).max(0.0), false),
+        };
+        refused.push(DrilledHole { shape, at: Hole::of(&lies).at, bottom, through, refused: why });
+    }
+    // The others together: where one starts may hang on another.
+    let cuts = shape_cuts(project, &of(cut)).map_err(|_| all)?;
+    Ok((cuts, refused))
 }
 
 /// Shapes whose centres are within this are drilled as one hole, mm.
@@ -801,17 +936,7 @@ pub(super) fn drill(
     let what = if mill { "end mill" } else { "drill" };
     let drawn = DrawnHoles { asked: ctx.depth, start, through, full_width };
     let bottom = drawn.bottom(thickness, setup.through_cut, point);
-    // What the cutting edges have to reach. A drill's only meet the material it
-    // drills. In holes that start below the surface that is taken from
-    // where it starts to feed, the plunge height above the start, and not
-    // from the start itself: material left standing higher than that is run
-    // into at full speed, which the simulation of the stock reports, but
-    // material standing lower is drilled without a word. The build's check is
-    // the only one for it: the simulation sees a hole the drill's own pecks
-    // have opened, and no material above its cutting edges. An end mill's are
-    // held to the whole depth, as in any other cut.
-    let feeds_from = (start - setup.plunge_clearance).max(0.0);
-    let reach = if mill { bottom } else { bottom - feeds_from };
+    let reach = drawn.reach(bottom, mill, setup.plunge_clearance);
     // Checked below, with the numbers of a hole.
     ctx.depth = 0.0;
     let (tool, cutting) = ctx.tool(

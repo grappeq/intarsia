@@ -99,14 +99,27 @@ struct AskedSpot {
 /// `depth` how deep the tip of `tool` goes, a drill's point in it, and `through`, all as
 /// the step's file has them, with the tool asked in the place of the step's own; and
 /// what the hole asks and is refused in, as of a spot. Two shapes on one centre, one
-/// hole in the file, have that hole each, and a shape the build leaves out has none.
+/// hole in the file, have that hole each, and a shape the build leaves out has none,
+/// but where it leaves out all of them.
+///
+/// A hole that the step's build refuses has its place all the same. What refuses the
+/// whole drilling for its depth or its tool (deeper than the bar and not through, a
+/// drill's point past it, a tool that drills none, edges or a shank too short) is in
+/// `refused` of each hole, and what refuses one hole of a part (its flat floor on the
+/// bar's bottom, a tool wider than it) in that one's alone, word for word as the build
+/// says it. Nothing more is then said of the hole, and `uncutBar` is false. Where the
+/// build refuses a hole before it works out how deep the tip goes, `depth` is what the
+/// step asks: the depth typed, else the part's own, else the bar and what the step goes
+/// past it, with no drill's point.
+///
 /// They are asked at the angle the bar is turned to at the step, whatever `angle` was
 /// asked, and with the step's own safe height and changed pass where neither is.
 /// An end mill's holes have a drilling's lines, not a pocket's. A hole is taken to start at
 /// the surface: one whose step starts lower may be cut where it is refused so.
-/// `holesRefused` is the lines where the holes cannot be said, `holes` being then
-/// empty: the step's shapes or the depths typed for them are refused, or the tool
-/// drills none. It is empty otherwise.
+/// `holesRefused` is the lines where no hole has a place to say, `holes` being then
+/// empty: the step has no shapes to drill, or is refused as a whole where it stands
+/// (shapes of another side of the bar, or of a part that is gone). It is empty
+/// otherwise.
 ///
 /// The lines are those of how deep the cut goes (past the tool's cutting edges;
 /// through the bar, for a tool that does not cut through; right through a bar at a
@@ -163,7 +176,7 @@ fn said(project_json: &str, ask_json: &str) -> Result<Value, String> {
         Some(Err(refused)) => (Vec::new(), refused),
         holes => (holes.and_then(Result::ok).unwrap_or_default(), Vec::new()),
     };
-    let holes: Vec<Value> = holes.iter().map(|hole| said_of(hole, at_a_hole(&project, &ask, hole.spot).map(|at| json!(at)))).collect();
+    let holes: Vec<Value> = holes.iter().map(|hole| said_of(hole, at_a_hole(&project, &ask, hole).map(|at| json!(at)))).collect();
     (said["holes"], said["holesRefused"]) = (json!(holes), json!(refused));
     Ok(said)
 }

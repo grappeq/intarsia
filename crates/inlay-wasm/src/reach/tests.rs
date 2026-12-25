@@ -177,13 +177,34 @@ fn a_hole_by_the_jaws_has_the_lists_line() {
     }
 }
 
+/// Deeper than the bar and not through, a hole in the open and one past the wall
+/// by the jaws are where they are, in the list's line; with a ball end mill in the
+/// drill's place too.
+#[test]
+fn a_hole_the_step_is_refused_for_has_its_place() {
+    for corner in [46.0, 9.9] {
+        let project = drilled(json!([[corner, 16], [corner + 12.0, 16], [corner, 28]]), json!({ "depth": 21 }));
+        let mut ball = project["tools"].as_array().unwrap().iter().find(|tool| tool["id"] == "bit").unwrap().clone();
+        ball["kind"] = json!("ball_end");
+        ball.as_object_mut().unwrap().remove("tipAngle");
+        for (tool, lines) in [(json!("bit"), 1), (ball, 2)] {
+            let got = asked(&project, json!({ "tool": tool, "holesOf": step_id(&project) }));
+            assert_eq!((got["holes"].as_array().unwrap().len(), &got["holesRefused"]), (1, &json!([])));
+            let hole = &got["holes"][0];
+            assert_eq!((&hole["from"], &hole["across"], &hole["depth"], &hole["through"]), (&json!(corner + 4.0), &json!(20.0), &json!(21.0), &json!(false)));
+            assert_eq!((hole["refused"].as_array().unwrap().len(), &hole["refused"][0], &hole["uncutBar"]), (lines, &listed(&project)[0], &json!(false)));
+            assert_eq!((hole["stickOut"].is_null(), hole.as_object().unwrap().len()), (corner < 14.0, 8), "{hole}");
+        }
+    }
+}
+
 #[test]
 fn where_the_holes_cannot_be_said_the_lines_are() {
-    let shape = json!([[46, 16], [58, 16], [46, 28]]);
-    let project = drilled(shape.clone(), json!({ "depth": 21 }));
+    let mut project = drilled(json!([[46, 16], [58, 16], [46, 28]]), json!({ "depth": 21 }));
+    project["steps"][0]["regionIds"] = json!([]);
     let got = asked(&project, json!({ "tool": "bit", "holesOf": step_id(&project) }));
-    assert_eq!((&got["holes"], &got["holesRefused"]), (&json!([]), &listed(&project)));
-    assert_eq!(got["holesRefused"].as_array().unwrap().len(), 1);
+    assert_eq!((&got["holes"], &got["holesRefused"]), (&json!([]), &json!([listed(&project)[0]])));
+    assert!(got["holesRefused"][0].as_str().unwrap().starts_with("The operation has no shapes."));
     // Neither is there unasked.
     let got = asked(&project, json!({ "tool": "bit" }));
     assert!(got.get("holes").is_none() && got.get("holesRefused").is_none());
