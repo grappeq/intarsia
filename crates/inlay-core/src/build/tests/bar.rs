@@ -12,7 +12,7 @@ use crate::turn::{as_it_lies, FileSide, Turn};
 /// `p` with its stock a bar on the axis, 2 mm of it in the chuck.
 fn on_axis(mut p: Project) -> Project {
     p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(120.0), back_y: Some(-20.0), ..MachineAxis::default() });
+    p.machine.axis = Some(MachineAxis { chuck_diameter: Some(50.0), axis_below_top: Some(120.0), back_y: Some(-20.0), ..MachineAxis::default() });
     (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
     p
 }

@@ -1,0 +1,118 @@
+# The chucks' stepped jaws on the 4th axis
+
+What holds a bar on the 4th axis is a chuck with stepped jaws that can be put in either
+way round. This says how the app counts them, what it shows of the limits they set, and
+what is built and what is still to build. The wall, the collet and the housing, and the
+move to the back are in `setups-plan.md`.
+
+## The jaw
+
+- A jaw is a staircase. It is typed once, with the machine, from its long end: each
+  step's `wide` (across the axis when mounted) and `out` (how far it stands out of the
+  chuck's face along the bar), and how `thick` the jaw is. The app ships no jaw: it is
+  measured and typed.
+- Both chucks are taken as having the same jaws, put in the same way.
+- A jaw has one face for each way of holding a bar:
+  - **`tip`**, the usual way: the end of the long step grips. From the jaws' tips back
+    towards the chuck the jaw stands further from the axis step by step.
+  - **reversed on a riser** (`inner`, `outer`, `outermost`, named from the short end):
+    the riser between two steps grips. The tall part is then at the tips: one radius for
+    the whole jaw. The bar's end goes in no further than the tread behind that riser.
+- `g`, how far the gripping face is from the axis: half of a round bar's diameter, half
+  of a rectangular bar's larger side.
+- **Stretches.** From the tips back the jaw is a list of stretches, each with the radius
+  its furthest corner sweeps as the bar turns: `hypot(g + U, thick / 2)`, `U` the widths
+  summed out to that step.
+- **Travel.** `jawsFrom` and `jawsTo`, optional: the nearest and furthest the jaw's inner
+  end comes to the axis. One pair gives each face its range. A bar outside the face's
+  range is warned of, not refused, and the jaws are counted where they come nearest.
+
+## The rules
+
+1. **The wall.** No tool and no collet goes past the jaws' tips, at any height. The
+   steps change nothing of it.
+2. **The housing over the jaws.** The spindle's housing may pass over the jaws. It
+   counts as over a stretch from `clearance` before it along the bar, and stays
+   `clearance` above it. The side of the housing that faces the chuck is the one counted
+   (`spindleLeft` the first chuck, `spindleRight` the far end). The height is the tool's
+   own over the axis, so a rectangular bar's low face asks more. Over both chucks at
+   once the larger need holds. Rapids count as cuts. Behind the last stretch everything
+   is as tall as the tallest of the jaws and the chuck's body, without end.
+3. **The bed.** As the bar turns, the jaws' furthest corner is what must clear the bed,
+   where it reaches further than the chuck's body.
+4. **The caliper's tick.** With a jaw typed, no step is cut until the owner has measured
+   across the jaws at each stretch with a caliper and ticked that the readings are the
+   app's (`2 × (g + U)`). The tick is for the exact jaw, face and bar it was given for:
+   a change of any of them takes it back. It proves the widths only: how far each step
+   stands out and how thick the jaw is must be measured with care.
+5. **Neither a jaw nor what the chuck sweeps typed**: no step is cut on the axis. The
+   default width is the chuck's body alone and does not cover the jaws.
+6. **Reversed, too far in**: more of the bar in the jaws than the step lets in is
+   refused.
+
+## What is built
+
+| Slice | What | State |
+|---|---|---|
+| J0 | The housing's two sides | built |
+| J1 | The jaw, its faces, the housing by stretch, the bed, the tick | built |
+| J2 | The reach: how deep a step's bit cuts along the bar | to build |
+| J3 | The 4th axis's settings on the screen, machine and bar | to build |
+| J4 | The reach drawn in the bar's side picture | to build |
+| J5 | The reach as bands over the drawing, switched on and off | to build |
+| J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
+
+## J2 to J5
+
+- **J2.** For a step (its tool, how the bar lies), the stretches along the bar with the
+  deepest cut each allows, and how far the bit would have to stick out to reach a given
+  depth there; none where the collet would pass the tips. It asks the same check a
+  step's file is refused by and copies none of it.
+- **J3.** The machine's panel in four groups: the module with the far end's choice; the
+  chucks' jaws, or what each chuck sweeps where no jaw is typed; the spindle with the
+  housing's two sides; heights and the back. Limits and the A axis are folded away. The
+  bar's panel: with two chucks one number, the material between the jaws' tips; the
+  jaws' faces as pictures to tap; the caliper's readings and their tick; the picture
+  with what is kept off the chucks. The axis's height below the collet is typed, with a
+  picture of what to measure.
+- **J4.** In the bar's side picture, for one bit: the depth it reaches along the bar,
+  shaded, a number on each stretch, no cut at the tips. One line says how far to stick
+  the bit out to reach the axis everywhere.
+- **J5.** Over the flat drawing of a bar, a layer the user switches on and off, kept
+  with the view and not in the file. For the open step's bit: bands of no cut at the
+  tips, shallower bands beside the jaws, each with its depth. A shape deeper than its
+  band is outlined as refused, with the step's own line.
+
+## J6, the spindle at the tool's place
+
+A slice of its own, to be built when the owner says.
+
+- **Shows.** In the 3D view the spindle (bit, collet, housing by its two sides) stands
+  where the pointer is along a step's path, and at the place a refusal names. It is red
+  where the housing would be too low over a jaw. One line gives the spare or the
+  shortfall in mm, and how far to stick the bit out.
+- **Needs first.** J1 to J3, with the stepped jaws drawn in 3D.
+- **In the core.** A new `axis/spare.rs`: a pass of its own over every move of a step,
+  giving the least spare between the housing and what it is over, where, and at what
+  angle of the bar. The check that refuses a file stops at its first refusal and skips
+  moves early, so nothing can be kept from it. Tests: 0 at the reach, negative by the
+  shortfall where refused, the place is the move's, and it agrees with the check on what
+  is refused.
+- **On the page.** `axisScene.ts`, and new files for the spindle's shape and its state.
+  A refusal with no place (the tick, a size not typed) shows no spindle.
+- **From the owner before it is built.** How far the housing reaches to the front and
+  to the back of the tool's middle, how tall it is drawn, and a word on a mockup of the
+  3D look.
+- **Open for that slice.** Whether the spindle follows the simulation's playhead too;
+  whether J5's bands are drawn on the bar in 3D; whether the jaws turn with the bar in
+  the picture.
+
+## Open
+
+- Against the bar's own material the housing is counted as a round disc of its wider
+  side. A straight-edged housing's corners beyond that disc are not counted. It needs
+  the housing's reach to the front and the back, as J6 does.
+- What stands behind the chuck's body (the module's headstock) is not known to the app.
+  Everything behind the jaws' tips counts as tall as the jaws and the body.
+- Whether the chucks centre a rectangular bar on its larger side has not been tried on
+  the machine.

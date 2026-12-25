@@ -25,9 +25,13 @@ const ON_NOTHING: &str = "The bar says 10 mm of it are in a second chuck, and th
 const HAS: [Option<FarEnd>; 3] = [None, Some(FarEnd::Tailstock), Some(FarEnd::Nothing)];
 
 /// `p` on a machine that has `has` at the far end, None not said, its bar's
-/// far end `held` or not and `holds` of it in a second chuck.
+/// far end `held` or not and `holds` of it in a second chuck, which sweeps 50.
 pub(super) fn said_of(mut p: Project, has: Option<FarEnd>, held: bool, holds: Option<f64>) -> Project {
-    p.machine.axis.as_mut().unwrap().far_end = has;
+    let axis = p.machine.axis.as_mut().unwrap();
+    axis.far_end = has;
+    if has == Some(FarEnd::Chuck) {
+        axis.far_chuck_diameter = Some(50.0);
+    }
     let bar = p.base.held.bar_mut().unwrap();
     (bar.tailstock, bar.in_far_chuck) = (held, holds);
     p.validate().unwrap();
@@ -92,7 +96,8 @@ fn a_step_at_any_angle_is_refused_where_the_bar_contradicts_itself() {
 }
 
 /// The one refusal a step has at a time: the sizes that are missing, how much
-/// is in the chuck, the contradiction, and then the bed.
+/// is in the chuck, the contradiction, how far its chucks reach, and then the
+/// bed.
 #[test]
 fn the_contradiction_stands_after_what_is_not_typed_and_before_the_bed() {
     let mut p = said_of(round(60.0), Some(FarEnd::Nothing), true, Some(10.0));
@@ -119,6 +124,8 @@ fn the_contradiction_stands_after_what_is_not_typed_and_before_the_bed() {
     p.machine.axis.as_mut().unwrap().far_end = Some(FarEnd::Chuck);
     assert_eq!(why(&p), IN_FAR_CHUCK);
     p.base.held.bar_mut().unwrap().in_far_chuck = Some(10.0);
+    assert_eq!(why(&p), jaws_words::NO_FAR_SWEEP);
+    p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(50.0);
     assert!(why(&p).starts_with("The machine's settings put the 4th axis no higher than the bed"));
 }
 

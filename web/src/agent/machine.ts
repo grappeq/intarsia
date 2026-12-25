@@ -2,9 +2,10 @@
 // bit (the collet and the spindle's housing), and what the module has at its far end. They are the user's own, kept for every project, so the page asks the user before they are changed.
 
 import { SIZE_ROWS } from "../components/axisSettingsRows";
-import type { FarEnd, Machine, MachineAxis } from "../core/types";
+import type { ChuckJaws, FarEnd, Machine, MachineAxis } from "../core/types";
 import { axisKept } from "../state/axis";
 import { FAR_ENDS, farEndOf, withFarEnd } from "../state/axisFarEnd";
+import { jawsRefusal, MOST_STEPS, withJaws } from "../state/axisJaws";
 import { axisDefault, axisSizeRefusal, withAxisSize, type AxisSize } from "../state/machineAxis";
 import { MACHINE_HOLDING, MOST_HOUSING_SIDE, withMachineChange } from "../state/model";
 import type { Command } from "./commands";
@@ -13,9 +14,11 @@ import { object, type Schema } from "./schema";
 /** The module's sizes, each with its words on the page. */
 const SIZES: Record<AxisSize, string> = {
   jawsFace: "Jaws' face from X0, mm.",
-  chuckDiameter: "The circle the chuck sweeps as it turns with its jaws set on the bar, mm across. The default 50 is the chuck's body alone, not measured.",
+  chuckDiameter: "The circle the chuck sweeps as it turns with its jaws set on the bar, mm across. The default 50 is the chuck's body alone, not measured: no step is cut on the axis with neither this nor jaws typed. With jaws typed it is the chuck's body behind them.",
   tailstockDiameter: "Tailstock's body, mm across.",
-  farChuckDiameter: "The circle a second chuck sweeps with its jaws set on the bar, mm across. Not typed: taken as the first chuck's, not measured.",
+  farChuckDiameter: "The circle a second chuck sweeps with its jaws set on the bar, mm across. Not typed: taken as the first chuck's, not measured, and no step is cut in a second chuck with neither this nor jaws typed.",
+  jawsFrom: "The nearest a jaw's inner end comes to the axis, whichever way in it is, mm, 0 allowed. With jawsTo it says what each face can hold: a bar outside that is warned of. No default.",
+  jawsTo: "The furthest a jaw's inner end comes from the axis, mm. No default.",
   longestBar: "The longest bar the module takes, mm.",
   widestBar: "The widest circle a bar may sweep as it turns with no warning, mm across. A wider bar is built, with a warning.",
   clearance: "How much a tool keeps off the chucks and the tailstock, mm.",
@@ -27,11 +30,16 @@ const SIZES: Record<AxisSize, string> = {
     "Where the back is: the machine's own Y behind the 4th axis module, mm, from -1000 to 0, as the Controller shows it. A file takes the tool there before each change of tool and at its end. It has no default: no step is cut on the axis until it is typed.",
 };
 
+const JAWS =
+  "The chucks' jaws, alike on both, as a staircase told from the jaw's long end, the end that stands furthest out of the chuck's face: steps, two to four, each `wide` (along the jaw, towards the axis as it is mounted) and `out` (how far it stands out of the chuck's face, less for each step than for the one before), and `thick` (across), all mm. No default. With them the spindle's housing is kept above the jaws step by step, and each bar is asked for its caliper readings (stock_set heldOn, jawsChecked).";
+
 const FAR_END = 'What the module has at the bar\'s far end: "tailstock" (the default), "chuck" (a second chuck) or "none".';
 
 /** The sizes with no row in the settings yet, by the short name the page's question gives them; `unit` empty where it has none. */
 const UNSHOWN: Partial<Record<AxisSize, { label: string; unit: string }>> = {
   farChuckDiameter: { label: "Second chuck and jaws sweep", unit: "mm across" },
+  jawsFrom: { label: "Jaws' inner end from the axis, nearest", unit: "mm" },
+  jawsTo: { label: "Jaws' inner end from the axis, furthest", unit: "mm" },
   longestBar: { label: "Longest bar", unit: "mm" },
   widestBar: { label: "Widest bar with no warning", unit: "mm across" },
   clearance: { label: "Kept off the chucks and the tailstock", unit: "mm" },
@@ -74,15 +82,20 @@ const OVER_KEYS = Object.keys(OVER) as Over[];
 const mostOver = (key: Over): number => (key === "spindleLeft" || key === "spindleRight" ? MOST_HOUSING_SIDE : MACHINE_HOLDING[key].max);
 
 /** The sizes as an agent reads them: the value, and whether it was typed. Not typed: the Carvera Air's default, which is not measured. */
-export function sizesSaid(machine: Machine): Record<AxisSize, { value: number | null; typed: boolean }> & { farEnd: { value: FarEnd; typed: boolean } } {
+export function sizesSaid(
+  machine: Machine,
+): Record<AxisSize, { value: number | null; typed: boolean }> & { farEnd: { value: FarEnd; typed: boolean }; jaws: { value: ChuckJaws | null; typed: boolean } } {
   const typed: MachineAxis = machine.axis ?? {};
   const sizes = Object.fromEntries(
     (Object.keys(SIZES) as AxisSize[]).map((size) => [size, { value: typed[size] ?? axisDefault(typed, size) ?? null, typed: typed[size] !== undefined }]),
   ) as Record<AxisSize, { value: number | null; typed: boolean }>;
-  return { ...sizes, farEnd: { value: farEndOf(typed), typed: typed.farEnd !== undefined } };
+  return { ...sizes, farEnd: { value: farEndOf(typed), typed: typed.farEnd !== undefined }, jaws: { value: typed.jaws ?? null, typed: typed.jaws !== undefined } };
 }
 
 const farEndName = (machine: Machine): string => (machine.axis?.farEnd ? FAR_END_NAMES[machine.axis.farEnd] : "default");
+
+/** The jaws in the page's question: each step's width by how far out it stands, from the long end. */
+const jawsSaid = (jaws: ChuckJaws | undefined): string => (jaws ? `${jaws.steps.map((s) => `${s.wide} × ${s.out}`).join(", ")}; ${jaws.thick} thick` : "not typed");
 
 const said = (machine: Machine) => ({
   machine: machine.name,
@@ -101,7 +114,7 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
       name: "machine_get",
       title: "The machine's 4th-axis sizes",
       description:
-        "The machine's settings a bar on the 4th axis hangs on, to read: what stands over the bit, `holderDiameter` (the collet's width), `holderHeight` (how far the collet's flat bottom stands below the underside of the spindle's housing), `spindleDiameter` (the housing's width) and `spindleLeft` and `spindleRight` (how far the housing reaches from the tool's middle to the left, towards the first chuck, and to the right, towards the far end, seen from the front), each mm and null while not typed, and `axis`, the 4th axis module's sizes and what it has at its far end (farEnd), each { value, typed }. typed false: the default of the Carvera Air's module, which is the Controller's drawing, not measured; farChuckDiameter not typed is the first chuck's, not measured. axisBelowTop and backY (where the back is) have no default: value null until typed. No step is cut on the axis while one of holderDiameter, holderHeight, axisBelowTop or backY is not typed. A side of the housing not typed is half of spindleDiameter, and where that is not typed either the Carvera Air's, 35 to the left and 45 to the right, as measured on one machine. They are the user's own settings, kept for every project. machine_set changes them.",
+        "The machine's settings a bar on the 4th axis hangs on, to read: what stands over the bit, `holderDiameter` (the collet's width), `holderHeight` (how far the collet's flat bottom stands below the underside of the spindle's housing), `spindleDiameter` (the housing's width) and `spindleLeft` and `spindleRight` (how far the housing reaches from the tool's middle to the left, towards the first chuck, and to the right, towards the far end, seen from the front), each mm and null while not typed, and `axis`, the 4th axis module's sizes and what it has at its far end (farEnd) and the steps of its chucks' jaws (jaws), each { value, typed }. typed false: the default of the Carvera Air's module, which is the Controller's drawing, not measured; farChuckDiameter not typed is the first chuck's, not measured. axisBelowTop, backY (where the back is), jaws, jawsFrom and jawsTo have no default: value null until typed. No step is cut on the axis while one of holderDiameter, holderHeight, axisBelowTop or backY is not typed, or neither jaws nor chuckDiameter (nor farChuckDiameter, in a second chuck). A side of the housing not typed is half of spindleDiameter, and where that is not typed either the Carvera Air's, 35 to the left and 45 to the right, as measured on one machine. They are the user's own settings, kept for every project. machine_set changes them.",
       inputSchema: object({}),
       readOnly: true,
       run: async (_input, host) => said(host.state().machine),
@@ -110,13 +123,29 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
       name: "machine_set",
       title: "Set the machine's 4th-axis sizes",
       description:
-        "Sets what stands over the bit (holderDiameter, holderHeight, spindleDiameter, spindleLeft, spindleRight), the 4th axis module's sizes and what it has at its far end (farEnd) in the machine's settings: only what is named changes, and null clears a size back to the Carvera Air's default (farChuckDiameter to the first chuck's) or, of holderDiameter, holderHeight, spindleDiameter, axisBelowTop and backY, which have none, back to not typed. spindleLeft and spindleRight cleared are half of spindleDiameter, or the Carvera Air's housing where that is not typed. Clearing holderHeight clears spindleDiameter too, and spindleDiameter is refused while there is no holderHeight. These are the user's own settings, kept for every project: call it only when the user asks, with numbers the user gave; the page asks them to allow the change. A size out of range, or a longest bar shorter than the open project's bar, is refused and nothing is changed. With dryRun, answers what would change without asking or changing.",
+        "Sets what stands over the bit (holderDiameter, holderHeight, spindleDiameter, spindleLeft, spindleRight), the 4th axis module's sizes, its chucks' jaws (jaws, all of a jaw at once) and what it has at its far end (farEnd) in the machine's settings: only what is named changes, and null clears a size back to the Carvera Air's default (farChuckDiameter to the first chuck's) or, of holderDiameter, holderHeight, spindleDiameter, axisBelowTop, backY, jaws, jawsFrom and jawsTo, which have none, back to not typed. spindleLeft and spindleRight cleared are half of spindleDiameter, or the Carvera Air's housing where that is not typed. Clearing holderHeight clears spindleDiameter too, and spindleDiameter is refused while there is no holderHeight. These are the user's own settings, kept for every project: call it only when the user asks, with numbers the user gave; the page asks them to allow the change. A size out of range, or a longest bar shorter than the open project's bar, is refused and nothing is changed. With dryRun, answers what would change without asking or changing.",
       inputSchema: object({
         ...Object.fromEntries(
           OVER_KEYS.map((key) => [key, { type: "number", nullable: true, exclusiveMinimum: 0, maximum: mostOver(key), description: OVER[key].description } as Schema]),
         ),
         axis: object({
           ...Object.fromEntries((Object.entries(SIZES) as [AxisSize, string][]).map(([size, description]) => [size, { type: "number", nullable: true, description } as Schema])),
+          jaws: {
+            ...object(
+              {
+                steps: {
+                  type: "array",
+                  minItems: 2,
+                  maxItems: MOST_STEPS,
+                  items: object({ wide: { type: "number", exclusiveMinimum: 0 }, out: { type: "number", exclusiveMinimum: 0 } }, ["wide", "out"]),
+                },
+                thick: { type: "number", exclusiveMinimum: 0 },
+              },
+              ["steps", "thick"],
+            ),
+            nullable: true,
+            description: JAWS,
+          },
           farEnd: { type: "string", enum: [...FAR_ENDS], nullable: true, description: FAR_END },
         }),
         dryRun: { type: "boolean" },
@@ -129,7 +158,13 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
         if (over.spindleDiameter !== undefined && height === undefined)
           throw refuse("invalid_input", "The housing's width is kept only with the collet's height: give holderHeight too. Nothing was changed.");
         if (Object.keys(over).length > 0) wanted = withMachineChange(wanted, over);
-        const { farEnd, ...numbers } = (input.axis ?? {}) as Partial<Record<AxisSize, number | null>> & { farEnd?: FarEnd | null };
+        const { farEnd, jaws, ...numbers } = (input.axis ?? {}) as Partial<Record<AxisSize, number | null>> & { farEnd?: FarEnd | null; jaws?: ChuckJaws | null };
+        if (jaws !== undefined) {
+          const why = jaws === null ? null : jawsRefusal(jaws);
+          const made = why ? { refused: why } : withJaws(wanted, jaws ?? undefined);
+          if ("refused" in made) throw refuse("invalid_input", made.refused);
+          wanted = made.machine;
+        }
         if (farEnd !== undefined) {
           const made = withFarEnd(wanted, farEnd ?? undefined);
           if ("refused" in made) throw refuse("invalid_input", made.refused);
@@ -150,6 +185,7 @@ export function machineCommands(refuse: (code: "invalid_input" | "failed", text:
         const lines = [
           ...OVER_KEYS.filter((key) => had[key] !== wanted[key]).map((key) => `${OVER[key].name} (mm): ${had[key] ?? "not typed"} -> ${wanted[key] ?? "not typed"}`),
           ...(had.axis?.farEnd !== wanted.axis?.farEnd ? [`Far end: ${farEndName(had)} -> ${farEndName(wanted)}`] : []),
+          ...(jawsSaid(had.axis?.jaws) !== jawsSaid(wanted.axis?.jaws) ? [`Chuck jaws, each step wide × out (mm): ${jawsSaid(had.axis?.jaws)} -> ${jawsSaid(wanted.axis?.jaws)}`] : []),
           ...(Object.keys(SIZES) as AxisSize[]).filter((s) => had.axis?.[s] !== wanted.axis?.[s]).map((s) => `${shortName(s)}: ${had.axis?.[s] ?? untyped(s)} -> ${wanted.axis?.[s] ?? untyped(s)}`),
         ];
         if (!confirm(`An AI agent asks to change your machine's settings, which every project uses:\n\n${lines.join("\n")}\n\nAllow it?`))

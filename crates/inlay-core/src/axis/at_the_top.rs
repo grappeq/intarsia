@@ -7,7 +7,9 @@
 //! there as they are on every other move ([`super::wall`]). The spindle's
 //! housing may be over a chuck or a tailstock, and is then to pass over it by
 //! what is kept: how high it is at the top of Z does not hang on how far the
-//! bit sticks out. It is taken as round and as wide as its wider side
+//! bit sticks out. Over a chuck whose jaws are typed it is asked step by step
+//! of its side that faces them ([`super::HousingOver`]); otherwise it is taken
+//! as round and as wide as its wider side
 //! ([`crate::stick_out::round_on_axis`]). The bar itself bounds the bit
 //! ([`crate::stick_out::OnAxis::change`]).
 //!
@@ -36,16 +38,22 @@ impl Places {
 
     /// The first of `moves` whose housing passes too near what holds the bar.
     fn housing_at_top(&self, moves: &[Segment], tools: &[ProgramTool]) -> Option<String> {
-        let places = [(Some(self.chuck), JAWS), (self.tailstock, "the tailstock"), (self.second_chuck, SECOND_JAWS)];
+        let [chuck, second] = self.housing_over;
+        let places = [(Some(self.chuck), chuck, JAWS), (self.tailstock, None, "the tailstock"), (self.second_chuck, second, SECOND_JAWS)];
         moves.iter().find_map(|s| {
             let tool = &tools.iter().find(|t| t.number == s.tool)?.tool;
             let [_, housing] = over_a_bit(self.holder, tool.shank_diameter);
-            let (radius, up) = housing?;
-            let over = self.top + LIFT_Z + up;
-            places.iter().find_map(|(place, what)| {
+            let collet = self.top + LIFT_Z;
+            places.iter().find_map(|(place, over, what)| {
                 let place = (*place)?;
-                let past = (place.from - s.from[0]).max(s.from[0] - place.to) - radius;
-                (past < kept(self.keep) && over < place.radius + kept(self.keep)).then(|| {
+                let too_low = match over {
+                    Some(over) => over.too_low(self.keep, s.from[0], collet),
+                    None => housing.is_some_and(|(radius, up)| {
+                        let past = (place.from - s.from[0]).max(s.from[0] - place.to) - radius;
+                        past < kept(self.keep) && collet + up < place.radius + kept(self.keep)
+                    }),
+                };
+                too_low.then(|| {
                     format!(
                         "The housing over \"{}\" would pass nearer than the {} mm kept off {what} at the top of Z, on the way to the back or from there.",
                         tool.name,

@@ -334,8 +334,8 @@ pub fn join_at(
 
     let mut before: Vec<String> = Vec::new();
     // Of the bar, not of a part: once for the file.
-    let of_the_bar = crate::axis::swing_warning(project);
-    let mut warnings: Vec<String> = of_the_bar.iter().cloned().collect();
+    let of_the_bar = crate::axis::warnings_of_the_bar(project);
+    let mut warnings: Vec<String> = of_the_bar.clone();
     let mut notes: Vec<String> = Vec::new();
     // Said once for the whole file, not for each of its parts.
     let once: Vec<String> = origin_before(project, thickness, false)
@@ -359,7 +359,7 @@ pub fn join_at(
                 before.push(format!("{name}: {w}"));
             }
         }
-        warnings.extend(built.warnings.iter().filter(|w| of_the_bar.as_ref() != Some(*w)).map(|w| format!("{name}: {w}")));
+        warnings.extend(built.warnings.iter().filter(|w| !of_the_bar.contains(w)).map(|w| format!("{name}: {w}")));
         notes.extend(built.notes.iter().map(|w| format!("{name}: {w}")));
     }
     // The thickness always, with Z0 on the bed; the size where a part asked for it.

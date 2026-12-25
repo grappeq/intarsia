@@ -23,11 +23,11 @@ const LEFT: f64 = 30.0;
 const RIGHT: f64 = 40.0;
 
 /// A shape 9 long that begins straight across at `x`, and one that ends there.
-fn on_from(x: f64) -> Vec<[f64; 2]> {
+pub(super) fn on_from(x: f64) -> Vec<[f64; 2]> {
     vec![[x, 3.0], [x + 9.0, 4.5], [x + 7.0, 12.0], [x, 13.0]]
 }
 
-fn back_from(x: f64) -> Vec<[f64; 2]> {
+pub(super) fn back_from(x: f64) -> Vec<[f64; 2]> {
     vec![[x - 9.0, 4.5], [x, 3.0], [x, 13.0], [x - 7.0, 12.0]]
 }
 
@@ -59,9 +59,9 @@ impl End {
 }
 
 /// The housing as it is typed: its width, its left and its right.
-type Typed = [Option<f64>; 3];
+pub(super) type Typed = [Option<f64>; 3];
 
-fn typed(mut p: Project, [wide, left, right]: Typed) -> Project {
+pub(super) fn typed(mut p: Project, [wide, left, right]: Typed) -> Project {
     (p.machine.spindle_diameter, p.machine.spindle_left, p.machine.spindle_right) = (wide, left, right);
     p
 }
@@ -320,7 +320,7 @@ fn the_sides_are_kept_in_the_file_and_refused_out_of_range() {
 }
 
 /// FNV-1a of `texts`, 64 bits.
-fn hash(texts: &[String]) -> u64 {
+pub(super) fn hash(texts: &[String]) -> u64 {
     texts.iter().flat_map(|text| text.bytes().chain([0])).fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
@@ -348,6 +348,7 @@ fn a_width_alone_gives_the_files_it_gave() {
                     }
                     p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
                     p.machine.axis.as_mut().unwrap().chuck_diameter = Some(64.0);
+                    p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(64.0);
                     over_the_bit(&mut p, 3.0, 2.0, housing);
                     (p.tools[0].flute_length, p.tools[0].length) = (None, Some(60.0));
                     texts.extend(said_of(&p, "cut"));

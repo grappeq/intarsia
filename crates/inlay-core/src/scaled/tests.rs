@@ -54,9 +54,8 @@ fn sample_with_scale() -> Project {
 }
 
 /// Version 27 holds a part of another size than in its file. A version 26 file
-/// becomes the same but for the version, and says nothing of a scale. The one
-/// test of this version's fixtures: to renumber it, rename the fixtures and
-/// the numbers here.
+/// becomes the same but for the version, and says nothing of a scale. It is
+/// written back as it was but for the version of now.
 #[test]
 fn version_27_fixtures_load_and_are_what_version_26_becomes() {
     macro_rules! both {
@@ -67,11 +66,12 @@ fn version_27_fixtures_load_and_are_what_version_26_becomes() {
             )),*]
         };
     }
+    let now = |v27: &str| v27.replace("\"formatVersion\": 27", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
     for (v27, v26) in both!("" "-axis" "-bottom-shapes" "-depths" "-hole-tabs" "-levels" "-locate" "-model" "-model-shapes" "-partial-edges" "-plain-edges" "-quarter-turns" "-tabs" "-threads" "-tilt" "-to-model" "-turns" "-typed-ends" "-widths") {
         assert_eq!(v26.replace("\"formatVersion\": 26", "\"formatVersion\": 27"), v27);
         let project = project_from_file_json(v27).unwrap();
         assert_eq!(project_from_file_json(v26).unwrap(), project);
-        assert_eq!(project_to_file_json(&project).trim(), v27.trim());
+        assert_eq!(project_to_file_json(&project).trim(), now(v27).trim());
         for model in project.design.iter().flat_map(|d| &d.models) {
             assert_eq!(model.scale, 1.0);
         }
@@ -79,8 +79,7 @@ fn version_27_fixtures_load_and_are_what_version_26_becomes() {
     let v27 = include_str!("../../tests/fixtures/project-v27-scale.json");
     let project = project_from_file_json(v27).unwrap();
     assert_eq!(project, sample_with_scale());
-    assert_eq!(project_to_file_json(&project).trim(), v27.trim());
-    assert_eq!(PROJECT_FORMAT_VERSION, 27);
+    assert_eq!(project_to_file_json(&project).trim(), now(v27).trim());
 }
 
 /// A scale no part may have is refused on reading, in words, and one that is

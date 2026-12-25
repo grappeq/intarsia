@@ -142,7 +142,9 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
       // A narrow collet, and all of the bar out of the jaws: the cuts stand clear of the wall at the jaws.
       const typed = withAxisSize(a.now().project.machine, "axisBelowTop", 81);
       if (!("machine" in typed)) throw new Error(typed.refused);
-      const back = withAxisSize(typed.machine, "backY", -20);
+      const swept = withAxisSize(typed.machine, "chuckDiameter", 50);
+      if (!("machine" in swept)) throw new Error(swept.refused);
+      const back = withAxisSize(swept.machine, "backY", -20);
       if (!("machine" in back)) throw new Error(back.refused);
       a.send({ type: "setMachine", machine: { ...back.machine, holderDiameter: 3, holderHeight: 20, spindleDiameter: 50 } });
       await a.cmd("stock_set", { held: "axis", sticksOut: 80 });

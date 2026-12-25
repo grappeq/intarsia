@@ -23,6 +23,11 @@ impl Slanted {
         Some(Slanted { section: Shape::of(project)?, slant })
     }
 
+    /// The bar's own section, as it first lay.
+    pub(super) fn section(&self) -> Shape {
+        self.section
+    }
+
     /// How far from the axis the bar reaches as it turns, mm.
     pub(super) fn sweeps(&self) -> f64 {
         self.section.swept() / 2.0

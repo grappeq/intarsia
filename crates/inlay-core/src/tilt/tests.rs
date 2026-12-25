@@ -171,7 +171,8 @@ fn sample_with_tilt() -> Project {
 }
 
 /// Version 26 holds a tilted part. A version 25 file becomes the same but for
-/// the version, and says nothing of a tilt.
+/// the version, and says nothing of a tilt. It is written back as it was but
+/// for the version of now.
 #[test]
 fn version_26_fixtures_load_and_are_what_version_25_becomes() {
     macro_rules! both {

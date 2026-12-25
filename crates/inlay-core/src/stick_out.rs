@@ -35,7 +35,7 @@ use crate::tools::Tool;
 mod housing_side;
 mod on_axis;
 
-pub(crate) use housing_side::{round_on_axis, validate as validate_housing};
+pub(crate) use housing_side::{round_on_axis, towards, validate as validate_housing, Side};
 pub(crate) use on_axis::OnAxis;
 
 /// The holder the simulation keeps off the wood on the bed: none until its

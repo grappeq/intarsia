@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::FarEnd;
+use super::{FarEnd, Jaws};
 use crate::project::Project;
 
 /// The module as the file has it. A size left out is None, and is written
@@ -24,6 +24,12 @@ pub struct MachineAxis {
     pub far_end: Option<FarEnd>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub far_chuck_diameter: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jaws: Option<Jaws>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jaws_from: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jaws_to: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub longest_bar: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -48,7 +54,10 @@ pub struct Module {
     pub jaws_face: f64,
     /// How wide the circle is that the chuck sweeps as it turns with its jaws
     /// set on this bar, mm. The jaws stand out past the body, the more the
-    /// thicker the bar: it is the sweep, not how wide the body is.
+    /// thicker the bar: it is the sweep, not how wide the body is. Where the
+    /// jaws themselves are typed they are asked of `jaws`, and this is what
+    /// stands behind them. Not typed it is the body alone, and with no jaws
+    /// typed either no step is cut ([`super::NO_SWEEP`]).
     pub chuck_diameter: f64,
     /// How wide the tailstock's body is, mm.
     pub tailstock_diameter: f64,
@@ -56,8 +65,15 @@ pub struct Module {
     pub far_end: FarEnd,
     /// How wide the second chuck sweeps, as `chuck_diameter` is of the first,
     /// mm, where that is what is at the far end. Not typed it is taken as wide
-    /// as the first, typed or not.
+    /// as the first, typed or not, and with no jaws typed either no step is cut
+    /// ([`super::NO_FAR_SWEEP`]).
     pub far_chuck_diameter: f64,
+    /// The jaws of the chuck, and of a second one alike. They have no default.
+    pub jaws: Option<Jaws>,
+    /// The nearest and the furthest a jaw's inner end comes to the axis, mm,
+    /// whichever way in it is. None until they are typed.
+    pub jaws_from: Option<f64>,
+    pub jaws_to: Option<f64>,
     /// The longest bar the module takes, mm.
     pub longest_bar: f64,
     /// The widest circle a bar may sweep as it turns with nothing said of it,
@@ -91,6 +107,9 @@ impl Module {
         tailstock_diameter: 70.0,
         far_end: FarEnd::Tailstock,
         far_chuck_diameter: 50.0,
+        jaws: None,
+        jaws_from: None,
+        jaws_to: None,
         longest_bar: 200.0,
         widest_bar: 92.0,
         clearance: 2.0,
@@ -122,6 +141,9 @@ pub fn module_of(project: &Project) -> Module {
         tailstock_diameter: axis.tailstock_diameter.unwrap_or(air.tailstock_diameter),
         far_end: axis.far_end.unwrap_or(air.far_end),
         far_chuck_diameter: axis.far_chuck_diameter.unwrap_or(chuck_diameter),
+        jaws: axis.jaws,
+        jaws_from: axis.jaws_from,
+        jaws_to: axis.jaws_to,
         longest_bar: axis.longest_bar.unwrap_or(air.longest_bar),
         widest_bar: axis.widest_bar.unwrap_or(air.widest_bar),
         clearance: axis.clearance.unwrap_or(air.clearance),
@@ -136,6 +158,8 @@ const JAWS_FACE: &str = "how far the jaws' face stands from X0";
 const CHUCK_DIAMETER: &str = "how wide the chuck sweeps as it turns, with its jaws set on the bar,";
 const TAILSTOCK_DIAMETER: &str = "how wide the tailstock is";
 const FAR_CHUCK_DIAMETER: &str = "how wide the second chuck sweeps as it turns, with its jaws set on the bar,";
+const JAWS_FROM: &str = "the nearest a jaw's inner end comes to the axis";
+const JAWS_TO: &str = "the furthest a jaw's inner end comes from the axis";
 const LONGEST_BAR: &str = "the longest bar";
 const WIDEST_BAR: &str = "the largest bar across";
 const CLEARANCE: &str = "how much is kept off the chuck and the tailstock";
@@ -170,6 +194,9 @@ impl TryFrom<Value> for MachineAxis {
             tailstock_diameter: number("tailstockDiameter", "mm", TAILSTOCK_DIAMETER)?,
             far_end: given("farEnd").map(FarEnd::read).transpose()?,
             far_chuck_diameter: number("farChuckDiameter", "mm", FAR_CHUCK_DIAMETER)?,
+            jaws: given("jaws").map(Jaws::read).transpose()?,
+            jaws_from: number("jawsFrom", "mm", JAWS_FROM)?,
+            jaws_to: number("jawsTo", "mm", JAWS_TO)?,
             longest_bar: number("longestBar", "mm", LONGEST_BAR)?,
             widest_bar: number("widestBar", "mm", WIDEST_BAR)?,
             clearance: number("clearance", "mm", CLEARANCE)?,
@@ -201,6 +228,7 @@ impl MachineAxis {
             (self.chuck_diameter, length, "mm", CHUCK_DIAMETER),
             (self.tailstock_diameter, length, "mm", TAILSTOCK_DIAMETER),
             (self.far_chuck_diameter, length, "mm", FAR_CHUCK_DIAMETER),
+            (self.jaws_to, length, "mm", JAWS_TO),
             (self.longest_bar, length, "mm", LONGEST_BAR),
             (self.widest_bar, length, "mm", WIDEST_BAR),
             (self.clearance, length, "mm", CLEARANCE),
@@ -210,6 +238,13 @@ impl MachineAxis {
             if value.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= most)) {
                 return Err(format!("the 4th axis: {what} must be greater than 0 and at most {most} {unit}"));
             }
+        }
+        // The jaws may close on the axis itself.
+        if self.jaws_from.is_some_and(|from| !(0.0..=length).contains(&from)) {
+            return Err(format!("the 4th axis: {JAWS_FROM} must be between 0 and {length} mm"));
+        }
+        if self.jaws_from.zip(self.jaws_to).is_some_and(|(from, to)| from > to) {
+            return Err(format!("the 4th axis: {JAWS_FROM} must be no more than {JAWS_TO}"));
         }
         if self.back_y.is_some_and(|y| !MachineAxis::is_back(y)) {
             return Err(format!("the 4th axis: {BACK} must be between -{length} and 0 mm"));

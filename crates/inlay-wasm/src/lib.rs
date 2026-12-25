@@ -10,6 +10,7 @@ mod faces;
 mod from_angle;
 mod gate;
 mod held;
+mod jaws;
 mod nearest;
 mod pages;
 mod problems;

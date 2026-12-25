@@ -138,8 +138,9 @@ Within a section the order is the order to take things in, where there is one.
       50 mm is the body alone: to measure and type before any try with a bar.
     - A tailstock is a wall as a chuck is: no move past the bar's end held on it. Keep?
       Built on the careful side.
-    - **Stepped jaws** (proposed, not built): the jaws' steps and which way round they are
-      in would give the sweep along the bar. The mockup is with the owner.
+    - **Stepped jaws**: built in the core (`docs/design/jaws-plan.md`). Only an agent can
+      type them until the 4th axis's settings are on the screen. With neither the jaws nor
+      what a chuck sweeps typed, no step is cut on the axis.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock
@@ -393,7 +394,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - **The sizes on the screen.** No field takes `backY`. The collet's height and the
     housing's width have the old fields under Holder. New fields, the far end with them,
     wait on the owner's word on the mockup.
-  - **Stepped jaws** wait on the owner; **a tailstock as a wall** is the owner's choice.
+  - **Stepped jaws**: the reach, the settings on the screen and the limits shown are to
+    build (`docs/design/jaws-plan.md`); **a tailstock as a wall** is the owner's choice.
   - **The second chuck on the screen.** Its settings and the bar's field wait on the
     owner's word on the mockup, and so does the picture by the height of the axis. If the
     page asks the bar's place as one number, the core is to refuse, with that screen, any

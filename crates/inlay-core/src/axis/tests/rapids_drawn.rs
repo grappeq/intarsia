@@ -97,7 +97,7 @@ pub(super) fn drawn(section: Section, tailstock: bool, x: f64, steps: Vec<Step>)
     p.base.thickness = thick;
     // The housing over the jaws and the tailstock where a cut is beside them.
     over_the_bit(&mut p, 3.0, 2.0, 20.0);
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock, in_far_chuck: None, slanted: None });
+    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock, ..Bar::default() });
     let small = Tool { id: "t-small".into(), name: "2 mm end mill".into(), diameter: 2.0, ..p.tools[0].clone() };
     let drill = crate::build::tests::drill_project(None, 0.0).tools.pop().unwrap();
     let mut mill = crate::build::tests::thread_project(None, Default::default()).tools.pop().unwrap();

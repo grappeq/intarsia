@@ -135,22 +135,22 @@ fn an_origin_on_a_turn_that_is_not_a_turn_over_is_refused_in_words() {
 }
 
 /// A file from a newer version of the app is refused in words, never read
-/// as far as this one understands it: a file at version 28 is said to be
+/// as far as this one understands it: a file at version 29 is said to be
 /// from a newer version, with the version this one reads up to. So an app
-/// at version 26 says the same of a file at 27, in place of leaving the scale of
-/// a part out and cutting it at the wrong size.
+/// at version 27 says the same of a file at 28, in place of leaving the jaws out
+/// and taking the chuck as narrower than it is.
 #[test]
 fn a_file_from_a_newer_version_is_refused_in_words() {
-    let v27 = include_str!("../../../tests/fixtures/project-v27-quarter-turns.json");
-    let v28 = v27.replace("\"formatVersion\": 27", "\"formatVersion\": 28");
-    assert_ne!(v28, v27);
-    match project_from_file_json(&v28) {
-        Err(e @ FileError::NewerVersion { found: 28, supported: 27 }) => assert_eq!(
+    let v28 = include_str!("../../../tests/fixtures/project-v28-quarter-turns.json");
+    let v29 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 29");
+    assert_ne!(v29, v28);
+    match project_from_file_json(&v29) {
+        Err(e @ FileError::NewerVersion { found: 29, supported: 28 }) => assert_eq!(
             e.to_string(),
-            "This file was written by a newer version of the app (format 28; this version reads up to 27)."
+            "This file was written by a newer version of the app (format 29; this version reads up to 28)."
         ),
         other => panic!("{other:?}"),
     }
-    let plain = include_str!("../../../tests/fixtures/project-v27.json").replace("\"formatVersion\": 27", "\"formatVersion\": 28");
-    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 28, supported: 27 })));
+    let plain = include_str!("../../../tests/fixtures/project-v28.json").replace("\"formatVersion\": 28", "\"formatVersion\": 29");
+    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 29, supported: 28 })));
 }

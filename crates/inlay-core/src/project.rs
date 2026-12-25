@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 27;
+pub const PROJECT_FORMAT_VERSION: u32 = 28;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -44,7 +44,19 @@ const MIGRATIONS: &[Migration] = &[
     fourth_axis,
     tilted_parts,
     scaled_parts,
+    chuck_jaws,
 ];
+
+/// Version 27 to 28. The machine may say its chucks' jaws (`axis.jaws`,
+/// `jawsFrom`, `jawsTo`), and a bar which face of them holds it and what a
+/// caliper read across them (`base.heldOn`, `jawsChecked`): see
+/// [`crate::axis`]. Nothing in an older file changes: it says no jaws. The
+/// version is raised so that an older app does not leave them out and take the
+/// chuck as narrower than it is.
+fn chuck_jaws(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 28.into();
+    Ok(file)
+}
 
 /// Version 26 to 27. A part may be of another size than in its file
 /// (`scale`): see [`crate::scaled`]. Nothing in an older file changes: every

@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 27 and the tool library format at version 4. They may still change until the
+is at version 28 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,13 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 27** is the current one. A placed part may be of another size than in its file: it
+**Version 28** is the current one. The machine may say its chucks' jaws step by step
+(`axis.jaws`, `jawsFrom`, `jawsTo`), and a bar on the 4th axis which face of them holds it and
+what a caliper read across them (`base.heldOn`, `jawsChecked`). Nothing in an older file
+changes: it says no jaws, and is written back without them. The version is raised so that an
+older app does not leave the jaws out and take the chuck as narrower than it is.
+
+Version 27: a placed part may be of another size than in its file: it
 then has a `scale` (see Model below). Nothing in an older file changes: none of its parts has
 one. The version is raised so that an older app does not leave the scale out and cut the part
 at the wrong size.
@@ -503,9 +509,26 @@ Its length is the design's page's width.
 | `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
 | `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, or a second chuck there and this is not `true`, the project is read and no step that cuts is built. |
 | `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
+| `heldOn` | Which face of the chucks' jaws holds the bar, both chucks alike, where the machine's `axis.jaws` are typed: `inner`, `outer` or `outermost`, the jaws reversed and the bar on a riser between two steps, `inner` the one nearest the jaw's short end, `outer` the next one out and `outermost` the one after that, which only a jaw of four steps has. Missing (or `tip`): the long end, the usual way in, and not written. A face the jaw does not have: the project is read and no step that cuts is built. |
+| `jawsChecked` | The caliper's tick, `{ "readings": [56.0, 70.0, 88.0], "of": { ... } }`. `readings` is what a caliper read across the jaws set on this bar, mm, a number for each stretch from their tips back, one number with the jaws reversed. `of` is what they were read on (below). It counts while each reading is within 0.05 of what is worked out now, and `of` is the jaw, the face and the bar there now, to a millionth of a mm. Missing: not ticked. Where the jaws are typed no step that cuts is built until it counts; where they are not it is not asked. |
 
-Refused as the file is read, in words: `bar`, `inChuck`, `tailstock` or `inFarChuck` on the
-bed; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
+`jawsChecked.of` is filled in by the app as the readings are given:
+
+| Key | Meaning |
+|---|---|
+| `jaws` | The machine's `axis.jaws` then, all of it. |
+| `heldOn` | The face then, `tip` written too. |
+| `bar` | The bar then: `{ "diameter": 50.0 }` of a round one, `{ "sides": [44.0, 40.0] }` of a rectangular one, whichever of the two is up. |
+| `at` | How far from the axis the face was counted, mm: half of the bar where it is gripped, or as near as `axis.jawsFrom` lets the face come where that is further out. |
+
+So the tick is taken back by any change of a step's `wide` or `out`, of `thick`, of the face, of
+the bar's shape, its diameter or either side, and of `jawsFrom` where the jaws are counted there.
+`jawsTo`, the bar's length and how much of it is in the jaws leave it. The readings prove only how
+far across the jaws stand: how far each step stands out and how thick a jaw is are not proved by
+them.
+
+Refused as the file is read, in words: `bar`, `inChuck`, `tailstock`, `inFarChuck`, `heldOn` or `jawsChecked` on the
+bed; another word in `heldOn`; `jawsChecked` whose `readings` are not 1 to 4 numbers over 0, or whose `of` lacks one of its keys; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
 nothing of the bar between them, where `tailstock` is `true` and the machine has a second chuck there; a bar longer than the module takes (the machine's `axis`, below; how wide the
 bar is refuses nothing here, see `widestBar`); a round
 bar whose page is not as deep as its diameter; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
@@ -589,10 +612,12 @@ are the Controller's drawing and the maker's own limits.
 | Field | Meaning |
 |---|---|
 | `jawsFace` | How far the face of the chuck's jaws stands from X0, the Controller's own point by the headstock, mm. Default 44, not measured. |
-| `chuckDiameter` | How wide the circle is that the chuck sweeps as it turns, with its jaws set on the bar, mm. The jaws stand out past the chuck's body, so it is more than the body's width. Default 50, not measured: the width of the body alone. |
+| `chuckDiameter` | How wide the circle is that the chuck sweeps as it turns, with its jaws set on the bar, mm. The jaws stand out past the chuck's body, so it is more than the body's width. Default 50, not measured: the width of the body alone. With neither this nor `jaws` typed no step that cuts is built on the axis. With `jaws` typed it is what stands behind them. |
 | `tailstockDiameter` | How wide the tailstock's body is, mm. Default 70, not measured. |
 | `farEnd` | What the module has at the bar's far end, away from the headstock: `tailstock`, `chuck` (a second one like the first) or `none`. Missing: a tailstock. |
-| `farChuckDiameter` | How wide the second chuck sweeps, as `chuckDiameter` is of the first, mm. Used only with `farEnd` `chuck`. It has no default of its own: missing, it is taken as the first's, typed or default, and is not measured. |
+| `farChuckDiameter` | How wide the second chuck sweeps, as `chuckDiameter` is of the first, mm. Used only with `farEnd` `chuck`. It has no default of its own: missing, it is taken as the first's, typed or default, and is not measured. With neither this nor `jaws` typed no step that cuts is built on a bar in a second chuck. |
+| `jaws` | The jaws of the chuck, and of a second one alike, as a staircase: `{ "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }`. Two to four steps, told from the jaw's long end, the end that stands furthest out of the chuck's face: `wide` along the jaw, which is towards the axis as it is mounted, `out` how far the step stands out of the chuck's face, less for each than for the one before; and `thick`, across the jaw. All mm. No default: missing, the chuck is one cylinder as wide as it sweeps. |
+| `jawsFrom`, `jawsTo` | The nearest and the furthest a jaw's inner end comes to the axis, whichever way in it is, mm. The inner end is the long one the usual way in and the short one reversed, so the two give what each face can hold. A bar outside that is warned of and cut. No default: with one missing that side is not asked. |
 | `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
 | `widestBar` | The widest circle a bar may sweep as it turns, mm: a round bar's diameter, a rectangular bar's diagonal. Default 92, the maker's, who does not say what it bounds. A bar that sweeps more is read and cut: each step that cuts warns of it, a joined file once, in words that say the swing and the limit and that one goes on at one's own measure. |
 | `clearance` | How much is kept between the tool, its holder or the spindle and the chuck, the tailstock or the second chuck, mm. Default 2, a choice and not measured. |
@@ -601,7 +626,7 @@ are the Controller's drawing and the maker's own limits.
 | `axisBelowTop` | How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, mm. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 | `backY` | Where the back is: the machine's own Y behind the module, as the Controller shows it, mm, -1000 to 0. A file takes the tool straight there before each change of tool and at its end. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 
-Each length but `backY` is over 0 and at most 1000, and `turnRate` over 0 and at most 100000; any other
+Each length but `backY` is over 0 and at most 1000, `jawsFrom` may be 0 and is no more than `jawsTo`, and `turnRate` over 0 and at most 100000; any other
 is refused.
 
 A bit is seated in the collet anew at every tool change, so no stick-out is kept with a
@@ -645,6 +670,22 @@ top, and never from the bed:
   what holds the bar wherever across the bar the tool stands. A side that reaches no further
   than the holder counts as none. Where one round housing stands for both sides, in the
   simulation and on the way to the back at the top of Z, it is as wide as the wider.
+- Where `jaws` is typed the housing is asked of the jaws stretch by stretch, in place of one
+  cylinder. The bar's gripped side stands `g` from the axis: half a round bar's diameter, half
+  the larger side of a rectangular one, whichever side is up, and no less than `jawsFrom` lets
+  the face come. The usual way in the jaw climbs from its tips back towards the chuck. With `U`
+  the width of its steps summed from the long end up to one of them, that stretch reaches
+  `hypot(g + U, thick / 2)` from the axis, to the jaw's corner, and is as long as the step stands
+  out past the next one. Reversed, the jaws reach one such circle from their tips to the chuck,
+  with the steps on the long end's side of the riser summed. Behind the jaws everything counts as
+  tall as the tallest of them and of the chuck (`chuckDiameter`, `farChuckDiameter`), without
+  end. The housing's side that faces the chuck, and no other, counts as over a stretch from
+  `clearance` before it along the bar, wherever across the bar the tool stands, and is then
+  `clearance` above it, on the way to the back at the top of Z too.
+- What a caliper reads across the jaws is flat, without the corner: `2 (g + U)` for each stretch.
+- Reversed, the bar's end is on the step behind the riser: it goes into the jaws by as much as
+  the long end stands out past that step. A bar with more in either chuck (`inChuck`,
+  `inFarChuck`) has no step that cuts built.
 - Also at most, what lets the bit pass `clearance` over the circle the bar sweeps as it goes
   to the back and comes from there, where a file lifts it to: 3 mm under the top of Z. What
   holds the bar does not count, as no file takes a tool over it.
@@ -652,7 +693,8 @@ top, and never from the bed:
 With `holderAboveBed` typed too, the axis stands `holderAboveBed` less `axisBelowTop` over
 the bed: a bar that reaches as far from the axis as it turns gives no file, nor does a chuck
 that sweeps as far, `chuckDiameter` or its default, or, where `farEnd` is `chuck`, a second
-one, `farChuckDiameter`, whether or not the bar is held in it. With either height missing
+one, `farChuckDiameter`, whether or not the bar is held in it. Where `jaws` is typed and their
+furthest corner on this bar is further out than that, it counts in its place. With either height missing
 that is not asked.
 
 The second chuck is taken from its jaws' tips, `inFarChuck` in from the bar's far end, outward

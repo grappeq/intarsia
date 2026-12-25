@@ -1,0 +1,33 @@
+// The caliper's tick as an agent gives it: the readings alone. What they are ticked for, the jaw typed now, the face and the bar, is the
+// core's to say, so that none are ticked for another jaw than that. No window here.
+
+import { core } from "../core/client";
+import type { JawsTickedFor, Project, ToolLists } from "../core/types";
+import { heldAsked } from "../state/heldCache";
+import { coreWords } from "./axis";
+import { axisStock } from "./axisStock";
+
+type Made = ReturnType<typeof axisStock>;
+
+/** What readings of the jaws on the bar of `project` are ticked for, or why there is nothing to tick. */
+async function ticksFor(project: Project): Promise<{ tickedFor: JawsTickedFor } | { refused: string }> {
+  try {
+    const jaws = await core.call("jawsOnBar", heldAsked(project));
+    if (!jaws) return { refused: "The steps of the chuck's jaws are not typed with the machine: there is nothing a caliper is to check." };
+    return jaws.tickedFor ? { tickedFor: jaws.tickedFor } : { refused: `The chuck's jaws have no ${jaws.heldOn} step: say which of them holds the bar first.` };
+  } catch (e) {
+    return { refused: coreWords(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+/**
+ * What stock_set's input makes of a project (`axisStock`), its readings ticked for the bar it makes of `project`; or why it makes nothing
+ * of `project`. Should another change come between, the tick is for what was asked of, and the core does not count it.
+ */
+export async function stockTicked(project: Project, input: Record<string, any>, lists: () => ToolLists): Promise<{ make: (p: Project) => Made } | { refused: string }> {
+  const asked = axisStock(project, input, lists());
+  if ("refused" in asked) return asked;
+  if (!input.jawsChecked) return { make: (p) => axisStock(p, input, lists()) };
+  const ticks = await ticksFor(asked.project);
+  return "refused" in ticks ? ticks : { make: (p) => axisStock(p, input, lists(), ticks.tickedFor) };
+}

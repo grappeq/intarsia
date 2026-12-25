@@ -10,10 +10,11 @@
 //! What turns is the bar, the chuck, and a second chuck wherever the machine
 //! has one: a bar not held in it is refused before this is asked
 //! ([`super::far_end::unsaid`]). The widest of them is held
-//! against the bed, a sweep that is a default and not typed too. A tailstock
-//! does not turn.
+//! against the bed. A chuck reaches as far as its jaws' furthest corner on this
+//! bar where they are typed and that is further than what is typed of the
+//! chuck. A tailstock does not turn.
 
-use super::{module_of, said, swept, FarEnd, Widest, JAWS, SECOND_JAWS};
+use super::{module_of, said, set_on, sweeps_with, swept, FarEnd, Widest, JAWS, SECOND_JAWS};
 use crate::heights::capital;
 use crate::project::Project;
 
@@ -22,8 +23,9 @@ use crate::project::Project;
 /// where all of it turns clear, and where either height is not typed.
 pub(super) fn hits_the_bed(project: &Project) -> Option<String> {
     let module = module_of(project);
-    let second = (module.far_end == FarEnd::Chuck).then_some((Widest::SecondChuck, module.far_chuck_diameter));
-    let (what, reaches) = Widest::of(swept::of(project)?, &module, second);
+    let jaws = set_on(project);
+    let second = (module.far_end == FarEnd::Chuck).then_some((Widest::SecondChuck, sweeps_with(jaws.as_ref(), module.far_chuck_diameter)));
+    let (what, reaches) = Widest::of(swept::of(project)?, sweeps_with(jaws.as_ref(), module.chuck_diameter), second);
     let (over_bed, over_axis) = (project.machine.holder_above_bed?, module.axis_below_top?);
     let stands = over_bed - over_axis;
     if reaches < stands - super::refused::SAME {

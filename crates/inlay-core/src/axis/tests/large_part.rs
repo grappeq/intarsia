@@ -112,8 +112,8 @@ fn bar_of(part: &(Vec<Triangle>, Vec<PartFace>), at: P3, shape: BarShape, faces:
     let placed = crate::parts::sized(&part.0, &placing);
     let at_hand = Parts::none().with(1, Rc::new(crate::parts::placed(&part.0, &placed)));
     let mut p = bar_with(part, placed, SIZE, shape, faces, angles, Vec::new());
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock: true, in_far_chuck: None, slanted: None });
-    p.machine.axis = Some(MachineAxis { axis_below_top: Some(140.0), back_y: Some(-20.0), ..MachineAxis::default() });
+    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock: true, ..Bar::default() });
+    p.machine.axis = Some(MachineAxis { chuck_diameter: Some(50.0), axis_below_top: Some(140.0), back_y: Some(-20.0), ..MachineAxis::default() });
     p.tools.push(mill());
     p.validate().unwrap();
     (p, at_hand)
@@ -374,7 +374,7 @@ fn near_what_holds_it(shape: BarShape, p: &Project, parts: &Parts) {
     // only further from the axis than jaws 50 across are: those of 90 it nears.
     assert!(made(p, "down", parts).is_ok());
     for (change, why) in [
-        (held(13.0, None), "\"6 mm long end mill\" would cut the 13 mm of the bar that the chuck's jaws hold, and no step may cut there."),
+        (held(13.0, Some(50.0)), "\"6 mm long end mill\" would cut the 13 mm of the bar that the chuck's jaws hold, and no step may cut there."),
         (held(11.0, Some(90.0)), "\"6 mm long end mill\" passes 0.9 mm from the chuck's jaws, and 2 mm are kept off them."),
         (held(13.0, Some(90.0)), "\"6 mm long end mill\" would hit the chuck's jaws: 2 mm are kept off them."),
     ] {

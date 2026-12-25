@@ -62,11 +62,13 @@ fn a_chuck_typed_to_sweep_down_to_the_bed_gives_no_file() {
     is_clear(&on(Some(110.0), None, None, 55.01));
 }
 
-/// The default is held to the bed too: 25 from the axis.
+/// The default is the chuck's body without its jaws, which is not enough to
+/// say that it clears the bed: it is asked for before that.
 #[test]
-fn a_chucks_sweep_not_typed_is_asked_as_the_default() {
-    is_refused(&on(None, None, None, 24.5), &line("chuck's", 25.0, 24.5));
-    is_clear(&on(None, None, None, 48.0));
+fn a_chucks_sweep_not_typed_is_asked_for_before_the_bed() {
+    for stands in [24.5, 48.0] {
+        is_refused(&on(None, None, None, stands), jaws_words::NO_SWEEP);
+    }
 }
 
 /// It turns with the bar it holds. A bar not in it is refused for that first.
@@ -84,11 +86,15 @@ fn a_second_chuck_typed_to_sweep_down_to_the_bed_gives_no_file() {
     }
 }
 
-/// Taken as wide as the first, it is the first that is named.
+/// Nor is a second one's taken from the first's. Typed as wide, it is the
+/// first that is named.
 #[test]
-fn a_second_sweep_not_typed_is_taken_as_the_first_typed_one() {
-    is_refused(&on(Some(110.0), Some(FarEnd::Chuck), None, 48.0), &line("chuck's", 55.0, 48.0));
-    is_clear(&on(Some(94.0), Some(FarEnd::Chuck), None, 48.0));
+fn a_second_sweep_not_typed_is_asked_for_and_as_wide_the_first_is_named() {
+    for first in [94.0, 110.0] {
+        is_refused(&on(Some(first), Some(FarEnd::Chuck), None, 48.0), jaws_words::NO_FAR_SWEEP);
+    }
+    is_refused(&on(Some(110.0), Some(FarEnd::Chuck), Some(110.0), 48.0), &line("chuck's", 55.0, 48.0));
+    is_clear(&on(Some(94.0), Some(FarEnd::Chuck), Some(94.0), 48.0));
 }
 
 /// Neither a second chuck's sweep where the machine has none, nor a tailstock,
@@ -96,7 +102,7 @@ fn a_second_sweep_not_typed_is_taken_as_the_first_typed_one() {
 #[test]
 fn what_does_not_turn_at_the_far_end_is_not_asked() {
     for has in [None, Some(FarEnd::Tailstock), Some(FarEnd::Nothing)] {
-        let mut p = on(None, has, Some(110.0), 30.0);
+        let mut p = on(Some(50.0), has, Some(110.0), 30.0);
         p.machine.axis.as_mut().unwrap().tailstock_diameter = Some(90.0);
         is_clear(&p);
         if has != Some(FarEnd::Nothing) {

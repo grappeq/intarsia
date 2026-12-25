@@ -107,6 +107,7 @@ const OF_NO_TEXT: &[&str] = &[
     "found_again",
     "thread_numbers",
     "material_held",
+    "jaws_on_bar",
     "model_map_key",
     "model_map_kept",
     "model_map",
