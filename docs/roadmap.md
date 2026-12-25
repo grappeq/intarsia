@@ -121,13 +121,8 @@ Within a section the order is the order to take things in, where there is one.
       by that part's box, which is larger than the part: keep? Built: refused.
   - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 37, 39 and 41 to 44 of
     the plan:
-    - A bar or a chuck that would hit the bed as it turns is refused, with no margin.
-      Built on the careful side: confirm?
-    - May a step be built without the height of the axis, with a warning? Built: no step
-      is cut on the axis without it.
-    - May that height be taken from a touch of the tool on a bar? Built: it is typed.
     - What each chuck sweeps with its jaws set on the bar is not measured: where the jaws
-      are said to be none, it is to be measured and typed before any try with a bar.
+      are said to be none, it is to be measured and typed before a bar is cut.
     - A tailstock is a wall as a chuck is: no move past the bar's end held on it. Keep?
       Built on the careful side.
     - **Stepped jaws**: built in the core and on the screen (`docs/design/jaws-plan.md`).
@@ -140,7 +135,8 @@ Within a section the order is the order to take things in, where there is one.
       owner agreed to.
   - **The 4th axis's defaults (2026-12-25)**:
     - The A axis's rate stays at 1800 degrees a minute. The community firmware allows
-      about 2380: which firmware runs on the owner's machine is not said.
+      about 2380. The owner's machine runs 2.3.1c (2026-12-25); whether that version
+      allows as much was not checked.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock
@@ -228,8 +224,9 @@ Within a section the order is the order to take things in, where there is one.
 
 ### Cutting
 
-- **A warning for a Facing that cuts into a part** (the owner, 2026-12-25). Today it is
-  filed as drawn "as meant", with no warning.
+- **A warning for a Facing that cuts into a part**, wanted by the owner before a first
+  real part (2026-12-25). Today it is filed as drawn "as meant", with no warning. It is
+  work in the core.
 - **A part's shapes left stale, what is left.** Fit stock to shapes, and undo or redo
   across a change of the stock's thickness, carry a part's shapes since 2026-12-23. Left:
   - A project saved while stale keeps its shapes, and is neither warned of nor refused;
@@ -379,13 +376,22 @@ In the order proposed:
 
 The plan is [design/setups-plan.md](design/setups-plan.md), which holds the detail.
 
-- **Slice 6, the 4th axis locked at any angle: the priority** (the owner, 2026-12-22).
-  Designed that day in the plan's "Slice 6, as designed", which begins with a brief for
+- **A bar on the 4th axis with no height measured: in work** (the owner, 2026-12-25).
+  The number for how far the axis lies below the collet (`axisBelowTop`) goes, with its
+  row in the settings, and so does the check of the bar and the jaws against the bed:
+  nothing then warns of jaws that would reach it. The warning for a bar wider than the
+  widest stays. After a change of tool the file is to name its height of travel behind
+  the module before the tool comes forward. Until it is built no step is cut on the axis
+  before the number is typed. The plan is `design/axis-height-plan.md`, on the branch
+  `claude/nostalgic-boyd-fcb069` until it is merged. Open: whether "Soft Limits" is on in
+  the owner's Controller is not known. The firmware has it off for the Air as shipped
+  (read, not tried), so "the machine's limit stops a bit that is too long" is not sure.
+- **Slice 6, the 4th axis locked at any angle, on main: what is left.**
+  Designed 2026-12-22, when the owner made it the priority, in the plan's "Slice 6, as designed", which begins with a brief for
   a builder; the choices of the design are made and are there, and the page's mockup is
   approved and kept as `design/mockups/slice6-axis.html`. The points found while building
   are open: under "To decide" here, and in the plan's "Open, for the owner".
-  - 6a to 6j are on main (2026-12-23). 6k, the lock turned, is done (2026-12-25): a file
-    cut with the bar held still is given out, one that cuts while the bar turns is not.
+  - 6a to 6j are on main (2026-12-23), and 6k, the last, since 2026-12-25.
   - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar or a chuck
     that would hit the bed is refused (the widest of the bar's circle and each chuck's
     sweep), a step is refused where what is said of a second chuck contradicts itself or
@@ -397,21 +403,21 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     housing's sizes asked before a step is cut, and the way to the back: before each
     change of tool and before the end a file takes the tool up and straight behind the
     module, in the machine's coordinates.
-  - **6t, the two try files.** Waits for the owner's scrap bar: its shape, its size and
-    how far it sticks out of the jaws. The cutter try files drafted for it are older
-    than the stepped jaws, the reach and the defaults of 2026-12-25, and are to be made
-    again from main. No cutting try file can be made before the owner measures and types
-    how far the axis lies below the collet: it has no default.
-  - **6k, the lock turned** on the owner's word of 2026-12-25, after two files ran on the
+  - **6k, the lock turned** on the owner's word of 2026-12-25: a file cut with the bar held
+    still is given out, one that cuts while the bar turns is not. Two files had run on the
     machine as expected (firmware 2.3.1c, Controller 2.3.0; the plan's "What stays locked
     until the tries"). The 39.4 mm for the jaws' tips counts as checked by the second.
     Its done-when, a bar cut from two directions with the two cuts where the stock said,
     is the owner's and is open. Not shown by the tries: a cut at 90 degrees or at a
-    slant, a rectangular bar and how its A0 is set, a tailstock, runout. Files at a slant
-    have not been looked at in the page.
+    slant, a rectangular bar and how its A0 is set, a tailstock, runout.
   - After a build records what a tied step cuts, the views from a face or an angle are
     "not kept" until the list is worked out again: the core's worker keeps only the very
     project it took through. Read in the code, seen in a command test.
+  - A step's name shrinks to "F..." beside "9 of 12 min in the air" (seen by a tester in
+    the page).
+  - The saved project still holds the bar's length as three numbers, which the page works
+    out from the one it asks. Making it one in the file is a clean-up nobody sees: not
+    started.
   - Not counted, and no check refuses it: the corners of a straight-edged housing
     beyond the disc it is counted as, against the bar's own material
     (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front
@@ -419,26 +425,19 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - Not tried on the machine: whether the chucks centre a rectangular bar on its
     larger side, as the core counts the jaws. What stands behind a chuck's body is
     not known.
-  - Neither of these two was asked before the lock was turned:
+  - Not asked for before the lock was turned:
     - **J6, the spindle shown at the tool's place in 3D**, when the owner says
       (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front and
       to the back, and a mockup.
-    - **For the reach's bands, in the core**: a spot of the reach that can say "through",
-      and a call that gives where a drilling's hole goes. Each removes a workaround in the
-      page: a drilling is asked over its shape's whole box, and a through hole's shank is
-      not checked where no cutting length is typed.
-  - What the firmware and the Controller do with the axis is read in the community's
-    code and tried on no machine. Read at the second try: whether the module has a home
-    switch, and which version of the firmware runs.
+  - What the firmware and the Controller do with the axis was read in the community's
+    code; the owner's two runs tried only what their files held. Whether the module has a
+    home switch is not known.
   - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
     and Makera's limits, not measured, but for the jaws, their tips from X0, the tailstock's
     width, the back, the collet and the housing's reach to each side, which are as measured
-    on one machine. How far the axis
-    lies below the flat bottom of the collet with Z fully up has no default, and a step on
-    the axis is refused until it is typed; the owner measures it.
-  - Taken by the design's session while mending, for the owner to overrule: the try
-    files are a piece of work of their own, never committed; the tailstock is one
-    cylinder from the bar's free end.
+    on one machine.
+  - Taken by the design's session while mending, for the owner to overrule: the
+    tailstock is one cylinder from the bar's free end.
   - **Left by the second chuck and the swing** (2026-12-24):
     - A cut that leaves a round bar's side above its lowest point says nothing of coming
       out into air: that line comes only where a step asked for a spoilboard.
@@ -467,12 +466,10 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - One test does not assert that the limit of 24 corners was reached; the
       sliver-column case is tested at 90 and 270 degrees only.
   - **Left by 6c** (the A word):
-    - In the page, 6i's testers saw the screens at quarter angles only; no file's text was
-      given out there to look at then.
     - The Controller's test for an A word is not read to the letter: the plan has only
       "an A word outside a comment". Every file on the axis is taken as one for the axis
       by each of 16 ways to read that, and no file on the bed by any
-      (`axis/tests/controllers_a.rs`). To read at the second try: `has_4axis` and its
+      (`axis/tests/controllers_a.rs`). Still to read to the letter: `has_4axis` and its
       patterns in the Controller's `CNC.py`.
     - The bound on the machine's size is loose: it does not know where X0 stands in the
       machine.
@@ -480,8 +477,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       step only.
   - **Left by 6d** (the chuck, the tailstock, the reach):
     - Arcs are checked on chords up to 0.005 mm inside the true arc.
-    - How the spindle goes at a change of tool, from the back, follows what was read; the
-      first try shows it.
     - The last commit (words and tests) was read by the sessions, by no reviewer.
   - **Left by 6e** (the round bar):
     - In the page, 6i's testers saw a round bar at quarter angles. Its stock was not
@@ -538,8 +533,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - A file of more than one side tells an agent no side, lie or size, only its turns.
     - The "too deep" lines of a drill and a groove on a round bar were not looked at.
     - `foundAgain` has no case for the axis: the page and an agent show none of it there.
-    - The core's "Set A0" line says "the face first up" of a round bar too, and at 90 and
-      270 degrees it refuses drawn shapes for "the back edge up", a drawn drill too.
+    - At 90 and 270 degrees the core refuses drawn shapes, a drawn drill too.
     - `stock_set`'s `fitToShapes` overrides a width or height given with it without a
       word, and does not divide its margin by the drawing's scale as the page does (both
       older, on the bed too).
@@ -551,15 +545,13 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - **Left by 6j** (the page and an agent's commands at a slant):
     - A side at a slant has no "To cut" line on the part's card (`model/sideLines.ts` in
       the page skips it). The mockup's slant card shows none either; not settled.
-    - Words of the bed on the axis, in the core: the lines of `axis/refused.rs` and
-      `axis/words.rs` say "deep" and "thick", and `turn/page.rs`, `turn/lie.rs` and
-      `between/mod.rs` hold more of them.
     - A Facing at a slant has no line of what comes off (the core gives no sum), and a
       Facing's depth typed before a slant stays.
     - "No side reaches" counts faces a slant reaches (`turn/unreached.rs` in the core);
       the row says "slants not counted".
-    - The core's error of a stale shape names the part, not the bar.
-    - A waiting step on a slant's shapes says why in three places.
+    - Scrolled to the bottom of a long panel, a waiting step's grey button has no reason
+      beside it.
+    - A waiting Chamfer says much the same a second time in amber under "The cut".
     - A double click on the underside's view, and an agent's pick of a whole part, still
       take the face-up outline (older than 6j).
     - A project opened on the bed that holds slant shapes, its part's file missing, then
@@ -579,10 +571,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - An agent is not told the line that a Facing's depth was filled before a turn. The
       line is a match of numbers, as the project keeps no record of when a depth was
       filled.
-    - `state/exportSide.ts` still says "thick" and "tall" of a round bar.
-    - The slant page's "could not be found" line can lie under the drawing's toolbar.
     - The 3D pointer reads nothing from "Below" (seen on the axis, not tried on the bed).
-    - A face's view leaves "Compare with the part" on and colours nothing.
     - In a list with a slant, a side at a quarter angle has no line when clean.
     - Not seen in the page: the "Side faces not shown" line, a tooltip as it opens, delete
       and undo of a turn, a leaning face's refusal, a free end, a clean checked side's
@@ -590,8 +579,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - **Left by the points shut before the lock** (2026-12-24: rapids by the jaws, another
     part in the way at a slant, a part wholly outside the bar):
     - A rapid: only going below the surface of the stretch in the jaws is refused, as
-      for a cut; no distance is kept over it. How `G28` and a change of tool go from the
-      back still follows what was read, not tried.
+      for a cut; no distance is kept over it.
     - Another part in the way is asked at a slant only. At quarter angles, and on the
       bed, a part over another's hole is drilled through with no word: for the owner.
     - A flat cleared with no ring, close to a part with no shapes of that angle, is
@@ -609,22 +597,20 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - Some parts wholly outside the bar are still only warned of; none inside is refused.
     - The bed's pinned files (`build/tests/turned/bed_files.rs`) had run on Windows only
       when written.
-- **Slice 8 in four parts, 8a to 8c next** (the owner, 2026-12-25). Slice 8 is cut into
-  four parts, and 8a, 8b and 8c are built before slice 7, one after another: 8b and 8c
-  stand on 8a. 8d is under [Further out](#further-out). The split came of a small round
-  job of the owner's in brass held against this list: of what its parts hold, only flats
-  at fixed angles fit slice 6, and work along the bar's axis is cut upright on the bed.
-  Nearly all the rest needs the bar to turn during a cut, and less than the carving all
-  round: a profile turned as a lathe turns it, a cut along a helix, a cut right through.
-  A ball end mill on a round map leaves no square shoulder and no narrow groove. They
-  come before slice 7 because that job has no drawing on a side. None of the three has
-  a plan: each begins with one under `design/`, and the owner's word on its open
-  choices. All of it is built behind the lock, which stays shut for a cut while the bar
-  turns until the tries of one on the machine: **no such file is given out before them.** All three lean on what the
-  tries show (an A word in a cutting move, the feed while A turns).
-  - **8a, A in a cutting move.** The move list, the post, the reader, and a round stock
-    in the simulation: the stock today is a map for each direction, and a turned bar is
-    read by none of them. Done when a bar cut while it turns is read and checked.
+- **Slice 8 in four parts, 8b and 8c next** (the owner, 2026-12-25). Slice 8 is cut into
+  four parts, and 8a to 8c are built before slice 7, one after another: 8b and 8c stand
+  on 8a, which is built. 8d is under [Further out](#further-out). The split came of a
+  small round job of the owner's in brass held against this list: of what its parts hold,
+  only flats at fixed angles fit slice 6, and work along the bar's axis is cut upright on
+  the bed. Nearly all the rest needs the bar to turn during a cut, and less than the
+  carving all round: a profile turned as a lathe turns it, a cut along a helix, a cut
+  right through. A ball end mill on a round map leaves no square shoulder and no narrow
+  groove. They come before slice 7 because that job has no drawing on a side.
+  [design/turning-plan.md](design/turning-plan.md) is the plan of all three: 8b and 8c
+  each add their part to it, with the owner's word on its open choices. All of it is
+  built behind the lock, which stays shut for a cut while the bar turns until the tries
+  of one on the machine: **no such file is given out before them.** The tries are in the
+  plan's "Only the machine can answer".
   - **8b, a profile turned.** The part's outline along the axis (cylinders, cones, square
     shoulders, narrow grooves, domed ends) roughed and finished with a flat end mill
     while the bar turns. Parting off is its last cut. To settle in its plan: whether the
@@ -632,6 +618,23 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - **8c, a cut along a helix.** X and A move together, one pass to a groove, and the
     tool's shape is the groove's: grooves by their lead, count and hand from the part.
     An outside thread is the same move with a 60° cutter.
+  - **Owed before a step makes a turning file**, left by 8a:
+    - The line, in the file's header and at export, that names the firmware a file which
+      winds past a turn needs (2.2.0c, for `G92.4 A0 S0`).
+    - The part's card, which would say "Cut into, by no step known" of a turned cut: it
+      needs a mockup.
+    - The call of `between::round_maps::give_round` where the page gives a part's maps,
+      and a mark in the data on a turning step whose part lines are not at hand. Until
+      then such a step warns "not checked against the part", and an agent's answers can
+      still say it took nothing.
+    - A file's stick-out and the check of what stands in the bar do not know turning
+      cuts (a tester's inference, not tested).
+  - **For 8b to mind**: a step that turns passes no angle to `misturned`;
+    `build/pocket.rs` lowers Feed and Arc by the start depth, not `FeedTurn`; an arc or a
+    helix inside a turning stretch is written as G2 under G93, which only the lint
+    refuses; `InFile::zero` gives Y and Z on the axis only with size 0 across and 0 high;
+    an agent's answers give a cut at the end of a part that a turning step may have made
+    as `cutIntoPerhapsWhileTheBarTurned`.
 - **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
   it was looked at in the page, and its last two commits had the suites only:
   - It says what is left between and what still joins only where the list ends with a
@@ -940,22 +943,48 @@ Looked at, and left for the reason given. None is waiting to be built.
   error, by the owner's decision of 2026-12-01. Holding the pocket back would have
   stopped exports that work today.
 - **The reach's bands on a bar**:
-  - The marks come from a shape's outer box, so a ring or a turned shape near a jaw may
-    be marked though its file builds.
+  - The marks of a pocket, a contour and a facing come from a shape's outer box, so a ring
+    or a turned shape near a jaw may be marked though its file builds. A drilling is asked
+    at its holes.
+  - A drilling's hole is asked as cut from the top of the bar: one that starts below it
+    may be marked for its cutting edges where its step is cut.
   - Chamfers, threads, inlays, pockets past a part's open edge, a pocket down to the part
     and the bar at 90 and 270 degrees are not marked, and the page says so: the page
     cannot tell what those cut, and an unmarked shape must not read as one that fits.
 - **The reach in the bar's picture and in the bands** counts for the step last open, with
   the bit as far out as a file lets it, since a step has no stick-out of its own.
 - **The 4th axis's jaws and the machine's settings** (2026-12-25):
-  - Nothing in the app catches jaws that stand out further than typed, or jaws mounted
-    another way than said (most likely a reversed face said, with the jaws really the
-    usual way in). The owner was told this and chose to have no check.
+  - Nothing in the app catches jaw sizes typed wrong, jaws that stand out further than
+    typed, or jaws mounted another way than said (most likely a reversed face said, with
+    the jaws really the usual way in). The owner was told this and chose to have no check.
+  - A bar outside the jaws' typed travel is warned of, not refused.
+  - On the card of where the caliper is held, a typed jaw with steps very close together
+    could set the numbers on one another, and in a window so low that the card fits
+    neither under nor over its "?" it lies over it.
   - Undo does not cover the machine's settings. "Put back the jaws' steps" returns typed
     jaws only while Settings are open.
   - An old project with a typed sweep, opened in a browser with no stored machine, takes
     the default jaw and the tips at 39.4 mm: the page uses the browser's machine in place
     of a project file's.
+- **A cut while the bar turns** (8a; no step makes one yet):
+  - After a turning cut off the axis, or through a short part of a turn, later flat views
+    read fuller than the truth, by up to 10 mm (a tool at Y 5, the view at 90 degrees):
+    the careful side.
+  - A corner that cuts have made reads up to half a cell low between lines, and the
+    holder's reach up to half a cell short there. A rectangular bar's own corners are
+    exact within 0.007 mm.
+  - Rapids shallower than the slack are not said: from 0.02 mm on an uncut face, the
+    larger of 0.02 mm and half a cell elsewhere.
+  - A hollow part counts to the axis.
+  - The length a feed is counted over leaves out the hand of turning where the tool moves
+    in Y while the bar turns.
+  - A tip exactly on the axis with A alone turning is refused. A tip at or past the axis
+    is the problem `to-axis`.
+  - A turned cut in a list with quarter angles only, not laid from the axis, says an
+    internal error.
+  - Each turning cut is taken twice: from the stock and from the round stock's own copy.
+  - Who cut (`cut_by`) is not kept for a turning step; it is named by `cut_round` and by
+    the summary's `tiedRound` and `drawnRound`.
 - **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
 
@@ -997,7 +1026,7 @@ From the original requirements' list of what version 1 would not do.
 
 - **Slice 7 and part 8d** of [design/setups-plan.md](design/setups-plan.md), in that
   order by the owner's word of 2026-12-25: a drawing on a side, then carving all round.
-  They come after slice 6 and parts 8a to 8c, which are under "To build". Both can be
+  They come after slice 6 and parts 8b and 8c, which are under "To build". Both can be
   designed and built behind the lock, and no file that cuts while the bar turns is given
   out before the tries on the machine. All of slice 8's parts lean on what the tries show (an A word in a
   cutting move, the feed while A turns).
