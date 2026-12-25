@@ -45,6 +45,10 @@ pub enum ProblemKind {
     /// A cut made while the 4th axis turns was given to a flat stock, which
     /// cannot hold what it takes off: a fault of the app's own.
     Turning,
+    /// A cut made while the 4th axis turns the bar, or in the same step, goes
+    /// down to the axis or past it with the tool over it: the bar is cut
+    /// through.
+    ToAxis,
 }
 
 impl ProblemKind {
@@ -61,6 +65,7 @@ impl ProblemKind {
             ProblemKind::GluedIn => "glued-in",
             ProblemKind::Locator => "locator",
             ProblemKind::Turning => "turning",
+            ProblemKind::ToAxis => "to-axis",
         }
     }
 }

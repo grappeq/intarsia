@@ -117,7 +117,7 @@ impl Frames {
             .iter()
             .zip(ends)
             .flat_map(|((from, origin), to)| {
-                measured_from(&thin(&fit_arcs(&moves[*from..to], ARC_FIT_TOLERANCE), THIN_TOLERANCE), *origin)
+                measured_from(&thin(&fit_arcs_in_a_file(&moves[*from..to], ARC_FIT_TOLERANCE), THIN_TOLERANCE), *origin)
             })
             .collect()
     }

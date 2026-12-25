@@ -335,6 +335,20 @@ impl ModelMap {
         }
     }
 
+    /// A part as the round stock of its bar sees it
+    /// ([`crate::around::lines_of`]), kept by `key` among the maps: `lines`, a
+    /// number for each place of `grid`, whose rows go round the bar. Seen from
+    /// above it is a map of no cells.
+    pub(crate) fn of_lines(lines: Vec<f32>, grid: Grid, key: String) -> ModelMap {
+        let none = Window { x0: 0, y0: 0, w: 0, h: 0 };
+        ModelMap { key, grid, window: none, top: Vec::new(), highest: Vec::new(), lowest: Vec::new(), flags: Vec::new(), under: lines, bottom: 0.0, peak: 0.0 }
+    }
+
+    /// The lines of a map made by [`ModelMap::of_lines`].
+    pub(crate) fn lines(&self) -> &[f32] {
+        &self.under
+    }
+
     /// The part as it is seen with the material lying otherwise, on the
     /// same cells as that lie has them, `grid`, kept by `key`: each cell of
     /// `window` is read from the cell of this map `read` gives, off the part

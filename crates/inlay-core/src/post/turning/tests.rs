@@ -3,7 +3,7 @@
 use super::*;
 use crate::gcode::{interpret, interpret_on_axis, Interpreted, Segment};
 use crate::post::carvera::{lint_on_axis, write, write_on_axis, MAX_LINE_LENGTH};
-use crate::toolpath::{fit_arcs, measured_from, thin, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE};
+use crate::toolpath::{fit_arcs, fit_arcs_in_a_file, measured_from, thin, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE};
 use crate::tools::fixtures::end_mill;
 
 const TRAVEL: f64 = 38.5;
@@ -126,6 +126,40 @@ fn a_list_with_every_kind_of_cut_reads_back_to_the_same_moves() {
     assert_eq!(out.called_back[0].a, 227.654);
     // What passes a list through before it is written changes none of it.
     assert_eq!(thin(&fit_arcs(&moves, ARC_FIT_TOLERANCE), THIN_TOLERANCE), moves);
+}
+
+/// Short straight cuts round a curve are one arc in a file that does not turn
+/// the bar as it cuts. In a stretch that does they stay straight, before the
+/// cut that turns and after it: the file passes its checks and reads back. In
+/// the next stretch, at a locked angle, they are an arc again.
+#[test]
+fn no_arc_is_fitted_in_a_stretch_that_turns() {
+    let curve = |path: &mut PathBuilder| {
+        for k in 0..=24 {
+            let a = f64::from(k) * 3.75_f64.to_radians();
+            path.feed_to([30.0 + 6.0 * a.sin(), 6.0 - 6.0 * a.cos(), 8.0], 300.0);
+        }
+    };
+    let arcs = |moves: &[Move]| moves.iter().filter(|m| matches!(m, Move::Arc { .. })).count();
+    let made = |turned: bool| {
+        let mut path = started(30.0, 20.0);
+        curve(&mut path);
+        if turned {
+            path.feed_turn_to([36.0, 6.0, 8.0], 77.0, 300.0);
+        }
+        path.feed_to([30.0, 0.0, 8.0], 300.0);
+        curve(&mut path);
+        path.turn_to(77.0);
+        path.rapid_to([30.0, 0.0], 20.0);
+        curve(&mut path);
+        thin(&fit_arcs_in_a_file(&path.finish(), ARC_FIT_TOLERANCE), THIN_TOLERANCE)
+    };
+    assert_eq!(arcs(&made(false)), 3);
+    let moves = made(true);
+    let next = moves.iter().rposition(|m| matches!(m, Move::Turn { .. })).unwrap();
+    assert_eq!((arcs(&moves[..next]), arcs(&moves[next..])), (0, 1));
+    let text = lines(moves).join("\n");
+    assert_eq!(text.matches("G93").count(), 1);
 }
 
 /// Cuts of many sizes, straight ones among them, at no round number.

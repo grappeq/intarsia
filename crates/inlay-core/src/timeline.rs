@@ -31,6 +31,7 @@ use crate::tools::Tool;
 mod from_angle;
 mod in_a_run;
 mod lying;
+mod turning;
 
 pub use from_angle::{seen_at_angle, SeenAtAngle};
 
@@ -349,6 +350,9 @@ pub struct Against {
     /// to where it stands now, held at the part's bottom; where that comes to
     /// the smallest difference said or more. None for an entry done by hand.
     pub cut_into: Option<Found>,
+    /// The same of a step that turned the bar in its cuts, `cut_into` then none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_round: Option<crate::around::CutRound>,
 }
 
 /// A part of the drawing's models as the whole list leaves it.
@@ -1698,6 +1702,7 @@ impl Pass<'_> {
                     model: *model,
                     held: self.last_held[k],
                     cut_into: None,
+                    cut_round: None,
                 });
                 continue;
             };
@@ -1747,6 +1752,7 @@ impl Pass<'_> {
                 model: *model,
                 held,
                 cut_into,
+                cut_round: None,
             });
         }
         went.against = against;
@@ -2013,8 +2019,9 @@ impl Pass<'_> {
                 let copy = ahead.get_or_insert_with(|| self.stock.clone());
                 let (segments, tools) = (&built.interpreted.segments, tools_of(built));
                 // What it can have met of the other side's cuts: after a turn only.
-                let touched = copy.aside.as_ref().and_then(|_| swept(&copy.map, segments, &tools));
-                sim::cut_ahead(&mut copy.map, segments, &tools, built.stock.thickness + built.stock.through);
+                let touched = copy.aside.as_ref().and_then(|_| turning::swept(copy, segments, &tools));
+                let thickness = built.stock.thickness + built.stock.through;
+                turning::With { project, index, tools: &tools, thickness, file: Some(&built.interpreted), stride: self.stride }.cut_ahead(copy, segments);
                 copy.after_cut(touched);
                 shots.push((index, Rc::new(copy.snapshot(self.stride, project.base.thickness))));
             }
@@ -2121,7 +2128,8 @@ impl Pass<'_> {
                     None
                 }
             };
-            let stretch = self.at_its_angle(index, stretch, record.built.as_ref().or(parts[k].as_ref().as_ref().ok()), &mut went);
+            let file_of = record.built.as_ref().or(parts[k].as_ref().as_ref().ok());
+            let stretch = self.at_its_angle(index, stretch, file_of, &mut went);
             let start = stretch.as_ref().map_or(0, |s| s.3);
             let snapshot = if index < self.resume {
                 let snapshot = self.known(index, &mut went, start);
@@ -2133,8 +2141,9 @@ impl Pass<'_> {
                 progress::report(Stage::Step, index, project.steps.len());
                 let touched = stretch
                     .as_ref()
-                    .and_then(|(segments, tools, ..)| swept(&self.stock.map, segments, tools));
+                    .and_then(|(segments, tools, ..)| turning::swept(&self.stock, segments, tools));
                 let before = self.over_parts(touched);
+                let round = self.before_turning(stretch.as_ref());
                 if let Some((segments, tools, thickness, _)) = stretch {
                     went.starts_above = starts_above[k];
                     if went.starts_above.is_none() {
@@ -2161,10 +2170,8 @@ impl Pass<'_> {
                         }
                         None => {
                             let (feeding, leasts);
-                            let holder = crate::stick_out::holder_in(project);
                             let glued = self.stock.before_cut(touched);
-                            (went.problems, feeding, leasts) =
-                                sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
+                            (went.problems, feeding, leasts) = self.cut_with(index, &segments, &tools, thickness, file_of);
                             went.leasts = crate::stick_out::held(&leasts, &tools);
                             self.stock.after_cut(touched);
                             went.problems.extend(self.stock.glued_reached(&segments, &tools, glued));
@@ -2215,7 +2222,8 @@ impl Pass<'_> {
                     // Cut: what it asks of the parts, from what it cut.
                     self.ask(index, &before);
                 }
-                self.check(&mut went, &before, true, touched);
+                self.check(&mut went, &before, round.is_none(), touched);
+                self.after_turning(index, &mut went, round, file_of);
                 self.keep(index, &went, start)
             };
             record.problems.extend(went.problems.iter().cloned());

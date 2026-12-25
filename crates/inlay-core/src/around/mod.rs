@@ -33,10 +33,15 @@ use crate::views::Shape;
 mod body;
 mod cutting;
 mod from_flat;
+mod part;
+mod reach;
+mod run;
 mod stroke;
 
 pub use body::Body;
 pub use cutting::Cutting;
+pub use part::{cut_into, lines_of, CutRound};
+pub use run::{rapid_slack, run, smaller, Ran, RoundMove};
 pub use stroke::Stroke;
 
 use body::{Beside, Ray};

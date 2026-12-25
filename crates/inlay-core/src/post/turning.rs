@@ -29,7 +29,7 @@ fn ends_a_stretch(m: &Move) -> bool {
 
 /// The places among `moves` of the first cut and the last of each stretch that
 /// turns the axis in a cut.
-pub(super) fn stretches(moves: &[Move]) -> Vec<[usize; 2]> {
+pub(crate) fn stretches(moves: &[Move]) -> Vec<[usize; 2]> {
     let mut found = Vec::new();
     let mut start = 0;
     for stretch in moves.split_inclusive(ends_a_stretch) {

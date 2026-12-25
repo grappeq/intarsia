@@ -149,7 +149,8 @@ pub(crate) fn misturned<'a>(
 }
 
 /// As [`misturned`], of the moves of step `index` of the list, held against
-/// the angle the step lies at. None for every step on the bed.
+/// the angle the step lies at. A step that turns the bar in a cut is at no one
+/// angle, and is held only to have one said. None for every step on the bed.
 pub(crate) fn misturned_at<'a>(
     project: &Project,
     index: usize,
@@ -159,5 +160,7 @@ pub(crate) fn misturned_at<'a>(
 ) -> Option<String> {
     let angle = super::step_angles(project)?.get(index)?.angle;
     let to = f64::from(module_of(project).a_sign) * angle.degrees();
-    misturned(gcode, read, segments, Some(to))
+    let segments: Vec<&Segment> = segments.into_iter().collect();
+    let locked = segments.iter().all(|s| s.turns.is_none());
+    misturned(gcode, read, segments, locked.then_some(to))
 }

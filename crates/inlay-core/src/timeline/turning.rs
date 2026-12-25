@@ -1,0 +1,178 @@
+//! A step that turns the bar in its cuts, in a list laid from the axis: its
+//! stretch is cut from the round stock ([`crate::around`]) and not from the
+//! view up, which is brought up anew after it, so that the steps after it meet
+//! the bar as it was turned.
+//!
+//! - **All of the stretch goes there**, its plunges, lifts and rapids and its
+//!   cuts with the bar standing as well, each at the angle the file has the bar
+//!   at. A step with no cut that turns is taken as it always was.
+//! - **It is checked on the round stock alone**: against each part's lines
+//!   ([`crate::between::round_maps`]), from how the bar stood before the step
+//!   to how it stands after. The check on the view up then says what the stock
+//!   holds, and not that the step cut it: no cut is checked twice. So the marks
+//!   of who cut beside a view know nothing of such a step; it is named by its
+//!   own [`Against::cut_round`] and by what it says.
+//! - **What it cut into a part it says in words**, drawn as well as tied to the
+//!   model: its place is on no page of the bar.
+//! - In a list that is not laid from the axis there is no round stock. A cut
+//!   that turns is given to the flat stock there, which says an internal error.
+//!
+//! No step makes such a cut yet.
+
+use std::collections::HashMap;
+
+use super::{Pass, StepRun, Stretch, Window, Workpiece};
+use crate::around::{self, RoundMove, Stroke};
+use crate::axis::{module_of, InFile};
+use crate::build::Built;
+use crate::gcode::{Interpreted, Segment};
+use crate::project::Project;
+use crate::sim::{self, Feeding, Holder, Least, SimProblem, ToolProfile};
+use crate::tools::Tool;
+
+/// Whether a stretch of moves is for the round stock of `stock`.
+fn turns(stock: &Workpiece, segments: &[Segment]) -> bool {
+    segments.iter().any(|s| s.turns.is_some()) && stock.laid_from_the_axis()
+}
+
+/// The moves of step `index`, `segments` of the file read as `file`, as the
+/// round stock takes them, and how fast the axis turns at the most, degrees a
+/// minute. None where the project says no file of it.
+fn moves_of(project: &Project, index: usize, segments: &[Segment], file: &Interpreted) -> Option<(Vec<RoundMove>, f64)> {
+    let axis = InFile::of(project).ok()??;
+    let [_, y, z] = axis.zero(crate::turn::lyings(project).get(index)?.size_in(project));
+    let a_sign = module_of(project).a_sign;
+    let at = |[px, py, pz]: [f64; 3]| [px, py - y, pz - z];
+    let moves = segments.iter().map(|s| {
+        // Every move of a file on the axis has an angle said before it: the
+        // file is refused otherwise.
+        let stands = s.turns.map_or_else(|| file.said_before(s.line).map(|(a, _)| a), |turns| Some(turns[0]))?;
+        let stroke = Stroke { from: at(s.from), to: at(s.to), ..Stroke::of(s, stands, a_sign) };
+        Some(RoundMove { stroke, rapid: s.rapid, feed: s.feed, tool: s.tool, line: s.line })
+    });
+    Some((moves.collect::<Option<Vec<_>>>()?, axis.turn_rate()))
+}
+
+/// Where along the bar a stretch can have cut, all round it.
+fn along(stock: &Workpiece, segments: &[Segment], tools: &HashMap<u32, Tool>) -> Option<Window> {
+    let map = &stock.map;
+    let radius = tools.values().map(|tool| ToolProfile::of(tool).radius).fold(0.0, f64::max) + map.cell;
+    let ends = || segments.iter().flat_map(|s| [s.from[0], s.to[0]]);
+    let (low, high) = (ends().fold(f64::INFINITY, f64::min), ends().fold(f64::NEG_INFINITY, f64::max));
+    let column = |x: f64| map.column_of(x).clamp(0.0, map.nx as f64);
+    let (x0, x1) = (column(low - radius).floor() as usize, column(high + radius).ceil() as usize);
+    (low.is_finite() && x1 > x0).then(|| Window { x0, y0: 0, w: x1 - x0, h: map.ny })
+}
+
+/// The cells of the view up that a stretch can change: as `super::swept`, and
+/// of one that turns the bar all of them along the bar where it goes.
+pub(super) fn swept(stock: &Workpiece, segments: &[Segment], tools: &HashMap<u32, Tool>) -> Option<Window> {
+    if turns(stock, segments) { along(stock, segments, tools) } else { super::swept(&stock.map, segments, tools) }
+}
+
+/// What a stretch is cut with besides its moves.
+pub(super) struct With<'a> {
+    pub(super) project: &'a Project,
+    pub(super) index: usize,
+    pub(super) tools: &'a HashMap<u32, Tool>,
+    /// How deep the stock goes as it lies.
+    pub(super) thickness: f64,
+    /// The file the moves are of, as it reads back.
+    pub(super) file: Option<&'a Interpreted>,
+    pub(super) stride: usize,
+}
+
+impl With<'_> {
+    /// Cuts `stock` with the stretch where it turns the bar, on its round
+    /// stock. None, and nothing cut, where it does not.
+    fn round(&self, stock: &mut Workpiece, segments: &[Segment], holder: Option<Holder>) -> Option<around::Ran> {
+        if !turns(stock, segments) {
+            return None;
+        }
+        let (moves, turn_rate) = moves_of(self.project, self.index, segments, self.file?)?;
+        let mut round = stock.round_stock()?;
+        let ran = around::run(&mut round.cutting(), &moves, self.tools, turn_rate, holder);
+        stock.put_round_aside(round, self.stride);
+        Some(ran)
+    }
+
+    /// [`sim::simulate_segments_held`], on the round stock where the stretch
+    /// turns the bar.
+    pub(super) fn cut(&self, stock: &mut Workpiece, segments: &[Segment], holder: Option<Holder>) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+        match self.round(stock, segments, holder) {
+            Some(ran) => (ran.problems, ran.feeding, ran.leasts),
+            None => sim::simulate_segments_held(&mut stock.map, segments, self.tools, self.thickness, holder),
+        }
+    }
+
+    /// [`sim::cut_ahead`], the same. What is wrong with the step is said where
+    /// the list comes to it.
+    pub(super) fn cut_ahead(&self, stock: &mut Workpiece, segments: &[Segment]) {
+        if self.round(stock, segments, None).is_none() {
+            sim::cut_ahead(&mut stock.map, segments, self.tools, self.thickness);
+        }
+    }
+}
+
+impl Pass<'_> {
+    /// Cuts the stock with the stretch of step `index`: see [`With::cut`].
+    /// `file` is the file it is of.
+    pub(super) fn cut_with(&mut self, index: usize, segments: &[Segment], tools: &HashMap<u32, Tool>, thickness: f64, file: Option<&Built>) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+        let with = With { project: self.project, index, tools, thickness, file: file.map(|file| &file.interpreted), stride: self.stride };
+        with.cut(&mut self.stock, segments, crate::stick_out::holder_in(self.project))
+    }
+
+    /// How the bar stands before a stretch that turns it, line by line round
+    /// it: for [`Pass::after_turning`]. None for any other stretch.
+    pub(super) fn before_turning(&self, stretch: Option<&Stretch>) -> Option<Vec<f32>> {
+        let (segments, ..) = stretch.filter(|(segments, ..)| turns(&self.stock, segments))?;
+        // Asked only where there is a part to hold it against.
+        if self.checked.is_empty() || segments.is_empty() {
+            return Some(Vec::new());
+        }
+        Some(self.stock.round_stock()?.stock().map().z.clone())
+    }
+
+    /// After a step that turned the bar in its cuts, `before` as
+    /// [`Pass::before_turning`] gave it: what it cut into each part checked, and
+    /// whether it asks the axis to turn faster than it can.
+    pub(super) fn after_turning(&self, index: usize, went: &mut StepRun, before: Option<Vec<f32>>, file: Option<&Built>) {
+        let Some(before) = before else { return };
+        let moves = file.and_then(|file| moves_of(self.project, index, &went.segments, &file.interpreted));
+        went.warnings.extend(moves.and_then(|(moves, rate)| too_fast(&moves, rate)));
+        if self.checked.is_empty() {
+            return;
+        }
+        let Some(after) = self.stock.round_stock() else { return };
+        for (model, name, _) in self.checked {
+            let Some(part) = self.sides.round(*model) else {
+                went.warnings.push(not_checked(name));
+                continue;
+            };
+            let Some(cut) = around::cut_into(part.lines(), &before, after.stock(), self.smallest) else { continue };
+            went.warnings.push(cut.said(name));
+            if let Some(against) = went.against.iter_mut().find(|against| against.model == *model) {
+                against.cut_round = Some(cut);
+            }
+        }
+    }
+}
+
+/// What a step says of a part whose lines round the bar are not at hand.
+fn not_checked(name: &str) -> String {
+    format!("What this step cuts while the bar turns is not checked against the part \"{name}\".")
+}
+
+/// What is said of cuts that ask the axis to turn faster than `rate` degrees a
+/// minute.
+fn too_fast(moves: &[RoundMove], rate: f64) -> Option<String> {
+    let most = moves.iter().map(RoundMove::asks).fold(0.0, f64::max);
+    // A hair over it is the rounding of the F and of the angles.
+    (most > rate * 1.001).then(|| {
+        let asks = if most.is_finite() { format!("{most:.0} degrees a minute") } else { "more than any speed".into() };
+        format!("Asks the 4th axis to turn at up to {asks}, and it turns at {rate:.0} at the most. Those cuts are counted at that, and cut slower than their feed.")
+    })
+}
+
+#[cfg(test)]
+mod tests;

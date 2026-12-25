@@ -398,11 +398,24 @@ pub fn measured_from(moves: &[Move], origin: P3) -> Vec<Move> {
 /// through. A curve then takes a line or two of G-code instead of dozens, and
 /// the machine runs it at an even speed.
 pub fn fit_arcs(moves: &[Move], tolerance: f64) -> Vec<Move> {
+    fit_arcs_but(moves, tolerance, &[])
+}
+
+/// [`fit_arcs`] of the moves of a file, in which the cuts of a stretch that
+/// turns the 4th axis stay straight: `G93` times them, and it times no arc.
+pub fn fit_arcs_in_a_file(moves: &[Move], tolerance: f64) -> Vec<Move> {
+    fit_arcs_but(moves, tolerance, &crate::post::turning::stretches(moves))
+}
+
+/// [`fit_arcs`], the moves from the first place of each of `straight` to its
+/// last passed through.
+fn fit_arcs_but(moves: &[Move], tolerance: f64, straight: &[[usize; 2]]) -> Vec<Move> {
     let mut out: Vec<Move> = Vec::with_capacity(moves.len());
     let mut at: Option<P3> = None;
     let mut i = 0;
+    let kept = |i: usize| straight.iter().any(|[first, last]| (*first..=*last).contains(&i));
     while i < moves.len() {
-        let (Some(from), Move::Feed { to, feed }) = (at, &moves[i]) else {
+        let (Some(from), Move::Feed { to, feed }) = (at.filter(|_| !kept(i)), &moves[i]) else {
             match &moves[i] {
                 Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } | Move::Arc { to, .. } => at = Some(*to),
                 Move::ToolChange { .. } | Move::RapidXy { .. } => at = None,

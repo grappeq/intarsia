@@ -175,6 +175,14 @@ impl<'a> Cutting<'a> {
         taken
     }
 
+    /// As [`Cutting::cut`], at one place of a move alone.
+    pub(super) fn stamp_at(&mut self, body: &Body, tip: P3, turned: f64) -> bool {
+        if let Some(own) = &mut self.own {
+            own.stamp(body, tip, turned);
+        }
+        self.stamp(body, tip, turned)
+    }
+
     /// Takes what the body holds with its tip at `tip` and the bar at `turned`
     /// degrees.
     fn stamp(&mut self, body: &Body, tip: P3, turned: f64) -> bool {

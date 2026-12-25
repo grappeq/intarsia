@@ -34,7 +34,7 @@ use crate::project::{
 };
 use crate::sim::{self, HeightMap, ToolProfile};
 use crate::toolpath::{
-    fit_arcs, measured_from, thin, Helices, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
+    fit_arcs_in_a_file, measured_from, thin, Helices, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
 };
 use crate::tools::{CuttingSettings, Material, Profile, Tool, ToolKind};
 

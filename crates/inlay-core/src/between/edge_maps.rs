@@ -209,6 +209,9 @@ pub fn give(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: 
 #[derive(Default)]
 pub(crate) struct EdgeMaps<'m> {
     found: Vec<(u32, Lying, &'m ModelMap)>,
+    /// Those for the round stock of a list that cuts while the bar turns
+    /// ([`super::round_maps`]).
+    round: Vec<(u32, &'m ModelMap)>,
 }
 
 impl<'m> EdgeMaps<'m> {
@@ -232,7 +235,7 @@ impl<'m> EdgeMaps<'m> {
                 }
             }
         }
-        EdgeMaps { found }
+        EdgeMaps { found, round: super::round_maps::found(project, maps, checked) }
     }
 
     /// The map of part `model` as the material lying as `lying` sees it, where
@@ -241,10 +244,16 @@ impl<'m> EdgeMaps<'m> {
         self.found.iter().find(|(id, l, _)| *id == model && *l == lying).map(|(_, _, map)| *map)
     }
 
+    /// The parts as the round stock sees them, by their ids, those at hand.
+    pub(crate) fn round(&self) -> &[(u32, &'m ModelMap)] {
+        &self.round
+    }
+
     /// What the check hangs on of them: each at hand, by its part and its
     /// key. Empty where none is.
     pub(crate) fn key(&self) -> String {
-        self.found.iter().map(|(id, _, map)| format!("{id}:{}", map.key())).collect::<Vec<_>>().join("\n")
+        let all = self.found.iter().map(|(id, _, map)| (id, map)).chain(self.round.iter().map(|(id, map)| (id, map)));
+        all.map(|(id, map)| format!("{id}:{}", map.key())).collect::<Vec<_>>().join("\n")
     }
 }
 
