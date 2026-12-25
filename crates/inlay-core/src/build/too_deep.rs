@@ -1,6 +1,6 @@
 //! What refuses a cut for how deep it goes, against the stock and against how
 //! long the cutting edges of its tool are: the lines the builders give, and the
-//! same asked of one cut before there is a step ([`of_a_cut`]).
+//! same asked of one cut before there is a step ([`of_a_cut`], [`of_a_hole`]).
 //!
 //! What a build does with a cut deeper than the edges are long: it refuses it.
 //! A pocket and a contour count from where the material beside the cut really
@@ -87,26 +87,33 @@ pub(crate) fn cutting_length(tool: &Tool) -> Option<f64> {
 /// to look at: an end mill's as a pocket, which may go through the stock, a ball
 /// end mill's and a V-bit's as a contour to a depth, and a drill's as a drawn
 /// drilling, all from the surface down on a stock `thickness` thick no step has
-/// cut. `stands`: how deep below the surface the highest material is within so
-/// far of the tool's middle, mm. Nothing is said of a chamfer or a thread.
-pub(crate) fn of_a_cut(tool: &Tool, depth: f64, thickness: f64, stands: impl Fn(f64) -> f64) -> Vec<String> {
-    let groove = groove_kind(tool.kind).is_some();
-    let through = (depth >= thickness && (groove || tool.kind == ToolKind::Drill)).then(|| past_the_stock(depth, thickness, Some(tool), true));
+/// cut. `through`: it goes right through the stock on purpose, which a drill may
+/// and a ball end mill and a V-bit do not. `stands`: how deep below the surface
+/// the highest material is within so far of the tool's middle, mm. Nothing is said of a chamfer or a thread.
+pub(crate) fn of_a_cut(tool: &Tool, depth: f64, thickness: f64, through: bool, stands: impl Fn(f64) -> f64) -> Vec<String> {
+    let past = (depth >= thickness && groove_kind(tool.kind).is_some()).then(|| past_the_stock(depth, thickness, Some(tool), true));
     match tool.kind {
         ToolKind::FlatEnd => past_the_edges(tool, depth, stands).into_iter().collect(),
         // Nothing more is asked of a contour the stock refuses.
-        ToolKind::BallEnd => through.or_else(|| past_the_edges(tool, depth, stands)).into_iter().collect(),
-        ToolKind::VBit => through.or_else(|| past_the_cone(tool, depth)).into_iter().collect(),
-        ToolKind::Drill => {
-            let mut why: Vec<String> = through.into_iter().chain(holes_past_the_edges(tool, depth, depth)).collect();
-            let neck = Shank::of(tool).map(|shank| shank.from).filter(|neck| depth > *neck);
-            if let (true, Some(neck)) = (why.is_empty(), neck) {
-                why.push(holes_past_the_neck(tool, depth, neck));
-            }
-            why
-        }
+        ToolKind::BallEnd => past.or_else(|| past_the_edges(tool, depth, stands)).into_iter().collect(),
+        ToolKind::VBit => past.or_else(|| past_the_cone(tool, depth)).into_iter().collect(),
+        ToolKind::Drill => of_a_hole(tool, depth, thickness, through),
         ToolKind::CornerRound | ToolKind::ThreadMill => Vec::new(),
     }
+}
+
+/// What refuses a drawn hole whose tip goes `depth` deep, by itself, made by a
+/// drill or by an end mill standing in for one, from the surface down: as
+/// [`of_a_cut`] has it of a drill. How far an end mill's shank comes down is
+/// the simulation's to find.
+pub(crate) fn of_a_hole(tool: &Tool, depth: f64, thickness: f64, through: bool) -> Vec<String> {
+    let past = (depth >= thickness && !through).then(|| past_the_stock(depth, thickness, Some(tool), true));
+    let mut why: Vec<String> = past.into_iter().chain(holes_past_the_edges(tool, depth, depth)).collect();
+    let neck = Shank::of(tool).map(|shank| shank.from).filter(|neck| tool.kind == ToolKind::Drill && depth > *neck);
+    if let (true, Some(neck)) = (why.is_empty(), neck) {
+        why.push(holes_past_the_neck(tool, depth, neck));
+    }
+    why
 }
 
 /// What refuses a cut for the edges and the shank of a straight tool, against

@@ -28,7 +28,7 @@ use serde::Serialize;
 
 use super::reach_bounds::{cuts, Bound, BoundBy, OverTheBar};
 use super::{far_end, jaws_words, refused, said, swept, Angle, InFile, Places};
-use crate::build::{cutting_length, goes_through, kept_off, of_a_cut, right_through};
+use crate::build::{cutting_length, goes_through, kept_off, of_a_cut, of_a_hole, right_through};
 use crate::gcode::{AtTop, Interpreted, Segment};
 use crate::project::{Machine, Project};
 use crate::sim::{kept, Shank};
@@ -120,8 +120,14 @@ pub struct Spot {
     /// which asks the most: off the middle of a round bar, and at a slant, a
     /// step may be cut that is refused so.
     pub across: Option<[f64; 2]>,
-    /// Below the top of the bar as it lies, mm.
+    /// Below the top of the bar as it lies, mm: of the tool's tip.
     pub depth: f64,
+    /// The cut goes right through the bar on purpose, `depth` past its far side
+    /// by what the step goes past it and a drill's point. A drill may, and is
+    /// then asked for all the rest at that depth. An end mill is refused for no
+    /// depth against the bar's own either way, and a ball end mill and a V-bit
+    /// do not cut through: of those it says nothing.
+    pub through: bool,
 }
 
 /// What a [`Spot`] asks of the bit.
@@ -256,11 +262,14 @@ impl Over<'_> {
     }
 
     /// What the step of a cut at `spot` says of how deep it goes, before there is
-    /// a file.
-    fn too_deep(&self, spot: Spot) -> Vec<String> {
+    /// a file: a drilling, where the cut is the `hole` of one.
+    fn too_deep(&self, spot: Spot, hole: bool) -> Vec<String> {
+        if hole {
+            return of_a_hole(&self.tool.tool, spot.depth, self.size[2], spot.through);
+        }
         let across = self.from_the_middle(spot);
         let stands = |within: f64| across.map_or(0.0, |[low, high]| thousandth(self.axis_depth() - self.places.roof(low - within, high + within)));
-        of_a_cut(&self.tool.tool, spot.depth, self.size[2], stands)
+        of_a_cut(&self.tool.tool, spot.depth, self.size[2], spot.through, stands)
     }
 
     /// And, once there is one, of a cut right through the bar at a slant.
@@ -285,7 +294,7 @@ impl Over<'_> {
     /// there is none.
     fn seat(&self) -> (StickOut, Option<String>) {
         let middle = self.size[0] / 2.0;
-        let read = self.moves(Spot { from: middle, to: middle, across: None, depth: -self.travel });
+        let read = self.moves(Spot { from: middle, to: middle, across: None, depth: -self.travel, through: false });
         asked_on_axis(self.machine, &self.tool, &read, self.size[2], None, &OnAxis::of(&self.places))
     }
 
@@ -314,7 +323,7 @@ impl Over<'_> {
     /// round the edge of a plain cylinder changes: what its worst place asks.
     fn stretch(&self, [from, to]: [f64; 2], out: f64) -> ReachStretch {
         let deep = self.axis_depth();
-        let asked = [from + INSIDE, (from + to) / 2.0, to - INSIDE].map(|x| self.bounds(Spot { from: x, to: x, across: None, depth: deep }));
+        let asked = [from + INSIDE, (from + to) / 2.0, to - INSIDE].map(|x| self.bounds(Spot { from: x, to: x, across: None, depth: deep, through: false }));
         let (mut most, mut bounds) = (0.0f64, Vec::<Bound>::new());
         for one in asked {
             match one {
@@ -393,19 +402,31 @@ pub fn reach(project: &Project, ask: &ReachAsk) -> Option<Reach> {
 /// what a step that makes it is refused in: how far the bit of `ask` is said to
 /// stick out is not asked there. None on the bed, and with no drawing.
 pub fn at_a_spot(project: &Project, ask: &ReachAsk, spot: Spot) -> Option<AtSpot> {
+    at(project, ask, spot, false)
+}
+
+/// As [`at_a_spot`], of a hole of a drilling ([`super::drilled_on_bar`]): of a
+/// drill they are one, and a flat end mill standing in for one is held to what a
+/// drilling refuses it in, not a pocket. It is taken to start at the surface:
+/// one that starts lower may be cut where it is refused so.
+pub fn at_a_hole(project: &Project, ask: &ReachAsk, hole: Spot) -> Option<AtSpot> {
+    at(project, ask, hole, true)
+}
+
+fn at(project: &Project, ask: &ReachAsk, spot: Spot, hole: bool) -> Option<AtSpot> {
     let over = match over(project, ask)? {
         Ok(over) => over,
         Err(why) => return Some(AtSpot { stick_out: None, refused: vec![why], uncut_bar: false }),
     };
     // As a file writes them.
     let across = spot.across.map(|[a, b]| [thousandth(a.min(b)), thousandth(a.max(b))]);
-    let spot = Spot { from: thousandth(spot.from), to: thousandth(spot.to), across, depth: thousandth(spot.depth) };
+    let spot = Spot { from: thousandth(spot.from), to: thousandth(spot.to), across, depth: thousandth(spot.depth), through: spot.through };
     let (asked, read) = (over.asked(spot), over.moves(spot));
     // In the order a step is asked, which ends at the first that refuses it. The
     // jaws not ticked, say: no step is cut, whatever it cuts.
     let mut of_step: Vec<String> = refused::of_the_bar(project).into_iter().collect();
     if of_step.is_empty() {
-        of_step = over.too_deep(spot);
+        of_step = over.too_deep(spot, hole);
     }
     if of_step.is_empty() {
         let tools = std::slice::from_ref(&over.tool);

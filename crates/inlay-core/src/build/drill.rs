@@ -16,6 +16,21 @@ struct ModelHole {
     through: bool,
 }
 
+/// The holes of a drilling tied to the model, worked out for a tool.
+#[derive(Default)]
+struct ModelHoles {
+    holes: Vec<ModelHole>,
+    /// The flat-bottomed ones a drill leaves its point in.
+    flat_with_a_drill: Vec<u32>,
+    /// What is said of a shape, and whether it is worth checking.
+    said: Vec<(bool, String)>,
+    /// Why a shape is not drilled, which refuses the step.
+    refused: Vec<String>,
+}
+
+/// Where `tool` drills the shapes `shapes` of `step`, tied to the model, and
+/// how deep its tip goes in each, whatever its length and its width.
+///
 /// A drilling tied to the model: each hole from where it starts to its own
 /// depth, with the step's drill or end mill. A hole right through is
 /// drilled through as any is, its point past the stock's bottom. A hole of
@@ -38,41 +53,20 @@ struct ModelHole {
 ///
 /// A shape that gives no hole's width is not drilled, and the step is
 /// refused saying which, as [`super::thread::thread_tied`] refuses it.
-pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Option<&str>) -> Option<Cut> {
-    use crate::heights::{capital, shapes_named};
+fn model_holes(project: &Project, step: &Step, shapes: &[TiedShape], tool: &Tool) -> ModelHoles {
     use crate::project::HoleEnd;
-    let setup = ctx.setup();
-    let thickness = ctx.project.base.thickness;
-    let leave = ctx.step.from_model.as_ref().map_or(0.0, |f| f.leave);
-    let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
-    let mill = chosen.is_some_and(|t| t.kind == ToolKind::FlatEnd);
-    let point = chosen
-        .filter(|t| t.kind == ToolKind::Drill)
-        .map_or(0.0, drill_point);
-    // Checked below, hole by hole.
-    ctx.depth = 0.0;
-    let (tool, cutting) = ctx.tool(
-        tool_id,
-        if mill {
-            ToolKind::FlatEnd
-        } else {
-            ToolKind::Drill
-        },
-        "a drill or an end mill",
-    )?;
-    if !ctx.errors.is_empty() || shapes.is_empty() {
-        return None;
-    }
+    let setup = Setup::of(project, step);
+    let thickness = project.base.thickness;
+    let leave = step.from_model.as_ref().map_or(0.0, |f| f.leave);
+    let Tip { mill, point } = Tip::of(Some(tool));
     let cents = |v: f64| num((v * 100.0).round() / 100.0);
     // To a thousandth, upwards, as the file is written: rounded there a cut
     // right through could end a hair above what it is said to cut.
     let upwards = |v: f64| (v * 1000.0 - 1e-6).ceil() / 1000.0;
 
-    let mut holes: Vec<ModelHole> = Vec::new();
-    let mut flat_with_a_drill: Vec<u32> = Vec::new();
-    let mut said: Vec<(bool, String)> = Vec::new();
+    let ModelHoles { mut holes, mut flat_with_a_drill, mut said, mut refused } = ModelHoles::default();
     // How steep a drill's point is: the tangent of its half-angle.
-    let steep_d = (chosen.and_then(|t| t.tip_angle).unwrap_or(118.0) / 2.0)
+    let steep_d = (tool.tip_angle.unwrap_or(118.0) / 2.0)
         .to_radians()
         .tan();
     let on_the_bottom = |depth: f64| depth >= thickness - crate::heights::ON_THE_BOTTOM;
@@ -81,14 +75,14 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
         // Said as a tied thread says it: the step is refused, so that no
         // file is written with a hole missing from it.
         let Some(hole) = s.feature.hole else {
-            ctx.errors.push(format!(
+            refused.push(format!(
                 "Shape {n} is a hole whose width the part does not give, so it is not drilled."
             ));
             continue;
         };
         let start = s.cut.start;
         // A depth typed: where the hole ends in place of the part's.
-        let typed = ctx.step.from_model.as_ref().and_then(|tie| tie.depth_of(n)).and(s.cut.depth);
+        let typed = step.from_model.as_ref().and_then(|tie| tie.depth_of(n)).and(s.cut.depth);
         let leave = if typed.is_some() { 0.0 } else { leave };
         // Where the model has the hole full width down to, less what is
         // left above its floor; with a depth typed, the hole as the part has
@@ -122,7 +116,7 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
             }
             HoleEnd::Flat => {
                 if s.cut.through || on_the_bottom(full) {
-                    ctx.errors.push(format!(
+                    refused.push(format!(
                         "Shape {n} has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."
                     ));
                     continue;
@@ -138,7 +132,7 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
                     None => hole.tip.map(|tip| thickness - tip - leave),
                 };
                 if tip.is_some_and(on_the_bottom) || on_the_bottom(full) {
-                    ctx.errors.push(format!(
+                    refused.push(format!(
                         "Shape {n} ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."
                     ));
                     continue;
@@ -234,7 +228,7 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
             }
         };
         if bottom <= start + 1e-9 {
-            ctx.errors.push(format!(
+            refused.push(format!(
                 "Shape {n} starts {} mm deep, and the {} would go only {} mm deep in it.",
                 cents(start),
                 if mill { "end mill" } else { "drill" },
@@ -244,7 +238,7 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
         }
         let at = Hole::of(&s.region).at;
         let alike = |h: &&mut ModelHole| {
-            distance(h.at, at) <= 0.01 && (h.diameter - hole.diameter).abs() <= HOLE_SIZE_TOLERANCE
+            distance(h.at, at) <= SAME_CENTRE && (h.diameter - hole.diameter).abs() <= HOLE_SIZE_TOLERANCE
         };
         match holes.iter_mut().find(alike) {
             // Two shapes of one width on one centre are one hole, the
@@ -269,6 +263,35 @@ pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, to
             }),
         }
     }
+    ModelHoles { holes, flat_with_a_drill, said, refused }
+}
+
+/// A drilling tied to the model: a hole for each of its shapes, as
+/// [`model_holes`] has them, in pecks as [`drill`] takes them.
+pub(super) fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Option<&str>) -> Option<Cut> {
+    use crate::heights::{capital, shapes_named};
+    let setup = ctx.setup();
+    let thickness = ctx.project.base.thickness;
+    let leave = ctx.step.from_model.as_ref().map_or(0.0, |f| f.leave);
+    let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
+    let Tip { mill, point } = Tip::of(chosen);
+    // Checked below, hole by hole.
+    ctx.depth = 0.0;
+    let (tool, cutting) = ctx.tool(
+        tool_id,
+        if mill {
+            ToolKind::FlatEnd
+        } else {
+            ToolKind::Drill
+        },
+        "a drill or an end mill",
+    )?;
+    if !ctx.errors.is_empty() || shapes.is_empty() {
+        return None;
+    }
+    let cents = |v: f64| num((v * 100.0).round() / 100.0);
+    let ModelHoles { mut holes, flat_with_a_drill, said, refused } = model_holes(ctx.project, ctx.step, shapes, tool);
+    ctx.errors.extend(refused);
     // A tool wider than a hole cuts into the part round it.
     let wide: Vec<&ModelHole> = holes
         .iter()
@@ -496,6 +519,145 @@ fn drill_point(drill: &Tool) -> f64 {
     drill.diameter / 2.0 / half.tan()
 }
 
+/// What of the tool of a drilling its holes' depths hang on.
+#[derive(Debug, Clone, Copy)]
+struct Tip {
+    /// A flat end mill stands in for the drill.
+    mill: bool,
+    /// How long the drill's point is, mm: 0 of an end mill, which has none.
+    point: f64,
+}
+
+impl Tip {
+    fn of(tool: Option<&Tool>) -> Tip {
+        Tip {
+            mill: tool.is_some_and(|t| t.kind == ToolKind::FlatEnd),
+            point: tool.filter(|t| t.kind == ToolKind::Drill).map_or(0.0, drill_point),
+        }
+    }
+}
+
+/// How deep a drilling of drawn shapes is asked to go, all its holes alike.
+#[derive(Debug, Clone, Copy)]
+struct DrawnHoles {
+    /// The depth typed, of no account right through the stock.
+    asked: f64,
+    start: f64,
+    through: bool,
+    full_width: bool,
+}
+
+impl DrawnHoles {
+    /// How deep the tip ends. A hole through the stock is full width at the
+    /// bottom: the point goes its own length further, as it does below a
+    /// depth given for the full width.
+    fn bottom(&self, thickness: f64, through_cut: f64, point: f64) -> f64 {
+        if self.through {
+            // To a thousandth, upwards, as the file is written: rounded there
+            // it could end a hair below what it is said to cut.
+            ((thickness + through_cut + point) * 1000.0 - 1e-6).ceil() / 1000.0
+        } else if self.full_width {
+            self.asked + point
+        } else {
+            self.asked
+        }
+    }
+
+    /// What refuses holes whose tip ends `bottom` deep, against the stock and
+    /// where they start. A depth at or past the stock's own is refused before
+    /// this ([`too_deep::past_the_stock`]).
+    fn refused(&self, bottom: f64, thickness: f64) -> Option<String> {
+        let cents = |v: f64| num((v * 100.0).round() / 100.0);
+        if !self.through && bottom >= thickness {
+            return Some(format!(
+                "The holes are full width down to {} mm and the drill's point goes on to {} mm, but the stock is only {} mm thick. To cut right through, choose \"through the stock\".",
+                num(self.asked),
+                cents(bottom),
+                num(thickness)
+            ));
+        }
+        (self.start >= bottom.min(thickness)).then(|| {
+            format!(
+                "The holes start {} mm deep, but {}. Start them higher.",
+                num(self.start),
+                if self.through {
+                    format!("the stock is only {} mm thick", num(thickness))
+                } else {
+                    format!("they go only {} mm deep", cents(bottom))
+                }
+            )
+        })
+    }
+}
+
+/// A hole of a drilling as its shape has it, before there is a file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DrilledHole {
+    pub(crate) shape: u32,
+    pub(crate) at: Point,
+    /// How deep the tool's tip goes, mm.
+    pub(crate) bottom: f64,
+    /// Right through the stock.
+    pub(crate) through: bool,
+}
+
+/// Where the drilling `step` of `project`, the project as the material lies at
+/// it, would drill each of its shapes with `tool` in the place of its own, and
+/// how deep: in the order it names them, each once, two on one centre with the
+/// one hole they are. A shape the build leaves out has none. Fails with what
+/// refuses the step whatever its tool's width and length: of its shapes, of
+/// their depths, and a tool that drills none.
+pub(crate) fn drilled_holes(project: &Project, step: &Step, tool: &Tool) -> Result<Vec<DrilledHole>, Vec<String>> {
+    let (Task::Drill { depth, depth_of, start_depth, .. }, Some(design)) = (&step.task, &project.design) else {
+        return Ok(Vec::new());
+    };
+    // In the order a build asks them.
+    let cuts = step.from_model.is_some().then(|| crate::heights::shape_cuts(project, step)).transpose()?;
+    let refused = crate::heights::refusals(project, step);
+    if !refused.is_empty() {
+        return Err(refused);
+    }
+    let shapes = cuts.map(|cuts| tied_shapes(project, step, &cuts)).transpose()?;
+    if !matches!(tool.kind, ToolKind::Drill | ToolKind::FlatEnd) {
+        let mut errors = Vec::new();
+        let with_it = Project { tools: vec![tool.clone()], ..project.clone() };
+        checked_tool(&with_it, &step.task, Some(&tool.id), ToolKind::Drill, "a drill or an end mill", &mut errors);
+        return Err(errors);
+    }
+    let mut ids: Vec<u32> = Vec::new();
+    for id in &step.region_ids {
+        if !ids.contains(id) {
+            ids.push(*id);
+        }
+    }
+    if let Some((shapes, _)) = shapes {
+        let found = model_holes(project, step, &shapes, tool);
+        if !found.refused.is_empty() {
+            return Err(found.refused);
+        }
+        let of = |shape: u32| found.holes.iter().find(|h| h.shapes.contains(&shape)).map(|h| DrilledHole { shape, at: h.at, bottom: h.bottom, through: h.through });
+        return Ok(ids.into_iter().filter_map(of).collect());
+    }
+    let thickness = project.base.thickness;
+    let drawn = DrawnHoles { asked: depth.unwrap_or(0.0), start: *start_depth, through: depth.is_none(), full_width: *depth_of == DrillDepth::FullWidth };
+    let bottom = drawn.bottom(thickness, Setup::of(project, step).through_cut, Tip::of(Some(tool)).point);
+    let past = depth.filter(|depth| *depth >= thickness).map(|depth| too_deep::past_the_stock(depth, thickness, None, true));
+    if let Some(why) = past.or_else(|| drawn.refused(bottom, thickness)) {
+        return Err(vec![why]);
+    }
+    let holes = holes_in_order(&design.placed_regions(&ids));
+    let of = |shape: u32| {
+        let own = Hole::of(design.placed_regions(&[shape]).first()?).at;
+        // Of shapes with one centre, the one hole that is drilled.
+        let at = holes.iter().map(|hole| hole.at).find(|at| distance(*at, own) <= SAME_CENTRE).unwrap_or(own);
+        Some(DrilledHole { shape, at, bottom, through: drawn.through })
+    };
+    Ok(ids.into_iter().filter_map(of).collect())
+}
+
+/// Shapes whose centres are within this are drilled as one hole, mm.
+const SAME_CENTRE: f64 = 0.01;
+
 /// One hole of a drilling.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Hole {
@@ -572,7 +734,7 @@ pub(super) fn disc(centre: Point, r: f64) -> Region {
 pub(super) fn holes_in_order(regions: &[Region]) -> Vec<Hole> {
     let mut left: Vec<Hole> = Vec::new();
     for hole in regions.iter().map(Hole::of) {
-        if left.iter().all(|other| distance(other.at, hole.at) > 0.01) {
+        if left.iter().all(|other| distance(other.at, hole.at) > SAME_CENTRE) {
             left.push(hole);
         }
     }
@@ -634,25 +796,11 @@ pub(super) fn drill(
     let setup = ctx.setup();
     let thickness = ctx.project.base.thickness;
     let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
-    let mill = chosen.is_some_and(|t| t.kind == ToolKind::FlatEnd);
+    let Tip { mill, point } = Tip::of(chosen);
     // Called by what it is, in what the file says of it.
     let what = if mill { "end mill" } else { "drill" };
-    let point = chosen
-        .filter(|t| t.kind == ToolKind::Drill)
-        .map_or(0.0, drill_point);
-    // How deep the tip ends. A hole through the stock is full width at the
-    // bottom: the point goes its own length further, as it does below a
-    // depth given for the full width.
-    let asked = ctx.depth;
-    let bottom = if through {
-        // To a thousandth, upwards, as the file is written: rounded there
-        // it could end a hair below what it is said to cut.
-        ((thickness + setup.through_cut + point) * 1000.0 - 1e-6).ceil() / 1000.0
-    } else if full_width {
-        asked + point
-    } else {
-        asked
-    };
+    let drawn = DrawnHoles { asked: ctx.depth, start, through, full_width };
+    let bottom = drawn.bottom(thickness, setup.through_cut, point);
     // What the cutting edges have to reach. A drill's only meet the material it
     // drills. In holes that start below the surface that is taken from
     // where it starts to feed, the plunge height above the start, and not
@@ -680,26 +828,8 @@ pub(super) fn drill(
     if !ctx.errors.is_empty() || regions.is_empty() {
         return None;
     }
-    if !through && bottom >= thickness {
-        // A depth at or past the stock's own is refused before this.
-        ctx.errors.push(format!(
-            "The holes are full width down to {} mm and the drill's point goes on to {} mm, but the stock is only {} mm thick. To cut right through, choose \"through the stock\".",
-            num(asked),
-            cents(bottom),
-            num(thickness)
-        ));
-        return None;
-    }
-    if start >= bottom.min(thickness) {
-        ctx.errors.push(format!(
-            "The holes start {} mm deep, but {}. Start them higher.",
-            num(start),
-            if through {
-                format!("the stock is only {} mm thick", num(thickness))
-            } else {
-                format!("they go only {} mm deep", cents(bottom))
-            }
-        ));
+    if let Some(why) = drawn.refused(bottom, thickness) {
+        ctx.errors.push(why);
         return None;
     }
 

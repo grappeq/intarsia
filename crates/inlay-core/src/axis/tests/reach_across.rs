@@ -35,7 +35,7 @@ fn as_the_list_says(lies: Lies, out: f64, flutes: Option<f64>) -> [usize; 2] {
         let across = [middle + off - 0.9, middle + off + 1.1];
         for depth in [2.0, 5.5, 8.7, 12.4, 15.0] {
             let what = format!("{lies:?} {out} {flutes:?} {off} {depth}");
-            let ask_at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 90.0, to: 92.0, across, depth }).unwrap();
+            let ask_at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 90.0, to: 92.0, across, depth, through: false }).unwrap();
             let got = ask_at(Some(across));
             assert_eq!(got, ask_at(Some([across[1], across[0]])), "{what}");
             let (says, least) = list_says(&cut_over(&p, lies, [90.0, 92.0], across, depth));
@@ -80,7 +80,7 @@ across! {
 fn without_across_the_crown_is_taken() {
     let p = bar_of(Lies::Round, Far::Free, Some(HeldOn::Tip), 8.0);
     let across = [31.0, 33.0];
-    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 90.0, to: 92.0, across, depth: 8.5 }).unwrap();
+    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 90.0, to: 92.0, across, depth: 8.5, through: false }).unwrap();
     assert_eq!((at(Some(across)).refused, list_says(&cut_over(&p, Lies::Round, [90.0, 92.0], across, 8.5)).0), (vec![], vec![]));
     let crown = at(None);
     assert_eq!((crown.refused, crown.uncut_bar, crown.stick_out), (step_says(&cut(&p, Lies::Round, [90.0, 92.0], 8.5)), true, Some(9.5)));
@@ -111,7 +111,7 @@ fn a_cut_right_through_the_bar_at_a_slant_is_said() {
             (tool.flute_length, tool.length) = (Some(60.0), Some(70.0));
         }
         let step = build(&p, "drill", Part::Pocket).map_or_else(|why| why, |_| Vec::new());
-        (at_a_spot(&p, &ask, Spot { from: x, to: x, across, depth }).unwrap(), step)
+        (at_a_spot(&p, &ask, Spot { from: x, to: x, across, depth, through: false }).unwrap(), step)
     };
     for (z, through) in [(under + 0.05, false), (under - 0.05, true), (under - 0.4, true)] {
         let (got, step) = said(z, Some([y, y]));

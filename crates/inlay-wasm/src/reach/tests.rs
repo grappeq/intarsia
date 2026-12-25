@@ -108,3 +108,88 @@ fn on_the_bed_nothing_is_said() {
     assert!(got["refused"].as_str().unwrap().starts_with("How far the chuck's jaws reach as they turn is not known: "), "{got}");
     assert_eq!(got["stretches"], json!([]));
 }
+
+/// The gate's bar, 20 thick, with a drilling of `outer` in the place of its
+/// pocket: a bit 3 across with a point of 90 degrees, 1.5 long.
+fn drilled(outer: Value, task: Value) -> Value {
+    let mut project = bar(60.0);
+    let drill = json!({ "id": "bit", "name": "Bit", "kind": "drill", "diameter": 3.0, "shankDiameter": 3.0, "tipAngle": 90.0, "fluteLength": 40.0, "length": 70.0 });
+    let tools = project["tools"].as_array_mut().unwrap();
+    let mill = tools.iter_mut().find(|tool| tool["id"] == "t-endmill").unwrap();
+    for (key, value) in drill.as_object().unwrap() {
+        mill[key] = value.clone();
+    }
+    let step = &mut project["steps"][0];
+    let shape = step["regionIds"][0].clone();
+    step["task"] = task;
+    (step["task"]["type"], step["task"]["toolId"]) = (json!("drill"), json!("bit"));
+    let regions = project["design"]["regions"].as_array_mut().unwrap();
+    regions.iter_mut().find(|region| region["id"] == shape).unwrap()["outer"] = outer;
+    project
+}
+
+fn step_id(project: &Value) -> Value {
+    project["steps"][0]["id"].clone()
+}
+
+fn listed(project: &Value) -> Value {
+    let info: Value = serde_json::from_str(&stock_timeline_now(&project.to_string()).ok().unwrap().info()).unwrap();
+    info["steps"][0]["errors"].clone()
+}
+
+/// A triangle's hole is at its centre of area, 2 from the middle of its box, as
+/// deep as the tip goes: the bar, what the step goes past it, and the point. The
+/// spot there says the same, with `through` alone.
+#[test]
+fn the_page_has_a_drillings_holes() {
+    let project = drilled(json!([[46, 16], [58, 16], [46, 28]]), json!({}));
+    let past = project["setup"]["throughCut"].as_f64().unwrap_or(0.3);
+    let got = asked(&project, json!({ "tool": "bit", "angle": 90, "holesOf": step_id(&project) }));
+    let holes = got["holes"].as_array().unwrap();
+    assert_eq!((holes.len(), &got["holesRefused"]), (1, &json!([])));
+    let hole = &holes[0];
+    assert_eq!((&hole["shape"], &hole["from"], &hole["across"], &hole["through"]), (&project["steps"][0]["regionIds"][0], &json!(50.0), &json!(20.0), &json!(true)));
+    assert!((hole["depth"].as_f64().unwrap() - 20.0 - past - 1.5).abs() < 2e-3, "{hole}");
+    assert_eq!((&hole["refused"], &hole["uncutBar"], &listed(&project)), (&json!([]), &json!(false), &json!([])));
+    let keys: Vec<&String> = hole.as_object().unwrap().keys().collect();
+    assert_eq!(keys.len(), 8, "{keys:?}");
+    // The place asked by itself.
+    let place = |more: Value| {
+        let mut spot = json!({ "from": hole["from"], "across": [hole["across"], hole["across"]], "depth": hole["depth"] });
+        spot.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        asked(&project, json!({ "tool": "bit", "spots": [spot] }))["spots"][0].clone()
+    };
+    let through = place(json!({ "through": true }));
+    assert_eq!((&through["refused"], &through["stickOut"]), (&json!([]), &hole["stickOut"]));
+    assert_eq!(place(json!({})), place(json!({ "through": false })));
+    assert!(place(json!({}))["refused"][0].as_str().unwrap().contains("but the stock is only 20 mm thick"));
+}
+
+/// By the jaws, whose tips are 8 along the bar, 6 are kept: the hole's own
+/// middle decides, and its line is the list's.
+#[test]
+fn a_hole_by_the_jaws_has_the_lists_line() {
+    for (corner, free) in [(10.1, true), (9.9, false)] {
+        let project = drilled(json!([[corner, 16], [corner + 12.0, 16], [corner, 28]]), json!({ "depth": 6 }));
+        let hole = asked(&project, json!({ "tool": "bit", "holesOf": step_id(&project) }))["holes"][0].clone();
+        assert_eq!((&hole["refused"], &hole["depth"]), (&listed(&project), &json!(6.0)));
+        assert_eq!((hole["refused"] == json!([]), hole["stickOut"].is_null()), (free, !free), "{hole}");
+    }
+}
+
+#[test]
+fn where_the_holes_cannot_be_said_the_lines_are() {
+    let shape = json!([[46, 16], [58, 16], [46, 28]]);
+    let project = drilled(shape.clone(), json!({ "depth": 21 }));
+    let got = asked(&project, json!({ "tool": "bit", "holesOf": step_id(&project) }));
+    assert_eq!((&got["holes"], &got["holesRefused"]), (&json!([]), &listed(&project)));
+    assert_eq!(got["holesRefused"].as_array().unwrap().len(), 1);
+    // Neither is there unasked.
+    let got = asked(&project, json!({ "tool": "bit" }));
+    assert!(got.get("holes").is_none() && got.get("holesRefused").is_none());
+    let no = |project: &Value, id: Value| said(&project.to_string(), &json!({ "tool": project["tools"][0]["id"], "holesOf": id }).to_string()).unwrap_err();
+    assert_eq!(no(&project, json!("none")), "There is no step \"none\" in this project.");
+    let mut pocket = bar(60.0);
+    pocket["steps"][0]["name"] = json!("Top");
+    assert_eq!(no(&pocket, step_id(&pocket)), "\"Top\" is no drilling: only a drilling has holes.");
+}
