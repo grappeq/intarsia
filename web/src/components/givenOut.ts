@@ -11,6 +11,20 @@ export function whyNotGiven(built: Built): string | null {
   return built.notGivenOut ?? null;
 }
 
+/**
+ * The core's lines a file on the 4th axis is held by: a cut while the bar turns, and a file that turns no A. A call that makes a
+ * file to be saved refuses in such a line, so there is no `Built` to ask.
+ */
+export const HELD_LINES: readonly string[] = [
+  "Not given out: a cut while the bar turns has not been tried on this machine.",
+  "None of its steps finds anything to cut: there is no file to run.",
+];
+
+/** Whether a file is held back rather than failed: the made one by its own line, one refused to be made by a line of `HELD_LINES`. */
+export function isHeld(built: Built | null, errors: readonly string[]): boolean {
+  return built ? whyNotGiven(built) !== null : errors.some((line) => HELD_LINES.includes(line));
+}
+
 /** Saves those of `files` that are given out, with `save`, and gives the ones saved. */
 export function saveGiven<F extends Built>(files: readonly F[], save: (name: string, text: string, type: string) => void): F[] {
   const given = files.filter((file) => whyNotGiven(file) === null);

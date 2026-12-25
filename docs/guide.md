@@ -2007,10 +2007,18 @@ there. A bar with too little free length for a pass gives no file.
 takes the tool up and straight back behind the module. After a change the bar is turned with the
 tool at the back. The tool then goes along the back, out over the bar and down.
 
-**No file yet.** The 4th axis has not been tried on the machine, so the text of no file of a bar
-on the axis is given out: Export says "Not given out: the 4th axis has not been tried on this
-machine." The list, the simulation, the check, the pictures and the times work. Under the file
-stands what is to be done before a run:
+**The file.** A file of a bar on the axis is saved as one of the bed is: from the step's card,
+from Export, and joined from picked steps. Two such files have run on a Carvera Air with firmware
+2.3.1c and Controller 2.3.0: a change of tool, A to 90 degrees and back and the way to the back;
+and marks 0.2 mm deep at 0 and 180 degrees on a round bar 20 mm across held in two chucks. Other
+versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rectangular bar and
+how its A0 is set, a tailstock or runout.
+
+A file that cuts nothing turns no A and is not one to run: Export says why in its place. A file
+that cuts while the bar turns would not be given out either, since no such cut has been tried; no
+step makes one yet.
+
+Under the file stands what is to be done before a run:
 
 - Tick the Z probe in the Controller.
 - Set the origin for the 4th axis with 0 and 0 typed.
@@ -2043,8 +2051,8 @@ it out to reach the axis, and for a cut at a place the lines its step would be r
 it goes and what it comes too near. `deepest` beside `cuts` is only how far the collet and the housing
 let the tip go. Off the middle of a round bar, and at a slant, give a cut its `across`: without it the
 bar is taken to be as high there as it is anywhere. `gcode_export`
-writes nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
-to.
+writes the files as it does the bed's, each in `made` with the angles it turns to (`turns`). One
+that is not given out is listed in `notGivenOut` with the line that says why.
 
 ### The stock, step by step
 

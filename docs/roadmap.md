@@ -90,8 +90,6 @@ Within a section the order is the order to take things in, where there is one.
       pins the part's place (reasoned from the key format, not tried). A refusal of this
       kind would hold those steps until the shapes are written anew; widening 6h's stamp to
       a face's keys would hold every saved project's steps on a part's shapes.
-    - A Facing that cuts into a part is filed as drawn "as meant", with no warning. Found
-      three times. Built so.
     - A part with nothing over it still gets a 0.5 mm Facing by default.
     - A Facing made before a turn keeps its depth, and may then cut into a part. Built:
       only a new Facing takes its depth from how the material lies.
@@ -235,6 +233,8 @@ Within a section the order is the order to take things in, where there is one.
 
 ### Cutting
 
+- **A warning for a Facing that cuts into a part** (the owner, 2026-12-25). Today it is
+  filed as drawn "as meant", with no warning.
 - **A part's shapes left stale, what is left.** Fit stock to shapes, and undo or redo
   across a change of the stock's thickness, carry a part's shapes since 2026-12-23. Left:
   - A project saved while stale keeps its shapes, and is neither warned of nor refused;
@@ -389,7 +389,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   a builder; the choices of the design are made and are there, and the page's mockup is
   approved and kept as `design/mockups/slice6-axis.html`. The points found while building
   are open: under "To decide" here, and in the plan's "Open, for the owner".
-  - 6a to 6j are on main (2026-12-23). To build: 6t and 6k.
+  - 6a to 6j are on main (2026-12-23). 6k, the lock turned, is done (2026-12-25): a file
+    cut with the bar held still is given out, one that cuts while the bar turns is not.
   - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar or a chuck
     that would hit the bed is refused (the widest of the bar's circle and each chuck's
     sweep), a step is refused where what is said of a second chuck contradicts itself or
@@ -406,16 +407,16 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     than the stepped jaws, the reach and the defaults of 2026-12-25, and are to be made
     again from main. No cutting try file can be made before the owner measures and types
     how far the axis lies below the collet: it has no default.
-  - **6k, the lock turned**, the owner's call. The lock stays shut until the tries. Needs the owner's tries on the machine, listed in the plan as
-    a checklist, and what is listed above it here. **No file with an A is given out before them.** A test
-    holds that no command's answer has G-code at a slant
-    (`web/src/agent/slant.commands.test.ts`): 6k turns it. Files at a slant have never
-    been looked at with the lock open (names, the joined file, the card).
-    Before the lock is turned, from the defaults of 2026-12-25:
-    - The axis below the collet has no default: no step is cut on the axis until the
-      owner measures and types it.
-    - The 39.4 mm for the jaws' tips rests on one probing: to be checked once at the
-      machine before a first real cut.
+  - **6k, the lock turned** on the owner's word of 2026-12-25, after two files ran on the
+    machine as expected (firmware 2.3.1c, Controller 2.3.0; the plan's "What stays locked
+    until the tries"). The 39.4 mm for the jaws' tips counts as checked by the second.
+    Its done-when, a bar cut from two directions with the two cuts where the stock said,
+    is the owner's and is open. Not shown by the tries: a cut at 90 degrees or at a
+    slant, a rectangular bar and how its A0 is set, a tailstock, runout. Files at a slant
+    have not been looked at in the page.
+  - After a build records what a tied step cuts, the views from a face or an angle are
+    "not kept" until the list is worked out again: the core's worker keeps only the very
+    project it took through. Read in the code, seen in a command test.
   - Not counted, and no check refuses it: the corners of a straight-edged housing
     beyond the disc it is counted as, against the bar's own material
     (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front
@@ -539,7 +540,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - Against the mockup: the machine's settings are table rows; the whole work-origin
       field is hidden on the axis; with a step unticked the Export card reads "No file"
       with no name or lines before a run; a turn with no cut after it is not listed.
-    - A joined file of picked steps has no name while the lock is shut.
     - A file of more than one side tells an agent no side, lie or size, only its turns.
     - The "too deep" lines of a drill and a groove on a round bar were not looked at.
     - `foundAgain` has no case for the axis: the page and an agent show none of it there.
@@ -624,8 +624,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   A ball end mill on a round map leaves no square shoulder and no narrow groove. They
   come before slice 7 because that job has no drawing on a side. None of the three has
   a plan: each begins with one under `design/`, and the owner's word on its open
-  choices. All of it is built behind the lock, which stays shut until the tries on the
-  machine: **no file with an A is given out before them.** All three lean on what the
+  choices. All of it is built behind the lock, which stays shut for a cut while the bar
+  turns until the tries of one on the machine: **no such file is given out before them.** All three lean on what the
   tries show (an A word in a cutting move, the feed while A turns).
   - **8a, A in a cutting move.** The move list, the post, the reader, and a round stock
     in the simulation: the stock today is a map for each direction, and a turned bar is
@@ -1005,8 +1005,8 @@ From the original requirements' list of what version 1 would not do.
 - **Slice 7 and part 8d** of [design/setups-plan.md](design/setups-plan.md), in that
   order by the owner's word of 2026-12-25: a drawing on a side, then carving all round.
   They come after slice 6 and parts 8a to 8c, which are under "To build". Both can be
-  designed and built behind the lock, and no file with an A is given out before the tries
-  on the machine. All of slice 8's parts lean on what the tries show (an A word in a
+  designed and built behind the lock, and no file that cuts while the bar turns is given
+  out before the tries on the machine. All of slice 8's parts lean on what the tries show (an A word in a
   cutting move, the feed while A turns).
   - **8d, carving all round**, as slice 8 had it: a ball end mill on a round map. Last
     of the four parts. On the job in brass that brought the split only the rounded
