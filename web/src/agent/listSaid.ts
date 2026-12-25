@@ -1,7 +1,9 @@
 // How an agent is told what the stock, step by step, finds of a file `step_build` made (`state/listSays.ts`).
 
-import type { SimProblem } from "../core/types";
+import type { Project, SimProblem } from "../core/types";
+import { fitInList } from "../state/fitSays";
 import type { ListSays } from "../state/listSays";
+import type { Timeline } from "../state/store";
 import { problemsSaid } from "./rapidProblems";
 
 export function stockListSaid(says: ListSays) {
@@ -19,6 +21,12 @@ export function stockListSaid(says: ListSays) {
   };
 }
 
-/** The sentence `step_build`'s description ends with. */
+/** Beside `fit`: where the list rests the plug otherwise than designed. Nothing where it does not, or where the list is not known. */
+export function fitListSaid(timeline: Pick<Timeline, "project" | "result"> | null, project: Project, stepId: string) {
+  const list = fitInList(timeline, project, stepId);
+  return list ? { stockList: { proud: Math.round(list.proud * 1000) / 1000, note: list.line } } : {};
+}
+
+/** The sentences `step_build`'s description ends with. */
 export const STOCK_LIST_ABOUT =
-  " Each part's `stockList` says what the stock, step by step, finds of its file on the stock as the earlier steps leave it, its problems without line numbers, and its warnings are among the part's `warnings` (known only where timeline_build has been run for the project as it is; `checked` false otherwise): a file with problems or errors there must not be run, even where its own simulation finds none.";
+  " Each part's `stockList` says what the stock, step by step, finds of its file on the stock as the earlier steps leave it, its problems without line numbers, and its warnings are among the part's `warnings` (known only where timeline_build has been run for the project as it is; `checked` false otherwise): a file with problems or errors there must not be run, even where its own simulation finds none. `fit` is of the pocket and the plug each cut alone; where the list's glue-up rests the plug higher or lower than designed, `fit.stockList` says by how much (`proud`, mm, lower where negative): do not report that the plug seats as designed then.";

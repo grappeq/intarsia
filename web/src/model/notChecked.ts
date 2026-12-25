@@ -9,6 +9,7 @@ import type { PartChecked } from "../core/types";
 import type { CardLine } from "./partCard";
 import { sidesWords } from "./undersideWaits";
 import { coreAngle } from "./slant";
+import { NONE_NOT_MADE, type NotMade } from "./sidesNotMade";
 
 /** The two facts the core gives. */
 export type Unsaid = "notChecked" | "between";
@@ -48,13 +49,16 @@ export function notCheckedSides(part: Pick<PartChecked, "sides">, numbers: reado
 export const NOT_CHECKED_KEY = "not-checked";
 
 /**
- * The lines for what the core did not check of a part: one for the sides where the part as their edge sees it was not at hand, and one
+ * The lines for what the core did not check of a part: one for the sides where the part as their edge sees it was not at hand, one
+ * for those where a step could not be made (`notMade`, of `sidesNotMade`), and one
  * for what is left between the sides ("Left between the sides: not worked out across an edge"). None where the core says nothing of either, as for every list with no quarter
  * turn onto an edge.
  */
-export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid" | "sides">, tones: Readonly<Record<Unsaid, Tone>> = TONES): CardLine[] {
+export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid" | "sides">, tones: Readonly<Record<Unsaid, Tone>> = TONES, notMade: NotMade = NONE_NOT_MADE): CardLine[] {
   const rows: CardLine[] = [];
-  const { edge: sides, slant } = notCheckedSides(part, part.notCheckedOn ?? []);
+  const { edge: sides, slant: slanted } = notCheckedSides(part, part.notCheckedOn ?? []);
+  const failed = slanted.filter((side) => notMade.has(side));
+  const slant = slanted.filter((side) => !notMade.has(side));
   // On the 4th axis, where a side has an angle, the bar stands on a face; on the bed, on an edge.
   const onAxis = (part.sides ?? []).some((side) => side.angle !== undefined);
   const [one, many] = onAxis ? ["face", "faces"] : ["edge", "edges"];
@@ -66,9 +70,19 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
       title: `The part as the ${one} sees it was not at hand, so what ${sidesWords(sides)} cut is not held against the part: nothing was looked for there, so it is not a finding of none. The files are still given.`,
     });
   }
+  if (failed.length > 0) {
+    const steps = [...new Set(failed.flatMap((side) => notMade.get(side)!))];
+    const named = steps.length > 1 ? `${steps.slice(0, -1).join(", ")} and ${steps[steps.length - 1]}` : steps[0];
+    rows.push({
+      key: sides.length > 0 ? `${NOT_CHECKED_KEY}-not-made` : NOT_CHECKED_KEY,
+      tone: toneOf("notChecked", tones),
+      text: `${slantHead(failed, part.sides)} · Not checked: a step of ${failed.length === 1 ? "this side" : "each side"} could not be made`,
+      title: `${named} of ${sidesWords(failed)} could not be made, so what is cut there is not held against the part: nothing was looked for there, so it is not a finding of none.`,
+    });
+  }
   if (slant.length > 0) {
     rows.push({
-      key: sides.length > 0 ? `${NOT_CHECKED_KEY}-slant` : NOT_CHECKED_KEY,
+      key: sides.length + failed.length > 0 ? `${NOT_CHECKED_KEY}-slant` : NOT_CHECKED_KEY,
       tone: toneOf("notChecked", tones),
       text: `${slantHead(slant, part.sides)} · Not checked: the part or the bar as seen from there was not at hand`,
       title: `What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: ${sidesWords(slant)}. Nothing was looked for there, so it is not a finding of none.`,

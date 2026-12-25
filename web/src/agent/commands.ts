@@ -12,7 +12,7 @@ import { threadMillFor, threadMillProblems } from "../model/threads";
 import { withThreadMillPicked } from "./threadMill";
 import { core } from "../core/client";
 import { problemsSaid, rapidAbout, rapidAboutSteps } from "./rapidProblems";
-import { STOCK_LIST_ABOUT, stockListSaid } from "./listSaid";
+import { fitListSaid, STOCK_LIST_ABOUT, stockListSaid } from "./listSaid";
 import { listChecks, listSays, type ListSays } from "../state/listSays";
 import type { RapidMoves } from "../model/rapidMoves";
 import type {
@@ -3600,6 +3600,7 @@ export const COMMANDS: Command[] = [
               fit: {
                 verdict: out.fit.verdict,
                 report: out.fit.report,
+                ...fitListSaid(listed, out.project, step.id),
                 simulationProblems: out.fit.problems,
               },
             }
@@ -3612,7 +3613,7 @@ export const COMMANDS: Command[] = [
     name: "step_log_run",
     title: "Log a run of a step's files",
     description:
-      "Logs that one step's files were run on the machine, with each cutting row of the tool list that cut in them: one entry in the row's log (see tool_get) with the minutes it ran (moves between cuts included), the numbers it cut at, and `run`, the names of the project, the step and the files. The same row in both files of an inlay is one entry, its minutes summed. The minutes are the simulation's unless `minutes` gives the user's own for a row. The numbers are the row's with the step's changes (cutOverrides) worked in, so a run at numbers the step changed says nothing about the row as it is (`stepChanged` names them). Makes the step's files first, as step_build does, unless those shown are of the project as it is. A file that could not be made, or whose simulation found problems, is refused, unless `files` names only the other part." + AXIS_SAID.logRun + " A row whose tool is only in the project, or that the tool list's tool lacks, is skipped and said in `skipped`. Answers each logged row with its tool, row, files, minutes as logged and as simulated, and `entry`, its place in the row's log, which tool_log_cut's `entry` names to correct it. Log only what the user tells you was run. With dryRun, answers the same and changes no log: it is how to see the rows first. It still makes the files when those shown are not of the project as it is, as step_build would. A run logged without an outcome does not hide an earlier failed or provisional result of the row: ask the user how it went.",
+      "Logs that one step's files were run on the machine, with each cutting row of the tool list that cut in them: one entry in the row's log (see tool_get) with the minutes it ran (moves between cuts included), the numbers it cut at, and `run`, the names of the project, the step and the files. The same row in both files of an inlay is one entry, its minutes summed. The minutes are the simulation's unless `minutes` gives the user's own for a row. The numbers are the row's with the step's changes (cutOverrides) worked in, so a run at numbers the step changed says nothing about the row as it is (`stepChanged` names them). Makes the step's files first, as step_build does, unless those shown are of the project as it is. A file that could not be made, whose simulation found problems, or that the stock, step by step, says not to run, is refused, unless `files` names only the other part." + AXIS_SAID.logRun + " A row whose tool is only in the project, or that the tool list's tool lacks, is skipped and said in `skipped`. Answers each logged row with its tool, row, files, minutes as logged and as simulated, and `entry`, its place in the row's log, which tool_log_cut's `entry` names to correct it. Log only what the user tells you was run. With dryRun, answers the same and changes no log: it is how to see the rows first. It still makes the files when those shown are not of the project as it is, as step_build would. A run logged without an outcome does not hide an earlier failed or provisional result of the row: ask the user how it went.",
     inputSchema: object(
       {
         id: { type: "string", description: "The step." },

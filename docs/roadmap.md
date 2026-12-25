@@ -248,9 +248,6 @@ Within a section the order is the order to take things in, where there is one.
     were not tried.
 - **A step's file card and the stock list, what is left.** Since 2026-12-23 a step's card
   and an agent's `step_build` say what the stock, step by step, finds of the step. Left:
-  - Logging a run accepts a file the list says not to run.
-  - The V-carve Fit card checks pocket and plug alone, so it may say the plug seats where
-    the list's glue-up says otherwise (read, not shown by a run).
   - Where two steps share a file, the list can find a move that is only in the joined
     file, and a step's card then says not to run a file that may be fine alone.
   - Not tried in the page: suppressed steps, a saw-off, a V-carve, steps tied to a 3D
@@ -565,10 +562,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       line is a match of numbers, as the project keeps no record of when a depth was
       filled.
     - `state/exportSide.ts` still says "thick" and "tall" of a round bar.
-    - A slant page's level tooltips give wrong heights (older).
-    - A drill typed past the tool's edge length turns the part card's "Cut into" line into
-      "Not checked: the part or the bar as seen from there was not at hand", while the
-      step cannot be made (older).
+    - Where no step at a slant could be made, the core's own `notSaid` line and the 4th
+      axis's description to an agent still give only "was not at hand".
     - The slant page's "could not be found" line can lie under the drawing's toolbar.
     - The 3D pointer reads nothing from "Below" (seen on the axis, not tried on the bed).
     - A face's view leaves "Compare with the part" on and colours nothing.

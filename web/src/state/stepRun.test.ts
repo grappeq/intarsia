@@ -8,7 +8,7 @@ import type { Project, Step, Tool } from "../core/types";
 import { DEFAULT_SETUP, defaultInlay } from "./model";
 import type { RunFile, RunGroup } from "./runLog";
 import { initial, reducer, type Action, type AppState, type Output } from "./store";
-import { RunNotKept, RunRefused, refusedSaid, shownFor, writeRun } from "./stepRun";
+import { RunNotKept, RunRefused, refusedSaid, shownFor, stepRun, writeRun } from "./stepRun";
 import { freshTabs } from "./tabPlaces";
 import { tasks } from "./tasks";
 import { generateKey } from "./work";
@@ -49,6 +49,46 @@ describe("the files a run is logged from", () => {
     task.end();
     await host.apply({ type: "updateProject", update: (p) => ({ ...p, name: "Renamed" }) });
     expect(shownFor(host.state(), step)).toBeNull();
+  });
+});
+
+describe("a file the stock, step by step, says not to run", () => {
+  const rapid = { kind: "rapid", line: 7, message: "A rapid move goes through the stock." };
+  const shank = { kind: "shank", line: 9, message: "the shank meets material." };
+  const preview = (fileName: string, problems: unknown[] = []) => ({ built: { fileName, stats: { perTool: [] } }, problems, checks: [] });
+  const found = (problems: unknown[] = [], errors: string[] = []) => ({ stepId: "j", problems, errors, warnings: [], checks: [] });
+  const inlay = () => {
+    const { host } = app();
+    const step = { id: "j", name: "Rose", material: "hardwood", regionIds: [0], setup: DEFAULT_SETUP, task: defaultInlay("vcarve") } as Step;
+    void host.apply({ type: "updateProject", update: (p) => ({ ...p, steps: [step] }) });
+    const out = { stepId: "j", project: host.state().project, parts: { pocket: preview("p.nc"), plug: preview("q.nc") }, errors: [] } as unknown as Output;
+    const list = (steps: unknown[], parts: unknown[]) => host.apply({ type: "setTimeline", timeline: { project: out.project, result: { steps, parts }, errors: [] } as never });
+    // The list is pointed at another project by the files' making, as recording what was cut does.
+    const make = async () => {
+      await host.apply({ type: "setTimeline", timeline: null });
+      return out;
+    };
+    const refusals = async () => (await stepRun(host, step, make)).files.map((f) => f.refused);
+    return { list, refusals };
+  };
+
+  it("is refused in the card's words, each part by what the list holds for it, as it was before the files were made", async () => {
+    const { list, refusals } = inlay();
+    await list([found([rapid, shank])], [found([], ["It cannot be cut."])]);
+    const said = await refusals();
+    expect(said).toEqual([
+      "Stock, step by step finds problems in p.nc. Do not run this file: 1 rapid move through material; The shank meets material.",
+      "Stock, step by step finds problems in q.nc. Do not run this file: It cannot be cut.",
+    ]);
+    const files = said.map((refused, i): RunFile => ({ part: i ? "plug" : "pocket", name: i ? "plug" : "pocket", file: "x", refused, rows: [] }));
+    expect(refusedSaid(files)).toBe(said.join(" "));
+  });
+
+  it("is not refused where the list is not known, or finds nothing", async () => {
+    const { list, refusals } = inlay();
+    expect(await refusals()).toEqual([null, null]);
+    await list([found()], [found()]);
+    expect(await refusals()).toEqual([null, null]);
   });
 });
 

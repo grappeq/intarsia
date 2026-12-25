@@ -96,7 +96,7 @@ export interface RunFile {
   name: string;
   /** The file's name; null when it was not made. */
   file: string | null;
-  /** Why it is not a file to log a run of: it could not be made, or its simulation found problems. Null when it is one. */
+  /** Why it is not a file to log a run of: it could not be made, its simulation found problems, or the list says not to run it (`stepRun`). Null when it is one. */
   refused: string | null;
   rows: RunRow[];
 }
