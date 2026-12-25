@@ -99,8 +99,6 @@ Within a section the order is the order to take things in, where there is one.
       0.24 mm on a 0.12 mm cell goes unsaid. Built so.
     - The least cut into a part said is 0.05 mm, the project's smallest difference; one
       of 0.0495 mm can go unsaid. Built so.
-    - `longestBar`, `widestBar`, `clearance`: on the screen, or an agent's alone? Built:
-      an agent's alone.
     - The page refuses a bad bar or module size in words of its own, held to the core's
       reading case by case, not word for word. Built so.
     - Axis to bed and back drops the stick-out and the tailstock without a word, and
@@ -130,16 +128,23 @@ Within a section the order is the order to take things in, where there is one.
     - May a step be built without the height of the axis, with a warning? Built: no step
       is cut on the axis without it.
     - May that height be taken from a touch of the tool on a bar? Built: it is typed.
-    - What each chuck sweeps with its jaws set on the bar is not measured, and the default
-      50 mm is the body alone: to measure and type before any try with a bar.
+    - What each chuck sweeps with its jaws set on the bar is not measured: where the jaws
+      are not typed, it is to be measured and typed before any try with a bar.
     - A tailstock is a wall as a chuck is: no move past the bar's end held on it. Keep?
       Built on the careful side.
     - **Stepped jaws**: built in the core and on the screen (`docs/design/jaws-plan.md`).
       With neither the jaws nor what a chuck sweeps typed, no step is cut on the axis.
+  - **The stepped jaws and the reach, on the screen**:
+    - In 3D a rectangular bar's four jaws all stand at half its larger side, as the core
+      counts them, so two stand clear of the narrow faces.
+    - The wording under the bar's picture and in the bands' box is not in the mockup the
+      owner agreed to.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock
   has been worked out.
+- **Logging a run of a file the stock, step by step, says not to run** is refused, by the
+  page and by an agent. The owner may prefer it allowed with a line.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
@@ -245,7 +250,8 @@ Within a section the order is the order to take things in, where there is one.
 - **A step's file card and the stock list, what is left.** Since 2026-12-23 a step's card
   and an agent's `step_build` say what the stock, step by step, finds of the step. Left:
   - Where two steps share a file, the list can find a move that is only in the joined
-    file, and a step's card then says not to run a file that may be fine alone.
+    file, and a step's card then says not to run a file that may be fine alone. Logging a
+    run of such a file is then refused too.
   - Not tried in the page: suppressed steps, a saw-off, a V-carve, steps tied to a 3D
     part, clicking the download.
 - **A spring pass**, for contours and chamfers: the last pass run again at a feed of its
@@ -386,24 +392,28 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     housing's sizes asked before a step is cut, and the way to the back: before each
     change of tool and before the end a file takes the tool up and straight behind the
     module, in the machine's coordinates.
-  - **The sizes on the screen.** No field takes `backY`. The collet's height and the
-    housing's width have the old fields under Holder. New fields, the far end with them,
-    wait on the owner's word on the mockup.
-  - **Stepped jaws**: the reach, the settings on the screen and the limits shown are to
-    build (`docs/design/jaws-plan.md`); **a tailstock as a wall** is the owner's choice.
-  - **The second chuck on the screen.** Its settings and the bar's field wait on the
-    owner's word on the mockup, and so does the picture by the height of the axis. If the
-    page asks the bar's place as one number, the core is to refuse, with that screen, any
-    cut below the bar's surface past either end: with 0 of the bar in both jaws it knows
-    of no material there, and on a bar thicker than the chucks a cut past the drawing's
-    end, 2 mm or more over a chuck, gets a file though real material is held there.
   - **6t, the two try files.** Waits for the owner's scrap bar: its shape, its size and
     how far it sticks out of the jaws.
-  - **6k, the lock turned.** The lock stays shut until the tries. Needs the owner's tries on the machine, listed in the plan as
-    a checklist, and all above. **No file with an A is given out before them.** A test
+  - **6k, the lock turned**, the owner's call. The lock stays shut until the tries. Needs the owner's tries on the machine, listed in the plan as
+    a checklist, and what is listed above it here. **No file with an A is given out before them.** A test
     holds that no command's answer has G-code at a slant
     (`web/src/agent/slant.commands.test.ts`): 6k turns it. Files at a slant have never
     been looked at with the lock open (names, the joined file, the card).
+  - Not counted, and no check refuses it: the corners of a straight-edged housing
+    beyond the disc it is counted as, against the bar's own material
+    (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front
+    and to the back.
+  - Not tried on the machine: whether the chucks centre a rectangular bar on its
+    larger side, as the core counts the jaws. What stands behind a chuck's body is
+    not known.
+  - Neither of these two is asked before the lock is turned:
+    - **J6, the spindle shown at the tool's place in 3D**, when the owner says
+      (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front and
+      to the back, and a mockup.
+    - **For the reach's bands, in the core**: a spot of the reach that can say "through",
+      and a call that gives where a drilling's hole goes. Each removes a workaround in the
+      page: a drilling is asked over its shape's whole box, and a through hole's shank is
+      not checked where no cutting length is typed.
   - What the firmware and the Controller do with the axis is read in the community's
     code and tried on no machine. Read at the second try: whether the module has a home
     switch, and which version of the firmware runs.
@@ -411,11 +421,10 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     and Makera's limits, not measured. How far the axis lies below the flat bottom of the
     collet with Z fully up, where the back is and the collet's height
     have no default, and a step on the axis is refused until each is typed; the owner
-    measures them. What each chuck sweeps with
-    its jaws set on the bar is measured before any try with a bar.
+    measures them.
   - Taken by the design's session while mending, for the owner to overrule: the try
     files are a piece of work of their own, never committed; the tailstock is one
-    cylinder from the bar's free end; the jaws' sweep is taken as 50 mm until measured.
+    cylinder from the bar's free end.
   - **Left by the second chuck and the swing** (2026-12-24):
     - A cut that leaves a round bar's side above its lowest point says nothing of coming
       out into air: that line comes only where a step asked for a spoilboard.
@@ -429,8 +438,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - Setting `farEnd` to "chuck" can make a project with an old `inFarChuck` that leaves
       nothing between the two unreadable; the page holds the change against the open
       project only.
-    - `swingWarning` has no place on the bar's fields yet, and reaches a step's warnings
-      written out whole.
+    - `swingWarning` reaches a step's warnings written out whole.
   - **Left by 6a** (the bar at quarter angles):
     - The lock's guard test can miss contrived spellings, as a test module closed with a
       trailing comment.
@@ -559,8 +567,6 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       line is a match of numbers, as the project keeps no record of when a depth was
       filled.
     - `state/exportSide.ts` still says "thick" and "tall" of a round bar.
-    - Where no step at a slant could be made, the core's own `notSaid` line and the 4th
-      axis's description to an agent still give only "was not at hand".
     - The slant page's "could not be found" line can lie under the drawing's toolbar.
     - The 3D pointer reads nothing from "Below" (seen on the axis, not tried on the bed).
     - A face's view leaves "Compare with the part" on and colours nothing.
@@ -725,6 +731,8 @@ An agent drives the page open in a browser through `intarsia-mcp`
   deeper by the lift it had. Scale refuses such a size; Rotate does not refuse such a turn.
 - **Scaling several things at once with a part among them.** Scale takes one part of a 3D model,
   or any number of drawn shapes; several parts, or a part with shapes, only show their size.
+- **Settings, Machine scrolls a little sideways at 375 px wide**, from a table outside
+  the 4th axis group. To mend.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
 - **The alert for rapid moves, what is left**, from the session that built it on
@@ -742,6 +750,9 @@ An agent drives the page open in a browser through `intarsia-mcp`
     test.
 - **"Notes: Changed since last generated" opened nothing when clicked**, for a tester on
   2026-12-18. Not looked into; it looks older than that day's work.
+
+- **The labels of the reach's bands** sit at the drawing's top edge and go out of view
+  when zoomed in.
 
 ### The tests
 
@@ -890,6 +901,14 @@ Looked at, and left for the reason given. None is waiting to be built.
 - **A step whose plug cannot be carved** gives its pocket's file and shows the plug's
   error, by the owner's decision of 2026-12-01. Holding the pocket back would have
   stopped exports that work today.
+- **The reach's bands on a bar**:
+  - The marks come from a shape's outer box, so a ring or a turned shape near a jaw may
+    be marked though its file builds.
+  - Chamfers, threads, inlays, pockets past a part's open edge, a pocket down to the part
+    and the bar at 90 and 270 degrees are not marked, and the page says so: the page
+    cannot tell what those cut, and an unmarked shape must not read as one that fits.
+- **The reach in the bar's picture and in the bands** counts for the step last open, with
+  the bit as far out as a file lets it, since a step has no stick-out of its own.
 - **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
 
