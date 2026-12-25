@@ -2,7 +2,8 @@
 //! step that cuts ([`unsaid`]), and what is warned of ([`range_warning`]).
 
 use super::jaws::{gripped, Range};
-use super::{far_end, module_of, said, set_on, HeldOn, Readings};
+use super::jaws_tick::Stale;
+use super::{far_end, module_of, said, set_on, HeldOn, Readings, TickedFor};
 use crate::project::Project;
 
 /// What refuses a step that cuts where neither the jaws' steps nor how wide
@@ -37,8 +38,8 @@ fn listed(readings: &Readings) -> String {
 /// Why no step is cut on the bar of `project` for how its chucks' jaws reach,
 /// in words: how far is not typed, the jaw has no such face, more of the bar is
 /// said to be in them than they let in, or the caliper's readings of them are
-/// not ticked for this jaw, face and bar. The first of these alone. None on the
-/// bed.
+/// not ticked for this very jaw, face and bar. The first of these alone. None on
+/// the bed.
 pub(super) fn unsaid(project: &Project) -> Option<String> {
     let bar = project.base.held.bar()?;
     let module = module_of(project);
@@ -53,7 +54,7 @@ pub(super) fn unsaid(project: &Project) -> Option<String> {
     }
     // With no drawing there is no step to refuse.
     gripped(project)?;
-    let Some(set) = set_on(project) else {
+    let Some((set, stands)) = set_on(project).zip(TickedFor::now(project)) else {
         return Some(NO_SUCH_FACE.to_string());
     };
     if let Some(most) = set.most_in {
@@ -69,16 +70,20 @@ pub(super) fn unsaid(project: &Project) -> Option<String> {
         }
     }
     let now = listed(&set.readings);
-    match bar.jaws_checked {
-        Some(ticked) if ticked.same(&set.readings) => None,
-        Some(ticked) => Some(format!(
-            "The chuck's jaws were checked at {} mm across, and by the machine's settings they are {now} mm across on this bar, from their tips back: measure them there again and tick those. No step is cut on the axis until then.",
-            listed(&ticked)
-        )),
-        None => Some(format!(
+    let Some(ticked) = bar.jaws_checked else {
+        return Some(format!(
             "The chuck's jaws are not checked on this bar: by the machine's settings a caliper reads {now} mm across them, from their tips back. Measure them there and tick it. No step is cut on the axis until then."
-        )),
-    }
+        ));
+    };
+    Some(match ticked.stale(&set.readings, &stands)? {
+        Stale::Reads(was) => format!(
+            "The chuck's jaws were checked at {} mm across, and by the machine's settings they are {now} mm across on this bar, from their tips back: measure them there again and tick those. No step is cut on the axis until then.",
+            listed(&was)
+        ),
+        Stale::Another(how) => format!(
+            "The chuck's jaws were checked {how}: check them again. By the machine's settings a caliper reads {now} mm across them on this bar, from their tips back. It does not show how far a step stands out or how thick a jaw is: measure those with care. No step is cut on the axis until it is ticked again."
+        ),
+    })
 }
 
 /// What is warned of a bar the jaws' face cannot close to, or not open to, by

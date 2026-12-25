@@ -145,7 +145,7 @@ impl Places {
         }
         // A chuck as wide as the furthest of it, and its jaws under the
         // housing's side that faces them.
-        let whole = |wide: f64| jaws.map_or(wide, |jaws| wide.max(2.0 * jaws.furthest()));
+        let whole = |wide: f64| super::sweeps_with(jaws.as_ref(), wide);
         let over = |side: Side, tips: f64, wide: f64| {
             let housing = crate::stick_out::towards(&project.machine, side)?.holder.spindle.map(|(up, reach)| (reach, up));
             Some(HousingOver::new(&jaws?, side, tips, z, wide / 2.0, housing))

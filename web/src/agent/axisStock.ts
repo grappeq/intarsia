@@ -1,7 +1,7 @@
 // stock_set for a bar on the 4th axis: the whole change is put together first and checked, then made at once, so that a refusal
 // leaves the project as it was. Free of the window.
 
-import type { Project, ToolLists } from "../core/types";
+import type { JawsTickedFor, Project, ToolLists } from "../core/types";
 import { trimBoard } from "../state/arrange";
 import { axisKept, setSticksOut } from "../state/axis";
 import { HELD_ON, MOST_STEPS } from "../state/axisJaws";
@@ -29,15 +29,18 @@ export const AXIS_STOCK_FIELDS: Record<string, Schema> = {
     minItems: 1,
     maxItems: MOST_STEPS,
     nullable: true,
-    description: "What the user read with a caliper across the jaws, mm, from their tips back: only numbers the user gave as read there, never the ones worked out in holding.jaws.readings. null takes them back.",
+    description: "What the user read with a caliper across the jaws, mm, from their tips back: only numbers the user gave as read there, never the ones worked out in holding.jaws.readings. They are ticked for the jaw typed now, the face and the bar, and any change of those takes them back. null takes them back.",
   },
 };
 
 /** Whether stock_set's input is for the path that keeps the axis: the project is on it, or the input names something of it. */
 export const touchesAxis = (project: Project, input: Record<string, unknown>): boolean => project.base.held === "axis" || Object.keys(AXIS_STOCK_FIELDS).some((key) => input[key] !== undefined);
 
-/** The project stock_set's input makes of `before`, or why it is not made, in one line. `before` may have no drawing. */
-export function axisStock(before: Project, input: Record<string, any>, lists: ToolLists): { project: Project } | { refused: string } {
+/**
+ * The project stock_set's input makes of `before`, or why it is not made, in one line. `before` may have no drawing. Readings of the
+ * jaws are ticked for `tickedFor`, which is the core's to say of the project so made; without it the bar is left with none ticked.
+ */
+export function axisStock(before: Project, input: Record<string, any>, lists: ToolLists, tickedFor?: JawsTickedFor): { project: Project } | { refused: string } {
   const held = input.held ?? (before.base.held === "axis" ? "axis" : "bed");
   const onBed = held !== "axis";
   const round = !onBed && (input.bar ?? before.base.bar) === "round";
@@ -90,8 +93,8 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     else if (input.inFarChuck !== undefined) base.inFarChuck = input.inFarChuck;
     if (input.heldOn === "tip") delete base.heldOn;
     else if (input.heldOn !== undefined) base.heldOn = input.heldOn;
-    if (input.jawsChecked === null) delete base.jawsChecked;
-    else if (input.jawsChecked !== undefined) base.jawsChecked = input.jawsChecked;
+    if (input.jawsChecked && tickedFor) base.jawsChecked = { readings: input.jawsChecked, of: tickedFor };
+    else if (input.jawsChecked !== undefined) delete base.jawsChecked;
   }
   let project: Project = { ...before, design: before.design || design.width ? design : before.design, base };
   if (typeof input.sticksOut === "number") {

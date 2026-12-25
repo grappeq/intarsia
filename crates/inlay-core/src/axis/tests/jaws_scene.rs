@@ -38,10 +38,10 @@ pub(super) fn jawed(mut p: Project, on: HeldOn) -> Project {
     ticked(p)
 }
 
-/// `p` with what a caliper is to read of its jaws now ticked.
+/// `p` with what a caliper is to read of its jaws now ticked for them.
 pub(super) fn ticked(mut p: Project) -> Project {
-    let readings = set_on(&p).unwrap().readings;
-    p.base.held.bar_mut().unwrap().jaws_checked = Some(readings);
+    let (readings, of) = (set_on(&p).unwrap().readings, TickedFor::now(&p).unwrap());
+    p.base.held.bar_mut().unwrap().jaws_checked = Some(Ticked { readings, of });
     p
 }
 

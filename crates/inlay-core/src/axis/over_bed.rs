@@ -14,7 +14,7 @@
 //! bar where they are typed and that is further than what is typed of the
 //! chuck. A tailstock does not turn.
 
-use super::{module_of, said, set_on, swept, FarEnd, Widest, JAWS, SECOND_JAWS};
+use super::{module_of, said, set_on, sweeps_with, swept, FarEnd, Widest, JAWS, SECOND_JAWS};
 use crate::heights::capital;
 use crate::project::Project;
 
@@ -23,9 +23,9 @@ use crate::project::Project;
 /// where all of it turns clear, and where either height is not typed.
 pub(super) fn hits_the_bed(project: &Project) -> Option<String> {
     let module = module_of(project);
-    let jaws = set_on(project).map_or(0.0, |set| 2.0 * set.furthest());
-    let second = (module.far_end == FarEnd::Chuck).then_some((Widest::SecondChuck, module.far_chuck_diameter.max(jaws)));
-    let (what, reaches) = Widest::of(swept::of(project)?, module.chuck_diameter.max(jaws), second);
+    let jaws = set_on(project);
+    let second = (module.far_end == FarEnd::Chuck).then_some((Widest::SecondChuck, sweeps_with(jaws.as_ref(), module.far_chuck_diameter)));
+    let (what, reaches) = Widest::of(swept::of(project)?, sweeps_with(jaws.as_ref(), module.chuck_diameter), second);
     let (over_bed, over_axis) = (project.machine.holder_above_bed?, module.axis_below_top?);
     let stands = over_bed - over_axis;
     if reaches < stands - super::refused::SAME {

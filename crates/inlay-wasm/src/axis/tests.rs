@@ -93,6 +93,34 @@ fn a_second_chuck_reaches_the_page() {
     assert_eq!(bar["module"]["farEnd"]["value"], "none");
 }
 
+/// Where the jaws are typed each chuck is as wide as their furthest corner on
+/// this bar, or as its own body where that is wider. The jaw is made up.
+#[test]
+fn a_chuck_is_as_wide_as_its_jaws_reach_on_the_page() {
+    let mut project = on_axis();
+    project["base"]["tailstock"] = json!(true);
+    project["base"]["inFarChuck"] = json!(4.0);
+    let jaws = json!({ "steps": [{ "wide": 6, "out": 20 }, { "wide": 7, "out": 12 }, { "wide": 9, "out": 5 }], "thick": 10 });
+    project["machine"]["axis"] = json!({ "farEnd": "chuck", "farChuckDiameter": 90.0, "jaws": jaws });
+    let wide = |project: &Value| {
+        let said = said(project);
+        let of = |which: &str| said["noToolGoes"][which]["diameter"].as_f64().unwrap();
+        assert_eq!(said["module"]["farChuckDiameter"]["value"], json!(90.0));
+        [of("chuck"), of("secondChuck")]
+    };
+    let to = |gripped: f64, past: f64| ((gripped + past).hypot(5.0) * 2000.0).round() / 1000.0;
+    // 40 deep and 20 thick: gripped 20 from the axis, the jaw 22 long.
+    assert_eq!(wide(&project), [to(20.0, 22.0), 90.0]);
+    // Reversed on the inner riser the long end is 13 past it.
+    project["base"]["heldOn"] = json!("inner");
+    assert_eq!(wide(&project), [to(20.0, 13.0), 90.0]);
+    project["base"]["heldOn"] = json!("tip");
+    (project["design"]["height"], project["base"]["thickness"], project["base"]["bar"]) = (json!(50.0), json!(50.0), json!("round"));
+    assert_eq!(wide(&project), [to(25.0, 22.0); 2]);
+    project["machine"]["axis"]["chuckDiameter"] = json!(120.0);
+    assert_eq!(wide(&project), [120.0, to(25.0, 22.0)]);
+}
+
 /// A round bar is given its diameter, and each bar the circle it sweeps:
 /// 40 by 20 its diagonal.
 #[test]

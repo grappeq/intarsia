@@ -1924,8 +1924,11 @@ an agent sets them.
 - With each bar: which face of the jaws holds it. That is the long end, or with the jaws reversed
   the inner or the outer step. Both chucks are taken to be set alike.
 - With each bar: a caliper's readings across the jaws, from their tips back. Each step that cuts
-  says what they should be. No step is cut until you have measured them there, and a change of the
-  bar's size, the face or the jaws asks again. It is what catches a wrong face.
+  says what they should be. No step is cut until you have measured them there. Any change of the
+  bar's size or shape, the face, or a size of the jaws asks again. It is what catches a wrong face.
+- The caliper proves how far across the jaws stand, and no more. How far each step stands out of the
+  chuck's face and how thick a jaw is nothing checks: measure those with care, as the housing is
+  kept above the jaws by them.
 - Reversed, the bar's end is on a step: more of it said to be in the jaws than that gives no file.
 
 **What holds the bar** is a wall. No move brings the tool or the collet over the chuck's jaws, a
@@ -1959,7 +1962,7 @@ is loose.
 
 **For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock`, `inFarChuck`,
 `heldOn` (`tip`, `inner`, `outer`, `outermost`) and `jawsChecked`, the readings you gave it: it is
-not to pass the ones the page works out.
+not to pass the ones the page works out. The page ticks them for the jaw typed now, the face and the bar.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
 looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).
 `project_get` says how the bar is held (`holding`), each step's `angle`, and the `angle` of a

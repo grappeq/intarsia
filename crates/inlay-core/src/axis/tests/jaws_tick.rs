@@ -21,8 +21,10 @@ fn unticked(on: HeldOn) -> Project {
     p
 }
 
+/// `p` with `readings` ticked for its jaws as they stand now.
 fn with(mut p: Project, readings: &[f64]) -> Project {
-    p.base.held.bar_mut().unwrap().jaws_checked = Some(Readings::new(readings).unwrap());
+    let ticked = Ticked { readings: Readings::new(readings).unwrap(), of: TickedFor::now(&p).unwrap() };
+    p.base.held.bar_mut().unwrap().jaws_checked = Some(ticked);
     p
 }
 
@@ -127,8 +129,8 @@ fn what_moves_no_jaw_leaves_it_ticked() {
 /// With no jaw typed nothing is asked, whatever the bar says of one.
 #[test]
 fn with_no_jaw_typed_no_reading_is_asked() {
-    let mut p = unticked(HeldOn::Outer);
-    p.machine.axis.as_mut().unwrap().jaws = None;
-    is_cut(&p);
-    is_cut(&with(p, &[11.0]));
+    for mut p in [unticked(HeldOn::Outer), with(unticked(HeldOn::Outer), &[11.0])] {
+        p.machine.axis.as_mut().unwrap().jaws = None;
+        is_cut(&p);
+    }
 }

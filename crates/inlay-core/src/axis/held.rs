@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{HeldOn, Readings, Slanted};
+use super::{HeldOn, Slanted, Ticked};
 
 /// How the material is held: flat on the bed, as every project before
 /// version 25 has it, or as a bar on the 4th axis.
@@ -36,10 +36,10 @@ pub struct Bar {
     /// Which face of the chucks' jaws holds it, at both alike. Of no account
     /// where the machine says no jaws.
     pub held_on: HeldOn,
-    /// What a caliper read across the jaws set on it, as it was ticked: it
-    /// counts while it is what is worked out of them now
-    /// ([`super::Set::readings`]), and refuses the steps otherwise.
-    pub jaws_checked: Option<Readings>,
+    /// What a caliper read across the jaws set on it, and the jaw, the face and
+    /// the bar it was ticked for: it counts while all of it is as it is worked
+    /// out now ([`super::is_ticked`]), and refuses the steps otherwise.
+    pub jaws_checked: Option<Ticked>,
     /// Of a project as its bar lies at a slant ([`crate::turn::as_it_lies`])
     /// alone: the bar's own section, whose page and thickness are then those
     /// of the box round it. Never read from a file nor written.
@@ -115,7 +115,7 @@ struct HeldOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     held_on: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    jaws_checked: Option<Vec<f64>>,
+    jaws_checked: Option<Ticked>,
 }
 
 impl TryFrom<HeldInFile> for Held {
@@ -145,7 +145,7 @@ impl TryFrom<HeldInFile> for Held {
                     Some(length) => Some(length.as_f64().ok_or("how much of the bar is in the second chuck is a number of mm")?),
                 };
                 let held_on = file.held_on.as_ref().map_or(Ok(HeldOn::default()), HeldOn::read)?;
-                let jaws_checked = file.jaws_checked.as_ref().map(Readings::read).transpose()?;
+                let jaws_checked = file.jaws_checked.as_ref().map(Ticked::read).transpose()?;
                 return Ok(Held::Axis(Bar { shape, in_chuck, tailstock, in_far_chuck, held_on, jaws_checked, slanted: None }));
             }
             Some(_) => return Err("the stock is held on the \"bed\" or on the \"axis\"".into()),
@@ -177,7 +177,7 @@ impl From<Held> for HeldOut {
                 tailstock: bar.tailstock.then_some(true),
                 in_far_chuck: bar.in_far_chuck,
                 held_on: (bar.held_on != HeldOn::Tip).then(|| bar.held_on.name()),
-                jaws_checked: bar.jaws_checked.map(|readings| readings.list().to_vec()),
+                jaws_checked: bar.jaws_checked,
             },
         }
     }

@@ -40,12 +40,28 @@ fn the_usual_way_in_the_page_has_each_stretch_and_its_reading() {
     // A second chuck has the same jaws, and a body of its own.
     (project["base"]["tailstock"], project["base"]["inFarChuck"]) = (json!(true), json!(4.0));
     (project["machine"]["axis"]["farEnd"], project["machine"]["axis"]["farChuckDiameter"]) = (json!("chuck"), json!(90.0));
-    project["base"]["jawsChecked"] = json!([36.0, 50.04, 68.0]);
+    project["base"]["jawsChecked"] = json!({ "readings": [36.0, 50.04, 68.0], "of": got["tickedFor"] });
     let got = on(&project);
     assert_eq!(got["checked"], json!(true));
     assert_eq!(stretches(&got["chuck"]), want);
     assert_eq!(stretches(&got["secondChuck"])[..3], want[..3]);
     assert_eq!(stretches(&got["secondChuck"])[3], (json!(20.0), Value::Null, 45.0));
+}
+
+/// What the page keeps beside the readings: the jaw, the face and the bar. Once
+/// one of them is another the tick does not count, though it reads the same.
+#[test]
+fn what_a_tick_is_for_reaches_the_page() {
+    let mut project = bar();
+    let was = on(&project);
+    assert_eq!(was["tickedFor"], json!({ "jaws": { "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }, "heldOn": "tip", "bar": { "diameter": 24.0 }, "at": 12.0 }));
+    project["base"]["jawsChecked"] = json!({ "readings": was["readings"], "of": was["tickedFor"] });
+    assert_eq!(on(&project)["checked"], json!(true));
+    project["machine"]["axis"]["jaws"]["steps"][1]["out"] = json!(17);
+    let now = on(&project);
+    assert_eq!((&now["readings"], &now["checked"]), (&was["readings"], &json!(false)));
+    project["base"]["jawsChecked"]["of"] = now["tickedFor"].clone();
+    assert_eq!(on(&project)["checked"], json!(true));
 }
 
 #[test]
@@ -65,7 +81,7 @@ fn reversed_the_page_has_one_stretch_and_the_most_let_in() {
     // A face the jaw does not have.
     project["base"]["heldOn"] = json!("outermost");
     let got = on(&project);
-    assert_eq!((&got["readings"], &got["mostIn"], &got["chuck"]), (&Value::Null, &Value::Null, &Value::Null));
+    assert_eq!((&got["readings"], &got["mostIn"], &got["chuck"], &got["tickedFor"]), (&Value::Null, &Value::Null, &Value::Null, &Value::Null));
 }
 
 #[test]
@@ -90,7 +106,8 @@ fn a_step_is_refused_until_the_readings_are_ticked() {
         serde_json::from_value(info["steps"][0]["errors"].clone()).unwrap()
     };
     assert!(errors(&project).concat().starts_with("The chuck's jaws are not checked on this bar: "));
-    project["base"]["jawsChecked"] = on(&project)["readings"].clone();
+    let now = on(&project);
+    project["base"]["jawsChecked"] = json!({ "readings": now["readings"], "of": now["tickedFor"] });
     assert!(!errors(&project).concat().contains("not checked"), "{:?}", errors(&project));
     project["machine"]["axis"].as_object_mut().unwrap().remove("jaws");
     assert!(errors(&project).concat().starts_with("How far the chuck's jaws reach as they turn is not known: "));

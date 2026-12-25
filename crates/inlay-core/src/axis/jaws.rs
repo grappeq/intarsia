@@ -215,6 +215,12 @@ impl Readings {
     }
 }
 
+impl Serialize for Readings {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.list().serialize(to)
+    }
+}
+
 /// A stretch along the bar that the jaws sweep to one circle, counted from
 /// their tips back towards the chuck, mm.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
@@ -274,6 +280,12 @@ impl Set {
     pub fn furthest(&self) -> f64 {
         self.stretches().iter().map(|stretch| stretch.radius).fold(0.0, f64::max)
     }
+}
+
+/// How wide a circle a chuck sweeps with its jaws `set` on the bar, mm: `body`,
+/// what is typed of the chuck, or the jaws' furthest corner where that is more.
+pub fn sweeps_with(set: Option<&Set>, body: f64) -> f64 {
+    set.map_or(body, |set| body.max(2.0 * set.furthest()))
 }
 
 /// What the housing is kept above at one chuck, from the jaws' tips back: the
@@ -337,29 +349,40 @@ impl Range {
     }
 }
 
+/// The bar's own section, also of a project as its bar lies at a slant. None on
+/// the bed, and with no drawing.
+pub(super) fn section(project: &Project) -> Option<Shape> {
+    let bar = project.base.held.bar()?;
+    bar.slanted.map_or_else(|| Shape::of(project), |bar| Some(bar.section()))
+}
+
 /// How far from the axis the side of the bar of `project` is that the jaws
 /// grip, mm: half its diameter, or half the larger side of a rectangular one,
 /// however it is turned. None on the bed, and with no drawing.
 pub(super) fn gripped(project: &Project) -> Option<f64> {
-    let bar = project.base.held.bar()?;
-    let section = bar.slanted.map_or_else(|| Shape::of(project), |bar| Some(bar.section()))?;
-    Some(match section {
+    Some(match section(project)? {
         Shape::Rectangular { deep, thick } => deep.max(thick) / 2.0,
         Shape::Round { diameter } => diameter / 2.0,
     })
 }
 
-/// The machine's jaws as they stand on the bar of `project`, at both chucks
-/// alike. Of a bar thinner than its face can close to they stand as near as they
-/// come, and never nearer; of one wider than it can open to they are taken as
-/// on the bar. None with no jaw typed, on the bed, with no drawing, and where
-/// the jaw has no such face.
-pub fn set_on(project: &Project) -> Option<Set> {
+/// The machine's jaws, the face of them that is said to hold the bar of
+/// `project`, and how far from the axis it stands, mm. Of a bar thinner than its
+/// face can close to they stand as near as they come, and never nearer; of one
+/// wider than it can open to they are taken as on the bar. None with no jaw typed, on the bed and with no drawing.
+pub(super) fn stands(project: &Project) -> Option<(Jaws, HeldOn, f64)> {
     let module = module_of(project);
     let (jaws, on) = (module.jaws?, project.base.held.bar()?.held_on);
     let gripped = gripped(project)?;
     let from = Range::of(&module, &jaws, on).from.unwrap_or(gripped);
-    Set::of(&jaws, on, gripped.max(from))
+    Some((jaws, on, gripped.max(from)))
+}
+
+/// The machine's jaws as they stand on the bar of `project` ([`stands`]), at
+/// both chucks alike. None too where the jaw has no such face.
+pub fn set_on(project: &Project) -> Option<Set> {
+    let (jaws, on, at) = stands(project)?;
+    Set::of(&jaws, on, at)
 }
 
 /// The face a bar newly put on the axis starts on: the only one that can hold

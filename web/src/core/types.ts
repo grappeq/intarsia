@@ -1202,17 +1202,36 @@ export interface JawStretch {
   radius: number;
 }
 
+/**
+ * The jaw, the face and the bar that a caliper's readings were ticked for, as the core says them (`jawsOnBar`): kept as they are, never
+ * put together by the page. `at` is how far from the axis the face was counted, mm.
+ */
+export interface JawsTickedFor {
+  jaws: ChuckJaws;
+  heldOn: HeldOn;
+  bar: { diameter: number } | { sides: [number, number] };
+  at: number;
+}
+
+/** What a caliper read across the jaws, mm from their tips back, and what it was read of. */
+export interface JawsTicked {
+  readings: number[];
+  of: JawsTickedFor;
+}
+
 /** How the machine's jaws stand on the project's bar (`jawsOnBar`). */
 export interface JawsOnBar {
   heldOn: HeldOn;
   /** The faces the typed jaw has. */
   faces: HeldOn[];
-  /** The face a bar newly put on the axis is to start on. */
+  /** Offered for the page to start a bar newly put on the axis on: nothing uses it yet. */
   startsOn: HeldOn;
   /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
   readings: number[] | null;
-  /** The bar's `jawsChecked` are those readings: no step is cut on the axis until they are. */
+  /** The bar's `jawsChecked` are those readings, of this very jaw, face and bar: no step is cut on the axis until then. */
   checked: boolean;
+  /** What readings given now are ticked for, to be kept beside them in `jawsChecked`; null for a face the jaw does not have. */
+  tickedFor: JawsTickedFor | null;
   /** The most of the bar the jaws let in from their tips, mm, reversed; null the usual way in. */
   mostIn: number | null;
   /** The line where the bar is outside what the face can hold; null where it is not. It refuses nothing. */
@@ -1291,7 +1310,8 @@ export interface MaterialHeld {
   /** The line where the bar sweeps more than `module.widestBar`; null where it does not. It refuses nothing. */
   swingWarning?: string | null;
   /**
-   * The places no tool goes, cylinders about the axis, mm. `reachesTo` is along the bar from its low end. The tailstock's `beginsAt` is
+   * The places no tool goes, cylinders about the axis, mm. A chuck is as wide as its jaws' furthest corner sweeps on this bar, where they
+   * are typed and that is more than what is typed of the chuck. `reachesTo` is along the bar from its low end. The tailstock's `beginsAt` is
    * the bar's length; the second chuck's is where its jaws' tips lie, the length less `holds`.
    */
   noToolGoes?: {
@@ -1353,8 +1373,8 @@ export interface Project {
     inFarChuck?: number;
     /** Of a bar: the face of the chucks' jaws that holds it (version 27). Missing: `tip`. */
     heldOn?: HeldOn;
-    /** Of a bar: what a caliper read across the jaws, mm from their tips back, as it was ticked. It counts while it is what the core works out. */
-    jawsChecked?: number[];
+    /** Of a bar: the caliper's tick. It counts while the readings are what the core works out, and the jaw, the face and the bar the same. */
+    jawsChecked?: JawsTicked;
   };
   /** A copy of the machine set under Tools and settings. */
   machine: Machine;

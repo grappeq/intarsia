@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use super::file::{refused, sample_on_the_axis};
-use super::jaws_scene::jaw;
+use super::jaws_scene::{jaw, ticked};
 use super::*;
 use crate::project::{project_from_file_json, project_to_file_json, PROJECT_FORMAT_VERSION};
 use crate::turn::refusals;
@@ -15,8 +15,8 @@ fn sample_with_jaws() -> Project {
     let mut p = sample_on_the_axis();
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.jaws, axis.jaws_from, axis.jaws_to) = (Some(jaw()), Some(2.5), Some(25.0));
-    let bar = p.base.held.bar_mut().unwrap();
-    (bar.held_on, bar.jaws_checked) = (HeldOn::Inner, Some(Readings::new(&[66.0]).unwrap()));
+    p.base.held.bar_mut().unwrap().held_on = HeldOn::Inner;
+    let p = ticked(p);
     p.validate().unwrap();
     p
 }
@@ -69,7 +69,8 @@ fn the_jaws_are_written_as_they_are_said() {
     let (axis, base) = (&file["project"]["machine"]["axis"], &file["project"]["base"]);
     assert_eq!(axis["jaws"], json!({ "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }));
     assert_eq!((&axis["jawsFrom"], &axis["jawsTo"]), (&json!(2.5), &json!(25.0)));
-    assert_eq!((&base["heldOn"], &base["jawsChecked"]), (&json!("inner"), &json!([66.0])));
+    assert_eq!((&base["heldOn"], &base["jawsChecked"]["readings"]), (&json!("inner"), &json!([66.0])));
+    assert_eq!(base["jawsChecked"]["of"], json!({ "jaws": axis["jaws"], "heldOn": "inner", "bar": { "sides": [40.0, 6.0] }, "at": 20.0 }));
 }
 
 /// A file with a jaw that does not say which face holds the bar: the usual way
@@ -124,8 +125,26 @@ fn what_is_no_jaw_is_refused_in_words() {
     assert!(travel("jawsFrom", json!("2")).contains("must be a number of mm"));
     assert!(with(&|p| p["base"]["heldOn"] = json!("middle")).contains("what of the chuck's jaws holds the bar is \"tip\", \"inner\", \"outer\" or \"outermost\""));
     for wrong in [json!([]), json!([1, 2, 3, 4, 5]), json!([66.0, "x"]), json!(66.0), json!([0.0]), json!([-66.0]), json!(true)] {
-        assert!(with(&|p| p["base"]["jawsChecked"] = wrong.clone()).contains("what a caliper read across the chuck's jaws is 1 to 4 numbers of mm over 0, from their tips back"), "{wrong}");
+        assert!(with(&|p| p["base"]["jawsChecked"]["readings"] = wrong.clone()).contains("what a caliper read across the chuck's jaws is 1 to 4 numbers of mm over 0, from their tips back"), "{wrong}");
     }
+}
+
+/// The readings with nothing of what they were read on, and that not whole.
+#[test]
+fn a_tick_that_does_not_say_what_it_is_for_is_refused_in_words() {
+    let with = |at: &str, value: Value| {
+        let mut file = file(&sample_with_jaws());
+        *file["project"]["base"]["jawsChecked"].pointer_mut(at).unwrap() = value;
+        refused(&file.to_string())
+    };
+    let words = "what is ticked of the chuck's jaws is \"readings\", what a caliper read across them, and \"of\", the \"jaws\", \"heldOn\", \"bar\" and \"at\" it was read on";
+    let bars = [json!({}), json!(40), json!({ "sides": [40.0] }), json!({ "sides": [40.0, "6"] }), json!({ "diameter": "40" }), json!({ "diameter": 40.0, "sides": [40.0, 6.0] })];
+    let wrong = [("", json!([66.0])), ("", json!(true)), ("", json!({ "readings": [66.0] })), ("/of", json!({})), ("/of/at", Value::Null)];
+    for (at, value) in wrong.into_iter().chain(bars.map(|bar| ("/of/bar", bar))) {
+        assert!(with(at, value.clone()).contains(words), "{at} {value}");
+    }
+    assert!(with("/of/heldOn", json!("middle")).contains("what of the chuck's jaws holds the bar is"));
+    assert!(with("/of/jaws/thick", json!(0.0)).contains("how thick a jaw is across must be greater than 0"));
 }
 
 /// Neither is said of a stock on the bed.

@@ -277,7 +277,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(await errors()).toBe("");
     // Another face takes them back.
     expect((await run(host, "stock_set", { heldOn: "outer" })).refused).toBeUndefined();
-    expect(host.now().project.base).toMatchObject({ heldOn: "outer", jawsChecked: [62, 76.03, 94] });
+    expect(host.now().project.base).toMatchObject({ heldOn: "outer", jawsChecked: { readings: [62, 76.03, 94], of: { heldOn: "tip" } } });
     expect(await jaws()).toMatchObject({ heldOn: "outer", readings: [62], checked: false, mostIn: 8 });
     expect(await errors()).toContain("15 mm of the bar are said to be in the chuck's jaws");
     await run(host, "stock_set", { heldOn: "tip", jawsChecked: null });
@@ -286,6 +286,52 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     await run(host, "machine_set", { axis: { jaws: null } });
     expect(await jaws()).toBeNull();
     expect(await errors()).toContain("How far the chuck's jaws reach as they turn is not known");
+  });
+
+  it("ticks readings for the jaw, the face and the bar as they are then, and any change of those takes them back", async () => {
+    const host = app();
+    const machine = (axis: object) => run(host, "machine_set", { ...OVER, axis: { ...AXIS, chuckDiameter: null, ...axis } });
+    const jaws = async () => (await run(host, "project_get")).holding.jaws;
+    const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
+    await machine({ jaws: JAWS });
+    // All in one call: ticked for the bar it makes.
+    expect((await run(host, "stock_set", { held: "axis", bar: "round", diameter: 50, sticksOut: 170, jawsChecked: [62, 76, 94] })).holding.jaws).toMatchObject({ checked: true });
+    expect(host.now().project.base.jawsChecked).toEqual({ readings: [62, 76, 94], of: { jaws: JAWS, heldOn: "tip", bar: { diameter: 50 }, at: 25 } });
+    expect(await jaws()).not.toHaveProperty("tickedFor");
+    await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } });
+    expect(await errors()).toBe("");
+    // The caliper reads the same across a jaw whose second step stands further out, and across a thicker one.
+    for (const other of [{ ...JAWS, thick: 30 }, { ...JAWS, steps: [JAWS.steps[0], { wide: 7, out: 17 }, JAWS.steps[2]] }]) {
+      await machine({ jaws: other });
+      expect(await jaws()).toMatchObject({ readings: [62, 76, 94], checked: false });
+      expect(await errors()).toContain("were checked for other sizes of a jaw than are typed");
+      expect((await run(host, "stock_set", { jawsChecked: [62, 76, 94] })).refused).toBeUndefined();
+      expect(host.now().project.base.jawsChecked!.of.jaws).toEqual(other);
+      expect(await jaws()).toMatchObject({ checked: true });
+    }
+    // Another bar, of a size a caliper would not tell; then ticked for that one.
+    await run(host, "stock_set", { diameter: 50.02 });
+    expect(await jaws()).toMatchObject({ checked: false });
+    await run(host, "stock_set", { jawsChecked: [62, 76, 94] });
+    expect(await jaws()).toMatchObject({ checked: true });
+    // What bears on no jaw leaves it.
+    await run(host, "stock_set", { sticksOut: 171, material: "softwood" });
+    await machine({ jawsFace: 45 });
+    expect(await jaws()).toMatchObject({ checked: true });
+  });
+
+  it("ticks nothing where there is no jaw, or not that step of it, and changes nothing", async () => {
+    const host = app();
+    await list(host);
+    const before = host.now().project;
+    expect((await run(host, "stock_set", { jawsChecked: [62], sticksOut: 160 })).refused).toContain("are not typed with the machine");
+    expect(host.now().project).toBe(before);
+    await run(host, "machine_set", { axis: { jaws: JAWS } });
+    const typed = host.now().project;
+    expect((await run(host, "stock_set", { heldOn: "outermost", jawsChecked: [62] })).refused).toContain("have no outermost step");
+    // Nor for another jaw than the one typed.
+    expect((await run(host, "stock_set", { jawsChecked: { readings: [62], of: {} } })).refused).toBeTruthy();
+    expect(host.now().project).toBe(typed);
   });
 
   it("refuses what is no jaw, no face and no reading, and changes nothing", async () => {
