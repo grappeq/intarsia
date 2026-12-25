@@ -17,7 +17,7 @@
 //! On the bed none of this is asked: there the housing is as wide as
 //! `spindleDiameter` ([`super::holder_of`]).
 
-use crate::axis::{HOUSING_LEFT, HOUSING_RIGHT};
+use crate::axis::{collet, HOUSING_LEFT, HOUSING_RIGHT};
 use crate::project::Machine;
 use crate::sim::{Holder, Place};
 use crate::toolpath::P3;
@@ -71,23 +71,23 @@ fn reaches(machine: &Machine, side: Side) -> (f64, bool) {
     }
 }
 
-/// What stands over a bit on the axis, towards `side`. None where the
-/// holder's diameter is not typed. A housing that reaches no further there
-/// than the holder counts as none, nor is there one while how far the holder
-/// stands out below it is not typed: no step is cut there without that.
-pub(crate) fn towards(machine: &Machine, side: Side) -> Option<Towards> {
-    let radius = machine.holder_diameter? / 2.0;
+/// What stands over a bit on the axis, towards `side`, the collet as
+/// [`collet`] has it. A housing that reaches no further there than that counts
+/// as none.
+pub(crate) fn towards(machine: &Machine, side: Side) -> Towards {
+    let [across, height] = collet(machine);
+    let radius = across / 2.0;
     let (reach, straight) = reaches(machine, side);
-    let spindle = machine.holder_height.filter(|_| reach > radius).map(|height| (height, reach));
-    Some(Towards { holder: Holder { radius, spindle }, straight })
+    let spindle = (reach > radius).then_some((height, reach));
+    Towards { holder: Holder { radius, spindle }, straight }
 }
 
 /// What stands over a bit on the axis where only one round housing fits, in
 /// the simulation and at the top of Z: as wide all round as its wider side.
-pub(crate) fn round_on_axis(machine: &Machine) -> Option<Holder> {
-    let [left, right] = [towards(machine, Side::Left)?.holder, towards(machine, Side::Right)?.holder];
+pub(crate) fn round_on_axis(machine: &Machine) -> Holder {
+    let [left, right] = [towards(machine, Side::Left).holder, towards(machine, Side::Right).holder];
     let reach = |holder: &Holder| holder.spindle.map_or(0.0, |(_, reach)| reach);
-    Some(if reach(&right) > reach(&left) { right } else { left })
+    if reach(&right) > reach(&left) { right } else { left }
 }
 
 impl Towards {
@@ -137,9 +137,9 @@ mod tests {
         ] {
             let m = machine(sizes[0], sizes[1], sizes[2]);
             for (side, (reach, straight)) in [(Side::Left, left), (Side::Right, right)] {
-                assert_eq!(towards(&m, side), Some(Towards { holder: Holder { radius: 10.0, spindle: Some((5.0, reach)) }, straight }), "{sizes:?} {side:?}");
+                assert_eq!(towards(&m, side), Towards { holder: Holder { radius: 10.0, spindle: Some((5.0, reach)) }, straight }, "{sizes:?} {side:?}");
             }
-            assert_eq!(round_on_axis(&m).unwrap().spindle, Some((5.0, left.0.max(right.0))), "{sizes:?}");
+            assert_eq!(round_on_axis(&m).spindle, Some((5.0, left.0.max(right.0))), "{sizes:?}");
         }
     }
 
@@ -148,12 +148,12 @@ mod tests {
         let none = Holder { radius: 10.0, spindle: None };
         let one = Holder { radius: 10.0, spindle: Some((5.0, 10.1)) };
         let m = machine(None, Some(10.0), Some(10.1));
-        assert_eq!([Side::Left, Side::Right].map(|side| towards(&m, side).unwrap().holder), [none, one]);
-        assert_eq!(round_on_axis(&m), Some(one));
+        assert_eq!([Side::Left, Side::Right].map(|side| towards(&m, side).holder), [none, one]);
+        assert_eq!(round_on_axis(&m), one);
         let m = machine(None, Some(10.1), Some(4.0));
-        assert_eq!([Side::Left, Side::Right].map(|side| towards(&m, side).unwrap().holder), [one, none]);
-        assert_eq!(round_on_axis(&m), Some(one));
-        assert_eq!(round_on_axis(&machine(None, Some(10.0), Some(4.0))), Some(none));
+        assert_eq!([Side::Left, Side::Right].map(|side| towards(&m, side).holder), [one, none]);
+        assert_eq!(round_on_axis(&m), one);
+        assert_eq!(round_on_axis(&machine(None, Some(10.0), Some(4.0))), none);
     }
 
     /// With the width alone both ways of asking are the bed's own, to the bit.
@@ -161,9 +161,9 @@ mod tests {
     fn a_width_alone_is_the_holder_of_the_bed() {
         for wide in [3.0, 20.0, 20.1, 64.0, 333.3] {
             let m = machine(Some(wide), None, None);
-            let bed = super::super::holder_of(&m);
+            let bed = super::super::holder_of(&m).unwrap();
             assert_eq!(round_on_axis(&m), bed);
-            assert_eq!([Side::Left, Side::Right].map(|side| towards(&m, side).map(|t| t.holder)), [bed, bed]);
+            assert_eq!([Side::Left, Side::Right].map(|side| towards(&m, side).holder), [bed, bed]);
         }
         // Which reads neither side.
         assert_eq!(super::super::holder_of(&machine(None, Some(30.0), Some(40.0))).unwrap().spindle, None);

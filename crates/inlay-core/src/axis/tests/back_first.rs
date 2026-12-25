@@ -209,26 +209,14 @@ fn a_file_on_the_bed_says_nothing_of_the_back() {
     assert_eq!(files, texts(&axis_typed));
 }
 
-/// While the back is not typed each step that cuts is refused in its own line,
-/// after how far the axis lies below the holder and before the holder's own
-/// sizes; a turn is not, nor anything on the bed.
+/// The back is asked for by no step: left out it is the default's
+/// (`defaults`), and how far the axis lies below the collet is asked still.
 #[test]
-fn no_step_is_cut_while_the_back_is_not_typed() {
+fn the_back_is_written_as_it_is_typed() {
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 9.0)]);
-    p.machine.axis.as_mut().unwrap().back_y = None;
-    p.validate().unwrap();
-    assert_eq!(
-        BACK_Y,
-        "Where the back is, the machine's own Y behind the 4th axis module, is not known: read it off the Controller and type it in the machine's settings. No step is cut on the axis without it."
-    );
-    assert_eq!((refusal(&p, 0).as_deref(), refusal(&p, 1), refusal(&p, 2).as_deref()), (Some(BACK_Y), None, Some(BACK_Y)));
-    assert_eq!(build(&p, "back", Part::Pocket).unwrap_err(), [BACK_Y]);
-    let t = timeline(&p).unwrap();
-    assert!(t.files[0].built.is_none() && t.steps[0].errors == [BACK_Y]);
-    assert_eq!(refusal(&by_hand(&p), 0), None);
     let mut none = p.clone();
-    none.machine.holder_diameter = None;
-    assert_eq!(refusal(&none, 0).as_deref(), Some(BACK_Y));
+    none.machine.axis.as_mut().unwrap().back_y = None;
+    assert!((0..3).all(|at| refusal(&none, at).is_none()));
     none.machine.axis.as_mut().unwrap().axis_below_top = None;
     assert_eq!(refusal(&none, 0).as_deref(), Some(AXIS_BELOW_TOP));
     // Typed, 0 too, it is written as it is, to three places.

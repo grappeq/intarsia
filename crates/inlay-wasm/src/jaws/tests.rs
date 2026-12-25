@@ -40,7 +40,7 @@ fn the_usual_way_in_the_page_has_each_stretch_and_its_reading() {
     // A second chuck has the same jaws, and a body of its own.
     (project["base"]["tailstock"], project["base"]["inFarChuck"]) = (json!(true), json!(4.0));
     (project["machine"]["axis"]["farEnd"], project["machine"]["axis"]["farChuckDiameter"]) = (json!("chuck"), json!(90.0));
-    project["base"]["jawsChecked"] = json!({ "readings": [36.0, 50.04, 68.0], "of": got["tickedFor"] });
+    project["base"]["jawsChecked"] = json!({ "readings": [35.1, 50.04, 66.0], "of": got["tickedFor"] });
     let got = on(&project);
     assert_eq!(got["checked"], json!(true));
     assert_eq!(stretches(&got["chuck"]), want);
@@ -87,10 +87,22 @@ fn reversed_the_page_has_one_stretch_and_the_most_let_in() {
 #[test]
 fn with_no_jaw_and_on_the_bed_nothing_is_said() {
     let mut project = bar();
-    project["machine"]["axis"].as_object_mut().unwrap().remove("jaws");
+    project["machine"]["axis"]["jaws"] = json!("none");
     assert_eq!(on(&project), Value::Null);
     assert_eq!(on(&on_bed()), Value::Null);
     assert!(said("not json").unwrap_err().starts_with("Internal error"));
+}
+
+/// Left out they are the Carvera Air's, and stand on the bar and are ticked as
+/// typed ones do: 12, 12 + 9.2 and so on, both ways.
+#[test]
+fn jaws_left_out_reach_the_page_as_the_defaults() {
+    let mut project = bar();
+    project["machine"]["axis"].as_object_mut().unwrap().remove("jaws");
+    let got = on(&project);
+    assert_eq!((&got["readings"], &got["faces"], &got["checked"]), (&json!([42.4, 59.2, 77.0]), &json!(["tip", "inner", "outer"]), &json!(false)));
+    project["base"]["jawsChecked"] = json!({ "readings": got["readings"], "of": got["tickedFor"] });
+    assert_eq!(on(&project)["checked"], json!(true));
 }
 
 /// Through the call the page builds the steps by: refused until the readings
@@ -109,6 +121,6 @@ fn a_step_is_refused_until_the_readings_are_ticked() {
     let now = on(&project);
     project["base"]["jawsChecked"] = json!({ "readings": now["readings"], "of": now["tickedFor"] });
     assert!(!errors(&project).concat().contains("not checked"), "{:?}", errors(&project));
-    project["machine"]["axis"].as_object_mut().unwrap().remove("jaws");
+    project["machine"]["axis"]["jaws"] = json!("none");
     assert!(errors(&project).concat().starts_with("How far the chuck's jaws reach as they turn is not known: "));
 }

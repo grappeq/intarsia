@@ -12,12 +12,12 @@ fn a_machine_with_no_axis_written_has_the_airs_module_and_no_height_of_the_axis(
     assert_eq!(
         module_of(&p),
         Module {
-            jaws_face: 44.0,
+            jaws_face: 39.4,
             chuck_diameter: 50.0,
-            tailstock_diameter: 70.0,
+            tailstock_diameter: 47.0,
             far_end: FarEnd::Tailstock,
             far_chuck_diameter: 50.0,
-            jaws: None,
+            jaws: Some(Jaws::AIR),
             jaws_from: None,
             jaws_to: None,
             longest_bar: 200.0,
@@ -26,7 +26,7 @@ fn a_machine_with_no_axis_written_has_the_airs_module_and_no_height_of_the_axis(
             a_sign: 1,
             turn_rate: 1800.0,
             axis_below_top: None,
-            back_y: None,
+            back_y: -21.0,
         }
     );
     assert!(!project_to_file_json(&p).contains("\"axis\": {"));
@@ -42,7 +42,7 @@ fn the_modules_sizes_are_kept_as_they_are_typed() {
         "jaws": { "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }, "jawsFrom": 0.0, "jawsTo": 31.5, "longestBar": 240.0, "widestBar": 90.0,
         "clearance": 3.0, "aSign": -1, "turnRate": 900.0, "axisBelowTop": 81.5, "backY": -20.5
     });
-    for axis in [every.clone(), json!({ "jawsFace": 44.0 }), json!({ "aSign": -1 }), json!({})] {
+    for axis in [every.clone(), json!({ "jawsFace": 39.4 }), json!({ "aSign": -1 }), json!({ "backY": -21.0 }), json!({})] {
         let mut file: serde_json::Value = serde_json::from_str(&project_to_file_json(&bar(Vec::new()))).unwrap();
         file["project"]["machine"]["axis"] = axis.clone();
         let read = project_from_file_json(&file.to_string()).unwrap();
@@ -65,7 +65,7 @@ fn the_modules_sizes_are_kept_as_they_are_typed() {
                 a_sign: -1,
                 turn_rate: 900.0,
                 axis_below_top: Some(81.5),
-                back_y: Some(-20.5),
+                back_y: -20.5,
             };
             assert_eq!(module, all);
         } else {

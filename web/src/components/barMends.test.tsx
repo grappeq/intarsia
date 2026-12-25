@@ -21,7 +21,7 @@ const said = {
   startsOn: "tip",
   readings: [32, 46, 64],
   checked: false,
-  tickedFor: { bar: { diameter: 20 }, at: 10 },
+  tickedFor: { jaws, heldOn: "tip", bar: { diameter: 20 }, at: 10 },
   mostIn: null,
   rangeWarning: null,
   chuck: [{ from: 0, to: 8, radius: 16.8 }, { from: 8, to: 15, radius: 23.5 }, { from: 15, to: 20, radius: 32.4 }, { from: 20, to: null, radius: 40 }],
@@ -49,15 +49,15 @@ describe("the bar's panel", () => {
     const html = panel(project({ jaws, farEnd: "tailstock" }), said);
     expect(html).toContain("20 mm are in a second chuck");
     expect(html).toContain("Clear it: the bar stays 120 mm long");
-    expect(panel(project({ farEnd: "tailstock" }))).toContain("Clear it: the bar stays 120 mm long");
+    expect(panel(project({ jaws: "none", farEnd: "tailstock" }))).toContain("Clear it: the bar stays 120 mm long");
     expect(panel(project({ jaws, farEnd: "chuck" }), said)).not.toContain("second chuck, and the machine");
   });
 
-  it("has a field for what the second chuck holds with no jaw typed, and says what is free", () => {
-    const html = panel(project({ farEnd: "chuck" }));
+  it("has a field for what the second chuck holds with the chucks said to have no jaws, and says what is free", () => {
+    const html = panel(project({ jaws: "none", farEnd: "chuck" }));
     expect(html).toMatch(/In the second chuck&#x27;s jaws.*value="20"/);
     expect(html).toContain("80 mm free between the chucks");
-    expect(panel(project({ farEnd: "tailstock" }, { inFarChuck: undefined }))).not.toContain("In the second chuck&#x27;s jaws");
+    expect(panel(project({ jaws: "none", farEnd: "tailstock" }, { inFarChuck: undefined }))).not.toContain("In the second chuck&#x27;s jaws");
   });
 
   it("writes no size beside the picture that nobody typed", () => {
@@ -81,7 +81,12 @@ describe("the bar's panel", () => {
 
   it("says why where readings ticked before no longer count", () => {
     const ticked = { jawsChecked: { readings: [32, 46, 64], of: { jaws, heldOn: "tip" as const, at: 10, bar: { diameter: 20 } } } };
-    expect(panel(project({ jaws, farEnd: "chuck" }, ticked), said)).toContain("The tick was for another jaw, face or bar");
+    expect(panel(project({ jaws, farEnd: "chuck" }, ticked), { ...said, tickedFor: { ...said.tickedFor, at: 9 } })).toContain("The tick was for another jaw, face or bar");
+    // An agent's readings of this very jaw, face and bar that the core does not count: the line says which way they are off.
+    const small = { jawsChecked: { ...ticked.jawsChecked, readings: [27, 46, 64] } };
+    const html = panel(project({ jaws, farEnd: "chuck" }, small), said);
+    expect(html).toContain("The ticked readings are too small for this face");
+    expect(html).not.toContain("another jaw");
     expect(panel(project({ jaws, farEnd: "chuck" }), said)).toContain("Not ticked: no file for this bar.");
   });
 

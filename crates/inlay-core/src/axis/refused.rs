@@ -1,7 +1,7 @@
 //! What is refused of the 4th axis, in words: of a project as it is read
 //! ([`validate`]), and of a step where it stands ([`refusal`]).
 
-use super::{far_end, jaws_words, module_of, over_bed, said, unsaid_over_the_bit, BarShape};
+use super::{far_end, jaws_words, module_of, over_bed, said, BarShape};
 use crate::project::{Project, Task};
 use crate::turn::Turn;
 
@@ -35,15 +35,6 @@ pub const MEASURED: &str = "This side's files are measured from a locator hole, 
 /// below the holder is not typed.
 pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.";
 
-/// What refuses a step that cuts on the axis where the machine's Y behind
-/// the module is not typed: a file could not take the tool there before a
-/// change of tool, nor before its end.
-pub const BACK_Y: &str = "Where the back is, the machine's own Y behind the 4th axis module, is not known: read it off the Controller and type it in the machine's settings. No step is cut on the axis without it.";
-
-/// What refuses a step that cuts on the axis where the machine's holder has
-/// no diameter: it could not be kept off the chuck and the tailstock.
-pub const HOLDER: &str = "The collet's diameter is not known: type it in the machine's settings. No step is cut on the axis without it, as the collet is to be kept off the chuck and the tailstock.";
-
 /// What refuses a step that cuts on the axis where how much of the bar is in
 /// the chuck is not said: where a cut lies along the machine hangs on it.
 pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and it has no default: say how far the bar sticks out of the jaws. No step is cut on the axis without it.";
@@ -51,8 +42,8 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// What keeps step `index` from being done as the stock is held, in words:
 /// a turn of the kind the stock does not take, a step under one, and on the
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
-/// step that cuts while a size of the module is missing, one of what stands
-/// over the bit ([`super::over_the_bit`]), or how much of the bar is in the chuck, or where what holds its
+/// step that cuts while how far the axis lies below the collet is missing, or
+/// how much of the bar is in the chuck, or where what holds its
 /// far end is not said, contradicts itself or is a second chuck the bar is not
 /// in ([`far_end::unsaid`]), where how its chucks' jaws reach is not said or
 /// not checked ([`jaws_words::unsaid`]), or where
@@ -98,8 +89,7 @@ pub(super) fn of_the_bar(project: &Project) -> Option<String> {
     let missing = {
         let in_chuck = project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none());
         let height = module.axis_below_top.is_none().then_some(AXIS_BELOW_TOP);
-        let back = module.back_y.is_none().then_some(BACK_Y);
-        height.or(back).or_else(|| unsaid_over_the_bit(&project.machine)).or(in_chuck.then_some(IN_CHUCK))
+        height.or(in_chuck.then_some(IN_CHUCK))
     };
     let why = missing.map(str::to_string);
     why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project)).or_else(|| over_bed::hits_the_bed(project))

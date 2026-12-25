@@ -11,7 +11,7 @@
 //! back, where it has just been put in ([`InFile::turned`]), or between two
 //! steps of one tool with it up at that height.
 
-use super::{module_of, swept, Angle, Module, BACK_Y, IN_CHUCK};
+use super::{module_of, swept, Angle, Module, IN_CHUCK};
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::toolpath::Move;
@@ -76,10 +76,9 @@ impl InFile {
     }
 
     /// The machine's Y behind the module, where the file takes the tool
-    /// before each change of it and at its end; why there is none, in words,
-    /// where it is not typed.
-    pub(crate) fn back(&self) -> Result<f64, String> {
-        self.module.back_y.ok_or_else(|| BACK_Y.to_string())
+    /// before each change of it and at its end.
+    pub(crate) fn back(&self) -> f64 {
+        self.module.back_y
     }
 
     /// The number the file says for the bar's `angle`: the machine's sign in

@@ -196,7 +196,7 @@ export interface CoreApi {
   materialHeld(project: Project): MaterialHeld;
   /** How the material is held, the bar, the places no tool goes and the module's sizes. */
   materialHeld(project: Project): MaterialHeld;
-  /** How the machine's stepped jaws stand on the bar, and what a caliper reads across them; null on the bed and with no jaw typed. */
+  /** How the machine's stepped jaws stand on the bar, and what a caliper reads across them; null on the bed and where the machine says "none". */
   jawsOnBar(project: Project): JawsOnBar | null;
   /** How deep a bit reaches along the bar on the 4th axis, and what a step that makes a cut there is refused in; null on the bed and with no drawing. */
   reachOnBar(project: Project, ask: ReachAsk): BarReach | null;

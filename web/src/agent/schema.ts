@@ -16,6 +16,8 @@ export interface Schema {
   maximum?: number;
   minItems?: number;
   maxItems?: number;
+  /** Takes what any one of these does. */
+  anyOf?: Schema[];
   /** Also takes null, which a command reads as "none" or "take it away". */
   nullable?: boolean;
 }
@@ -28,6 +30,10 @@ export function object(properties: Record<string, Schema>, required: string[] = 
 /** What is wrong with `value` as an input of `schema`, as a sentence; null when nothing is. */
 export function problemWith(value: unknown, schema: Schema, at = "input"): string | null {
   if (value === null && schema.nullable) return null;
+  if (schema.anyOf) {
+    const problems = schema.anyOf.map((one) => problemWith(value, one, at));
+    return problems.includes(null) ? null : problems.join(", or ");
+  }
   if (schema.enum && !schema.enum.includes(value as string | number)) return `${at} must be one of ${schema.enum.map((v) => JSON.stringify(v)).join(", ")}`;
   switch (schema.type) {
     case "string":

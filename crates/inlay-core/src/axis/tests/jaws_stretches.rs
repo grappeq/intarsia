@@ -64,7 +64,7 @@ fn a_jaw_of_four_steps_and_one_of_two() {
 #[test]
 fn the_bar_says_where_the_jaws_grip() {
     let set = |mut p: Project| {
-        p.machine.axis.as_mut().unwrap().jaws = Some(jaw());
+        p.machine.axis.as_mut().unwrap().jaws = Some(jaw().into());
         set_on(&p).unwrap()
     };
     let round = set(round_bar(33.0, Vec::new(), Vec::new()));
@@ -85,7 +85,7 @@ fn with_no_jaw_typed_and_on_the_bed_there_are_none() {
     let p = turned_bar(Vec::new());
     assert_eq!((set_on(&p), range_warning(&p)), (None, None));
     let mut bed = p;
-    bed.machine.axis.as_mut().unwrap().jaws = Some(jaw());
+    bed.machine.axis.as_mut().unwrap().jaws = Some(jaw().into());
     bed.base.held = Held::Bed;
     assert_eq!((set_on(&bed), range_warning(&bed), starts_on(&bed)), (None, None, HeldOn::Tip));
 }

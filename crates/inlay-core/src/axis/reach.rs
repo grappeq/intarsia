@@ -297,8 +297,8 @@ impl Over<'_> {
         let span = [places.chuck.to, far];
         let mut at = span.to_vec();
         at.extend(places.off_the_walls(span, &self.tool.tool));
-        let housings = [towards(self.machine, Side::Left).map(|side| side.holder), towards(self.machine, Side::Right).map(|side| side.holder), Some(places.holder)];
-        for (reach, _) in housings.into_iter().flatten().filter_map(|holder| Some(holder.spindle?).map(|(up, reach)| (reach, up))) {
+        let housings = [towards(self.machine, Side::Left).holder, towards(self.machine, Side::Right).holder, places.holder];
+        for (reach, _) in housings.into_iter().filter_map(|holder| Some(holder.spindle?).map(|(up, reach)| (reach, up))) {
             let off = reach + kept(places.keep);
             at.push(places.chuck.to + off);
             at.push(far - off);

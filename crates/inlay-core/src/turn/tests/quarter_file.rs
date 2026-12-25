@@ -135,22 +135,22 @@ fn an_origin_on_a_turn_that_is_not_a_turn_over_is_refused_in_words() {
 }
 
 /// A file from a newer version of the app is refused in words, never read
-/// as far as this one understands it: a file at version 29 is said to be
+/// as far as this one understands it: a file at version 30 is said to be
 /// from a newer version, with the version this one reads up to. So an app
-/// at version 27 says the same of a file at 28, in place of leaving the jaws out
-/// and taking the chuck as narrower than it is.
+/// at version 28 says the same of a file at 29, in place of refusing its jaws as
+/// damaged.
 #[test]
 fn a_file_from_a_newer_version_is_refused_in_words() {
     let v28 = include_str!("../../../tests/fixtures/project-v28-quarter-turns.json");
-    let v29 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 29");
-    assert_ne!(v29, v28);
-    match project_from_file_json(&v29) {
-        Err(e @ FileError::NewerVersion { found: 29, supported: 28 }) => assert_eq!(
+    let v30 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 30");
+    assert_ne!(v30, v28);
+    match project_from_file_json(&v30) {
+        Err(e @ FileError::NewerVersion { found: 30, supported: 29 }) => assert_eq!(
             e.to_string(),
-            "This file was written by a newer version of the app (format 29; this version reads up to 28)."
+            "This file was written by a newer version of the app (format 30; this version reads up to 29)."
         ),
         other => panic!("{other:?}"),
     }
-    let plain = include_str!("../../../tests/fixtures/project-v28.json").replace("\"formatVersion\": 28", "\"formatVersion\": 29");
-    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 29, supported: 28 })));
+    let plain = include_str!("../../../tests/fixtures/project-v28.json").replace("\"formatVersion\": 28", "\"formatVersion\": 30");
+    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 30, supported: 29 })));
 }

@@ -1,8 +1,9 @@
-// What the core says of the typed jaws on a project's bar (`jawsOnBar`), for the face that holds it and for each face the jaw has.
+// What the core says of the chucks' jaws on a project's bar (`jawsOnBar`), for the face that holds it and for each face the jaw has.
 
 import { useEffect, useState } from "react";
 import { core } from "../core/client";
 import type { HeldOn, JawsOnBar, Project } from "../core/types";
+import { hasJaws } from "./axisJaws";
 import { heldAsked, heldKey } from "./heldCache";
 
 export interface JawsAsked {
@@ -33,12 +34,12 @@ async function ask(project: Project, faces: boolean): Promise<JawsAsked | null> 
 }
 
 /**
- * Null on the bed, with no jaw typed and before the first answer; while a change is being asked the answer before it stays. The
+ * Null on the bed, with chucks said to have no jaws and before the first answer; while a change is being asked the answer before it stays. The
  * answer says which face it is of (`now.heldOn`).
  */
 export function useJawsOnBar(project: Project, faces = false): JawsAsked | null {
-  const typed = project.base.held === "axis" && project.machine.axis?.jaws !== undefined;
-  const key = typed ? `${project.id} ${heldKey(project)}` : null;
+  const stands = project.base.held === "axis" && hasJaws(project.machine.axis);
+  const key = stands ? `${project.id} ${heldKey(project)}` : null;
   const [said, setSaid] = useState<{ id: string; answer: JawsAsked | null } | null>(null);
   useEffect(() => {
     if (key === null) return;
@@ -53,5 +54,5 @@ export function useJawsOnBar(project: Project, faces = false): JawsAsked | null 
     // Only what `jawsOnBar` reads is watched: it is in the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, faces]);
-  return typed && said?.id === project.id ? said.answer : null;
+  return stands && said?.id === project.id ? said.answer : null;
 }

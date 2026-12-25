@@ -2,7 +2,8 @@
 // here until it is one. Free of the window.
 
 import type { ChuckJaws, Machine } from "../core/types";
-import { jawsRefusal, LEAST_STEPS, MOST_STEPS, withJaws } from "./axisJaws";
+import { jawsRefusal, LEAST_STEPS, MOST_STEPS, typedJaws, withJaws } from "./axisJaws";
+import { JAWS_DEFAULT } from "./machineAxis";
 
 export interface JawDraft {
   steps: { wide?: number; out?: number }[];
@@ -43,4 +44,11 @@ export function applyDraft(machine: Machine, draft: JawDraft): { refused: string
   if ("waiting" in made) return { refused: null };
   const kept = withJaws(machine, made.jaws);
   return "refused" in kept ? { refused: kept.refused } : { refused: null, machine: kept.machine };
+}
+
+/** A step added or removed. With no jaw typed, one that comes back to the default jaw stores nothing: the user typed none of it. */
+export function applySteps(machine: Machine, draft: JawDraft): { refused: string | null; machine?: Machine } {
+  const made = applyDraft(machine, draft);
+  const asDefault = !typedJaws(machine.axis) && JSON.stringify(made.machine?.axis?.jaws) === JSON.stringify(JAWS_DEFAULT);
+  return asDefault ? { refused: null } : made;
 }

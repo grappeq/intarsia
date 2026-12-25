@@ -32,7 +32,7 @@ fn how_a_bar_is_held_reaches_the_page() {
     let bed = said(&on_bed());
     let mut keys: Vec<_> = bed.as_object().unwrap().keys().cloned().collect();
     keys.sort();
-    assert_eq!((keys, &bed["held"]), (vec!["held".to_string(), "module".to_string()], &json!("bed")));
+    assert_eq!((keys, &bed["held"]), (["collet", "held", "module"].map(String::from).to_vec(), &json!("bed")));
     assert!(held("not json").unwrap_err().starts_with("Internal error"));
 }
 
@@ -50,7 +50,7 @@ fn the_places_no_tool_goes_reach_the_page() {
     let tailstock = json!({ "diameter": 70.0, "beginsAt": 80.03 });
     assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": tailstock, "secondChuck": null, "clearance": 2.0 }));
     // As typed, and where the chuck ends not said where it is not known.
-    project["machine"]["axis"] = json!({ "chuckDiameter": 61.0, "tailstockDiameter": 72.5, "clearance": 3.0 });
+    project["machine"]["axis"] = json!({ "jaws": "none", "chuckDiameter": 61.0, "tailstockDiameter": 72.5, "clearance": 3.0 });
     project["base"].as_object_mut().unwrap().remove("inChuck");
     let typed = json!({ "chuck": { "diameter": 61.0, "reachesTo": null }, "tailstock": { "diameter": 72.5, "beginsAt": 80.03 }, "secondChuck": null, "clearance": 3.0 });
     assert_eq!(said(&project)["noToolGoes"], typed);
@@ -66,7 +66,7 @@ fn a_second_chuck_reaches_the_page() {
     project["design"]["width"] = json!(80.03);
     project["base"]["tailstock"] = json!(true);
     project["base"]["inFarChuck"] = json!(10.01);
-    project["machine"]["axis"] = json!({ "farEnd": "chuck", "chuckDiameter": 61.0 });
+    project["machine"]["axis"] = json!({ "farEnd": "chuck", "chuckDiameter": 61.0, "jaws": "none" });
     let bar = said(&project);
     assert_eq!((&bar["tailstock"], &bar["inFarChuck"]), (&json!(true), &json!(10.01)));
     assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 61.0, "beginsAt": 70.02, "holds": 10.01 }));
@@ -200,12 +200,12 @@ fn the_modules_defaults_are_said_not_to_be_typed() {
     project["machine"].as_object_mut().unwrap().remove("axis");
     let default = |value: Value| json!({ "value": value, "typed": false });
     let air = json!({
-        "jawsFace": default(json!(44.0)),
+        "jawsFace": default(json!(39.4)),
         "chuckDiameter": default(json!(50.0)),
-        "tailstockDiameter": default(json!(70.0)),
+        "tailstockDiameter": default(json!(47.0)),
         "farEnd": default(json!("tailstock")),
         "farChuckDiameter": default(json!(50.0)),
-        "jaws": default(Value::Null),
+        "jaws": default(json!({ "steps": [{ "wide": 9.2, "out": 13.4 }, { "wide": 8.4, "out": 8.5 }, { "wide": 8.9, "out": 3.3 }], "thick": 10.0 })),
         "jawsFrom": default(Value::Null),
         "jawsTo": default(Value::Null),
         "longestBar": default(json!(200.0)),
@@ -214,18 +214,35 @@ fn the_modules_defaults_are_said_not_to_be_typed() {
         "aSign": default(json!(1)),
         "turnRate": default(json!(1800.0)),
         "axisBelowTop": default(Value::Null),
-        "backY": default(Value::Null),
+        "backY": default(json!(-21.0)),
     });
     assert_eq!(said(&project)["module"], air);
     assert_eq!(said(&on_bed())["module"], air);
     // One typed as the default has it is typed all the same.
-    project["machine"]["axis"] = json!({ "jawsFace": 44.0, "aSign": -1, "axisBelowTop": 61.5, "backY": -20.0 });
+    project["machine"]["axis"] = json!({ "jawsFace": 39.4, "aSign": -1, "jaws": "none", "axisBelowTop": 61.5, "backY": -21.0 });
     let mut typed = air;
     typed["jawsFace"]["typed"] = json!(true);
     typed["aSign"] = json!({ "value": -1, "typed": true });
     typed["axisBelowTop"] = json!({ "value": 61.5, "typed": true });
-    typed["backY"] = json!({ "value": -20.0, "typed": true });
+    typed["backY"]["typed"] = json!(true);
+    // A chuck said to have no jaws, told from one of which nothing is said.
+    typed["jaws"] = json!({ "value": null, "typed": true });
     assert_eq!(said(&project)["module"], typed);
+}
+
+/// The collet, on the bed too: the Air's until it is typed.
+#[test]
+fn the_collet_says_whether_it_is_typed() {
+    let mut project = on_axis();
+    let of = |value: f64, typed: bool| json!({ "value": value, "typed": typed });
+    assert_eq!(said(&project)["collet"], json!({ "diameter": of(20.0, true), "height": of(30.0, true) }));
+    let machine = project["machine"].as_object_mut().unwrap();
+    ["holderDiameter", "holderHeight", "spindleDiameter"].iter().for_each(|key| assert!(machine.remove(*key).is_some()));
+    let air = json!({ "diameter": of(16.0, false), "height": of(20.0, false) });
+    assert_eq!(said(&project)["collet"], air);
+    assert_eq!(said(&on_bed())["collet"], air);
+    project["machine"]["holderHeight"] = json!(20.0);
+    assert_eq!(said(&project)["collet"], json!({ "diameter": of(16.0, false), "height": of(20.0, true) }));
 }
 
 /// On the axis each step says its angle, beside its side, in the list's

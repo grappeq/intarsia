@@ -312,7 +312,7 @@ Carvera Air; "Fill in for" sets them for the Carvera.
   as the collet, on the bed, and the Carvera Air's housing on the 4th axis), and **Grips at least**, the least
   of a bit that must be inside the collet. All are empty to start with, and no length of a
   machine is filled in for you: measure them on yours. Until the collet's width or its height
-  over the bed is set, files do not say how far a bit must stick out (see [How far a bit must
+  over the bed is set, files on the bed do not say how far a bit must stick out (see [How far a bit must
   stick out](#how-far-a-bit-must-stick-out)). Each can be emptied again.
 - **Spindle speed**, lowest and top: a tool set to turn faster than the top is refused.
   Suggested cutting settings keep within the two, and run wood and plastics at the top.
@@ -1855,16 +1855,17 @@ A bar held in the module's chuck is turned by the machine, and one file cuts all
 
 **Holding it.** Under **Stock and drawings**, set **Held** to **On the 4th axis**. The **Bar**
 is **Rectangular** (Length (X), Width (Y), Thickness) or **Round** (Length (X), Diameter; its
-page is as deep as the diameter). With no jaw typed, **Sticks out of the jaws** is one number,
+page is as deep as the diameter). With no jaws, **Sticks out of the jaws** is one number,
 measured with a rule: the length starts at the end inside the jaws. **Free end** is **On the
 tailstock** or **Free**, and its words follow what the machine has at the bar's far end: **Far end**
 is **In the second chuck** or **Free** with a second chuck there, and **Free end** is **Held** or
 **Free** with nothing there.
 
-With no jaw typed and what a chuck sweeps left empty, the panel says that no step is cut until the
-jaws' steps or the sweeps are typed in the machine's settings; the **?** has the whole line.
+With the chucks said to have no jaws and what one sweeps left empty, the panel says that no step is
+cut until the jaws' steps or the sweeps are typed in the machine's settings; the **?** has the whole
+line.
 
-With the jaws' steps typed, the bar has one number in place of its length: **Material between the
+With jaws, typed or the Carvera Air's, the bar has one number in place of its length: **Material between the
 chucks**, jaw tip to jaw tip, with a second chuck, and **Sticks out of the jaws** otherwise. What is
 in each chuck is what the jaws let in (to the chuck's face, or reversed to the step the bar ends on),
 and the bar's length follows. **How the jaws hold it** is a picture to tap for each way the jaw can
@@ -1941,20 +1942,23 @@ it lies where the step stands, as a plain block: a round bar is not drawn round 
 slant the block is the box round the bar.
 
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds them in four groups, with the
-limits and the A axis folded under them. Most are filled for the Carvera Air's module from the
-Controller's drawing and marked **not measured**: change what differs on yours.
+limits and the A axis folded under them. All but one have a default, the Carvera Air's: the jaws'
+steps, how far their tips stand from X0 (39.4 mm), the tailstock's body (47 mm), the back (-21) and
+the collet on the axis (16 mm wide, 20 mm high) as measured on one machine and marked so, the
+longest and widest bar and A's rate the maker's. Confirm them on yours.
+[Every number of the 4th axis](4th-axis-sizes.md) shows with pictures what each one measures.
 
 - **The module**: how far the jaws' tips stand from X0, what is at the **Far end** (Tailstock,
   Second chuck or Nothing), the tailstock's body, and how much is **Kept off the chucks**.
-- **The chucks' jaws**: their steps (below), or with none typed what each chuck sweeps as it turns
-  with its jaws set on the bar. Jaws that stand out past the chuck's body sweep more than the body,
-  so there is no default and no step is cut until the jaws or the sweep are typed.
+- **The chucks' jaws**: their steps (below), shown as the Carvera Air's until you type one. With the
+  jaws removed, what each chuck sweeps as it turns with its jaws set on the bar is to be typed: no
+  step is cut until then.
 - **The spindle**: **Collet, across** and **Collet's bottom below the housing** (the same two sizes
   as under **Collet**), and the **Housing, from the tool's middle** to the left and to the right,
   seen from the front.
 - **Heights and the back**.
 
-No step is cut on the axis until these are typed too. None has a default:
+No step is cut on the axis until the first of these is typed: it has no default.
 
 - **Axis below the collet, Z fully up**: from the axis up to the collet's flat bottom, where the
   tool comes out. Probe Z on the module, raise Z to its end and read it. Add how far the tool in
@@ -1965,11 +1969,11 @@ No step is cut on the axis until these are typed too. None has a default:
 - **Collet's bottom below the housing**: how far the collet's flat bottom stands below the
   underside of the spindle's housing.
 
-A side of the housing left empty is half of **Housing width** (under **Collet**) where that is
+A side of the housing not typed is half of **Housing width** (under **Collet**) where that is
 typed, and otherwise the Carvera Air's as measured on one machine: 35 mm to the left of the tool's
 middle and 45 mm to the right.
 
-**Stepped jaws.** With the steps of the chucks' jaws typed, the housing may come over a low step
+**Stepped jaws.** With the steps of the chucks' jaws known, the housing may come over a low step
 lower than over a high one, so that a bit sticks out less.
 
 - With the machine: each step's width and how far it stands out of the chuck's face, from the long
@@ -1978,8 +1982,14 @@ lower than over a high one, so that a bit sticks out less.
 - With each bar: which face of the jaws holds it. That is the long end, or with the jaws reversed
   the inner or the outer step. Both chucks are taken to be set alike.
 - With each bar: a caliper's readings across the jaws, from their tips back. Each step that cuts
-  says what they should be. No step is cut until you have measured them there. Any change of the
-  bar's size or shape, the face, or a size of the jaws asks again. It is what catches a wrong face.
+  says what they should be. No step is cut until you have measured them there. A reading
+  may be up to 4 mm less than that, as the grips are hollow and a rod sits into them, and not
+  more: one further off is of another face, or of a jaw of other sizes. Any change of the
+  bar's size or shape, the face, or a size of the jaws asks again.
+- Look at which way round the jaws are. Set the usual way in, each of their steps but the
+  widest reads the same across as one of the reversed faces: the tips as the outer step, the
+  middle one as the inner step. A bar said to be on a reversed face, with the jaws really the
+  usual way in, is sure to be caught only if you measure across the widest place.
 - The caliper proves how far across the jaws stand, and no more. How far each step stands out of the
   chuck's face and how thick a jaw is nothing checks: measure those with care, as the housing is
   kept above the jaws by them.
@@ -2016,7 +2026,7 @@ is loose.
 
 **For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock`, `inFarChuck`,
 `heldOn` (`tip`, `inner`, `outer`, `outermost`) and `jawsChecked`, the readings you gave it: it is
-not to pass the ones the page works out. The page ticks them for the jaw typed now, the face and the bar.
+not to pass the ones the page works out. The page ticks them for the jaw there now, the face and the bar.
 A bar put on the axis with no `heldOn` starts on the same face as in the page.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
 looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).
@@ -2026,7 +2036,7 @@ part's shape seen at a slant, whose place is on the page of that angle. `stock_r
 sizes, the collet's width and height (`holderDiameter`, `holderHeight`), the housing's width
 (`spindleDiameter`) and how far the housing reaches to the left and to the right of the tool's middle
 (`spindleLeft`, `spindleRight`); the page asks you to allow a change. The jaws are `jaws` of `axis`,
-as `{ steps: [{ wide, out }], thick }`, with `jawsFrom` and `jawsTo`; `holding.jaws` of `project_get`
+as `{ steps: [{ wide, out }], thick }` or `"none"`, with `jawsFrom` and `jawsTo`; `holding.jaws` of `project_get`
 says how they stand on the bar and what a caliper should read. `bar_reach` says
 how deep a tool cuts at each place along the bar (`cuts`), what ends that (`boundBy`), how far to stick
 it out to reach the axis, and for a cut at a place the lines its step would be refused in for how deep

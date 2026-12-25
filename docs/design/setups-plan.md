@@ -1378,8 +1378,9 @@ holds: build by it and say in the report which sentence was stale.
   bringing the back face up. None is measured, and the settings say so of each. One has
   no default, `axisBelowTop`: how far the axis lies below the flat bottom of the
   collet, where the tool comes out, with Z fully up. Without it a step on the axis is
-  refused in a line that names it. Since 2026-12-24 `backY` and the machine's
-  `holderHeight` have no default either, and each refuses the same way ("The wall").
+  refused in a line that names it. Since version 29 of the project file the jaws' face is
+  39.4, the tailstock 47, and the jaws, `backY` and the collet on the axis have defaults
+  too, all as measured on one machine (`docs/formats.md`).
 - `chuckDiameter` is what the chuck sweeps as it turns with its jaws set on the bar: a
   cylinder that wide from the jaws' tips outward. Its default 50 is the body alone and
   does not cover jaws that stand out past it. `farChuckDiameter` is the second chuck's;
@@ -2067,10 +2068,9 @@ habits, not slice 6's own case.
   out (`stick_out.rs`). The chuck and the tailstock count there as the material does: the
   least stick-out said is enough to keep the housing off them too. Where no stick-out a
   tool allows is enough, that is the step's error.
-- **Nothing on the axis is built with a size missing**. The step says in one line which is
-  missing: `axisBelowTop`, `backY`, then the machine's `holderDiameter` (the collet's
-  width) and `holderHeight` (how far its flat bottom stands below the housing's
-  underside). None has a default (`axis/refused.rs`, `axis/over_the_bit.rs`).
+- **Nothing on the axis is built with `axisBelowTop` missing**, which has no default: the
+  step says so in one line (`axis/refused.rs`). `backY` and the collet's width and height
+  have the Carvera Air's, as measured on one machine (`axis/over_the_bit.rs`).
 - **The housing's two sides** (`stick_out/housing_side.rs`): `spindleLeft` towards the
   first chuck, `spindleRight` towards the far end, seen from the front. One not typed is
   half of `spindleDiameter`, and where that is not typed the Carvera Air's housing as
@@ -2158,8 +2158,8 @@ Decided by the owner on 2026-12-24, for every file on the axis: **the tool up, t
 straight back behind the module, then along the back.**
 
 - **Where "back" is** is one number of the machine, `machine.axis.backY`: the machine's
-  own Y behind the module, as the Controller shows it. It has no default that fits every
-  machine: while it is not typed no step is cut on the axis, in a line that names it.
+  own Y behind the module, as the Controller shows it. Not typed it is -21, as
+  measured on one Carvera Air.
 - **Before each change of tool and at a file's end** the post writes the tool up to the
   top of Z (in the machine's own coordinates, where the firmware itself lifts to), then
   Y alone to `backY`, X as it was: beside the free stretch all the way, so over no wall.
@@ -2832,7 +2832,7 @@ meanwhile.
     on one. Keep? Open, built on the careful side.
 40. The moves a file does not steer: decided 2026-12-24, the tool up, then straight
     back, then along the back, before each change of tool and at a file's end; the rest
-    said before a run. Where "back" is: `machine.axis.backY`, no default. Built.
+    said before a run. Where "back" is: `machine.axis.backY`. Built.
 
 **Stepped jaws, 2026-12-24.** Answered by the owner; built as `jaws-plan.md` says.
 

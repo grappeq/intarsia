@@ -6,7 +6,7 @@
 
 use super::edge_web::{board, milled, pentagon, pocket, run, stops, FRONT, TO_PLATE};
 use super::through_a_list::{turn, WHOLE};
-use crate::axis::{Bar, Held, MachineAxis};
+use crate::axis::{Bar, Held};
 use crate::between::edge_maps::edge_lies;
 use crate::geom::fixtures::rect;
 use crate::project::{Project, Setup, Side, Step, TabAt, TabsBy, Task};
@@ -51,7 +51,7 @@ fn both(entries: Vec<Entry>) -> (Project, Project) {
 fn both_of(mut bed: Project, entries: Vec<Entry>) -> (Project, Project) {
     let mut axis = bed.clone();
     axis.base.held = Held::Axis(Bar { in_chuck: Some(1.0), ..Bar::default() });
-    axis.machine.axis = Some(MachineAxis { chuck_diameter: Some(50.0), axis_below_top: Some(120.0), back_y: Some(-20.0), ..MachineAxis::default() });
+    axis.machine.axis = Some(crate::axis::tests::typed(120.0));
     (axis.machine.holder_diameter, axis.machine.holder_height, axis.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
     let mut at = 0;
     for (k, entry) in entries.into_iter().enumerate() {

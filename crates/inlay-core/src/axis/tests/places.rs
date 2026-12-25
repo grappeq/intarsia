@@ -11,7 +11,6 @@ use crate::gcode::Segment;
 use crate::project::Setup;
 use crate::timeline::timeline;
 use crate::toolpath::{ProgramTool, P3};
-use crate::turn::refusals;
 use crate::turn::tests::edges::SIZE;
 
 /// How much of the bar is in the chuck here.
@@ -249,25 +248,6 @@ fn a_joined_file_is_checked_part_by_part() {
     deeper.base.held = Held::Axis(Bar { in_chuck: Some(5.0), ..Bar::default() });
     let why = join_at(&deeper, &parts, &places, 0, "stock").unwrap_err();
     assert!(why.len() == 1 && why[0].starts_with("front: \"") && why[0].ends_with("mm from the chuck's jaws, and 2 mm are kept off them."), "{why:?}");
-}
-
-/// Without the holder's diameter every step that cuts on the axis is refused
-/// in a line that names it, and a turn is not; on the bed nothing is asked.
-#[test]
-fn a_step_on_the_axis_is_refused_while_the_holders_diameter_is_not_typed() {
-    let mut p = turned_bar(all_round());
-    p.machine.holder_diameter = None;
-    assert!(HOLDER.starts_with("The collet's diameter is not known") && !HOLDER.contains('\n'));
-    for (at, step) in p.steps.iter().enumerate() {
-        let want: Vec<String> = if step.task.cuts() { vec![HOLDER.to_string()] } else { Vec::new() };
-        assert_eq!(refusals(&p, at), want, "{}", step.id);
-    }
-    assert_eq!(build(&p, "back", Part::Pocket).unwrap_err(), [HOLDER]);
-    let t = timeline(&p).unwrap();
-    assert!(t.steps[0].errors == [HOLDER] && t.files[0].built.is_none());
-    let hand = by_hand(&p);
-    assert!((0..hand.steps.len()).all(|at| refusal(&hand, at).is_none()));
-    build(&hand, "back", Part::Pocket).unwrap();
 }
 
 /// On the bed there are none.

@@ -57,7 +57,7 @@ pub fn holder_of(machine: &Machine) -> Option<Holder> {
 
 /// The holder the simulation of `project` keeps off the material.
 pub(crate) fn holder_in(project: &Project) -> Option<Holder> {
-    if project.base.held.on_axis() { round_on_axis(&project.machine) } else { holder_of(&project.machine) }
+    if project.base.held.on_axis() { Some(round_on_axis(&project.machine)) } else { holder_of(&project.machine) }
 }
 
 /// What the simulation found a bit must stick out over a stretch of a file,
@@ -190,7 +190,7 @@ fn heights(interpreted: &Interpreted, number: u32, thick: &Thick, on_axis: bool)
 /// `holder`. `axis`: of a file on the 4th axis, what it hangs on there, and
 /// the number the file calls the bit by.
 fn bounds(machine: &Machine, tool: &Tool, heights: Option<(Tip, Tip)>, holder: Option<f64>, axis: Option<(&OnAxis, u32)>) -> Bounds {
-    if !machine.holding_known() {
+    if axis.is_none() && !machine.holding_known() {
         return Bounds {
             least: None,
             most: None,
@@ -354,7 +354,7 @@ fn height_words(z: f64, word: &str) -> String {
 /// too where it is wider than the collet, as the simulation does not say which
 /// of the two came near. `word` is the material's: a bar is on the 4th axis.
 fn over_the_bit(machine: &Machine, word: &str) -> &'static str {
-    let holder = if word == on_axis::BAR { round_on_axis(machine) } else { holder_of(machine) };
+    let holder = if word == on_axis::BAR { Some(round_on_axis(machine)) } else { holder_of(machine) };
     if holder.is_some_and(|holder| holder.spindle.is_some()) { "the collet and the housing" } else { "the collet" }
 }
 
@@ -478,13 +478,12 @@ fn header_start(number: u32) -> String {
     format!("(T{number} stick out")
 }
 
-/// A file written for `machine`, with the header lines of its bits put in
-/// after its first `after` lines: one a bit, while the holder is known, to
-/// say later how far it sticks out. They are written now, before the file
+/// The file `gcode` with the header lines of its bits put in after its first
+/// `after` lines: one a bit, where enough of the holder is `known`, to say later how far it sticks out. They are written now, before the file
 /// is read back, so that its lines are counted with them; what they say is
 /// put in once it is known, [`put_header`].
-pub(crate) fn with_header_lines(gcode: String, machine: &Machine, tools: &[ProgramTool], after: usize) -> String {
-    if !machine.holding_known() || tools.is_empty() {
+pub(crate) fn with_header_lines(gcode: String, known: bool, tools: &[ProgramTool], after: usize) -> String {
+    if !known || tools.is_empty() {
         return gcode;
     }
     let mut out = String::with_capacity(gcode.len() + 32 * tools.len());
@@ -566,7 +565,7 @@ pub(crate) fn of_heights(
     blank: bool,
     axis: Option<&OnAxis>,
 ) -> Result<Vec<StickOut>, Vec<String>> {
-    if !machine.holding_known() {
+    if axis.is_none() && !machine.holding_known() {
         return Ok(Vec::new());
     }
     let word = blank_word(blank);
@@ -598,7 +597,7 @@ pub(crate) fn of_heights(
 /// beside it.
 pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
     let machine = &built.machine;
-    if machine.holder_diameter.is_none() || built.stick_out.is_empty() {
+    if (built.on_axis.is_none() && machine.holder_diameter.is_none()) || built.stick_out.is_empty() {
         return Vec::new();
     }
     let word = blank_word(built.part == crate::build::Part::Plug);

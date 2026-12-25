@@ -3,10 +3,10 @@
 
 import { describe, expect, it } from "vitest";
 import { commitNumber, entryKind } from "../components/numberEntry";
-import type { ChuckJaws, FarEnd, JawsOnBar, Machine, Project } from "../core/types";
+import type { ChuckJaws, FarEnd, JawsOnBar, Machine, MachineAxis, Project } from "../core/types";
 import { barLength, holdOn, setSticksOut, sticksOut } from "./axis";
 import { withFarEnd } from "./axisFarEnd";
-import { withJaws } from "./axisJaws";
+import { typedJaws, withJaws } from "./axisJaws";
 import { barNumber, setBarNumber, tickAction } from "./barBetween";
 import { barStale, mended, setInFarChuck } from "./barStale";
 import { addStep, applyDraft, draftOf, removeStep, setStep } from "./jawDraft";
@@ -138,14 +138,16 @@ describe("the tick", () => {
 describe("the jaws' rows", () => {
   const bare: Machine = { ...newProject().machine, axis: { farEnd: "chuck" } };
 
+  const steps = (made: { machine?: { axis?: MachineAxis } }) => typedJaws(made.machine?.axis)!.steps;
+
   it("keep the jaw as a size is edited, a row added and filled, and a row removed", () => {
     let draft = draftOf(JAWS);
-    expect(applyDraft(bare, setStep(draft, 1, "wide", 8)).machine!.axis!.jaws!.steps[1]).toEqual({ wide: 8, out: 12 });
+    expect(steps(applyDraft(bare, setStep(draft, 1, "wide", 8)))[1]).toEqual({ wide: 8, out: 12 });
     draft = addStep(draft);
     expect(applyDraft(bare, draft)).toEqual({ refused: null });
     draft = setStep(setStep(draft, 3, "wide", 4), 3, "out", 2);
-    expect(applyDraft(bare, draft).machine!.axis!.jaws!.steps).toHaveLength(4);
-    expect(applyDraft(bare, removeStep(draft, 1)).machine!.axis!.jaws!.steps.map((s) => s.wide)).toEqual([6, 9, 4]);
+    expect(steps(applyDraft(bare, draft))).toHaveLength(4);
+    expect(steps(applyDraft(bare, removeStep(draft, 1))).map((s) => s.wide)).toEqual([6, 9, 4]);
     expect(applyDraft(bare, setStep(draft, 3, "out", 9)).refused).toContain("standing less far out");
   });
 });

@@ -1,0 +1,125 @@
+/* The pictures of the 4th-axis settings (`AxisPictures.tsx`), in the app's own colours, so that they read in either theme. */
+.axis-pic {
+  margin: 6px 12px;
+  padding: 6px;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.axis-pic svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.axis-pic.wide svg {
+  max-width: 420px;
+}
+.axis-pic.small {
+  width: 124px;
+}
+.axis-pic.turn {
+  width: 190px;
+}
+.axis-duo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+  margin: 6px 12px;
+  max-width: 480px;
+}
+.axis-duo .axis-pic {
+  margin: 0;
+}
+.axis-pic figcaption {
+  padding-top: 3px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.axis-pic .body {
+  fill: var(--part);
+  stroke: var(--line-strong);
+}
+.axis-pic .jaw {
+  fill: var(--line-strong);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+.axis-pic .bar {
+  fill: var(--stock);
+}
+.axis-pic .mark {
+  fill: var(--accent);
+}
+.axis-pic .mark.to {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 2.5 1.5;
+}
+.axis-pic .collet {
+  fill: var(--muted);
+}
+.axis-pic .housing {
+  fill: var(--muted);
+  opacity: 0.55;
+}
+.axis-pic .bed {
+  fill: none;
+  stroke: var(--line-strong);
+}
+.axis-pic .off {
+  fill: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.axis-pic .wall {
+  stroke: var(--warn);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 2;
+}
+.axis-pic .sweep {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+.axis-pic .axis {
+  stroke: var(--muted);
+  stroke-width: 0.8;
+  stroke-dasharray: 7 3 2 3;
+}
+.axis-pic .ref {
+  stroke: var(--muted);
+  stroke-dasharray: 4 3;
+}
+.axis-pic .ext {
+  stroke: var(--accent);
+  stroke-width: 0.6;
+  opacity: 0.6;
+}
+.axis-pic .dim {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+}
+.axis-pic .dimf {
+  fill: var(--accent);
+}
+.axis-pic text {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--accent);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.axis-pic text.sm {
+  font-size: 10px;
+  font-weight: 500;
+  fill: var(--muted);
+  stroke: none;
+}

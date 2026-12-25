@@ -35,7 +35,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the walls of a b
       ...read,
       base: { ...read.base, thickness: 30, held: "axis", bar: "rectangular", inChuck: 0 },
       tools: [drill],
-      machine: { ...read.machine, holderDiameter: 3, holderHeight: 10, spindleDiameter: 3, axis: { axisBelowTop: 90, backY: -20, chuckDiameter: 1, tailstockDiameter: 1, clearance: 0.1 } },
+      machine: { ...read.machine, holderDiameter: 3, holderHeight: 10, spindleDiameter: 3, axis: { axisBelowTop: 90, backY: -20, jaws: "none", jawsFace: 44, chuckDiameter: 1, tailstockDiameter: 1, clearance: 0.1 } },
       steps: [turn("t", 270)],
       design: { ...read.design!, width: 70, height: 44, scale: 1, mirror: false, regions: [], layers: [{ id: 0, name: "Layer 1" }, { id: 1, name: "block", locked: true, model: 1 }], models: [model] },
     };

@@ -113,7 +113,7 @@ fn bar_of(part: &(Vec<Triangle>, Vec<PartFace>), at: P3, shape: BarShape, faces:
     let at_hand = Parts::none().with(1, Rc::new(crate::parts::placed(&part.0, &placed)));
     let mut p = bar_with(part, placed, SIZE, shape, faces, angles, Vec::new());
     p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock: true, ..Bar::default() });
-    p.machine.axis = Some(MachineAxis { chuck_diameter: Some(50.0), axis_below_top: Some(140.0), back_y: Some(-20.0), ..MachineAxis::default() });
+    p.machine.axis = Some(typed(140.0));
     p.tools.push(mill());
     p.validate().unwrap();
     (p, at_hand)

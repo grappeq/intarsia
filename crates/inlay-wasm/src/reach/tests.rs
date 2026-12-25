@@ -102,7 +102,7 @@ fn on_the_bed_nothing_is_said() {
     assert_eq!(asked(&on_bed(), json!({ "tool": "t-endmill" })), Value::Null);
     let mut project = bar(24.0);
     let axis = project["machine"]["axis"].as_object_mut().unwrap();
-    axis.remove("jaws");
+    axis.insert("jaws".into(), json!("none"));
     axis.remove("chuckDiameter");
     let got = asked(&project, json!({ "tool": "t-endmill" }));
     assert!(got["refused"].as_str().unwrap().starts_with("How far the chuck's jaws reach as they turn is not known: "), "{got}");

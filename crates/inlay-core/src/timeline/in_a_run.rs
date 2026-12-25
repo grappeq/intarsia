@@ -79,7 +79,7 @@ fn at_its_angle(project: &Project, index: usize, stretch: Option<Stretch>, file:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::axis::{Bar, Held, MachineAxis};
+    use crate::axis::{Bar, Held};
     use crate::build::{build, Part};
     use crate::turn::tests::{board, pocket, step};
     use crate::timeline::{timeline_with, Cache};
@@ -90,7 +90,7 @@ mod tests {
         let turn = step("t", Vec::new(), Task::Turn(Turn::to(degrees).unwrap()));
         let mut p = board(vec![turn, pocket("a", 0, 1.0)]);
         p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
-        p.machine.axis = Some(MachineAxis { chuck_diameter: Some(50.0), axis_below_top: Some(60.0), back_y: Some(-20.0), ..MachineAxis::default() });
+        p.machine.axis = Some(crate::axis::tests::typed(60.0));
         (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
         p
     }

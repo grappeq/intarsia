@@ -25,18 +25,24 @@ export function jawsRefusal(value: unknown): string | null {
   return null;
 }
 
+/** Whether the chucks have jaws, typed or by default. */
+export const hasJaws = (axis: MachineAxis | undefined): boolean => axis?.jaws !== "none";
+
+/** The jaws as they are typed; undefined where they are left out, for the default, and where there are said to be none. */
+export const typedJaws = (axis: MachineAxis | undefined): ChuckJaws | undefined => (axis?.jaws === "none" ? undefined : axis?.jaws);
+
 /** The jaw with its own fields alone. */
 const plain = (jaws: ChuckJaws): ChuckJaws => ({ steps: jaws.steps.map(({ wide, out }) => ({ wide, out })), thick: jaws.thick });
 
-/** The jaw out of anything stored; undefined where there is none the core would take. */
-export const readJaws = (stored: unknown): ChuckJaws | undefined => (jawsRefusal(stored) ? undefined : plain(stored as ChuckJaws));
+/** The jaw, or "none", out of anything stored; undefined where it is neither. */
+export const readJaws = (stored: unknown): ChuckJaws | "none" | undefined => (stored === "none" ? stored : jawsRefusal(stored) ? undefined : plain(stored as ChuckJaws));
 
-/** The machine with its jaws set, or cleared (`undefined`: left out). What is no jaw is refused. */
-export function withJaws(machine: Machine, jaws: ChuckJaws | undefined): { machine: Machine } | { refused: string } {
-  const why = jaws === undefined ? null : jawsRefusal(jaws);
+/** The machine with its jaws set, said to be none, or cleared (`undefined`: left out, for the default). What is no jaw is refused. */
+export function withJaws(machine: Machine, jaws: ChuckJaws | "none" | undefined): { machine: Machine } | { refused: string } {
+  const why = jaws === undefined || jaws === "none" ? null : jawsRefusal(jaws);
   if (why) return { refused: why };
   const { jaws: _had, ...others } = machine.axis ?? {};
-  const axis: MachineAxis = jaws === undefined ? others : { ...others, jaws: plain(jaws) };
+  const axis: MachineAxis = jaws === undefined ? others : { ...others, jaws: jaws === "none" ? jaws : plain(jaws) };
   const { axis: _was, ...rest } = machine;
   return { machine: Object.keys(axis).length > 0 ? { ...rest, axis } : rest };
 }

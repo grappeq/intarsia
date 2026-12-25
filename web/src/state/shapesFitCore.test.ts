@@ -138,7 +138,7 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
   describe.each(ways)("a rectangular bar on the 4th axis, fitted by %s", (_name, fit) => {
     it.each([12, 15])("margin %i: the top shapes go with the part and the steps cut where it is", async (margin) => {
       const a = await kit.app({ turns: false });
-      // No step is cut on the axis until these sizes of the machine are typed.
+      // The machine as this list was made with: its own sizes in place of the defaults, and no jaws.
       // A narrow collet, and all of the bar out of the jaws: the cuts stand clear of the wall at the jaws.
       const typed = withAxisSize(a.now().project.machine, "axisBelowTop", 81);
       if (!("machine" in typed)) throw new Error(typed.refused);
@@ -146,7 +146,7 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
       if (!("machine" in swept)) throw new Error(swept.refused);
       const back = withAxisSize(swept.machine, "backY", -20);
       if (!("machine" in back)) throw new Error(back.refused);
-      a.send({ type: "setMachine", machine: { ...back.machine, holderDiameter: 3, holderHeight: 20, spindleDiameter: 50 } });
+      a.send({ type: "setMachine", machine: { ...back.machine, axis: { ...back.machine.axis, jaws: "none", jawsFace: 44, tailstockDiameter: 70 }, holderDiameter: 3, holderHeight: 20, spindleDiameter: 50 } });
       await a.cmd("stock_set", { held: "axis", sticksOut: 80 });
       followed(a);
       await fit(a, margin);
