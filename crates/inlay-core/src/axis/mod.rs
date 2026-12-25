@@ -16,6 +16,8 @@
 //! and none is given whose tool comes too near the chuck or the tailstock
 //! ([`Places`]), or the second chuck a machine may have in its place
 //! ([`FarEnd`]), nor one that passes over any of them, however high (`wall`).
+//! The text of a file that cuts while the bar turns is not given out
+//! ([`not_given_out`]); every other is, as the bed's are.
 //!
 //! The chucks' jaws are a staircase ([`Jaws`]) and stand on the bar as the
 //! face says that holds it ([`Set`]): the spindle's housing is kept above them
@@ -83,7 +85,7 @@ pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
 pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep, JawStretch, Jaws, Readings, Set, LEAST_STEPS, MOST_STEPS, SAME_READING};
 pub use jaws_tick::{is_ticked, Ticked, TickedFor};
 pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};
-pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
+pub use lock::{cuts_while_turning, not_given_out, TURNING_CUTS_GIVEN_OUT, TURNING_CUT_NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module, HOUSING_LEFT, HOUSING_RIGHT};
 pub use no_a::not_to_run;
 pub use over_the_bit::{collet, COLLET_DIAMETER, COLLET_HEIGHT};
