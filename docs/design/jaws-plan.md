@@ -87,6 +87,10 @@ move to the back are in `setups-plan.md`.
   with the view and not in the file. For the open step's bit: bands of no cut at the
   tips, shallower bands beside the jaws, each with its depth. A shape deeper than its
   band is outlined as refused, with the step's own line.
+  Built: a switch "Reach" (Off, On) with the drawing's view controls, kept in the browser. The
+  bands are of the open step's first tool, or the one chosen among its own; while the drawing is
+  edited, which closes the step, they stay those of the step that was open. Shapes are marked
+  with the bar at 0 or 180; a chamfer's are not. The bands are where the tool's middle goes.
 
 ## J6, the spindle at the tool's place
 

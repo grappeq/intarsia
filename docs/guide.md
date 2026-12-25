@@ -1734,6 +1734,14 @@ shapes are picked the line under the drawing gives their place from the left and
 they lie. The choice is kept in the browser. Edit shows the drawing as drawn, and so does an
 agent's picture of it.
 
+**The reach over the drawing.** With the material on the 4th axis the flat drawing has a switch,
+**Reach**, off until you turn it on; the choice is kept in the browser. With a step open it draws
+bands across the bar for that step's bit: **no cut** where its middle cannot go, and **to N**
+where it cuts no deeper than N mm, less than in the middle. A shape of the step that is refused
+where it lies is outlined, with a short line and how far to stick the bit out; the **?** has the
+whole of it. Nothing is moved or changed. While the drawing is edited the bands stay those of the
+step that was open.
+
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
 the size of the material as it lies, and the file's header says the edge too, but the file's name
 carries only the side. **Export** says it under the file ("side 2 · front edge up"). Only the
