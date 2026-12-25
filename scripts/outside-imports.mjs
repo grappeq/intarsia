@@ -22,6 +22,8 @@ function lex(text) {
   const braces = []; // true for a `{` opened by `${` in a template
   let i = 0;
   let line = 1;
+  const parens = []; // true for the `(` of an if, while or for
+  let afterCondition = false; // the last `)` closed one of those
   const push = (type, value, at = line) => tokens.push({ type, value, line: at });
 
   // Reads a template from `i` to its closing backtick or its next `${`.
@@ -67,10 +69,11 @@ function lex(text) {
       let end = text.indexOf("\n", i);
       if (end < 0) end = text.length;
       const comment = text.slice(i, end);
-      const ref = comment.match(/^\/\/\/\s*<reference\s+(?:path|types)\s*=\s*(["'])(.*?)\1/);
-      if (ref) references.push({ spec: ref[2], line });
+      const ref = comment.match(/^\/\/\/\s*<reference\s+(path|types)\s*=\s*(["'])(.*?)\2/);
+      if (ref) references.push({ spec: ref[3], line, kind: ref[1] === "path" || ref[3].startsWith(".") ? "reference" : "module" });
       i = end;
-    } else if (c === "/" && text[i + 1] === "*") {
+    } else if (c === "/" && text[i + 1] === "*" && !/[\p{L}\p{N}_]/u.test(text[i - 1] ?? "")) {
+      // Glued to a word it is page text ("src/*"), not a comment.
       let end = text.indexOf("*/", i + 2);
       end = end < 0 ? text.length : end + 2;
       line += text.slice(i, end).split("\n").length - 1;
@@ -105,13 +108,22 @@ function lex(text) {
       i += word.length;
     } else {
       const last = tokens.at(-1);
-      const regexMayStart = !last || (last.type === "mark" && !")]}<".includes(last.value)) || (last.type === "word" && BEFORE_REGEX.has(last.value));
+      const before = tokens.at(-2);
+      // `w!` and `n++` end a value, so a "/" after them divides.
+      const value = before && (before.type === "word" ? !BEFORE_REGEX.has(before.value) : before.type === "string" || ")]".includes(before.value));
+      const postfix = (last?.value === "!" && value) || ((last?.value === "+" || last?.value === "-") && before?.value === last.value);
+      const regexMayStart =
+        !last ||
+        (last.type === "mark" && !postfix && (!")]}<".includes(last.value) || (last.value === ")" && afterCondition))) ||
+        (last.type === "word" && BEFORE_REGEX.has(last.value));
       const end = c === "/" && regexMayStart ? regexEnd() : null;
       if (end) {
         push("regex", "");
         i = end;
         continue;
       }
+      if (c === "(") parens.push(last?.type === "word" && ["if", "while", "for"].includes(last.value));
+      if (c === ")") afterCondition = parens.pop() ?? false;
       if (c === "{") braces.push(false);
       if (c === "}") braces.pop();
       push("mark", c);
@@ -122,11 +134,11 @@ function lex(text) {
 }
 
 // The paths a script names in order to pull a file in: [{ spec, line, kind }]. `kind` says
-// how a bare name is read: "module" (a package or an alias), "url" or "glob" (a path from
-// the file's own folder). A path worked out while running is not seen.
+// how a bare name is read: "module" (a package or an alias), "url", "reference" or "glob" (a path
+// from the file's own folder). A path worked out while running is not seen.
 export function scriptSpecs(text) {
   const { tokens, references } = lex(text);
-  const found = references.map((r) => ({ ...r, kind: r.spec.startsWith(".") ? "url" : "module" }));
+  const found = [...references];
   const is = (k, value) => tokens[k]?.value === value && tokens[k]?.type !== "string";
   const add = (k, kind) => {
     if (tokens[k]?.type === "string") found.push({ spec: tokens[k].value, line: tokens[k].line, kind });
@@ -154,7 +166,8 @@ export function scriptSpecs(text) {
 }
 
 export function styleSpecs(text) {
-  const bare = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  // Strings are matched too, so that a "/*" inside one opens no comment.
+  const bare = text.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\//g, (c, string) => string ?? c.replace(/[^\n]/g, " "));
   const found = [];
   for (const m of bare.matchAll(/@import\s+(["'])(.*?)\1|url\(\s*(?:(["'])(.*?)\3|([^)"'\s]+))\s*\)/g)) {
     found.push({ spec: m[2] ?? m[4] ?? m[5], line: bare.slice(0, m.index).split("\n").length, kind: "url" });

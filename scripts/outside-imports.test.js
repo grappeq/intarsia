@@ -138,6 +138,35 @@ test("aliases from tsconfig's paths are followed, comments and trailing commas i
   assert.match(outsideReport(guard({ "web/tsconfig.json": "{ nope", "web/src/a.ts": "" })), /cannot be read/);
 });
 
+test("a division, a pattern after a condition and a star in a page's text hide no later import", () => {
+  const before = [
+    "const s = w! / 2 + `/${x}`;",
+    "const s = `${w! / 2}/`;",
+    "const s = f()! / 2 + `/`;",
+    "const s = n++ / 2 + `/`;",
+    "const s = n-- / 2 + `/`;",
+    "if (s) /`/.test(s);",
+    "while (a(b)) /\"/.test(s);",
+    "const p = <p>Files in src/*</p>;",
+    "if (!/`/.test(s)) go();",
+  ];
+  for (const line of before) {
+    assert.deepEqual(scriptSpecs(`${line}\nawait import("${OUT}");\n/* end */`).map((s) => s.spec), [OUT], line);
+  }
+});
+
+test("a reference path is a path, with or without ./, and a test's is followed too", () => {
+  const bare = `/// <reference path="b/../../../../../mcp/x.d.ts" />`;
+  assert.equal(guard({ [deep]: bare }).found.length, 1);
+  assert.equal(guard({ "web/src/a/b/x.test.ts": `/// <reference path="${OUT}" />` }).found.length, 1);
+  assert.deepEqual(guard({ [deep]: `/// <reference types="vite/client" />` }).found, []);
+});
+
+test("a comment mark inside a style sheet's string opens no comment", () => {
+  const css = `.a { content: "/*" }\n@import "../../docs/a.css";\n.b { content: "*/" }`;
+  assert.equal(guard({ "web/src/a.css": css }).found.length, 1);
+});
+
 test("only the page's sources are asked", () => {
   assert.deepEqual(guard({ "web/build/a.ts": `import "../../mcp/x";`, "mcp/src/a.js": `import "../../docs/x";`, "web/src/a.md": `import "../../x"` }).found, []);
 });
