@@ -14,7 +14,7 @@ mod places;
 pub(crate) use places::{kept, least, over_a_bit};
 pub use places::{Place, SAME};
 mod problem;
-pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID};
+pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID, TURNS_ON_FLAT};
 
 use crate::gcode::{Interpreted, Segment};
 use crate::progress::{self, Stage};
@@ -905,6 +905,10 @@ fn run_segments(
             line,
             ..
         } = *segment;
+        if segment.turns.is_some() {
+            report(SimProblem::new(ProblemKind::Turning, line, TURNS_ON_FLAT));
+            continue;
+        }
         let entry = profiles.entry(tool).or_insert_with(|| {
             tools
                 .get(&tool)

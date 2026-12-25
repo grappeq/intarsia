@@ -194,7 +194,7 @@ fn one_file_of_all_sides_asks_the_most_of_them() {
 }
 
 fn moved(from: [f64; 3], to: [f64; 3], rapid: bool) -> Segment {
-    Segment { from, to, rapid, feed: 0.0, tool: 1, rpm: 0, line: 7 }
+    Segment { from, to, rapid, feed: 0.0, tool: 1, rpm: 0, line: 7, turns: None }
 }
 
 /// A rapid is asked what a cut along the same way is.

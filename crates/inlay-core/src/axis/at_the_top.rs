@@ -30,7 +30,7 @@ impl Places {
         let moves: Vec<Segment> = at_top
             .into_iter()
             // A wall asks nothing but where along the bar a move is.
-            .map(|at| Segment { from: [at.x, 0.0, 0.0], to: [at.x, 0.0, 0.0], rapid: true, feed: 0.0, tool: at.tool, rpm: 0, line: at.line })
+            .map(|at| Segment { from: [at.x, 0.0, 0.0], to: [at.x, 0.0, 0.0], rapid: true, feed: 0.0, tool: at.tool, rpm: 0, line: at.line, turns: None })
             .collect();
         let passed = self.walls.iter().flatten().filter_map(|wall| wall.passed(&moves, tools, self.holder, self.keep));
         passed.chain(self.housing_at_top(&moves, tools)).collect()

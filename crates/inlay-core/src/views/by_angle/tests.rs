@@ -74,7 +74,7 @@ impl Taken {
         let moves = |shift: f64| -> Vec<Segment> {
             let of = |s: &Slot| {
                 let p = |[x, u]: [f64; 2], z: f64| [x, u + shift, z];
-                let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1 };
+                let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1, turns: None };
                 [feed(p(s.a, 2.0), p(s.a, -s.deep)), feed(p(s.a, -s.deep), p(s.b, -s.deep)), feed(p(s.b, -s.deep), p(s.b, 2.0))]
             };
             slots.iter().flat_map(of).collect()

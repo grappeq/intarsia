@@ -33,6 +33,7 @@
 //! has no such switch: a test beside it reads these sources for that
 //! (`tests/no_walls.rs`).
 
+mod against_material;
 mod air;
 mod angle;
 mod angles;
@@ -66,6 +67,7 @@ mod round_tabs;
 mod wall;
 mod words;
 
+pub use against_material::against_material;
 pub(crate) use air::runs_in_air;
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};

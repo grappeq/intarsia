@@ -191,7 +191,7 @@ impl Over<'_> {
         let at = |x: f64, z: f64| [x, y, z];
         let (from, to) = (spot.from.min(spot.to), spot.from.max(spot.to));
         let way = [at(from, self.travel), at(from, -spot.depth), at(to, -spot.depth), at(to, self.travel)];
-        let segment = |(k, pair): (usize, &[[f64; 3]])| Segment { from: pair[0], to: pair[1], rapid: k == 2, feed: 1.0, tool: 1, rpm: 0, line: k as u32 + 1 };
+        let segment = |(k, pair): (usize, &[[f64; 3]])| Segment { from: pair[0], to: pair[1], rapid: k == 2, feed: 1.0, tool: 1, rpm: 0, line: k as u32 + 1, turns: None };
         Interpreted {
             segments: way.windows(2).enumerate().map(segment).collect(),
             at_top: [from, to].map(|x| AtTop { x, tool: 1, line: 1 }).to_vec(),
@@ -268,7 +268,7 @@ impl Over<'_> {
         let bar = self.places.slanted?;
         let half = [self.size[1] / 2.0, self.size[2] / 2.0];
         let [low, high] = spot.across.unwrap_or([half[0]; 2]);
-        let cut = Segment { from: [spot.from, low, -spot.depth], to: [spot.from, high, -spot.depth], rapid: false, feed: 1.0, tool: 1, rpm: 0, line: 1 };
+        let cut = Segment { from: [spot.from, low, -spot.depth], to: [spot.from, high, -spot.depth], rapid: false, feed: 1.0, tool: 1, rpm: 0, line: 1, turns: None };
         goes_through(&bar, half, &[cut], std::slice::from_ref(&self.tool), &|_| true).then(|| right_through(&bar))
     }
 

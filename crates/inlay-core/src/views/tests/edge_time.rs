@@ -19,7 +19,7 @@ fn tools() -> HashMap<u32, crate::tools::Tool> {
 }
 
 fn feed(from: [f64; 3], to: [f64; 3]) -> Segment {
-    Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1 }
+    Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1, turns: None }
 }
 
 /// A slot `deep` into the face up, from `a` to `b`.

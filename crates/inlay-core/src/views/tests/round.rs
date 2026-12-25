@@ -162,7 +162,7 @@ fn a_pass_along_the_crown_leaves_a_flat_as_wide_as_the_chord() {
 
 /// A plunge straight down through the material, `deep` below the face up.
 pub(crate) fn plunge(stock: &mut Workpiece, [x, y]: [f64; 2], deep: f64, thick: f64) {
-    let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1 };
+    let feed = |from, to| Segment { from, to, rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1, turns: None };
     let segments = [feed([x, y, 2.0], [x, y, -deep]), feed([x, y, -deep], [x, y, 2.0])];
     simulate_segments(&mut stock.map, &segments, &HashMap::from([(1, crate::tools::fixtures::end_mill())]), thick);
     let whole = Window { x0: 0, y0: 0, w: stock.map.nx, h: stock.map.ny };

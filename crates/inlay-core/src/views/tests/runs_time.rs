@@ -27,7 +27,7 @@ fn time_the_runs() {
         let mut segments = Vec::new();
         for k in 0..24 {
             let (x, y) = (size[0] * (k as f64 + 0.5) / 24.0, size[2] * [0.5, 0.05, 0.95, 0.3][k % 4]);
-            segments.push(Segment { from: [x, y, 2.0], to: [x, y, -deep], rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1 });
+            segments.push(Segment { from: [x, y, 2.0], to: [x, y, -deep], rapid: false, feed: 300.0, tool: 1, rpm: 10000, line: 1, turns: None });
         }
         simulate_segments(&mut stock.map, &segments, &tools, size[1]);
         let whole = Window { x0: 0, y0: 0, w: stock.map.nx, h: stock.map.ny };

@@ -521,7 +521,7 @@ mod tests {
         fn go(segments: &mut Vec<Segment>, to: P3, rapid: bool) {
             let from = segments.last().map_or([0.0, 0.0, 5.0], |s| s.to);
             let line = segments.len() as u32 + 1;
-            segments.push(Segment { from, to, rapid, feed: if rapid { 0.0 } else { 600.0 }, tool: 1, rpm: 12000, line });
+            segments.push(Segment { from, to, rapid, feed: if rapid { 0.0 } else { 600.0 }, tool: 1, rpm: 12000, line, turns: None });
         }
         // Back and forth along X, 0.5 mm a move, `across` apart, over a box.
         let rows = |x0: f64, y0: f64, x1: f64, y1: f64, across: f64, z: f64, segments: &mut Vec<Segment>| {

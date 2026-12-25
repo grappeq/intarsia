@@ -36,6 +36,21 @@ pub enum Move {
     Turn {
         a: f64,
     },
+    /// Cut in a straight line to `to` while the 4th axis turns evenly to `a`,
+    /// the number the file says, as in [`Move::Turn`] but not held within one
+    /// turn of 0. X lies along the bar as in every move; Y and Z are from the
+    /// axis, on which the frame of such a step has its zero. `feed` is mm/min
+    /// of the middle of the tool's tip against the material
+    /// ([`crate::axis::against_material`]).
+    FeedTurn {
+        to: P3,
+        a: f64,
+        feed: f64,
+    },
+    /// Call the 4th axis by its angle less the whole turns it has wound
+    /// ([`crate::gcode::called_back`]). Nothing moves. The post says it by
+    /// itself where a cut has wound the axis up.
+    Unwind,
     /// Move at full speed, not cutting.
     Rapid {
         to: P3,
@@ -88,12 +103,12 @@ pub struct Program {
 }
 
 impl Program {
-    /// Whether the program is for the 4th axis: it turns A. Every program
+    /// Whether the program is for the 4th axis: it says an A. Every program
     /// on the axis that puts a tool in does, to A0 too, and none on the bed.
     /// One of a step that finds nothing to cut has no A on the axis either,
     /// and is none to run ([`crate::axis::not_to_run`]).
     pub fn on_axis(&self) -> bool {
-        self.moves.iter().any(|m| matches!(m, Move::Turn { .. }))
+        self.moves.iter().any(|m| matches!(m, Move::Turn { .. } | Move::FeedTurn { .. } | Move::Unwind))
     }
 
     pub fn tool(&self, number: u32) -> Option<&Tool> {
@@ -110,6 +125,9 @@ impl Program {
 pub struct PathBuilder {
     moves: Vec<Move>,
     position: Option<P3>,
+    /// The angle of the 4th axis, as the file says it; None until one is
+    /// said since the tool was put in.
+    angle: Option<f64>,
     safe_z: f64,
     clearance: f64,
     helices: Helices,
@@ -164,6 +182,7 @@ impl PathBuilder {
         Self {
             moves: Vec::new(),
             position: None,
+            angle: None,
             safe_z,
             clearance: PLUNGE_CLEARANCE.min(safe_z),
             helices: Helices::default(),
@@ -186,6 +205,12 @@ impl PathBuilder {
         self.position
     }
 
+    /// The angle the 4th axis stands at, as the file says it, where one was
+    /// said since the tool was put in.
+    pub fn angle(&self) -> Option<f64> {
+        self.angle
+    }
+
     /// How the tool went down where a helix was asked for, so far.
     pub fn helices(&self) -> Helices {
         self.helices
@@ -204,6 +229,7 @@ impl PathBuilder {
         self.moves.push(Move::ToolChange { number });
         self.moves.push(Move::SpindleOn { rpm });
         self.position = None;
+        self.angle = None;
     }
 
     /// Lifts to the safe height (if not there), travels above `xy`, then comes
@@ -232,6 +258,34 @@ impl PathBuilder {
             self.moves.push(Move::Feed { to, feed });
             self.position = Some(to);
         }
+    }
+
+    /// Turns the 4th axis to `a`, the number the file says, with the tool at
+    /// the safe height: lifted there first, or not yet come down since it was
+    /// put in.
+    pub fn turn_to(&mut self, a: f64) {
+        self.retract();
+        self.moves.push(Move::Turn { a });
+        self.angle = Some(a);
+    }
+
+    /// Cuts in a straight line to `to` while the 4th axis turns to `a`, at
+    /// `feed` against the material: [`Move::FeedTurn`]. An `a` the axis is at
+    /// already is a plain cut.
+    ///
+    /// The angle is to have been said since the tool was put in, by
+    /// [`PathBuilder::turn_to`], and the tool to have been taken to where the
+    /// cut starts. Built with checks on it panics otherwise; without them the
+    /// move is passed on, and the file's own checks refuse it.
+    pub fn feed_turn_to(&mut self, to: P3, a: f64, feed: f64) {
+        debug_assert!(self.angle.is_some(), "a cut that turns the 4th axis before any angle was said");
+        debug_assert!(self.position.is_some(), "a cut that turns the 4th axis from where the tool is not known");
+        if self.angle == Some(a) {
+            return self.feed_to(to, feed);
+        }
+        self.moves.push(Move::FeedTurn { to, a, feed });
+        self.position = Some(to);
+        self.angle = Some(a);
     }
 
     /// Cuts along an arc round `center` to `to`, the height changing evenly
@@ -320,7 +374,7 @@ pub fn measured_from(moves: &[Move], origin: P3) -> Vec<Move> {
     for m in &mut moves {
         match m {
             Move::RapidXy { to } => at(to),
-            Move::Rapid { to } | Move::Feed { to, .. } => at(to),
+            Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } => at(to),
             Move::Arc { to, center, .. } => {
                 at(to);
                 at(center);
@@ -331,6 +385,7 @@ pub fn measured_from(moves: &[Move], origin: P3) -> Vec<Move> {
             | Move::SpindleOff
             | Move::Dwell { .. }
             | Move::Turn { .. }
+            | Move::Unwind
             | Move::Comment { .. } => {}
         }
     }
@@ -349,13 +404,14 @@ pub fn fit_arcs(moves: &[Move], tolerance: f64) -> Vec<Move> {
     while i < moves.len() {
         let (Some(from), Move::Feed { to, feed }) = (at, &moves[i]) else {
             match &moves[i] {
-                Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => at = Some(*to),
+                Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } | Move::Arc { to, .. } => at = Some(*to),
                 Move::ToolChange { .. } | Move::RapidXy { .. } => at = None,
                 Move::RapidZ { z } => at = at.map(|[x, y, _]| [x, y, *z]),
                 Move::SpindleOn { .. }
                 | Move::SpindleOff
                 | Move::Comment { .. }
                 | Move::Turn { .. }
+                | Move::Unwind
                 | Move::Dwell { .. } => {}
             }
             out.push(moves[i].clone());
@@ -466,13 +522,14 @@ pub fn thin(moves: &[Move], tolerance: f64) -> Vec<Move> {
     while i < moves.len() {
         let (Some(from), Move::Feed { feed, .. }) = (at, &moves[i]) else {
             match &moves[i] {
-                Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => at = Some(*to),
+                Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } | Move::Arc { to, .. } => at = Some(*to),
                 Move::ToolChange { .. } | Move::RapidXy { .. } => at = None,
                 Move::RapidZ { z } => at = at.map(|[x, y, _]| [x, y, *z]),
                 Move::SpindleOn { .. }
                 | Move::SpindleOff
                 | Move::Comment { .. }
                 | Move::Turn { .. }
+                | Move::Unwind
                 | Move::Dwell { .. } => {}
             }
             out.push(moves[i].clone());
@@ -736,6 +793,62 @@ mod tests {
         assert_eq!(fitted.len(), 3, "{fitted:?}");
         assert!(matches!(&fitted[1], Move::Arc { to, clockwise: false, .. } if *to == there[20]));
         assert!(matches!(&fitted[2], Move::Arc { to, clockwise: true, .. } if (to[2] + 0.4).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_path_knows_the_angle_it_stands_at() {
+        let mut path = PathBuilder::new(30.0);
+        path.start_tool(1, 9000);
+        assert_eq!(path.angle(), None);
+        path.turn_to(90.0);
+        path.rapid_to([5.0, 0.0], 8.0);
+        path.feed_turn_to([5.0, 0.0, 8.0], 500.0, 200.0);
+        assert_eq!((path.angle(), path.position()), (Some(500.0), Some([5.0, 0.0, 8.0])));
+        // The angle it is at already: a plain cut, and none where nothing moves.
+        path.feed_turn_to([9.0, 0.0, 8.0], 500.0, 200.0);
+        path.feed_turn_to([9.0, 0.0, 8.0], 500.0, 200.0);
+        // A turn alone is made with the tool up.
+        path.turn_to(0.0);
+        let turned = [
+            Move::FeedTurn { to: [5.0, 0.0, 8.0], a: 500.0, feed: 200.0 },
+            Move::Feed { to: [9.0, 0.0, 8.0], feed: 200.0 },
+            Move::Rapid { to: [9.0, 0.0, 30.0] },
+            Move::Turn { a: 0.0 },
+        ];
+        path.start_tool(2, 9000);
+        assert_eq!(path.angle(), None);
+        let moves = path.finish();
+        let at = moves.iter().position(|m| matches!(m, Move::FeedTurn { .. })).unwrap();
+        assert_eq!(moves[at..at + 4], turned);
+    }
+
+    #[test]
+    #[should_panic(expected = "before any angle was said")]
+    fn a_cut_that_turns_before_any_angle_is_said_panics() {
+        let mut path = PathBuilder::new(30.0);
+        path.start_tool(1, 9000);
+        path.rapid_to([5.0, 0.0], 8.0);
+        path.feed_turn_to([5.0, 0.0, 8.0], 90.0, 200.0);
+    }
+
+    /// Straight cuts on a line and on a circle, each broken by a cut that
+    /// turns: it stays as it is, and nothing is joined across it.
+    #[test]
+    fn nothing_is_joined_across_a_cut_that_turns_nor_across_an_unwinding() {
+        for (points, middle) in [(on_circle(0.0, 90.0, 40, -1.0), 20), ((0..=40).map(|i| [f64::from(i), 0.5 * f64::from(i), -1.0]).collect(), 20)] {
+            let mut moves = feeds(&points);
+            moves[middle] = Move::FeedTurn { to: points[middle], a: 30.0, feed: 600.0 };
+            let made = thin(&fit_arcs(&moves, ARC_FIT_TOLERANCE), THIN_TOLERANCE);
+            assert_eq!(made.len(), 4, "{made:?}");
+            assert_eq!(made[2], moves[middle]);
+            assert!(matches!(made[1], Move::Arc { to, .. } | Move::Feed { to, .. } if to == points[middle - 1]));
+            let moved = measured_from(&made, [3.0, 0.0, 0.0]);
+            assert!(matches!(moved[2], Move::FeedTurn { to, a: 30.0, feed: 600.0 } if (to[0] - points[middle][0] + 3.0).abs() < 6e-4));
+
+            moves.insert(middle, Move::Unwind);
+            let made = thin(&fit_arcs(&moves, ARC_FIT_TOLERANCE), THIN_TOLERANCE);
+            assert_eq!((made.len(), &made[2]), (5, &Move::Unwind));
+        }
     }
 
     #[test]

@@ -350,10 +350,11 @@ pub(super) fn facing(
     if above > 0.0 {
         for m in &mut moves {
             match m {
-                Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => to[2] += above,
+                Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } | Move::Arc { to, .. } => to[2] += above,
                 Move::RapidZ { z } => *z += above,
                 Move::RapidXy { .. }
                 | Move::Turn { .. }
+                | Move::Unwind
                 | Move::ToolChange { .. }
                 | Move::SpindleOn { .. }
                 | Move::SpindleOff

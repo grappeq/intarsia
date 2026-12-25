@@ -180,7 +180,7 @@ pub(super) fn places_at(degrees: f64) -> (Places, Vec<ProgramTool>, f64) {
 
 pub(super) fn moves(through: &[P3], rapid: bool) -> Vec<Segment> {
     let line = |k: usize| k as u32 + 1;
-    through.windows(2).enumerate().map(|(k, w)| Segment { from: w[0], to: w[1], rapid, feed: 600.0, tool: 1, rpm: 12000, line: line(k) }).collect()
+    through.windows(2).enumerate().map(|(k, w)| Segment { from: w[0], to: w[1], rapid, feed: 600.0, tool: 1, rpm: 12000, line: line(k), turns: None }).collect()
 }
 
 /// No built step makes such a rapid, which goes at the height of travel: the

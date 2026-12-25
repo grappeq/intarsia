@@ -208,7 +208,7 @@ fn tools() -> HashMap<u32, crate::tools::Tool> {
 }
 
 fn plunge(at: [f64; 2], to: f64, rapid: bool) -> Segment {
-    Segment { from: [at[0], at[1], 2.0], to: [at[0], at[1], to], rapid, feed: if rapid { 0.0 } else { 300.0 }, tool: 1, rpm: 10000, line: 1 }
+    Segment { from: [at[0], at[1], 2.0], to: [at[0], at[1], to], rapid, feed: if rapid { 0.0 } else { 300.0 }, tool: 1, rpm: 10000, line: 1, turns: None }
 }
 
 /// A rapid move straight down 1 mm into the hole, near its edge: it goes

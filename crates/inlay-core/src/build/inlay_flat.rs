@@ -989,7 +989,7 @@ pub(super) fn cut_piece_out(
     for m in &mut cut.moves {
         match m {
             Move::RapidXy { to } => shift(to),
-            Move::Rapid { to } | Move::Feed { to, .. } => shift(to),
+            Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } => shift(to),
             Move::Arc { to, center, .. } => {
                 shift(to);
                 shift(center);
@@ -999,6 +999,7 @@ pub(super) fn cut_piece_out(
             | Move::SpindleOff
             | Move::RapidZ { .. }
             | Move::Turn { .. }
+            | Move::Unwind
             | Move::Dwell { .. }
             | Move::Comment { .. } => {}
         }

@@ -1649,15 +1649,12 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
             .tools
             .iter()
             .map(|t| {
-                let mine = || interpreted.segments.iter().filter(|s| s.tool == t.number);
                 ToolStats {
                     number: t.number,
                     tool_id: t.tool.id.clone(),
                     name: t.tool.name.clone(),
-                    cutting_length: mine().filter(|s| !s.rapid).map(|s| s.length()).sum(),
-                    minutes: mine()
-                        .map(|s| s.length() / if s.rapid { machine.rapid_rate } else { s.feed })
-                        .sum::<f64>()
+                    cutting_length: interpreted.cutting_length_with(Some(t.number)),
+                    minutes: interpreted.moving_minutes(machine.rapid_rate, Some(t.number))
                         + interpreted.dwell_minutes(Some(t.number))
                         + frames.turn_minutes(&interpreted, Some(t.number)),
                     profile: crate::sim::ToolProfile::of(&t.tool),

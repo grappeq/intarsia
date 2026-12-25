@@ -123,7 +123,10 @@ pub(crate) fn highest_rapid(moves: &[Move]) -> f64 {
 /// What is wrong with the angles that the file `gcode`, read back as `read`,
 /// says for its moves `segments`, in words: a move with no angle said before
 /// it, or none since the last change of tool, and where `angle` is given (the
-/// number the file is to say) a move at another. None where they are right.
+/// number the file is to say) a move at another. Where the bar stands after a
+/// cut that turned it is where that cut ended, and after its whole turns are
+/// called off what is left. Of a cut that turns the bar itself only that an
+/// angle was said is asked. None where they are right.
 pub(crate) fn misturned<'a>(
     gcode: &str,
     read: &Interpreted,
@@ -133,12 +136,12 @@ pub(crate) fn misturned<'a>(
     let changes: Vec<u32> = (1u32..).zip(gcode.lines()).filter(|(_, line)| line.starts_with("M6 ")).map(|(at, _)| at).collect();
     segments.into_iter().find_map(|s| {
         let changed = changes[..changes.partition_point(|at| *at < s.line)].last().copied().unwrap_or(0);
-        let turned = read.turns[..read.turns.partition_point(|t| t.line < s.line)].last().filter(|t| t.line > changed);
+        let turned = read.said_before(s.line).filter(|(_, line)| *line > changed);
         match (turned, angle) {
             (None, _) => Some(format!("Internal error: line {} moves with no angle of the 4th axis said since the tool was put in.", s.line)),
-            (Some(turned), Some(angle)) if (turned.a - angle).abs() > SAME_ANGLE => Some(format!(
+            (Some((a, _)), Some(angle)) if s.turns.is_none() && (a - angle).abs() > SAME_ANGLE => Some(format!(
                 "Internal error: line {} is cut with the 4th axis at A{:.3}, and the step lies at A{angle:.3}.",
-                s.line, turned.a
+                s.line, a
             )),
             _ => None,
         }
