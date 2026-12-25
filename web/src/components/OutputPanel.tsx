@@ -12,7 +12,7 @@ import "./givenOut.css";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
 import { cardStock, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { barOf } from "../state/axisWords";
-import { fitInList, fitVerdict } from "../state/fitSays";
+import { fitAloneOnly, fitInList, fitRow, fitVerdict } from "../state/fitSays";
 import { LIST_HEADING, cardSays, listSays } from "../state/listSays";
 import { useStepSides } from "../state/useStepSides";
 import { ProgressLine, Spinner, useTask } from "./Progress";
@@ -381,7 +381,7 @@ function FitNumbers({ check, made, stepId }: { check: FitCheck; made: Project; s
           : gaps === "hairlines"
             ? "The plug seats as designed. Gaps in the face are hairlines at most."
             : "The plug seats, but the finished face will show gaps.";
-  const shown = fitVerdict(verdict, good, list);
+  const shown = fitVerdict(verdict, good, list, fitAloneOnly(timeline, made, stepId));
   return (
     <>
       {list && <p className="warn">{list.line}</p>}
@@ -389,13 +389,11 @@ function FitNumbers({ check, made, stepId }: { check: FitCheck; made: Project; s
       <dl className="stats">
         <dt>Plug rests</dt>
         <dd>
-          {rests}; first touches at X {mm(r.firstContact[0])}, Y {mm(r.firstContact[1])} mm
+          {fitRow(rests, list)}; first touches at X {mm(r.firstContact[0])}, Y {mm(r.firstContact[1])} mm
         </dd>
         <dt>Pressed home</dt>
         <dd>
-          {clear
-            ? "nothing in the way"
-            : `material must crush by up to ${mm(r.pressOverlap)} mm over ${mm(r.pressOverlapArea)} mm²`}
+          {fitRow(clear ? "nothing in the way" : `material must crush by up to ${mm(r.pressOverlap)} mm over ${mm(r.pressOverlapArea)} mm²`, list)}
         </dd>
         <dt>Wall contact</dt>
         <dd>

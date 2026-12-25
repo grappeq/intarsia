@@ -3,7 +3,7 @@
 // Free of the window: the Fit card and an agent's `step_build` both ask here.
 
 import type { Project } from "../core/types";
-import { fmt } from "./model";
+import { fmt, isSuppressed } from "./model";
 import type { Timeline } from "./store";
 
 /** What is off by less than this is as designed, mm: the step list says the same. */
@@ -32,8 +32,26 @@ export function fitInList(timeline: Pick<Timeline, "project" | "result"> | null,
   };
 }
 
-/** The card's verdict: beside the list's line it is said to be of the parts cut alone, and is not marked as a clean pass. */
-export function fitVerdict(verdict: string, good: boolean, list: FitInList | null): { text: string; className: string } {
-  if (!list) return { text: verdict, className: good ? "ok" : "warn" };
-  return { text: `Cut alone: ${verdict.replace(/^./, (c) => c.toLowerCase())}`, className: good ? "" : "warn" };
+/**
+ * Whether the fit is all that is known of how the plug sits and may not be all of it: the list is not worked out for the project the
+ * fit was made from, and a step that counts stands before the inlay's glue-up (before the inlay, where it has none), which may leave
+ * something on the stock that holds the plug up. The verdict is then said to be of the parts cut alone.
+ */
+export function fitAloneOnly(timeline: Pick<Timeline, "project" | "result"> | null, project: Project, stepId: string): boolean {
+  if (timeline?.project === project && timeline.result) return false;
+  const glue = project.steps.findIndex((s) => s.task.type === "glue" && s.task.inlayId === stepId);
+  const at = glue >= 0 ? glue : project.steps.findIndex((s) => s.id === stepId);
+  return project.steps.slice(0, Math.max(at, 0)).some((s) => s.id !== stepId && !isSuppressed(s, project.steps));
 }
+
+/**
+ * The card's verdict: beside the list's line it is said to be of the parts cut alone, and is not marked as a clean pass; where the
+ * list is not known and may differ (`alone`), it is said to be of the parts cut alone.
+ */
+export function fitVerdict(verdict: string, good: boolean, list: FitInList | null, alone = false): { text: string; className: string } {
+  const text = list || alone ? `Cut alone: ${verdict.replace(/^./, (c) => c.toLowerCase())}` : verdict;
+  return { text, className: list ? (good ? "" : "warn") : good ? "ok" : "warn" };
+}
+
+/** A row of the card's numbers, which are of the parts cut alone: said so beside the list's line, which says otherwise. */
+export const fitRow = (text: string, list: FitInList | null): string => (list ? `cut alone, ${text}` : text);

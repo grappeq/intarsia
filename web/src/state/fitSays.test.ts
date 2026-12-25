@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: {} }));
 
 import type { Project, StockTimeline } from "../core/types";
-import { fitInList, fitVerdict } from "./fitSays";
+import { fitAloneOnly, fitInList, fitRow, fitVerdict } from "./fitSays";
 
 const project = { steps: [{ id: "a", task: { type: "vcarve" } }, { id: "g", task: { type: "glue", inlayId: "a" } }, { id: "h", task: { type: "glue", inlayId: "b" } }] } as unknown as Project;
 const listOf = (seat: unknown, more: object = {}) => ({ project, result: { steps: [{ stepId: "h", seat: { proud: 9 } }, { stepId: "g", seat, ...more }] } as unknown as StockTimeline });
@@ -47,5 +47,38 @@ describe("the card's verdict", () => {
   it("is said of the parts cut alone beside the list's line, and is no clean pass", () => {
     expect(fitVerdict("The plug seats as designed.", true, list)).toEqual({ text: "Cut alone: the plug seats as designed.", className: "" });
     expect(fitVerdict("The plug does not seat.", false, list).className).toBe("warn");
+  });
+
+  it("is said of the parts cut alone, still a pass, where the list is not known and may differ", () => {
+    expect(fitVerdict("The plug seats as designed.", true, null, true)).toEqual({ text: "Cut alone: the plug seats as designed.", className: "ok" });
+  });
+
+  it("has its rows said of the parts cut alone beside the list's line only", () => {
+    expect(fitRow("at the designed depth", list)).toBe("cut alone, at the designed depth");
+    expect(fitRow("at the designed depth", null)).toBe("at the designed depth");
+  });
+});
+
+describe("whether the fit may not be all of it", () => {
+  const two = { steps: [{ id: "b", task: { type: "vcarve" } }, ...project.steps] } as unknown as Project;
+
+  it("is so where the list is not of this project and a step stands before the glue-up", () => {
+    expect(fitAloneOnly(null, two, "a")).toBe(true);
+    // Out of date: worked out for another project.
+    expect(fitAloneOnly(listOf(seat(1)), two, "a")).toBe(true);
+    expect(fitAloneOnly({ project: two, result: null }, two, "a")).toBe(true);
+  });
+
+  it("is not so for a first inlay, whose own steps alone stand before its glue-up, or where the list is known", () => {
+    expect(fitAloneOnly(null, project, "a")).toBe(false);
+    expect(fitAloneOnly({ project: two, result: { steps: [] } as unknown as StockTimeline }, two, "a")).toBe(false);
+  });
+
+  it("counts no suppressed step, and with no glue-up the steps before the inlay", () => {
+    const off = { steps: [{ id: "b", suppressed: true, task: { type: "vcarve" } }, ...project.steps] } as unknown as Project;
+    expect(fitAloneOnly(null, off, "a")).toBe(false);
+    const bare = { steps: [{ id: "b", task: { type: "vcarve" } }, { id: "a", task: { type: "vcarve" } }] } as unknown as Project;
+    expect(fitAloneOnly(null, bare, "a")).toBe(true);
+    expect(fitAloneOnly(null, bare, "b")).toBe(false);
   });
 });
