@@ -1,7 +1,7 @@
 // A bar held in the chucks' stepped jaws: the one number that says how it lies, the face of the jaws as a picture to tap, what a caliper
 // reads across them with its tick, and the bar between the chucks drawn to scale.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { HeldOn, JawsOnBar, Project } from "../core/types";
 import { barLength, setTailstock, type AxisResult } from "../state/axis";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
@@ -17,6 +17,7 @@ import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
+import { ReachLayer, ReachRow, useReachShown } from "./ReachRow";
 import "./barFields.css";
 import "./jaws.css";
 
@@ -24,7 +25,7 @@ const FACE_NAMES: Record<HeldOn, string> = { tip: "Usual", inner: "Reversed, inn
 
 const hundredth = (v: number) => String(Math.round(v * 100) / 100);
 
-function Picture({ picture, label, className }: { picture: JawPicture; label: string; className: string }) {
+function Picture({ picture, label, className, children }: { picture: JawPicture; label: string; className: string; children?: ReactNode }) {
   const [x, , width] = picture.viewBox;
   return (
     <svg className={`jaw-picture ${className}`} viewBox={picture.viewBox.join(" ")} role="img" aria-label={label}>
@@ -37,6 +38,7 @@ function Picture({ picture, label, className }: { picture: JawPicture; label: st
       {picture.sweeps.map((d) => (
         <path key={d} d={d} className="sweep" />
       ))}
+      {children}
       {picture.walls.map((at) => (
         <line key={at} x1={at} x2={at} y1={picture.viewBox[1]} y2={picture.viewBox[1] + picture.viewBox[3]} className="wall" />
       ))}
@@ -46,7 +48,7 @@ function Picture({ picture, label, className }: { picture: JawPicture; label: st
           <line x1={d.x0} x2={d.x1} y1={d.y} y2={d.y} />
           <line x1={d.x0} x2={d.x0} y1={d.y - 2} y2={d.y + 2} />
           <line x1={d.x1} x2={d.x1} y1={d.y - 2} y2={d.y + 2} />
-          <text x={(d.x0 + d.x1) / 2} y={d.y - 1.5} textAnchor="middle" fontSize={picture.font}>
+          <text x={d.textX ?? (d.x0 + d.x1) / 2} y={d.y - 1.5} textAnchor={d.textX === undefined ? "middle" : "start"} fontSize={picture.font}>
             {d.label}
           </text>
         </g>
@@ -82,6 +84,7 @@ export function JawBar() {
   const asked = useJawsOnBar(project, true);
   const [refused, setRefused] = useState<{ line: string; of: Project } | null>(null);
   const missing = useMissingLine(project, "inChuck");
+  const reach = useReachShown();
 
   const two = inTwoChucks(project);
   const farEnd = farEndOf(project.machine.axis);
@@ -120,6 +123,8 @@ export function JawBar() {
     const input: PictureInput = {
       jaws: of,
       half,
+      // The whole bar is drawn as it lies for the reach shown; a face's picture stays as the jaws grip it.
+      seen: chuckOnly ? undefined : reach.reach?.axisDepth,
       free,
       said: number !== null,
       clearance,
@@ -218,7 +223,11 @@ export function JawBar() {
       )}
       {whole && (
         <>
-          <Picture picture={whole} label={two ? "The bar from the side, between the two chucks" : "The bar from the side, in the chuck's jaws"} className="whole" />
+          <Picture picture={whole} label={two ? "The bar from the side, between the two chucks" : "The bar from the side, in the chuck's jaws"} className="whole">
+            {/* The picture has the jaws' tips at x 0, where the core's first stretch begins. */}
+            <ReachLayer shown={reach} frame={{ originX: -(reach.reach?.stretches[0]?.from ?? 0), kx: 1, axisY: 0, ky: 1, font: whole.font }} />
+          </Picture>
+          <ReachRow shown={reach} />
           <p className="jaw-legend">
             <span>
               <i className="off" />
@@ -232,6 +241,18 @@ export function JawBar() {
               <i className="held" />
               gripped, never cut
             </span>
+            {reach.reach && (
+              <>
+                <span>
+                  <i className="reach" />
+                  how deep this bit cuts
+                </span>
+                <span>
+                  <i className="nocut" />
+                  no cut
+                </span>
+              </>
+            )}
           </p>
           <p className="hint">
             {[

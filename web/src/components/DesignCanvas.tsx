@@ -57,6 +57,7 @@ import { asLiesMatrix, asLiesNote, cutLabel, drawnSide, laidPlace, laidRect, off
 import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
+import { ReachBandsLayer, ReachSwitch, ReachTold, useReach } from "./ReachBands";
 
 /** The ink of the shapes' lines on the stock: dark on a light stock, light on a dark one, whichever stands out more. */
 const INK_DARK = "#3a2c18";
@@ -319,6 +320,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const bringing = useBringAsked(activeStepId);
   const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
   const onEdgePage = edgePicked && !solid;
+  const reach = useReach(!(solid && hasModels) && !onEdgePage);
   const setSolid = (on: boolean) => {
     MODES.forEach((mode) => mode.viewed?.(on));
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });
@@ -1046,6 +1048,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             ))}
           </g>
         )}
+        <ReachBandsLayer reach={reach} design={design} pixel={pixel} laid={laid} pathOf={(id) => paths.find((shape) => shape.id === id)?.d} changing={moving !== undefined} />
         {cuttable.length > 0 && (
           <g className="cuttable" aria-label="The outline that will be cut">
             {cuttable.map((ring, i) => (
@@ -1235,6 +1238,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         <LayersPanel design={design} />
         <PickingFor />
         {asLiesOffered && <ShownAs />}
+        <ReachSwitch reach={reach} />
       </div>
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
@@ -1269,6 +1273,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           {footNote}
         </p>
       )}
+      <ReachTold reach={reach} />
     </div>
     {/* Under the drawing, not under the 3D view that stands in its place. */}
     {!(solid && hasModels) && !onEdgePage && <SideView />}

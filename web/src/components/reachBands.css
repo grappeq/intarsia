@@ -1,0 +1,93 @@
+/* The reach over the flat drawing of a bar: the switch with its line, the bands, and the shapes refused where they lie. */
+.reach-switch {
+  max-width: 100%;
+}
+.reach-switch .picking-for {
+  flex-wrap: wrap;
+}
+.reach-switch select {
+  max-width: 11em;
+  font-size: 12px;
+}
+.reach-tool {
+  color: var(--muted);
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-wrap > .reach-told {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 3px 8px;
+  max-width: min(100%, 34em);
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+/* Above the lines that stand at the foot already. */
+.canvas-wrap > .canvas-readout ~ .reach-told,
+.canvas-wrap > .canvas-side-note ~ .reach-told {
+  bottom: 30px;
+}
+.canvas-wrap > .canvas-readout ~ .canvas-side-note ~ .reach-told {
+  bottom: 60px;
+}
+.reach-told p {
+  margin: 0;
+}
+.reach-told.bad {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+.reach-told.stopped {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn);
+  font-weight: 600;
+}
+.reach-told .help-mark {
+  margin-left: 4px;
+}
+
+.canvas .reach-band.none rect {
+  fill: var(--danger);
+  opacity: 0.3;
+}
+.canvas .reach-band.shallow rect {
+  fill: var(--warn);
+  opacity: 0.25;
+}
+.canvas .reach-band text {
+  font-weight: 600;
+  fill: var(--text);
+  stroke: var(--surface);
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.canvas .reach-band.full text {
+  font-weight: 500;
+  fill: var(--muted);
+}
+.canvas .reach-bands.stopped {
+  opacity: 0.45;
+}
+.canvas .reach-refused-rim {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 6px;
+  vector-effect: non-scaling-stroke;
+}
+/* A red of its own, the material being light in the dark theme too. Whole, so that it is told from the dashed outline of the open step's own shapes under it. */
+.canvas .reach-refused {
+  fill: none;
+  stroke: #b00020;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}

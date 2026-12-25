@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Design, Project } from "../core/types";
 import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
+import { sweepsUnsaid } from "../state/axisScreen";
 import { barStale, mended, setInFarChuck } from "../state/barStale";
 import { barLength, setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
 import { beginStartFace, endStartFace } from "../state/startFace";
@@ -12,10 +13,12 @@ import { fmt } from "../state/model";
 import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
+import { Tip } from "./HelpTip";
 import { JawBar, StaleLine } from "./JawFaces";
 import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
+import { ReachLayer, ReachRow, useReachShown } from "./ReachRow";
 import "./barFields.css";
 import "./jaws.css";
 
@@ -150,10 +153,16 @@ const Rect = ({ box, className }: { box: Box; className: string }) => <rect {...
 function BarSide() {
   const held = useMaterialHeld();
   const { project } = useApp();
-  const picture = held && heldPicture(held, project.base.thickness);
+  const reach = useReachShown();
+  // With a reach shown the bar is drawn as it lies for it, so that the shading starts at its surface.
+  const seen = reach.reach ? 2 * reach.reach.axisDepth : undefined;
+  const picture = held && heldPicture(held, project.base.thickness, seen);
   if (!picture) return null;
+  // Here X 0 of the core, the bar's end in the chuck, is where the bar is drawn from, and its height stands for how far across it is.
+  const frame = { originX: picture.bar.x, kx: picture.bar.width / (held.length ?? 1), axisY: PICTURE.axis, ky: picture.bar.height / (seen ?? held.diameter ?? project.base.thickness), font: 11 };
   const { chuck, jaws, bar, tailstock, secondChuck } = picture;
   return (
+    <>
     <svg className="bar-side" viewBox={`0 0 ${PICTURE.width} ${PICTURE.height}`} role="img" aria-label={barSideLabel(picture)}>
       <Rect box={chuck} className="bar-metal" />
       <Rect box={jaws} className="bar-metal" />
@@ -182,6 +191,7 @@ function BarSide() {
           </text>
         </>
       )}
+      <ReachLayer shown={reach} frame={frame} />
       <line x1={10} y1={PICTURE.axis} x2={PICTURE.width - 10} y2={PICTURE.axis} className="bar-axis" />
       <text x={chuck.x + chuck.width / 2} y={22} textAnchor="middle">
         chuck
@@ -205,6 +215,8 @@ function BarSide() {
         </g>
       ))}
     </svg>
+    <ReachRow shown={reach} />
+    </>
   );
 }
 
@@ -216,6 +228,10 @@ export function BarBelow() {
   const missing = useMissingLine(project, "inChuck");
   const [secondLine, second] = useTried();
   const [staleLine, put] = useTried();
+  const sweepLine = useMissingLine(project, "sweep");
+  const farSweepLine = useMissingLine(project, "farSweep");
+  const unsaid = sweepsUnsaid(project.machine.axis);
+  const why = sweepLine ?? farSweepLine;
   const farEnd = farEndOf(project.machine.axis);
   const far = farEndChoice(farEnd);
   const held = useMaterialHeld();
@@ -256,7 +272,13 @@ export function BarBelow() {
       <StaleLine stale={stale} put={put} />
       <Refused line={held?.swingWarning ?? null} />
       <p className="hint">{barNote(project.base.inChuck)}</p>
-      <p className="hint">No jaw typed: each chuck counts as one cylinder, as wide as its sweep.</p>
+      {unsaid === null ? (
+        <p className="hint">No jaw typed: each chuck counts as one cylinder, as wide as its sweep.</p>
+      ) : (
+        <p className="hint warn bar-line" role="alert">
+          {unsaid} {why && <Tip entry={{ title: "Why", text: why }} />}
+        </p>
+      )}
     </>
   );
 }

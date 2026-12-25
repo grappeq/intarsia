@@ -1734,6 +1734,22 @@ shapes are picked the line under the drawing gives their place from the left and
 they lie. The choice is kept in the browser. Edit shows the drawing as drawn, and so does an
 agent's picture of it.
 
+**The reach over the drawing.** With the material on the 4th axis the flat drawing has a switch,
+**Reach**, off until you turn it on; the choice is kept in the browser. With a step open it draws
+bands across the bar for that step's bit: **no cut** where its middle cannot go, and **to N**
+where it goes no deeper than N mm, less than in the middle. The lines at the foot of the drawing say how far out the bit is
+counted (the most a file lets it), and that N is only the room where the cutting length is not typed.
+While the drawing is edited the bands stay those of the step that was open. The bit is the one the
+bar's picture shows where that is one of the step's own, else the step's first; with several of its
+own, choose one beside the switch, and the picture shows that one too.
+
+A shape of the step that is refused where it lies is outlined, with a short line and how far to
+stick the bit out; the **?** has the whole of it. Every bit of the step is checked. Pockets,
+contours, drillings and facings are marked; chamfers, threads, inlays, a pocket down to the part, a
+pocket that runs past a part's open edge and any step with the bar at another angle than 0 or 180
+are not, and a line says so. The marks are a first look: the step's own check,
+when its file is made, is what holds. Nothing is moved or changed.
+
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
 the size of the material as it lies, and the file's header says the edge too, but the file's name
 carries only the side. **Export** says it under the file ("side 2 · front edge up"). Only the
@@ -1845,6 +1861,9 @@ tailstock** or **Free**, and its words follow what the machine has at the bar's 
 is **In the second chuck** or **Free** with a second chuck there, and **Free end** is **Held** or
 **Free** with nothing there.
 
+With no jaw typed and what a chuck sweeps left empty, the panel says that no step is cut until the
+jaws' steps or the sweeps are typed in the machine's settings; the **?** has the whole line.
+
 With the jaws' steps typed, the bar has one number in place of its length: **Material between the
 chucks**, jaw tip to jaw tip, with a second chuck, and **Sticks out of the jaws** otherwise. What is
 in each chuck is what the jaws let in (to the chuck's face, or reversed to the step the bar ends on),
@@ -1852,6 +1871,17 @@ and the bar's length follows. **How the jaws hold it** is a picture to tap for e
 grip; a bar newly put on the axis starts on the only one that can hold it, else the usual way. Under
 them stand the caliper's readings with their tick, and the bar in the jaws drawn to scale, with the
 walls at the jaws' tips and the line of what the jaws and the chuck sweep.
+
+**How deep a bit cuts.** Under the bar's picture, **Show the reach of** picks one of the project's
+bits; it starts as the first tool of the step last open, else none, and a bit chosen over the
+drawing among a step's own is chosen here too. The picture then shades, from the
+top of the bar down, how deep that bit cuts along the bar, with a number on each stretch, mm, and
+**no cut** where no tool goes. The line under it says the depth in the middle and beside the jaws,
+and how far the bit must stick out to reach the axis everywhere. The depths are counted with the bit
+as far out as a file on this bar lets it (the line says how far), over the bar as no step has cut it.
+The line also says where the cutting edges are what ends a depth, or that their length is not typed.
+It begins with the step and the angle of the bar it is counted for. A rectangular bar is drawn as it
+lies at that angle while a reach is shown.
 
 A change of the machine changes no bar. Where a bar no longer fits it (the far end changed, the
 jaws removed or changed), its panel says so in a line with a button that puts it right and says how

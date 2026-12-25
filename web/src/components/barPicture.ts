@@ -67,12 +67,13 @@ export interface PictureOf {
 }
 
 /**
- * The picture of the bar as the core says it is held, `thickness` being the stock's: null where it is not on the axis or has no length.
+ * The picture of the bar as the core says it is held, `thickness` being the stock's and `seen` how far across it is seen where that
+ * is another lying than the first: null where it is not on the axis or has no length.
  */
-export function heldPicture(held: MaterialHeld, thickness: number): BarPicture | null {
+export function heldPicture(held: MaterialHeld, thickness: number, seen?: number): BarPicture | null {
   if (held.held !== "axis" || held.length == null) return null;
   const far = held.noToolGoes;
-  return barPicture({ length: held.length, inChuck: held.inChuck, across: held.diameter ?? thickness, tailstock: !!far?.tailstock, secondChuck: far?.secondChuck });
+  return barPicture({ length: held.length, inChuck: held.inChuck, across: seen ?? held.diameter ?? thickness, tailstock: !!far?.tailstock, secondChuck: far?.secondChuck });
 }
 
 /**

@@ -20,8 +20,8 @@ export interface JawPicture {
   sweeps: string[];
   /** The walls at the jaws' tips and at the tailstock: x of each. */
   walls: number[];
-  /** A dimension along x at height y, with its words. */
-  dims: { x0: number; x1: number; y: number; label: string }[];
+  /** A dimension along x at height y, with its words: in its middle, or starting at `textX`. */
+  dims: { x0: number; x1: number; y: number; label: string; textX?: number }[];
   /** The words' size, mm of the picture. */
   font: number;
 }
@@ -30,6 +30,8 @@ export interface PictureInput {
   jaws: JawsOnBar;
   /** Half of how far across the side of the bar is that the jaws grip, mm. */
   half: number;
+  /** Half of how far across the bar is seen where it lies for the reach shown, mm; left out, `half`. The jaws grip at `half` still. */
+  seen?: number;
   /** How much of the bar is drawn as it shows: the material between the tips, or what sticks out. */
   free: number;
   /** Whether `free` is the user's number: else it only draws the bar, and is not written beside it. */
@@ -87,6 +89,7 @@ const to1 = (v: number): string => String(Math.round(v * 10) / 10);
 
 export function jawPicture(input: PictureInput): JawPicture {
   const { jaws, half, free, said, clearance, bodyRadius, farEnd, held, tailstockRadius, chuckOnly } = input;
+  const seen = input.seen ?? half;
   const long = faceDepth(jaws);
   const in_ = jaws.mostIn ?? long;
   const two = !chuckOnly && farEnd === "chuck";
@@ -95,7 +98,7 @@ export function jawPicture(input: PictureInput): JawPicture {
   const first = chuckShapes(input, 0, false);
   const second = two ? chuckShapes(input, shown, true) : null;
   const barEnd = two ? shown + in_ : shown;
-  const tallest = Math.max(bodyRadius, half, ...(jaws.chuck ?? []).map((s) => s.radius));
+  const tallest = Math.max(bodyRadius, half, seen, ...(jaws.chuck ?? []).map((s) => s.radius));
   const top = tallest + 3;
   const left = -(long + BODY + 2);
   const right = two ? shown + long + BODY + 2 : tail ? shown + TAIL + 2 : shown + 2;
@@ -107,11 +110,11 @@ export function jawPicture(input: PictureInput): JawPicture {
   if (two) off.push({ x: shown, width: right - shown, y: -top, height: top + tallest, kind: "off" });
   const rects: Shape[] = [
     ...off,
-    { x: -in_, width: barEnd + in_, y: -half, height: 2 * half, kind: "bar" },
+    { x: -in_, width: barEnd + in_, y: -seen, height: 2 * seen, kind: "bar" },
     ...first.rects,
     ...(second?.rects ?? []),
-    { x: -in_, width: in_, y: -half, height: 2 * half, kind: "held" },
-    ...(two ? [{ x: shown, width: in_, y: -half, height: 2 * half, kind: "held" as const }] : []),
+    { x: -in_, width: in_, y: -seen, height: 2 * seen, kind: "held" },
+    ...(two ? [{ x: shown, width: in_, y: -seen, height: 2 * seen, kind: "held" as const }] : []),
   ];
   const paths: JawPicture["paths"] = [];
   if (tail) {
@@ -121,7 +124,8 @@ export function jawPicture(input: PictureInput): JawPicture {
   const dims: JawPicture["dims"] = [];
   if (!chuckOnly) {
     if (said) dims.push({ x0: 0, x1: shown, y: tallest + font * 0.9, label: `${to1(shown)} ${two ? "between the tips" : "sticks out"}` });
-    dims.push({ x0: 0, x1: clearance, y: -(half + 2), label: to1(clearance) });
+    // Too short to hold its words, which in its middle would lie on the tips' dashed line.
+    dims.push({ x0: 0, x1: clearance, y: -(seen + 2), label: to1(clearance), textX: clearance + font * 0.3 });
   }
   return {
     viewBox: [n(left), n(-top - (chuckOnly ? 0 : font)), n(width), n(top + tallest + below + (chuckOnly ? 0 : font))],

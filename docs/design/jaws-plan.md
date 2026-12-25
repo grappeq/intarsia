@@ -58,8 +58,8 @@ move to the back are in `setups-plan.md`.
 | J1 | The jaw, its faces, the housing by stretch, the bed, the tick | built |
 | J2 | The reach: how deep a step's bit cuts along the bar | built |
 | J3 | The 4th axis's settings on the screen, machine and bar | built |
-| J4 | The reach drawn in the bar's side picture | to build |
-| J5 | The reach as bands over the drawing, switched on and off | to build |
+| J4 | The reach drawn in the bar's side picture | built |
+| J5 | The reach as bands over the drawing, switched on and off | built |
 | J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
 
 ## J2 to J5
@@ -87,6 +87,10 @@ move to the back are in `setups-plan.md`.
   with the view and not in the file. For the open step's bit: bands of no cut at the
   tips, shallower bands beside the jaws, each with its depth. A shape deeper than its
   band is outlined as refused, with the step's own line.
+  Built: a switch "Reach" (Off, On) with the drawing's view controls, kept in the browser. The
+  bands are of the open step's first tool, or the one chosen among its own; while the drawing is
+  edited, which closes the step, they stay those of the step that was open. Shapes are marked
+  with the bar at 0 or 180; a chamfer's are not. The bands are where the tool's middle goes.
 
 ## J6, the spindle at the tool's place
 
