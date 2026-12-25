@@ -682,7 +682,7 @@ corner.**
   - Along towards the chuck, X and A together on one line, by the row's stepover a turn.
   - One full turn at the other end; up; back.
 - **A last roughing pass follows the outline** at the finish's allowance, so that the finish
-  meets an even skin on slopes too.
+  meets a like skin on slopes too: 0.2 mm on a cylinder, up to 0.28 square to a slope of 45°.
 - **The angle is called back after each pass** (`Move::Unwind`, at the height of travel), so
   that no number of degrees grows long.
 - **Lines along the bar at locked angles were weighed** for the roughing: about 41 minutes against
@@ -696,6 +696,11 @@ corner.**
 - **Shoulders and grooves**: down along the wall, a full turn at depth, the slide onto the
   axis. **A corner between a slope and a wall** is finished with the middle over the axis for
   the last stretch the rim cannot reach.
+- **The tip of a dome is finished with the middle over the axis too**, by the edge towards the
+  chuck, the mill's middle past the part: with the rim over the axis a button of 0.85 mm stays.
+  The same wherever the rim cannot hold the ridge.
+- **A slope that rises away from the foot of a wall** makes a notch no flat mill reaches to the
+  bottom, over the axis either. What stays there is said as any such place.
 - **A groove as wide as the mill** is one place. **A wider one** is a stretch with two walls.
   **A narrower one is not cut**: the mill stays over it, and the step says where, how wide
   and how deep, unless a later mill of the step takes it. "As wide" has 0.01 mm of slack.
@@ -840,12 +845,17 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
   merged in before it, with the new order after a change of tool.
 - 8b-7 and 8b-8 wait on the mockups; the core's slices do not.
 
+**Built**: 8b-1 in `6e5e03a9`, the module `lathe/`.
+
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.
 
 ## Limits of 8b
 
-- A groove narrower than the narrowest mill is left. Undercuts and hollows are not cut.
+- A hexagon whose corners reach 1.5 mm or less counts as round, by the 0.05 mm of "What counts
+  as round".
+- A groove narrower than the narrowest mill is left. One up to 0.01 mm narrower is cut, up to
+  0.005 into each wall. Undercuts and hollows are not cut.
 - The size hangs on Z0, mm for mm on the radius: twice that on the diameter. There is no field
   to correct it after measuring.
 - How far a thin bar bends under the cut is not worked out. A stretch sticking out more than
