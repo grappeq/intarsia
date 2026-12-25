@@ -9,6 +9,7 @@ import { MissingModel } from "./parts";
 import type { ReadPart } from "./reader";
 import { smallestSaid } from "../state/model";
 import type { GivenPart } from "../core/protocol";
+import type { PartOf } from "./scaledPart";
 
 const placed = (id: number, fingerprint: string, body?: number): PlacedModel => ({ id, fingerprint, name: `${fingerprint}.step`, up: "+z", at: [5, 5], size: [10, 10, 4], ...(body === undefined ? {} : { body }) });
 
@@ -74,7 +75,7 @@ describe("the maps the worker gives the core before the stock", () => {
 /** A page's reader of these parts, counting what it reads; a fingerprint without one is a file that is not here. */
 function reader(parts: Record<string, Partial<ReadPart>>) {
   const reads: string[] = [];
-  const read = async (fingerprint: string) => {
+  const read = async ({ fingerprint }: PartOf) => {
     reads.push(fingerprint);
     const found = parts[fingerprint];
     if (!found) throw new MissingModel(fingerprint);

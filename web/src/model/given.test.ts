@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createGiven, MOST_GIVEN, NOT_GIVEN, withGiven } from "./given";
+import { partName } from "./scaledPart";
 
-const fp = (digit: string) => digit.repeat(64);
+const fp = (digit: string) => partName({ fingerprint: digit.repeat(64) });
 
 describe("the parts the core was given", () => {
-  it("are held by their model's fingerprint, and one that was not given is said not to be", () => {
+  it("are held by their names, and one that was not given is said not to be", () => {
     const given = createGiven<string>();
     given.give(fp("a"), "part a");
     expect(given.of(fp("a"))).toBe("part a");

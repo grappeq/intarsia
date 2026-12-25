@@ -97,9 +97,10 @@ impl PlacedModel {
     }
 }
 
-/// How a part stands before its `turn`, as every key says it: the side up, and
-/// after it the tilt where there is one, to the bit. What tells two tilts
-/// apart in each key and cache.
+/// How a part stands before its `turn`, as every key says it: the side up,
+/// after it the size where it is not the file's (`+z*1.2`), and after that the
+/// tilt where there is one, each to the bit. What tells two tilts, and two
+/// sizes, of a part apart in each key and cache.
 pub(crate) fn said(placed: &PlacedModel) -> String {
     let up = match placed.up {
         Up::PlusZ => "+z",
@@ -109,15 +110,16 @@ pub(crate) fn said(placed: &PlacedModel) -> String {
         Up::PlusX => "+x",
         Up::MinusX => "-x",
     };
+    let up = if placed.scale == 1.0 { up.to_string() } else { format!("{up}*{}", placed.scale) };
     match placed.tilt {
-        None => up.to_string(),
+        None => up,
         // Never "-0".
         Some([x, y]) => format!("{up}~{}~{}", x + 0.0, y + 0.0),
     }
 }
 
 /// Whether `text`, how a part stood as [`said`] says it, is how `placed`
-/// stands, each angle of the tilt within `near` degrees.
+/// stands and as large as it is, each angle of the tilt within `near` degrees.
 pub(crate) fn stands_as(placed: &PlacedModel, text: &str, near: f64) -> bool {
     let bare = said(&PlacedModel { tilt: None, ..placed.clone() });
     let mut parts = text.split('~');
@@ -142,7 +144,7 @@ fn wrapped(degrees: f64) -> f64 {
 /// A number a sum has left a hair from one of six places is that one: turns
 /// there and back end on the numbers they began with, and an angle typed stays
 /// as typed. Any other is as it is, and none is -0.
-fn tidy(value: f64) -> f64 {
+pub(crate) fn tidy(value: f64) -> f64 {
     let near = (value * 1e6).round() / 1e6;
     (if (value - near).abs() < 1e-9 { near } else { value }) + 0.0
 }

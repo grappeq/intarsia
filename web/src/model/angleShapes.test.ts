@@ -40,6 +40,7 @@ import { newStepSide, pickView, shownBy, switchSides } from "./pickingFace";
 import type { PartFace } from "./reader";
 import { angleOfKey, ofShown, slantShown } from "./shapeFaces";
 import { stepWaiting } from "./undersideWaits";
+import { partName } from "./scaledPart";
 
 const square = (x0: number, y0: number, w: number, h: number): Ring => [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]];
 const shape = (key: string, x: number, size = 4, floor = 3): FoundShape => ({ outer: square(x, 0, size, size), holes: [], feature: { model: 1, key, kind: "area", top: floor + 5, floor } });
@@ -247,7 +248,7 @@ describe.skipIf(!built)("a drilling on a part with a flat at 30 degrees, made as
       steps: [turnStep(30)],
       design: { ...design, height: 44, models: [placed] },
     };
-    const look = createAngleKeeper(async (model, now, angle) => calls().modelFeaturesOfAngle(model.fingerprint, model, null, now, angle).shapes);
+    const look = createAngleKeeper(async (model, now, angle) => calls().modelFeaturesOfAngle(partName(model), model, null, now, angle).shapes);
     const keep = () => Promise.all(look(project, (update) => void (project = reducer({ ...initial, ready: true, machine: project.machine!, tools: [drill], project }, { type: "updateProject", update }).project)));
     await keep();
     const hole = project.design!.regions.find((region) => region.feature!.hole && ofShown(region.feature, "a30"))!;

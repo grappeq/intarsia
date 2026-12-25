@@ -1,44 +1,11 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 27,
+  "formatVersion": 28,
   "kind": "project",
   "project": {
     "base": {
       "held": "axis",
-      "heldOn": "inner",
       "inChuck": 15.0,
-      "jawsChecked": {
-        "of": {
-          "at": 20.0,
-          "bar": {
-            "sides": [
-              40.0,
-              6.0
-            ]
-          },
-          "heldOn": "inner",
-          "jaws": {
-            "steps": [
-              {
-                "out": 20.0,
-                "wide": 6.0
-              },
-              {
-                "out": 12.0,
-                "wide": 7.0
-              },
-              {
-                "out": 5.0,
-                "wide": 9.0
-              }
-            ],
-            "thick": 10.0
-          }
-        },
-        "readings": [
-          66.0
-        ]
-      },
       "material": "hardwood",
       "tailstock": true,
       "thickness": 6.0
@@ -108,26 +75,7 @@
     "machine": {
       "axis": {
         "axisBelowTop": 81.0,
-        "jaws": {
-          "steps": [
-            {
-              "out": 20.0,
-              "wide": 6.0
-            },
-            {
-              "out": 12.0,
-              "wide": 7.0
-            },
-            {
-              "out": 5.0,
-              "wide": 9.0
-            }
-          ],
-          "thick": 10.0
-        },
-        "jawsFace": 43.5,
-        "jawsFrom": 2.5,
-        "jawsTo": 25.0
+        "jawsFace": 43.5
       },
       "firstTool": 1,
       "maxRpm": 13000,

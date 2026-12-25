@@ -13,6 +13,7 @@ import type { PlacedModel, Project, StockTimeline } from "../core/types";
 import { bodyRange } from "./bodies";
 import { NOT_GIVEN } from "./given";
 import type { ReadPart } from "./reader";
+import { fileOfName, partName, type PartName, type PartOf } from "./scaledPart";
 
 /** The bits of a snapshot's `againstKinds`, the byte of a thinned cell, as the core packs it. */
 export const AGAINST_BITS = {
@@ -60,7 +61,7 @@ export function giveMaps(
   project: Project,
   core: MapCore,
   given: GivenMaps | undefined,
-  triangles: (fingerprint: string, range: [number, number] | null, part: GivenPart) => Float32Array,
+  triangles: (name: PartName, range: [number, number] | null, part: GivenPart) => Float32Array,
 ): number[] {
   const made: number[] = [];
   const models = project.design?.models ?? [];
@@ -70,7 +71,7 @@ export function giveMaps(
     const handed = given?.parts.find((p) => p.model === id);
     if (handed) {
       try {
-        core.make(triangles(placed.fingerprint, handed.range, handed.part), placed);
+        core.make(triangles(partName(placed), handed.range, handed.part), placed);
         made.push(id);
       } catch {
         // A part with no map: the core keeps why, and says it.
@@ -83,32 +84,32 @@ export function giveMaps(
   return made;
 }
 
-/** The fingerprints of the models whose files could not be read in this visit: not tried again until `forgetUnreadable`. */
-const unreadable = new Set<string>();
+/** The names of the parts whose files could not be read in this visit: not tried again until `forgetUnreadable`. */
+const unreadable = new Set<PartName>();
 
-/** A model's file has been brought: it is read again the next time its part's map is lacking. */
+/** A model's file has been brought: it is read again, for a part of any size, the next time its part's map is lacking. */
 export function forgetUnreadable(fingerprint: string): void {
-  unreadable.delete(fingerprint);
+  for (const name of [...unreadable]) if (fileOfName(name) === fingerprint) unreadable.delete(name);
 }
 
 /**
  * The parts of the models `ids` that can be had, to be handed to the core for their maps, and those whose files are not here:
  * remembered for the visit, so that they are not read again.
  */
-export async function partsForMaps(project: Project, ids: number[], read: (fingerprint: string) => Promise<ReadPart>): Promise<GivenMaps> {
+export async function partsForMaps(project: Project, ids: number[], read: (of: PartOf) => Promise<ReadPart>): Promise<GivenMaps> {
   const given: GivenMaps = { parts: [], missing: [] };
   for (const placed of project.design?.models ?? []) {
     if (!ids.includes(placed.id)) continue;
-    if (unreadable.has(placed.fingerprint)) {
+    if (unreadable.has(partName(placed))) {
       given.missing.push(placed.id);
       continue;
     }
     try {
-      const part = await read(placed.fingerprint);
+      const part = await read(placed);
       given.parts.push({ model: placed.id, range: bodyRange(part, placed.body), part: { triangles: part.triangles, ...(part.faces ? { faces: part.faces } : {}) } });
     } catch {
       // Not here, or not to be read: unchecked, and not read again in this visit.
-      unreadable.add(placed.fingerprint);
+      unreadable.add(partName(placed));
       given.missing.push(placed.id);
     }
   }
@@ -123,7 +124,7 @@ export async function withMaps<T>(
   project: Project,
   lacking: () => Promise<number[]>,
   ask: (given: GivenMaps) => Promise<T>,
-  read: () => Promise<(fingerprint: string) => Promise<ReadPart>>,
+  read: () => Promise<(of: PartOf) => Promise<ReadPart>>,
 ): Promise<T> {
   const once = async () => {
     // Without parts there is nothing to ask the core.

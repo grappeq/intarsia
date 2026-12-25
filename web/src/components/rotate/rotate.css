@@ -46,12 +46,3 @@
   fill: color-mix(in srgb, var(--ring) 16%, transparent);
   pointer-events: none;
 }
-/* A part as it is shown while it is turned. */
-.rotate-shadow {
-  fill: color-mix(in srgb, var(--select) 30%, var(--surface));
-  stroke: var(--select);
-  stroke-width: 3px;
-  vector-effect: non-scaling-stroke;
-  paint-order: stroke;
-  pointer-events: none;
-}

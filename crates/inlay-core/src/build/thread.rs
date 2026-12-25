@@ -651,9 +651,10 @@ fn thread_cut(
         ));
     }
     for (hole, shapes) in &widths {
-        let Some(largest) = thread.largest_bore().filter(|largest| *hole > largest + 1e-9) else {
+        let largest = thread.largest_bore();
+        if *hole <= largest + 1e-9 {
             continue;
-        };
+        }
         let share = ((thread.diameter - hole) / 2.0 / thread.depth()).max(0.0);
         ctx.warnings.push(format!(
             "{}, and {name} wants {} to {} mm: the thread comes out about {} as deep as it should.",

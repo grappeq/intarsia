@@ -1,4 +1,4 @@
-//! The jaws in the project's file, version 27: read, written back, refused in
+//! The jaws in the project's file, version 28: read, written back, refused in
 //! words, and what an older file becomes.
 
 use serde_json::{json, Value};
@@ -30,37 +30,37 @@ fn file(p: &Project) -> Value {
 #[test]
 #[ignore]
 fn write_the_jaws_fixture() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project-v27-jaws.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project-v28-jaws.json");
     std::fs::write(path, project_to_file_json(&sample_with_jaws())).unwrap();
 }
 
-/// Version 27 holds the jaws. A version 26 file becomes the same but for the
+/// Version 28 holds the jaws. A version 27 file becomes the same but for the
 /// version, and says nothing of them. To renumber it, rename the fixtures and
 /// the numbers here.
 #[test]
-fn version_27_fixtures_load_and_are_what_version_26_becomes() {
+fn version_28_fixtures_load_and_are_what_version_27_becomes() {
     macro_rules! both {
         ($($name:literal)*) => {
             [$((
+                include_str!(concat!("../../../tests/fixtures/project-v28", $name, ".json")),
                 include_str!(concat!("../../../tests/fixtures/project-v27", $name, ".json")),
-                include_str!(concat!("../../../tests/fixtures/project-v26", $name, ".json")),
             )),*]
         };
     }
-    for (v27, v26) in both!("" "-axis" "-bottom-shapes" "-depths" "-hole-tabs" "-levels" "-locate" "-model" "-model-shapes" "-partial-edges" "-plain-edges" "-quarter-turns" "-tabs" "-threads" "-to-model" "-turns" "-typed-ends" "-widths") {
-        assert_eq!(v26.replace("\"formatVersion\": 26", "\"formatVersion\": 27"), v27);
-        let project = project_from_file_json(v27).unwrap();
-        assert_eq!(project_from_file_json(v26).unwrap(), project);
-        assert_eq!(project_to_file_json(&project).trim(), v27.trim());
+    for (v28, v27) in both!("" "-axis" "-bottom-shapes" "-depths" "-hole-tabs" "-levels" "-locate" "-model" "-model-shapes" "-partial-edges" "-plain-edges" "-quarter-turns" "-scale" "-tabs" "-threads" "-tilt" "-to-model" "-turns" "-typed-ends" "-widths") {
+        assert_eq!(v27.replace("\"formatVersion\": 27", "\"formatVersion\": 28"), v28);
+        let project = project_from_file_json(v28).unwrap();
+        assert_eq!(project_from_file_json(v27).unwrap(), project);
+        assert_eq!(project_to_file_json(&project).trim(), v28.trim());
         for word in ["jaws\"", "\"jawsFrom\"", "\"jawsTo\"", "\"heldOn\"", "\"jawsChecked\""] {
-            assert!(!v27.contains(word), "{word}");
+            assert!(!v28.contains(word), "{word}");
         }
     }
-    let v27 = include_str!("../../../tests/fixtures/project-v27-jaws.json");
-    let project = project_from_file_json(v27).unwrap();
+    let v28 = include_str!("../../../tests/fixtures/project-v28-jaws.json");
+    let project = project_from_file_json(v28).unwrap();
     assert_eq!(project, sample_with_jaws());
-    assert_eq!(project_to_file_json(&project).trim(), v27.trim());
-    assert_eq!(PROJECT_FORMAT_VERSION, 27);
+    assert_eq!(project_to_file_json(&project).trim(), v28.trim());
+    assert_eq!(PROJECT_FORMAT_VERSION, 28);
 }
 
 #[test]

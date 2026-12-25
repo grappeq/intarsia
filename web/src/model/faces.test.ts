@@ -173,7 +173,7 @@ describe("a kept part whose faces do not fit", () => {
     const kept = { triangles: new Float32Array(point.triangles * 9), size: [60, 40, 10], bodies: 1, kinds: {}, faces: past };
     const read = vi.fn();
     const partOf = createParts(read, async () => new Uint8Array(1), { get: async () => kept as never, put: async () => undefined });
-    const part = await partOf("a".repeat(64));
+    const part = await partOf({ fingerprint: "a".repeat(64) });
     expect(read).not.toHaveBeenCalled();
     expect(part.faces).toBeUndefined();
     expect(part.facesSetAside).toBe(true);
@@ -184,7 +184,7 @@ describe("a kept part whose faces do not fit", () => {
     past[0].meets = [99];
     const putted: unknown[] = [];
     const partOf = createParts(async () => ({ triangles: new Float32Array(point.triangles * 9), size: [60, 40, 10], bodies: 1, kinds: {}, faces: past }) as never, async () => new Uint8Array(1), { get: async () => undefined, put: async (_f, p) => void putted.push(p) });
-    const part = await partOf("a".repeat(64));
+    const part = await partOf({ fingerprint: "a".repeat(64) });
     expect(part.facesSetAside).toBe(true);
     expect((putted[0] as { faces?: unknown }).faces).toBeUndefined();
   });

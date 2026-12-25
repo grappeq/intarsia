@@ -15,12 +15,13 @@
 //! `a30:area@13.00,7.00,3.50/up+z,0,0,4.5,-7.794`
 //!
 //! which side of the file is up, and after it the tilt of a tilted part
-//! (`+z~30~20`), how far the part is turned in its place,
+//! (`+z~30~20`) or the size of a part that is not as large as in its file
+//! (`+z*1.2`), how far the part is turned in its place,
 //! degrees, and where the lowest corner of its own box is in the same axes as
 //! the point, mm. None of it changes as the part is moved or lifted, nor as the
 //! bar is changed, so that a step keeps its shapes when they are written anew.
 //!
-//! **What follows from it** ([`is_there`]): the side up, the tilt and the turn are the
+//! **What follows from it** ([`is_there`]): the side up, the size, the tilt and the turn are the
 //! part's or are not, exactly. The placing says where the corner is in the bar,
 //! the bar and the angle where that is on the page and how high, and the point
 //! is as far from it as the key says. So all of the place is pinned by any one
@@ -51,6 +52,18 @@ pub(super) fn said(placed: &PlacedModel, corner: [f64; 3]) -> String {
     // Never "-0".
     let [x, y, z] = corner.map(|v| super::said((v * 1000.0).round() / 1000.0 + 0.0));
     format!("{STANDS}{},{},{x},{y},{z}", crate::tilt::said(placed), placed.turn.rem_euclid(360.0))
+}
+
+/// `piece`, what a key says of how its part stood without the `/` before it,
+/// once the part is `by` times as large and placed as `after`: its corner is
+/// as much further from where the file's axes begin. As it is where it does
+/// not say it as [`said`] does.
+pub(crate) fn stands_scaled(piece: &str, by: f64, after: &PlacedModel) -> String {
+    let read = piece.split_once(',').and_then(|(_, rest)| numbers::<4>(rest));
+    read.map_or(piece.to_string(), |[turn, x, y, z]| {
+        let stood = PlacedModel { turn, ..after.clone() };
+        said(&stood, [x, y, z].map(|v| v * by))[1..].to_string()
+    })
 }
 
 /// `key` as `features` gives it with `stands` after what it says of the

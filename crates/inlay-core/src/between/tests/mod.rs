@@ -80,6 +80,7 @@ fn placed(id: u32, at: [f64; 2], size: [f64; 3]) -> PlacedModel {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at,
         lift: 0.0,

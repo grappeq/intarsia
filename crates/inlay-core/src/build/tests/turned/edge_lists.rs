@@ -20,7 +20,7 @@ use crate::turn::{Axis, Face};
 /// The block turned in its place by `turn` degrees, its box's lower left
 /// corner at `at`, lifted as in [`super::through_a_list`].
 pub(super) fn turned_block(turn: f64, at: [f64; 2]) -> PlacedModel {
-    let placing = PlacedModel { id: 1, fingerprint: "5".repeat(64), name: "block.step".into(), body: None, up: Up::PlusZ, tilt: None, turn, at, lift: LIFT, size: [1.0; 3] };
+    let placing = PlacedModel { id: 1, fingerprint: "5".repeat(64), name: "block.step".into(), body: None, up: Up::PlusZ, tilt: None, scale: 1.0, turn, at, lift: LIFT, size: [1.0; 3] };
     crate::parts::sized(&block(), &placing)
 }
 

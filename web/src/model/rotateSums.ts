@@ -141,13 +141,13 @@ export function hullOf(points: P2[]): P2[] {
 /**
  * A part seen from above while it is turned, as a path of the drawing: its triangles (`at` where they lie) turned by `q` about
  * `pivot`, each wound one way so that together they fill its shadow; or for a part of many triangles the hull of its points.
- * `height` is the stock's, for the drawing's Y that runs down.
+ * `height` is the stock's, for the drawing's Y that runs down. With `scale` it is that many times as large, about the pivot.
  */
-export function shadowPath(triangles: ArrayLike<number>, at: V3, q: Quat, pivot: V3, height: number): string {
+export function shadowPath(triangles: ArrayLike<number>, at: V3, q: Quat, pivot: V3, height: number, scale = 1): string {
   const points: P2[] = [];
   for (let i = 0; i + 2 < triangles.length; i += 3) {
     const [x, y] = about(q, pivot, [triangles[i] + at[0], triangles[i + 1] + at[1], triangles[i + 2] + at[2]]);
-    points.push([x, height - y]);
+    points.push([pivot[0] + (x - pivot[0]) * scale, height - (pivot[1] + (y - pivot[1]) * scale)]);
   }
   const ring = (list: P2[]) => `M${list.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join("L")}Z`;
   if (points.length / 3 > HULL_TRIANGLES) return ring(hullOf(points));

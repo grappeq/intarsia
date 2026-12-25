@@ -193,6 +193,7 @@ fn a_part_is_not_checked_on_an_edge_and_says_so() {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at: [20.0, 10.0],
         lift: 0.0,

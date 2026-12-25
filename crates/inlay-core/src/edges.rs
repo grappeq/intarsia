@@ -1894,6 +1894,7 @@ pub(crate) mod tests {
             body: None,
             up,
             tilt: None,
+            scale: 1.0,
             turn,
             at,
             lift,

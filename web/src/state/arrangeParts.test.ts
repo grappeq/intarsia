@@ -22,8 +22,8 @@ import {
   partBox,
   turnSelection,
   KEEP_ONLY_DRAWN,
-  KEEPS_SIZE,
-  KEEPS_SIZE_AND_HAND,
+  NOT_MIRRORED,
+  SCALE_ONE_PART,
   LAYER_DRAWN,
   NO_PART,
   NOT_READ,
@@ -284,11 +284,18 @@ describe("what a part in the selection greys", () => {
     expect(partGreyed(2, 0)).toEqual({ size: null, mirror: null, keep: null, toLayer: null, turnXY: NO_PART, align: NO_PART });
   });
 
-  it("greys size, mirror and Keep only with a part, and says why", () => {
+  it("lets one part alone be scaled, once its file is read and its shapes are written", () => {
+    expect(partGreyed(0, 1).size).toBeNull();
+    expect(partGreyed(0, 1, { read: false, writing: false }).size).toBe(NOT_READ);
+    expect(partGreyed(0, 1, { read: true, writing: true }).size).toBe(WRITING);
+    expect(partGreyed(0, 2).size).toBe(SCALE_ONE_PART);
+    expect(partGreyed(1, 1).size).toBe(SCALE_ONE_PART);
+    expect(SCALE_ONE_PART).toBe("Scale one part at a time");
+  });
+
+  it("greys mirror and Keep only with a part, and says why", () => {
     const greyed = partGreyed(0, 1);
-    expect(greyed.size).toBe(KEEPS_SIZE);
-    expect(KEEPS_SIZE).toBe("A part keeps its size");
-    expect(greyed.mirror).toBe(KEEPS_SIZE_AND_HAND);
+    expect(greyed.mirror).toBe(NOT_MIRRORED);
     expect(greyed.keep).toBe(KEEP_ONLY_DRAWN);
     expect(KEEP_ONLY_DRAWN).toBe("Keep only is for drawn shapes");
     expect(greyed.align).toBeNull();

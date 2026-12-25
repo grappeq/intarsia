@@ -16,7 +16,7 @@ vi.mock("../model/live", () => ({
   featuresOf: async (_part: unknown, model: PlacedModel) => shapesFor(model),
   // The model whose fingerprint is all c is a file of three bodies: a plate 80 by 60 by 12, a pin 10 by 10 by 30 and a strip 40 by
   // 5 by 2, each one triangle that spans its box. Any other model is not kept.
-  partOf: async (fingerprint: string) => {
+  partOf: async ({ fingerprint }: { fingerprint: string }) => {
     if (fingerprint !== "c".repeat(64)) throw new Error("This model is not kept in this browser.");
     const spanning = (low: number[], high: number[]) => [...low, high[0], low[1], low[2], ...high];
     return { triangles: new Float32Array([...spanning([0, 0, 0], [80, 60, 12]), ...spanning([100, 0, 0], [110, 10, 30]), ...spanning([0, 70, 0], [40, 75, 2])]), size: [110, 75, 30], bodies: 3, kinds: {}, starts: [0, 1, 2] };

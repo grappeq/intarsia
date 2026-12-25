@@ -40,6 +40,7 @@ import { blockPart } from "./edgeMesh";
 import { levelsOf } from "./levels";
 import type { PartFace } from "./reader";
 import { ofShown } from "./shapeFaces";
+import { partName } from "./scaledPart";
 
 // A block 30 by 20 by 10, tipped 30 degrees back in its file: its flat is up with the bar turned to 30.
 const [c, s] = [Math.cos(Math.PI / 6), 0.5];
@@ -78,7 +79,7 @@ describe.skipIf(!built)("a pocket in a flat at 30 degrees, picked on the page of
   const written = async (of: typeof POCKETED) => {
     let project = start;
     const calls = createAngleCalls(wasm, () => null, () => ({ part: of, setAside: false }));
-    const look = createAngleKeeper(async (model, now, angle) => calls.modelFeaturesOfAngle(model.fingerprint, model, null, now, angle).shapes);
+    const look = createAngleKeeper(async (model, now, angle) => calls.modelFeaturesOfAngle(partName(model), model, null, now, angle).shapes);
     await Promise.all(look(project, (update) => void (project = update(project))));
     return project;
   };

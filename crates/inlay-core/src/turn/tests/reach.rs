@@ -46,7 +46,7 @@ fn with_faces(runs: Vec<Vec<Triangle>>) -> (Vec<Triangle>, Vec<PartFace>) {
 fn turned(part: &[Triangle], lift: f64) -> Project {
     let mut p = board(vec![pocket("a", 0, 1.0), turn("t", Axis::Y)]);
     p.base.thickness = 12.0;
-    let placing = PlacedModel { id: 1, fingerprint: "5".repeat(64), name: "part".into(), body: None, up: Up::PlusZ, tilt: None, turn: 0.0, at: [10.0, 10.0], lift: 0.0, size: [1.0; 3] };
+    let placing = PlacedModel { id: 1, fingerprint: "5".repeat(64), name: "part".into(), body: None, up: Up::PlusZ, tilt: None, scale: 1.0, turn: 0.0, at: [10.0, 10.0], lift: 0.0, size: [1.0; 3] };
     let mut placed = crate::parts::sized(part, &placing);
     placed.lift = lift;
     p.design.as_mut().unwrap().models = vec![placed];

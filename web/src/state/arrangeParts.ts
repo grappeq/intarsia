@@ -391,8 +391,8 @@ export function selectionWords(design: Design, shapes: readonly number[], parts:
 }
 
 /** Why a tool is greyed while a part is in the selection: what it is not for. */
-export const KEEPS_SIZE = "A part keeps its size";
-export const KEEPS_SIZE_AND_HAND = "A part keeps its size and its hand";
+export const SCALE_ONE_PART = "Scale one part at a time";
+export const NOT_MIRRORED = "A part cannot be mirrored";
 export const KEEP_ONLY_DRAWN = "Keep only is for drawn shapes";
 export const LAYER_DRAWN = "A part stays on its own layer: Move to layer is for drawn shapes";
 export const NO_PART = "For a part: select one";
@@ -405,7 +405,7 @@ export const TALLER = "Taller than the material";
 
 /** The tools of the bar that a part in the selection greys, each with why; null where it does not. */
 export interface PartGreyed {
-  /** The Scale mode: a part's size is only shown there. */
+  /** The Scale mode's fields and handle: for one part alone, as `turnXY`. */
   size: string | null;
   mirror: string | null;
   keep: string | null;
@@ -419,12 +419,13 @@ export interface PartGreyed {
 /** What a selection greys of the bar: `shapes` drawn shapes and `parts` parts; for one part alone, whether its file is read and its shapes are being written. */
 export function partGreyed(shapes: number, parts: number, one: { read: boolean; writing: boolean } = { read: true, writing: false }): PartGreyed {
   const part = parts > 0;
+  const waits = one.writing ? WRITING : !one.read ? NOT_READ : null;
   return {
-    size: part ? KEEPS_SIZE : null,
-    mirror: part ? KEEPS_SIZE_AND_HAND : null,
+    size: !part ? null : parts > 1 || shapes > 0 ? SCALE_ONE_PART : waits,
+    mirror: part ? NOT_MIRRORED : null,
     keep: part ? KEEP_ONLY_DRAWN : null,
     toLayer: part && shapes === 0 ? LAYER_DRAWN : null,
-    turnXY: !part ? NO_PART : parts > 1 ? ONE_PART : shapes > 0 ? NOT_WITH_DRAWN : one.writing ? WRITING : !one.read ? NOT_READ : null,
+    turnXY: !part ? NO_PART : parts > 1 ? ONE_PART : shapes > 0 ? NOT_WITH_DRAWN : waits,
     align: part ? null : NO_PART,
   };
 }

@@ -1,24 +1,46 @@
 // What the Scale mode keeps, which the toolbar, the drawing and the 3D view all read: whether the proportions are kept, the size
-// that 100 % is, and the stretch that is being shown before it is made. Which mode is on is `editMode.ts`'s.
+// that 100 % is, the stretch that is being shown before it is made, and of a part the numbers typed and not yet made and why the last
+// one was not. Which mode is on is `editMode.ts`'s.
 
 import { useSyncExternalStore } from "react";
-import type { DesignRegion } from "../core/types";
+import type { DesignRegion, PlacedModel } from "../core/types";
 import { onlyStretched } from "../model/onlyStretched";
-import type { Box, HandleId, Pair, Place } from "../model/scaleSums";
+import { scaleOf } from "../model/scaledPart";
+import type { Box, Field, HandleId, Pair, Place } from "../model/scaleSums";
+import type { V3 } from "../model/turnRings";
 import { editMode, whenModeChanges, whenProjectChanges } from "./editMode";
 
-/** A stretch shown and not yet made: a handle is dragged. */
+/** The part that is being scaled, as it was. */
+export interface PartHeld {
+  id: number;
+  /** Its scale, by which it is known to be still as it was. */
+  was: number;
+  pivot: V3;
+  /** How far its bottom was off the stock's, mm. */
+  lift: number;
+}
+
+/** A stretch shown and not yet made: a handle is dragged, or a part waits for the core. */
 export interface ScalePreview {
   shapes: readonly number[];
+  /** The one part scaled, in place of shapes. */
+  part?: PartHeld;
   /** The frame as the drag began. */
   box: Box;
   anchor: Pair;
   fx: number;
   fy: number;
-  handle: HandleId;
-  /** Where the handle dragged lies, which it keeps meanwhile. */
-  place: Place;
+  /** The handle dragged and where it lies, which it keeps meanwhile; null once it is let go of and while a typed size is made. */
+  handle: HandleId | null;
+  place: Place | null;
   label: string;
+}
+
+/** A size typed for a part and not yet made or refused, for what `key` names, and the scale it comes to. */
+export interface AskedSize {
+  key: string;
+  field: Field;
+  scale: number;
 }
 
 export interface ScaleState {
@@ -27,9 +49,19 @@ export interface ScaleState {
   preview: ScalePreview | null;
   /** Counts the typed numbers, so that a field then shows what holds. */
   revision: number;
+  /** How the last preview of a part ended: "back" puts it where it was, "kept" leaves it, the change having been made. */
+  ended: "back" | "kept";
+  /** The sizes typed for a part, oldest first: what the fields show meanwhile. */
+  asked: readonly AskedSize[];
+  /** How many typed sizes of a part each field has had made or refused: it then shows what holds. */
+  settled: Record<Field, number>;
+  /** Why the last scaling of what `key` names was not made. */
+  fault: { key: string; text: string } | null;
 }
 
-let state: ScaleState = { linked: true, preview: null, revision: 0 };
+const NONE: Record<Field, number> = { w: 0, h: 0, percent: 0 };
+
+let state: ScaleState = { linked: true, preview: null, revision: 0, ended: "kept", asked: [], settled: NONE, fault: null };
 const listeners = new Set<() => void>();
 
 export const scaleState = (): ScaleState => state;
@@ -55,9 +87,31 @@ export const setScalePreview = (preview: ScalePreview): void => {
   if (editMode() === "scale") set({ preview });
 };
 
-export const endScalePreview = (): void => {
-  if (state.preview) set({ preview: null });
+export const endScalePreview = (ended: "back" | "kept" = "back"): void => {
+  if (state.preview) set({ preview: null, ended });
 };
+
+/** The preview as `models` lie now: none of a part that has been made another size or taken away since, which is drawn as it is. */
+export function previewNow(models: readonly PlacedModel[] | undefined): ScalePreview | null {
+  const { preview } = state;
+  if (!preview?.part) return preview;
+  const { id, was } = preview.part;
+  return models?.some((model) => model.id === id && scaleOf(model) === was) ? preview : null;
+}
+
+export const askSize = (asked: AskedSize): void => set({ asked: [...state.asked, asked], fault: null });
+
+/** The oldest size typed has been made or refused. */
+export function settleSize(field: Field): void {
+  set({ asked: state.asked.slice(1), settled: { ...state.settled, [field]: state.settled[field] + 1 } });
+}
+
+export const setScaleFault = (fault: { key: string; text: string } | null): void => {
+  if (fault !== state.fault) set({ fault });
+};
+
+/** Forgets what was asked, for the tests. */
+export const forgetSizes = (): void => set({ asked: [], settled: NONE, fault: null });
 
 // The size 100 % is: that of the selection when the mode was turned on, or when the selection or the shapes themselves last changed.
 // Moved or scaled, they are the same shapes; turned or mirrored, or an undo of it, they are others, and start from how they are.
@@ -81,9 +135,10 @@ whenModeChanges((was, now) => {
   if (was !== "scale" && now !== "scale") return;
   forgetBase();
   endScalePreview();
+  setScaleFault(null);
 });
 
 whenProjectChanges(() => {
   forgetBase();
-  set({ linked: true, preview: null });
+  set({ linked: true, preview: null, fault: null });
 });

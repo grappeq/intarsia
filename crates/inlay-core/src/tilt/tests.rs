@@ -17,7 +17,7 @@ use crate::turn::{Axis, Face, Lie, Turn};
 mod leaning;
 
 fn part_of(triangles: &[Triangle], up: Up, tilt: Option<[f64; 2]>, turn: f64) -> PlacedModel {
-    let placed = PlacedModel { id: 1, fingerprint: "7".repeat(64), name: "bracket".into(), body: None, up, tilt, turn, at: [12.5, 9.25], lift: 3.0, size: [1.0; 3] };
+    let placed = PlacedModel { id: 1, fingerprint: "7".repeat(64), name: "bracket".into(), body: None, up, tilt, scale: 1.0, turn, at: [12.5, 9.25], lift: 3.0, size: [1.0; 3] };
     sized(triangles, &placed)
 }
 
@@ -171,9 +171,8 @@ fn sample_with_tilt() -> Project {
 }
 
 /// Version 26 holds a tilted part. A version 25 file becomes the same but for
-/// the version, and says nothing of a tilt. The one test of this version's
-/// fixtures: to renumber it, rename the fixtures and the numbers here.
-/// It is written back as it was but for the version of now.
+/// the version, and says nothing of a tilt. It is written back as it was but
+/// for the version of now.
 #[test]
 fn version_26_fixtures_load_and_are_what_version_25_becomes() {
     macro_rules! both {

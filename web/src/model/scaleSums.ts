@@ -3,6 +3,7 @@
 
 import type { Rect } from "./rect";
 import type { Spot } from "./turnAngles";
+import type { V3 } from "./turnRings";
 
 /** The handle of the width, of the height, or of both: the one handle while the proportions are kept, the corner while not. */
 export type HandleId = "x" | "y" | "both";
@@ -104,13 +105,15 @@ export interface DragOf {
   size: Pair;
   base: Pair;
   anchor: Pair;
+  /** The least and the most percentage, where there are any: a part's. In place of the least side. */
+  limits?: Pair;
 }
 
 /**
  * What a handle dragged by `by` mm stretches by. The far corner goes with the pointer, wherever the handle had to be put. `by` null
  * is a drag that is where it began, which changes nothing.
  */
-export function dragged({ id, linked, size, base, anchor }: DragOf, by: Pair | null, keys: { shift?: boolean; ctrl?: boolean }): Stretch {
+export function dragged({ id, linked, size, base, anchor, limits }: DragOf, by: Pair | null, keys: { shift?: boolean; ctrl?: boolean }): Stretch {
   const far = farOf(anchor);
   const arm = [0, 1].map((i) => (has(size[i]) ? (far[i] - anchor[i]) * size[i] : 0));
   if (linked) {
@@ -118,7 +121,8 @@ export function dragged({ id, linked, size, base, anchor }: DragOf, by: Pair | n
     const now = has(base[side]) ? (size[side] / base[side]) * 100 : 100;
     if (!by) return { fx: 1, fy: 1, label: `${minus(now)}%` };
     const raw = 1 + (by[0] * arm[0] + by[1] * arm[1]) / (arm[0] ** 2 + arm[1] ** 2);
-    const f = Math.max(floorFactor(size[0], base[0]), floorFactor(size[1], base[1]), step(Math.max(0.1, raw * now), now, 100, keys) / now);
+    const to = step(Math.max(0.1, raw * now), now, 100, keys);
+    const f = limits ? Math.min(limits[1], Math.max(limits[0], to)) / now : Math.max(floorFactor(size[0], base[0]), floorFactor(size[1], base[1]), to / now);
     return { fx: f, fy: f, label: `${minus(f * now)}%` };
   }
   const axes = (id === "x" ? [0] : id === "y" ? [1] : [0, 1]).filter((i) => has(size[i]));
@@ -138,6 +142,15 @@ export const stretchedBox = (box: Box, anchor: Pair, fx: number, fy: number): Bo
   width: box.width * fx,
   height: box.height * fy,
 });
+
+/**
+ * Where a point of a part lies once the part is `f` times as large about `pivot`, as the core places it: one that stands on the
+ * stock's bottom stands on it still, and none goes below it. `lift` is how far its bottom was off the stock's.
+ */
+export function grownAbout([x, y, z]: V3, pivot: V3, f: number, lift: number): V3 {
+  const bottom = lift <= FLAT ? lift : Math.max(0, pivot[2] + (lift - pivot[2]) * f);
+  return [pivot[0] + (x - pivot[0]) * f, pivot[1] + (y - pivot[1]) * f, bottom + (z - lift) * f];
+}
 
 /** How far outside the frame a handle's middle lies, and how near two of them may come, in pixels of the screen. */
 const OUT = 17;

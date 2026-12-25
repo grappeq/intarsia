@@ -21,6 +21,7 @@ import { slantDrawn } from "../model/axisView";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
 import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
+import { partName } from "../model/scaledPart";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
@@ -174,7 +175,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     regionsOf: (id) => lied.filter((region) => region.feature?.model === id),
     facesOf: (id) => {
       const model = models.find((one) => one.id === id);
-      const part = model && read.get(model.fingerprint);
+      const part = model && read.get(partName(model));
       if (!model || !part) return undefined;
       try {
         return facesOfMesh(part, model.body);
@@ -185,7 +186,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     allRegions: lied,
     fileOf: (id) => {
       const model = models.find((one) => one.id === id);
-      const part = model && read.get(model.fingerprint);
+      const part = model && read.get(partName(model));
       return model && part ? { part, body: model.body } : undefined;
     },
     thickness,

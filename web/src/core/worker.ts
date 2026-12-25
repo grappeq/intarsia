@@ -10,6 +10,7 @@ import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
 import { createGiven } from "../model/given";
 import { giveBuildParts } from "../model/buildParts";
 import { giveMaps, snapshotsOf, type TimelineSnapshots } from "../model/maps";
+import type { PartName } from "../model/scaledPart";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
 import type { FoundShape } from "./types";
 
@@ -42,16 +43,16 @@ const ready = init().then(() => {
 const given = createGiven<GivenPart>();
 
 /** The part a question is about, held or given: all of it, or the triangles `range` names with their faces. */
-function asked(fingerprint: string, range: [number, number] | null, part?: GivenPart): Handed {
-  return partInRange(given.of(fingerprint, part), range);
+function asked(name: PartName, range: [number, number] | null, part?: GivenPart): Handed {
+  return partInRange(given.of(name, part), range);
 }
 
 /** The triangles a question that needs no faces is about: those of the part held or given, all of them or the ones `range` names. */
-const trianglesAsked = (fingerprint: string, range: [number, number] | null, part?: GivenPart): Float32Array => rangeOf(given.of(fingerprint, part).triangles, range);
+const trianglesAsked = (name: PartName, range: [number, number] | null, part?: GivenPart): Float32Array => rangeOf(given.of(name, part).triangles, range);
 
 /** The parts of the project that a build of its files needs, given to the core before the call that builds: those of `stepId`'s build where the call builds that one step. */
 function giveParts(project: Parameters<CoreApi["previewPart"]>[0], given: Parameters<CoreApi["previewPart"]>[3], stepId?: string): void {
-  giveBuildParts(project, wasm as unknown as Parameters<typeof giveBuildParts>[1], given, (fingerprint, range, part) => trianglesAsked(fingerprint, range, part), stepId);
+  giveBuildParts(project, wasm as unknown as Parameters<typeof giveBuildParts>[1], given, (name, range, part) => trianglesAsked(name, range, part), stepId);
 }
 
 /**
@@ -75,32 +76,35 @@ const api: CoreApi = {
   modelFingerprint: (bytes) => wasm.modelFingerprint(bytes),
   modelChecks: (project) => JSON.parse(wasm.modelChecks(JSON.stringify(project))),
   // The outline and the triangles need no faces, and are had whatever the faces are.
-  modelOutline: (fingerprint, placed, range, part) => JSON.parse(wasm.modelOutline(trianglesAsked(fingerprint, range, part), JSON.stringify(placed))),
-  modelMesh: (fingerprint, placed, range, part) => wasm.modelMesh(trianglesAsked(fingerprint, range, part), JSON.stringify(placed)),
-  modelFeatures: (fingerprint, placed, range, part) => {
-    const { triangles, faces } = asked(fingerprint, range, part).part;
+  modelOutline: (name, placed, range, part) => JSON.parse(wasm.modelOutline(trianglesAsked(name, range, part), JSON.stringify(placed))),
+  modelMesh: (name, placed, range, part) => wasm.modelMesh(trianglesAsked(name, range, part), JSON.stringify(placed)),
+  modelFeatures: (name, placed, range, part) => {
+    const { triangles, faces } = asked(name, range, part).part;
     // The faces tell the core's round holes apart by how they end. A part read before the reader gave faces has none.
     return JSON.parse(wasm.modelFeatures(triangles, JSON.stringify(placed), faces ? JSON.stringify(faces) : null));
   },
-  modelFeaturesNoted: (fingerprint, placed, range, part) => {
-    const handed = asked(fingerprint, range, part);
+  modelFeaturesNoted: (name, placed, range, part) => {
+    const handed = asked(name, range, part);
     const { triangles, faces } = handed.part;
     const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesNoted(triangles, JSON.stringify(placed), faces ? JSON.stringify(faces) : null));
     // Faces left out as not fitting the body's triangles: said, as the core says it of faces it sets aside.
     return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
   },
-  modelFeaturesOfFace: (fingerprint, placed, range, project, face, part) => {
-    const handed = asked(fingerprint, range, part);
+  modelFeaturesOfFace: (name, placed, range, project, face, part) => {
+    const handed = asked(name, range, part);
     const { triangles, faces } = handed.part;
     const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesOfFace(triangles, JSON.stringify(placed), faces ? JSON.stringify(faces) : null, JSON.stringify(project), face));
     return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
   },
-  modelUnreached: (fingerprint, range, project, modelId, part) => {
-    const { triangles, faces } = asked(fingerprint, range, part).part;
+  modelUnreached: (name, range, project, modelId, part) => {
+    const { triangles, faces } = asked(name, range, part).part;
     return JSON.parse(wasm.modelUnreached(triangles, faces ? JSON.stringify(faces) : null, JSON.stringify(project), modelId));
   },
-  modelTurned: (fingerprint, placed, range, angles, about, stands, part) =>
-    JSON.parse(wasm.modelTurned(trianglesAsked(fingerprint, range, part), JSON.stringify(placed), JSON.stringify(angles), JSON.stringify(about), stands)),
+  modelTurned: (name, placed, range, angles, about, stands, part) =>
+    JSON.parse(wasm.modelTurned(trianglesAsked(name, range, part), JSON.stringify(placed), JSON.stringify(angles), JSON.stringify(about), stands)),
+  modelScaled: (before, after, placed, scale, about, stands) => JSON.parse(wasm.modelScaled(before, after, JSON.stringify(placed), scale, JSON.stringify(about), stands)),
+  matchScaled: (project, old, found, before, after, from, to) =>
+    JSON.parse(wasm.matchScaled(JSON.stringify(project), JSON.stringify(old), JSON.stringify(found), JSON.stringify(before), JSON.stringify(after), JSON.stringify(from), JSON.stringify(to))),
   modelAngles: (placed) => JSON.parse(wasm.modelAngles(JSON.stringify(placed))),
   modelRefitted: (placed, before, after) => JSON.parse(later("modelRefitted")(JSON.stringify(placed), before, after)),
   matchFeatures: (old, found) => JSON.parse(later("matchFeatures")(JSON.stringify(old), JSON.stringify(found))),
@@ -162,7 +166,7 @@ const api: CoreApi = {
         project,
         { lacking: () => JSON.parse(lacking(text) as string), make: (triangles, placed) => void make(triangles, JSON.stringify(placed), text) },
         given,
-        (fingerprint, range, part) => trianglesAsked(fingerprint, range, part),
+        (name, range, part) => trianglesAsked(name, range, part),
       );
     }
     const timeline = wasm.stockTimeline(text);

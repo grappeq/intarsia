@@ -10,8 +10,9 @@
 //! worked out:
 //!
 //! - The smallest bore (the minor diameter) is D − 5H/4 = D − 1.0825 × P.
-//! - The largest bore the standard allows, for a nut of class 6H, is that
-//!   plus a tolerance by pitch (ISO 965-1, grade 6).
+//! - The largest bore the standard allows is that plus a tolerance: for a
+//!   nut of class 6H by pitch (ISO 965-1, grade 6), for a unified one of
+//!   class 2B by pitch and diameter (ASME B1.1).
 //! - The bottom of the groove, at the major diameter, is a flat P / 8 wide.
 //!
 //! A thread mill's tooth with a flat of exactly P / 8 at its point cuts the
@@ -235,6 +236,60 @@ const TD1_GRADE_6: [(f64, f64); 18] = [
     (4.0, 0.600),
 ];
 
+/// The same tolerance for the pitches under 0.3, where the standard has no
+/// grade 6 and the smallest nuts are of class 5H: grade 5. For 0.25 it is the
+/// table's; for 0.2, which has none in the table, it is the standard's formula,
+/// 0.8 × (0.433 × P − 0.190 × P^1.22).
+const TD1_GRADE_5: [(f64, f64); 2] = [(0.2, 0.048), (0.25, 0.056)];
+
+/// The threads per inch of the unified series (ASME B1.1: coarse, fine, extra
+/// fine and the constant pitches), as far as a thread's pitch goes here.
+const UNIFIED_TPI: [f64; 23] = [
+    80.0, 72.0, 64.0, 56.0, 48.0, 44.0, 40.0, 36.0, 32.0, 28.0, 24.0, 20.0, 18.0, 16.0, 14.0, 13.0, 12.0,
+    11.0, 10.0, 9.0, 8.0, 7.0, 6.0,
+];
+
+/// How far a pitch may be from a unified one and still be it, mm: typed to the
+/// thousandth, as 0.794 for 32 threads per inch.
+const TYPED_PITCH: f64 = 0.0005 + 1e-9;
+
+/// The tolerance of a nut's minor diameter for a metric pitch, mm: the
+/// table's, and between two of its pitches on the line from one to the other.
+fn metric_tolerance(pitch: f64) -> f64 {
+    if let Some((_, t)) = TD1_GRADE_6.iter().find(|(p, _)| (p - pitch).abs() < 1e-6) {
+        return *t;
+    }
+    let mut below = (0.0, 0.0);
+    for &(p, t) in TD1_GRADE_5.iter().chain(&TD1_GRADE_6) {
+        if pitch <= p {
+            return below.1 + (t - below.1) * (pitch - below.0) / (p - below.0);
+        }
+        below = (p, t);
+    }
+    // Coarser than the table goes, which no step's thread is.
+    below.1
+}
+
+/// The tolerance of a class 2B nut's minor diameter, mm, by ASME B1.1,
+/// 5.8.2(c), in inches there, P the pitch and D the major diameter:
+///
+/// - Under 1/4 inch: 0.05 × P^(2/3) + 0.03 × P / D − 0.002, but at least
+///   0.25 × P − 0.4 × P² and at most 0.394 × P.
+/// - From 1/4 inch: 0.25 × P − 0.4 × P².
+///
+/// The standard then rounds its limits, to 0.001 inch from #6 up; this does
+/// not, and is within 0.0006 inch of them.
+fn unified_tolerance(diameter: f64, pitch: f64) -> f64 {
+    let (d, p) = (diameter / IN, pitch / IN);
+    let least = 0.25 * p - 0.4 * p * p;
+    let inches = if d >= 0.25 - 1e-9 {
+        least
+    } else {
+        (0.05 * p.powf(2.0 / 3.0) + 0.03 * p / d - 0.002).max(least).min(0.394 * p)
+    };
+    inches * IN
+}
+
 impl Thread {
     pub fn new(diameter: f64, pitch: f64) -> Thread {
         Thread { diameter, pitch }
@@ -245,15 +300,32 @@ impl Thread {
         self.diameter - MINOR_PITCHES * self.pitch
     }
 
-    /// The largest bore a nut of class 6H may have: the minor diameter plus
-    /// the tolerance for its pitch. `None` for a pitch the tolerance table
-    /// does not hold: under 0.3 mm, and every unified pitch, whose class 2B
-    /// is not worked out here.
-    pub fn largest_bore(&self) -> Option<f64> {
-        TD1_GRADE_6
-            .iter()
-            .find(|(p, _)| (p - self.pitch).abs() < 1e-6)
-            .map(|(_, t)| self.minor() + t)
+    /// Whether its pitch is one of the unified series, as typed to the
+    /// thousandth of a mm, and none of ISO 965-1's.
+    fn is_unified(&self) -> bool {
+        TD1_GRADE_6.iter().all(|(p, _)| (p - self.pitch).abs() >= 1e-6)
+            && UNIFIED_TPI.iter().any(|tpi| (IN / tpi - self.pitch).abs() <= TYPED_PITCH)
+    }
+
+    /// The largest bore its standard allows a nut: the minor diameter plus the
+    /// tolerance of class 2B for a unified pitch, else of class 6H.
+    fn standards_largest(&self) -> f64 {
+        self.minor()
+            + if self.is_unified() {
+                unified_tolerance(self.diameter, self.pitch)
+            } else {
+                metric_tolerance(self.pitch)
+            }
+    }
+
+    /// The largest bore a nut may have, over which its thread comes out
+    /// shallower than it should: its standard's, class 6H of ISO 965-1 or, for
+    /// a unified pitch, class 2B of ASME B1.1. A metric pitch the standard does
+    /// not have is judged as those next to it are. Never under the drill
+    /// offered for it, which D − P to 0.1 mm can be by up to 0.02 mm for a
+    /// typed pitch under 0.3 mm.
+    pub fn largest_bore(&self) -> f64 {
+        self.standards_largest().max(self.usual_drill())
     }
 
     /// How deep the thread is in the radius: from the smallest bore to the
@@ -595,12 +667,12 @@ mod tests {
         for (name, small, large) in published {
             let t = m(name);
             assert!(near(t.minor(), small, 0.0006), "{name}: {}", t.minor());
-            let largest = t.largest_bore().unwrap();
+            let largest = t.largest_bore();
             assert!(near(largest, large, 0.0006), "{name}: {largest}");
         }
         let fine = find(Standard::MetricFine, "M8x1").unwrap().thread();
         assert!(near(fine.minor(), 6.917, 0.0006));
-        assert!(near(fine.largest_bore().unwrap(), 7.153, 0.0006));
+        assert!(near(fine.largest_bore(), 7.153, 0.0006));
         // 1/4-20 UNC: basic minor diameter 0.1959 inch.
         let quarter = find(Standard::Unc, "1/4-20").unwrap().thread();
         assert!(near(quarter.minor() / IN, 0.1959, 0.00005));
@@ -618,18 +690,95 @@ mod tests {
     }
 
     #[test]
-    fn no_largest_bore_for_a_pitch_the_tolerances_lack() {
-        assert_eq!(Thread::new(5.0, 0.65).largest_bore(), None);
-        assert_eq!(m("M1").largest_bore(), None);
-        assert_eq!(
-            find(Standard::Unc, "#10-24")
-                .unwrap()
-                .thread()
-                .largest_bore(),
-            None
-        );
-        // A typed thread of a pitch the table has gets one.
-        assert!(Thread::new(4.2, 0.7).largest_bore().is_some());
+    fn unified_bores_agree_with_the_published_tables() {
+        // ASME B1.1-2008, class 2B, inches: (diameter, threads per inch,
+        // largest minor diameter), as a maker of nuts prints it.
+        let published = [
+            (0.060, 80.0, 0.0514),
+            (0.073, 64.0, 0.0623),
+            (0.073, 72.0, 0.0635),
+            (0.086, 56.0, 0.0737),
+            (0.086, 64.0, 0.0752),
+            (0.099, 48.0, 0.0845),
+            (0.099, 56.0, 0.0865),
+            (0.112, 40.0, 0.0939),
+            (0.112, 48.0, 0.0968),
+            (0.125, 40.0, 0.1062),
+            (0.138, 32.0, 0.114),
+            (0.138, 40.0, 0.119),
+            (0.164, 32.0, 0.139),
+            (0.164, 36.0, 0.142),
+            (0.190, 24.0, 0.156),
+            (0.190, 32.0, 0.164),
+            (0.216, 24.0, 0.181),
+            (0.250, 20.0, 0.207),
+            (0.250, 28.0, 0.220),
+            (0.3125, 18.0, 0.265),
+            (0.3125, 24.0, 0.277),
+            (0.375, 16.0, 0.321),
+            (0.375, 24.0, 0.340),
+            (0.4375, 14.0, 0.376),
+            (0.4375, 20.0, 0.395),
+            (0.5, 13.0, 0.434),
+            (0.5, 20.0, 0.457),
+            (0.625, 11.0, 0.546),
+            (0.75, 10.0, 0.663),
+            (1.0, 8.0, 0.890),
+        ];
+        for (d, tpi, largest) in published {
+            let t = Thread::new(d * IN, IN / tpi);
+            // Four places under #6, three from there up, where both the
+            // smallest bore and the tolerance were rounded.
+            let tol = if d < 0.138 { 0.0001 } else { 0.0006 };
+            assert!(near(t.largest_bore() / IN, largest, tol), "{d}-{tpi}: {}", t.largest_bore() / IN);
+            // The same typed in mm to the thousandth.
+            let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+            let typed = Thread::new(mm(d * IN), mm(IN / tpi));
+            assert!(near(typed.largest_bore(), t.largest_bore(), 0.002), "{d}-{tpi}: {}", typed.largest_bore());
+        }
+    }
+
+    #[test]
+    fn a_pitch_of_no_table_is_judged_as_those_next_to_it() {
+        // M1 is a 5H nut in ISO 965: 0.729 to 0.785.
+        assert!(near(m("M1").largest_bore(), 0.785, 0.0006));
+        // The standard's formula for grade 6, which its table rounds: P to 0.8,
+        // and from 1.
+        let formula = |p: f64| if p <= 0.8 { 0.433 * p - 0.190 * p.powf(1.22) } else { 0.230 * p.powf(0.7) };
+        for p in [0.32, 0.55, 0.65, 0.78, 1.1, 1.35, 1.6, 2.2, 2.8, 3.7] {
+            let t = metric_tolerance(p);
+            assert!((t / formula(p) - 1.0).abs() < 0.03, "{p}: {t}");
+        }
+        for (p, t) in TD1_GRADE_6 {
+            assert_eq!(metric_tolerance(p), t);
+            assert!(!Thread::new(20.0, p).is_unified(), "{p}");
+        }
+        // Coarser is never tighter.
+        let all: Vec<f64> = (200..=4000).map(|i| metric_tolerance(i as f64 / 1000.0)).collect();
+        assert!(all.windows(2).all(|w| w[0] <= w[1] + 1e-12));
+    }
+
+    /// Whatever is typed, to the hundredth of a mm, the drill offered for it is
+    /// within the limit, the limit is under the thread's width, and beyond a
+    /// pitch of 0.3 mm that is so by the standard alone.
+    #[test]
+    fn the_drill_offered_is_never_too_wide() {
+        for standard in Standard::ALL {
+            for l in table(standard) {
+                assert!(l.drill <= l.thread().standards_largest(), "{}", l.name);
+            }
+        }
+        for pitch in (200..=4000).step_by(7).chain([300, 500, 700, 794, 1000]).map(|p| p as f64 / 1000.0) {
+            for d in (0..60).map(|i| pitch * 2.0 + 0.61 + i as f64 * 0.37) {
+                let t = Thread::new(d, pitch);
+                let largest = t.largest_bore();
+                assert!(t.usual_drill() <= largest && largest < d, "{d}×{pitch}: {largest}");
+                assert!(largest <= t.standards_largest() + 0.02, "{d}×{pitch}: {largest}");
+                if pitch >= 0.3 {
+                    assert_eq!(largest, t.standards_largest(), "{d}×{pitch}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -679,11 +828,9 @@ mod tests {
                 let t = l.thread();
                 assert!(l.pitch > 0.0 && l.pitch < l.diameter / 2.0, "{}", l.name);
                 // The drill is over the smallest bore and under the
-                // largest, where that is known.
+                // largest.
                 assert!(l.drill > t.minor() && l.drill < l.diameter, "{}", l.name);
-                if let Some(largest) = t.largest_bore() {
-                    assert!(l.drill <= largest, "{}", l.name);
-                }
+                assert!(l.drill <= t.largest_bore(), "{}", l.name);
             }
             for pair in lines.windows(2) {
                 assert!(pair[0].diameter <= pair[1].diameter);

@@ -14,7 +14,7 @@ const square: Outline[] = [{ outer: [[0, 0], [40, 0], [40, 20], [0, 20]], holes:
 function world() {
   const state = { kept: new Set([fp("a")]), broken: "", clock: 1_000_000, parts: 0, worked: [] as PlacedModel[], gates: [] as (() => void)[], held: false };
   const outlines = createOutlines(
-    async (fingerprint) => {
+    async ({ fingerprint }) => {
       state.parts++;
       if (state.held) await new Promise<void>((go) => state.gates.push(go));
       if (!state.kept.has(fingerprint)) throw new MissingModel(fingerprint);

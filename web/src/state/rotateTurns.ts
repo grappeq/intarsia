@@ -12,6 +12,7 @@ import { stanceOf } from "../model/stance";
 import { dragStep, dragTo, handleAt, ringAngle, seenEdgeOn, startDrag, tidyAngle, wrapped, type Angles, type Drag, type RingFrame, type Spot } from "../model/turnAngles";
 import type { PartTurn, About } from "../model/turnPart";
 import { axisVector, type Axis, type V3 } from "../model/turnRings";
+import { oneByOne } from "./oneByOne";
 import { dragHeld, holdDrag, type HandleDrag, type Sight } from "./editMode";
 import { ask, countZ, endPreview, forgetAsked, keepAngles, keepPivot, forgetPivot, rotateState, setPreview, settle, slide, type Preview } from "./rotateMode";
 import type { Target, Turned } from "./rotateTurned";
@@ -49,17 +50,15 @@ interface Typed {
   value: number;
 }
 
-/** A turn is being swung to or made. */
-let busy = false;
-const waiting: Typed[] = [];
+/** The typed angles, one at a time: busy while a turn is being swung to or made. */
+const line = oneByOne<Typed>(begin);
 
 /** Whether a turn is being shown or made: no handle or face is taken meanwhile. */
-export const turning = (): boolean => busy || dragHeld() || rotateState().preview !== null;
+export const turning = (): boolean => line.busy() || dragHeld() || rotateState().preview !== null;
 
 /** Puts all that is under way out of mind, for the tests. */
 export function resetTurns(): void {
-  busy = false;
-  waiting.length = 0;
+  line.reset();
   forgetAsked();
 }
 
@@ -96,18 +95,14 @@ function swing(host: TurnHost, preview: Preview, after: () => void): void {
 
 /** A turn is over: the preview ends, a typed angle is settled, and the next one waiting begins. */
 function done(ended: "back" | "kept", axis?: Axis): void {
-  busy = false;
+  line.free();
   endPreview(ended);
   if (axis) settle(axis);
-  next();
+  line.next();
 }
 
-/** Makes the oldest angle waiting, when nothing else is under way. */
-function next(): void {
-  if (busy || dragHeld()) return;
-  const typed = waiting.shift();
-  if (!typed) return;
-  const { host, target, axis, value } = typed;
+/** Makes a typed angle, its turn having come. */
+function begin({ host, target, axis, value }: Typed): void {
   const i = INDEX[axis];
   const turned = host.turned(target);
   if (!turned) {
@@ -116,7 +111,7 @@ function next(): void {
   }
   // An angle the field shows already turns nothing, and only a part alone turns about X and Y.
   if (tidyAngle(value) === turned.angles[i] || (!turned.part && axis !== "z")) return done("back", axis);
-  busy = true;
+  line.take();
   const to: Angles = [...turned.exact];
   to[i] = turned.part ? wrapped(value) : value;
   const angles: Angles = [...turned.angles];
@@ -175,8 +170,7 @@ function makeSelection(host: TurnHost, turned: Turned, degrees: number, axis?: A
 export function typeAngle(host: TurnHost, turned: Turned, axis: Axis, value: number): void {
   if (!Number.isFinite(value)) return;
   ask({ key: turned.key, axis, value: tidyAngle(value) });
-  waiting.push({ host, target: turned.target, axis, value });
-  next();
+  line.ask({ host, target: turned.target, axis, value });
 }
 
 /** A part turned to `to`, a face down, standing on the stock's bottom. */
@@ -186,7 +180,7 @@ export function sitOn(host: TurnHost, turned: Turned, to: Angles): void {
   const same = to.every((v, i) => Math.abs(wrapped(v - turned.exact[i])) < 1e-9);
   // Down already, and on the bottom: there is nothing to do.
   if (same && !(part.lift ?? 0)) return;
-  busy = true;
+  line.take();
   swing(host, previewOf(turned, { turn: turnBetween(turned.exact, to), angles: [tidyAngle(to[0]), tidyAngle(to[1]), tidyAngle(to[2])] }), () => {
     const then = host.turned(turned.target);
     // The angles are of the face as the part lay when it was clicked: turned meanwhile, they are not.
@@ -253,7 +247,7 @@ export function dragRing(host: TurnHost, turned: Turned, at: DragStart): HandleD
   const cancel = () => {
     if (!end()) return;
     endPreview("back");
-    next();
+    line.next();
   };
   const letGo = holdDrag(cancel);
   dragging = { key: turned.key, stamp: turned.stamp, cancel };
@@ -275,7 +269,7 @@ export function dragRing(host: TurnHost, turned: Turned, at: DragStart): HandleD
         return done("back");
       }
       slide(axis, start + result.turn);
-      busy = true;
+      line.take();
       if (turned.part) {
         show();
         // Stays as dragged, with no ring hidden for it any more, until the core has answered.

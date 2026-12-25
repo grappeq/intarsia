@@ -7,7 +7,7 @@ import { useApp, useDispatch } from "../state/store";
 import { createLevelKeying } from "./levels";
 import { featuresOf, outlines, partOf } from "./live";
 
-const keying = createLevelKeying(async (model) => featuresOf(await partOf(model.fingerprint), model));
+const keying = createLevelKeying(async (model) => featuresOf(await partOf(model), model));
 
 /**
  * Writes the keys of the open project's parts' levels that lack them, whenever its drawing has such a part: again when a file that

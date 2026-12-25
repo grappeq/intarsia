@@ -48,7 +48,7 @@ const asTriangles = (_f: string, _r: [number, number] | null, p: GivenPart) => p
 
 function reader(parts: string[]) {
   const reads: string[] = [];
-  const read = async (fingerprint: string) => {
+  const read = async ({ fingerprint }: { fingerprint: string }) => {
     reads.push(fingerprint);
     if (!parts.includes(fingerprint)) throw new MissingModel(fingerprint);
     return { triangles: new Float32Array(36), size: [1, 1, 1] } as ReadPart;

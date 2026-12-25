@@ -139,6 +139,7 @@ fn seen(turn: f64) -> PlacedModel {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn,
         at: [18.0, 9.0],
         lift: 0.0,

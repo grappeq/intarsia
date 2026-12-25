@@ -399,6 +399,8 @@ export interface PlacedModel {
    * then "+z". Missing for none (version 26).
    */
   tilt?: [number, number];
+  /** How many times the size in its file the part is, the same each way, from 0.1 to 10. Missing for 1 (version 27). `size` is of the part so scaled. */
+  scale?: number;
   /** How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above. Missing for 0. */
   turn?: number;
   /** The lower left corner of the box round the part, turned as it is, in mm from the stock's lower left corner. */
@@ -809,7 +811,7 @@ export interface ThreadFacts {
   fromTable: boolean;
   /** The smallest bore: the minor diameter. */
   minor: number;
-  /** The largest bore the standard allows; null where no tolerance is known (a pitch the table lacks, a unified thread). */
+  /** The largest bore the thread's class allows, 6H or 2B, or one worked out alike for a pitch of no standard; null for none known. */
   largest: number | null;
   /** How deep the thread is in the radius. */
   depth: number;
@@ -1182,7 +1184,7 @@ export interface Setup {
 export type FarEnd = "tailstock" | "chuck" | "none";
 
 /**
- * A jaw of the chucks, alike on both, as a staircase (`machine.axis.jaws`, version 27): its steps from the long end, the one that stands
+ * A jaw of the chucks, alike on both, as a staircase (`machine.axis.jaws`, version 28): its steps from the long end, the one that stands
  * furthest out of the chuck's face. `wide` is along the jaw, towards the axis as it is mounted, `out` how far the step stands out of the
  * chuck's face, less for each step than for the one before, and `thick` how thick the jaw is across. Two to four steps, mm.
  */
@@ -1371,7 +1373,7 @@ export interface Project {
     tailstock?: boolean;
     /** Of a bar: how much of it is in the second chuck's jaws, mm, from its high end in X. Missing: not said, which is not 0. */
     inFarChuck?: number;
-    /** Of a bar: the face of the chucks' jaws that holds it (version 27). Missing: `tip`. */
+    /** Of a bar: the face of the chucks' jaws that holds it (version 28). Missing: `tip`. */
     heldOn?: HeldOn;
     /** Of a bar: the caliper's tick. It counts while the readings are what the core works out, and the jaw, the face and the bar the same. */
     jawsChecked?: JawsTicked;

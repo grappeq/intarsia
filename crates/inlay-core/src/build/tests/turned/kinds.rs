@@ -80,6 +80,7 @@ fn upright() -> PlacedModel {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 17.0,
         at: [18.0, 9.0],
         lift: 0.0,

@@ -725,10 +725,14 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ### The screens
 
-- **Scaling a part of a 3D model.** Scale works on drawn shapes; a part shows its size and
-  has no handle. The owner has decided that a part scales evenly, 100% being the size in its
-  file. It needs a scale in the file format and in the core. To decide first: what a step
-  does whose drill or thread no longer fits the scaled hole.
+- **A part stood on another side, or made another body, while the stock is changed.** An answer
+  worked out for the stock as it was is still written then (`web/src/model/rewrite.ts`); scaling,
+  turning and a new version of the file drop it.
+- **A part off the stock's bottom that a turn puts down on it.** Turned or tilted so that it
+  reaches below the bottom, it is put down, and turned back it stays down: its cuts are then
+  deeper by the lift it had. Scale refuses such a size; Rotate does not refuse such a turn.
+- **Scaling several things at once with a part among them.** Scale takes one part of a 3D model,
+  or any number of drawn shapes; several parts, or a part with shapes, only show their size.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
 - **The alert for rapid moves, what is left**, from the session that built it on

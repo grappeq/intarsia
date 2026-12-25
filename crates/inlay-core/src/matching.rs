@@ -98,7 +98,7 @@ fn bare(key: &str) -> std::borrow::Cow<'_, str> {
 /// What a shape is, for matching: shapes of different sorts never match,
 /// but a plain edge and a shaped one on the same rim.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Sort {
+pub(crate) enum Sort {
     Hole,
     Area,
     Outline,
@@ -110,13 +110,13 @@ enum Sort {
 
 /// How an edge is shaped.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Profile {
+pub(crate) enum Profile {
     Bevel,
     Rounding,
     Plain,
 }
 
-fn sort_of(feature: &Feature) -> Sort {
+pub(crate) fn sort_of(feature: &Feature) -> Sort {
     if feature.hole.is_some() {
         return Sort::Hole;
     }
@@ -664,6 +664,7 @@ mod tests {
             body: None,
             up: Up::PlusZ,
             tilt: None,
+            scale: 1.0,
             turn: 0.0,
             at: [5.0, 5.0],
             lift: 0.0,

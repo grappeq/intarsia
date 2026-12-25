@@ -9,6 +9,7 @@ import { bodyCount } from "./bodies";
 import { movedFound, withFeatures } from "./features";
 import { placeNew } from "./place";
 import type { ReadPart } from "./reader";
+import type { PartOf } from "./scaledPart";
 
 /** The least and the most a part may measure along any axis, mm: what the core takes in a project, `PlacedModel::validate`. */
 export const LEAST_SIZE = 0.001;
@@ -51,7 +52,7 @@ export interface Bringing {
   /** The core's fingerprint of a file's bytes. */
   fingerprintOf(bytes: Uint8Array): Promise<string>;
   /** The part of a STEP file, read from its bytes. */
-  read(fingerprint: string, bytes: Uint8Array): Promise<ReadPart>;
+  read(of: PartOf, bytes: Uint8Array): Promise<ReadPart>;
   /** Whether the store keeps a model. */
   has(fingerprint: string): Promise<boolean>;
   /** Keeps a model in the store. */
@@ -90,7 +91,7 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   const fingerprint = await to.fingerprintOf(file.bytes);
   let part: ReadPart;
   try {
-    part = await to.read(fingerprint, file.bytes);
+    part = await to.read({ fingerprint }, file.bytes);
   } catch (error) {
     // Without the name of the reader's own function, which says nothing to who brought the file.
     const why = (error instanceof Error ? error.message : String(error)).replace(/^importStep:\s*/, "");

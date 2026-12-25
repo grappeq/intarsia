@@ -6,6 +6,7 @@ import type { Meanwhile, Mode, ModeNow } from "../modes/mode";
 import { ScaleHandles2D } from "./Handles2D";
 import { ScaleRow } from "./ScaleRow";
 import { scaleScene } from "./scene3d";
+import { usePartShadow } from "../modes/usePartShadow";
 import { useScale, type Scale } from "./useScale";
 
 /** The drawn shapes as they are while they are stretched, in the flat drawing. */
@@ -24,9 +25,16 @@ export function meanwhile(design: Design, { preview }: Pick<Scale, "preview">): 
   };
 }
 
+/** The drawn shapes stretched, or the part as it will be. */
+function useMeanwhile(design: Design, scale: Scale): Meanwhile {
+  const { shown, on } = scale;
+  const shadow = usePartShadow(design, on, shown?.part ? { part: shown.part.id, pivot: shown.part.pivot, scale: shown.fx } : null);
+  return { ...meanwhile(design, scale), ...shadow };
+}
+
 /** What the 3D view is drawn anew for: the mode turned on or off among it, or its handles would come late and stay. */
 export const looksOf = ({ on, linked, now }: Pick<Scale, "on" | "linked" | "now">): string =>
-  `${on}|${now.shapes.join(",")}|${now.parts.join(",")}|${now.anchor}|${linked}|${now.box && [now.box.x, now.box.y, now.box.width, now.box.height]}`;
+  `${on}|${now.shapes.join(",")}|${now.parts.join(",")}|${now.part?.key}|${now.part?.stamp}|${now.anchor}|${linked}|${now.box && [now.box.x, now.box.y, now.box.width, now.box.height]}`;
 
 function useScaleMode(design: Design): ModeNow {
   const scale = useScale(design);
@@ -37,9 +45,9 @@ function useScaleMode(design: Design): ModeNow {
     why,
     wants3d: false,
     looks: looksOf(scale),
-    row: () => <ScaleRow scale={scale} />,
+    row: (withParts) => <ScaleRow scale={scale} withParts={withParts} />,
     flat: (view) => <ScaleHandles2D scale={scale} {...view} />,
-    useMeanwhile: () => meanwhile(design, scale),
+    useMeanwhile: () => useMeanwhile(design, scale),
     scene: (parts) => scaleScene(parts, () => latest.current),
   };
 }

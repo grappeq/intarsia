@@ -14,6 +14,7 @@ mod jaws;
 mod nearest;
 mod pages;
 mod problems;
+mod scaled;
 mod seen;
 mod sides;
 mod thread_numbers;
@@ -244,6 +245,13 @@ struct GivenShape {
     #[serde(default)]
     holes: Vec<Vec<[f64; 2]>>,
     feature: inlay_core::project::Feature,
+}
+
+impl GivenShape {
+    /// The shape as the core takes it.
+    fn taken(self) -> (inlay_core::geom::Region, inlay_core::project::Feature) {
+        (inlay_core::geom::Region::with_holes(self.outer, self.holes), self.feature)
+    }
 }
 
 /// The shapes of a part found anew, when its file changed, matched to those

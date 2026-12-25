@@ -3,6 +3,7 @@
 
 import type { Design, PlacedModel } from "../core/types";
 import { inDrawing } from "../model/place";
+import { partName } from "../model/scaledPart";
 import { partGreyed, partsIn } from "../state/arrangeParts";
 import { ANCHORS } from "../state/anchors";
 import { useApp, useDispatch } from "../state/store";
@@ -19,7 +20,7 @@ export function usePartTurns(design: Design) {
   const parts = partsIn(design, selectedParts).map((model) => model.id);
   /** The one part selected, when it is alone: no other part and no drawn shape with it. */
   const alone: PlacedModel | undefined = parts.length === 1 && selection.length === 0 ? partsIn(design, parts)[0] : undefined;
-  const grey = partGreyed(selection.length, parts.length, { read: alone ? file.parts.has(alone.fingerprint) : false, writing: alone ? file.isWriting(alone) : false });
+  const grey = partGreyed(selection.length, parts.length, { read: alone ? file.parts.has(partName(alone)) : false, writing: alone ? file.isWriting(alone) : false });
   // The point is the toolbar's to keep across tabs, but not from one project to the next.
   useEffect(() => turnPointForProject(project.id), [project.id]);
   const at = ANCHORS[anchor].at;

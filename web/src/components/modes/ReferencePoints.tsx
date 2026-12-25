@@ -1,5 +1,6 @@
 // The two small grids of the toolbar's second row: the point of the selection's box, and the point of the parts' height. Shown with
-// the place and the size, and in the Rotate mode with the angles, where they say what things turn about.
+// the place and the size, and in the Rotate mode with the angles, where they say what things turn about; in the Scale
+// mode, what stays put.
 
 import { ANCHORS } from "../../state/anchors";
 import type { ZRef } from "../../state/arrangeParts";
@@ -29,17 +30,20 @@ export function AnchorGrid({ anchor, setAnchor, turns = false }: { anchor: numbe
   );
 }
 
-export function ZRefGrid({ zRef, setZRef, turns = false, disabled = false }: { zRef: ZRef; setZRef: (zRef: ZRef) => void; turns?: boolean; disabled?: boolean }) {
+export function ZRefGrid({ zRef, setZRef, turns = false, scales = false, disabled = false }: { zRef: ZRef; setZRef: (zRef: ZRef) => void; turns?: boolean; scales?: boolean; disabled?: boolean }) {
+  const whole = turns || scales ? `The point of the part's height that stays put when it is ${turns ? "turned" : "scaled"}` : "The point of the part's height that Z is of";
+  const named = (label: string) => (turns ? `Turn about ${label} of its height` : scales ? `Scale from ${label} of its height` : `Z of ${label}`);
+  const titled = (label: string) => (turns ? `Turns about ${label} of its height` : scales ? `Scales from ${label} of its height` : `Z is of ${label} of the part`);
   return (
-    <span className="anchor z-anchor" role="radiogroup" aria-label="Z reference point" title={turns ? "The point of the part's height that stays put when it is turned" : "The point of the part's height that Z is of"}>
+    <span className="anchor z-anchor" role="radiogroup" aria-label="Z reference point" title={whole}>
       {Z_REFS.map(({ ref, label }) => (
         <button
           key={ref}
           type="button"
           role="radio"
           aria-checked={zRef === ref}
-          aria-label={turns ? `Turn about ${label} of its height` : `Z of ${label}`}
-          title={turns ? `Turns about ${label} of its height` : `Z is of ${label} of the part`}
+          aria-label={named(label)}
+          title={titled(label)}
           disabled={disabled}
           onClick={() => setZRef(ref)}
         />
