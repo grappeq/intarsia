@@ -170,11 +170,8 @@
 .row.bar-row.two-chucks > .field:has(.seg) {
   flex-basis: 100%;
 }
-/* A wide bar's jaws are tall: the picture is kept low enough for its two lines to stay in the window. Where the card still has to
-   lie over its mark, it does not take the pointer from it. */
+/* A wide bar's jaws are tall: the picture is kept low enough for its two lines to stay in the window. The card takes the pointer as
+   any card does: a click on it must not reach the faces under it. */
 .help-card svg.caliper-card {
   max-height: min(42vh, 300px);
-}
-.help-card.stacked {
-  pointer-events: none;
 }
