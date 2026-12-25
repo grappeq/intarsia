@@ -148,8 +148,6 @@ Within a section the order is the order to take things in, where there is one.
       over. Built at 4 on the session's proposal: confirm?
     - The A axis's rate stays at 1800 degrees a minute. The community firmware allows
       about 2380: which firmware runs on the owner's machine is not said.
-    - The defaults count with no line in each file (the owner's choice B, 2026-12-25).
-      Settings says they are the Carvera Air's, most of them measured on one machine.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
   step by step, finds problems, and its download stays open; the Export tab marks the row
   and still saves the file. Refuse it in both? A refusal would hold only where the stock
@@ -406,7 +404,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - **6t, the two try files.** Waits for the owner's scrap bar: its shape, its size and
     how far it sticks out of the jaws. The cutter try files drafted for it are older
     than the stepped jaws, the reach and the defaults of 2026-12-25, and are to be made
-    again from main.
+    again from main. No cutting try file can be made before the owner measures and types
+    how far the axis lies below the collet: it has no default.
   - **6k, the lock turned**, the owner's call. The lock stays shut until the tries. Needs the owner's tries on the machine, listed in the plan as
     a checklist, and what is listed above it here. **No file with an A is given out before them.** A test
     holds that no command's answer has G-code at a slant
@@ -414,7 +413,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     been looked at with the lock open (names, the joined file, the card).
     Before the lock is turned, from the defaults of 2026-12-25:
     - The axis below the collet has no default: no step is cut on the axis until the
-      owner measures and types it, and no cutting try file can be made before that.
+      owner measures and types it.
     - The 39.4 mm for the jaws' tips rests on one probing: to be checked once at the
       machine before a first real cut.
   - Not counted, and no check refuses it: the corners of a straight-edged housing
@@ -437,7 +436,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     switch, and which version of the firmware runs.
   - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
     and Makera's limits, not measured, but for the jaws, their tips from X0, the tailstock's
-    width, the back and the collet, which are as measured on one machine. How far the axis
+    width, the back, the collet and the housing's reach to each side, which are as measured
+    on one machine. How far the axis
     lies below the flat bottom of the collet with Z fully up has no default, and a step on
     the axis is refused until it is typed; the owner measures it.
   - Taken by the design's session while mending, for the owner to overrule: the try
@@ -953,14 +953,15 @@ Looked at, and left for the reason given. None is waiting to be built.
 - **The reach in the bar's picture and in the bands** counts for the step last open, with
   the bit as far out as a file lets it, since a step has no stick-out of its own.
 - **The 4th axis's jaws and the machine's settings** (2026-12-25):
-  - Two wrong mountings read the same at one place, whatever the caliper check's margin:
-    a reversed face said and the usual way held reads 38.4 mm at the tips and 55.2 mm at
-    the middle step on a 20 mm rod. Reading every step from the tips back tells them
-    apart; the guide and [4th-axis-sizes.md](4th-axis-sizes.md) say so.
+  - Two wrong mountings pass the caliper check, whatever its margin: the bar said to be
+    on a reversed face, with the jaws really the usual way in. On a 20 mm rod the tips
+    then read 38.4 mm, as the outer reversed step would, and the middle step 55.2 mm, as
+    the inner one would. Only a reading across the widest place is sure to catch it; the
+    guide and [4th-axis-sizes.md](4th-axis-sizes.md) say so.
   - Undo does not cover the machine's settings. "Put back the jaws' steps" returns typed
     jaws only while Settings are open.
   - An old project with a typed sweep, opened in a browser with no stored machine, takes
-    the default jaw and the tips at 39.4 mm, and asks for the caliper check again: the
+    the default jaw and the tips at 39.4 mm, and asks for the caliper check: the
     page uses the browser's machine in place of a project file's.
 - **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
