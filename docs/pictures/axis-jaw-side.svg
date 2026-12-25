@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" viewBox="0 0 190 176" role="img" aria-label="One jaw from the side: three steps standing out of the chuck's face">
+<style>
+text{font:600 11px system-ui,"Segoe UI",sans-serif;fill:#2447b8;paint-order:stroke;stroke:#f4f6f8;stroke-width:3px;stroke-linejoin:round}
+text.sm{font-weight:500;font-size:10px;fill:#5a6470;stroke:none}
+.axis{stroke:#1a1f25;stroke-width:.8;stroke-dasharray:7 3 2 3}.ref{stroke:#5a6470;stroke-width:1;stroke-dasharray:4 3}
+.body{fill:#b4b9c1;stroke:#7f8792;stroke-width:1}.jaw{fill:#7f8792;stroke:#f4f6f8;stroke-width:1}
+.bar{fill:#dcbd8e;stroke:#b8935c;stroke-width:1}.off{fill:#fbf1dd}.wall{stroke:#8a5300;stroke-width:1.2;stroke-dasharray:3 1.6}
+.sweep{fill:none;stroke:#2447b8;stroke-width:1.4;stroke-dasharray:4 3}.tool{fill:#3d4650}.collet{fill:#3d4650;opacity:.8}
+.hous{fill:#3d4650;opacity:.55;stroke:#3d4650;stroke-width:.5}.dim{stroke:#2447b8;stroke-width:1.4;fill:none}.dimf{fill:#2447b8}
+.ext{stroke:#2447b8;stroke-width:.6;opacity:.6}.bed{fill:#fff;stroke:#9aa4af;stroke-width:1}
+</style>
+<rect width="190" height="176" fill="#f4f6f8"/>
+            <rect class="body" x="8" y="22" width="40" height="124"/>
+            <path class="jaw" d="M48 134h63v-33h-20v-33h-21v-32h-22z"/>
+            <line x1="4" y1="158" x2="186" y2="158" class="axis"/>
+            <line x1="48" y1="14" x2="48" y2="150" class="ref"/>
+            <line x1="48" y1="126" x2="111" y2="126" class="dim"/><path class="dimf" d="M48 126l7-3v6zM111 126l-7-3v6z"/>
+            <line x1="48" y1="92" x2="91" y2="92" class="dim"/><path class="dimf" d="M48 92l7-3v6zM91 92l-7-3v6z"/>
+            <line x1="48" y1="60" x2="70" y2="60" class="dim"/><path class="dimf" d="M48 60l6-3v6zM70 60l-6-3v6z"/>
+            <text x="64" y="121">out</text><text x="57" y="87">out</text>
+            <line x1="150" y1="134" x2="150" y2="101" class="dim"/><path class="dimf" d="M150 134l-3-7h6zM150 101l-3 7h6z"/>
+            <line x1="150" y1="101" x2="150" y2="68" class="dim"/><path class="dimf" d="M150 101l-3-7h6zM150 68l-3 7h6z"/>
+            <line x1="150" y1="68" x2="150" y2="36" class="dim"/><path class="dimf" d="M150 68l-3-7h6zM150 36l-3 7h6z"/>
+            <line x1="113" y1="134" x2="156" y2="134" class="ext"/><line x1="113" y1="101" x2="156" y2="101" class="ext"/><line x1="93" y1="68" x2="156" y2="68" class="ext"/><line x1="72" y1="36" x2="156" y2="36" class="ext"/>
+            <text x="156" y="121">wide</text><text x="156" y="88">wide</text><text x="156" y="56">wide</text>
+            <text class="sm" x="118" y="121">1</text><text class="sm" x="98" y="88">2</text><text class="sm" x="77" y="56">3</text>
+            <text class="sm" x="4" y="12">chuck's face</text><text class="sm" x="4" y="172">axis</text>
+          </svg>
