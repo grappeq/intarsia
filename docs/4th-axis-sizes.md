@@ -6,8 +6,10 @@ this page. They are typed in **Settings, Machine, 4th axis**.
 
 Every size a cut needs has a default but one. The defaults are the Carvera Air's with its
 K02-50 chuck. Most were measured on one machine, so **confirm the exact sizes on your own
-machine**: a caliper and a rule are enough. A size you type replaces the default, and
-**Put back** beside it brings the default again.
+machine**. A caliper and a rule do for all but the jaws' tips from X0 and how far each step
+stands out: take those with the machine's probe or a rule. A size you type replaces the
+default, and **Put back** beside it brings the default again. For the collet's two sizes this
+empties the field on the bed too.
 
 All lengths are in mm.
 
@@ -73,7 +75,8 @@ and its jaws sweep as they turn, measured across the jaws' outer corners, opened
 widest bar: **First chuck and jaws sweep**, and with a second chuck **Second chuck and
 jaws sweep**. The app then treats the whole chuck as one cylinder of that width, which
 costs reach. It has no default, and there is no caliper check. **Put back the jaws' steps**
-returns to the default jaw.
+returns the jaw as it was when you removed it (after a reload, the default one) and clears
+the sweeps. They come back if you remove the jaws again before leaving Settings.
 
 ![What a chuck and its jaws sweep](pictures/axis-sweep.svg)
 
@@ -115,4 +118,7 @@ returns to the default jaw.
   step is cut on the 4th axis.
 - **A bar with no caliper tick** (with jaws): no step is cut for that bar.
 - **A bar that does not say how far it sticks out**: no step is cut for that bar.
+- **With a second chuck**: no step is cut until the bar's far end is said to be held and how
+  much of the bar is in that chuck is said (0 is allowed). The bar's panel takes the
+  material between the chucks or, with the jaws removed, what is in the second chuck's jaws.
 - Every other size falls back to its default.

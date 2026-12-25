@@ -17,8 +17,8 @@ use wasm_bindgen::prelude::*;
 /// bar newly put on the axis on: the only one whose range holds it, else `tip`.
 /// `readings` is what a caliper reads across the jaws, mm, a number for each
 /// stretch from the tips back, to the thousandth, and `checked` whether the
-/// ones the bar says were ticked are no larger than those, but for 0.05 mm, and
-/// were ticked for this very jaw, face and bar: no step is cut on the axis until then. They are for the person
+/// ones the bar says were ticked are no larger than those, but for 0.05 mm, no
+/// more than 4 mm under them, and were ticked for this very jaw, face and bar: no step is cut on the axis until then. They are for the person
 /// at the machine to measure, not to be ticked from here.
 /// `tickedFor` is that jaw, face and bar, to be kept as it is beside what the
 /// person read: `base.jawsChecked` is `{ readings, of }`, `of` this.
