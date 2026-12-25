@@ -149,11 +149,24 @@ pub fn features_of_face(
     size: [f64; 3],
     face: Face,
 ) -> Result<Features, String> {
+    features_of_face_held(triangles, faces, placed, size, face, false)
+}
+
+/// [`features_of_face`], and `on_axis` a failure in the words of a bar on the
+/// 4th axis. Only the words hang on it.
+pub fn features_of_face_held(
+    triangles: &[Triangle],
+    faces: Option<&[PartFace]>,
+    placed: &PlacedModel,
+    size: [f64; 3],
+    face: Face,
+    on_axis: bool,
+) -> Result<Features, String> {
     let lie = lie_of(face).unwrap_or(Lie::FIRST);
     if lie == Lie::FIRST {
         return features_with(triangles, faces, placed);
     }
-    let lying = super::place::lying(placed, lie, size).map_err(|why| why.shape_words(placed, face))?;
+    let lying = super::place::lying(placed, lie, size).map_err(|why| why.shape_words(placed, face, on_axis))?;
     let found = features_with(triangles, faces, &lying)?;
     // An edge's shapes stay on its page, as found.
     let edge = is_edge(face);

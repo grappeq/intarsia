@@ -16,6 +16,8 @@
 //! and none is given whose tool comes too near the chuck or the tailstock
 //! ([`Places`]), or the second chuck a machine may have in its place
 //! ([`FarEnd`]), nor one that passes over any of them, however high (`wall`).
+//! The text of a file that cuts while the bar turns is not given out
+//! ([`not_given_out`]); every other is, as the bed's are.
 //!
 //! The chucks' jaws are a staircase ([`Jaws`]) and stand on the bar as the
 //! face says that holds it ([`Set`]): the spindle's housing is kept above them
@@ -44,6 +46,7 @@ mod directions;
 mod far_end;
 mod free_stretch;
 mod held;
+mod holes;
 mod housing_over;
 mod in_file;
 mod jaws;
@@ -79,13 +82,14 @@ pub(crate) use directions::warn_of_many;
 pub use far_end::{FarEnd, IN_FAR_CHUCK, NOT_IN_SECOND_CHUCK, NO_FAR_END};
 pub(crate) use free_stretch::FreeStretch;
 pub use held::{Bar, BarShape, Held};
+pub use holes::{as_the_step, drilled_on_bar, HoleOnBar};
 pub(crate) use housing_over::HousingOver;
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
 pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep, JawStretch, Jaws, Readings, Set, LEAST_STEPS, MOST_STEPS, SAME_READING};
 pub use jaws_tick::{is_ticked, Ticked, TickedFor};
 pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};
-pub use lock::{not_given_out, GIVEN_OUT, NOT_GIVEN_OUT};
+pub use lock::{cuts_while_turning, not_given_out, TURNING_CUTS_GIVEN_OUT, TURNING_CUT_NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module, HOUSING_LEFT, HOUSING_RIGHT};
 pub use no_a::not_to_run;
 pub use over_the_bit::{collet, COLLET_DIAMETER, COLLET_HEIGHT};
@@ -95,12 +99,12 @@ pub use said_jaws::SaidJaws;
 pub use slanted::Slanted;
 pub(crate) use swept::Widest;
 pub use swing::swing_warning;
-pub use reach::{at_a_spot, reach, AtSpot, Reach, ReachAsk, ReachStretch, Spot};
+pub use reach::{at_a_hole, at_a_spot, reach, AtSpot, Reach, ReachAsk, ReachStretch, Spot};
 pub use reach_bounds::BoundBy;
 pub use refused::{refusal, takes, validate};
 pub use refused::{AXIS_BELOW_TOP, BY_HAND_ON_AXIS, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
-pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
+pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, SET_A0_ROUND, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
 #[cfg(test)]
 pub(crate) use words::SPOILBOARD;

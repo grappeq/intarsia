@@ -1256,6 +1256,8 @@ export interface ReachAsk {
   /** How deep the step goes at a time, where it changes the tool's row; else the deepest row for the bar's material. Only for an end mill wider than the collet. */
   pass?: number;
   spots?: ReachSpot[];
+  /** The id of a drilling: its holes are answered (`holes`), with this tool. */
+  holesOf?: string;
 }
 
 /** A cut as a shape of a step has it: from where to where the tool's middle goes along the bar, and how deep. */
@@ -1266,6 +1268,8 @@ export interface ReachSpot {
   /** And across it, from the front of the page the bar is cut on there; else the bar's middle, with the material beside it as high as the bar is anywhere, which asks the most. */
   across?: [number, number];
   depth: number;
+  /** The cut goes right through the bar there: a drill is not refused for being deeper than the bar. */
+  through?: boolean;
 }
 
 /** A stretch along the bar in which a bit reaches as deep all over: X of the tool's middle from the bar's end in the chuck. */
@@ -1294,6 +1298,17 @@ export interface AtReachSpot {
   uncutBar: boolean;
 }
 
+/** A hole of a drilling on the bar, the core's own, with what it asks as a spot does. */
+export interface ReachHole extends AtReachSpot {
+  shape: number;
+  /** Where its middle is along the bar, and across it, from the front of the page the bar is cut on at the step. */
+  from: number;
+  across: number;
+  /** How deep the tool's tip goes, a drill's point in it. */
+  depth: number;
+  through: boolean;
+}
+
 /** How deep a bit reaches along the bar (`reachOnBar`), mm. */
 export interface BarReach {
   /** Why no step is cut on the bar at all, and that the bit cannot stick out so far; null where neither is so. */
@@ -1312,6 +1327,9 @@ export interface BarReach {
   stretches: ReachStretch[];
   /** For each of the asked `spots`. */
   spots: AtReachSpot[];
+  /** With `holesOf`: a hole for each of the step's shapes that has one, and the lines where they cannot be said. */
+  holes?: ReachHole[];
+  holesRefused?: string[];
 }
 
 /** The section of a bar on the 4th axis. */
@@ -1549,8 +1567,8 @@ export interface Built {
   fileName: string;
   gcode: string;
   /**
-   * Why no file's text is given out, one line of the core's: `gcode` is then empty. Of a project on the 4th axis, and of a file there
-   * with no A that finds nothing to cut. Missing otherwise.
+   * Why no file's text is given out, one line of the core's: `gcode` is then empty. Of a file on the 4th axis with no A, which finds
+   * nothing to cut, and of one that cuts while the bar turns. Missing otherwise.
    */
   notGivenOut?: string;
   stats: BuildStats;

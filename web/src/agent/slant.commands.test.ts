@@ -1,6 +1,6 @@
 // An agent does all of a bar on the 4th axis at a slant by commands alone: an empty project, a part with a flat at 30 degrees, the
-// bar turned to that face, the part's shapes of the angle drilled and pocketed, the list built and looked at, and no file's text in any
-// answer. The core is the real one behind the worker the page runs; the reader, the browser's store and the pictures are made up.
+// bar turned to that face, the part's shapes of the angle drilled and pocketed, the list built and looked at, and the files given by the
+// export alone. The core is the real one behind the worker the page runs; the reader, the browser's store and the pictures are made up.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,9 +66,8 @@ mocks.part = { triangles: mesh, faces, size, bodies: 1, kinds: {} };
 
 /** The flat's normal in the material as it first lay: the part stands as its file has it. */
 const FLAT = tip([0, 0, 1]);
-/** No file's text: a move, a spindle start, a tool change or a units line of G-code. */
+/** A file's text: a move, a spindle start, a tool change or a units line of G-code. */
 const GCODE = /\bG[0-3] ?[XYZAF]-?\d|\bG2[01]\b|\bM0?[36]\b|\bS\d{3,}\b/;
-const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
 
 const row = { material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1, stepdown: 1 };
 const mill = { id: "m", name: "End 4", kind: "flat_end", diameter: 4, shankDiameter: 4, flutes: 2, fluteLength: 45, cutting: [row] } as unknown as Tool;
@@ -107,7 +106,7 @@ const holeOf = (host: { now(): AppState }) => liveShapes(host).find((r) => r.fea
 beforeEach(() => vi.stubGlobal("confirm", () => true));
 
 describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
-  it("goes from an empty project to a drilled and pocketed flat at 30 degrees, with no file's text anywhere", async () => {
+  it("goes from an empty project to a drilled and pocketed flat at 30 degrees, with the file's text given by the export alone", async () => {
     answers = [];
     const host = app();
     bindHost(host);
@@ -160,11 +159,16 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
     const list = await ok(host, "timeline_build");
     expect(list.steps.map((step: any) => step.angle)).toEqual([30, 30, 30]);
     expect(list.steps.flatMap((step: any) => step.errors)).toEqual([]);
-    expect(list.files[0]).toMatchObject({ notGivenOut: LOCK, turns: [30] });
+    expect(list.files[0]).toMatchObject({ turns: [30] });
+    expect(list.files[0]).not.toHaveProperty("notGivenOut");
     expect(list.files[0].board.thickness).toBeCloseTo(22 + 40 * c, 0);
     const part = list.againstModels[0];
     expect(part.notChecked.betweenSidesSays).toContain("what still joins");
     expect(part).not.toHaveProperty("leftBetweenSides");
+
+    // What the first build recorded of the tied steps changed the project, and the core keeps a view only of the very project it
+    // last took through: built again, it keeps this one's.
+    await ok(host, "timeline_build");
 
     // Looked at from the angle that was cut; any other is refused, never shown as another view.
     const seen = await ok(host, "stock_render", { seenAtAngle: 390 });
@@ -176,15 +180,28 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
 
     const made = await ok(host, "step_build", { id: drilled.step.id });
     expect(made.errors).toEqual([]);
-    expect((Object.values(made.parts)[0] as any).notGivenOut).toBe(LOCK);
+    expect(Object.values(made.parts)[0]).not.toHaveProperty("notGivenOut");
     expect((Object.values(made.parts)[0] as any).board.thickness).toBeCloseTo(22 + 40 * c, 1);
     const rendered = await ok(host, "stock_render", { stepId: drilled.step.id });
     expect(rendered.board).toEqual((Object.values(made.parts)[0] as any).board);
     await ok(host, "stock_render");
 
-    const exported = await ok(host, "gcode_export");
-    expect(exported.files).toEqual([]);
-    expect(exported.notGivenOut[0]).toMatchObject({ notGivenOut: LOCK, turns: [30] });
+    // Nothing is faced first, so the simulation finds rapid moves through the bar above the flat: withheld, as on the bed, unless asked.
+    const held = await ok(host, "gcode_export");
+    expect([held.files, held.withheld.length]).toEqual([[], 1]);
+    expect(held).not.toHaveProperty("notGivenOut");
+    const exported = await ok(host, "gcode_export", { withProblems: true });
+    // Its answer holds the text: left out of what is checked below.
+    answers.pop();
+    expect(exported).not.toHaveProperty("notGivenOut");
+    expect(exported.files).toHaveLength(1);
+    expect(exported.files[0].text).toMatch(/^G0 A30(\.0+)?$/m);
+    expect(exported.made).toHaveLength(1);
+    expect(exported.made[0]).toMatchObject({ fileName: list.files[0].fileName, turns: [30] });
+    // Its board at a slant is the core's size for the step, not the box of the bar turned.
+    expect(exported.made[0].board).toEqual(list.files[0].board);
+    expect(exported.made[0].board.thickness).toBeCloseTo(22 + 40 * c, 0);
+    expect(Object.keys(exported.made[0])).toEqual(expect.arrayContaining(["steps", "fileName", "turns", "board", "minutes", "before", "warnings", "notes"]));
 
     // Kept up through every change that they hang on: the part moved, the stock changed, undone, and the project opened again.
     const at = () => holeOf(host).outer[0];
@@ -207,6 +224,7 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
     expect(liveShapes(host).map((r) => r.feature!.kind).sort()).toEqual(["area", "edge", "edge", "outline"]);
     await ok(host, "project_get");
 
+    expect(exported.files[0].name).toBe(exported.made[0].fileName);
     expect("G0 A30.000").toMatch(GCODE);
     for (const answer of answers) expect(answer).not.toMatch(GCODE);
   }, undefined);

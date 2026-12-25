@@ -125,7 +125,7 @@ pub(super) fn refusal(project: &Project, index: usize, angle: Angle) -> Option<S
     if let Some(face) = of_a_face {
         return Some(format!(
             "Its shapes are the part's seen from {}, and here the bar is turned to {angle}: choose the part's shapes seen with the bar turned to {angle}, or move the step.",
-            face.words()
+            face.words_held(true)
         ));
     }
     not_built(step, angle)
@@ -147,7 +147,7 @@ fn lost(design: &Design, held: &[(&DesignRegion, &Feature)]) -> Option<String> {
         [one] => (format!("Shape {one} was"), "it"),
         [first @ .., last] => (format!("Shapes {} and {last} were", first.join(", ")), "them"),
     };
-    Some(format!("{shapes} found before the part was moved or turned, or its file replaced. Write the part's shapes anew, or take {them} out of the step."))
+    Some(format!("{shapes} found before the bar was changed, the part moved or turned, or its file replaced. Write the part's shapes anew, or take {them} out of the step."))
 }
 
 /// Why a step of this kind is not cut on a part's shapes at a slant.

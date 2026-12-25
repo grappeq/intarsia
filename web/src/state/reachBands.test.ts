@@ -68,8 +68,8 @@ describe("where the tool's middle goes for a shape", () => {
   it("goes outside, inside or on a contour's line, and to the middle of a hole", () => {
     expect(spots({ type: "contour", side: "outside" } as Task)[0].spot).toMatchObject({ from: 17, to: 63, across: [1, 19] });
     expect(spots({ type: "contour", side: "on" } as Task)[0].spot).toMatchObject({ from: 20, to: 60 });
-    // The centre of area is the core's to say: the whole of the shape's box, which holds it.
-    expect(spots({ type: "drill" })[0].spot).toMatchObject({ from: 20, to: 60, across: [4, 16] });
+    // A drilling's holes are the core's to say (`holesOf`): nothing is asked of its shapes.
+    expect(spots({ type: "drill" })).toEqual([]);
   });
 
   it("asks a cut right through as deep as it goes, and nothing of a shape with nothing to cut, a chamfer or a face on its edge", () => {

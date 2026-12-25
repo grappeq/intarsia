@@ -394,7 +394,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         parts={parts}
         againstOn={stockAgainst}
         onAgainst={checked ? onAgainst : undefined}
-        notCompared={notComparedWords(faceView)}
+        notCompared={notComparedWords(faceView, barOf(made))}
         difference={faceView ? undefined : seen?.difference}
         differenceKinds={faceView ? undefined : seen?.kinds}
         differenceBelow={faceView ? undefined : seenBelow?.difference}

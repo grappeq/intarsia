@@ -58,7 +58,7 @@ export function bitShown(project: Project, tools: Tool[]): Bit {
 }
 
 /** What `reachOnBar` is asked for a tool, with the angle, the safe height and the pass of the step at `at` (-1: of no step). */
-export function reachAsk(project: Project, tool: Tool, at: number, own: Pick<ReachAsk, "angle" | "stickOut" | "spots"> = {}): ReachAsk {
+export function reachAsk(project: Project, tool: Tool, at: number, own: Pick<ReachAsk, "angle" | "stickOut" | "spots" | "holesOf"> = {}): ReachAsk {
   const step = project.steps[at];
   // Only a step's own number: the core finds the tool's row itself.
   const pass = step?.cutOverrides?.[tool.id]?.stepdown;
@@ -69,6 +69,7 @@ export function reachAsk(project: Project, tool: Tool, at: number, own: Pick<Rea
     ...(step?.setup ? { safeHeight: step.setup.safeHeight } : {}),
     ...(pass !== undefined ? { pass } : {}),
     ...(own.spots ? { spots: own.spots } : {}),
+    ...(own.holesOf !== undefined ? { holesOf: own.holesOf } : {}),
   };
 }
 

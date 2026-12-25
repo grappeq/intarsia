@@ -340,7 +340,7 @@ fn a_drilling_of_30_degrees_is_refused_wherever_else_the_bar_is() {
     assert_eq!(build(&alone, "drill", Part::Pocket).unwrap_err(), [said("0°", "from the face first up")]);
     for (degrees, at, instead) in [
         (0.0, "0°", "from the face first up"),
-        (90.0, "90°", "from the back edge"),
+        (90.0, "90°", "from the back face"),
         (210.0, "210°", "with the bar turned to 210°"),
         (45.0, "45°", "with the bar turned to 45°"),
         (30.001, "30.001°", "with the bar turned to 30.001°"),
@@ -391,7 +391,7 @@ fn what_is_not_built_on_a_parts_shapes_at_a_slant_says_so() {
     let faces = with(&faces, vec![turn_to("t", 30.0), tied(pocket("s", back, 1.0))]);
     assert_eq!(
         build(&faces, "s", Part::Pocket).unwrap_err(),
-        ["Its shapes are the part's seen from the back edge, and here the bar is turned to 30°: choose the part's shapes seen with the bar turned to 30°, or move the step."]
+        ["Its shapes are the part's seen from the back face, and here the bar is turned to 30°: choose the part's shapes seen with the bar turned to 30°, or move the step."]
     );
 }
 

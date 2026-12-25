@@ -113,47 +113,61 @@ pub(crate) enum Unlaid {
 impl Unlaid {
     /// Of a step on the shapes of the part placed as `placed` says, cut with
     /// the material lying as `lie`: why the step is not cut, in words.
-    pub(super) fn step_words(self, placed: &PlacedModel, lie: Lie) -> String {
+    /// `on_axis` of a bar, which has sides and faces and no edge.
+    pub(super) fn step_words(self, placed: &PlacedModel, lie: Lie, on_axis: bool) -> String {
+        let (stock, seen) = stock_words(on_axis);
         match self {
             Unlaid::TooHigh => format!(
-                "\"{}\" stands higher than the material is thick, so it cannot be laid on its other face: a step on its shapes is not cut after the turn. Lower the part into the material, or move the step above the turn.",
+                "\"{}\" stands higher than the {stock} is thick, so it cannot be laid on its other face: a step on its shapes is not cut after the turn. Lower the part into the {stock}, or move the step above the turn.",
                 placed.name
             ),
             Unlaid::Turned(turn) => format!(
-                "\"{}\" is turned by {} degrees in its place: seen from an edge it is not built yet. Turn it by a whole number of quarter turns in its place, or move the step above the turn.",
+                "\"{}\" is turned by {} degrees in its place: seen from {seen} it is not built yet. Turn it by a whole number of quarter turns in its place, or move the step above the turn.",
                 placed.name,
                 super::said(turn)
             ),
             Unlaid::Tilted => format!(
-                "\"{}\" is tilted in its place: seen from an edge it is not built yet. Stand it with one of its sides squarely up, or move the step above the turn.",
+                "\"{}\" is tilted in its place: seen from {seen} it is not built yet. Stand it with one of its sides squarely up, or move the step above the turn.",
                 placed.name
             ),
             Unlaid::Outside => format!(
-                "\"{}\" does not stand inside the material with {} up: a step on its shapes is not cut after the turn. Place the part inside the material, or move the step above the turn.",
+                "\"{}\" does not stand inside the {stock} with {} up: a step on its shapes is not cut after the turn. Place the part inside the {stock}, or move the step above the turn.",
                 placed.name,
-                lie.up().words()
+                lie.up().words_held(on_axis)
             ),
         }
     }
 
     /// Of the part placed as `placed` says, seen from `face` of the
-    /// material: why it has no shapes seen from there, in words.
-    pub(crate) fn shape_words(self, placed: &PlacedModel, face: crate::turn::Face) -> String {
+    /// material: why it has no shapes seen from there, in words. `on_axis` as
+    /// for [`Unlaid::step_words`].
+    pub(crate) fn shape_words(self, placed: &PlacedModel, face: crate::turn::Face, on_axis: bool) -> String {
+        let (stock, seen) = stock_words(on_axis);
+        let face = face.words_held(on_axis);
         match self {
-            Unlaid::TooHigh => format!("\"{}\" stands higher than the material is thick: it has no shapes seen from {}.", placed.name, face.words()),
+            Unlaid::TooHigh => format!("\"{}\" stands higher than the {stock} is thick: it has no shapes seen from {face}.", placed.name),
             Unlaid::Turned(turn) => format!(
-                "\"{}\" is turned by {} degrees in its place: seen from an edge it is not built yet, so it has no shapes seen from {}. Turn it by a whole number of quarter turns in its place.",
+                "\"{}\" is turned by {} degrees in its place: seen from {seen} it is not built yet, so it has no shapes seen from {face}. Turn it by a whole number of quarter turns in its place.",
                 placed.name,
-                super::said(turn),
-                face.words()
+                super::said(turn)
             ),
             Unlaid::Tilted => format!(
-                "\"{}\" is tilted in its place: seen from an edge it is not built yet, so it has no shapes seen from {}. Stand it with one of its sides squarely up.",
-                placed.name,
-                face.words()
+                "\"{}\" is tilted in its place: seen from {seen} it is not built yet, so it has no shapes seen from {face}. Stand it with one of its sides squarely up.",
+                placed.name
             ),
-            Unlaid::Outside => format!("\"{}\" does not stand inside the material with {} up: it has no shapes seen from it.", placed.name, face.words()),
+            Unlaid::Outside => format!("\"{}\" does not stand inside the {stock} with {face} up: it has no shapes seen from it.", placed.name),
         }
+    }
+}
+
+/// What the stock is called, and what a part turned is seen from: the
+/// material and an edge of it on the bed, the bar and a side of it on the 4th
+/// axis.
+fn stock_words(on_axis: bool) -> (&'static str, &'static str) {
+    if on_axis {
+        ("bar", "a side of the bar")
+    } else {
+        ("material", "an edge")
     }
 }
 
@@ -281,7 +295,7 @@ pub(crate) fn unlaid(project: &Project, step: &crate::project::Step, lie: Lie) -
         seen.push(feature.model);
         let Some(placed) = design.models.iter().find(|m| m.id == feature.model) else { continue };
         if let Err(why) = lying(placed, lie, size) {
-            out.push(why.step_words(placed, lie));
+            out.push(why.step_words(placed, lie, project.base.held.on_axis()));
         }
     }
     out

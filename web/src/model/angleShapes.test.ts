@@ -273,7 +273,7 @@ describe.skipIf(!built)("a drilling on a part with a flat at 30 degrees, made as
     // Moved across the bar, as the page moves a part: the old shapes are not cut.
     const after = { ...placed, at: [60, 14] as [number, number] };
     project = { ...project, design: { ...carried(project.design!, placed, after), models: [after] } };
-    expect(errors(project).join(" ")).toMatch(/found before the part was moved|not where the part is now/);
+    expect(errors(project).join(" ")).toMatch(/found before the bar was changed, the part moved|not where the part is now/);
     // Even a drawing that did not mark them is refused by the core.
     const unmarked = { ...project, design: { ...project.design!, regions: project.design!.regions.map((r) => ({ ...r, feature: { ...r.feature!, lost: undefined } })) } };
     expect(errors(unmarked).join(" ")).toContain("are not where the part is now");

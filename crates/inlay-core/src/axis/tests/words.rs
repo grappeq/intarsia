@@ -67,7 +67,7 @@ fn the_header_says_how_the_bar_is_held_and_each_side() {
         [
             "(X0 at the Controller point by the headstock, Y0 and Z0 on the axis)",
             "(For the 4th axis. A0 is the bar as it first lay, the face first up level)",
-            "(Bar: rectangular, 60.04 mm long, 44.03 deep, 16.02 thick)",
+            "(Bar: rectangular, 60.04 mm long, 44.03 wide, 16.02 thick)",
             "(2 mm of it in the chuck, 58.04 mm out of the jaws)",
             "(Side 1: the bar at 0 degrees)",
             "(Side 2: the bar at 90 degrees)",
@@ -128,6 +128,24 @@ fn the_header_says_the_bar_there_is() {
     assert!(said.contains(&"0 mm of it in the chuck, 60.04 mm out of the jaws".to_string()), "{said:?}");
     p.base.held = Held::Bed;
     assert!(header(&p, &[0]).is_empty());
+}
+
+/// A round bar has no face: A0 is said of it with none, in the header and
+/// before a run, and once.
+#[test]
+fn a_round_bar_is_told_of_a0_with_no_face() {
+    let mut p = turned_bar(all_round());
+    assert!(before_run(&p, &[0]).contains(&SET_A0.to_string()));
+    p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), shape: BarShape::Round, ..Bar::default() });
+    let said = header(&p, &[0]);
+    assert!(said.contains(&"For the 4th axis. A0 is the bar as it first lay".to_string()), "{said:?}");
+    let lines = before_run(&p, &[0]);
+    assert_eq!(lines, [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0_ROUND, SPINDLE_AT_BACK, STRAIGHT_BACK]);
+    assert!(lines.iter().all(|line| is_before_run(line)));
+    assert!(!said.iter().any(|line| line.contains("face")), "{said:?}");
+    assert_eq!(comment_line(SET_A0_ROUND), format!("({SET_A0_ROUND})"));
+    // Among other lines it is put first with the rest.
+    assert_eq!(before_run_first(vec!["Other.".to_string(), SET_A0_ROUND.to_string()]), [SET_A0_ROUND, "Other."]);
 }
 
 /// The words are held once, and stand in the file as they stand there.

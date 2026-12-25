@@ -78,7 +78,7 @@ describe("making the stock large enough", () => {
   });
 });
 
-const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
+const HELD = "Not given out: a cut while the bar turns has not been tried on this machine.";
 const preview = (built: Partial<Built>) => ({ built: { fileName: "Bar-01.cnc", stats: { perTool: [] }, ...built }, problems: [] }) as unknown as RunSource["parts"]["pocket"];
 const step = { id: "d", name: "Drill 1", material: "hardwood", regionIds: [], task: { type: "drill", toolId: null, depth: null } } as unknown as Project["steps"][number];
 
@@ -86,13 +86,13 @@ describe("a file that is not given out", () => {
   const made = (built: Partial<Built>) => ({ stepId: "d", project: { ...bar(), steps: [step] }, parts: { pocket: preview(built) }, errors: [] }) as unknown as Output;
 
   it("is not one a run can be logged of, in the core's line", () => {
-    const [file] = runFiles(step, made({ notGivenOut: LOCK }), []);
-    expect([file.refused, file.rows]).toEqual([LOCK, []]);
+    const [file] = runFiles(step, made({ notGivenOut: HELD }), []);
+    expect([file.refused, file.rows]).toEqual([HELD, []]);
     expect(runFiles(step, made({}), [])[0].refused).toBeNull();
   });
 
   it("records nothing of what its step cuts", () => {
-    expect(builtByOutput(made({ notGivenOut: LOCK }))).toEqual([]);
+    expect(builtByOutput(made({ notGivenOut: HELD }))).toEqual([]);
     expect(builtByOutput(made({}))).toEqual(["d"]);
   });
 });

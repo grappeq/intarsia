@@ -76,5 +76,5 @@ fn a_step_on_a_part_out_of_the_bar_at_90_has_one_error() {
     p.design.as_mut().unwrap().models[0].at[1] = 30.0;
     p.steps = vec![turn_to("t", 90.0), pocket("cut", ids_at(&p, 90.0)[0], 1.0)];
     let said = refusals(&p, 1);
-    assert!(said.len() == 1 && said[0].contains("does not stand inside the material"), "{said:?}");
+    assert_eq!(said, ["\"flat.step\" does not stand inside the bar with the back face up: a step on its shapes is not cut after the turn. Place the part inside the bar, or move the step above the turn."]);
 }

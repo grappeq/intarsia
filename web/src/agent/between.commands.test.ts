@@ -22,6 +22,7 @@ vi.mock("./render", async (original) => ({
 import type { Design, PartChecked, PlacedModel, Project, Ring, StockTimeline } from "../core/types";
 import { newStep } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
+import { pageSaid } from "./between";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
 
@@ -186,6 +187,14 @@ describe("where a list with a turn says a part's worst cuts are", () => {
     expect(said.sides[0].tookOutByDrawnStep).not.toHaveProperty("atIsOn");
   });
 
+  it("says on the 4th axis the face of the bar, as the screen does", () => {
+    expect(pageSaid({ face: "back", angle: 90 }, true)).toBe("the back face");
+    expect(pageSaid({ face: "front", angle: 270 }, true)).toBe("the front face");
+    expect(pageSaid({ face: "back" }, false)).toBe("the back edge's page");
+    expect(pageSaid({ face: "bottom" }, true)).toBeNull();
+    expect(pageSaid({ face: null, angle: 30 }, true)).toBe("the page of the bar turned to 30°");
+  });
+
   it("says no page of an edge for a side from underneath", async () => {
     const [said] = (await onSides("bottom")).againstModels;
     expect(said.tookOutByStepTiedToTheModel.side).toBe(2);
@@ -215,6 +224,14 @@ describe("stock_render at a point of a list that turns: the places of what a ste
     const held = ((await runCommand("stock_render", { at: 2 }, app())) as Record<string, any>).heldAtThisPoint[0];
     expect(held.side).toBe(2);
     for (const name of ["left", "leftSloped", "cutInto", "cutIntoByThisStep"]) expect(held[name].atIsOn, name).toBe("the front edge's page");
+  });
+
+  it("says it is on the face of the bar where the material is held on the 4th axis", async () => {
+    mocks.result = stock([part({ sides: [side(1), side(2)] })], steps);
+    const host = app();
+    await host.apply({ type: "editDrawing", update: (p) => ({ ...p, base: { ...p.base, held: "axis" } }) });
+    const said = (await runCommand("stock_render", {}, host)) as Record<string, any>;
+    expect(said.lastStepTook[0].tookOutOfThePart.atIsOn).toBe("the front face");
   });
 
   it("gives none for a step from above", async () => {

@@ -11,7 +11,7 @@ import { heldPicture, PICTURE } from "../components/barPicture";
 import { jawPicture, type PictureInput } from "./jawPictures";
 import { DEFAULT_SETUP, newProject } from "./model";
 import { askReach, questionOf, type ReachCore } from "./reachAsked";
-import { drillPoint, facingMargin, leftOut, notMarked, said, shapeSpots, toldFacts } from "./reachBands";
+import { facingMargin, leftOut, notMarked, said, shapeSpots, toldFacts } from "./reachBands";
 import { countedFor } from "./reachBit";
 import { reachLine } from "./reachLayer";
 
@@ -54,16 +54,29 @@ describe("a contour", () => {
 });
 
 describe("a drilling", () => {
-  const drill = { ...mill, kind: "drill", tipAngle: 90 } as Tool;
-  const depths = (task: object, one: ShapeCut) => of(task, [one], { tool: drill })[0].spot.depth;
+  it("is asked nothing of its shapes: its holes are the core's", () => {
+    expect(of({ type: "drill", depth: null }, [cut(1, { depth: null, through: true })], { tool: { ...mill, kind: "drill" } })).toEqual([]);
+  });
 
-  it("goes its point's length past a through hole and a full width depth, and past a part's hole", () => {
-    expect(drillPoint(drill)).toBeCloseTo(3);
-    expect(drillPoint(mill)).toBe(0);
-    expect(depths({ type: "drill", depth: null }, cut(1, { depth: null, through: true }))).toBeCloseTo(43.2);
-    expect(depths({ type: "drill", depth: 5, depthOf: "full_width" }, cut(1))).toBeCloseTo(8);
-    expect(depths({ type: "drill", depth: 5 }, cut(1))).toBe(5);
-    expect(depths({ type: "drill", depth: 5, fromModel: {} }, cut(1, { end: 6 }))).toBeCloseTo(9);
+  it("is asked for its holes with the step's id, and marked from what the core says of each, by every one of its refusals", async () => {
+    const hole = (shape: number, refused: string[], stickOut: number | null = null) => ({ shape, from: 40, across: 15, depth: 6, through: false, stickOut, refused, uncutBar: false });
+    const asks: ReachAsk[] = [];
+    let cutsAsked = 0;
+    const core: ReachCore = {
+      cuts: async () => (cutsAsked++, { cuts: [] }),
+      reach: async (_, ask) => (asks.push(ask), reach(ask, { holes: [hole(1, []), hole(2, ["The collet comes too near."], 14.21)], holesRefused: [] })),
+    };
+    const { question } = questionOf(project(["m"], "drill"), "s", [mill], null) as { question: Parameters<typeof askReach>[1] };
+    const got = await askReach(core, question);
+    expect([cutsAsked, asks.map((a) => [a.holesOf, a.spots])]).toEqual([0, [["s", undefined]]]);
+    expect(got.spots.map((s) => [s.shape, s.spot.from, s.spot.across, s.spot.depth])).toEqual([[1, 40, [15, 15], 6], [2, 40, [15, 15], 6]]);
+    expect(got.said).toMatchObject({ marked: [2], line: "Shape 2: The collet comes too near. Stick it out 14.3 mm." });
+  });
+
+  it("says the shapes are not checked where the holes cannot be said", async () => {
+    const core: ReachCore = { cuts: async () => null, reach: async (_, ask) => reach(ask, { holes: [], holesRefused: ["A step is refused: why.", "And this."] }) };
+    const { question } = questionOf(project(["m"], "drill"), "s", [mill], null) as { question: Parameters<typeof askReach>[1] };
+    expect((await askReach(core, question)).said).toEqual({ marked: [], line: "Shapes are not checked: A step is refused.", detail: "A step is refused: why. And this." });
   });
 });
 
@@ -90,7 +103,7 @@ describe("what is not marked is said", () => {
 
 const small = { ...mill, id: "n", name: "Ø3", diameter: 3 } as Tool;
 function project(tools: string[], type = "pocket"): Project {
-  const step = { id: "s", name: "Pocket 1", regionIds: [1, 2], setup: DEFAULT_SETUP, task: { type, depth: 5, clearingToolIds: tools } } as unknown as Step;
+  const step = { id: "s", name: "Pocket 1", regionIds: [1, 2], setup: DEFAULT_SETUP, task: { type, depth: 5, clearingToolIds: tools, toolId: tools[0] } } as unknown as Step;
   return { ...newProject("Bar"), design, base: { thickness: 40, material: "hardwood", held: "axis", bar: "rectangular" }, steps: [step], tools: [mill, small] };
 }
 const reach = (ask: ReachAsk, more: Partial<BarReach> = {}): BarReach => ({

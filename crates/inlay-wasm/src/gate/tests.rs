@@ -1,13 +1,17 @@
-//! Every call that hands a file's text to the page, held to the lock of the
-//! 4th axis; and every call of the crate, said to be one or not.
+//! Every call that hands a file's text to the page: it gives the text of a
+//! file at locked angles, on the bed and on the 4th axis, and holds back one
+//! that cuts while the bar turns; and every call of the crate, said to be one
+//! or not.
 
-use inlay_core::axis::NOT_GIVEN_OUT;
+use std::rc::Rc;
+
+use inlay_core::axis::TURNING_CUT_NOT_GIVEN_OUT;
 use inlay_core::project::Project;
 use serde_json::{json, Value};
 
-use super::scene::{on_axis, on_bed, CUTS};
+use super::scene::{at_slants, on_axis, on_bed, CUTS, SLANT_CUTS};
 use super::*;
-use crate::{export_steps_now, preview_part_now, stock_timeline_now, StockTimeline};
+use crate::{export_steps_now, preview_part_now, stock_timeline_now, PocketPreview, StockTimeline};
 
 /// The calls whose answer carries a file's text: `PocketPreview.info` of
 /// what `previewPart` makes, `StockTimeline.info` (the stock's files and the
@@ -123,13 +127,14 @@ fn parsed(text: &str) -> Value {
 }
 
 /// Every answer that shows a file with all else there is of it, by the call
-/// and what it was asked for, and the files in it.
-fn handed(project: &Value) -> Vec<(String, Value, Vec<Value>)> {
+/// and what it was asked for, and the files in it. `cuts` are the steps of the
+/// project that cut.
+fn handed(project: &Value, cuts: &[&str]) -> Vec<(String, Value, Vec<Value>)> {
     let text = project.to_string();
     let mut out = Vec::new();
     // A step's own file, the one that clears only what is left as the list
     // makes it too.
-    for id in CUTS {
+    for id in cuts {
         let info = parsed(&preview_part_now(&text, id, "pocket").ok().unwrap().info());
         out.push((format!("PocketPreview::info {id}"), info.clone(), vec![info["built"].clone()]));
     }
@@ -142,10 +147,10 @@ fn handed(project: &Value) -> Vec<(String, Value, Vec<Value>)> {
 /// What `exportSteps` answers for a project, whose files are made to be
 /// saved: of one step at a time, and on the axis of all of them too, which
 /// are one file.
-fn exported(project: &Value) -> Vec<(String, Result<Value, String>)> {
-    let mut picked: Vec<Vec<&str>> = CUTS.map(|id| vec![id]).to_vec();
+fn exported(project: &Value, cuts: &[&str]) -> Vec<(String, Result<Value, String>)> {
+    let mut picked: Vec<Vec<&str>> = cuts.iter().map(|id| vec![*id]).collect();
     if project["base"]["held"] == "axis" {
-        picked.push(CUTS.to_vec());
+        picked.push(cuts.to_vec());
     }
     let text = project.to_string();
     let export = |ids: &Vec<&str>| export_steps_now(&text, &json!(ids).to_string()).map(|built| parsed(&built));
@@ -168,149 +173,187 @@ fn moves_of(project: &Value) -> Vec<String> {
     lines
 }
 
-/// On the axis every call that hands out a file gives its text empty and
-/// says why, and the rest of it as it is: the files are built whole, with
-/// their times, and nothing in any answer is a line of one.
-#[test]
-fn no_text_of_a_file_on_the_axis_is_handed_out() {
-    let project = on_axis();
-    let moves = moves_of(&project);
-    let handed = handed(&project);
-    for call in OF_TEXT.iter().filter(|call| **call != "export_steps") {
-        assert!(handed.iter().any(|(what, ..)| what.starts_with(call)), "{call} is not called");
-    }
-    for (what, answer, files) in handed {
-        assert!(!files.is_empty(), "{what}");
-        for built in files {
-            assert_eq!(built["gcode"], "", "{what}");
-            assert_eq!(built["notGivenOut"], NOT_GIVEN_OUT, "{what}");
-            assert!(built["stats"]["minutes"].as_f64().unwrap() > 0.0, "{what}");
-            assert!(built["stats"]["lines"].as_u64().unwrap() > 50, "{what}");
-            assert!(built["fileName"].as_str().is_some_and(|name| !name.is_empty()), "{what}");
-        }
-        let answer = answer.to_string();
-        assert!(!moves.iter().any(|line| answer.contains(line.as_str())), "{what}");
-    }
-    let timeline = stock_timeline_now(&project.to_string()).ok().unwrap();
-    let info = parsed(&timeline.info());
-    assert_eq!(info["files"].as_array().unwrap().len(), 1);
-    assert_eq!(info["files"][0]["complete"], true, "{}", info["files"][0]["errors"]);
-    // The path drawn, the stock and the problems are there.
-    for (at, step) in info["steps"].as_array().unwrap().iter().enumerate() {
-        assert_eq!((&step["errors"], &step["problems"]), (&json!([]), &json!([])), "{step}");
-        assert_eq!(timeline.path(at).is_empty(), step["turnsOnAxis"] == true, "{step}");
-        assert!(!timeline.heights(at + 1).is_empty());
-    }
-    assert!(!preview_part_now(&project.to_string(), "back", "pocket").ok().unwrap().path().is_empty());
-}
-
-/// A file made to be saved is refused on the axis, with the lock's line and
-/// nothing else, whatever is picked. A page that knows nothing of the lock
-/// then saves no empty file by this call; it still can from the text, left
-/// empty, of a `Built` the list or a preview gave it.
-#[test]
-fn an_export_on_the_axis_is_refused_in_the_locks_line() {
-    let project = on_axis();
-    let exported = exported(&project);
-    assert_eq!(exported.len(), CUTS.len() + 1);
-    for (what, answer) in exported {
-        assert_eq!(answer.unwrap_err(), "Not given out: the 4th axis has not been tried on this machine.", "{what}");
-    }
-    // A step that is refused, and none at all: the line all the same.
-    let mut unsized_axis = project.clone();
-    unsized_axis["machine"]["axis"] = json!({});
-    for (project, ids) in [(&unsized_axis, json!(["top"])), (&project, json!(["t90"])), (&project, json!([]))] {
-        assert_eq!(export_steps_now(&project.to_string(), &ids.to_string()).unwrap_err(), NOT_GIVEN_OUT);
-    }
-}
-
-/// The same shapes on the bed, turned by hand: each call gives the text, and
-/// no reason beside it.
-#[test]
-fn on_the_bed_every_call_gives_the_text() {
-    let project = on_bed();
-    let moves = moves_of(&project);
-    let mut handed = handed(&project);
-    for (what, answer) in exported(&project) {
+/// Each call gives the text of the files of `project` as the core writes it,
+/// and no reason beside it. How many files each call of [`OF_TEXT`] gave, and
+/// the texts.
+fn given(project: &Value, cuts: &[&str]) -> ([usize; 3], Vec<String>) {
+    let moves = moves_of(project);
+    let mut handed = handed(project, cuts);
+    for (what, answer) in exported(project, cuts) {
         let built = answer.unwrap();
         handed.push((what, built.clone(), vec![built]));
     }
-    let files = |call: &str| handed.iter().filter(|(what, ..)| what.starts_with(call)).flat_map(|(.., files)| files).count();
-    assert_eq!((files("PocketPreview::info"), files("StockTimeline::info"), files("export_steps")), (5, 4, 5));
+    let mut texts = Vec::new();
     for (what, _, files) in &handed {
         for built in files {
             let text = built["gcode"].as_str().unwrap();
             assert!(moves.iter().any(|line| text.contains(line.as_str())), "{what}");
             assert!(built.get("notGivenOut").is_none(), "{what}");
+            texts.push(text.to_string());
         }
+    }
+    let of: Project = serde_json::from_value(project.clone()).unwrap();
+    for file in inlay_core::timeline::timeline(&of).unwrap().files {
+        assert!(texts.contains(&file.built.unwrap().gcode));
+    }
+    (OF_TEXT.map(|call| handed.iter().filter(|(what, ..)| what.starts_with(call)).map(|(.., files)| files.len()).sum()), texts)
+}
+
+/// The shapes on the bed, turned by hand: each call gives the text.
+#[test]
+fn on_the_bed_every_call_gives_the_text() {
+    let (files, texts) = given(&on_bed(), &CUTS);
+    assert_eq!(files, [5, 4, 5]);
+    assert!(texts.iter().all(|text| !text.contains("\nG0 A")));
+}
+
+/// The bar cut at 0, 90, 180 and 270: each call gives the text, the turns in
+/// it, and the one file of the list has them all.
+#[test]
+fn on_the_axis_every_call_gives_the_text_at_quarter_angles() {
+    let (files, texts) = given(&on_axis(), &CUTS);
+    assert_eq!(files, [5, 1, 6]);
+    assert!(texts.iter().all(|text| text.contains("\nG0 A")));
+    let whole = |text: &&String| ["0", "90", "180", "270"].iter().all(|to| text.contains(&format!("\nG0 A{to}.000\n")));
+    assert_eq!(texts.iter().filter(whole).count(), 2);
+}
+
+/// The bar cut at 37.5 and 210: the same.
+#[test]
+fn on_the_axis_every_call_gives_the_text_at_a_slant() {
+    let (files, texts) = given(&at_slants(), &SLANT_CUTS);
+    assert_eq!(files, [3, 1, 4]);
+    // Its own preview and export, the list's file and the export of all.
+    for turn in ["\nG0 A37.500\n", "\nG0 A210.000\n"] {
+        assert_eq!(texts.iter().filter(|text| text.contains(turn)).count(), 4, "{turn}");
     }
 }
 
-/// An inlay's own file, its plug's board, is behind the gate too. No inlay
-/// is made on the axis, so the bed's is handed out by the axis's gate.
+/// An export the core refuses says the core's reasons, on the axis as on the
+/// bed, and no line of the lock.
+#[test]
+fn an_export_on_the_axis_with_nothing_to_cut_says_the_cores_reason() {
+    for ids in [json!(["t90"]), json!([])] {
+        let of = |project: Value| export_steps_now(&project.to_string(), &ids.to_string()).unwrap_err();
+        let said = of(on_axis());
+        assert!(!said.is_empty() && !said.contains("Not given out"), "{said}");
+    }
+}
+
+/// Puts a cut while the bar turns into a built file's text, before its end.
+fn turning(built: &mut Built) {
+    let (before, end) = built.gcode.rsplit_once("M30").unwrap();
+    built.gcode = format!("{before}G1 X1.000 A5.000 F10\nM30{end}");
+}
+
+/// The text is left empty with the line beside it, and all else is there.
+fn held_back(built: &Value, what: &str) {
+    assert_eq!((&built["gcode"], &built["notGivenOut"]), (&json!(""), &json!(TURNING_CUT_NOT_GIVEN_OUT)), "{what}");
+    assert!(built["stats"]["minutes"].as_f64().unwrap() > 0.0, "{what}");
+    assert!(built["stats"]["lines"].as_u64().unwrap() > 50, "{what}");
+    assert!(built["fileName"].as_str().is_some_and(|name| !name.is_empty()), "{what}");
+}
+
+/// A file that cuts while the bar turns: every call that hands out a file
+/// gives its text empty and says why, and the rest of it as it is, with
+/// nothing in the answer a line of it. A bed's file with such a line, which
+/// the core never writes, is held back too.
+#[test]
+fn no_text_of_a_file_that_cuts_while_the_bar_turns_is_handed_out() {
+    assert_eq!(TURNING_CUT_NOT_GIVEN_OUT, "Not given out: a cut while the bar turns has not been tried on this machine.");
+    for (project, cuts) in [(on_axis(), &CUTS[..]), (at_slants(), &SLANT_CUTS[..]), (on_bed(), &CUTS[..])] {
+        let moves = moves_of(&project);
+        let text = project.to_string();
+        let of: Project = serde_json::from_value(project).unwrap();
+        // PocketPreview::info.
+        for id in cuts {
+            let PocketPreview { preview, gate } = preview_part_now(&text, id, "pocket").ok().unwrap();
+            let mut preview = (*preview).clone();
+            turning(&mut preview.built);
+            let preview = PocketPreview { preview: Rc::new(preview), gate };
+            let info = preview.info();
+            held_back(&parsed(&info)["built"], id);
+            assert!(!moves.iter().any(|line| info.contains(line.as_str())), "{id}");
+            assert!(!preview.path().is_empty() && !preview.heights().is_empty(), "{id}");
+        }
+        // StockTimeline::info, the stock's files.
+        let mut timeline = inlay_core::timeline::timeline(&of).unwrap();
+        timeline.files.iter_mut().for_each(|file| turning(file.built.as_mut().unwrap()));
+        let info = StockTimeline::of(timeline, &of).info();
+        assert!(!moves.iter().any(|line| info.contains(line.as_str())));
+        let info = parsed(&info);
+        for file in info["files"].as_array().unwrap() {
+            held_back(&file["built"], "StockTimeline::info");
+            assert_eq!((&file["complete"], &file["errors"]), (&json!(true), &json!([])));
+        }
+        // What exportSteps asks of the file it has made.
+        let ids = [cuts[0].to_string()];
+        let mut built = inlay_core::timeline::export(&of, &ids, &mut Default::default()).unwrap();
+        let gate = Gate::of(&of);
+        assert_eq!(gate.passed(&built), Ok(()));
+        turning(&mut built);
+        assert_eq!(gate.passed(&built).unwrap_err(), TURNING_CUT_NOT_GIVEN_OUT);
+        held_back(&gate.built(&built), "export_steps");
+    }
+}
+
+/// An inlay's own file, its plug's board, is behind the gate too: given as it
+/// is, and held back with a cut while turning in it.
 #[test]
 fn an_inlays_own_file_is_behind_the_gate() {
     let mut inlay = on_bed();
     inlay["steps"] = json!([{"id": "j", "name": "Inlay", "material": "hardwood", "regionIds": [0],
         "task": {"type": "flat", "pocketDepth": 2.0, "allowance": 0.1, "clearingToolIds": ["t-endmill"]}}]);
     let project: Project = serde_json::from_value(inlay).unwrap();
-    let axis: Project = serde_json::from_value(on_axis()).unwrap();
-    let of = |gate: &Project| {
-        let timeline = inlay_core::timeline::timeline(&project).unwrap();
-        parsed(&StockTimeline { gate: Gate::of(gate), ..StockTimeline::of(timeline, &project) }.info())
+    let own = |turns: bool| {
+        let mut timeline = inlay_core::timeline::timeline(&project).unwrap();
+        if turns {
+            timeline.parts.iter_mut().filter_map(|part| part.built.as_mut()).for_each(turning);
+        }
+        let info = parsed(&StockTimeline::of(timeline, &project).info());
+        let built: Vec<Value> = info["parts"].as_array().unwrap().iter().map(|part| part["built"].clone()).filter(|built| !built.is_null()).collect();
+        assert_eq!(built.len(), 1);
+        built[0].clone()
     };
-    let (bed, axis) = (of(&project), of(&axis));
-    let built = |info: &Value| -> Vec<Value> {
-        info["parts"].as_array().unwrap().iter().map(|part| part["built"].clone()).filter(|built| !built.is_null()).collect()
-    };
-    let (bed, axis) = (built(&bed), built(&axis));
-    assert_eq!((bed.len(), axis.len()), (1, 1));
-    for (bed, axis) in bed.iter().zip(&axis) {
-        assert!(bed["gcode"].as_str().unwrap().len() > 100 && bed.get("notGivenOut").is_none());
-        assert_eq!((&axis["gcode"], &axis["notGivenOut"]), (&json!(""), &json!(NOT_GIVEN_OUT)));
-    }
+    let bed = own(false);
+    assert!(bed["gcode"].as_str().unwrap().len() > 100 && bed.get("notGivenOut").is_none());
+    held_back(&own(true), "an inlay's own");
 }
 
-/// With the lock's answer set aside, as it is once files are given out: a
-/// step that finds nothing left to cut has a file with no A, which no call
-/// gives the text of, and why stands beside it as the lock's line does. The
-/// list builds and simulates it, and the files that turn A are given.
+/// A step that finds nothing left to cut has a file with no A, which no call
+/// gives the text of, and why stands beside it. The list builds and simulates
+/// it, and the files that turn A are given.
 #[test]
-fn a_file_on_the_axis_with_no_a_is_not_given_out_without_the_lock_either() {
+fn a_file_on_the_axis_with_no_a_is_not_given_out() {
     let mut project = on_axis();
     // As deep as the step before cut it: nothing is left.
     project["steps"][1]["task"]["depth"] = json!(4.0);
     let text = project.to_string();
     let of: Project = serde_json::from_value(project.clone()).unwrap();
-    let open = Gate { shut: None, ..Gate::of(&of) };
-    assert_eq!(open.passed(), Ok(()));
     let none = "None of its steps finds anything to cut: there is no file to run.";
     for id in CUTS {
-        let preview = preview_part_now(&text, id, "pocket").ok().unwrap();
-        let built = parsed(&crate::PocketPreview { gate: open, ..preview }.info())["built"].clone();
+        let built = parsed(&preview_part_now(&text, id, "pocket").ok().unwrap().info())["built"].clone();
         if id == "left" {
             assert_eq!((&built["gcode"], &built["notGivenOut"]), (&json!(""), &json!(none)));
         } else {
             assert!(built["gcode"].as_str().unwrap().contains("\nG0 A") && built.get("notGivenOut").is_none(), "{id}");
         }
     }
-    let timeline = stock_timeline_now(&text).ok().unwrap();
-    let info = parsed(&StockTimeline { gate: open, ..timeline }.info());
+    let info = parsed(&stock_timeline_now(&text).ok().unwrap().info());
     assert_eq!((&info["files"][0]["complete"], &info["steps"][1]["errors"]), (&json!(true), &json!([])));
     assert!(info["files"][0]["built"]["gcode"].as_str().unwrap().contains("\nG0 A90.000"));
     // A file of the list with no A, were there one: the text is held back
-    // there too.
+    // there too, and a file made to be saved would be refused.
     let mut timeline = inlay_core::timeline::timeline(&of).unwrap();
     timeline.files[0].built = timeline.steps[1].part.as_ref().unwrap().as_ref().as_ref().ok().cloned();
-    let info = parsed(&StockTimeline { gate: open, ..StockTimeline::of(timeline, &of) }.info());
+    assert_eq!(Gate::of(&of).passed(timeline.files[0].built.as_ref().unwrap()).unwrap_err(), none);
+    let info = parsed(&StockTimeline::of(timeline, &of).info());
     let built = &info["files"][0]["built"];
     assert_eq!((&built["gcode"], &built["notGivenOut"]), (&json!(""), &json!(none)));
     // The export refuses it in the same words, and gives what turns A.
-    let export = |ids: &[&str]| inlay_core::timeline::export(&of, &ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(), &mut Default::default());
-    assert_eq!(export(&["left"]).unwrap_err(), [none]);
-    assert!(open.built(&export(&["left", "back"]).unwrap())["gcode"].as_str().unwrap().contains("\nG0 A90.000"));
-    // While the lock is on its line is the one said.
-    assert_eq!(parsed(&preview_part_now(&text, "left", "pocket").ok().unwrap().info())["built"]["notGivenOut"], NOT_GIVEN_OUT);
+    let export = |ids: Value| export_steps_now(&text, &ids.to_string());
+    assert_eq!(export(json!(["left"])).unwrap_err(), none);
+    assert!(parsed(&export(json!(["left", "back"])).unwrap())["gcode"].as_str().unwrap().contains("\nG0 A90.000"));
 }
 
 /// The other calls that take a project, or are of its timeline, and answer
@@ -580,4 +623,8 @@ fn a_built_file_is_handed_out_by_the_gate_alone() {
     }
     // A step's own file, the stock's, an inlay's and the export's.
     assert_eq!(by_the_gate, 4);
+    // And the export refuses, once its file is built and before it is given.
+    let all = sources();
+    let (_, lib) = all.iter().find(|(name, _)| name == "lib.rs").unwrap();
+    assert!(lib.contains("    gate.passed(&built)?;\n    Ok(gate.built(&built).to_string())\n"));
 }

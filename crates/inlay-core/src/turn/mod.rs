@@ -394,8 +394,8 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
     if let Some(face) = others.first() {
         out.push(format!(
             "Its shapes are the part's seen from {}, which is not up on this side: choose the part's shapes seen from {}, or move the step.",
-            face.words(),
-            up.words()
+            face.words_held(project.base.held.on_axis()),
+            up.words_held(project.base.held.on_axis())
         ));
     }
     out.extend(of_a_direction);

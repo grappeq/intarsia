@@ -362,3 +362,25 @@ fn a_stretch_is_from_its_first_cut_to_its_last() {
     assert_eq!(stretches(&moves), [[5, 8], [13, 13]]);
     assert_eq!(stretches(&moves[..4]), Vec::<[usize; 2]>::new());
 }
+
+/// The lock holds back every file with a cut that turns the bar, as the post
+/// writes it: with one such cut among plain ones, with a cut wound past a
+/// turn, and with a single cut through a part of a turn. A file that only
+/// turns the bar between its cuts is given out.
+#[test]
+fn a_file_that_cuts_while_the_bar_turns_is_not_given_out() {
+    let mut part_turn = started(10.0, 20.0);
+    part_turn.feed_to([10.0, 0.0, 8.0], 120.0);
+    part_turn.feed_turn_to([10.0, 0.0, 8.0], 45.0, 300.0);
+    for (what, moves) in [("every kind", every_kind()), ("a part of a turn", part_turn.finish())] {
+        let text = write_on_axis(&program(moves), BACK);
+        assert_eq!(crate::axis::not_given_out(&text), Some(crate::axis::TURNING_CUT_NOT_GIVEN_OUT), "{what}\n{text}");
+    }
+    let mut still = started(10.0, 20.0);
+    still.feed_to([10.0, 0.0, 8.0], 120.0);
+    still.turn_to(90.0);
+    still.rapid_to([10.0, 0.0], 20.0);
+    still.feed_to([10.0, 0.0, 8.0], 120.0);
+    let text = write_on_axis(&program(still.finish()), BACK);
+    assert_eq!(crate::axis::not_given_out(&text), None, "{text}");
+}

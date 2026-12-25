@@ -40,7 +40,14 @@ your own.
 6. **The owner's rules** in `CLAUDE.md`: material not wood, no wall of text on the
    screen, nothing of the owner's STEP files.
 
-Running a test to settle a doubt is welcome; running everything is the tester's work.
+Running one test by name to settle a doubt is welcome; running everything is the
+tester's work. The tester runs beside you in the same tree, so a `cargo` of yours waits
+on its lock: run it in the foreground with the timeout set to 600000, and do not watch
+it with `sleep`, an `until` loop or Monitor. A test that ran into the timeout has not
+passed: say it was not run.
+
+When you are given a mend to read after a first round, read the mend and what it
+touches, not the whole change again.
 
 ## Rules
 
@@ -50,7 +57,8 @@ Running a test to settle a doubt is welcome; running everything is the tester's 
 
 ## Report
 
-At most 300 words, plain sentences:
+At most 300 words, plain sentences. The limit holds whatever the brief says: what needs
+more room goes in a note in the scratchpad, and the report gives its path.
 
 - **Bugs**: each with the file and line, what is wrong, and an input that shows it. The
   worst first. Say for each whether you ran it or read it.

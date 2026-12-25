@@ -427,7 +427,7 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    from above once it is laid down again, and the time of a turn is written here.
 6. **The 4th axis, locked.** The bar on the axis, a turn to any angle chosen by a face,
    done by the machine in one file. The chuck and the tailstock as places no tool goes.
-   Starts with the tries [below](#to-learn-on-the-machine); no file with an A is given out
+   Starts with the tries [below](#to-learn-on-the-machine); no file with an A was given out
    before them. How the stock is held and read at an angle is reasoned in
    [Any angle](#any-angle-the-stock-and-the-check). Designed, with its sub-slices 6a to
    6k and the tries made ready, in [Slice 6, as designed](#slice-6-as-designed). Taken up
@@ -449,7 +449,8 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    off; 8c, a cut along a helix, for grooves and for an outside thread; 8d, the carving
    all round described above, last. The order is 8a, 8b, 8c, then slice 7, then 8d. Each
    of 8a to 8c gets a plan of its own beside this one, and all four are built behind the
-   lock: no file with an A is given out before the tries. The roadmap holds the parts,
+   lock: no file that cuts while the bar turns is given out before tries of one. The
+   roadmap holds the parts,
    and what none of them covers.
 
 ## Slice 5, as designed
@@ -1339,7 +1340,10 @@ found of 36 to 180 parts, mm / cells, by how steep the part's walls are as they 
 Designed on 2026-12-22, before building, from the code as it is on main at `6e5a297` and
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
 **6a to 6j are built and on main (6a and 6b since 2026-12-22, 6c to 6j since
-2026-12-23); 6t and 6k are not built, and nothing is tried on the machine**; what is
+2026-12-23). The lock was turned on 2026-12-25 (6k), after two files had run on the
+machine; 6t's cutting try file, with a scratch at A90, has not been run**: the
+sizes marked as measured in `docs/4th-axis-sizes.md` were measured on the owner's
+machine, those of the probe on 2026-12-24. What is
 reasoned and not measured says so. **The
 owner gave their word on the page's mockup on 2026-12-22**, after four comments that
 were taken into it: the page is built from it as it stands, in 6i and 6j, once the core
@@ -1410,7 +1414,8 @@ holds: build by it and say in the report which sentence was stale.
 - Before a run the file's header and the page say, in this order: tick the Z probe;
   the origin for the 4th axis with 0 and 0 typed; levelling cleared; A0 set. A file that
   does not begin at the list's first step adds that A0 must be where it was.
-- **The lock**: until 6k no call gives the text of a file of a project on the axis.
+- **The lock**: since 6k (2026-12-25) only the text of a file that cuts while the bar
+  turns is held back.
 
 **The stock and the list**
 
@@ -1467,7 +1472,7 @@ holds: build by it and say in the report which sentence was stale.
   stays. It is said only where a step asked for a spoilboard.
 - Version 25 of the project file is taken once, by 6a.
 - An app of version 25 older than the second chuck would ignore its fields and take it
-  for a tailstock. That matters once the lock opens.
+  for a tailstock. Such an app has the lock shut and gives out no file of the axis.
 
 **The code since this was designed**
 
@@ -1492,8 +1497,8 @@ holds: build by it and say in the report which sentence was stale.
 
 **At the machine**
 
-- Nothing with an A is given out before the tries of "The tries on the machine, made
-  ready". The two try files are a piece of work of their own (6t), written by a session
+- A file that cuts while the bar turns is not given out before tries of such a cut; a
+  file cut with the bar held still is, since 2026-12-25. The two try files are a piece of work of their own (6t), written by a session
   and read by a reviewer line by line; the owner runs each first with no bar in the
   chuck.
 
@@ -2282,7 +2287,7 @@ adds:
   that would hit the chuck or the tailstock, or pass too near, as its error.
 - **`stock_render`**: the direction to look from, a face or an angle.
 - **`gcode_export`**: one file for the sides, with the turns in it as a list of angles;
-  until the tries, the refusal below in the place of the file.
+  a file that is not given out has its line in its place (below).
 - **The machine's settings**, as an agent reads and sets them: the module's sizes.
 
 Where it meets the code: `inlay-wasm` (`sides.rs`, `seen.rs`, `views.rs`, `edge_maps.rs`),
@@ -2291,22 +2296,30 @@ Where it meets the code: `inlay-wasm` (`sides.rs`, `seen.rs`, `views.rs`, `edge_
 
 ### What stays locked until the tries
 
-**No text of a file with an A leaves the core.** Every file to run of a project on the
-axis has one, the first side's too, since each begins by saying its angle.
+**A file that cuts while the bar turns is not given out.** No step makes one yet; slice 8
+will. A file cut with the bar held still, at a quarter angle or at a slant, is given out
+as the bed's are.
 
-- One function answers whether files for the axis are given out, and it says no. It is
-  a constant in a file of its own, held by a test that fails when it is changed without
-  the test.
-- With it at no: the core's export call refuses a project on the axis, and since 6i the
-  page and an agent save nothing for it and say why. The line is:
-  "Not given out: the 4th axis has not been tried on this machine."
-  The list, the simulation, the check, the pictures and the times work.
+**The lock was turned on 2026-12-25**, on the owner's word, after two files ran on the
+machine as expected, with firmware 2.3.1c and Controller 2.3.0:
+
+- A change of tool, A to 90 degrees and back, and the way to the back.
+- A file the core made for a round bar 20 mm across in two chucks, with marks 0.2 mm deep
+  at 0 and 180 degrees. All three measurements were as expected.
+
+How it is held:
+
+- The text of a file decides: an A anywhere but in a plain turn (`G0 A` and a number), a
+  `G93` or a `G92.4` shuts it. A constant in a file of its own (`axis/lock.rs`) says
+  whether such files are given out, held by a test that fails when it is changed without
+  the test. The line is: "Not given out: a cut while the bar turns has not been tried on
+  this machine."
+- Apart from the lock, a file on the axis that turns no A is none to run and is not given
+  out either: "None of its steps finds anything to cut: there is no file to run."
 - **Every way a file's text leaves the core is behind it**, not the export alone: a
-  step's preview and the list's files carry their text to the page today (`Built.gcode`),
-  and the page can save it. For a project on the axis each of those calls of `inlay-wasm`
-  gives the text empty with the reason beside it. A test names every such call and holds
-  each one. Found by the reviewer.
-- It is turned by the last sub-slice alone, after the tries, with what they found.
+  step's preview and the list's files carry their text to the page (`Built.gcode`). Each
+  of those calls of `inlay-wasm` gives the text empty with the reason beside it. A test
+  names every such call and holds each one.
 
 ### The sub-slices
 
@@ -2605,7 +2618,9 @@ do, as read". They go to the owner and into no committed file.
 the owner has them with the checklist.
 
 **6k. The lock turned.** What the tries found goes into the machine's settings and their
-defaults, the post and the header are mended by it, and the function says yes.
+defaults, the post and the header are mended by it, and the function says yes. Turned on
+2026-12-25 for files cut with the bar held still ("What stays locked until the tries");
+its done-when is the owner's and is open.
 *Done when*: the owner has cut a bar from two directions with a file the app gave out,
 and the two cuts lie where the stock said.
 
@@ -2619,14 +2634,16 @@ the Controller's own jogging and a line typed at its console, or with a short fi
 file is written here.** Where lines of G-code are meant, what they would have to do is
 said; the two files are written and checked as 6t, as the owner decided.
 
-**First, before any try with a bar**: set the jaws on the bar, measure what sweeps round
-on each chuck, and type both in the machine's settings. The default 50 mm is the body
-alone and does not cover jaws that stand out past it.
+**First, before any try with a bar**: set the jaws on the bar, measure across them with a
+caliper, and tick the readings on the bar's panel. Since the stepped jaws and the defaults
+of 2026-12-25 the jaws are counted from their steps, and no step is cut on the axis
+before that tick. What sweeps round on each chuck is measured and typed only where the
+jaws are said to be none: the 50 mm is the body alone.
 
 | | At the machine | Look at | What it changes here |
 |---|---|---|---|
 | 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop. On the Air the change is by hand: the machine goes to its place of change and waits | The way the spindle goes to the place of change and to the tool setter: over the module or past it, and how near. Whether the collet can be reached with the module on. Where it stands, and how high, when the change is done | The owner knows a tool is changed by hand with the module on. What is left: whether the longest tool clears the module on the way, which bounds the longest tool of a list, and where the spindle stands after a change, which sets whether the file may go to the height of travel from there |
-| 2. The Controller and a file with an A | Mount the module, a scrap bar in it. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Whether the reading holds: X0 at the Controller's own point with 0 and 0 typed, Y0 and Z0 on the axis. If any does not, stop: the offset of every file changes. How far the jaws' face stands from X0, for the machine's settings. If levelling stays on, the header and the page warn of it |
+| 2. The Controller and a file with an A | Mount the module, with no bar for the run and a scrap bar in it for the looks after. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Whether the reading holds: X0 at the Controller's own point with 0 and 0 typed, Y0 and Z0 on the axis. If any does not, stop: the offset of every file changes. How far the jaws' tips stand from X0, for the machine's settings. If levelling stays on, the header and the page warn of it |
 | 3. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
 | 4. How far the axis lies below the flat bottom of the collet, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the collet noted: the two together are the number to type | The room above the axis for that tool | `axisBelowTop`, which has no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over is refused |
 | 5. Runout | A ground rod or a drill's shank in the chuck, a dial gauge on it near the chuck and near the free end, then with the tailstock on. Turn A through a full turn | The gauge's swing at each place | A number the app says, not a change of design: how far two sides may be off where they meet. Past about 0.1 mm the page says to turn the bar round before cutting faces on it, or to use the tailstock |
@@ -2636,7 +2653,8 @@ alone and does not cover jaws that stand out past it.
   is left to see is whether the longest tool clears the module there. 2: levelling off,
   the origin by the headstock and on the axis once 0 and 0 are typed and confirmed, Z probed on
   the module only if ticked, `G28` to the top and then across; lowered onto a round bar
-  the tool reads its radius. 3: at A90 the mark goes to the front, and a cut with no A
+  the tool reads its radius. 3: at A90 the mark on top goes to the front, which is the
+  back coming up, as `docs/4th-axis-sizes.md` has it, and a cut with no A
   runs at the feed typed. 4: after a Z probe on the module, Z at the top of travel is
   the room above the axis. Where the machine does otherwise, the reading was wrong or
   the machine's firmware is another: stop and say so before anything is built on it.
@@ -2644,11 +2662,16 @@ alone and does not cover jaws that stand out past it.
   changed with the module on, the collet reached. What is left of it is to watch the
   way the spindle goes with the longest tool in.
 - **Beside the five**, while the module is on: how A0 is set (whether A is homed, and how
-  a rectangular bar's face is brought level: by the probe's `M465`, or by a gauge); what
-  the chuck and its jaws sweep, and the tailstock's body, as measured sizes to hold the
-  defaults against.
+  a rectangular bar's face is brought level: by the probe's `M465`, or by a gauge); the
+  jaws' steps and the tailstock's body, as measured sizes to hold the defaults against
+  (what a chuck sweeps only where its jaws are said to be none).
 - **The checklist, to take to the machine**, in this order. Write each answer down;
   where one differs from what is expected, stop and say so before the next.
+  **Done by 2026-12-25**, with firmware 2.3.1c and Controller 2.3.0: a change of tool
+  (3), the first try file, with A to 90 and back and the way to the back (4), and a file
+  the core made for a round bar 20 mm across in two chucks, marks at 0 and 180 degrees,
+  all three of its measurements as expected. That file counts as the check of the jaws'
+  tips at 39.4 mm (5). Not done: the scratch at A90 (8) and runout (10).
   1. The firmware's and the Controller's version. Expected: the community's, of late
      2026.
   2. What the machine answers to `model`: the last but one number. Odd means the module
@@ -2658,24 +2681,26 @@ alone and does not cover jaws that stand out past it.
      at the top of Z, A not turned.
   4. Put the probe in. Clear any levelling kept in the machine. Load the first try
      file: is levelling shown switched off? In the origin dialog type 0 and 0 and
-     confirm, tick the Z probe, and run the file with no bar. Expected: the probe
-     touches the module, not the bar; the tool is then left at the clearance place; at
-     the end `G28` goes to the top, then across.
+     confirm, tick the Z probe, and run the file with no bar. Expected: no probing, since
+     the Controller sends no Z probe for a file with no cutting move; at the end `G28`
+     goes to the top, then across.
   5. Jog to X0 Y0. Is the tool over the axis, across the module? Where is it against
-     the headstock and the jaws' face? Measure the jaws' face from X0. Expected: on the
-     axis, and 44 mm.
-  6. A round bar of known diameter in the chuck: lower the tool onto its top and read
-     Z. Expected: its radius.
+     the headstock and the jaws' tips? Measure the jaws' tips from X0. Expected: on the
+     axis, and 39.4 mm, the default since 2026-12-25, which rests on one probing.
+  6. A round bar of known diameter in the chuck. Before anything else with a bar in:
+     measure across the jaws with a caliper and tick the readings on the bar's panel,
+     and so for each bar after it. Then lower the tool onto its top and read Z.
+     Expected: its radius.
   7. With Z at the top of its travel, read Z, and note which tool is in and how far it
      sticks out of the collet. Z plus that length is how far the flat bottom of the
      collet is over the axis: `axisBelowTop`, which has no default.
   8. The second try file, the scratch at A0 and at A90. First with no bar, watching
      that the tool stays clear of the jaws. Then with the scrap bar the file was
-     written for, A0 set. Expected: at A90 the first scratch has gone to the front;
-     each scratch 10 mm long at the feed typed.
-  9. Set each chuck's jaws on the bar and measure what sweeps round, and measure across
-     the tailstock's body. Type what is read. Jaws that stand out past the body sweep
-     more than 50 mm; the tailstock is expected at 70 mm.
+     written for, A0 set. Expected: at A90 the first scratch, cut on top, has gone to
+     the front; each scratch 10 mm long at the feed typed.
+  9. Measure across the tailstock's body, expected at 47 mm. What a chuck sweeps is
+     measured and typed only where its jaws are said to be none: jaws that stand out
+     past the body sweep more than 50 mm. The caliper across the jaws is in step 6.
   10. Runout, with a dial gauge, near the chuck and at the free end.
 - **What a try file would hold**: for 2, a comment, the units and the plane as every
   file has them, a lift to the machine's top, one `G0 A90`, one `G0 A0`, the end as every
@@ -2823,7 +2848,9 @@ meanwhile.
     more over a chuck gets a file though real material is held there, as the first chuck
     did at `inChuck` 0 before.
 36. What each chuck sweeps with its jaws set on the bar is not measured; the default 50 mm
-    is the body alone. The owner measures both before any try with a bar.
+    is the body alone. The owner measures both before any try with a bar. Since the
+    stepped jaws and the defaults of 2026-12-25 this holds only where the jaws are said
+    to be none: otherwise the jaws are counted from their steps and the caliper's tick.
 37. The owner's rule "never pass over a chuck's jaws" (said 2026-12-24): decided the
     same day, built as "The wall" for the moves of a file. The moves a file does not
     steer wait on the tries.

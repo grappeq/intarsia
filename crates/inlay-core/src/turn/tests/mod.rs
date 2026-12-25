@@ -32,6 +32,7 @@ mod moves_file;
 mod nearest;
 mod askew;
 mod tilted;
+mod unlaid_words;
 pub(crate) mod bored;
 mod brought_up;
 pub(crate) mod direction;

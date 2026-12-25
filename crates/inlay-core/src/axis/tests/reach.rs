@@ -296,7 +296,7 @@ fn where_the_way_to_the_back_is_too_low_no_tool_goes() {
 #[test]
 fn a_round_housing_is_asked_where_the_cut_is_across_the_bar() {
     let p = typed(bar_of(Lies::Flat, Far::Free, None, 20.0), [Some(60.0), None, None]);
-    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 40.0, to: 41.0, across, depth: 5.0 }).unwrap().stick_out.unwrap();
+    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 40.0, to: 41.0, across, depth: 5.0, through: false }).unwrap().stick_out.unwrap();
     let middle = at(None);
     assert_eq!(at(Some([10.0, 30.0])), middle);
     assert!(at(Some([40.0, 42.0])) < middle - 0.5, "{} {middle}", at(Some([40.0, 42.0])));

@@ -1,6 +1,6 @@
 ---
 name: roadmap-batch
-description: Take items from docs/roadmap.md through to main - pick them with the owner, build each in a session of its own, merge the sessions into main one at a time with every suite run on the merged tree, then bring the roadmap up to date and report. Use this whenever the owner asks what to pick from the roadmap next, asks to spawn sessions or subsessions for roadmap items or features, asks to merge the sessions or branches into main, or asks to tidy the roadmap after work has landed, even if they name only one of these steps.
+description: Take items from docs/roadmap.md through to main - pick them with the owner, build each in a session of its own, merge the sessions into main one at a time with the full check passed on each merged tree, then bring the roadmap up to date and report. Use this whenever the owner asks what to pick from the roadmap next, asks to spawn sessions or subsessions for roadmap items or features, asks to merge the sessions or branches into main, or asks to tidy the roadmap after work has landed, even if they name only one of these steps.
 ---
 
 # A batch of roadmap items, from picking to main
@@ -31,7 +31,8 @@ The owner chooses. Do not start sessions on a guess.
 
 Before any session starts, read each picked item for choices the owner would mind: what
 is in and what is left out, what is cut or warned of, how two ways of doing one thing
-live together. Ask them all at once, in plain words, one line each, before building.
+live together. Ask them all at once, before building, with the `explain-a-choice` skill:
+a picture a question, then one line each.
 A choice found after the build is paid for twice: once to build it and once to cut it
 back, as with the tapered ball tools that were built overnight and left out the next
 morning.
@@ -46,7 +47,19 @@ one item that goes on to build others is one nobody can find later. When an item
 main its session is done; the next item starts fresh from main's new tip, unless it
 builds on the first and needs what that session knows.
 
-Its brief says:
+Small mends that touch different files go together in one session, with one tester and
+one reviewer for them all: a session and a full round for each nine-line mend costs more
+than the mends. Before an old item is picked, check that the fault can still be reached.
+
+**Name the session's model** when starting it. A session mostly briefs, waits and
+commits: `sonnet` for the page, wording and docs, and for small mends outside
+`crates/inlay-core`; `opus` where the session itself must judge geometry or a plan,
+which is any item that changes the core. The costliest model is for a session the owner
+asks to have on it. The builders' models are the agent definitions', whatever the
+session runs on.
+
+Its brief holds what is this item's. `CLAUDE.md` is read by the session and is not said
+again in the brief. It says:
 
 - **The item**, in the roadmap's words, and what done looks like.
 - **Where it lives**: the crates, the page's files, the agent commands it will likely touch.
@@ -90,6 +103,16 @@ branch's last commit), not from memory: "waiting on its own background work" has
 said of a session that was done. A session that has said nothing for long is asked where
 it stands before the owner has to ask.
 
+- **A notice with no news gets one line and no tool call.** "None of the sessions you
+  started is working now", while they wait for the owner, changes nothing: do not read
+  git or the sessions again for it. The owner may have answered a session directly:
+  read its last report, not its whole history.
+- **A session reports to this one twice at most**: when it is ready to merge and when it
+  is blocked. Its report is ten lines and the path of its hand-over note.
+- **A fresh orchestrator for each wave.** When a wave is merged, write where things
+  stand (the table, what waits for the owner, the versions) to a note, and offer the
+  owner a fresh session that starts from it. A session that orchestrates for days reads
+  its whole history at every turn.
 - Pass the owner's words on a mockup to its session as they said them.
 - When a session asks something another session's work answers, answer from that work.
 - A note from a session is its report, not proof. Read the diff before saying it is done.
@@ -118,9 +141,11 @@ For each branch:
 3. **Look for what git does not see.** A branch can use what an earlier merge took away,
    with no conflict: after a removal, search the merged tree for the removed names in the
    code, the tests and the docs.
-4. **Run all three suites on the merged tree**: `cargo test`, `npm test` in `web/`,
-   `npm test` at the root for `mcp/`. Note the counts. A failure is mended here, with a
-   test, or goes back to the branch's session.
+4. **Run the full check on the merged tree**: `npm run check -- --full`, in the
+   background. Note the counts. A failure is mended here, with a test, or goes back to
+   the branch's session. Only where the merge is a fast-forward to the very commit its
+   session passed the full check on, with nothing uncommitted and this main's tip
+   already merged in, does that run stand.
 5. **Commit and push to main**, with a message in the repository's way: plain sentences
    that say what is now true. No attribution lines.
 6. Go on to the next branch from the new tip.

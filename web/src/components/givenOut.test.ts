@@ -8,12 +8,12 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { Built, Step, StockTimeline, TimelineStep } from "../core/types";
 import { KINDS, OTHER } from "./BeforeCut";
 import { rowsOf } from "./Export";
-import { axisFileSummary, notGivenLines, saveGiven, takeFiles, whyNotGiven } from "./givenOut";
+import { HELD_LINES, axisFileSummary, isHeld, notGivenLines, saveGiven, takeFiles, whyNotGiven } from "./givenOut";
 import { BEFORE_AXIS, byKind, splitBeforeAxis } from "./noteKinds";
 
-const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
+const HELD = "Not given out: a cut while the bar turns has not been tried on this machine.";
 const bed = { fileName: "Top-01.cnc", gcode: "G21\nM30\n" } as Built;
-const held = { fileName: "Bar-01.cnc", gcode: "", notGivenOut: LOCK } as Built;
+const held = { fileName: "Bar-01.cnc", gcode: "", notGivenOut: HELD } as Built;
 /** A line the core holds a file by is what counts, not whether the text is there. */
 const heldWithText = { ...held, gcode: "G21\n" } as Built;
 
@@ -22,12 +22,12 @@ describe("a file that is not given out", () => {
     const save = vi.fn();
     expect(saveGiven([held, bed, heldWithText], save)).toEqual([bed]);
     expect(save.mock.calls).toEqual([["Top-01.cnc", "G21\nM30\n", "text/plain"]]);
-    expect(whyNotGiven(held)).toBe(LOCK);
+    expect(whyNotGiven(held)).toBe(HELD);
     expect(whyNotGiven(bed)).toBeNull();
   });
 
   it("says the core's line, once", () => {
-    expect(notGivenLines([held, bed, heldWithText])).toEqual([LOCK]);
+    expect(notGivenLines([held, bed, heldWithText])).toEqual([HELD]);
     expect(notGivenLines([bed])).toEqual([]);
   });
 
@@ -41,6 +41,25 @@ describe("a file that is not given out", () => {
     expect(save).not.toHaveBeenCalled();
     expect(takeFiles([...outs, { built: bed, cuts: [{ stepId: "c" }] }], save)).toEqual(["c"]);
     expect(save).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a file held back", () => {
+  const read = (file: string) => readFileSync(new URL(`../../../crates/inlay-core/src/axis/${file}`, import.meta.url), "utf8");
+
+  it("is known by the core's two lines, as the core words them", () => {
+    expect(HELD_LINES).toEqual([
+      /TURNING_CUT_NOT_GIVEN_OUT: &str = "([^"]*)";/.exec(read("lock.rs"))![1],
+      /NOTHING_TO_RUN: &str = "([^"]*)";/.exec(read("words.rs"))![1],
+    ]);
+  });
+
+  it("is one made with a line, or one refused to be made in such a line, and no other failure", () => {
+    expect(isHeld(held, [])).toBe(true);
+    expect(isHeld(bed, [])).toBe(false);
+    for (const line of HELD_LINES) expect(isHeld(null, [line])).toBe(true);
+    expect(isHeld(null, ["Pocket 1: no tool."])).toBe(false);
+    expect(isHeld(null, [])).toBe(false);
   });
 });
 
