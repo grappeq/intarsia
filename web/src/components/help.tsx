@@ -688,6 +688,11 @@ export const HELP = {
   profileStart: { title: "Suggested feeds start at", text: "The level the suggestion on a tool's sheet begins at for this profile's rows. It changes no row and no file." },
   profileCut: { title: "Cut", text: "How this profile's rows are cut, which shapes what is suggested for them. It changes no row and no file." },
   
+  // Settings and the bar on the 4th axis: what a short line beside a field leaves out.
+  axisHousingSides: { title: "Housing, from the tool's middle", text: "How far it reaches to each side. Empty: half the housing width under Collet, else the Carvera Air's." },
+  axisBack: { title: "The back", text: "The tool goes there before each change of tool." },
+  colletHousing: { title: "Housing above the collet", text: "Empty: as wide as the collet on the bed. On the 4th axis the two sides typed there count first, then half of this, then the Carvera Air's." },
+  barBetween: { title: "Material between the chucks", text: "From one chuck's jaw tips to the other's. What the two chucks hold is added to the bar's length." },
 } satisfies Record<string, HelpEntry>;
 
 export type HelpTopic = keyof typeof HELP;

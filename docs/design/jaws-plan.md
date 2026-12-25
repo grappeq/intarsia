@@ -56,8 +56,8 @@ move to the back are in `setups-plan.md`.
 |---|---|---|
 | J0 | The housing's two sides | built |
 | J1 | The jaw, its faces, the housing by stretch, the bed, the tick | built |
-| J2 | The reach: how deep a step's bit cuts along the bar | to build |
-| J3 | The 4th axis's settings on the screen, machine and bar | to build |
+| J2 | The reach: how deep a step's bit cuts along the bar | built |
+| J3 | The 4th axis's settings on the screen, machine and bar | built |
 | J4 | The reach drawn in the bar's side picture | to build |
 | J5 | The reach as bands over the drawing, switched on and off | to build |
 | J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
@@ -68,6 +68,11 @@ move to the back are in `setups-plan.md`.
   deepest cut each allows, and how far the bit would have to stick out to reach a given
   depth there; none where the collet would pass the tips. It asks the same check a
   step's file is refused by and copies none of it.
+  Built: `axis/reach.rs`, `reachOnBar` for the page and `bar_reach` for an agent. The
+  collet and the housing are counted over the bar as nothing has cut it yet. How far they let
+  the tip go is `deepest`; how deep the tool cuts, no more than its cutting edges are long, is
+  `cuts`, with what ends it (`boundBy`). A place and a depth are answered with the lines a step
+  is refused in, those for how deep it goes among them.
 - **J3.** The machine's panel in four groups: the module with the far end's choice; the
   chucks' jaws, or what each chuck sweeps where no jaw is typed; the spindle with the
   housing's two sides; heights and the back. Limits and the A axis are folded away. The

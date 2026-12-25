@@ -10,6 +10,8 @@ export interface NumberRules {
   whole?: boolean;
   /** An emptied field is taken, as no value. */
   optional?: boolean;
+  /** The user typed it, and it says something even where it is the number shown: a default shown becomes one's own, a stale bar is put right. */
+  retake?: boolean;
 }
 
 export interface Entry {
@@ -34,12 +36,12 @@ export function parseNumber(raw: string): number | undefined {
 export function entryKind(typed: string, value: number | undefined, rules: NumberRules, show: (value: number | undefined) => string): "unusable" | "kept" | "new" {
   const n = parseNumber(typed);
   if (n === undefined ? !rules.optional : Number.isNaN(n) || n < (rules.min ?? 0) || n > (rules.max ?? Infinity) || (rules.whole === true && !Number.isInteger(n))) return "unusable";
-  return n === value || show(n) === show(value) ? "kept" : "new";
+  return !rules.retake && (n === value || show(n) === show(value)) ? "kept" : "new";
 }
 
 /**
  * Takes what is typed, on Enter or on leaving the field (`leaving`). `onChange` is called only with a whole, usable number that is not
- * the one kept. What is not taken is put back when the field is left; on Enter a refused number stays, marked, to be mended.
+ * the one kept, or with `retake` any such number. What is not taken is put back when the field is left; on Enter a refused number stays, marked, to be mended.
  */
 export function commitNumber(
   typed: string,
@@ -53,7 +55,7 @@ export function commitNumber(
   const n = parseNumber(typed);
   const empty = n === undefined;
   if (empty ? !rules.optional : Number.isNaN(n) || n < (rules.min ?? 0) || n > (rules.max ?? Infinity) || (rules.whole === true && !Number.isInteger(n))) return kept;
-  if (n === value || show(n) === show(value)) return kept;
+  if (!rules.retake && (n === value || show(n) === show(value))) return kept;
   if (onChange(n) !== NOT_TAKEN) return { text: show(n), invalid: false };
   return leaving ? kept : { text: typed, invalid: true };
 }

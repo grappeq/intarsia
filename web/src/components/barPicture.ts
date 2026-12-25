@@ -89,17 +89,24 @@ export function barPicture({ length, inChuck, across, tailstock, secondChuck }: 
   const said = inChuck != null;
   const grip = said ? Math.min(Math.max(inChuck, 0), length) * k : 0;
   const dimensions: Dimension[] = [];
+  const farHolds = secondChuck?.holds ?? null;
+  const farGrip = farHolds === null ? 0 : Math.min(Math.max(farHolds, 0), length) * k;
   if (said) {
     dimensions.push({ x0, x1: x0 + grip, y: 96, label: fmt(to3(inChuck)) });
-    dimensions.push({ x0: x0 + grip, x1: end, y: 96, label: `${fmt(to3(length - inChuck))} sticks out` });
+    // With both chucks' stretches said, what is free is between their jaws, not all that is past the first.
+    if (farHolds === null) {
+      dimensions.push({ x0: x0 + grip, x1: end, y: 96, label: `${fmt(to3(length - inChuck))} sticks out` });
+    } else {
+      const free = to3(length - inChuck - farHolds);
+      if (free > 0) dimensions.push({ x0: x0 + grip, x1: end - farGrip, y: 96, label: `${fmt(free)} free` });
+      if (farHolds > 0) dimensions.push({ x0: end - farGrip, x1: end, y: 96, label: fmt(to3(farHolds)) });
+    }
   }
   dimensions.push({ x0, x1: end, y: 114, label: `Length ${fmt(to3(length))}` });
   const chuckWide = x0 - 18;
   let far: BarPicture["secondChuck"] = null;
   if (secondChuck) {
-    const holds = secondChuck.holds;
-    const farGrip = holds === null ? 0 : Math.min(Math.max(holds, 0), length) * k;
-    const jaws = holds === null ? JAWS_UNSAID : Math.max(farGrip, 3);
+    const jaws = farHolds === null ? JAWS_UNSAID : Math.max(farGrip, 3);
     far = {
       chuck: { x: end, y: 8, width: chuckWide, height: 76 },
       jaws: { x: end - jaws, y: top - 5, width: jaws, height: tall + 10 },

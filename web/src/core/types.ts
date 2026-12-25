@@ -1226,7 +1226,7 @@ export interface JawsOnBar {
   heldOn: HeldOn;
   /** The faces the typed jaw has. */
   faces: HeldOn[];
-  /** Offered for the page to start a bar newly put on the axis on: nothing uses it yet. */
+  /** The face a bar newly put on the axis starts on: the page and stock_set take it. */
   startsOn: HeldOn;
   /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
   readings: number[] | null;
@@ -1241,6 +1241,77 @@ export interface JawsOnBar {
   chuck: JawStretch[] | null;
   /** Null where the bar is in no second chuck. */
   secondChuck: JawStretch[] | null;
+}
+
+/** What is asked of how deep a bit reaches along the bar (`reachOnBar`). Lengths are mm. */
+export interface ReachAsk {
+  /** The id of one of the project's tools, or a tool itself. */
+  tool: string | Tool;
+  /** How far it sticks out of the collet; else as far as a file on this bar lets it at the most, which is what its steps are refused by. */
+  stickOut?: number;
+  /** What the bar is turned to, degrees from how it first lay; else 0. */
+  angle?: number;
+  /** The step's safe height; else the project's. */
+  safeHeight?: number;
+  /** How deep the step goes at a time, where it changes the tool's row; else the deepest row for the bar's material. Only for an end mill wider than the collet. */
+  pass?: number;
+  spots?: ReachSpot[];
+}
+
+/** A cut as a shape of a step has it: from where to where the tool's middle goes along the bar, and how deep. */
+export interface ReachSpot {
+  from: number;
+  /** Else `from`. */
+  to?: number;
+  /** And across it, from the front of the page the bar is cut on there; else the bar's middle, with the material beside it as high as the bar is anywhere, which asks the most. */
+  across?: [number, number];
+  depth: number;
+}
+
+/** A stretch along the bar in which a bit reaches as deep all over: X of the tool's middle from the bar's end in the chuck. */
+export interface ReachStretch {
+  from: number;
+  to: number;
+  /** How far below the top of the bar as it lies the collet and the housing let the tip go: never past the axis, 0 where the bit reaches none of the bar, null where no tool goes. Not how deep the tool cuts. */
+  deepest: number | null;
+  /** How deep the tool cuts there: `deepest`, or no more than its cutting edges are long, where that is known. */
+  cuts: number | null;
+  /** What `cuts` ends at. */
+  boundBy: "axis" | "collet" | "housing" | "zTravel" | "cuttingLength" | "shank" | null;
+  /** How far the bit must stick out to reach the axis here; null where no tool goes. */
+  toTheAxis: number | null;
+  /** The line where no tool goes. */
+  why: string | null;
+}
+
+/** What a `ReachSpot` asks. */
+export interface AtReachSpot {
+  /** How far the bit must stick out; null where no tool goes. */
+  stickOut: number | null;
+  /** The lines a step that makes the cut is refused in for how deep it goes and what it comes too near, with the bit as long as it is; empty where it is not. */
+  refused: string[];
+  /** The lines are of the collet, the housing or the shank against the bar itself: so where no step before cut the bar there. */
+  uncutBar: boolean;
+}
+
+/** How deep a bit reaches along the bar (`reachOnBar`), mm. */
+export interface BarReach {
+  /** Why no step is cut on the bar at all, and that the bit cannot stick out so far; null where neither is so. */
+  refused: string | null;
+  /** How deep the axis is below the top of the bar as it lies. */
+  axisDepth: number;
+  /** How far the bit sticks out here (as near to what was asked as it can), and the least and the most any file on this bar lets it. */
+  stickOut: number | null;
+  least: number | null;
+  most: number | null;
+  /** How far it must stick out to reach the axis everywhere a tool may go. */
+  toTheAxis: number | null;
+  /** How deep the tool's cutting edges let it cut from the top of the bar; null where it is not known. */
+  cuttingLength: number | null;
+  /** From the first chuck's jaws' tips to what holds the far end, or to the bar's free end; empty where they cannot be told. */
+  stretches: ReachStretch[];
+  /** For each of the asked `spots`. */
+  spots: AtReachSpot[];
 }
 
 /** The section of a bar on the 4th axis. */

@@ -14,6 +14,7 @@ mod jaws;
 mod nearest;
 mod pages;
 mod problems;
+mod reach;
 mod scaled;
 mod seen;
 mod sides;

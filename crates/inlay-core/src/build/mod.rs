@@ -52,8 +52,13 @@ mod facing;
 pub use self::facing::*;
 mod reach;
 pub use self::reach::*;
+mod too_deep;
+pub(crate) use self::too_deep::{cutting_length, of_a_cut};
 mod down_to_part;
 mod in_the_bar;
+pub(crate) use self::in_the_bar::{goes_through, right_through};
+mod kept_off;
+pub(crate) use self::kept_off::kept_off;
 use self::down_to_part::*;
 mod slopes_left;
 mod inlay_vcarve;
@@ -903,24 +908,11 @@ pub(crate) fn build_lying(
             _ => None,
         };
         errors.push(match part {
-            _ if plain => format!(
-                "The cut is {} mm deep but the stock is only {} mm thick.{}",
-                num(depth),
-                num(thickness),
-                match v_bit.and_then(|tool| Some((tool, groove_kind(tool.kind)?.1))) {
-                    Some((tool, kind)) => format!(
-                        " \"{}\" is {kind}, which does not cut through the stock: make the cut shallower.",
-                        tool.name
-                    ),
-                    None if matches!(
-                        &step.task,
-                        Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. }
-                    ) =>
-                    {
-                        " To cut right through, choose \"through the stock\".".into()
-                    }
-                    None => String::new(),
-                }
+            _ if plain => too_deep::past_the_stock(
+                depth,
+                thickness,
+                v_bit,
+                matches!(&step.task, Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. }),
             ),
             Part::Pocket => format!(
                 "The pocket is {} mm deep but the stock is only {} mm thick.",
@@ -1592,20 +1584,7 @@ fn finish(
     places: Option<&crate::axis::Places>,
 ) -> Result<(String, Interpreted, Stats, Vec<crate::stick_out::StickOut>, Option<crate::stick_out::OnAxis>), Vec<String>> {
     let (mut gcode, interpreted, stats) = written(program, machine, name, frames)?;
-    let too_near = places.map_or_else(Vec::new, |places| places.too_near(&interpreted.segments, &program.tools));
-    if !too_near.is_empty() {
-        return Err(too_near);
-    }
-    let mut on_axis = None;
-    if let Some(places) = places {
-        on_axis.insert(crate::stick_out::OnAxis::of(places)).keep_off(places, &interpreted.segments, &program.tools, machine)?;
-    }
-    let thick = crate::stick_out::Thick { whole: thickness, from: &[] };
-    let stick_out = crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thick, blank, on_axis.as_ref())?;
-    let at_top = places.map_or_else(Vec::new, |places| places.too_near_at_top(&interpreted.at_top, &program.tools));
-    if !at_top.is_empty() {
-        return Err(at_top);
-    }
+    let (stick_out, on_axis) = kept_off(&mut gcode, &interpreted, &program.tools, machine, thickness, blank, places)?;
     Ok((gcode, interpreted, stats, stick_out, on_axis))
 }
 

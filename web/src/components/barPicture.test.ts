@@ -71,6 +71,22 @@ describe("the picture of a bar with a second chuck", () => {
     expect(barPicture({ length: 400, across: 40, tailstock: true })!.secondChuck).toBeNull();
   });
 
+  it("labels what is free between the two chucks' jaws, and what each holds", () => {
+    const two = barPicture({ length: 120, inChuck: 20, across: 20, tailstock: false, secondChuck: { holds: 20 } })!;
+    expect(two.dimensions.map((d) => d.label)).toEqual(["20", "80 free", "20", "Length 120"]);
+    const [first, free, far] = two.dimensions;
+    expect([free.x0, free.x1]).toEqual([first.x1, far.x0]);
+    expect(far.x1).toBe(end);
+    expect(two.secondChuck!.held!.x).toBe(free.x1);
+  });
+
+  it("says what sticks out while the second chuck's stretch is not said, and no free stretch where there is none", () => {
+    const of = (inChuck: number, holds: number | null) => barPicture({ length: 120, inChuck, across: 20, tailstock: false, secondChuck: { holds } })!.dimensions.map((d) => d.label);
+    expect(of(20, null)).toEqual(["20", "100 sticks out", "Length 120"]);
+    expect(of(20, 0)).toEqual(["20", "100 free", "Length 120"]);
+    expect(of(100, 20)).toEqual(["100", "20", "Length 120"]);
+  });
+
   it("says what the bar is drawn between", () => {
     expect(barSideLabel(picture)).toBe("The bar from the side, between the two chucks");
     expect(barSideLabel(barPicture({ length: 400, across: 40, tailstock: true })!)).toBe("The bar from the side, between the chuck and the tailstock");

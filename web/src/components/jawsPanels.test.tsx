@@ -1,0 +1,96 @@
+// The machine's 4th-axis settings and the bar in the stepped jaws, rendered to text: no window and no core are needed for that.
+import { describe, expect, it, vi } from "vitest";
+
+const seen = vi.hoisted(() => ({ project: undefined as unknown, jaws: null as unknown }));
+
+vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")), work: () => Promise.reject(new Error("no core in a test")), cancel: () => undefined } }));
+vi.mock("../state/store", () => ({ useApp: () => ({ project: seen.project, machine: (seen.project as { machine: unknown }).machine }), useDispatch: () => () => undefined }));
+vi.mock("../state/useJawsOnBar", () => ({ useJawsOnBar: () => (seen.jaws ? { now: seen.jaws, byFace: {} } : null) }));
+vi.mock("../state/useMaterialHeld", () => ({ useMaterialHeld: () => undefined, useAxisEdit: () => () => null }));
+
+import { renderToStaticMarkup } from "react-dom/server";
+import type { MachineAxis, Project } from "../core/types";
+import { newProject } from "../state/model";
+import { AxisSettings } from "./AxisSettings";
+import { BarBelow } from "./BarFields";
+
+const jaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }, { wide: 9, out: 5 }], thick: 10 };
+
+function project(axis: MachineAxis): Project {
+  const made = newProject();
+  return { ...made, machine: { ...made.machine, axis }, base: { ...made.base, held: "axis", bar: "round", thickness: 20, inChuck: 20, inFarChuck: 20, tailstock: true }, design: { sourceName: "", width: 120, height: 20, scale: 1, mirror: false, regions: [], layers: [] } };
+}
+
+const settings = (axis: MachineAxis): string => {
+  seen.project = project(axis);
+  return renderToStaticMarkup(<AxisSettings />);
+};
+
+describe("the settings of the 4th axis", () => {
+  it("has the four groups, the limits folded, and with no jaw the sweeps empty with their line", () => {
+    const html = settings({ farEnd: "chuck" });
+    for (const title of ["The module", "The chucks&#x27; jaws", "The spindle", "Heights and the back"]) expect(html).toContain(`<h4>${title}</h4>`);
+    expect(html).toContain("<summary>Limits and the A axis</summary>");
+    expect(html).toContain("First chuck and jaws sweep");
+    expect(html).toContain("Second chuck and jaws sweep");
+    // Said once for both fields, each only marked.
+    expect(html.match(/no step is cut/g)).toHaveLength(1);
+    expect(html).toContain("Type the jaws&#x27; steps or what each chuck sweeps: no step is cut on the 4th axis until then.");
+    expect(html.match(/class="sweep-missing"/g)).toHaveLength(2);
+    expect(html).toContain("About: The first chuck&#x27;s sweep");
+    expect(html).toContain("About: The second chuck&#x27;s sweep");
+    expect(html).toMatch(/aria-label="First chuck and jaws sweep"[^>]*value=""/);
+    expect(html).not.toContain("Tailstock&#x27;s body");
+  });
+
+  it("marks only the sweep that is still missing, and says nothing once all are typed", () => {
+    const one = settings({ farEnd: "chuck", chuckDiameter: 60 });
+    expect(one.match(/class="sweep-missing"/g)).toHaveLength(1);
+    expect(one).toContain("About: The second chuck&#x27;s sweep");
+    expect(one.match(/no step is cut/g)).toHaveLength(1);
+    expect(settings({ farEnd: "tailstock" })).toContain("what the chuck sweeps");
+    const all = settings({ farEnd: "chuck", chuckDiameter: 60, farChuckDiameter: 60 });
+    expect(all).not.toContain("sweep-missing");
+    expect(all).not.toContain("no step is cut");
+  });
+
+  it("has a row for each step of a typed jaw in place of the sweeps, and the tailstock's body with a tailstock", () => {
+    const html = settings({ jaws });
+    expect(html).toContain("Step 1, the long one");
+    expect(html).toContain("Step 3");
+    expect(html).not.toContain("chuck and jaws sweep");
+    expect(html).toContain("Tailstock&#x27;s body");
+    expect(html).toContain("How far the jaws travel");
+    expect(html).toMatch(/aria-label="Housing to the left"[^>]*placeholder="35"/);
+    expect(html).toContain('aria-label="Where the back is"');
+  });
+});
+
+describe("the bar in the stepped jaws", () => {
+  const said = {
+    heldOn: "tip",
+    faces: ["tip", "inner", "outer"],
+    readings: [32, 46, 64],
+    checked: false,
+    tickedFor: { bar: { diameter: 20 }, at: 10 },
+    mostIn: null,
+    rangeWarning: null,
+    chuck: [{ from: 0, to: 8, radius: 16.8 }, { from: 8, to: 15, radius: 23.5 }, { from: 15, to: 20, radius: 32.4 }, { from: 20, to: null, radius: 32.4 }],
+  };
+  const panel = (jawsSaid: unknown) => {
+    seen.project = project({ jaws, farEnd: "chuck" });
+    seen.jaws = jawsSaid;
+    return renderToStaticMarkup(<BarBelow />);
+  };
+
+  it("asks the material between the chucks, draws the faces, and says no file while not ticked", () => {
+    const html = panel(said);
+    expect(html).toContain("Material between the chucks");
+    expect(html).toContain('value="80"');
+    expect(html).not.toContain("Sticks out");
+    for (const face of ["Usual", "Reversed, inner", "Reversed, outer"]) expect(html).toContain(face);
+    expect(html).toContain("<b>32, 46, 64</b>");
+    expect(html).toContain("Not ticked: no file for this bar.");
+    expect(panel({ ...said, checked: true })).not.toContain("Not ticked");
+  });
+});

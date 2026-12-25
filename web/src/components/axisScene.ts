@@ -2,6 +2,7 @@
 // window: the colours are handed in.
 
 import * as THREE from "three";
+import type { JawBlock } from "../model/axisJawBlocks";
 import type { AxisView, Band, Span } from "../model/axisView";
 
 /** The colours of the metal and of the lines, from the page's tokens (`axis3d.css`, app.css). */
@@ -41,6 +42,16 @@ function rims(span: Span, color: string): THREE.LineSegments[] {
   });
 }
 
+/** A step of a jaw: a box from `inner` to `outer` above the axis, then turned about it by `angle`. */
+function jawMesh(block: JawBlock, thick: number, angle: number, material: THREE.Material, edge: string): THREE.Mesh {
+  const geometry = new THREE.BoxGeometry(block.to - block.from, thick, block.outer - block.inner);
+  geometry.translate((block.from + block.to) / 2, 0, (block.inner + block.outer) / 2);
+  geometry.rotateX(angle);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: edge })));
+  return mesh;
+}
+
 /** The dark mark over a stretch of the bar in a chuck's jaws. */
 function bandMesh(band: Band): THREE.Mesh {
   const material = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.3, depthWrite: false });
@@ -77,6 +88,14 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     if (chuck.over) body(chuck.over, through());
   }
   if (view.tailstock) body(view.tailstock, metal());
+  if (view.jaws) {
+    const steel = () => new THREE.MeshStandardMaterial({ color: colours.metalDark, roughness: 0.55, metalness: 0.25 });
+    for (const chuck of [view.jaws.first, view.jaws.second]) {
+      if (!chuck) continue;
+      // Four jaws alike, a quarter turn from one another, standing as the bar first lay.
+      for (let quarter = 0; quarter < 4; quarter++) for (const block of chuck.blocks) fixed.add(jawMesh(block, view.jaws.thick, view.jaws.tilt + (quarter * Math.PI) / 2, steel(), colours.line));
+    }
+  }
 
   if (view.circle) {
     const points = Array.from({ length: SEGMENTS * 2 + 1 }, (_, i) => {

@@ -1,0 +1,175 @@
+// The chucks' jaws in the machine's settings: a row for each step from the long end, how thick a jaw is and, folded, how far the jaws
+// travel; or, with no jaw typed, what each chuck sweeps.
+
+import { useEffect, useState, type ReactNode } from "react";
+import type { ChuckJaws, Machine } from "../core/types";
+import { travelRefusal, withJaws } from "../state/axisJaws";
+import { screenShows } from "../state/axisScreen";
+import { addStep, applyDraft, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
+import { withAxisSize, type AxisSize } from "../state/machineAxis";
+import { useApp, useDispatch } from "../state/store";
+import { useMissingLine } from "./axisLines";
+import { Num } from "./Cells";
+import { Tip } from "./HelpTip";
+import { NOT_TAKEN } from "./numberEntry";
+
+/** The longer reason behind a sweep's "?" while the core has no line to give, the bar being on the bed. */
+const SWEEP_WHY = "The jaws turn with the bar, and how far they reach keeps the tool off them. It has no default: no step is cut on the 4th axis without it.";
+
+/** By an empty sweep's field: one word, and the core's reason behind its "?". */
+function SweepMissing({ missing }: { missing: "sweep" | "farSweep" }) {
+  const { project } = useApp();
+  const line = useMissingLine(project, missing);
+  const title = missing === "sweep" ? "The first chuck's sweep" : "The second chuck's sweep";
+  return (
+    <span className="sweep-missing">
+      missing <Tip entry={{ title, text: line ?? SWEEP_WHY }} />
+    </span>
+  );
+}
+
+function Row(props: { label: string; children: ReactNode; what?: ReactNode }) {
+  return (
+    <tr>
+      <th scope="row">{props.label}</th>
+      <td className="set-val">{props.children}</td>
+      <td className="set-what">{props.what}</td>
+    </tr>
+  );
+}
+
+export function JawRows() {
+  const { machine } = useApp();
+  const dispatch = useDispatch();
+  const stored = machine.axis?.jaws;
+  const key = JSON.stringify(stored ?? null);
+  // The draft of a jaw that is being typed: null while none is begun.
+  const [draft, setDraft] = useState<JawDraft | null>(stored ? draftOf(stored) : null);
+  const [refused, setRefused] = useState<string | null>(null);
+  // A jaw changed elsewhere, by an agent or by undo, is shown as it is.
+  useEffect(() => {
+    setDraft((had) => {
+      const made = had && jawOfDraft(had);
+      if (made && "jaws" in made && JSON.stringify(made.jaws) === key) return had;
+      return stored ? draftOf(stored) : null;
+    });
+    setRefused(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const keep = (jaws: ChuckJaws | undefined, was: Machine) => {
+    const made = withJaws(was, jaws);
+    if (!("refused" in made)) dispatch({ type: "setMachine", machine: made.machine });
+  };
+  const change = (next: JawDraft) => {
+    setDraft(next);
+    const made = applyDraft(machine, next);
+    setRefused(made.refused);
+    if (made.machine) dispatch({ type: "setMachine", machine: made.machine });
+  };
+  const travel = (size: AxisSize, value: number | undefined) => {
+    const made = withAxisSize(machine, size, value);
+    const why = "refused" in made ? made.refused : travelRefusal(made.machine.axis);
+    setRefused(why);
+    if (why || "refused" in made) return NOT_TAKEN;
+    dispatch({ type: "setMachine", machine: made.machine });
+  };
+  const waiting = draft !== null && "waiting" in jawOfDraft(draft);
+  const shows = screenShows(machine.axis);
+  // The sweeps there is a field for and no number in.
+  const unsaid = shows.jawTyped ? [] : shows.sweeps.filter((size) => machine.axis?.[size] === undefined);
+  const num = (label: string, value: number | undefined, onChange: (v: number | undefined) => unknown, unit: string) => <Num deferred optional label={label} unit={unit} value={value} onChange={onChange} />;
+
+  return (
+    <>
+      <h4>The chucks' jaws</h4>
+      <table className="set-table">
+        <tbody>
+          {draft?.steps.map((step, i) => (
+            <Row
+              key={i}
+              label={i === 0 ? "Step 1, the long one" : `Step ${i + 1}`}
+              what={
+                <>
+                  {i === 0 && "“Out” is from the chuck's face."}
+                  {canRemoveStep(draft) && (
+                    <button type="button" className="link set-own" aria-label={`Remove step ${i + 1}`} onClick={() => change(removeStep(draft, i))}>
+                      Remove
+                    </button>
+                  )}
+                </>
+              }
+            >
+              <span className="pair">
+                {num(`Step ${i + 1} wide`, step.wide, (v) => change(setStep(draft, i, "wide", v)), "mm wide")}
+                {num(`Step ${i + 1} out`, step.out, (v) => change(setStep(draft, i, "out", v)), "mm out")}
+              </span>
+            </Row>
+          ))}
+          {draft && <Row label="Jaw, thick across">{num("Jaw thick across", draft.thick, (v) => change({ ...draft, thick: v }), "mm")}</Row>}
+          {!shows.jawTyped &&
+            shows.sweeps.map((size) => {
+              const first = size === "chuckDiameter";
+              const label = first ? "First chuck and jaws sweep" : "Second chuck and jaws sweep";
+              return (
+                <Row key={size} label={label} what={unsaid.includes(size) && <SweepMissing missing={first ? "sweep" : "farSweep"} />}>
+                  {/* Empty until typed, so that the default typed is kept as typed. */}
+                  {num(label, machine.axis?.[size], (v) => travel(size, v), "mm across")}
+                </Row>
+              );
+            })}
+        </tbody>
+      </table>
+      {unsaid.length > 0 && (
+        <p className="axis-line sweeps-needed" role="alert">
+          Type the jaws' steps or what {shows.sweeps.length > 1 ? "each chuck" : "the chuck"} sweeps: no step is cut on the 4th axis until then.
+        </p>
+      )}
+      <div className="jaw-more">
+        {draft === null ? (
+          <button type="button" onClick={() => setDraft(draftOf(undefined))}>
+            Add the jaws' steps
+          </button>
+        ) : (
+          <>
+            {canAddStep(draft) && (
+              <button type="button" onClick={() => change(addStep(draft))}>
+                Add a step
+              </button>
+            )}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setDraft(null);
+                setRefused(null);
+                if (stored) keep(undefined, machine);
+              }}
+            >
+              Remove the jaws
+            </button>
+          </>
+        )}
+        {waiting && <span className="hint">{stored ? "Kept as before until every size is typed." : "Not kept until every size is typed."}</span>}
+        {refused && (
+          <span className="axis-line" role="alert">
+            {refused}
+          </span>
+        )}
+      </div>
+      {draft && (
+        <details>
+          <summary>How far the jaws travel (optional)</summary>
+          <table className="set-table">
+            <tbody>
+              <Row label="Inner end from the axis, nearest" what="A bar outside what a face can hold is warned of.">
+                {num("Jaws nearest to the axis", machine.axis?.jawsFrom, (v) => travel("jawsFrom", v), "mm")}
+              </Row>
+              <Row label="Inner end from the axis, furthest">{num("Jaws furthest from the axis", machine.axis?.jawsTo, (v) => travel("jawsTo", v), "mm")}</Row>
+            </tbody>
+          </table>
+        </details>
+      )}
+    </>
+  );
+}

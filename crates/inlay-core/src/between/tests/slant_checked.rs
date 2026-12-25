@@ -335,7 +335,7 @@ fn a_slant_whose_map_is_not_at_hand_is_named_and_no_other() {
         assert_eq!(side(&t, 3).not_checked, sides.contains(&3), "{why}");
         assert_eq!(side(&t, 3).end.is_some(), !sides.contains(&3), "{why}");
     };
-    const LINE: &str = "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand";
+    const LINE: &str = "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made";
     assert!(lacking(&own, &p, &placed));
     named(&own, &[2, 3], &format!("{LINE}: side 2, side 3."), "not given");
     let mut refused = own.clone();

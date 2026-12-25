@@ -163,6 +163,7 @@ import type { Host } from "./host";
 import { ANGLES_SAID, ANGLES_SCHEMA, anglesRefused, standingSaid, turnByAngles } from "./tilted";
 import { AXIS_SAID, axisStepSaid, axisTurnHasNoFile, coreRefuses, coreWords, guarded, holdingSaid, isOnAxis, isTurnOnAxis, stepsGivenIn, turnSettings, turnsOfFile } from "./axis";
 import { AXIS_STOCK_FIELDS, touchesAxis } from "./axisStock";
+import { barReachCommand } from "./barReach";
 import { stockTicked } from "./jawsTick";
 import { machineCommands } from "./machine";
 import { scaleCommand } from "./scaleModel";
@@ -4118,6 +4119,7 @@ export const COMMANDS: Command[] = [
     },
   },
   ...machineCommands((code, text) => new CommandError(code, text)),
+  barReachCommand((code, text) => new CommandError(code, text)),
   scaleCommand((code, text) => new CommandError(code, text), describeModel),
 ];
 

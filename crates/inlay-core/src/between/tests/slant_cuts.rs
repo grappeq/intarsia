@@ -172,7 +172,7 @@ fn a_cut_at_a_slant_into_the_part_is_said_at_the_end_and_on_no_other_step() {
         // The slant's side is named, and its step was held against nothing.
         assert_eq!((part.turned.not_checked_on.as_slice(), side(&t, 2).not_checked), (&[2][..], true));
         assert!(side(&t, 2).end.is_none() && side(&t, 2).drawn.is_none() && t.steps[1].against.is_empty());
-        assert!(part.turned.not_said.contains(&"What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 2.".to_string()));
+        assert!(part.turned.not_said.contains(&"What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made: side 2.".to_string()));
         assert!(t.snapshots.last().unwrap().against.iter().any(|v| *v < -3.0), "the picture shows it");
         if n < 6 {
             // Over the block and beside it, neither took anything of it.

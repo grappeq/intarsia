@@ -79,7 +79,7 @@ pub(crate) struct Places {
     shape: Shape,
     /// At a slant the bar's own section, whose surface is asked in the place
     /// of the box `shape` round it.
-    slanted: Option<Slanted>,
+    pub(super) slanted: Option<Slanted>,
 }
 
 /// A stretch of the bar that a chuck's jaws hold: no step cuts it.
@@ -196,6 +196,19 @@ impl Places {
     /// stand; None where none does.
     pub(crate) fn free_stretch(&self, tool: &Tool, long: f64) -> Option<FreeStretch> {
         FreeStretch::between(self.walls, Reach::of(tool, self.holder, self.keep), tool, long)
+    }
+
+    /// `span` along the bar less what of it the middle of `tool` stays off for
+    /// the walls that stand.
+    pub(super) fn off_the_walls(&self, span: [f64; 2], tool: &Tool) -> [f64; 2] {
+        let off = Reach::of(tool, self.holder, self.keep).least();
+        self.walls.iter().flatten().fold(span, |span, wall| wall.off_from(span, off))
+    }
+
+    /// The highest the bar reaches as it lies from `from` to `to` across, all
+    /// counted from the axis, mm.
+    pub(super) fn roof(&self, from: f64, to: f64) -> f64 {
+        self.slanted.map_or_else(|| self.shape.roof_over(0.0, from, to), |bar| bar.roof(from, to))
     }
 
     /// What is wrong with a file, or a part of one, that makes the moves
