@@ -73,8 +73,8 @@ describe("the settings of the 4th axis", () => {
     expect(html).not.toContain("Put back");
     expect(html).not.toContain("chuck and jaws sweep");
     expect(html.match(/class="axis-measure"/g)).toHaveLength(1);
-    expect(html).toContain("With a rule. It sets every depth.");
-    expect(html).toContain("Defaults were measured on one Carvera Air. Confirm the exact sizes on your machine.");
+    expect(html).toContain("With a rule: it sets every depth.");
+    expect(html).toContain("Defaults are the Carvera Air&#x27;s, most measured on one machine. Confirm the exact sizes on your machine.");
     expect(html).toContain("One jaw from the side");
   });
 

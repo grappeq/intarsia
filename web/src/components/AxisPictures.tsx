@@ -256,22 +256,30 @@ export function HeightPictures() {
   );
 }
 
-/** The bar seen from the tailstock's end, turning so that its back comes up. */
+/**
+ * The bar's end seen from the tailstock: the front of the machine is on the left and the back on the right. At A90 a mark on the bar's
+ * back side is on top.
+ */
 export function TurnPicture() {
   return (
-    <div className="axis-pic small">
-      <Frame box="0 0 120 120" label="The bar seen from the tailstock's end, turning so that its back comes up">
-        <circle className="bar" cx="60" cy="62" r="30" />
-        <path className="dim" d="M98 62a38 38 0 0 0-38-38" />
-        <path className="dimf" d="M60 24l8-4v8z" />
-        <text className="sm" x="84" y="14">
-          back
-        </text>
-        <text className="sm" x="4" y="116">
+    <div className="axis-pic turn">
+      <Frame box="0 0 170 122" label="The bar's end seen from the tailstock, the front of the machine on the left and the back on the right: at A90 a mark on the back side comes to the top">
+        <circle className="bar" cx="85" cy="70" r="28" />
+        <circle className="mark" cx="113" cy="70" r="5" />
+        <circle className="mark to" cx="85" cy="42" r="5" />
+        <path className="dim" d="M121 70a36 36 0 0 0-36-36" />
+        <path className="dimf" d="M85 34l8-4v8z" />
+        <text className="sm" x="6" y="73">
           front
         </text>
-        <text x="60" y="55" textAnchor="middle">
+        <text className="sm" x="164" y="73" textAnchor="end">
+          back
+        </text>
+        <text x="85" y="74" textAnchor="middle">
           A90
+        </text>
+        <text className="sm" x="85" y="116" textAnchor="middle">
+          seen from the tailstock
         </text>
       </Frame>
     </div>

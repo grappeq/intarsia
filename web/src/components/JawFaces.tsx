@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { HeldOn, JawsOnBar, Project } from "../core/types";
 import { barLength, setTailstock, type AxisResult } from "../state/axis";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
-import { barNumber, holdDepth, inTwoChucks, readingSpans, setBarNumber, setFace, tickAction } from "../state/barBetween";
+import { barNumber, holdDepth, inTwoChucks, readingSpans, setBarNumber, setFace, tickAction, tickLine } from "../state/barBetween";
 import { barStale, type BarStale } from "../state/barStale";
 import { jawPicture, type JawPicture, type PictureInput } from "../state/jawPictures";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
@@ -218,7 +218,7 @@ export function JawBar() {
               </div>
               <p className="hint bar-line">Less than that: check which face holds the bar.</p>
               {current && !jaws.checked && (
-                <Warn line={project.base.jawsChecked ? "The tick was for another jaw, face or bar: no file until it is measured again." : "Not ticked: no file for this bar."} />
+                <Warn line={tickLine(project.base.jawsChecked, jaws)} />
               )}
             </>
           )}

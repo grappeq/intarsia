@@ -7,7 +7,7 @@ vi.mock("../core/client", () => ({ core: {} }));
 
 import type { MachineAxis, Project } from "../core/types";
 import { beforeDefaults, DEFAULTS_VERSION } from "./machineAxis";
-import { DEFAULT_MACHINE, newProject, readMachine, storedMachine } from "./model";
+import { DEFAULT_MACHINE, newProject, readMachine, saveMachine, storedMachine } from "./model";
 
 type Files = { readFileSync(path: URL): Uint8Array; existsSync(path: URL): boolean };
 const { existsSync, readFileSync }: Files = await import("node:" + "fs");
@@ -46,6 +46,20 @@ describe("a machine stored now", () => {
     expect(readMachine(storedMachine(readMachine(stored)))).toEqual(machine);
   });
 
+  it("reloads as it was with a sweep alone typed, through the write the page's store makes", () => {
+    const machine = { ...DEFAULT_MACHINE, axis: { chuckDiameter: 66 } };
+    const kept: Record<string, string> = {};
+    saveMachine((key, value) => (kept[key] = value), machine);
+    // A write with no mark of the defaults would come back with the jaws said to be none.
+    expect(readMachine(kept.machine)).toEqual(machine);
+  });
+
+  it("is written by the store through that write alone", () => {
+    const store = new TextDecoder().decode(readFileSync(new URL("./store.tsx", import.meta.url)));
+    expect(store).toContain("saveMachine(db.putSetting, state.machine)");
+    expect(store).not.toContain('putSetting("machine"');
+  });
+
   it("holds an old machine's numbers once it is written again", () => {
     const read = readMachine(old({ chuckDiameter: 66 }));
     expect(readMachine(storedMachine(read))).toEqual(read);
@@ -66,18 +80,19 @@ describe.skipIf(!existsSync(wasmFile))("the page's rule beside the core's for a 
   };
 
   const jaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }], thick: 10 };
-  it.each([
-    { axisBelowTop: 80 },
-    { chuckDiameter: 66, axisBelowTop: 80 },
-    { farChuckDiameter: 66 },
-    { jaws },
-    { jaws: "none" },
-    { jaws, jawsFace: 41, tailstockDiameter: 55 },
-    { chuckDiameter: 66, jawsFace: 39.4 },
-    { jawsFace: 41 },
-    { chuckDiameter: null, axisBelowTop: 80 },
-  ])("is the same for %j", (axis) => {
+  const was = { jawsFace: 44, tailstockDiameter: 70 };
+  it.each<[object, object]>([
+    [{ axisBelowTop: 80 }, { axisBelowTop: 80 }],
+    [{ chuckDiameter: 66, axisBelowTop: 80 }, { chuckDiameter: 66, axisBelowTop: 80, jaws: "none", ...was }],
+    [{ farChuckDiameter: 66 }, { farChuckDiameter: 66, jaws: "none", ...was }],
+    [{ jaws }, { jaws, ...was }],
+    [{ jaws: "none" }, { jaws: "none", ...was }],
+    [{ jaws, jawsFace: 41, tailstockDiameter: 55 }, { jaws, jawsFace: 41, tailstockDiameter: 55 }],
+    [{ chuckDiameter: 66, jawsFace: 39.4 }, { chuckDiameter: 66, jaws: "none", ...was, jawsFace: 39.4 }],
+    [{ jawsFace: 41 }, { jawsFace: 41 }],
+    [{ chuckDiameter: null, axisBelowTop: 80 }, { chuckDiameter: null, axisBelowTop: 80 }],
+  ])("is the same for %j", (axis, filled) => {
     expect(readMachine(old(axis)).axis).toEqual(migrated(axis));
-    expect(beforeDefaults(axis)).toBeDefined();
+    expect(beforeDefaults(axis)).toEqual(filled);
   });
 });

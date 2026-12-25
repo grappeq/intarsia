@@ -1,11 +1,11 @@
 // The chucks' jaws in the machine's settings: their pictures, a row for each step from the long end, how thick a jaw is and, folded,
 // how far the jaws travel; or, with the jaws removed, what each chuck sweeps. A jaw not typed shows the default's numbers.
 
-import { useEffect, useState, type ReactNode } from "react";
-import type { ChuckJaws, Machine } from "../core/types";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { travelRefusal, typedJaws, withJaws } from "../state/axisJaws";
 import { screenShows } from "../state/axisScreen";
-import { addStep, applyDraft, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
+import { addStep, applyDraft, applySteps, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
+import { putBackJaws, removeJaws, type JawsMemory } from "../state/jawsMemory";
 import { shownJaws, withAxisSize, type AxisSize } from "../state/machineAxis";
 import { useApp, useDispatch } from "../state/store";
 import { useMissingLine } from "./axisLines";
@@ -49,6 +49,7 @@ export function JawRows() {
   // The draft of the jaw as it is typed: the default's to start with, and null where the jaws are removed.
   const [draft, setDraft] = useState<JawDraft | null>(shown ? draftOf(shown) : null);
   const [refused, setRefused] = useState<string | null>(null);
+  const memory = useRef<JawsMemory>({});
   // A jaw changed elsewhere, by an agent or by undo, is shown as it is.
   useEffect(() => {
     setDraft((had) => {
@@ -60,13 +61,18 @@ export function JawRows() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const keep = (jaws: ChuckJaws | "none" | undefined, was: Machine) => {
-    const made = withJaws(was, jaws);
+  const putDefault = () => {
+    const made = withJaws(machine, undefined);
     if (!("refused" in made)) dispatch({ type: "setMachine", machine: made.machine });
   };
-  const change = (next: JawDraft) => {
+  const swap = (to: typeof removeJaws) => {
+    const made = to(machine, memory.current);
+    memory.current = made.memory;
+    dispatch({ type: "setMachine", machine: made.machine });
+  };
+  const change = (next: JawDraft, apply = applyDraft) => {
     setDraft(next);
-    const made = applyDraft(machine, next);
+    const made = apply(machine, next);
     setRefused(made.refused);
     if (made.machine) dispatch({ type: "setMachine", machine: made.machine });
   };
@@ -97,7 +103,7 @@ export function JawRows() {
               label={i === 0 ? "Step 1, the long one" : `Step ${i + 1}`}
               what={
                 canRemoveStep(draft) && (
-                  <button type="button" className="link set-own" aria-label={`Remove step ${i + 1}`} onClick={() => change(removeStep(draft, i))}>
+                  <button type="button" className="link set-own" aria-label={`Remove step ${i + 1}`} onClick={() => change(removeStep(draft, i), applySteps)}>
                     Remove
                   </button>
                 )
@@ -116,11 +122,11 @@ export function JawRows() {
                 <>
                   {!stored && <span className="axis-unmeasured">{MEASURED_MARK}</span>} One mark for the whole jaw.
                   {stored && (
-                    <button type="button" className="link set-own" onClick={() => keep(undefined, machine)}>
+                    <button type="button" className="link set-own" onClick={putDefault}>
                       Put back the Carvera Air's jaw
                     </button>
                   )}
-                  <button type="button" className="link set-own" onClick={() => keep("none", machine)}>
+                  <button type="button" className="link set-own" onClick={() => swap(removeJaws)}>
                     Remove the jaws
                   </button>
                 </>
@@ -132,7 +138,7 @@ export function JawRows() {
         </tbody>
       </table>
       {!shows.jaws && (
-        <div className="axis-sweep-row">
+        <>
           <SweepPicture />
           <table className="set-table">
             <tbody>
@@ -157,16 +163,16 @@ export function JawRows() {
               })}
             </tbody>
           </table>
-        </div>
+        </>
       )}
       <div className="jaw-more">
         {draft === null ? (
-          <button type="button" onClick={() => keep(undefined, machine)}>
+          <button type="button" onClick={() => swap(putBackJaws)}>
             Put back the jaws' steps
           </button>
         ) : (
           canAddStep(draft) && (
-            <button type="button" onClick={() => change(addStep(draft))}>
+            <button type="button" onClick={() => change(addStep(draft), applySteps)}>
               Add a step
             </button>
           )

@@ -137,8 +137,10 @@ export function AxisSettings() {
         <button type="button" className="link set-own" onClick={() => change({ [key]: undefined })}>
           Put back {fmt(said.standard)}
           {to}
-          {/* The housing's width is kept only with the collet's height. */}
-          {key === "holderHeight" && machine.spindleDiameter !== undefined && " (clears the housing width)"}
+          {/* The collet's two sizes are the bed's too, and the housing's width is kept only with the collet's height. */}
+          {(key === "holderDiameter" || key === "holderHeight") && " (empties it for the bed too"}
+          {key === "holderHeight" && machine.spindleDiameter !== undefined && ", and the housing width"}
+          {(key === "holderDiameter" || key === "holderHeight") && ")"}
         </button>
       )
     );
@@ -207,7 +209,7 @@ export function AxisSettings() {
           label={label("axisBelowTop")}
           what={
             <>
-              {!sizeSaid(machine.axis, "axisBelowTop").typed && <span className="axis-measure">measure it</span>} With a rule. It sets every depth. <HeightWhy />
+              {!sizeSaid(machine.axis, "axisBelowTop").typed && <span className="axis-measure">measure it</span>} With a rule: it sets every depth. <HeightWhy />
               {mark("axisBelowTop", undefined)}
             </>
           }
@@ -245,7 +247,7 @@ export function AxisSettings() {
           </tbody>
         </table>
       </details>
-      <p className="hint">Defaults were measured on one Carvera Air. Confirm the exact sizes on your machine.</p>
+      <p className="hint">Defaults are the Carvera Air's, most measured on one machine. Confirm the exact sizes on your machine.</p>
     </section>
   );
 }

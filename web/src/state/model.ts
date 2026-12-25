@@ -131,6 +131,9 @@ export function stepSetup(step: Step, project: Project): Setup {
 /** The machine as it is kept in browser storage: with the mark of the defaults its sizes left out are read as. */
 export const storedMachine = (machine: Machine): string => JSON.stringify({ ...machine, axisDefaults: DEFAULTS_VERSION });
 
+/** Writes the machine to the store as `readMachine` reads it: every write of it goes through here. */
+export const saveMachine = <T>(put: (key: "machine", value: string) => T, machine: Machine): T => put("machine", storedMachine(machine));
+
 /**
  * Reads the machine kept in browser storage; anything unusable in it falls back to the usual value. One stored with no mark of the
  * measured defaults keeps the meaning it was written with.

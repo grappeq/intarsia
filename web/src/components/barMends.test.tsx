@@ -21,7 +21,7 @@ const said = {
   startsOn: "tip",
   readings: [32, 46, 64],
   checked: false,
-  tickedFor: { bar: { diameter: 20 }, at: 10 },
+  tickedFor: { jaws, heldOn: "tip", bar: { diameter: 20 }, at: 10 },
   mostIn: null,
   rangeWarning: null,
   chuck: [{ from: 0, to: 8, radius: 16.8 }, { from: 8, to: 15, radius: 23.5 }, { from: 15, to: 20, radius: 32.4 }, { from: 20, to: null, radius: 40 }],
@@ -81,7 +81,12 @@ describe("the bar's panel", () => {
 
   it("says why where readings ticked before no longer count", () => {
     const ticked = { jawsChecked: { readings: [32, 46, 64], of: { jaws, heldOn: "tip" as const, at: 10, bar: { diameter: 20 } } } };
-    expect(panel(project({ jaws, farEnd: "chuck" }, ticked), said)).toContain("The tick was for another jaw, face or bar");
+    expect(panel(project({ jaws, farEnd: "chuck" }, ticked), { ...said, tickedFor: { ...said.tickedFor, at: 9 } })).toContain("The tick was for another jaw, face or bar");
+    // An agent's readings of this very jaw, face and bar that the core does not count: the line says which way they are off.
+    const small = { jawsChecked: { ...ticked.jawsChecked, readings: [27, 46, 64] } };
+    const html = panel(project({ jaws, farEnd: "chuck" }, small), said);
+    expect(html).toContain("The ticked readings are too small for this face");
+    expect(html).not.toContain("another jaw");
     expect(panel(project({ jaws, farEnd: "chuck" }), said)).toContain("Not ticked: no file for this bar.");
   });
 
@@ -105,8 +110,7 @@ describe("the settings' fields", () => {
   it("have hints of one short sentence", () => {
     const html = settings({ jaws });
     const hints = [...html.matchAll(/<td class="set-what">(.*?)<\/td>/g)].map((m) => m[1].replace(/<button.*?<\/button>|<span class="axis-[^"]*"[^>]*>.*?<\/span>|<[^>]+>/g, "").trim());
-    // The height's two are the owner's own words.
-    for (const hint of hints) expect(hint.replace("With a rule. It sets every depth.", "")).not.toMatch(/\. .*\./);
+    for (const hint of hints) expect(hint).not.toMatch(/\. .*\./);
     for (const hint of hints) expect(hint.length).toBeLessThanOrEqual(80);
   });
 });
