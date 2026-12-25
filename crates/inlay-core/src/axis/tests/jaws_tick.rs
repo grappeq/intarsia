@@ -52,7 +52,7 @@ fn is_cut(p: &Project) {
 }
 
 fn not_checked(now: &str) -> String {
-    format!("The chuck's jaws are not checked on this bar: by the machine's settings a caliper reads {now} mm across them, from their tips back. Measure them there and tick it. No step is cut on the axis until then.")
+    format!("The chuck's jaws are not checked on this bar: by the machine's settings a caliper reads no more than {now} mm across them, from their tips back, and not more than 4 mm under that. Measure them there and tick it. No step is cut on the axis until then.")
 }
 
 fn no_longer(was: &str, now: &str) -> String {
@@ -62,7 +62,7 @@ fn no_longer(was: &str, now: &str) -> String {
 const SIZES: &str = "for other sizes of a jaw than the machine's settings have";
 
 fn of_another(how: &str, now: &str) -> String {
-    format!("The chuck's jaws were checked {how}: check them again. By the machine's settings a caliper reads {now} mm across them on this bar, from their tips back. It does not show how far a step stands out or how thick a jaw is: measure those with care. No step is cut on the axis until it is ticked again.")
+    format!("The chuck's jaws were checked {how}: check them again. By the machine's settings a caliper reads no more than {now} mm across them on this bar, from their tips back, and not more than 4 mm under that. It does not show how far a step stands out or how thick a jaw is: measure those with care. No step is cut on the axis until it is ticked again.")
 }
 
 #[test]
@@ -74,13 +74,13 @@ fn not_ticked_no_step_is_cut_and_the_line_gives_what_to_read() {
     }
 }
 
-/// By no more than 0.05 mm over, each of them, and none missing. Jaws that read
-/// less stand nearer to the axis than they are counted, by however much.
+/// By no more than 0.05 mm over, each of them, and none missing. How far
+/// under one may be is `jaws_tick_under`'s.
 #[test]
 fn a_reading_no_larger_than_worked_out_counts() {
     let p = unticked(HeldOn::Tip);
     is_cut(&with(p.clone(), &[56.03, 70.03, 88.03]));
-    for read in [[56.08, 69.98, 88.08], [56.03, 69.0, 88.03], [52.5, 66.1, 84.0]] {
+    for read in [[56.08, 69.98, 88.08], [56.03, 69.0, 88.03], [52.5, 66.1, 84.1]] {
         is_cut(&with(p.clone(), &read));
     }
     let now = "56.03, 70.03 and 88.03";

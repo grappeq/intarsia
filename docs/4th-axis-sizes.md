@@ -57,8 +57,12 @@ all of it again.
 
 **The check on each bar.** Before a bar is cut, measure across the jaws with a caliper as
 they hold that bar, from their tips back. The bar's panel says what each reading may be at
-most: tick that yours are no more than that. No step is cut on the axis for that bar
-until you have ticked, and a change of the bar, the jaw or the way it holds asks again.
+most: tick that yours are no more than that, and no more than 4 mm under it. A reading further
+under means another face of the jaws holds the bar, or the jaw's sizes are not right. No step
+is cut on the axis for that bar until you have ticked, and a change of the bar, the jaw or the
+way it holds asks again.
+Reversed, measure across the widest place: jaws set the usual way in read the same as
+reversed ones at one of their steps.
 The check proves only how far across the jaws stand, not how far each step is out or how
 thick a jaw is.
 

@@ -1,7 +1,7 @@
 //! The sizes of the Carvera Air's module, its jaws, its collet and where its
 //! back is, left out: a step is cut by them as by the same numbers typed, with
-//! only how far the axis lies below the collet typed. The one place these
-//! numbers are used in; every other test types its own.
+//! only how far the axis lies below the collet typed. These numbers
+//! are used here and in `jaws_tick_under`; every other test types its own.
 
 use super::jaws_scene::{steps, ticked};
 use super::reach_scene::{bar_of, cut, Far, Lies};
@@ -107,7 +107,7 @@ fn the_default_jaws_stand_on_a_bar_and_are_to_be_ticked() {
     assert!(swept.len() == 2 && swept[0] == swept[1] && swept[0].len() == 4);
     p.base.held.bar_mut().unwrap().jaws_checked = None;
     let why = build(&p, "cut", Part::Pocket).unwrap_err();
-    assert!(why.len() == 1 && why[0].starts_with("The chuck's jaws are not checked on this bar: by the machine's settings a caliper reads 62.43, 79.23 and 97.03 mm across them"), "{why:?}");
+    assert!(why.len() == 1 && why[0].starts_with("The chuck's jaws are not checked on this bar: by the machine's settings a caliper reads no more than 62.43, 79.23 and 97.03 mm across them"), "{why:?}");
     p.base.held.bar_mut().unwrap().jaws_checked = Some(Ticked { readings: Readings::new(&[62.43, 79.4, 97.03]).unwrap(), of: TickedFor::now(&p).unwrap() });
     assert!(refusals(&p, 1).concat().starts_with("The chuck's jaws were checked at 62.43, 79.4 and 97.03 mm across, "));
 }

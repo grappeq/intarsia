@@ -43,6 +43,13 @@ pub const LEAST_STEPS: usize = 2;
 /// no more than it, mm: what a caliper is out by.
 pub const SAME_READING: f64 = 0.05;
 
+/// How far what a caliper read may be under what is worked out now and still be
+/// of the same face of the same jaw, mm. The grips of a jaw are hollow and a rod
+/// sits into them, so that the jaws read about 2.5 under what their widths give:
+/// 70.5 where 73 is worked out. Another face reads a whole step's width or two
+/// off, which is far more.
+pub(super) const MOST_UNDER: f64 = 4.0;
+
 /// One step of a jaw.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct JawStep {
@@ -222,6 +229,13 @@ impl Readings {
     /// than they are counted, and a tool is kept off more than is there.
     pub fn no_larger_than(&self, worked_out: &Readings) -> bool {
         self.count == worked_out.count && self.list().iter().zip(worked_out.list()).all(|(read, now)| read - now <= SAME_READING + 1e-9)
+    }
+
+    /// Whether one is further under that of `worked_out` than the hollow of the
+    /// grips lets it be ([`MOST_UNDER`]): the jaws are then on another face, or
+    /// of other sizes, and may stand further out elsewhere than they are counted.
+    pub(super) fn too_small_for(&self, worked_out: &Readings) -> bool {
+        self.list().iter().zip(worked_out.list()).any(|(read, now)| now - read > MOST_UNDER + 1e-9)
     }
 }
 

@@ -42,7 +42,7 @@ move to the back are in `setups-plan.md`.
    where it reaches further than the chuck's body.
 4. **The caliper's tick.** Unless the machine's jaws are said to be none, no step is cut until the owner has measured
    across the jaws at each stretch with a caliper and ticked that the readings are no
-   more than the app's (`2 × (g + U)`), but for 0.05 mm. The tick is for the exact jaw, face and bar it was given for:
+   more than the app's (`2 × (g + U)`), but for 0.05 mm, and no more than 4 mm under them (the grips are hollow; another face is further off). The tick is for the exact jaw, face and bar it was given for:
    a change of any of them takes it back. It proves the widths only: how far each step
    stands out and how thick the jaw is must be measured with care.
 5. **The jaws said to be none, and what the chuck sweeps not typed**: no step is cut on the axis. The

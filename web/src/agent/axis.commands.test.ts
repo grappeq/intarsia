@@ -271,7 +271,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
     const jaws = async () => (await run(host, "project_get")).holding.jaws;
     expect(await jaws()).toMatchObject({ heldOn: "tip", faces: ["tip", "inner", "outer"], readings: [62, 76, 94], checked: false, mostIn: null, rangeWarning: null });
-    expect(await errors()).toContain("a caliper reads 62, 76 and 94 mm across them, from their tips back.");
+    expect(await errors()).toContain("a caliper reads no more than 62, 76 and 94 mm across them, from their tips back, and not more than 4 mm under that.");
     expect((await run(host, "stock_set", { jawsChecked: [62, 76.03, 94] })).refused).toBeUndefined();
     expect(await jaws()).toMatchObject({ checked: true });
     expect(await errors()).toBe("");
@@ -290,7 +290,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     // Cleared they are the Carvera Air's, to be measured across as any.
     expect((await run(host, "machine_set", { axis: { jaws: null } })).axis.jaws).toEqual({ value: JAWS_DEFAULT, typed: false });
     expect(await jaws()).toMatchObject({ readings: [68.4, 85.2, 103], checked: false });
-    expect(await errors()).toContain("a caliper reads 68.4, 85.2 and 103 mm across them");
+    expect(await errors()).toContain("a caliper reads no more than 68.4, 85.2 and 103 mm across them");
     // A reading over that is refused, and one under it is not.
     await run(host, "stock_set", { jawsChecked: [68.4, 85.3, 103] });
     expect(await jaws()).toMatchObject({ checked: false });

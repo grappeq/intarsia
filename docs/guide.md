@@ -1983,8 +1983,13 @@ lower than over a high one, so that a bit sticks out less.
   the inner or the outer step. Both chucks are taken to be set alike.
 - With each bar: a caliper's readings across the jaws, from their tips back. Each step that cuts
   says what they should be. No step is cut until you have measured them there. A reading
-  may be less than that, not more. Any change of the
-  bar's size or shape, the face, or a size of the jaws asks again. It is what catches a wrong face.
+  may be up to 4 mm less than that, as the grips are hollow and a rod sits into them, and not
+  more: one further off is of another face, or of a jaw of other sizes. Any change of the
+  bar's size or shape, the face, or a size of the jaws asks again.
+- Look at which way round the jaws are. Set the usual way in, each of their steps but the
+  widest reads the same across as one of the reversed faces: the tips as the outer step, the
+  middle one as the inner step. A bar said to be on a reversed face, with the jaws really the
+  usual way in, is sure to be caught only if you measure across the widest place.
 - The caliper proves how far across the jaws stand, and no more. How far each step stands out of the
   chuck's face and how thick a jaw is nothing checks: measure those with care, as the housing is
   kept above the jaws by them.

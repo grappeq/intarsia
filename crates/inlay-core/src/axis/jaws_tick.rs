@@ -117,6 +117,9 @@ pub(super) enum Stale {
     Reads(Readings),
     /// It was read of something else, in words.
     Another(&'static str),
+    /// It was read as this of the very jaw, face and bar, and that is too small
+    /// for them ([`Readings::too_small_for`]).
+    TooSmall(Readings),
 }
 
 impl Ticked {
@@ -131,7 +134,7 @@ impl Ticked {
         if !self.readings.no_larger_than(readings) {
             return Some(Stale::Reads(self.readings));
         }
-        self.of.another(now).map(Stale::Another)
+        self.of.another(now).map(Stale::Another).or_else(|| self.readings.too_small_for(readings).then_some(Stale::TooSmall(self.readings)))
     }
 }
 

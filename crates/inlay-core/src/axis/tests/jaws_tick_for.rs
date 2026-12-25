@@ -66,7 +66,7 @@ fn taken_back(p: &Project, change: impl Fn(&mut Project)) -> String {
 }
 
 fn checked(how: &str, now: &str) -> String {
-    format!("The chuck's jaws were checked {how}: check them again. By the machine's settings a caliper reads {now} mm across them on this bar, from their tips back. It does not show how far a step stands out or how thick a jaw is: measure those with care. No step is cut on the axis until it is ticked again.")
+    format!("The chuck's jaws were checked {how}: check them again. By the machine's settings a caliper reads no more than {now} mm across them on this bar, from their tips back, and not more than 4 mm under that. It does not show how far a step stands out or how thick a jaw is: measure those with care. No step is cut on the axis until it is ticked again.")
 }
 
 const SIZES: &str = "for other sizes of a jaw than the machine's settings have";
