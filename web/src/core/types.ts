@@ -1661,8 +1661,8 @@ export interface EdgePlan {
 }
 
 /** What the simulation found wrong in a file: the line it is at, what it says, and of what kind. */
-/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. */
-export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in";
+/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. `turning`: a cut made while the 4th axis turns was given to a flat stock, a fault of the app's own. `to-axis`: a tool goes to the axis or past it, the bar cut through. */
+export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in" | "locator" | "turning" | "to-axis";
 
 /** Where a rapid move went through material: its two ends, mm from the board's lower-left corner and below its top face (z up, 0 at the top). */
 export interface RapidAt {
@@ -1768,8 +1768,18 @@ export interface StepAgainst {
   /** The part's id among the drawing's models. */
   model: number;
   held: Compared;
-  /** What the step took of the part itself: from where the stock stood before it, or the part's lowest, down to where it stands, held at the part's bottom. Null for a step done by hand. */
+  /** What the step took of the part itself: from where the stock stood before it, or the part's lowest, down to where it stands, held at the part's bottom. Null for a step done by hand, and for one that turned the bar in its cuts. */
   cutInto: Found | null;
+  /** The same of a step that turned the bar in its cuts. Missing from every other. */
+  cutRound?: CutRound;
+}
+
+/** A cut into a part while the bar turned: how deep at most towards the axis (mm), where that is, mm along the bar from its low end and degrees round it, and how much of the part's surface is cut into (mm²). */
+export interface CutRound {
+  most: number;
+  along: number;
+  round: number;
+  area: number;
 }
 
 /** A part of the drawing's models as the whole list leaves it. */

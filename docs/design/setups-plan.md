@@ -227,9 +227,9 @@ between glue-ups, and these rules stand beside them:
 - **A glue-up where a view other than the one up and its opposite has cut** is refused,
   until slice 5 says what it means.
 
-Later, for slice 8: a **round view**, one depth for each place along and round the axis. It
-holds a cut made while the axis turns, as long as the tool points at the axis. This is
-reasoning and is not tried.
+Slice 8a built the **round view**, one depth for each place along and round the axis
+([the turning plan](turning-plan.md#the-round-stock)). It holds a cut made while the axis
+turns, the tool upright, on the axis or beside it. It is held by tests, not tried.
 
 ## The part's other sides
 
@@ -324,7 +324,8 @@ top.
   on the bed. The owner is told so when the material is put on the module.
 - **The reader** (`gcode.rs`) refuses an A today. From slice 6 it takes an A word on a
   line of its own and makes the view of that angle the one that is up: new work, with the
-  lint beside it. An A on a cutting line is refused until slice 8.
+  lint beside it. An A on a cutting line was refused until
+  slice 8a, which takes one under `G93` ([the turning plan](turning-plan.md#the-reader)).
 
 ## The project file (version 22)
 
@@ -608,7 +609,7 @@ none. No: it may hold some. A box holds material unless some view says yes.
   as the view sees it, against the highest of the view's cells the box stands over.
 - **The cubes** are these answers for the boxes that are cubes of the block, among views
   at right angles. There a box stands over one cell, so the answer is exact.
-- **The round view** of slice 8 can answer the same question: a depth along and round the
+- **The round view** of slice 8a answers the same question: a depth along and round the
   axis, the box held against it.
 - **The view that comes up** is found as now: down each of its columns, box by box, every
   other view asked of each box, to the first box of which none says yes. Every view is
@@ -1860,8 +1861,9 @@ holds its own, which a calibration changes.
   the surface (`Robot.cpp`) is entered only for an axis that moves, and never on a `G0`.
   On a cut with A it takes the radius from Y and Z of the work coordinates, so it too
   needs Y0 and Z0 on the axis; with X, Y or Z beside the A it sets the speed by the
-  turning alone, and the other axes' limits are not looked at again. That is slice 8's
-  to meet (`G93` is there for it), not slice 6's: no A is written on a cut.
+  turning alone, and the other axes' limits are not looked at again. Slice 8a met
+  it with `G93` ([the turning plan](turning-plan.md#the-feed-while-a-turns)); slice 6 writes
+  no A on a cut.
 - **Which way A turns** the firmware does not say. The Controller's preview takes plus as
   right-handed about +X ("looking at rotary jaws is CCW"), which is the way this plan
   counts: at 90 the back face is up. A drawing's word, so the try stays.
@@ -1928,7 +1930,8 @@ habits, not slice 6's own case.
   `M6` are across, then down at a feed. It leans on a change leaving Z at the top.
 - **A is set to 0 where it stands after every change of tool** (`G92.4 A0 R0`) and
   winds up through hundreds of turns between. Slice 6 writes angles within one turn and
-  no `G92.4`; it is noted for slice 8.
+  no `G92.4`; slice 8a writes `G92.4 A0 S0` after a cut wound past a turn
+  ([the turning plan](turning-plan.md#winding)).
 - **Between cuts the tool is lifted to a height set for the path**, about 3 mm over the
   bar by default, and crosses there at a feed, not a rapid.
 - **Before the spindle stops or a tool is changed the tool goes aside in Y**, to the
@@ -2016,20 +2019,24 @@ habits, not slice 6's own case.
   and Y from the axis are each held against the machine's travel.
 - **A never winds up**: every A written lies within one turn of 0, and the machine goes
   there straight. From 350° to 10° it turns back 340°, about 11 s at the 1800° a minute
-  the firmware's config holds. `G92.4` is not written.
-- **No A on a cutting line.** `F` on a line without A is mm a minute as always: read in
-  the firmware, where the speed at the surface is reckoned only for a move of A. The
-  third try still looks at it.
+  the firmware's config holds. `G92.4` is not written but after a cut while the bar turns
+  ([slice 8a](turning-plan.md#winding)).
+- **No A on a cutting line** of a step at a locked angle (a cut that turns the bar has one:
+  [slice 8a](turning-plan.md#the-post)). `F` on a line without A is mm a minute as always: read
+  in the firmware, where the speed at the surface is reckoned only for a move of A. The third
+  try still looks at it.
 - **No line is longer than 128 characters**, comments of the header too: the firmware
   drops a longer one. The lint holds it already, for every file.
 - **The reader** (`gcode.rs`) takes `A` on a `G0` line that holds nothing else, and
   gives the angle with the place among the segments where it falls. Refused: an A beside
-  X, Y or Z; on a cut or an arc; with the tool below the height of travel, which the reader is told, or
+  X, Y or Z on a `G0`; on an arc; on a cut, but as [slice 8a](turning-plan.md#the-reader)
+  takes it; with the tool below the height of travel, which the reader is told, or
   where the file has not said that height since the last change of tool; and any A where
   the reader is told none. A file on the bed is read as it
   was, an A refused.
 - **The lint on the axis** (`post/carvera.rs`, `lint_on_axis`, not the bed's `lint`)
-  holds the same: an A only as `G0 A` and a number of three places, alone on its line. It
+  holds the same: an A only as `G0 A` and a number of three places, alone on its line, or
+  on a cut that `G93` times ([slice 8a](turning-plan.md#the-post)). It
   runs on a file on the axis that puts a tool in (`M6`); one that puts none in is put to
   the bed's `lint`.
 - **The simulation** needs nothing new: a step turns before it cuts, so its segments are
@@ -2047,7 +2054,8 @@ habits, not slice 6's own case.
   step run alone brings its side up. It meets the earlier cuts only if A0 is where it
   was, the bar not taken out and A0 not set again: the lines before a run say so for a
   file that does not begin at the list's first step.
-- **A move stays three numbers** (`toolpath::P3`). A fourth in a move is slice 8.
+- **A place stays three numbers** (`toolpath::P3`). The move with a fourth, `Move::FeedTurn`,
+  came with [slice 8a](turning-plan.md#a-move-with-an-a).
 
 ### The chuck and the tailstock: places no tool goes
 
@@ -2296,9 +2304,10 @@ Where it meets the code: `inlay-wasm` (`sides.rs`, `seen.rs`, `views.rs`, `edge_
 
 ### What stays locked until the tries
 
-**A file that cuts while the bar turns is not given out.** No step makes one yet; slice 8
-will. A file cut with the bar held still, at a quarter angle or at a slant, is given out
-as the bed's are.
+**A file that cuts while the bar turns is not given out.** No step makes one yet. The
+core writes and reads one since [slice 8a](turning-plan.md); 8b adds the first step. A file
+cut with the bar held still, at a quarter angle or at a slant, is given out as the bed's
+are.
 
 **The lock was turned on 2026-12-25**, on the owner's word, after two files ran on the
 machine as expected, with firmware 2.3.1c and Controller 2.3.0:
@@ -2945,8 +2954,8 @@ its own, and those three take only what cannot live elsewhere.
 - **Fusion's tool orientation on one operation** was not read on a page.
 - **Mastercam's and SolidCAM's names** are from memory or a product page.
 - **How exact pins are**: no measured figure was found. 0.05 to 0.1 mm is a guess.
-- **The time of the stock seen from a side**, and the round view, are worked out and not
-  tried.
+- **The time of the stock seen from a side** is worked out and not tried. The round view is
+  timed natively, not in the page ([the turning plan](turning-plan.md#measured)).
 - FreeCAD's wiki, DeskProto's and MeshCAM's manuals did not load; what is said of them is
   from forums and product pages.
 

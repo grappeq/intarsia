@@ -1653,6 +1653,32 @@ what the board is made of. Locating
 holes are never glued in nor sawn. The files after a turn whose stretch before holds pin
 holes (not suppressed) say in their header that the stock lies on their pins.
 
+## G-code of cuts while the bar turns
+
+The files of a bar on the 4th axis turn it with `G0 A90.000`, alone on its line, at the
+height of travel. The core can also write and read a cut that turns the bar as it goes.
+**No step makes one yet, and a file that holds one is not given out.** It changes neither the
+project file nor the tool library.
+
+- **The cut** is a `G1` with an A, beside X, Y, Z or alone. The words stand in the order X, Y,
+  Z, A, F, each only if it changes, A on every cut that turns the bar. X, Y, Z and A have three
+  places. Y0 and Z0 are on the axis. The angle may go past one turn.
+- **`G93`** stands alone on its line before the first cut of a stretch that holds such a cut,
+  and `G94` after its last. A stretch ends where the bar is turned alone, where its angle is
+  called back, and where the tool is changed or stops.
+- **Under `G93` every `G1` has an F**, with an A or without: one over the minutes the line
+  takes, to four digits that count and at least three places. The minutes are the way of the
+  middle of the tool's tip against the material, along and round the axis together, over the
+  feed. There is no arc.
+- **`G92.4 A0 S0`** stands alone on its line after a stretch that left the angle further than
+  one turn from 0, with the tool at the height of travel. It brings the angle back by whole
+  turns and moves nothing.
+- **The reader refuses**: an A on a `G0` beside X, Y or Z, or on an arc; an A on a cut under
+  `G94`, before any turn since the tool was put in, or out of the order above; under `G93`
+  an arc, a `G1` with no F, and a cut that goes nowhere against the material; `G92.4 A0 S0`
+  in `G93`, below the height of travel or before any turn since the tool was put in; any
+  other `G92`; and any A in a file on the bed.
+
 ## SVG import
 
 Read by `crates/inlay-core/src/import/svg.rs`.

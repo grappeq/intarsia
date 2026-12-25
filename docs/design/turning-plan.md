@@ -11,8 +11,9 @@ stock in the simulation, so that a bar cut while it turns is read and checked.**
 Written on 2026-12-25 from the code as slice 6 left it and from the setups plan's parts
 "Any angle: the stock and the check", "A turn the machine makes, and the A word", "What
 the firmware and the Controller do, as read" and "What stays locked until the tries".
-**Nothing here is built, timed or tried.** What is the owner's to choose is under
-[Open, for the owner](#open-for-the-owner).
+**8a is built** ([The sub-slices](#the-sub-slices)) and held by tests. It was timed
+natively ([Measured](#measured)). Nothing is tried in the page or on the machine. What was
+the owner's to choose is under [Open, for the owner](#open-for-the-owner).
 
 ## What 8a is, and is not
 
@@ -20,14 +21,15 @@ the firmware and the Controller do, as read" and "What stays locked until the tr
   8b. So nothing a user or an agent can do in the page changes with 8a, and **the screen
   stays as it is**: no mockup is owed. The round stock is shown in the page with 8b,
   after a mockup then.
-- **It is behind the lock.** No text of a file of a project on the axis leaves the core
-  (`axis/lock.rs`). 8a does not turn it and adds no way round it.
+- **It is behind the lock.** The lock is now main's (`axis/lock.rs`). It holds back a file by
+  its text: an A anywhere but in `G0 A<number>` alone on its line, a `G93` or a `G92.4`. A
+  file cut at locked angles is given out. 8a adds no way round it.
 - **The project file stays at version 29 and the tool library at 4.** 8a adds nothing a
   project holds.
 - **Cuts at fixed angles are as they were**: every file of a list with no cut while
   turning is the file it was, byte for byte, and its stock the stock it was.
 
-## How it is today
+## How it was before 8a
 
 - **A move is three numbers** (`toolpath::P3`). The 4th axis is in one move alone,
   `Move::Turn { a }`, which moves nothing else.
@@ -83,7 +85,8 @@ the firmware and the Controller do, as read" and "What stays locked until the tr
 ## The post
 
 - **A cut with an A** is `G1`, the words in the order X, Y, Z, A, F, only those that
-  change, A always, to three places: `G1 X12.000 A360.000 F300`.
+  change, A always, X, Y, Z and A to three places: `G1 X12.000 A360.000 F0.6667`. A straight
+  cut in the same stretch has no A.
 - **Never on a rapid beside X, Y or Z, never on an arc.**
 - **The lint on the axis** takes an A in two places, and no other: `G0 A` alone on its
   line (a turn), and on a `G1` line as above (a cut).
@@ -176,10 +179,10 @@ within one turn of 0, and goes straight to each. Both cannot stay.
 - **One more move**: `Move::Unwind`, written `G92.4 A0 S0` alone on its line, with the
   tool at the height of travel. After it the file's angle is what it was, less whole
   turns. The reader takes that line and no other `G92`, and reckons the same.
-- **The post writes it by itself** after a step's cuts wherever the angle stands further
-  than one turn from 0, so that no turn after it unwinds.
-- **Before a run** the file says which firmware it needs for it, as a line of the header
-  and of the page's export, with the lines of slice 6.
+- **The post writes it by itself** at the end of a stretch of cuts wherever the angle stands
+  further than one turn from 0, so that no turn after it unwinds.
+- **Not built: the firmware it needs**, as a line of the header and of the page's export,
+  with the lines of slice 6. It is owed before a step makes such a file.
 - **If the machine does otherwise**, the other way is at hand with no change to the
   move list: the post leaves the line out and the file turns back, slowly.
 
@@ -197,10 +200,13 @@ within one turn of 0, and goes straight to each. Both cannot stay.
   turns takes nothing off and says an internal error. So no cut while turning is ever
   taken from a flat map without a word.
 - **Taken**: an A on a `G1` beside X, Y, Z or alone, with an F as any cut has, the
-  spindle running, an angle said by a turn since the tool was put in. At any height.
+  spindle running, an angle said by a turn since the tool was put in, under `G93`. At any
+  height.
 - **Refused**, each with its line: an A on a `G0` beside X, Y or Z; on an arc; in a file
-  on the bed; on a cut before any turn since the change of tool; not of three places;
-  `-0.000`.
+  on the bed; on a cut before any turn since the change of tool, or under `G94`; not of
+  three places; `-0.000`; words out of order. Under `G93`: an arc, a `G1` with no F, a cut
+  that goes nowhere against the material. `G92.4 A0 S0` in `G93`, below the height of travel
+  or before any turn since the change of tool.
 - **The angle the file stands at** after a cut with an A is that cut's last:
   `Interpreted::angle_at` and `turn_minutes` count from it, and `axis::misturned` holds
   a step at a locked angle against it as now. For a step that cuts while turning it
@@ -234,9 +240,9 @@ within one turn of 0, and goes straight to each. Both cannot stay.
   row for each step round, each number counted down from the circle swept: 0 there,
   below it negative. So what reads a flat map cell by cell with no size across in it
   (who cut into a part, the check's cell by cell) reads this one.
-- **What it costs**: four bytes a cell. A bar 20 mm across and 100 long at 0.1 mm: 628
-  by 1,000, 2.5 MB. The largest bar, 92 across and 200 long: 2,892 by 2,000, 23 MB. To
-  be measured in the first sub-slice that makes it.
+- **What it costs**: four bytes a cell, and more while a stretch is cut. A bar 20 mm across
+  and 100 long at 0.1 mm: 632 steps round by 1,000, 2.5 MB, and 5.7 MB more while cut. The
+  largest bar, 92 across and 200 long: 2,892 by 2,000, 23.1 MB, and 52.1 MB more.
 
 ### What it cannot hold
 
@@ -272,9 +278,10 @@ within one turn of 0, and goes straight to each. Both cannot stay.
   at one angle) is taken the same way, with the bar standing still.
 - **Never less than stands**, as every view: a line is cut back only where the tool's
   body was.
-- **How long it takes** is not known. A bar turned along 50 mm at 1 mm a turn is about
-  3 m of path against the bar, some 60,000 stamps. It is timed in the sub-slice that
-  builds it, native and in the page, before anything is built on it, as the walk was.
+- **Gaps are kept while a step is cut** (`around::Cutting`): what was cut out of the middle
+  of a line. With one distance a line and no gaps, what is left would depend on which way the
+  bar turns. They are let go with the step.
+- **How long it takes**: see [Measured](#measured).
 
 ### Beside the flat views
 
@@ -285,7 +292,8 @@ setups plan's one question holds, and the round stock is one more view that answ
 - **Such a list is laid from the axis**, as a list with a slant is (`views/by_angle.rs`),
   from its first stock, and read by the walk. The cubes never meet a round stock.
 - **The round stock is one more kept view** there, by its own cuts alone, as each kept
-  view is.
+  view is. One line is different: a line a turning cut shortened further than the flat views
+  had is kept as it stands.
 - **A flat view comes up after a cut while turning**: the walk asks the round stock of
   each box, beside the other views. A box is gone where every line through it is cut
   back to nearer the axis than the box's nearest corner.
@@ -293,15 +301,19 @@ setups plan's one question holds, and the round stock is one more view that answ
   inward from the bar's surface, box by box, every flat view asked of each, to the first
   box none says is gone. What lowered it is the flat views', and is taken out again when
   it goes aside.
-- **How close**: about a cell and a half either way, as between two flat views at a
-  slant, and always towards more material. Measured in the sub-slice that builds it.
+- **How close**: within a cell and a half, as between two flat views at a slant, and
+  always towards more material. The tests hold it against the slow reckoning.
+- **A line no cut shortened says nothing of the bar beside it**, and an edge between two
+  lines is never said gone.
 - **A list with no cut while turning** holds no round stock and is laid as it was.
 
 ## The check against the part
 
 - **The part as a round map**: for each line of the round stock, how far out the part
-  reaches along it, from its triangles as the part lies in the bar. Made once for a
-  list, as each direction's map of the part is.
+  reaches along it, from its triangles as the part lies in the bar. It is kept with the
+  part's other maps (`between::round_maps::give_round`).
+- **Nothing outside tests calls `give_round` yet.** 8b calls it where the page gives a
+  part's maps. Until then a step that turns says it is not checked against the part.
 - **A cut went into the part** where the round stock stands nearer the axis than the
   part does along a line, by more than the least the check says today (0.05 mm). It is
   said by the step that cut it, with how deep, and where: how far along the bar, and at
@@ -311,6 +323,8 @@ setups plan's one question holds, and the round stock is one more view that answ
   line gives nothing.
 - **A cut at a locked angle is checked from its own direction, as now.** No cut is
   checked twice.
+- **Who cut into a part (`cut_by`) is not kept for a turning step.** The step is named by
+  `Against::cut_round` and by a warning.
 - **Material left** over the part, seen round, is the round stock less the part's map.
   8a makes the two maps; what 8b says of it (a profile not yet down to size) is 8b's.
 
@@ -330,6 +344,13 @@ For a step that cuts while turning, each as near to today's words as it can be:
 | The spindle's housing over the jaws, the reach under the top of Z, the machine's size | As built, the same |
 | An A the file never said | The reader refuses it |
 
+**The slack of each**, before it is said:
+
+- A rapid: 0.02 mm, or half a cell where that is more.
+- The cutting edges: one cell beside a straight tool; on a shaped one, a cell times the
+  slope of its flank (a cell at the least) and 0.02 mm.
+- The shank: 0.05 mm.
+
 - **The bar turned under a tool that is down** is new: at a locked angle the bar turns
   only with the tool at the height of travel. On a cut with an A it turns with the tool
   in the material, which is the point. A corner of a rectangular bar, or a part of it
@@ -341,7 +362,8 @@ For a step that cuts while turning, each as near to today's words as it can be:
 
 ## What is shown
 
-Nothing changes on the screen in 8a.
+Nothing changes on the screen in 8a. The page's types know the two new kinds of problem
+(`turning`, `to-axis`) and `cutRound`.
 
 - No step makes a cut with an A, so no list has a round stock but in a test.
 - The words of the problems above are new, and are met in the page only once 8b has a
@@ -361,9 +383,8 @@ Nothing but a test can make a cutting move with an A before 8b. So:
 - **The same cut both ways**: a flat cut at a locked angle taken from a flat view and
   read into the round stock by the walk, against the same cut taken from the round
   stock. They must agree to the rounding. It holds the hand of turning.
-- **A list in a test**: flats at locked angles built by today's steps on a test bar of
-  `tools/step-trial`, then a stretch of segments that turn given to the stock as a step's
-  are, then a flat again.
+- **A list in a test**: flats at locked angles built by today's steps on a bar written in
+  the test, then a step whose moves are swapped for cuts that turn, then a flat again.
 - **Not tried**: anything in the page, and anything on the machine.
 
 The tests that would fail on a wrong cut:
@@ -382,6 +403,9 @@ The tests that would fail on a wrong cut:
 
 One slice, one fresh builder, one at a time. Each starts from the commit before it.
 
+**Built**: 8a-1 in `90dd9421`, 8a-2 in `a6f30037`, 8a-3 in `2c6b8deb`, 8a-4 in `bd5444ba`.
+Main's lock was merged in after them, in `e56a23fb`. The table is as planned.
+
 | | What | Done when | Builder |
 |---|---|---|---|
 | 8a-1 | **The move, the post, the reader.** `Move::FeedTurn`, `Move::Unwind`, `PathBuilder`, the post's line and its lint, the reader's segment with its angles, the feed and the winding as the owner decides them, the time of a file, `misturned`, the flat simulation's internal error. New code in files of their own beside `post/carvera.rs` and `gcode.rs` where it is more than a few lines | A move list with cuts of A alone, X and A, Z and A and all four is written and read back to the same moves. Each refusal has a test. Every file of today is byte for byte the file it was. The lock's tests hold | `builder-core` |
@@ -396,6 +420,32 @@ One slice, one fresh builder, one at a time. Each starts from the commit before 
 - **Tests that loop** over tools and places are a test a case.
 - After 8a-4, and again after 8a-5: a tester and a reviewer, then the full check.
 
+## Measured
+
+Native, release, on a busy machine, cells of 0.1 mm, tools of 6 mm. **Nothing was timed in
+the page.**
+
+| What | Time |
+|---|---|
+| A 50 mm pass on the 20 mm bar at 1 mm a turn, flat end mill | 3.4 s |
+| The same, ball | 6.0 s |
+| The same, V cutter | 10.6 s |
+| The same, corner rounding bit | 21.4 s |
+| A 200 mm pass on the 92 mm bar | 27.6 s |
+| The 50 mm and 200 mm passes with the checks on | 5.3 to 5.9 s, and 48 to 59 s |
+| The round stock brought up from four flat views, a bar 20 by 20 by 50 | 89 ms |
+| A flat view at 30 read after a turned cut, and before | 113 ms, 14 ms |
+
+## Limits
+
+- A rapid shallower than its slack into material is not said.
+- At a sharp corner the holder's reach reads up to about 0.04 mm short.
+- A hollow part counts to the axis: how deep a cut goes there counts the hollow.
+- The length a feed is counted over leaves out the hand of turning where the tool moves in
+  Y while the bar turns.
+- A tip exactly on the axis with A alone is refused: it goes nowhere against the material,
+  so no F says how fast it turns.
+
 ## What 8a leaves
 
 **To 8b (a profile turned):**
@@ -408,6 +458,8 @@ One slice, one fresh builder, one at a time. Each starts from the commit before 
 - Parting off, and the piece cut free.
 - Which way the bar turns against the cutter (climb or not), and how fast.
 - What is left over the part, said to the user.
+- The call of `give_round` and `round_key` where the page gives a part's maps.
+- The line that says which firmware `G92.4 A0 S0` needs.
 
 **To 8c (a cut along a helix):**
 
@@ -418,13 +470,15 @@ One slice, one fresh builder, one at a time. Each starts from the commit before 
 
 **What 8b and 8c call:**
 
-- `toolpath::Move::FeedTurn` and `Move::Unwind`, `PathBuilder::turn_to` and
-  `feed_turn_to`.
-- The one function that says a move's length against the material, for a feed.
+- `toolpath::Move::FeedTurn` and `Move::Unwind`; `PathBuilder::turn_to`, `feed_turn_to` and
+  `angle`; `toolpath::fit_arcs_in_a_file`.
+- `axis::against_material`: a move's length against the material, for a feed.
 - `post::carvera::write_on_axis` and `lint_on_axis`, as now.
-- `gcode::Segment::turns`, `gcode::interpret_on_axis`.
-- `around::Around`: laid for a bar, cut by a stretch of segments, read at a place.
-- The part's round map, and the check's answer for a step.
+- `gcode::interpret_on_axis`, `gcode::Segment::turns`, `gcode::Interpreted::turning`.
+- `around::{Around, Stroke, Cutting, Body, run, lines_of, cut_into}`.
+- `Workpiece::round_stock` and `put_round_aside`.
+- `between::round_maps::{give_round, round_key}`.
+- The kinds of problem `turning` (a turning cut given to a flat stock) and `to-axis`.
 
 ## Only the machine can answer
 
