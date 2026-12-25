@@ -28,6 +28,7 @@ if (built) {
 
 import type { Project, Step, Tool } from "../core/types";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "../state/model";
+import { askReach, questionOf } from "../state/reachAsked";
 import { initial, reducer, type Action } from "../state/store";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
@@ -90,6 +91,31 @@ describe.skipIf(!built)("bar_reach", () => {
     const spots = [{ from: 100, depth: 6 }];
     expect((await asked({ stepId: "s", spots }, host({}, wide))).spots[0].stickOut).toBe(2);
     expect((await asked({ stepId: "s", spots }, host({}, wide, { cutOverrides: { m: { stepdown: 4 } } }))).spots[0].stickOut).toBe(5);
+  });
+
+  it("gives a drilling's holes for the tool asked, the same as the page asks and marks from", async () => {
+    const at = host({}, {}, { regionIds: [1], task: { type: "drill", depth: null, toolId: "m" } as never });
+    const project = at.state().project;
+    project.design = { ...project.design!, regions: [{ id: 1, outer: [[30, 10], [36, 10], [36, 16], [30, 16]], holes: [] }] };
+    project.steps[0].task = { type: "turn", to: 180 } as never;
+    const got = await asked({ stepId: "s", angle: 0 }, at);
+    // At the step's own angle, whatever was asked, and right through.
+    expect(got.holes).toMatchObject([{ shape: 1, from: 33, across: 27, through: true, uncutBar: expect.any(Boolean) }]);
+    expect(got.holes[0].refused.length).toBeGreaterThan(0);
+    expect(got.holesRefused).toEqual([]);
+    const core = { cuts: async () => null, reach: async (p: Project, ask: any) => JSON.parse(mocks.wasm!.reachOnBar(JSON.stringify(p), JSON.stringify(ask))) };
+    const page = await askReach(core, (questionOf(project, "s", [mill], null) as { question: Parameters<typeof askReach>[1] }).question);
+    expect(page.reach?.holes).toEqual(got.holes);
+    expect(page.said.detail).toContain(got.holes[0].refused.join(" "));
+    // A step that is no drilling has no holes.
+    expect(await asked({ stepId: "s" })).not.toHaveProperty("holes");
+  });
+
+  it("takes a spot that says it goes through", async () => {
+    const drill: Partial<Tool> = { kind: "drill", name: "Ø5", diameter: 5, shankDiameter: 5, tipAngle: 118 };
+    const got = await asked({ toolId: "m", spots: [{ from: 100, depth: 42 }, { from: 100, depth: 42, through: true }] }, host({}, drill));
+    expect(got.spots[0].refused.join(" ")).toContain("stock is only");
+    expect(got.spots[1].refused.join(" ")).not.toContain("stock is only");
   });
 
   it("refuses the bed, no tool and no step, in words", async () => {
