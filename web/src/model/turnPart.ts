@@ -5,6 +5,7 @@
 import type { PlacedModel } from "../core/types";
 import { shapesOf } from "./features";
 import { inDrawing, withModel } from "./place";
+import { seenBy } from "./replace";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import { sameStance } from "./stance";
 import type { Angles } from "./turnAngles";
@@ -35,7 +36,8 @@ function carriedTo(model: PlacedModel, to: PlacedModel): PlacedModel {
 /**
  * Turns part `modelId` to `angles`, degrees about the stock's X, then Y, then Z from how its file has it, not rounded, with the
  * point `about` of it kept where it is. A part that stands on the stock's bottom stands on it after, and with `down` it is put
- * there wherever it was. A part changed while this was under way is left as it is.
+ * there wherever it was. A part changed while this was under way is left as it is, and so is one whose shapes are found anew where
+ * the stock or the turns they are seen by changed (`seenBy`).
  */
 export async function turnPart(to: Turning, modelId: number, angles: Angles, about: About, down = false): Promise<PartTurn> {
   const project = to.project();
@@ -52,7 +54,10 @@ export async function turnPart(to: Turning, modelId: number, angles: Angles, abo
   // Another project opened meanwhile can have a part just like it under the same id.
   if (to.project().id !== project.id || !unchanged(to.project().design?.models?.find((model) => model.id === modelId))) return { how: "dropped" };
   if (!sameStance(before, got.placed)) {
-    const written = await rewriteShapes(to, modelId, (model) => {
+    // Shapes found for the stock, or the turns, as they were before a change meanwhile are not written.
+    const seen = seenBy(to.project());
+    const change: Turning["change"] = (update) => to.change((now) => (seenBy(now) === seen ? update(now) : now));
+    const written = await rewriteShapes({ ...to, change }, modelId, (model) => {
       if (!unchanged(model)) throw new Error("The part changed meanwhile.");
       return got.placed;
     });

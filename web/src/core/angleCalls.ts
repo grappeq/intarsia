@@ -3,6 +3,7 @@
 
 import type * as Wasm from "../wasm/inlay_wasm";
 import { FACES_SET_ASIDE, type Handed } from "../model/faces";
+import type { PartName } from "../model/scaledPart";
 import type { CoreApi, GivenPart } from "./protocol";
 import type { FoundShape } from "./types";
 
@@ -15,7 +16,7 @@ type AngleWasm = Pick<typeof Wasm, "seenAtAngle" | "angleBringingUp" | "anglePag
 export function createAngleCalls(
   wasm: AngleWasm,
   heldText: () => string | null,
-  asked: (fingerprint: string, range: [number, number] | null, part?: GivenPart) => Handed,
+  asked: (name: PartName, range: [number, number] | null, part?: GivenPart) => Handed,
 ): Pick<CoreApi, "seenAtAngle" | "angleBringingUp" | "anglePage" | "modelFeaturesOfAngle"> {
   return {
     seenAtAngle: (project, at, angle) => {
@@ -32,8 +33,8 @@ export function createAngleCalls(
     },
     angleBringingUp: (angle, direction) => JSON.parse(wasm.angleBringingUp(angle, JSON.stringify(direction))),
     anglePage: (project, angle) => JSON.parse(wasm.anglePage(JSON.stringify(project), angle)),
-    modelFeaturesOfAngle: (fingerprint, placed, range, project, angle, part) => {
-      const handed = asked(fingerprint, range, part);
+    modelFeaturesOfAngle: (name, placed, range, project, angle, part) => {
+      const handed = asked(name, range, part);
       const { triangles, faces } = handed.part;
       const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesOfAngle(triangles, JSON.stringify(placed), faces ? JSON.stringify(faces) : null, JSON.stringify(project), angle));
       return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;

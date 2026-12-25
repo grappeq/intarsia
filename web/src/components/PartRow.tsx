@@ -14,6 +14,7 @@ import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/sm
 import { useModelChecks } from "../model/useModelChecks";
 import { useOutlines, useParts } from "../model/useOutlines";
 import { writing, writingKey } from "../model/writing";
+import { partName } from "../model/scaledPart";
 import { useFileActions } from "../state/files";
 import { fmt } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
@@ -47,7 +48,7 @@ export function usePartsSaid(design: Design) {
   const written = useSyncExternalStore(writing.hear, writing.looks);
   const noted = useSyncExternalStore(featureNotes.hear, featureNotes.looks);
   useEffect(() => {
-    for (const model of design.models ?? []) if (parts.has(model.fingerprint)) void featureNotes.ask(model);
+    for (const model of design.models ?? []) if (parts.has(partName(model))) void featureNotes.ask(model);
   }, [design.models, parts, noted]);
   // The outlines come as a new map at each drawing: what is read of them is the words for a file not read.
   const unread = (design.models ?? []).map((model) => unreadMark(outlines.get(model.id)));

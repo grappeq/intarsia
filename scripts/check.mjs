@@ -1,5 +1,5 @@
 // One command for every check. `npm run check` (quick), `npm run check -- --full` (what CI
-// runs), `npm run check -- --guard` (only the guards: scratch files and file sizes). See check-lib.mjs for the
+// runs), `npm run check -- --guard` (only the guards: scratch files, file sizes and imports from outside web/). See check-lib.mjs for the
 // parts that are tested.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -8,6 +8,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitPaths, guardReport, isMeasured, inputsFingerprint, lanesFor, measureFile, parseArgs, readExceptions, runLanes, scratchFiles, sizeFindings, sizeReport, staleWasmNote, summary, wasmUpToDate } from "./check-lib.mjs";
+import { outsideImports, outsideReport } from "./outside-imports.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -48,6 +49,16 @@ function runSizeGuard() {
   console.log(sizeReport(findings));
   return findings.failures.length === 0;
 }
+
+function runOutsideGuard() {
+  const paths = listFiles();
+  if (!paths) return false;
+  const result = outsideImports(paths, (path) => readFileSync(join(root, path), "utf8"));
+  console.log(outsideReport(result));
+  return !result.error && result.found.length === 0;
+}
+
+const GUARDS = { scratch: runScratchGuard, size: runSizeGuard, outside: runOutsideGuard };
 
 // The newest change time among the files under `dir`, or null when there are none.
 function newestIn(dir) {
@@ -150,7 +161,7 @@ async function main() {
   for (const step of before) {
     console.log(`\n=== ${step.name} ===`);
     const start = Date.now();
-    const ok = step.guard === "scratch" ? runScratchGuard() : runSizeGuard();
+    const ok = GUARDS[step.guard]();
     results.push({ name: step.name, status: ok ? "passed" : "failed", seconds: (Date.now() - start) / 1000 });
   }
   // The inputs as they were before the wasm build began: what the stamp says it was built from.

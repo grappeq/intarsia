@@ -95,7 +95,7 @@ describe("a typed size", () => {
     expect(box()).toEqual({ x: 10, y: 10, width: 20, height: 0 });
   });
 
-  it("does nothing with a part in the selection, which keeps its size", () => {
+  it("does nothing with a part among several things selected", () => {
     const part: PlacedModel = { id: 7, fingerprint: "a".repeat(64), name: "part.step", up: "+z", at: [0, 0], size: [10, 10, 5] };
     start({ models: [part] });
     typeSize(host, now({ parts: [7] }), "w", 90);

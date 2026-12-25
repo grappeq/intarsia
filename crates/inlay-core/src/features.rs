@@ -985,7 +985,7 @@ fn key_at(
 /// rounded straight away would be keyed now one way and now the other. A
 /// length a hair from a half micron can still be, which a part's numbers,
 /// read in single precision, come near only by chance.
-fn hundredths(value: f64) -> String {
+pub(crate) fn hundredths(value: f64) -> String {
     let microns = (value * 1e6).round() as i64;
     let hundredths = (microns + 5_000).div_euclid(10_000);
     let sign = if hundredths < 0 { "-" } else { "" };
@@ -1068,6 +1068,7 @@ mod tests {
             body: None,
             up,
             tilt: None,
+            scale: 1.0,
             turn,
             at,
             lift,
@@ -2202,6 +2203,7 @@ mod tried {
             body: None,
             up,
             tilt: None,
+            scale: 1.0,
             turn,
             at,
             lift,

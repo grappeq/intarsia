@@ -3,6 +3,7 @@
 
 import type { PlacedModel } from "../core/types";
 import { turnPartIn } from "../model/live";
+import { scaleOf } from "../model/scaledPart";
 import { exactAnglesOfPlacing, type Angles } from "../model/turnAngles";
 import type { About } from "../model/turnPart";
 import { modelBox } from "../state/arrange";
@@ -36,9 +37,10 @@ function anglesSaid(model: PlacedModel) {
   return { x: r3(x), y: r3(y), z: r3(z) };
 }
 
-/** How a part stands: its angles where it is tilted, else the side up and the turn about the upright. */
+/** How a part stands: its angles where it is tilted, else the side up and the turn about the upright; and its scale where it is not 1. */
 export function standingSaid(model: PlacedModel) {
-  return model.tilt ? { angles: anglesSaid(model) } : { sideUp: model.up, turn: model.turn ?? 0 };
+  const scale = scaleOf(model) === 1 ? {} : { scale: scaleOf(model) };
+  return model.tilt ? { angles: anglesSaid(model), ...scale } : { sideUp: model.up, turn: model.turn ?? 0, ...scale };
 }
 
 /** Why `angles` or `about` cannot be taken with the rest of model_place's input; null when they can. */

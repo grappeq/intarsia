@@ -14,6 +14,7 @@ import type { GivenPart } from "../core/protocol";
 import type { Project } from "../core/types";
 import { giveMaps, withMaps, type GivenMaps } from "./maps";
 import type { ReadPart } from "./reader";
+import type { PartName, PartOf } from "./scaledPart";
 
 /** What giving the parts needs of the core's wasm: all of it may be missing from a core older than the pocket down to the part. */
 export interface PartsWasm {
@@ -35,7 +36,7 @@ export function giveBuildParts(
   project: Project,
   wasm: PartsWasm,
   given: GivenMaps | undefined,
-  triangles: (fingerprint: string, range: [number, number] | null, part: GivenPart) => Float32Array,
+  triangles: (name: PartName, range: [number, number] | null, part: GivenPart) => Float32Array,
   stepId?: string,
 ): number[] {
   const { buildPartsLacking: lacking, buildPartKeep: keep } = wasm;
@@ -54,7 +55,7 @@ export function withBuildParts<T>(
   project: Project,
   lacking: (project: Project) => Promise<number[]>,
   ask: (given: GivenMaps) => Promise<T>,
-  read: () => Promise<(fingerprint: string) => Promise<ReadPart>>,
+  read: () => Promise<(of: PartOf) => Promise<ReadPart>>,
 ): Promise<T> {
   return withMaps(project, () => lacking(project), ask, read);
 }

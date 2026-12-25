@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 26 and the tool library format at version 4. They may still change until the
+is at version 27 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,12 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 26** is the current one. A placed part may be turned by any angle: it then has a
+**Version 27** is the current one. A placed part may be of another size than in its file: it
+then has a `scale` (see Model below). Nothing in an older file changes: none of its parts has
+one. The version is raised so that an older app does not leave the scale out and cut the part
+at the wrong size.
+
+Version 26: a placed part may be turned by any angle: it then has a
 `tilt` (see Model below). Nothing in an older file changes: none of its parts has one. The
 version is raised so that an older app does not leave the tilt out and cut the part as it is
 not.
@@ -793,10 +798,11 @@ below. What is here is which model it is and how the part sits.
 | `body` | no | Which body of the file, counted from 0 in the file's order. Missing for all of its bodies together. `at` and `size` are then of that body alone. |
 | `up` | yes | Which side of the model is up in the stock, by the axes of its file: `+z`, `-z`, `+y`, `-y`, `+x` or `-x`. A STEP file does not say. Each side has its one turn: see below. |
 | `tilt` | no | `[x, y]`: how far the part is turned about the stock's X and then about Y once it stands `up`, before `turn`, degrees, each from -360 to 360. Only of a part with none of its sides squarely up, with `up` `+z`: see below. Missing for none. |
+| `scale` | no | How many times the size in its file the part is, the same in every direction, from 0.1 to 10. Missing for 1. The part is scaled where its file is read, and everything else, `size` and the shapes' keys and heights too, is of the part so scaled. |
 | `turn` | no | How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above, from -360 to 360. Default 0; not written when 0. |
 | `at` | yes | Where the part lies: the lower left corner of the box round the part's own box, turned as the part is, in mm from the stock's lower left corner, each within 100000 mm of it. It is in the stock's millimetres as they are: the design's `scale` and `mirror` are of its regions alone. |
 | `lift` | no | How far the part's bottom is above the stock's bottom, mm, from 0 to 100000. Default 0, a part that stands on the stock's bottom, which a cut right through the stock frees at its true size; not written when 0. |
-| `size` | yes | The size of the box round the part's triangles as it stands with `up` up and tilted by `tilt`, before it is turned by `turn`: along x, along y, and its height, mm, each from 0.001 to 100000. It follows from the model, `body`, `up` and `tilt`, and whoever changes one of them writes it anew. Kept so that the project says how large its part is where the model is not at hand. |
+| `size` | yes | The size of the box round the part's triangles, scaled by `scale`, as it stands with `up` up and tilted by `tilt`, before it is turned by `turn`: along x, along y, and its height, mm, each from 0.001 to 100000. It follows from the model, `body`, `scale`, `up` and `tilt`, and whoever changes one of them writes it anew. Kept so that the project says how large its part is where the model is not at hand. |
 
 A field of a model that is not in this table is not kept. `models` may be missing, but
 not `null`.
@@ -841,7 +847,9 @@ without filling it, and may be said to reach past an edge that only its box cros
 
 What the reader of STEP files makes of a model, and what everything that works with the
 model is given. It is not written in any file: it follows from the model, and is made
-anew whenever it is wanted and not at hand.
+anew whenever it is wanted and not at hand. For a placed part with a `scale` the file is read at
+0.01 mm divided by the scale, and every length is then multiplied by it, areas by its square:
+what follows is of the part so scaled, which is as fine as one drawn at that size.
 
 | Field | Meaning |
 |---|---|
@@ -891,16 +899,15 @@ them (`PlacedModel::place`).
 
 A browser keeps the part beside the model, so that the model need not be read again, nor
 the reader fetched, each time a project that uses it is opened. It is kept under the
-model's fingerprint with the reader's name and version, the 0.01 mm and the angle it was
+model's fingerprint and the part's scale, where it has one, with the reader's name and version, the 0.01 mm and the angle it was
 asked to keep to, and a number for how the app makes and holds a part, so that a part
 made otherwise is never taken for it: 3 since the part has its faces, so that a part kept
 before is read once more. One part is kept to a model. It goes with its model, and may be thrown away
 at any time. A part whose triangles are more than 64 MB is not kept.
 
 The core holds the parts it was given, their triangles and their faces, by their models'
-fingerprints, six at most, and
-lets go of the one it was asked about longest ago. It is asked about a part by that
-fingerprint, and says so when it does not hold it, as after its worker was started anew:
+fingerprints and their scales, six at most, and
+lets go of the one it was asked about longest ago. It is asked about a part by those two, and says so when it does not hold it, as after its worker was started anew:
 it is then asked again with the part, which it keeps.
 
 #### A project file with its models

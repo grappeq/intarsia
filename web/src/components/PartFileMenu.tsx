@@ -7,6 +7,7 @@ import type { Design, PlacedModel } from "../core/types";
 import { bodyCount } from "../model/bodies";
 import { partLayer } from "../model/features";
 import { ofBody } from "../model/place";
+import { partName } from "../model/scaledPart";
 import { NOT_READ, partFileGreyed } from "../state/arrangeParts";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 import { usePartFile } from "./partFile";
@@ -25,10 +26,10 @@ export function PartFileMenu({ design, model }: { design: Design; model: PlacedM
     back();
     act();
   };
-  const part = parts.get(model.fingerprint);
+  const part = parts.get(partName(model));
   const bodies = part ? bodyCount(part) : 1;
   const writing = isWriting(model);
-  const had = parts.has(model.fingerprint);
+  const had = parts.has(partName(model));
   const grey = partFileGreyed({ read: had, writing, hasShapes: !!partLayer(design, model.id) });
   return (
     <span className="tool-menu" ref={wrap}>

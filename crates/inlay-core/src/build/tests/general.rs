@@ -32,6 +32,7 @@ fn a_model_placed_in_the_stock_changes_nothing_of_what_is_built() {
             body: None,
             up: crate::project::Up::MinusZ,
             tilt: None,
+            scale: 1.0,
             turn: 30.0,
             at: [-500.0, 900.0],
             lift: 4.0,

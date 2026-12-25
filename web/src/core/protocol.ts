@@ -4,12 +4,20 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
+import type { PartName } from "../model/scaledPart";
 import type { AnglePage, Attention, BroughtUp, Built, Design, EdgePlan, Face, FacePage, Feature, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
   triangles: Float32Array;
   faces?: PartFace[];
+}
+
+/** A shape of a part as the core takes it from the drawing. */
+export interface ScaledShape {
+  outer: Ring;
+  holes: Ring[];
+  feature: Feature;
 }
 
 export interface CoreApi {
@@ -31,28 +39,28 @@ export interface CoreApi {
   /** The size of the box round a model as it stands with `up` up: along x, along y and its height, mm. `triangles`: those of its file, nine numbers each. Empty for none. */
   /** The outline from above of a model as it is placed, in the stock's millimetres: an outer ring and the ways through it, for each piece. */
   /**
-   * The outline from above of a model's part, placed as `placed` says. The part is named by its model's `fingerprint`: the core
+   * The outline from above of a model's part, placed as `placed` says. The part is named by its file and its size (`partName`): the core
    * holds the parts it was given. `part`, its triangles and faces, gives it the part, which it then keeps; without it, it fails
    * with `NOT_GIVEN` (model/given.ts) when it does not hold the part, and is then asked again with it. `range` is which of the
    * part's triangles are meant, from which up to which, for one body of a file with several, and its faces are cut to that body;
    * `null` for all of them.
    */
-  modelOutline(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { outer: Ring; holes: Ring[] }[];
+  modelOutline(name: PartName, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { outer: Ring; holes: Ring[] }[];
   /** The triangles of a model's part as it lies in the stock: nine numbers each, mm, z up from the stock's bottom. Asked as `modelOutline` is. */
-  modelMesh(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): Float32Array;
+  modelMesh(name: PartName, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): Float32Array;
   /**
    * The shapes of a model's part as it is placed, largest first, each with its heights above the stock's bottom and its key, and
    * `feature.model` the id of `placed`: its outline, which keeps its areas at flat heights, its ways through, round holes and edges.
    * Asked as `modelOutline` is. Fails, in words, for a placing the file refuses, as a part that reaches too high.
    */
-  modelFeatures(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): FoundShape[];
+  modelFeatures(name: PartName, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): FoundShape[];
   /**
    * As `modelFeatures`, with what the core found of the part that is no shape, in sentences for its row in the layers: a round hole that opens
    * downward or lies closed inside the part, one at a slant, one whose bottom is not given, faces that do not fit the triangles.
    * The faces it is given are those of the body `range` names, `first` and `meets` counted from that body's first triangle and
    * face (`facesInRange`).
    */
-  modelFeaturesNoted(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  modelFeaturesNoted(name: PartName, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
   /**
    * As `modelFeaturesNoted`, for the part seen from `face` of the material: `top`, the face first up, is `modelFeaturesNoted` to the
    * bit; `bottom`, the face first underneath, gives shapes whose outlines are as the material first lay (the drawing's frame), whose
@@ -60,12 +68,12 @@ export interface CoreApi {
    * that face up. `project` gives the material's size and the list's turns: send `projectForFaces` of it, not the whole. `bottom`
    * with no drawing fails in words. Asked as `modelOutline` is.
    */
-  modelFeaturesOfFace(fingerprint: string, placed: PlacedModel, range: [number, number] | null, project: Project, face: Face, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  modelFeaturesOfFace(name: PartName, placed: PlacedModel, range: [number, number] | null, project: Project, face: Face, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
   /**
    * What no side of the project's list reaches of its part `modelId`: null for a list with no turn that counts, a part the drawing
    * does not place, and one with no triangles. `project` as for `modelFeaturesOfFace`. Asked as `modelOutline` is.
    */
-  modelUnreached(fingerprint: string, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): Unreached | null;
+  modelUnreached(name: PartName, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): Unreached | null;
   /**
    * A part placed for a new version of its file: `placed` as it is, for the old file's triangles `before` (those of the body
    * placed), made to be of the new file's `after`, with `size` said anew and `at` put so that the file's origin stays where it was
@@ -78,7 +86,20 @@ export interface CoreApi {
    * `stands` on the bottom stands on it after. `about` in the answer is where the point now is: give it to the next turn about
    * the same point, so that turns there and back end where they began. Asked as `modelOutline` is.
    */
-  modelTurned(fingerprint: string, placed: PlacedModel, range: [number, number] | null, angles: [number, number, number], about: [number, number, number], stands: boolean, part?: GivenPart): { placed: PlacedModel; about: [number, number, number] };
+  modelTurned(name: PartName, placed: PlacedModel, range: [number, number] | null, angles: [number, number, number], about: [number, number, number], stands: boolean, part?: GivenPart): { placed: PlacedModel; about: [number, number, number] };
+  /**
+   * The part placed as `placed` says made `scale` times the size in its file, with the point `about` of it kept where it is: as
+   * `modelTurned` has the point, a part that `stands`, and the answer. `before` are the triangles of the body placed as the part is,
+   * `after` those of the part at the new size (`scaledPart`).
+   */
+  modelScaled(before: Float32Array, after: Float32Array, placed: PlacedModel, scale: number, about: [number, number, number], stands: boolean): { placed: PlacedModel; about: [number, number, number] };
+  /**
+   * A part's shapes carried to its new size and known again among those found of it there, `old` and `found` as `matchFeatures` has
+   * them: `before` and `after` the part as it was and as `modelScaled` gives it, `from` and `to` where the point it was scaled about
+   * was and is, and `project` what says how large the material is (`projectForFaces`). Gives, each as long as `old`: the old shapes
+   * scaled, the index in `found` of the shape each is or null, and for an outline the key of each of its levels to its keys now.
+   */
+  matchScaled(project: Project, old: ScaledShape[], found: FoundShape[], before: PlacedModel, after: PlacedModel, from: [number, number, number], to: [number, number, number]): { shapes: ScaledShape[]; matches: (number | null)[]; levels: [string, string[]][][] };
   /** The angles a placing is turned by, as `modelTurned` takes them. */
   modelAngles(placed: PlacedModel): [number, number, number];
   /**
@@ -199,7 +220,7 @@ export interface CoreApi {
    * As `modelFeaturesOfFace`, the part's shapes seen with the bar turned to `angle`, any angle; their keys say it (`a30:…`). Fails on
    * the bed, with no drawing and for a part that does not stand inside the bar.
    */
-  modelFeaturesOfAngle(fingerprint: string, placed: PlacedModel, range: [number, number] | null, project: Project, angle: number, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  modelFeaturesOfAngle(name: PartName, placed: PlacedModel, range: [number, number] | null, project: Project, angle: number, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */
   checkFit(project: Project, stepId: string, given?: GivenMaps): FitCheck;
 }

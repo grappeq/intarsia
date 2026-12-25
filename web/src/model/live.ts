@@ -23,6 +23,8 @@ import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
 import { createParts, MissingModel, type PartCache } from "./parts";
 import { ANGLE, createReader, DEFLECTION, type ReaderWorker } from "./reader";
+import { partName, readScaled, type PartOf } from "./scaledPart";
+import { scalePart, type PartScaled, type Scaling } from "./scalePart";
 import { turnPart, type About, type PartTurn, type Turning } from "./turnPart";
 import type { Angles } from "./turnAngles";
 import { writing, writingKey } from "./writing";
@@ -39,16 +41,16 @@ const MOST_KEPT = 64 * 1024 ** 2;
 export const PART_MADE = 3;
 
 /**
- * What a part is kept under beside its model: the model, the reader and its version, how finely it was asked to read, and how
- * the app makes and holds a part, so that a part made otherwise is never taken for it.
+ * What a part is kept under beside its model: the model and the part's scale (`partName`), the reader and its version, how finely
+ * it was asked to read a part of its file's size, and how the app makes and holds a part, so that a part made otherwise is never taken for it.
  */
-export const partKey = (fingerprint: string, reader = dependencies["occt-wasm"]): string => `${fingerprint}|occt-wasm@${reader}|${DEFLECTION}|${ANGLE}|${PART_MADE}`;
+export const partKey = (of: PartOf, reader = dependencies["occt-wasm"]): string => `${partName(of)}|occt-wasm@${reader}|${DEFLECTION}|${ANGLE}|${PART_MADE}`;
 
 /** The parts read on earlier visits, in the browser's store beside the models. */
 const keptParts: PartCache = {
-  get: async (fingerprint) => (await models.getPart<Parameters<PartCache["put"]>[1]>(partKey(fingerprint)))?.part,
-  put: async (fingerprint, part) => {
-    if (part.triangles.byteLength <= MOST_KEPT) await models.putPart({ key: partKey(fingerprint), fingerprint, added: Date.now(), part });
+  get: async (of) => (await models.getPart<Parameters<PartCache["put"]>[1]>(partKey(of)))?.part,
+  put: async (of, part) => {
+    if (part.triangles.byteLength <= MOST_KEPT) await models.putPart({ key: partKey(of), fingerprint: of.fingerprint, added: Date.now(), part });
   },
 };
 
@@ -57,7 +59,7 @@ home.nameModelsBy((fingerprint) => host()?.state().project.design?.models?.find(
 
 /** The part of a model: see `createParts`. A model the browser does not have is fetched from the place in use. */
 export const partOf = createParts(
-  (bytes) => reader.read(bytes),
+  readScaled((bytes, deflection) => reader.read(bytes, deflection)),
   async (fingerprint) => (await home.models.get(fingerprint))?.bytes,
   keptParts,
   home.modelsWhere,
@@ -68,36 +70,36 @@ const sent = (part: ReadPart, withPart: boolean): GivenPart | undefined => (with
 
 /** The outlines of placed models: see `createOutlines`. */
 export const outlines = createOutlines(
-  (fingerprint) => partOf(fingerprint),
-  (part, model) => withGiven((withPart) => core.call("modelOutline", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart))),
+  partOf,
+  (part, model) => withGiven((withPart) => core.call("modelOutline", partName(model), model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
 /** The triangles of placed models as they stand, for showing them: nine numbers each, with the part at the stock's corner. */
 export const meshes = createOutlines<Float32Array>(
-  (fingerprint) => partOf(fingerprint),
-  (part, model) => withGiven((withPart) => core.call("modelMesh", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart))),
+  partOf,
+  (part, model) => withGiven((withPart) => core.call("modelMesh", partName(model), model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
 /** The core's shapes of a part and what it found that is no shape, placed as `model` says. */
 async function featuresNoted(part: ReadPart, model: PlacedModel): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesNoted", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart)));
+  const found = await withGiven((withPart) => core.call("modelFeaturesNoted", partName(model), model, bodyRange(part, model.body), sent(part, withPart)));
   return withSetAside(found, part);
 }
 
 /** The core's shapes of a part seen from `face`, the face first underneath or an edge, placed as `model` says, for the material of `project`. */
 async function faceNoted(part: ReadPart, model: PlacedModel, project: Project, face: Face): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesOfFace", model.fingerprint, model, bodyRange(part, model.body), projectForFaces(project), face, sent(part, withPart)));
+  const found = await withGiven((withPart) => core.call("modelFeaturesOfFace", partName(model), model, bodyRange(part, model.body), projectForFaces(project), face, sent(part, withPart)));
   return withSetAside(found, part);
 }
 
 /** The core's shapes of a part seen with the bar on the 4th axis turned to `angle`, placed as `model` says, for the bar of `project`. */
 export async function angleNoted(part: ReadPart, model: PlacedModel, project: Project, angle: number): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesOfAngle", model.fingerprint, model, bodyRange(part, model.body), projectForFaces(project), angle, sent(part, withPart)));
+  const found = await withGiven((withPart) => core.call("modelFeaturesOfAngle", partName(model), model, bodyRange(part, model.body), projectForFaces(project), angle, sent(part, withPart)));
   return withSetAside(found, part);
 }
 
 /** `angleNoted` of a model, its part read or kept. */
-export const shapesOfAngle = async (model: PlacedModel, project: Project, angle: number): Promise<Found> => angleNoted(await partOf(model.fingerprint), model, project, angle);
+export const shapesOfAngle = async (model: PlacedModel, project: Project, angle: number): Promise<Found> => angleNoted(await partOf(model), model, project, angle);
 
 /**
  * The core's shapes of a part and what it found that is no shape, with, for each face a turn of the open project brings up or a step
@@ -114,7 +116,7 @@ async function featuresBoth(part: ReadPart, model: PlacedModel): Promise<Found> 
 }
 
 /** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
-export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model.fingerprint), model));
+export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model), model));
 
 /** The core's shapes of a part, placed as `model` says. What it found that is no shape is kept beside, for the part's row in the layers. */
 export async function featuresOf(part: ReadPart, model: PlacedModel): Promise<FoundShape[]> {
@@ -125,13 +127,13 @@ export async function featuresOf(part: ReadPart, model: PlacedModel): Promise<Fo
 
 /** What no side of the open project's list reaches of its parts: kept for the visit, asked for when wanted, and asked again when what it hangs on changes. */
 export const unreachedNotes = createUnreachedNotes(async (project, model) => {
-  const part = await partOf(model.fingerprint);
-  return withGiven((withPart) => core.call("modelUnreached", model.fingerprint, bodyRange(part, model.body), projectForFaces(project), model.id, sent(part, withPart)));
+  const part = await partOf(model);
+  return withGiven((withPart) => core.call("modelUnreached", partName(model), bodyRange(part, model.body), projectForFaces(project), model.id, sent(part, withPart)));
 });
 
 /** The shapes of a part's other faces, the underside's and the edges', through the core, for the keeper of them (`createUndersideKeeper`). */
 export const undersideKeeper = createUndersideKeeper(
-  async (model, project, face) => (await faceNoted(await partOf(model.fingerprint), model, project, face)).shapes,
+  async (model, project, face) => (await faceNoted(await partOf(model), model, project, face)).shapes,
   (model, note) => featureNotes.say(model, note),
 );
 
@@ -145,7 +147,7 @@ export const angleKeeper = createAngleKeeper(
 export function writingTo(app: Host): Writing {
   return {
     project: () => app.state().project,
-    find: async (model) => featuresOf(await partOf(model.fingerprint), model),
+    find: async (model) => featuresOf(await partOf(model), model),
     change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
   };
 }
@@ -158,8 +160,8 @@ export function turningTo(app: Host): Turning {
   return {
     ...writingTo(app),
     turned: async (model, angles, about, stands) => {
-      const part = await partOf(model.fingerprint);
-      return withGiven((withPart) => core.call("modelTurned", model.fingerprint, model, bodyRange(part, model.body), angles, about, stands, sent(part, withPart)));
+      const part = await partOf(model);
+      return withGiven((withPart) => core.call("modelTurned", partName(model), model, bodyRange(part, model.body), angles, about, stands, sent(part, withPart)));
     },
   };
 }
@@ -167,6 +169,28 @@ export function turningTo(app: Host): Turning {
 /** Turns a part of the open project to three angles about a point, as one step to undo, its row saying it is being written: see `turnPart`. */
 export const turnPartIn = (app: Host, modelId: number, angles: Angles, about: About, down?: boolean): Promise<PartTurn> =>
   writing.during(writingKey(app.state().project.id, modelId), () => turnPart(turningTo(app), modelId, angles, about, down));
+
+/** What `scalePart` works with in the app: as `replacingTo`, with the core's scaling of a part about a point and its matching of the shapes scaled. */
+export function scalingTo(app: Host): Scaling {
+  const { partOf, features, project, change } = replacingTo(app);
+  return {
+    partOf,
+    features,
+    project,
+    change,
+    scaled: (model, before, after, scale, about, stands) =>
+      core.call("modelScaled", rangeOf(before.triangles, bodyRange(before, model.body)), rangeOf(after.triangles, bodyRange(after, model.body)), model, scale, about, stands),
+    match: (project, old, found, before, after, from, to) => core.call("matchScaled", projectForFaces(project), old, found, before, after, from, to),
+  };
+}
+
+/**
+ * Makes a part of the open project `scale` times the size in its file, 1 being that size, with the point `about` of the stock, mm
+ * from its lower left corner and above its bottom, kept where it is, as one step to undo, its row saying it is being written: see
+ * `scalePart`.
+ */
+export const scalePartIn = (app: Host, modelId: number, scale: number, about: About): Promise<PartScaled> =>
+  writing.during(writingKey(app.state().project.id, modelId), () => scalePart(scalingTo(app), modelId, scale, about));
 
 /** Looks for a model again whose file has been brought: what could not be had of it is forgotten. */
 export function lookAgain(fingerprint: string): void {
@@ -188,7 +212,7 @@ export function replacingTo(app: Host): Replacing {
     keep: bringing.keep,
     lookAgain,
     // Not kept here, in the browser or the place in use: undefined; any other failure is the reader's, and said.
-    partOf: (fingerprint) => partOf(fingerprint).catch((error: unknown) => {
+    partOf: (of) => partOf(of).catch((error: unknown) => {
       if (error instanceof MissingModel) return undefined;
       throw error;
     }),

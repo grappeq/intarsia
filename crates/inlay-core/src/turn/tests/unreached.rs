@@ -47,6 +47,7 @@ fn with_part(part: &[Triangle], steps: Vec<crate::project::Step>) -> Project {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at: [10.0, 10.0],
         lift: 0.0,

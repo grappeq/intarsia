@@ -149,6 +149,7 @@ pub(crate) fn placed(turn: f64) -> PlacedModel {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn,
         at: [12.3, 9.7],
         lift: 1.5,

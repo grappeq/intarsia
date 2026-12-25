@@ -103,6 +103,7 @@ fn bar_of(part: &(Vec<Triangle>, Vec<PartFace>), at: P3, shape: BarShape, faces:
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at: [at[0] + from[0], at[1] + from[1]],
         lift: at[2] + from[2],

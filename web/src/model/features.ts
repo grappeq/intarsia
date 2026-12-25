@@ -65,7 +65,7 @@ export function countedIds(design: Pick<Design, "regions">, ids: readonly number
   return ids.filter((id) => !plain.has(id));
 }
 
-/** True when two placings are of the same part standing the same way, so that one's shapes are the other's carried: the same file, body, side up and tilt. */
+/** True when two placings are of the same part standing the same way, so that one's shapes are the other's carried: the same file and size, body, side up and tilt. */
 export function sameStanding(a: PlacedModel, b: PlacedModel): boolean {
   return a.fingerprint === b.fingerprint && a.body === b.body && stanceOf(a) === stanceOf(b);
 }

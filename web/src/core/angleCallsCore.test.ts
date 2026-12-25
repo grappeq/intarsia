@@ -8,6 +8,7 @@ import { sidesAskedKey, sidesQuestion } from "../state/sidesAsked";
 import { createAngleCalls } from "./angleCalls";
 import type { PartFace } from "../model/reader";
 import type { PlacedModel, Project, Step, StepSide } from "./types";
+import { partName } from "../model/scaledPart";
 
 type Files = { readFileSync(path: URL): Uint8Array; readFileSync(path: URL, encoding: "utf8"): string; existsSync(path: URL): boolean };
 const { existsSync, readFileSync }: Files = await import("node:" + "fs");
@@ -49,7 +50,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the calls for a 
   });
 
   it("finds a part's shapes of an angle, their keys saying it", () => {
-    const found = calls.modelFeaturesOfAngle(placed.fingerprint, placed, null, bar([]), 30);
+    const found = calls.modelFeaturesOfAngle(partName(placed), placed, null, bar([]), 30);
     expect(found.shapes.length).toBeGreaterThan(0);
     expect(found.shapes.every((shape) => angleOfKey(shape.feature.key) === 30)).toBe(true);
     expect(shapesAtAngle(found.shapes, 30)).toHaveLength(found.shapes.length);

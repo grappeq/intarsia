@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dragged, handlesOf, percentOf, placeScaleHandles, spotOf, step, stretchedBox, typedFactors, type DragOf, type Pair, type ToView } from "./scaleSums";
+import { dragged, grownAbout, handlesOf, percentOf, placeScaleHandles, spotOf, step, stretchedBox, typedFactors, type DragOf, type Pair, type ToView } from "./scaleSums";
 
 const linked: DragOf = { id: "both", linked: true, size: [40, 20], base: [40, 20], anchor: [0, 0] };
 const open: DragOf = { ...linked, linked: false };
@@ -86,6 +86,23 @@ describe("a drag", () => {
     const line: DragOf = { ...linked, size: [40, 0], base: [40, 0] };
     expect(dragged(line, [20, 7], {})).toEqual({ fx: 1.5, fy: 1.5, label: "150%" });
     expect(dragged({ ...line, linked: false, id: "x" }, [10, 3], {})).toEqual({ fx: 1.25, fy: 1, label: "+10 mm" });
+  });
+});
+
+describe("a part", () => {
+  it("stops at its limits, and not at the least side of a drawn shape", () => {
+    const small: DragOf = { id: "both", linked: true, size: [2, 2], base: [2, 2], anchor: [0, 0], limits: [10, 1000] };
+    expect(dragged(small, [-50, -50], {})).toMatchObject({ label: "10%" });
+    expect(dragged(small, [-50, -50], {}).fx).toBeCloseTo(0.1, 12);
+    expect(dragged(small, [500, 500], { ctrl: true })).toMatchObject({ fx: 10, label: "1000%" });
+    expect(dragged(small, null, {})).toMatchObject({ fx: 1, label: "100%" });
+  });
+
+  it("grows about the point, stays on the bottom where it stood on it, and goes no lower", () => {
+    expect(grownAbout([20, 30, 6], [10, 10, 6], 2, 0)).toEqual([30, 50, 12]);
+    // Lifted 4, about its top at 10: the bottom would go to -2, and is held at 0.
+    expect(grownAbout([0, 0, 4], [0, 0, 10], 2, 4)).toEqual([0, 0, 0]);
+    expect(grownAbout([0, 0, 10], [0, 0, 10], 1.5, 4)).toEqual([0, 0, 10]);
   });
 });
 

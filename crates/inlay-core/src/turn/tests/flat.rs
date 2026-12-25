@@ -63,6 +63,7 @@ pub(crate) fn flat_placed(part: &[Triangle]) -> PlacedModel {
         body: None,
         up: Up::PlusZ,
         tilt: None,
+        scale: 1.0,
         turn: 0.0,
         at: [20.0, 9.0],
         lift: 5.0,
