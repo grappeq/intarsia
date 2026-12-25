@@ -57,8 +57,9 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
 | The core for the page | `web/` | `npm run wasm` | 1 minute |
 
 - Before handing work over, `npm run check` for a change to the page or the MCP server,
-  `npm run check -- --full` for a change in `crates/`. Run the full check in the
-  background.
+  `npm run check -- --full` for a change in `crates/`. The session runs the full check
+  in the background; an agent runs it in the foreground, as its definition says. Note
+  the commit it passed on: nobody runs it again on that commit.
 - The full check runs the core's tests, the page's steps and the MCP tests at the same
   time, and prints each step's output whole when that step ends. It builds the core for
   the page only when `crates/inlay-core`, `crates/inlay-wasm`, `vendor/` or a root Cargo
@@ -79,11 +80,17 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
 
 ## Habits that save time here
 
-- Change files with the Edit and Write tools. A script fed to bash or python through a
-  quoted heredoc fails here on its quotes. For a change in many places, write the script
-  to the scratchpad with Write, then run it.
-- No `sleep` to wait for a build or a test: run the command in the background and wait
-  for its notice.
+- Read files with Read and Grep, and change them with Edit and Write. A long `cat` or
+  `sed -n` is cut short and read again, and a change made by a script through a heredoc
+  is one nobody sees line by line. For a change in many places, write the script to the
+  scratchpad with Write, then run it.
+- No `sleep`, no `until` loop and no Monitor to wait for a build or a test. The session
+  runs the command in the background and waits for its notice. An agent runs it in the
+  foreground with the timeout set to 600000, and does not end its turn while it runs,
+  unless the command cannot finish in ten minutes: each notice of an agent that waits
+  wakes the session for nothing. A command that ran into the timeout has not passed.
+- A notice that brings no news (an agent still waiting, no session at work) is answered
+  in one line, with no tool call.
 - Run one `cargo` at a time in a tree: a second waits on the build folder's lock.
 - A test of the core that loops over cases which do not depend on one another, and takes
   more than about 30 s, is written as a test a case: the tests run side by side, and one
@@ -101,6 +108,10 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
   go to the detail of the thing they belong to.
 - For anything that changes the screen, a mockup first, published as an Artifact, and
   the owner's word before building.
+- A choice put to the owner, and anything explained to them, comes with a picture the
+  first time, unasked: use the `explain-a-choice` skill. Plain words, each term said
+  once in full, work named by what it does and not by its slice's code. A report to the
+  owner is a few lines; detail meant for another session goes to that session or a note.
 - The owner's own STEP files are for testing only. Neither they, nor anything made from
   them, nor their names or paths go into a committed file. The STEP reader (`occt-wasm`)
   is fetched by `npm`, not committed.
@@ -125,6 +136,15 @@ agents.
 - **One slice, one fresh builder**, briefed from the plan and the commit to start from.
   Do not carry a builder on to the next slice, and do not resume one whose context has
   passed about 300,000 tokens: start a fresh one with what it needs to know.
+- **A slice is small enough for one builder to end well short of that.** The core and
+  the page are two slices, not one. The brief names the files and the lines to start
+  from, with what the session already found, so that the builder does not find it again.
+  A builder that reports the slice too large is followed by a fresh one for what is left.
+- **A brief holds this task only.** What `CLAUDE.md` and the agent's definition say is
+  not said again, and a brief does not lift the limit on a report's length.
+- **The session's own model.** A session that only briefs, waits, merges and reports
+  does not need the costliest model; one that orchestrates for days starts a fresh
+  session for each wave of work, with where things stand in a note.
 - **At most two opus builders at once**, counted across every session at work on the
   repo, so that a usage limit does not stop everything.
 - A builder cannot ask a question while it runs: it stops and reports the open choice,
@@ -145,7 +165,18 @@ agents.
    - **The reviewer** reads the diff for bugs, for what it breaks elsewhere, and for
      what is not tested.
 
-   Give each the goal and the diff, not your own conclusions about it. For a change of
-   wording, styles or documentation only, one reviewer is enough.
+   Give each the goal and the diff, not your own conclusions about it, and the commit
+   the check passed on with nothing uncommitted, so that the tester does not run it
+   again. For a change of
+   wording, styles or documentation only, one reviewer is enough. Where nothing can be
+   tried yet (code that nothing calls), a reviewer alone.
 3. **Mend what they find**, with a test for each bug, and tell the user what was found and
    what was left as it is, and why.
+4. **One round, as a rule.** The session reads a mend itself and runs the check again
+   on the mended commit. A second tester or reviewer is started only when the mend
+   changes what is cut, the G-code or a warning, and it is given the mend, not the whole
+   change. Where it is in doubt whether a mend in `crates/inlay-core` does, it does.
+   After two rounds on one change, stop and tell the owner what is still open: a third
+   round is theirs to ask for. The same holds for a rule patched twice that still fails:
+   stop and say so, do not patch it a third time. A known wrong cut or missing warning
+   is never left open by this rule: the change is not handed over or merged with it.
