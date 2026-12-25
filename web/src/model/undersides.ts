@@ -11,9 +11,8 @@ import { isTurn } from "../state/turn";
 import { allShapesOf, movedFound, sameStanding, shapesOfFace, withFeatures } from "./features";
 import { stanceOf } from "./stance";
 import { facesAsked, facesBroughtUp } from "./facesUp";
-import { FACE_WORDS } from "./lie";
 import type { Found } from "./notes";
-import { faceOfShape, isEdgeFace, isOtherFace, isUnderside } from "./shapeFaces";
+import { faceOfShape, faceSaid, isEdgeFace, isOtherFace, isUnderside } from "./shapeFaces";
 import { stockOf } from "./undersideThickness";
 import { cannotLayOver } from "./unlaid";
 
@@ -41,8 +40,8 @@ export function projectForFaces(project: Project): Project {
   return { ...project, steps: project.steps.filter((step) => isTurn(step.task)), design };
 }
 
-/** The words for a face's shapes that could not be found. */
-export const faceFailed = (face: Face): string => `The part's shapes seen from ${FACE_WORDS[face]} could not be found`;
+/** The words for a face's shapes that could not be found; `onAxis` of a bar on the 4th axis, which has no edge. */
+export const faceFailed = (face: Face, onAxis = false): string => `The part's shapes seen from ${faceSaid(face, onAxis)} could not be found`;
 
 /** The words for an underside that could not be found. */
 export const UNDERSIDE_FAILED = faceFailed("bottom");
@@ -60,16 +59,17 @@ export async function withUndersideFound(top: Found, askUnderside: (() => Promis
 /**
  * What the core found of a part, with the shapes of each face in `asks` (a way to ask, for each) after those of the face first up, in
  * the order given. A face that cannot be found, as an edge a part does not stand inside, is left out and said as a note, in the core's
- * words, and the others are still given. What it found that is no shape is the face first up's.
+ * words, and the others are still given. What it found that is no shape is the face first up's. `onAxis` says the material is held on
+ * the 4th axis, for the words of the note.
  */
-export async function withFacesFound(top: Found, asks: readonly (readonly [Face, () => Promise<Found>])[]): Promise<Found> {
+export async function withFacesFound(top: Found, asks: readonly (readonly [Face, () => Promise<Found>])[], onAxis = false): Promise<Found> {
   let found = top;
   for (const [face, ask] of asks) {
     try {
       const there = await ask();
       found = { ...found, shapes: [...found.shapes, ...there.shapes.filter((shape) => faceOfShape(shape.feature) === face)] };
     } catch (error) {
-      found = { ...found, notes: [...found.notes, `${faceFailed(face)}: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, "")}.`] };
+      found = { ...found, notes: [...found.notes, `${faceFailed(face, onAxis)}: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, "")}.`] };
     }
   }
   return found;
@@ -184,7 +184,7 @@ export function createUndersideKeeper(find: (model: PlacedModel, project: Projec
               if (found.some((shape) => faceOfShape(shape.feature) === face)) rev.set(stamp, (rev.get(stamp) ?? 0) + 1);
             },
             // Kept as tried: the same ask is not made again, and the part's card says so once.
-            (error: unknown) => failed?.(model, `${faceFailed(face)}: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, "")}.`),
+            (error: unknown) => failed?.(model, `${faceFailed(face, project.base.held === "axis")}: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, "")}.`),
           ),
         ];
       }),

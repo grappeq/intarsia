@@ -5,6 +5,7 @@
 // Free of the window and of the core, so that it can be tested.
 
 import type { Face, Feature, Step, StepSide } from "../core/types";
+import { FACE_WORDS } from "./lie";
 import { coreAngle } from "./slant";
 
 /** A face of the material as a shape's key says it: the two faces a turn over brings up, and the four edges, which no turn by hand brings up yet. */
@@ -137,3 +138,6 @@ export const faceComesUp = (sides: readonly StepSide[], face: KeyFace): boolean 
 
 /** True where some side of the list brings a face other than the first up, or a slant: only then is there another page to pick shapes on. */
 export const otherFaceComesUp = (sides: readonly StepSide[]): boolean => sides.some((side) => (side.face === null ? side.angle !== undefined : side.face !== "top"));
+
+/** A face as it is said: on the 4th axis an edge's face is a face. */
+export const faceSaid = (face: KeyFace, onAxis: boolean): string => (onAxis && isEdgeFace(face) ? `the ${face} face` : FACE_WORDS[face]);

@@ -176,7 +176,7 @@ fn unlaid(project: &Project, step: &crate::project::Step, lying: Lying) -> Optio
         Some(match (why, lying.angle().filter(|_| project.base.held.on_axis())) {
             (Unlaid::Turned(turn), Some(angle)) => askew(placed, turn, angle),
             (Unlaid::Tilted, Some(angle)) => tilted(placed, angle),
-            _ => why.step_words(placed, lie),
+            _ => why.step_words(placed, lie, project.base.held.on_axis()),
         })
     })
 }

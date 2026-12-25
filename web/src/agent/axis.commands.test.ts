@@ -68,6 +68,7 @@ import type { Project, Tool } from "../core/types";
 import { JAWS_DEFAULT } from "../state/machineAxis";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
+import { drawnOnAxisWords } from "../model/undersideWaits";
 import { guarded } from "./axis";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
@@ -140,7 +141,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(timeline.refused).toBeUndefined();
     expect(timeline.steps[1]).toMatchObject({ byHand: false, turnsOnAxis: true, turnsTo: 90, angle: 90 });
     // Drawn shapes are not cut on the face at the back: the drill at 90 says so in the core's words, and the others are in the file.
-    expect(timeline.steps[2].errors[0]).toContain("Drawn shapes are not cut with the bar turned to 90° yet");
+    expect(timeline.steps[2].errors).toEqual([drawnOnAxisWords(90)]);
     expect(timeline.files[0].turns).toEqual([180]);
     expect(timeline.files).toHaveLength(1);
     expect(timeline.files[0]).toMatchObject({ notGivenOut: LOCK, turns: expect.any(Array) });

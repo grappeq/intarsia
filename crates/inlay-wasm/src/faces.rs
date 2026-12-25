@@ -55,7 +55,7 @@ pub(crate) fn features_of_face(triangles: &[f32], placed_json: &str, faces_json:
         ));
     }
     let size = inlay_core::views::size_of(&project);
-    let found = inlay_core::turn::shapes::features_of_face(&crate::triangles_of(triangles), faces.as_deref(), &placed, size, face)?;
+    let found = inlay_core::turn::shapes::features_of_face_held(&crate::triangles_of(triangles), faces.as_deref(), &placed, size, face, project.base.held.on_axis())?;
     notes.extend(found.notes);
     let shapes: Vec<serde_json::Value> = found
         .shapes
@@ -149,6 +149,19 @@ mod tests {
             p["steps"] = serde_json::json!([]);
         }
         p.to_string()
+    }
+
+    /// A part with no shapes of a side is told of an edge of the material on
+    /// the bed, and of a face of the bar on the 4th axis.
+    #[test]
+    fn a_refusal_says_how_the_material_is_held() {
+        let turned = placed().replace(r#""turn":0"#, r#""turn":23"#);
+        let mut p: serde_json::Value = serde_json::from_str(&project(false)).unwrap();
+        let bed = features_of_face(&recessed(), &turned, "", &p.to_string(), "back").unwrap_err();
+        assert!(bed.contains("seen from an edge") && bed.contains("the back edge"), "{bed}");
+        p["base"]["held"] = "axis".into();
+        let axis = features_of_face(&recessed(), &turned, "", &p.to_string(), "back").unwrap_err();
+        assert!(axis.contains("seen from a side of the bar") && axis.contains("the back face"), "{axis}");
     }
 
     /// The face first up gives what modelFeaturesNoted gives; the face

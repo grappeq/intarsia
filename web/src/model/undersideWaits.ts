@@ -12,7 +12,7 @@ import { turnCounts } from "./undersides";
 import { facesBroughtUp } from "./facesUp";
 import { sidesNow } from "./sidesNow";
 import { FACE_WORDS } from "./lie";
-import { angleOfKey, faceOfShape, faceUpOn, isEdgeFace, sideAt, sidesWithFace, type KeyFace } from "./shapeFaces";
+import { angleOfKey, faceOfShape, faceSaid, faceUpOn, isEdgeFace, sideAt, sidesWithFace, type KeyFace } from "./shapeFaces";
 import { angleWhy } from "./angleShapes";
 import { coreAngle } from "./slant";
 
@@ -41,9 +41,6 @@ export const drawnOnEdgeWords = (edge: KeyFace): string =>
 /** The same of a bar on the 4th axis, which has no edge: the core says it by the bar's angle (`drawn_on_edge`). */
 export const drawnOnAxisWords = (angle: number): string =>
   `Drawn shapes are not cut with the bar turned to ${angle}° yet: they are cut with it at 0° or at 180°. Choose the part's shapes of this side, which can be cut, or move the step.`;
-
-/** A face as it is said: on the 4th axis an edge's face is a face. */
-const faceSaid = (face: KeyFace, onAxis: boolean): string => (onAxis && isEdgeFace(face) ? `the ${face} face` : FACE_WORDS[face]);
 
 /** "the front edge", "the front edge and the back edge", "the front edge, the face first underneath and the left edge". */
 const facesWords = (faces: readonly KeyFace[], onAxis: boolean): string => (faces.length === 1 ? faceSaid(faces[0], onAxis) : `${faces.slice(0, -1).map((face) => faceSaid(face, onAxis)).join(", ")} and ${faceSaid(faces[faces.length - 1], onAxis)}`);

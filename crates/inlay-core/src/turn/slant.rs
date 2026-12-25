@@ -106,4 +106,3 @@ pub(super) fn about_x(angle: Angle) -> [[f64; 3]; 3] {
     let (s, c) = angle.degrees().to_radians().sin_cos();
     [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
 }
-

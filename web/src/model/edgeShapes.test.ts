@@ -350,6 +350,17 @@ describe("the keeper of the shapes of other faces", () => {
     expect(faceFailed("front")).toBe("The part's shapes seen from the front edge could not be found");
   });
 
+  it("says a face of a bar on the 4th axis, in the keeper's note and in the note of a part read", async () => {
+    const said: string[] = [];
+    const keeper = createUndersideKeeper(async () => Promise.reject(new Error("No.")), (_model, note) => said.push(note));
+    const p = project([tipAway()], topShapes());
+    await Promise.all(keeper({ ...p, base: { ...p.base, held: "axis" } }, () => undefined));
+    expect(said).toEqual(["The part's shapes seen from the front face could not be found: No."]);
+    const got = await withFacesFound({ shapes: [], notes: [] }, [["back", async () => Promise.reject(new Error("No."))]], true);
+    expect(got.notes).toEqual(["The part's shapes seen from the back face could not be found: No."]);
+    expect(faceFailed("bottom", true)).toBe(faceFailed("bottom"));
+  });
+
   it("wants an edge's shapes only for a face a turn brings up, a part with none of them, and not for a part stood off the underside", () => {
     const p = project([tipAway()], topShapes());
     const model = p.design!.models![0];
