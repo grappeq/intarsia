@@ -23,7 +23,7 @@ const tool = (id: string, more: Partial<Tool>) => ({ id, name: id, kind: "flat_e
 const mill = tool("m", { name: "Ø6", fluteLength: 25 });
 const drill = tool("d", { name: "Ø5", kind: "drill", diameter: 5, shankDiameter: 5, tipAngle: 118, fluteLength: 30 });
 
-/** A rectangular bar 20 thick, 40 across and 160 long, 30 of it in a chuck. */
+/** A rectangular bar 20 thick, 40 across and 160 long, 30 of it in a chuck. A tool's middle is kept to X 42 and more. */
 function bar(task: object, tools: Tool[], regions: [number, number][][] = [], more: Partial<Project["base"]> = {}): Project {
   const step = { id: "s", name: "Step", material: "hardwood", regionIds: regions.map((_, i) => i + 1), setup: DEFAULT_SETUP, task: task as Task } as unknown as Step;
   return {
@@ -54,12 +54,13 @@ function refusal(p: Project): string | null {
   }
 }
 
-/** Its box's middle is at X 44, its centre of area, where it is drilled, at 41. */
-const triangle: [number, number][] = [
-  [35, 14],
-  [53, 20],
-  [35, 26],
+/** A triangle from X `x` to `x + 18`: its box's middle is 9 past `x`, its centre of area, where it is drilled, 6. */
+const triangle = (x: number): [number, number][] => [
+  [x, 14],
+  [x + 18, 20],
+  [x, 26],
 ];
+const circle = (x: number): [number, number][] => Array.from({ length: 72 }, (_, i) => [x + 10 * Math.cos((i * Math.PI) / 36), 20 + 10 * Math.sin((i * Math.PI) / 36)]);
 const square = (x: number): [number, number][] => [
   [x, 17],
   [x + 6, 17],
@@ -69,11 +70,36 @@ const square = (x: number): [number, number][] => [
 
 describe.skipIf(!built)("a drilled shape that is not symmetric", () => {
   it("is marked where the build refuses its hole at the centre of area", async () => {
-    const p = bar({ type: "drill", depth: 8, toolId: "m" }, [mill], [triangle]);
+    const p = bar({ type: "drill", depth: 8, toolId: "m" }, [mill], [triangle(35)]);
     expect(refusal(p)).toContain("jaws");
     const got = await answer(p);
     expect(got.said.marked).toEqual([1]);
-    expect(got.spots[0].spot).toMatchObject({ from: 35, to: 53 });
+    expect(got.said.line).toBe('Shape 1: The collet of "Ø6" would come within 2 mm of the chuck\'s jaws.');
+    expect(got.spots[0].spot).toMatchObject({ from: 41, to: 41, across: [20, 20], depth: 8 });
+  });
+
+  it.each([
+    ["a triangle", triangle(37)],
+    ["a circle", circle(46)],
+  ])("is not marked where the box of %s comes into the band of no cut and its hole does not", async (_, shape) => {
+    const p = bar({ type: "drill", depth: 8, toolId: "m" }, [mill], [shape]);
+    expect(Math.min(...shape.map(([x]) => x))).toBeLessThan(42);
+    expect(refusal(p)).toBeNull();
+    expect((await answer(p)).said).toEqual({ marked: [], line: null, detail: null });
+  });
+
+  it("is marked where the centre of a circle is past the wall", async () => {
+    const p = bar({ type: "drill", depth: 8, toolId: "m" }, [mill], [circle(38)]);
+    expect(refusal(p)).toContain("jaws");
+    expect((await answer(p)).said.marked).toEqual([1]);
+  });
+
+  it("is marked at the core's place across with the bar at 180", async () => {
+    const p = bar({ type: "drill", depth: 8, toolId: "d" }, [drill], [[[31, 5], [37, 5], [37, 11], [31, 11]]]);
+    p.steps.unshift({ id: "t", name: "Turn", material: "hardwood", regionIds: [], task: { type: "turn", to: 180 } } as unknown as Step);
+    const got = await answer(p);
+    expect(got.spots.map((s) => [s.shape, s.spot.from, s.spot.across])).toEqual([[1, 34, [32, 32]]]);
+    expect(got.said.marked).toEqual([1]);
   });
 });
 
@@ -117,10 +143,47 @@ describe.skipIf(!built)("a hole drilled right through", () => {
     expect(got.said.line).toContain("only 15 mm long");
   });
 
-  it("says it is not checked where only the shoulder stands in its way", async () => {
+  it("is marked in the core's line where only the shoulder stands in its way", async () => {
     const shouldered = through(90, { ...drill, shankDiameter: 6, shoulderLength: 20.5, fluteLength: undefined });
     expect(refusal(shouldered)).toContain("as wide as its shank");
-    expect((await answer(shouldered)).note).toBe("Through holes are not checked for how far down the shank of Ø5 comes.");
+    const got = await answer(shouldered);
+    expect(got.note).toBeNull();
+    expect(got.said.marked).toEqual([1]);
+    expect(got.said.line).toBe('Shape 1: The holes go 21.7 mm deep, but "Ø5" is as wide as its shank, 6 mm, from 20.5 mm up.');
+  });
+});
+
+describe.skipIf(!built)("a drilling the build refuses", () => {
+  const TOO_DEEP = 'The cut is 25 mm deep but the stock is only 20 mm thick. To cut right through, choose "through the stock".';
+
+  it("is marked at its hole in the core's line, where it is too deep and not through", async () => {
+    const p = bar({ type: "drill", depth: 25, toolId: "d" }, [drill], [square(90)]);
+    expect(refusal(p)).toContain("stock is only");
+    const got = await answer(p);
+    expect(got.said).toEqual({ marked: [1], line: "Shape 1: The cut is 25 mm deep but the stock is only 20 mm thick.", detail: TOO_DEEP });
+  });
+
+  it("is marked at every hole, one in the open and one past the wall by the jaws", async () => {
+    const got = await answer(bar({ type: "drill", depth: 25, toolId: "d" }, [drill], [square(90), square(31)]));
+    expect(got.said).toMatchObject({ marked: [1, 2], line: "Shapes 1, 2: The cut is 25 mm deep but the stock is only 20 mm thick." });
+  });
+
+  it("is marked in the core's line where its tool drills none", async () => {
+    const ball = tool("b", { name: "Ball 6", kind: "ball_end", fluteLength: 25 });
+    const p = bar({ type: "drill", depth: 8, toolId: "b" }, [ball], [square(90)]);
+    const why = refusal(p);
+    const got = await answer(p);
+    expect(got.said.marked).toEqual([1]);
+    expect(why).toContain(got.said.detail);
+    expect(got.said.line).toBe('Shape 1: "Ball 6" is a ball end mill, which leaves a round bottom.');
+  });
+
+  it("says the shapes are not checked, with the core's line, where it has no shape to drill", async () => {
+    const p = bar({ type: "drill", depth: 8, toolId: "d" }, [drill]);
+    const got = await answer(p);
+    expect(got.said.marked).toEqual([]);
+    expect(got.said.line).toBe("Shapes are not checked: The operation has no shapes.");
+    expect(got.said.detail).toMatch(/^The operation has no shapes\./);
   });
 });
 

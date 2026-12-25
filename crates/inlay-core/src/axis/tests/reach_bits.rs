@@ -47,7 +47,7 @@ fn plunged(mut p: Project) -> Project {
 
 fn said(p: &Project, depth: f64, pass: Option<f64>) -> AtSpot {
     let way = if p.tools[0].kind == ToolKind::Drill { [93.0; 2] } else { AT };
-    at_a_spot(p, &ReachAsk { pass, ..ask(p, 0.0) }, Spot { from: way[0], to: way[1], across: None, depth }).unwrap()
+    at_a_spot(p, &ReachAsk { pass, ..ask(p, 0.0) }, Spot { from: way[0], to: way[1], across: None, depth, through: false }).unwrap()
 }
 
 fn mill(wide: f64) -> Tool {
@@ -138,7 +138,7 @@ fn a_large_bars_coarser_cell_is_counted() {
         let p = super::jaws_scene::ticked(p);
         p.validate().unwrap();
         assert!(crate::against::Grid::of(&p).unwrap().cell > 0.13);
-        let got = at_a_spot(&p, &ask(&p, 0.0), Spot { from: AT[0], to: AT[1], across: Some([22.0, 24.0]), depth: 7.0 }).unwrap();
+        let got = at_a_spot(&p, &ask(&p, 0.0), Spot { from: AT[0], to: AT[1], across: Some([22.0, 24.0]), depth: 7.0, through: false }).unwrap();
         let says = list_says(&p).0;
         assert!(says.is_empty() || !got.refused.is_empty(), "{wide}: {says:?}");
         said += usize::from(!says.is_empty());

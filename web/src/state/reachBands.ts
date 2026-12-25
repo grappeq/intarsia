@@ -89,18 +89,6 @@ function off(task: Task, tool: Tool, side: Side | undefined, allowance: number):
   return side === "inside" && !grooves ? -r : 0;
 }
 
-/** How deep a drill's point goes below where it cuts its full width, as the core's `drill_point`: 0 for any other bit. */
-export const drillPoint = (tool: Tool): number => (tool.kind === "drill" ? tool.diameter / 2 / Math.tan((((tool.tipAngle ?? 118) / 2) * Math.PI) / 180) : 0);
-
-/** How deep the build takes the tool's tip for a cut, mm below the surface; null where the cut has no depth of its own. */
-function tipDepth(task: Task, tool: Tool, cut: ShapeCut, throughDepth: number): number | null {
-  const base = cut.end ?? cut.depth ?? (cut.through ? throughDepth : null);
-  if (base === null || task.type !== "drill") return base;
-  // Of a part's hole the point is added to whatever it ends at: never less than what is drilled.
-  const full = !!task.fromModel || cut.through || task.depthOf === "full_width";
-  return full ? base + drillPoint(tool) : base;
-}
-
 /** Why the shapes of this step are not marked at all, in a few words; null where they are. */
 export function notMarked(task: Task, angle: number): string | null {
   if (task.type === "chamfer") return "Chamfers are not marked.";
@@ -140,8 +128,6 @@ export interface ShapeSpot {
   /** `WHOLE` for a facing of the whole stock, which has no shape to outline. */
   shape: number;
   spot: ReachSpot;
-  /** A drill's hole right through the material: `spot` goes as deep as the drill does (`throughAsk`). */
-  through?: boolean;
 }
 
 export const WHOLE = -1;
@@ -185,8 +171,8 @@ const span = (from: number, size: number, by: number): [number, number] => (size
 
 /**
  * What to ask the core of each of a step's shapes: where the tool's middle goes, along the bar and across it in the frame it is cut
- * in there, and how deep, as the core's cuts say and as the build goes past them (a drill's point, a facing's rectangle, a roughing
- * pass). Nothing for a step `notMarked` gives words for, nor for a shape `leftOut` names.
+ * in there, and how deep, as the core's cuts say and as the build goes past them (a facing's rectangle, a roughing pass). Nothing for
+ * a step `notMarked` gives words for, nor for a shape `leftOut` names, nor for a drilling, whose holes the core gives (`holesOf`).
  */
 export function shapeSpots(of: {
   design: Design;
@@ -203,18 +189,16 @@ export function shapeSpots(of: {
   allowance?: number;
 }): ShapeSpot[] {
   const { design, task, tool, cuts, plan, angle, throughDepth } = of;
-  if (notMarked(task, angle) !== null) return [];
+  if (notMarked(task, angle) !== null || task.type === "drill") return [];
   const lie = lieOfAngle(angle);
   const ids = of.regionIds ?? cuts.map((c) => c.shape);
   // An open line has no inside and no outside: with one among them the whole contour runs on the line.
   const onLine = task.type === "contour" && linesOf(design, ids).length > 0;
   const turned = (box: Box): Box => (coreAngle(angle) === 180 ? laidPlace(lie, plan, box) : box);
   const out: ShapeSpot[] = [];
-  const push = (shape: number, box: Box, by: number, depth: number, through = false) => {
-    // A drill goes to the centre of area of its shape, which the core alone works out: the whole of the box is asked, which holds it.
-    const reach = task.type === "drill" ? 0 : by;
-    const [from, to] = span(box.x, box.width, reach);
-    out.push({ shape, spot: { from, to, across: span(box.y, box.height, reach), depth }, ...(through ? { through } : {}) });
+  const push = (shape: number, box: Box, by: number, depth: number) => {
+    const [from, to] = span(box.x, box.width, by);
+    out.push({ shape, spot: { from, to, across: span(box.y, box.height, by), depth } });
   };
   if (task.type === "facing") {
     // One rectangle is cut, round all the shapes, the margin beyond it.
@@ -232,9 +216,7 @@ export function shapeSpots(of: {
     const region = design.regions.find((r) => r.id === cut.shape);
     if (!region || cut.nothingToCut !== undefined || runsOut(task, region)) continue;
     const side = onLine ? "on" : (cut.side ?? (task.type === "contour" ? task.side : undefined));
-    // A drill's hole through the material is no cut "deeper than the stock": see `throughAsk`. An end mill's is refused nothing for that.
-    const through = task.type === "drill" && tool.kind === "drill" && cut.through;
-    const ask = (ring: readonly [number, number][], depth: number) => push(cut.shape, turned(boxOfRing(design, region, ring as [number, number][])), off(task, tool, side, of.allowance ?? 0), depth, through);
+    const ask = (ring: readonly [number, number][], depth: number) => push(cut.shape, turned(boxOfRing(design, region, ring as [number, number][])), off(task, tool, side, of.allowance ?? 0), depth);
     const levels = cut.levels ? levelsOf(region) : [];
     if (levels.length > 0) {
       for (const level of cut.levels!) {
@@ -242,40 +224,11 @@ export function shapeSpots(of: {
         if (level.nothingToCut === undefined) ask(area?.outer ?? region.outer, level.depth);
       }
     } else {
-      const depth = tipDepth(task, tool, cut, throughDepth);
+      const depth = cut.end ?? cut.depth ?? (cut.through ? throughDepth : null);
       if (depth !== null) ask(region.outer, depth);
     }
   }
   return out;
-}
-
-/** What the core says of a cut deeper than the material, of a tool that is not to go through it (`past_the_stock`). */
-const PAST_THE_STOCK = /^The cut is .* but the stock is only .* thick\./;
-
-/**
- * A drill's hole through the material, asked twice, since a spot cannot say that it goes through: `spot`, as deep as the drill goes,
- * for how far the bit must be out and what its edges do not reach; and this, just short of the material's thickness, for what comes too
- * near there, which the core does not ask once it has called a cut too deep.
- */
-export const throughAsk = (spot: ReachSpot, thickness: number): ReachSpot => ({ ...spot, depth: thickness - 0.001 });
-
-/** The two answers as one, without the line that the cut is deeper than the material. */
-export function throughAnswer(deep: AtReachSpot, short: AtReachSpot, most: number | null, bit: string): AtReachSpot {
-  const stickOut = deep.stickOut === null || short.stickOut === null ? null : Math.max(deep.stickOut, short.stickOut);
-  const refused = [...new Set([...short.refused, ...deep.refused.filter((line) => !PAST_THE_STOCK.test(line))])];
-  // Refused for nothing but what no file can do: it cannot stick out as far as the bottom of the hole asks.
-  if (refused.length === 0 && (stickOut === null || (most !== null && stickOut > most + 1e-9))) refused.push(`"${bit}" comes too near the bar or what holds it at the bottom of the hole.`);
-  return { stickOut, refused, uncutBar: deep.uncutBar || short.uncutBar };
-}
-
-/**
- * The one through hole the two asks cannot judge: a shank wider than the drill from a shoulder between the material's thickness and the
- * drill's depth, with no cutting length typed. The core's line of it stands behind the one that is dropped; with a length typed, which is
- * no longer than the shoulder, the line of the edges is given instead.
- */
-export function shoulderUnjudged(tool: Tool, spots: readonly ShapeSpot[], thickness: number): boolean {
-  const neck = tool.shoulderLength;
-  return tool.fluteLength == null && neck != null && tool.shankDiameter > tool.diameter && spots.some((s) => s.through && neck >= thickness - 0.001 && neck < s.spot.depth);
 }
 
 /** The first thing a line of the core says, up to its first colon or full stop outside a tool's name in quotes. */

@@ -120,7 +120,7 @@ pub(super) fn ask(p: &Project, degrees: f64) -> ReachAsk {
 }
 
 pub(super) fn spot([from, to]: [f64; 2], depth: f64) -> Spot {
-    Spot { from, to, across: None, depth }
+    Spot { from, to, across: None, depth, through: false }
 }
 
 /// What the step is refused in: by its file, or by the simulation where the
