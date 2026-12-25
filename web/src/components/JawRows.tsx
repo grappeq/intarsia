@@ -3,7 +3,6 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { ChuckJaws, Machine } from "../core/types";
-import { farEndOf } from "../state/axisFarEnd";
 import { travelRefusal, withJaws } from "../state/axisJaws";
 import { screenShows } from "../state/axisScreen";
 import { addStep, applyDraft, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
@@ -11,23 +10,20 @@ import { withAxisSize, type AxisSize } from "../state/machineAxis";
 import { useApp, useDispatch } from "../state/store";
 import { useMissingLine } from "./axisLines";
 import { Num } from "./Cells";
+import { Tip } from "./HelpTip";
 import { NOT_TAKEN } from "./numberEntry";
 
-/** The said lines by the sweeps while the bar is on the bed, where the core has none to give. */
-const SWEEP_LINES: Record<"sweep" | "farSweep", string> = {
-  sweep: "No jaw and no chuck sweep is typed: no step is cut on the axis.",
-  farSweep: "No jaw and no second chuck sweep is typed: no step is cut on the axis.",
-};
+/** The longer reason behind a sweep's "?" while the core has no line to give, the bar being on the bed. */
+const SWEEP_WHY = "The jaws turn with the bar, and how far they reach keeps the tool off them. It has no default: no step is cut on the 4th axis without it.";
 
-export function SweepLine({ missing }: { missing: "sweep" | "farSweep" }) {
-  const { project, machine } = useApp();
+/** By an empty sweep's field: one word, and the core's reason behind its "?". */
+function SweepMissing({ missing }: { missing: "sweep" | "farSweep" }) {
+  const { project } = useApp();
   const line = useMissingLine(project, missing);
-  const axis = machine.axis;
-  const needed = missing === "sweep" ? axis?.chuckDiameter === undefined : farEndOf(axis) === "chuck" && axis?.farChuckDiameter === undefined;
-  if (!needed) return null;
+  const title = missing === "sweep" ? "The first chuck's sweep" : "The second chuck's sweep";
   return (
-    <span className="axis-line" role="alert">
-      {line ?? SWEEP_LINES[missing]}
+    <span className="sweep-missing">
+      missing <Tip entry={{ title, text: line ?? SWEEP_WHY }} />
     </span>
   );
 }
@@ -80,6 +76,8 @@ export function JawRows() {
   };
   const waiting = draft !== null && "waiting" in jawOfDraft(draft);
   const shows = screenShows(machine.axis);
+  // The sweeps there is a field for and no number in.
+  const unsaid = shows.jawTyped ? [] : shows.sweeps.filter((size) => machine.axis?.[size] === undefined);
   const num = (label: string, value: number | undefined, onChange: (v: number | undefined) => unknown, unit: string) => <Num deferred optional label={label} unit={unit} value={value} onChange={onChange} />;
 
   return (
@@ -114,7 +112,7 @@ export function JawRows() {
               const first = size === "chuckDiameter";
               const label = first ? "First chuck and jaws sweep" : "Second chuck and jaws sweep";
               return (
-                <Row key={size} label={label} what={<SweepLine missing={first ? "sweep" : "farSweep"} />}>
+                <Row key={size} label={label} what={unsaid.includes(size) && <SweepMissing missing={first ? "sweep" : "farSweep"} />}>
                   {/* Empty until typed, so that the default typed is kept as typed. */}
                   {num(label, machine.axis?.[size], (v) => travel(size, v), "mm across")}
                 </Row>
@@ -122,6 +120,11 @@ export function JawRows() {
             })}
         </tbody>
       </table>
+      {unsaid.length > 0 && (
+        <p className="axis-line sweeps-needed" role="alert">
+          Type the jaws' steps or what {shows.sweeps.length > 1 ? "each chuck" : "the chuck"} sweeps: no step is cut on the 4th axis until then.
+        </p>
+      )}
       <div className="jaw-more">
         {draft === null ? (
           <button type="button" onClick={() => setDraft(draftOf(undefined))}>

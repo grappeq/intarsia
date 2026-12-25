@@ -33,9 +33,25 @@ describe("the settings of the 4th axis", () => {
     expect(html).toContain("<summary>Limits and the A axis</summary>");
     expect(html).toContain("First chuck and jaws sweep");
     expect(html).toContain("Second chuck and jaws sweep");
-    expect(html).toContain("no step is cut on the axis.");
+    // Said once for both fields, each only marked.
+    expect(html.match(/no step is cut/g)).toHaveLength(1);
+    expect(html).toContain("Type the jaws&#x27; steps or what each chuck sweeps: no step is cut on the 4th axis until then.");
+    expect(html.match(/class="sweep-missing"/g)).toHaveLength(2);
+    expect(html).toContain("About: The first chuck&#x27;s sweep");
+    expect(html).toContain("About: The second chuck&#x27;s sweep");
     expect(html).toMatch(/aria-label="First chuck and jaws sweep"[^>]*value=""/);
     expect(html).not.toContain("Tailstock&#x27;s body");
+  });
+
+  it("marks only the sweep that is still missing, and says nothing once all are typed", () => {
+    const one = settings({ farEnd: "chuck", chuckDiameter: 60 });
+    expect(one.match(/class="sweep-missing"/g)).toHaveLength(1);
+    expect(one).toContain("About: The second chuck&#x27;s sweep");
+    expect(one.match(/no step is cut/g)).toHaveLength(1);
+    expect(settings({ farEnd: "tailstock" })).toContain("what the chuck sweeps");
+    const all = settings({ farEnd: "chuck", chuckDiameter: 60, farChuckDiameter: 60 });
+    expect(all).not.toContain("sweep-missing");
+    expect(all).not.toContain("no step is cut");
   });
 
   it("has a row for each step of a typed jaw in place of the sweeps, and the tailstock's body with a tailstock", () => {

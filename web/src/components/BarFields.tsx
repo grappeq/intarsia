@@ -195,7 +195,7 @@ function BarSide() {
         </text>
       )}
       {picture.dimensions.map((d) => (
-        <g key={d.label} className="bar-dim">
+        <g key={`${d.x0} ${d.y}`} className="bar-dim">
           <line x1={d.x0} y1={d.y} x2={d.x1} y2={d.y} />
           <line x1={d.x0} y1={d.y - 4} x2={d.x0} y2={d.y + 4} />
           <line x1={d.x1} y1={d.y - 4} x2={d.x1} y2={d.y + 4} />
