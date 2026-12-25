@@ -40,13 +40,12 @@ import { drawnFromNote, sideOf } from "../state/turn";
 import { isEdgeFace, isUnderside } from "../model/shapeFaces";
 import { pageNote, slantNote } from "../model/edgeView";
 import { shownBy } from "../model/pickingFace";
-import { saidOfStep } from "../model/slant";
+import { shownThickness, slantSizeOfSide } from "../model/slantThickness";
 import { sidesNow } from "../model/sidesNow";
 import { EdgePage } from "./EdgePage";
 import { onOtherFace } from "../model/tiedLook";
 import { usePickView } from "../state/pickingNow";
 import { turnIsOpen } from "../model/pickingFace";
-import { thicknessLying } from "../model/lyingAt";
 import { axisDrawingMark, axisOriginX } from "../model/axisView";
 import { AXIS_ORIGIN } from "../state/axisList";
 import { useSelectionOfFace } from "../state/useSelectionOfFace";
@@ -169,8 +168,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const face = shownBy(pickedView);
   // A turn that is open changes the 3D view only; the drawing and the edge's page stay the switch's side.
   const turnOpen = turnIsOpen(project.steps, activeStepId, arranging);
-  // The stock's thickness as the material lies for that side: the height its shapes' tops and floors are measured against.
-  const lyingThick = thicknessLying(pickedLie, design, project.base.thickness);
+  // The stock's thickness as the material lies for that side: the height its shapes' tops and floors are measured against. At a
+  // slant it is the bar's as it stands there, which the core says: until it has, `unsized`, and no depth of a part's shape is said.
+  const thickNow = shownThickness(pickedView, sidesNow(sides, project.steps), design, project.base.thickness);
+  const unsized = thickNow === null;
+  const lyingThick = thickNow ?? project.base.thickness;
   useSelectionOfFace();
   const modes = useModes(design);
   const canDrag = modes.on?.mode.name === "move";
@@ -895,7 +897,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           const label = shapeLabel({
             id,
             open,
-            feature,
+            feature: unsized ? undefined : feature,
             partName: feature && design.models?.find((m) => m.id === feature.model)?.name,
             layerName: layered ? layer.name : undefined,
             locked: fixed,
@@ -906,7 +908,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             alongLength: stretch ? stretchLength(design.regions.find((r) => r.id === id)!) : undefined,
           });
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
-          const region = levelsShown && feature?.kind === "outline" && !onOtherFace(feature, face) ? design.regions.find((r) => r.id === id) : undefined;
+          const region = levelsShown && !unsized && feature?.kind === "outline" && !onOtherFace(feature, face) ? design.regions.find((r) => r.id === id) : undefined;
           const levels = levelsOf(region);
           const partName = feature && design.models?.find((m) => m.id === feature.model)?.name;
           return (
@@ -1222,7 +1224,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         <EdgePage
           design={design}
           face={pickedView.face}
-          slant={pickedAngle === undefined ? undefined : { angle: pickedAngle, size: saidOfStep(sidesNow(sides, project.steps).find((one) => one.side === pickedSide && one.face === null)).size }}
+          slant={pickedAngle === undefined ? undefined : { angle: pickedAngle, size: slantSizeOfSide(sidesNow(sides, project.steps), pickedSide) }}
         />
       )}
       {solid && hasModels && (
