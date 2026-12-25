@@ -170,7 +170,7 @@ describe("the pictures of a rectangular bar lying on its side", () => {
   });
 
   it("does so in the jaws' picture, the jaws gripping as before", () => {
-    const jaws = { chuck: [{ from: 0, to: 10, radius: 40 }, { from: 10, to: null, radius: 40 }], secondChuck: null, readings: [80], tickedFor: null, mostIn: null } as never;
+    const jaws = { chuck: [{ from: 0, to: 10, radius: 40 }, { from: 10, to: null, radius: 40 }], secondChuck: null, readings: [80], gripsAt: 33, gripped: 33, steps: [{ from: 0, to: 10, inner: 33, outer: 40 }], mostIn: null } as never;
     const input: PictureInput = { jaws, half: 33, seen: 10, free: 80, said: true, clearance: 2, bodyRadius: 30, farEnd: "none", held: false, tailstockRadius: 10 };
     const bar = jawPicture(input).rects.find((r) => r.kind === "bar")!;
     expect([bar.y, bar.height]).toEqual([-10, 20]);

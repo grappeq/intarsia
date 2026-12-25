@@ -31,17 +31,10 @@ pub(super) fn corner(gripped: f64, past: f64) -> f64 {
     (gripped + past).hypot(THICK / 2.0)
 }
 
-/// `p` with the jaw typed, on the face `on`, and the caliper's readings ticked.
+/// `p` with the jaw typed, on the face `on`.
 pub(super) fn jawed(mut p: Project, on: HeldOn) -> Project {
     p.machine.axis.as_mut().unwrap().jaws = Some(jaw().into());
     p.base.held.bar_mut().unwrap().held_on = on;
-    ticked(p)
-}
-
-/// `p` with what a caliper is to read of its jaws now ticked for them.
-pub(super) fn ticked(mut p: Project) -> Project {
-    let (readings, of) = (set_on(&p).unwrap().readings, TickedFor::now(&p).unwrap());
-    p.base.held.bar_mut().unwrap().jaws_checked = Some(Ticked { readings, of });
     p
 }
 

@@ -7,8 +7,9 @@ import { HELP, type HelpEntry, type HelpTopic } from "./help";
 
 const EDGE = 8;
 
-export function HelpTip({ topic }: { topic: HelpTopic }) {
-  return <Tip entry={HELP[topic]} />;
+/** `picture` is one drawn from what is on the screen, for an entry that has none of its own. */
+export function HelpTip({ topic, picture }: { topic: HelpTopic; picture?: ReactNode }) {
+  return <Tip entry={picture ? { ...HELP[topic], picture } : HELP[topic]} />;
 }
 
 /**
@@ -79,11 +80,11 @@ export function Tip({ entry, mark: shown = "?", label, className = "help-mark" }
         {shown}
       </button>
       {open && (
-        <span ref={card} id={id} role="tooltip" className={`help-card${entry.picture ? " with-picture" : ""}`} style={place ? place : { left: 0, top: 0, visibility: "hidden" }}>
+        <span ref={card} id={id} role="tooltip" className={`help-card${entry.picture ? " with-picture" : ""}${entry.stacked ? " stacked" : ""}`} style={place ? place : { left: 0, top: 0, visibility: "hidden" }}>
           {entry.picture}
           <span>
             <strong>{entry.title}</strong>
-            {entry.text}
+            {entry.stacked ? <span>{entry.text}</span> : entry.text}
           </span>
         </span>
       )}

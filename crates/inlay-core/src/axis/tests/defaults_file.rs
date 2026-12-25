@@ -5,7 +5,7 @@
 
 use serde_json::{json, Value};
 
-use super::jaws_scene::{jawed, ticked};
+use super::jaws_scene::jawed;
 use super::reach_scene::{bar_of, cut, Far, Lies};
 use super::*;
 use crate::build::{build, Part};
@@ -113,10 +113,9 @@ fn a_file_with_one_sweep_typed_is_given_no_jaw() {
 }
 
 /// A file with neither jaws nor a sweep cut nothing on the axis. It says as
-/// little as it did, takes the defaults, and still cuts nothing until the jaws
-/// are measured on the bar.
+/// little as it did, takes the defaults, and is cut by them.
 #[test]
-fn a_file_that_cut_nothing_takes_the_defaults_and_asks_for_the_caliper() {
+fn a_file_that_cut_nothing_takes_the_defaults() {
     let mut p = on_the_axis();
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.jaws, axis.chuck_diameter, axis.jaws_face, axis.tailstock_diameter) = (None, None, None, None);
@@ -124,8 +123,8 @@ fn a_file_that_cut_nothing_takes_the_defaults_and_asks_for_the_caliper() {
     let read = project_from_file_json(&old).unwrap();
     assert_eq!(axis_of(&read), json!({ "axisBelowTop": 120.0, "backY": -20.0 }));
     assert_eq!(module_of(&read).jaws, Some(Jaws::AIR));
-    assert!(refusals(&read, 1).concat().starts_with("The chuck's jaws are not checked on this bar: "));
-    build(&ticked(read), "cut", Part::Pocket).unwrap();
+    assert_eq!(refusals(&read, 1), Vec::<String>::new());
+    build(&read, "cut", Part::Pocket).unwrap();
 }
 
 /// A file of version 29 is read as it says: a sweep with the jaws left out is

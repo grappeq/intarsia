@@ -4,19 +4,20 @@
 use serde_json::{json, Value};
 
 use super::file::{refused, sample_on_the_axis};
-use super::jaws_scene::{jaw, ticked};
+use super::jaws_scene::{jaw, jawed};
+use super::run::{all_round, turned_bar};
 use super::*;
+use crate::build::{build, Part};
 use crate::project::{project_from_file_json, project_to_file_json, PROJECT_FORMAT_VERSION};
 use crate::turn::refusals;
 
 /// A bar reversed on the inner step, with the jaws and how far they travel
-/// typed and the readings ticked.
+/// typed.
 fn sample_with_jaws() -> Project {
     let mut p = sample_on_the_axis();
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.jaws, axis.jaws_from, axis.jaws_to) = (Some(jaw().into()), Some(2.5), Some(25.0));
     p.base.held.bar_mut().unwrap().held_on = HeldOn::Inner;
-    let p = ticked(p);
     p.validate().unwrap();
     p
 }
@@ -62,30 +63,25 @@ fn the_jaws_are_written_as_they_are_said() {
     let (axis, base) = (&file["project"]["machine"]["axis"], &file["project"]["base"]);
     assert_eq!(axis["jaws"], json!({ "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }));
     assert_eq!((&axis["jawsFrom"], &axis["jawsTo"]), (&json!(2.5), &json!(25.0)));
-    assert_eq!((&base["heldOn"], &base["jawsChecked"]["readings"]), (&json!("inner"), &json!([66.0])));
-    assert_eq!(base["jawsChecked"]["of"], json!({ "jaws": axis["jaws"], "heldOn": "inner", "bar": { "sides": [40.0, 6.0] }, "at": 20.0 }));
+    assert_eq!((&base["heldOn"], base.get("jawsChecked")), (&json!("inner"), None));
 }
 
 /// A file with a jaw that does not say which face holds the bar: the usual way
-/// in, and not checked.
+/// in, and its steps are not refused for it.
 #[test]
-fn a_bar_that_says_no_face_is_on_the_tips_and_not_ticked() {
+fn a_bar_that_says_no_face_is_on_the_tips() {
     let mut with = file(&sample_with_jaws());
-    for field in ["heldOn", "jawsChecked"] {
-        with["project"]["base"].as_object_mut().unwrap().remove(field);
-    }
+    with["project"]["base"].as_object_mut().unwrap().remove("heldOn");
     let read = project_from_file_json(&with.to_string()).unwrap();
-    let bar = read.base.held.bar().unwrap();
-    assert_eq!((bar.held_on, bar.jaws_checked), (HeldOn::Tip, None));
+    assert_eq!(read.base.held.bar().unwrap().held_on, HeldOn::Tip);
     with["project"]["base"]["heldOn"] = Value::Null;
-    with["project"]["base"]["jawsChecked"] = Value::Null;
     assert_eq!(project_from_file_json(&with.to_string()).unwrap(), read);
     with["project"]["base"]["heldOn"] = json!("tip");
     assert_eq!(project_from_file_json(&with.to_string()).unwrap(), read);
     let mut sized = read;
     sized.machine.axis = Some(MachineAxis { back_y: Some(-20.0), ..sized.machine.axis.unwrap() });
     over_the_bit(&mut sized, 3.0, 20.0, 3.0);
-    assert!(refusals(&sized, 0).concat().starts_with("The chuck's jaws are not checked on this bar: "));
+    assert_eq!(refusals(&sized, 0), Vec::<String>::new());
 }
 
 #[test]
@@ -117,35 +113,71 @@ fn what_is_no_jaw_is_refused_in_words() {
     assert!(travel("jawsTo", json!(2.4)).ends_with("the 4th axis: the nearest a jaw's inner end comes to the axis must be no more than the furthest a jaw's inner end comes from the axis"));
     assert!(travel("jawsFrom", json!("2")).contains("must be a number of mm"));
     assert!(with(&|p| p["base"]["heldOn"] = json!("middle")).contains("what of the chuck's jaws holds the bar is \"tip\", \"inner\", \"outer\" or \"outermost\""));
-    for wrong in [json!([]), json!([1, 2, 3, 4, 5]), json!([66.0, "x"]), json!(66.0), json!([0.0]), json!([-66.0]), json!(true)] {
-        assert!(with(&|p| p["base"]["jawsChecked"]["readings"] = wrong.clone()).contains("what a caliper read across the chuck's jaws is 1 to 4 numbers of mm over 0, from their tips back"), "{wrong}");
-    }
 }
 
-/// The readings with nothing of what they were read on, and that not whole.
+/// What the fixture has as `jawsChecked`, which an older app wrote.
+fn checked() -> Value {
+    let v28: Value = serde_json::from_str(include_str!("../../../tests/fixtures/project-v28-jaws.json")).unwrap();
+    let checked = v28["project"]["base"]["jawsChecked"].clone();
+    assert_eq!(checked["readings"], json!([66.0]));
+    checked
+}
+
+/// `jawsChecked` as it was written, and in shapes it never had.
+fn in_every_shape() -> Vec<Value> {
+    let mut all = vec![checked(), Value::Null, json!(true), json!("66"), json!(66.0), json!([]), json!([66.0]), json!({}), json!({ "readings": [-1.0, "x"] })];
+    let mut no_jaw = checked();
+    (no_jaw["of"]["jaws"], no_jaw["of"]["heldOn"]) = (json!("none"), json!("middle"));
+    all.push(no_jaw);
+    all
+}
+
+/// An older file's `jawsChecked`, of this bar, of another or no such thing at
+/// all, refuses neither the file nor a step, on any face: the G-code is that of
+/// the file without it, and it is not written back.
 #[test]
-fn a_tick_that_does_not_say_what_it_is_for_is_refused_in_words() {
-    let with = |at: &str, value: Value| {
-        let mut file = file(&sample_with_jaws());
-        *file["project"]["base"]["jawsChecked"].pointer_mut(at).unwrap() = value;
-        refused(&file.to_string())
-    };
-    let words = "what is ticked of the chuck's jaws is \"readings\", what a caliper read across them, and \"of\", the \"jaws\", \"heldOn\", \"bar\" and \"at\" it was read on";
-    let bars = [json!({}), json!(40), json!({ "sides": [40.0] }), json!({ "sides": [40.0, "6"] }), json!({ "diameter": "40" }), json!({ "diameter": 40.0, "sides": [40.0, 6.0] })];
-    let wrong = [("", json!([66.0])), ("", json!(true)), ("", json!({ "readings": [66.0] })), ("/of", json!({})), ("/of/at", Value::Null)];
-    for (at, value) in wrong.into_iter().chain(bars.map(|bar| ("/of/bar", bar))) {
-        assert!(with(at, value.clone()).contains(words), "{at} {value}");
+fn an_older_files_jaws_checked_is_read_past_and_its_steps_are_built() {
+    let v28 = include_str!("../../../tests/fixtures/project-v28-jaws.json");
+    let project = project_from_file_json(v28).unwrap();
+    assert_eq!(refusals(&project, 0), Vec::<String>::new());
+    // The others are refused for their drawn shapes alone, as with no jaw.
+    let mut bare = project.clone();
+    (bare.machine.axis.as_mut().unwrap().jaws, bare.machine.axis.as_mut().unwrap().chuck_diameter) = (Some(SaidJaws::None), Some(50.0));
+    assert!((0..project.steps.len()).all(|at| refusals(&project, at) == refusals(&bare, at)));
+    assert!(v28.contains("jawsChecked") && !project_to_file_json(&project).contains("jawsChecked"));
+    for on in [HeldOn::Tip, HeldOn::Inner, HeldOn::Outer] {
+        let p = jawed(turned_bar(all_round()), on);
+        let gcode = |p: &Project| ["top", "back", "under", "front"].map(|id| build(p, id, Part::Pocket).unwrap().gcode);
+        let without = gcode(&p);
+        for value in in_every_shape() {
+            for version in [28, PROJECT_FORMAT_VERSION] {
+                let mut old = file(&p);
+                old["formatVersion"] = json!(version);
+                let never = project_from_file_json(&old.to_string()).unwrap();
+                old["project"]["base"]["jawsChecked"] = value.clone();
+                let read = project_from_file_json(&old.to_string()).unwrap();
+                assert_eq!((&read.base, &read.machine), (&p.base, &p.machine), "{value}");
+                assert_eq!((&read, project_to_file_json(&read)), (&never, project_to_file_json(&never)));
+                assert!(!project_to_file_json(&read).contains("jawsChecked"));
+            }
+        }
+        let mut old = file(&p);
+        old["project"]["base"]["jawsChecked"] = checked();
+        assert_eq!(gcode(&project_from_file_json(&old.to_string()).unwrap()), without);
     }
-    assert!(with("/of/heldOn", json!("middle")).contains("what of the chuck's jaws holds the bar is"));
-    assert!(with("/of/jaws/thick", json!(0.0)).contains("how thick a jaw is across must be greater than 0"));
 }
 
-/// Neither is said of a stock on the bed.
 #[test]
 fn on_the_bed_no_jaw_holds_the_stock() {
-    for (field, value) in [("heldOn", json!("inner")), ("jawsChecked", json!([66.0]))] {
-        let mut file = file(&board(vec![pocket("a", 0, 1.0)]));
+    let p = board(vec![pocket("a", 0, 1.0)]);
+    let with = |field: &str, value: Value| {
+        let mut file = file(&p);
         file["project"]["base"][field] = value;
-        assert!(refused(&file.to_string()).contains(&format!("the stock is held on the bed: \"{field}\" is said of a bar on the 4th axis alone")));
+        file.to_string()
+    };
+    assert!(refused(&with("heldOn", json!("inner"))).contains("the stock is held on the bed: \"heldOn\" is said of a bar on the 4th axis alone"));
+    for value in in_every_shape() {
+        let read = project_from_file_json(&with("jawsChecked", value)).unwrap();
+        assert_eq!((&read, project_to_file_json(&read)), (&p, project_to_file_json(&p)));
     }
 }

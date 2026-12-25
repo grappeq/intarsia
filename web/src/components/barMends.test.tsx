@@ -20,8 +20,9 @@ const said = {
   faces: ["tip", "inner"],
   startsOn: "tip",
   readings: [32, 46, 64],
-  checked: false,
-  tickedFor: { jaws, heldOn: "tip", bar: { diameter: 20 }, at: 10 },
+  gripsAt: 10,
+  gripped: 10,
+  steps: [{ from: 0, to: 20, inner: 10, outer: 16 }],
   mostIn: null,
   rangeWarning: null,
   chuck: [{ from: 0, to: 8, radius: 16.8 }, { from: 8, to: 15, radius: 23.5 }, { from: 15, to: 20, radius: 32.4 }, { from: 20, to: null, radius: 40 }],
@@ -66,28 +67,16 @@ describe("the bar's panel", () => {
     expect(panel(project({ jaws, farEnd: "chuck" }), said)).toContain("80 between the tips");
   });
 
-  it("makes nothing of an answer for another face: no button, the number and the tick off", () => {
+  it("makes nothing of an answer for another face: no button, and the number off", () => {
     const made = project({ jaws, farEnd: "chuck" }, { inChuck: 12, inFarChuck: 12, heldOn: "inner" });
     const html = panel(made, said);
     expect(html).not.toContain("Put it so");
     expect(html).toMatch(/inputMode="decimal"[^>]*disabled=""/);
-    expect(html).toMatch(/type="checkbox"[^>]*disabled=""/);
     expect(panel({ ...made, base: { ...made.base, heldOn: undefined } }, said)).toContain("Put it so: the bar becomes 136 mm long");
   });
 
   it("says the number between the chucks is missing where only the second chuck's stretch is not said", () => {
     expect(panel(project({ jaws, farEnd: "chuck" }, { inFarChuck: undefined }), said)).toContain("The material between the chucks is not said");
-  });
-
-  it("says why where readings ticked before no longer count", () => {
-    const ticked = { jawsChecked: { readings: [32, 46, 64], of: { jaws, heldOn: "tip" as const, at: 10, bar: { diameter: 20 } } } };
-    expect(panel(project({ jaws, farEnd: "chuck" }, ticked), { ...said, tickedFor: { ...said.tickedFor, at: 9 } })).toContain("The tick was for another jaw, face or bar");
-    // An agent's readings of this very jaw, face and bar that the core does not count: the line says which way they are off.
-    const small = { jawsChecked: { ...ticked.jawsChecked, readings: [27, 46, 64] } };
-    const html = panel(project({ jaws, farEnd: "chuck" }, small), said);
-    expect(html).toContain("The ticked readings are too small for this face");
-    expect(html).not.toContain("another jaw");
-    expect(panel(project({ jaws, farEnd: "chuck" }), said)).toContain("Not ticked: no file for this bar.");
   });
 
   it("draws the line of what is swept from the core's radii, the chuck's body with them", () => {

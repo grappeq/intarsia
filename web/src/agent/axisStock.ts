@@ -1,10 +1,10 @@
 // stock_set for a bar on the 4th axis: the whole change is put together first and checked, then made at once, so that a refusal
 // leaves the project as it was. Free of the window.
 
-import type { JawsTickedFor, Project, ToolLists } from "../core/types";
+import type { Project, ToolLists } from "../core/types";
 import { trimBoard } from "../state/arrange";
 import { axisKept, setSticksOut } from "../state/axis";
-import { HELD_ON, MOST_STEPS } from "../state/axisJaws";
+import { HELD_ON } from "../state/axisJaws";
 import { ROUND_NOT_FITTED } from "../state/axisFit";
 import { emptyDesign, pickedStockColor } from "../state/model";
 import { originOf, originToKeep } from "../state/origin";
@@ -23,28 +23,17 @@ export const AXIS_STOCK_FIELDS: Record<string, Schema> = {
     enum: [...HELD_ON],
     description: "Which face of the chucks' stepped jaws holds the bar: tip (the long end, the usual way in), or with the jaws reversed inner (the riser nearest the jaw's short end), outer (the next one out) or outermost (of a jaw with four steps).",
   },
-  jawsChecked: {
-    type: "array",
-    items: { type: "number", exclusiveMinimum: 0 },
-    minItems: 1,
-    maxItems: MOST_STEPS,
-    nullable: true,
-    description: "What the user read with a caliper across the jaws, mm, from their tips back: only numbers the user gave as read there, never the ones worked out in holding.jaws.readings. They are ticked for the jaw there now, typed or by default, the face and the bar, and any change of those takes them back. null takes them back.",
-  },
 };
 
 /** Whether stock_set's input is for the path that keeps the axis: the project is on it, or the input names something of it. */
 export const touchesAxis = (project: Project, input: Record<string, unknown>): boolean => project.base.held === "axis" || Object.keys(AXIS_STOCK_FIELDS).some((key) => input[key] !== undefined);
 
-/**
- * The project stock_set's input makes of `before`, or why it is not made, in one line. `before` may have no drawing. Readings of the
- * jaws are ticked for `tickedFor`, which is the core's to say of the project so made; without it the bar is left with none ticked.
- */
-export function axisStock(before: Project, input: Record<string, any>, lists: ToolLists, tickedFor?: JawsTickedFor): { project: Project } | { refused: string } {
+/** The project stock_set's input makes of `before`, or why it is not made, in one line. `before` may have no drawing. */
+export function axisStock(before: Project, input: Record<string, any>, lists: ToolLists): { project: Project } | { refused: string } {
   const held = input.held ?? (before.base.held === "axis" ? "axis" : "bed");
   const onBed = held !== "axis";
   const round = !onBed && (input.bar ?? before.base.bar) === "round";
-  const named = ["bar", "diameter", "sticksOut", "tailstock", "inFarChuck", "heldOn", "jawsChecked"].filter((key) => input[key] !== undefined);
+  const named = ["bar", "diameter", "sticksOut", "tailstock", "inFarChuck", "heldOn"].filter((key) => input[key] !== undefined);
   if (onBed && named.length > 0) return { refused: "The stock is held on the bed." };
   if (input.diameter !== undefined && !round) return { refused: "Only a round bar has a diameter." };
   if (round && input.height !== undefined) return { refused: "A round bar's page is as deep as its diameter: give diameter, and leave height out." };
@@ -76,7 +65,6 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     delete base.tailstock;
     delete base.inFarChuck;
     delete base.heldOn;
-    delete base.jawsChecked;
     if (input.origin !== undefined) {
       const kept = originToKeep({ ...originOf(before.base.origin), ...input.origin });
       if (kept) base.origin = kept;
@@ -93,8 +81,6 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     else if (input.inFarChuck !== undefined) base.inFarChuck = input.inFarChuck;
     if (input.heldOn === "tip") delete base.heldOn;
     else if (input.heldOn !== undefined) base.heldOn = input.heldOn;
-    if (input.jawsChecked && tickedFor) base.jawsChecked = { readings: input.jawsChecked, of: tickedFor };
-    else if (input.jawsChecked !== undefined) delete base.jawsChecked;
   }
   let project: Project = { ...before, design: before.design || design.width ? design : before.design, base };
   if (typeof input.sticksOut === "number") {

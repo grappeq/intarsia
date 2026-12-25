@@ -1,9 +1,8 @@
 //! What is said of the chucks' jaws on a bar, in words: what refuses each
 //! step that cuts ([`unsaid`]), and what is warned of ([`range_warning`]).
 
-use super::jaws::{gripped, Range, MOST_UNDER};
-use super::jaws_tick::Stale;
-use super::{far_end, module_of, said, set_on, HeldOn, Readings, TickedFor};
+use super::jaws::{gripped, Range};
+use super::{far_end, module_of, said, set_on, HeldOn};
 use crate::project::Project;
 
 /// What refuses a step that cuts where the chuck is said to have no jaws
@@ -26,27 +25,11 @@ fn way(on: HeldOn) -> &'static str {
     }
 }
 
-/// Readings as they are said: to a hundredth, as a caliper shows.
-fn listed(readings: &Readings) -> String {
-    let said: Vec<String> = readings.list().iter().map(|r| said((r * 100.0).round() / 100.0)).collect();
-    match said.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => said.concat(),
-    }
-}
-
 /// Why no step is cut on the bar of `project` for how its chucks' jaws reach,
-/// in words: how far is not typed, the jaw has no such face, more of the bar is
-/// said to be in them than they let in, or the caliper's readings of them are
-/// not ticked for this very jaw, face and bar. The first of these alone. None on
+/// in words: how far is not typed, the jaw has no such face, or more of the bar
+/// is said to be in them than they let in. The first of these alone. None on
 /// the bed.
 pub(super) fn unsaid(project: &Project) -> Option<String> {
-    not_known(project).or_else(|| not_checked(project))
-}
-
-/// The first of [`unsaid`] that leaves where the jaws reach not known: all of
-/// it but the caliper's tick.
-pub(super) fn not_known(project: &Project) -> Option<String> {
     let bar = project.base.held.bar()?;
     let module = module_of(project);
     let two = far_end::in_two_chucks(project);
@@ -60,7 +43,7 @@ pub(super) fn not_known(project: &Project) -> Option<String> {
     }
     // With no drawing there is no step to refuse.
     gripped(project)?;
-    let Some(set) = set_on(project).filter(|_| TickedFor::now(project).is_some()) else {
+    let Some(set) = set_on(project) else {
         return Some(NO_SUCH_FACE.to_string());
     };
     if let Some(most) = set.most_in {
@@ -76,32 +59,6 @@ pub(super) fn not_known(project: &Project) -> Option<String> {
         }
     }
     None
-}
-
-/// That the caliper's readings are not ticked for this very jaw, face and bar.
-/// None where no jaw stands on the bar.
-fn not_checked(project: &Project) -> Option<String> {
-    let bar = project.base.held.bar()?;
-    let (set, stands) = set_on(project).zip(TickedFor::now(project))?;
-    let now = listed(&set.readings);
-    let Some(ticked) = bar.jaws_checked else {
-        return Some(format!(
-            "The chuck's jaws are not checked on this bar: by the machine's settings a caliper reads no more than {now} mm across them, from their tips back, and not more than {MOST_UNDER} mm under that. Measure them there and tick it. No step is cut on the axis until then."
-        ));
-    };
-    Some(match ticked.stale(&set.readings, &stands)? {
-        Stale::Reads(was) => format!(
-            "The chuck's jaws were checked at {} mm across, and by the machine's settings they are {now} mm across on this bar, from their tips back: measure them there again and tick those. No step is cut on the axis until then.",
-            listed(&was)
-        ),
-        Stale::Another(how) => format!(
-            "The chuck's jaws were checked {how}: check them again. By the machine's settings a caliper reads no more than {now} mm across them on this bar, from their tips back, and not more than {MOST_UNDER} mm under that. It does not show how far a step stands out or how thick a jaw is: measure those with care. No step is cut on the axis until it is ticked again."
-        ),
-        Stale::TooSmall(was) => format!(
-            "The chuck's jaws were checked at {} mm across, and by the machine's settings they are {now} mm across on this bar, from their tips back: more than {MOST_UNDER} mm under is too small for this face of the jaws. Check which face holds the bar, and the jaw's sizes in the machine's settings, then measure there again and tick those. No step is cut on the axis until then.",
-            listed(&was)
-        ),
-    })
 }
 
 /// What is warned of a bar the jaws' face cannot close to, or not open to, by

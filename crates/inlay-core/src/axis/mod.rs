@@ -22,7 +22,8 @@
 //! The chucks' jaws are a staircase ([`Jaws`]) and stand on the bar as the
 //! face says that holds it ([`Set`]): the spindle's housing is kept above them
 //! step by step (`housing_over`), and they are held off the bed. How they are
-//! set is the user's to have checked with a caliper (`jaws_words`).
+//! set is the user's to see to; what is said of it is in `jaws_words`, and the
+//! jaws' steps as a picture draws them in [`jaws_drawn`].
 //!
 //! What a project may not hold is refused as it is read ([`validate`]); what
 //! a step may not do on the axis, or on the bed, is refused of the step
@@ -49,8 +50,8 @@ mod held;
 mod holes;
 mod housing_over;
 mod in_file;
+mod jaw_steps;
 mod jaws;
-mod jaws_tick;
 mod jaws_words;
 mod lock;
 mod module;
@@ -86,8 +87,8 @@ pub use holes::{as_the_step, drilled_on_bar, HoleOnBar};
 pub(crate) use housing_over::HousingOver;
 pub use in_file::InFile;
 pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
-pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep, JawStretch, Jaws, Readings, Set, LEAST_STEPS, MOST_STEPS, SAME_READING};
-pub use jaws_tick::{is_ticked, Ticked, TickedFor};
+pub use jaw_steps::{jaws_drawn, JawBlock, JawsDrawn};
+pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep, JawStretch, Jaws, Readings, Set, LEAST_STEPS, MOST_STEPS};
 pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};
 pub use lock::{cuts_while_turning, not_given_out, TURNING_CUTS_GIVEN_OUT, TURNING_CUT_NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module, HOUSING_LEFT, HOUSING_RIGHT};

@@ -115,13 +115,13 @@ function made(project: Project): AxisResult {
 
 /**
  * Holds the material on the bed or on the axis. To the axis the bar is rectangular, and nothing is said of the jaws or the tailstock;
- * to the bed `bar`, `inChuck`, `tailstock`, `inFarChuck`, `heldOn` and `jawsChecked` are dropped. The page's size stays. Turns are never converted: a list with turns of the
+ * to the bed `bar`, `inChuck`, `tailstock`, `inFarChuck` and `heldOn` are dropped. The page's size stays. Turns are never converted: a list with turns of the
  * other kind is refused.
  */
 export function holdOn(project: Project, held: "bed" | "axis"): AxisResult {
   if ((project.base.held === "axis") === (held === "axis")) return { project };
   if (held === "axis") return made({ ...project, base: { ...project.base, held: "axis" } });
-  const { held: _held, bar: _bar, inChuck: _inChuck, tailstock: _tailstock, inFarChuck: _inFarChuck, heldOn: _heldOn, jawsChecked: _jawsChecked, ...base } = project.base;
+  const { held: _held, bar: _bar, inChuck: _inChuck, tailstock: _tailstock, inFarChuck: _inFarChuck, heldOn: _heldOn, ...base } = project.base;
   return made({ ...project, base });
 }
 
