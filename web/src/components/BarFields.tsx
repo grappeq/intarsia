@@ -16,6 +16,7 @@ import { JawBar, StaleLine } from "./JawFaces";
 import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
+import { ReachLayer, ReachRow, useReachShown } from "./ReachRow";
 import "./barFields.css";
 import "./jaws.css";
 
@@ -150,10 +151,14 @@ const Rect = ({ box, className }: { box: Box; className: string }) => <rect {...
 function BarSide() {
   const held = useMaterialHeld();
   const { project } = useApp();
+  const reach = useReachShown();
   const picture = held && heldPicture(held, project.base.thickness);
   if (!picture) return null;
+  // Here X 0 of the core, the bar's end in the chuck, is where the bar is drawn from, and its height stands for how far across it is.
+  const frame = { originX: picture.bar.x, kx: picture.bar.width / (held.length ?? 1), axisY: PICTURE.axis, ky: picture.bar.height / (held.diameter ?? project.base.thickness), font: 11 };
   const { chuck, jaws, bar, tailstock, secondChuck } = picture;
   return (
+    <>
     <svg className="bar-side" viewBox={`0 0 ${PICTURE.width} ${PICTURE.height}`} role="img" aria-label={barSideLabel(picture)}>
       <Rect box={chuck} className="bar-metal" />
       <Rect box={jaws} className="bar-metal" />
@@ -182,6 +187,7 @@ function BarSide() {
           </text>
         </>
       )}
+      <ReachLayer shown={reach} frame={frame} />
       <line x1={10} y1={PICTURE.axis} x2={PICTURE.width - 10} y2={PICTURE.axis} className="bar-axis" />
       <text x={chuck.x + chuck.width / 2} y={22} textAnchor="middle">
         chuck
@@ -205,6 +211,8 @@ function BarSide() {
         </g>
       ))}
     </svg>
+    <ReachRow shown={reach} />
+    </>
   );
 }
 

@@ -108,6 +108,7 @@ import { ShortOfNote } from "./AfterNotes";
 import { withTabsWay, type TabsWay } from "../state/tabPlaces";
 import type { HelpTopic } from "./help";
 import { OriginField } from "./OriginField";
+import { noteStepOpen } from "../state/reachBit";
 import { BarBelow, BarSizes, HeldFields } from "./BarFields";
 import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
@@ -146,6 +147,11 @@ export function DesignPanel({ design }: { design: Design }) {
   const { project, importReport, activeStepId, arranging, panelPage } = useApp();
   const dispatch = useDispatch();
   const active = project.steps.find((j) => j.id === activeStepId);
+  // The bar's picture shows the reach of the step last open's tool.
+  const openStep = active?.id;
+  useEffect(() => {
+    if (openStep) noteStepOpen(project.id, openStep);
+  }, [project.id, openStep]);
   const page: PanelPage = project.steps.length > 0 ? panelPage : "list";
   const setPage = (to: PanelPage) => dispatch({ type: "setPanelPage", page: to });
 

@@ -1853,6 +1853,14 @@ grip; a bar newly put on the axis starts on the only one that can hold it, else 
 them stand the caliper's readings with their tick, and the bar in the jaws drawn to scale, with the
 walls at the jaws' tips and the line of what the jaws and the chuck sweep.
 
+**How deep a bit cuts.** Under the bar's picture, **Show the reach of** picks one of the project's
+bits; it starts as the first tool of the step last open, else none. The picture then shades, from the
+top of the bar down, how deep that bit cuts along the bar, with a number on each stretch, mm, and
+**no cut** where no tool goes. The line under it says the depth in the middle and beside the jaws,
+and how far the bit must stick out to reach the axis everywhere. The depths are counted with the bit
+as far out as a file on this bar lets it (the line says how far), over the bar as no step has cut it.
+The line also says where the cutting edges are what ends a depth, or that their length is not typed.
+
 A change of the machine changes no bar. Where a bar no longer fits it (the far end changed, the
 jaws removed or changed), its panel says so in a line with a button that puts it right and says how
 long that leaves the bar; typing the shown number again does it too.

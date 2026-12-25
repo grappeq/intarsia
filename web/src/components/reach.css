@@ -1,0 +1,39 @@
+/* The reach of one bit over the bar's side picture, and the row that picks it. */
+.reach-layer rect.reach {
+  fill: var(--accent);
+  fill-opacity: 0.45;
+}
+.reach-layer rect.nocut {
+  fill: var(--danger);
+  fill-opacity: 0.3;
+}
+.reach-layer line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+/* The words stand on the material and the jaws' colours: a rim of the panel's own keeps them readable, light and dark. */
+.reach-layer text,
+.bar-side .reach-layer text {
+  fill: var(--text);
+  font-weight: 600;
+  stroke: var(--surface);
+  paint-order: stroke;
+}
+.reach-pick {
+  padding: 0 12px;
+}
+.reach-pick select {
+  max-width: 100%;
+}
+.reach-line {
+  margin: 2px 0 8px;
+}
+.jaw-legend i.reach {
+  background: var(--accent);
+  opacity: 0.45;
+}
+.jaw-legend i.nocut {
+  background: var(--danger);
+  opacity: 0.3;
+}

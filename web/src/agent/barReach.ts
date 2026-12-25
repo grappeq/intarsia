@@ -2,8 +2,7 @@
 // step's file is refused by. No window here.
 
 import { core } from "../core/client";
-import type { ReachAsk } from "../core/types";
-import { barAngle } from "../state/axisTurn";
+import { reachAsk } from "../state/reachBit";
 import { resolveTool, stepToolIds } from "../state/model";
 import { coreWords, isOnAxis } from "./axis";
 import type { Command } from "./commands";
@@ -38,16 +37,7 @@ export function barReachCommand(refuse: (code: "not_found" | "failed", text: str
       if (!toolId) throw refuse("failed", "Say which tool: toolId, or stepId of a step that has its tools.");
       const tool = resolveTool(toolId, host.state().tools, project);
       if (!tool) throw refuse("not_found", `There is no tool "${toolId}". tools_list lists them.`);
-      // Only a step's own number: the core finds the tool's row itself.
-      const pass = step?.cutOverrides?.[toolId]?.stepdown;
-      const ask: ReachAsk = {
-        tool,
-        angle: input.angle ?? (step ? barAngle(project.steps, at) : 0),
-        ...(input.stickOut !== undefined ? { stickOut: input.stickOut } : {}),
-        ...(step?.setup ? { safeHeight: step.setup.safeHeight } : {}),
-        ...(pass !== undefined ? { pass } : {}),
-        ...(input.spots ? { spots: input.spots } : {}),
-      };
+      const ask = reachAsk(project, tool, at, { angle: input.angle, stickOut: input.stickOut, spots: input.spots });
       try {
         const got = await core.call("reachOnBar", project, ask);
         if (!got) throw new Error("There is no drawing to say how long the bar is.");
