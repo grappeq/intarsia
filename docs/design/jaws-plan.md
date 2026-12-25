@@ -69,8 +69,10 @@ move to the back are in `setups-plan.md`.
   depth there; none where the collet would pass the tips. It asks the same check a
   step's file is refused by and copies none of it.
   Built: `axis/reach.rs`, `reachOnBar` for the page and `bar_reach` for an agent. The
-  collet and the housing are counted over the bar as nothing has cut it yet; how long the
-  cutting edges are does not bound the depth.
+  collet and the housing are counted over the bar as nothing has cut it yet. How far they let
+  the tip go is `deepest`; how deep the tool cuts, no more than its cutting edges are long, is
+  `cuts`, with what ends it (`boundBy`). A place and a depth are answered with the lines a step
+  is refused in, those for how deep it goes among them.
 - **J3.** The machine's panel in four groups: the module with the far end's choice; the
   chucks' jaws, or what each chuck sweeps where no jaw is typed; the spindle with the
   housing's two sides; heights and the back. Limits and the A axis are folded away. The

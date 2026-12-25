@@ -1253,6 +1253,8 @@ export interface ReachAsk {
   angle?: number;
   /** The step's safe height; else the project's. */
   safeHeight?: number;
+  /** How deep the step goes at a time, where it changes the tool's row; else the deepest row for the bar's material. Only for an end mill wider than the collet. */
+  pass?: number;
   spots?: ReachSpot[];
 }
 
@@ -1261,7 +1263,7 @@ export interface ReachSpot {
   from: number;
   /** Else `from`. */
   to?: number;
-  /** And across it, from the front of the page the bar is cut on there; else the bar's middle, which asks the most. */
+  /** And across it, from the front of the page the bar is cut on there; else the bar's middle, with the material beside it as high as the bar is anywhere, which asks the most. */
   across?: [number, number];
   depth: number;
 }
@@ -1270,8 +1272,12 @@ export interface ReachSpot {
 export interface ReachStretch {
   from: number;
   to: number;
-  /** The deepest cut below the top of the bar as it lies: never past the axis, 0 where the bit reaches none of the bar, null where no tool goes. */
+  /** How far below the top of the bar as it lies the collet and the housing let the tip go: never past the axis, 0 where the bit reaches none of the bar, null where no tool goes. Not how deep the tool cuts. */
   deepest: number | null;
+  /** How deep the tool cuts there: `deepest`, or no more than its cutting edges are long, where that is known. */
+  cuts: number | null;
+  /** What `cuts` ends at. */
+  boundBy: "axis" | "collet" | "housing" | "zTravel" | "cuttingLength" | "shank" | null;
   /** How far the bit must stick out to reach the axis here; null where no tool goes. */
   toTheAxis: number | null;
   /** The line where no tool goes. */
@@ -1282,24 +1288,26 @@ export interface ReachStretch {
 export interface AtReachSpot {
   /** How far the bit must stick out; null where no tool goes. */
   stickOut: number | null;
-  /** The lines a step that makes the cut is refused in, with the bit as long as it is; empty where it is not. */
+  /** The lines a step that makes the cut is refused in for how deep it goes and what it comes too near, with the bit as long as it is; empty where it is not. */
   refused: string[];
-  /** The line is of the collet or the housing over the bar itself: so where no step before cut the bar there. */
+  /** The lines are of the collet, the housing or the shank against the bar itself: so where no step before cut the bar there. */
   uncutBar: boolean;
 }
 
 /** How deep a bit reaches along the bar (`reachOnBar`), mm. */
 export interface BarReach {
-  /** Why no step is cut on the bar at all, or that the bit cannot stick out so far; null where neither is so. */
+  /** Why no step is cut on the bar at all, and that the bit cannot stick out so far; null where neither is so. */
   refused: string | null;
   /** How deep the axis is below the top of the bar as it lies. */
   axisDepth: number;
-  /** How far the bit sticks out here, and the least and the most any file on this bar lets it. */
+  /** How far the bit sticks out here (as near to what was asked as it can), and the least and the most any file on this bar lets it. */
   stickOut: number | null;
   least: number | null;
   most: number | null;
   /** How far it must stick out to reach the axis everywhere a tool may go. */
   toTheAxis: number | null;
+  /** How deep the tool's cutting edges let it cut from the top of the bar; null where it is not known. */
+  cuttingLength: number | null;
   /** From the first chuck's jaws' tips to what holds the far end, or to the bar's free end; empty where they cannot be told. */
   stretches: ReachStretch[];
   /** For each of the asked `spots`. */

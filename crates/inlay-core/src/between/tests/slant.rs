@@ -205,7 +205,7 @@ fn a_list_with_a_slant_says_in_a_line_what_it_does_not_say() {
         assert_eq!(serde_json::to_value(turned).unwrap()["betweenUnsaid"], "hasSlant");
         assert!(turned.left_between.is_none() && turned.still_joined.is_none());
         assert_eq!(turned.not_checked_on, [3]);
-        assert_eq!(turned.not_said, ["What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 3.", NOT_SAID]);
+        assert_eq!(turned.not_said, ["What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made: side 3.", NOT_SAID]);
         let side = serde_json::to_value(&turned.sides[2]).unwrap();
         assert_eq!((&side["face"], &side["angle"], &side["notChecked"]), (&serde_json::Value::Null, &serde_json::json!(30), &serde_json::json!(true)));
         assert!(side.get("end").is_none() && side["tied"].is_null() && side["drawn"].is_null());
@@ -215,8 +215,8 @@ fn a_list_with_a_slant_says_in_a_line_what_it_does_not_say() {
         assert!(t.snapshots.iter().all(|shot| shot.against_kinds.iter().all(|kind| kind & THIN_BETWEEN == 0)));
     }
     // Of many sides how many there are, not their numbers.
-    assert_eq!(crate::between::slant::not_checked(&[2, 3, 4, 5]).unwrap(), "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: side 2, side 3, side 4, side 5.");
-    assert_eq!(crate::between::slant::not_checked(&(2..38).collect::<Vec<_>>()).unwrap(), "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: 36 sides.");
+    assert_eq!(crate::between::slant::not_checked(&[2, 3, 4, 5]).unwrap(), "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made: side 2, side 3, side 4, side 5.");
+    assert_eq!(crate::between::slant::not_checked(&(2..38).collect::<Vec<_>>()).unwrap(), "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made: 36 sides.");
     assert_eq!(crate::between::slant::not_checked(&[]), None);
 }
 

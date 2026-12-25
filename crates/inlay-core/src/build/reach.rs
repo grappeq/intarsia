@@ -74,7 +74,7 @@ pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
 
 /// How far beside a band the wood counts for how deep a bit reaches into it,
 /// mm, or two cells of the stock's grid where those are wider.
-const BESIDE_A_BAND: f64 = 0.5;
+pub(super) const BESIDE_A_BAND: f64 = 0.5;
 
 /// What stands above this over a depth, mm, stands above it: less is what
 /// the stock's heights are rounded by.
@@ -324,7 +324,7 @@ impl<'a> Reach<'a> {
 
 /// Why `tool` is too short for a cut `depth` mm deep: the wood beside it stands
 /// from `from`, so that it reaches only to `reach`.
-fn reaches_only(tool: &Tool, depth: f64, reach: f64, from: f64) -> String {
+pub(super) fn reaches_only(tool: &Tool, depth: f64, reach: f64, from: f64) -> String {
     format!(
         "The cut goes {} mm deep, but \"{}\" reaches only {} mm there: the material beside it stands from {} mm.",
         num(depth),
@@ -614,7 +614,7 @@ fn shank_aside(tool: &Tool) -> Option<(f64, f64)> {
 /// Whether a bit that is `short` by so much, mm, of wood that stands from
 /// `from`, is too short: from the surface, to the hair, as where the stock is
 /// not known.
-fn lacks(short: f64, from: f64) -> bool {
+pub(super) fn lacks(short: f64, from: f64) -> bool {
     short > if from > 0.0 { REACH_SLACK } else { 0.0 }
 }
 

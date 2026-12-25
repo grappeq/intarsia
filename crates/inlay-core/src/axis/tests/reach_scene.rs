@@ -17,6 +17,7 @@ use super::second_chuck::in_second;
 use super::*;
 use crate::build::{build, preview, Part};
 use crate::sim::ProblemKind;
+use crate::timeline::timeline;
 
 pub(super) const LONG: f64 = 160.0;
 /// How much of the bar each chuck holds.
@@ -115,7 +116,7 @@ pub(super) fn cut(p: &Project, lies: Lies, [from, to]: [f64; 2], depth: f64) -> 
 }
 
 pub(super) fn ask(p: &Project, degrees: f64) -> ReachAsk {
-    ReachAsk { tool: p.tools[0].clone(), stick_out: None, angle: Angle::of(degrees).unwrap(), safe_height: None }
+    ReachAsk { tool: p.tools[0].clone(), stick_out: None, angle: Angle::of(degrees).unwrap(), safe_height: None, pass: None }
 }
 
 pub(super) fn spot([from, to]: [f64; 2], depth: f64) -> Spot {
@@ -132,6 +133,19 @@ pub(super) fn step_says(p: &Project) -> Vec<String> {
             problems.into_iter().filter(|problem| problem.kind == ProblemKind::StickOut).map(|problem| problem.message).collect()
         }
     }
+}
+
+/// As [`step_says`], of the step in the list, on the bar as it stands there and
+/// as it is round: what the page has of it. With how far its bit must stick out
+/// by its file, where it has one.
+pub(super) fn list_says(p: &Project) -> (Vec<String>, Option<f64>) {
+    let t = timeline(p).unwrap();
+    let least = t.files[0].built.as_ref().and_then(|built| built.stick_out[0].least);
+    if !t.steps[1].errors.is_empty() {
+        return (t.steps[1].errors.clone(), None);
+    }
+    let of_the_bit = |kind: ProblemKind| matches!(kind, ProblemKind::StickOut | ProblemKind::Shank | ProblemKind::Flutes);
+    (t.steps[1].problems.iter().filter(|problem| of_the_bit(problem.kind)).map(|problem| problem.message.clone()).collect(), least)
 }
 
 /// The deepest cut the reach gives the bit's middle from `from` to `to`; None

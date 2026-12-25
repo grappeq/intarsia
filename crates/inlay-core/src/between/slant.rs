@@ -15,7 +15,7 @@ pub const NOT_SAID: &str = "What is left between the sides, what still joins and
 pub const OWN_TABS: &str = "Its tabs are not checked: the list turns the bar to a slant.";
 
 /// What a part says of the sides at a slant it was not checked on.
-pub const NOT_CHECKED: &str = "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand";
+pub const NOT_CHECKED: &str = "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made";
 
 /// The most sides named one by one; of more, how many there are.
 const MOST_NAMED: usize = 4;

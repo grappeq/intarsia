@@ -52,8 +52,11 @@ mod facing;
 pub use self::facing::*;
 mod reach;
 pub use self::reach::*;
+mod too_deep;
+pub(crate) use self::too_deep::{cutting_length, of_a_cut};
 mod down_to_part;
 mod in_the_bar;
+pub(crate) use self::in_the_bar::{goes_through, right_through};
 mod kept_off;
 pub(crate) use self::kept_off::kept_off;
 use self::down_to_part::*;
@@ -905,24 +908,11 @@ pub(crate) fn build_lying(
             _ => None,
         };
         errors.push(match part {
-            _ if plain => format!(
-                "The cut is {} mm deep but the stock is only {} mm thick.{}",
-                num(depth),
-                num(thickness),
-                match v_bit.and_then(|tool| Some((tool, groove_kind(tool.kind)?.1))) {
-                    Some((tool, kind)) => format!(
-                        " \"{}\" is {kind}, which does not cut through the stock: make the cut shallower.",
-                        tool.name
-                    ),
-                    None if matches!(
-                        &step.task,
-                        Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. }
-                    ) =>
-                    {
-                        " To cut right through, choose \"through the stock\".".into()
-                    }
-                    None => String::new(),
-                }
+            _ if plain => too_deep::past_the_stock(
+                depth,
+                thickness,
+                v_bit,
+                matches!(&step.task, Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. }),
             ),
             Part::Pocket => format!(
                 "The pocket is {} mm deep but the stock is only {} mm thick.",

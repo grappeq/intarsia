@@ -15,9 +15,14 @@ use crate::build::{build, Part};
 const OFF: f64 = 6.0;
 
 /// Along the whole of a bar at three stick-outs: the stretches lie end to end,
-/// and a cut on each place of a grid is built and refused as they say. What
-/// the edge of a plain cylinder asks falls away over the 2 mm kept round it:
-/// the stretch says the most of it, so that what is deeper there `may` be cut.
+/// and a cut on each place of a grid is built and refused as they say.
+///
+/// One thing is exempt from "0.1 deeper is refused": a cut on the 2 mm along the
+/// bar in which the housing is off the end of a plain cylinder by less than is
+/// kept, with no jaw typed. What is kept is there a rounding of the cylinder's
+/// edge, that falls away over those 2, and the stretch says the most of it: what
+/// is deeper `may` be cut. With jaws typed what is kept is square, and nothing is
+/// exempt.
 fn as_the_steps_are(lies: Lies, far: Far, on: Option<HeldOn>) {
     let (held, mut seen) = (held(on), [0; 3]);
     for out in OUTS {
@@ -51,8 +56,10 @@ fn as_the_steps_are(lies: Lies, far: Far, on: Option<HeldOn>) {
                     assert_eq!(says(deep - 0.05), Vec::<String>::new(), "{at}: {deep}");
                 }
                 if deep < lies.axis() {
-                    let edge = |x: f64| got.stretches.iter().any(|one| (one.from - x).abs() < 3.4 || (one.to - x).abs() < 3.4);
-                    let may = on.is_none() && (edge(way[0]) || edge(way[1]));
+                    // The housing's 30 to the left, and 40 to the right.
+                    let on_the_edge = |off: f64, reach: f64| off > reach && off < reach + 2.0;
+                    let far_edge = far != Far::Free && on_the_edge(end - way[1], 40.0);
+                    let may = on.is_none() && (on_the_edge(way[0] - held[0], 30.0) || far_edge);
                     assert!(may || !says(deep + 0.1).is_empty(), "{at}: {deep}");
                     seen[1] += 1;
                 } else {
@@ -189,7 +196,14 @@ fn with_the_jaws_not_ticked_the_stretches_stand_beside_the_line() {
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
     assert_eq!(got.refused, step_says(&p).pop());
     assert!(got.refused.as_ref().unwrap().contains("are not checked on this bar"));
+    let got_line = got.refused.clone().unwrap();
     assert_eq!(Reach { refused: None, ..got }, ticked);
+    // Nor can the bit stick out so far: both are said, and how deep it gets as
+    // far out as it can.
+    let far = reach(&p, &ReachAsk { stick_out: Some(200.0), ..ask(&p, 0.0) }).unwrap();
+    let name = &p.tools[0].name;
+    assert_eq!(far.refused, Some(format!("{} \"{name}\" cannot stick out 200 mm in a file on this bar: from 0 to 30 mm.", got_line)));
+    assert_eq!(Reach { refused: None, ..far }, ticked);
     // On a step the jaw has not, there is nothing to count from.
     p.base.held.bar_mut().unwrap().held_on = HeldOn::Outermost;
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
@@ -198,7 +212,8 @@ fn with_the_jaws_not_ticked_the_stretches_stand_beside_the_line() {
 
 /// The stick-out asked for stands in the place of the bit's most: as deep as
 /// with a bit that can stick out no more. Past what the machine lifts, or with
-/// the cutting edges in the collet, there is no file and no stretch.
+/// the cutting edges in the collet, there is no file: that is said, and the
+/// stretches are those of the nearest it can.
 #[test]
 fn a_stick_out_is_asked_within_what_the_machine_lets_it() {
     let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 60.0);
@@ -220,13 +235,40 @@ fn a_stick_out_is_asked_within_what_the_machine_lets_it() {
     for wrong in [11.9, 51.6, 200.0] {
         let got = at(Some(wrong));
         assert_eq!(got.refused, Some(format!("\"{name}\" cannot stick out {wrong} mm in a file on this bar: from 12 to 51.57 mm.")));
-        assert_eq!((got.stretches.len(), got.to_the_axis), (0, whole.to_the_axis));
+        let nearest = if wrong < 12.0 { 12.0 } else { 51.57 };
+        assert_eq!(Reach { refused: None, ..got }, at(Some(nearest)));
     }
     // A safe height of the step's own lifts it further.
     let high = reach(&p, &ReachAsk { safe_height: Some(9.0), ..ask(&p, 0.0) }).unwrap();
     assert_eq!(high.most, Some(47.57));
     p.setup.safe_height = 9.0;
     assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, high.most);
+}
+
+/// Where the back is not typed no step is cut, and the stretches, which do not
+/// hang on it, are there: of a tool of no known length as well, which can stick
+/// out as far as Z lifts it.
+#[test]
+fn with_no_back_typed_or_no_length_the_stretches_are_there() {
+    let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
+    let whole = reach(&p, &ask(&p, 0.0)).unwrap();
+    p.machine.axis.as_mut().unwrap().back_y = None;
+    let got = reach(&p, &ask(&p, 0.0)).unwrap();
+    assert_eq!((got.refused.as_deref(), step_says(&p)), (Some(BACK_Y), vec![BACK_Y.to_string()]));
+    assert!(got.stretches.len() > 3);
+    assert_eq!(Reach { refused: None, ..got }, whole);
+    let at = at_a_spot(&p, &ask(&p, 0.0), super::reach_scene::spot([60.0, 61.0], 2.0)).unwrap();
+    assert_eq!((at.refused, at.stick_out.is_some(), at.uncut_bar), (vec![BACK_Y.to_string()], true, false));
+
+    let mut p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
+    p.tools[0].length = None;
+    let got = reach(&p, &ask(&p, 0.0)).unwrap();
+    // It travels 5 over the 23.427 the bar sweeps, under the 120 of the collet.
+    assert_eq!((&got.refused, got.stick_out, got.most), (&None, Some(91.57), Some(91.57)));
+    assert_eq!(build(&p, "cut", Part::Pocket).unwrap().stick_out[0].most, got.most);
+    assert!(got.stretches.iter().filter(|one| one.why.is_none()).all(|one| one.deepest == Some(8.01) && one.bound_by == Some(BoundBy::Axis)), "{got:?}");
+    let at_30 = reach(&p, &ReachAsk { stick_out: Some(30.0), ..ask(&p, 0.0) }).unwrap();
+    assert_eq!(at_30.stretches, whole.stretches);
 }
 
 /// The axis so little under the top of Z that the housing on the way to the

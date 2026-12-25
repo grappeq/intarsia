@@ -13,8 +13,11 @@
 //! edge off: the words then name what is typed for the ring.
 
 use super::Built;
+use crate::axis::Slanted;
+use crate::gcode::Segment;
 use crate::geom::{Point, Region};
 use crate::project::{FeatureKind, Project, Task};
+use crate::toolpath::ProgramTool;
 
 /// Material thinner than this left under a cut is none, mm.
 const NONE_LEFT: f64 = 0.01;
@@ -46,8 +49,24 @@ pub(super) fn refusal(project: &Project, index: usize, built: &Built) -> Option<
     // Past the part, where there is a bar: beside it and past its ends is air.
     let in_the_waste = |p: Point| p[0] > 0.0 && p[0] < design.width && bar.thick_at(p[1] - across) > NONE_LEFT;
     // Whether a cut goes through the bar at a place that `counts`.
-    let through = |counts: &dyn Fn(Point) -> bool| built.interpreted.segments.iter().filter(|s| !s.rapid).any(|s| {
-        let Some(tool) = built.program.tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
+    let through = |counts: &dyn Fn(Point) -> bool| goes_through(&bar, [across, high], &built.interpreted.segments, &built.program.tools, counts);
+    if through(&on_the_part) {
+        return Some(right_through(&bar));
+    }
+    (within.is_some() && through(&in_the_waste)).then(|| {
+        format!(
+            "Round the part this cut would go right through the bar, which is thin towards its edge with the bar turned to {}. That is not built yet: type less for Clear round the part, or move the part further from the bar's edge.",
+            bar.angle()
+        )
+    })
+}
+
+/// Whether a cut among `segments`, made by `tools`, goes through the bar as it
+/// lies at a slant at a place that `counts`. Half of how wide it is seen and of
+/// how high it lies are `across` and `high`, mm.
+pub(crate) fn goes_through(bar: &Slanted, [across, high]: [f64; 2], segments: &[Segment], tools: &[ProgramTool], counts: &dyn Fn(Point) -> bool) -> bool {
+    segments.iter().filter(|s| !s.rapid).any(|s| {
+        let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {
             return true;
         };
         // The underside bows down between its edges, so that the lowest a
@@ -69,17 +88,13 @@ pub(super) fn refusal(project: &Project, index: usize, built: &Built) -> Option<
                 })
             })
         })
-    });
-    if through(&on_the_part) {
-        return Some(format!(
-            "This cut would go right through the bar. That is not built yet with the bar turned to {}: type a depth that ends inside the bar, or cut it with the bar at 0°, 90°, 180° or 270°.",
-            bar.angle()
-        ));
-    }
-    (within.is_some() && through(&in_the_waste)).then(|| {
-        format!(
-            "Round the part this cut would go right through the bar, which is thin towards its edge with the bar turned to {}. That is not built yet: type less for Clear round the part, or move the part further from the bar's edge.",
-            bar.angle()
-        )
     })
+}
+
+/// What is said of a cut that does.
+pub(crate) fn right_through(bar: &Slanted) -> String {
+    format!(
+        "This cut would go right through the bar. That is not built yet with the bar turned to {}: type a depth that ends inside the bar, or cut it with the bar at 0°, 90°, 180° or 270°.",
+        bar.angle()
+    )
 }

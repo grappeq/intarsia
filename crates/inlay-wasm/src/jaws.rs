@@ -15,7 +15,6 @@ use wasm_bindgen::prelude::*;
 /// `inner`, `outer` or `outermost` reversed on a riser, and `faces` those the
 /// typed jaw has, in that order. `startsOn` is offered for the page to start a
 /// bar newly put on the axis on: the only one whose range holds it, else `tip`.
-/// Nothing uses it yet.
 /// `readings` is what a caliper reads across the jaws, mm, a number for each
 /// stretch from the tips back, to the thousandth, and `checked` whether the
 /// ones the bar says were ticked are those, and were ticked for this very jaw,

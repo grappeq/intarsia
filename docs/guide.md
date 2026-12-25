@@ -1998,8 +1998,11 @@ sizes, the collet's width and height (`holderDiameter`, `holderHeight`), the hou
 (`spindleLeft`, `spindleRight`); the page asks you to allow a change. The jaws are `jaws` of `axis`,
 as `{ steps: [{ wide, out }], thick }`, with `jawsFrom` and `jawsTo`; `holding.jaws` of `project_get`
 says how they stand on the bar and what a caliper should read. `bar_reach` says
-how deep a tool reaches at each place along the bar, how far to stick it out to reach the axis, and for
-a cut at a place the line its step would be refused in. `gcode_export`
+how deep a tool cuts at each place along the bar (`cuts`), what ends that (`boundBy`), how far to stick
+it out to reach the axis, and for a cut at a place the lines its step would be refused in for how deep
+it goes and what it comes too near. `deepest` beside `cuts` is only how far the collet and the housing
+let the tip go. Off the middle of a round bar, and at a slant, give a cut its `across`: without it the
+bar is taken to be as high there as it is anywhere. `gcode_export`
 writes nothing and lists each file in `notGivenOut` with the line, its steps and the angles it turns
 to.
 

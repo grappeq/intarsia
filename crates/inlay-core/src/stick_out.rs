@@ -241,7 +241,7 @@ fn bounds(machine: &Machine, tool: &Tool, heights: Option<(Tip, Tip)>, holder: O
 const SLACK: f64 = 1e-4;
 
 /// A length rounded up to `1 / per_mm` mm, past the [`SLACK`].
-fn ceil_to(v: f64, per_mm: f64) -> f64 {
+pub(crate) fn ceil_to(v: f64, per_mm: f64) -> f64 {
     ((v - SLACK) * per_mm).ceil() / per_mm
 }
 
