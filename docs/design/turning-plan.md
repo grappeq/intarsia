@@ -531,8 +531,8 @@ they were asked.
 
 # 8b: a profile turned with a flat end mill
 
-**Designed on 2026-12-25, nothing built.** Written from the code at `40de02fd`. The owner's
-word is asked on three choices ([Open, for the owner: 8b](#open-for-the-owner-8b)).
+**Designed on 2026-12-25, nothing built.** Written from the code at `40de02fd`. The owner
+took all three choices as recommended that day ([Open, for the owner: 8b](#open-for-the-owner-8b)).
 The numbers below are worked out from the geometry, for a mill of 3.175 mm unless said
 otherwise. **None is tried on the machine**, and no file of it is given out: the lock stays
 as it is.
@@ -544,7 +544,7 @@ place along it. The **low end** is the one in the chuck, the **free end** the ot
 
 - **The profile** (`Task::Lathe`, `lathe` in the file): a part's outline, roughed and
   finished.
-- **Parting off** (`Task::PartOff`, `part_off`): the slot at the part's low end. Proposed as
+- **Parting off** (`Task::PartOff`, `part_off`): the slot at the part's low end. It is
   a step of its own (choice 2): flats at locked angles and 8c's grooves are cut between the
   two, while the bar still holds the part.
 - `Task::Turn` is the bar turned by itself, so neither is called a turn, in the code or on
@@ -618,7 +618,7 @@ axis, the mill leaves at `d` along the bar from its middle the radius
 | A cone or a dome | Steps like a stair: 0.04 mm a turn at 45° for a ridge of 0.02 | 0.13 to 0.27 mm a turn at 45° | 0.50 mm a turn at any slope |
 | Room | None needed | None needed | The mill must reach down past the axis with the collet over the bar |
 
-**Recommended: the rim over the axis for all cuts, and onto the axis only to square up a
+**The owner's choice: the rim over the axis for all cuts, and onto the axis only to square up a
 corner.**
 
 - **Which side**: the one the top of the bar moves towards. The bar then meets the mill's
@@ -865,6 +865,10 @@ After 8a's six, on scrap, each a light cut:
 - **How long a file takes** against what the app says: many short lines on a slope, under `G93`.
 
 ## Open, for the owner: 8b
+
+**Decided by the owner on 2026-12-25: all three as recommended** (1B, 2B and 3A on the page of
+pictures, <https://claude.ai/artifact/3taQEEU2C45aTbR8kMWH3a>). Nothing under "Decided here" was
+objected to. The questions stay as they were asked.
 
 1. **Where the mill stands across the bar**: its middle over the axis; **its rim over the axis,
    and onto it only to square up corners (recommended)**; or beside the bar?
