@@ -444,7 +444,9 @@ Added to the tries of the setups plan, after its five, all in air first:
 
 ## Open, for the owner
 
-One line each, with what is recommended. Nothing is built before these are answered.
+**Decided by the owner on 2026-12-25: all nine as recommended**, after a page of
+pictures (<https://claude.ai/artifact/5Q7vWyZ5CGnfJthK8UbUrv>). The questions stay as
+they were asked.
 
 1. **How the file says the feed of a cut with an A**: by time, `G93`, for each step that
    cuts while turning (recommended), or by the firmware's own reckoning under `G94`?
