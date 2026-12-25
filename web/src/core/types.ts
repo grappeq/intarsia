@@ -1226,7 +1226,7 @@ export interface JawsOnBar {
   heldOn: HeldOn;
   /** The faces the typed jaw has. */
   faces: HeldOn[];
-  /** Offered for the page to start a bar newly put on the axis on: nothing uses it yet. */
+  /** The face a bar newly put on the axis starts on: the page and stock_set take it. */
   startsOn: HeldOn;
   /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
   readings: number[] | null;
