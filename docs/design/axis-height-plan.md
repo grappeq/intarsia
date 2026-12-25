@@ -9,6 +9,21 @@ The number is `machine.axis.axisBelowTop`: how far the 4th axis lies below the f
 bottom of the collet with Z fully up. It has no default, it is hard to measure, and
 today no step is cut on the axis until it is typed.
 
+## Decided by the owner on 2026-12-25
+
+1. **The file's order is changed** as "The file's order" below has it: after a change the
+   height of travel is named behind the module, before the tool comes forward. The owner
+   holds that a tool on its way back has been cutting and is short enough: it goes back
+   at the height of travel it cut at, and is lifted behind the module.
+2. **The number goes altogether**, the row in the settings with it: not kept as optional.
+   Checks 2 and 3 are then the machine's limit alone. Where "The number afterwards"
+   below says "proposed", this stands in its place: the key `axis.axisBelowTop` is still
+   read from a file that has it, and is not written.
+3. **Open: check 6**, the bar and the jaws against the bed. With the number gone it is
+   dropped, or reads a new optional number, how high the axis stands over the bed. Put
+   to the owner, not answered. Until it is, slice 2 leaves `over_bed.rs` reading the
+   key as it does.
+
 ## What the number does today
 
 It sets no depth. Z0 of a file is the axis, put there by the Controller's Z probe on the
