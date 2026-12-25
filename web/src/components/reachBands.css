@@ -1,16 +1,12 @@
 /* The reach over the flat drawing of a bar: the switch with its line, the bands, and the shapes refused where they lie. */
 .reach-switch {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
   max-width: 100%;
 }
 .reach-switch .picking-for {
   flex-wrap: wrap;
 }
 .reach-switch select {
-  max-width: 14em;
+  max-width: 11em;
   font-size: 12px;
 }
 .reach-tool {
@@ -20,7 +16,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.reach-told {
+.canvas-wrap > .reach-told {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
   margin: 0;
   padding: 3px 8px;
   max-width: min(100%, 34em);
@@ -29,6 +29,14 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
+}
+/* Above the lines that stand at the foot already. */
+.canvas-wrap > .canvas-readout ~ .reach-told,
+.canvas-wrap > .canvas-side-note ~ .reach-told {
+  bottom: 30px;
+}
+.canvas-wrap > .canvas-readout ~ .canvas-side-note ~ .reach-told {
+  bottom: 60px;
 }
 .reach-told p {
   margin: 0;
@@ -61,10 +69,10 @@
   font-weight: 500;
   fill: var(--muted);
 }
+/* A red of its own, the material being light in the dark theme too. Whole, so that it is told from the dashed outline of the open step's own shapes under it. */
 .canvas .reach-refused {
   fill: none;
-  stroke: var(--danger);
-  stroke-width: 2.5px;
-  stroke-dasharray: 6 4;
+  stroke: #b00020;
+  stroke-width: 3px;
   vector-effect: non-scaling-stroke;
 }

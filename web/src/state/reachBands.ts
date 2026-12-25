@@ -254,7 +254,7 @@ export function said(reach: BarReach, asked: readonly ShapeSpot[], answers: read
   if (need !== null && reach.stickOut !== null && need > reach.stickOut) {
     out = reach.most !== null && need > reach.most + 1e-9 ? ` It needs ${fmt(need)} mm out; this bit can be ${fmt(down(reach.most))} at most.` : ` Stick it out ${fmt(need)} mm.`;
   }
-  const which = `${marked.length === 1 ? `Shape ${marked[0]}` : `Shapes ${marked.join(", ")}`}${bit === undefined ? "" : ` with ${bit}`}`;
+  const which = `${marked.length === 1 ? `Shape ${marked[0]}` : `Shapes ${marked.join(", ")}`}${bit === undefined || refused[0].answer.refused[0].includes(bit) ? "" : ` with ${bit}`}`;
   const uncut = refused.some((r) => r.answer.uncutBar) ? " Counted over the bar as no step has cut it." : "";
   return { marked, line: `${which}: ${shortLine(refused[0].answer.refused[0])}${out}`, detail: `${lines.join(" ")}${uncut}` };
 }

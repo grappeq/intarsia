@@ -11,7 +11,7 @@ import { heldPicture, PICTURE } from "../components/barPicture";
 import { jawPicture, type PictureInput } from "./jawPictures";
 import { DEFAULT_SETUP, newProject } from "./model";
 import { askReach, questionOf, type ReachCore } from "./reachAsked";
-import { drillPoint, facingMargin, leftOut, notMarked, shapeSpots, toldFacts } from "./reachBands";
+import { drillPoint, facingMargin, leftOut, notMarked, said, shapeSpots, toldFacts } from "./reachBands";
 import { countedFor } from "./reachBit";
 import { reachLine } from "./reachLayer";
 
@@ -115,6 +115,12 @@ describe("a step with several bits", () => {
   it("checks each of them for the shapes, and names the one that is refused", async () => {
     expect((await answer(["m", "n"])).said).toMatchObject({ marked: [1, 2], line: "Shapes 1, 2 with Ø3: The collet comes too near." });
     expect((await answer(["m"])).said.line).toBeNull();
+  });
+
+  it("does not name the bit twice where the core's line names it", () => {
+    const line = 'The collet of "Ø3" would pass over the chuck\'s jaws.';
+    const told = said(reach({ tool: small, angle: 0 }), [{ shape: 1, spot: { from: 0, to: 1, depth: 1 } }], [{ stickOut: null, refused: [line], uncutBar: false }], "Ø3");
+    expect(told.line).toBe(`Shape 1: ${line}`);
   });
 
   it("says in facts how far out the bit is counted and that the length is not typed", async () => {

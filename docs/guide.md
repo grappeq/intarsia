@@ -1737,7 +1737,7 @@ agent's picture of it.
 **The reach over the drawing.** With the material on the 4th axis the flat drawing has a switch,
 **Reach**, off until you turn it on; the choice is kept in the browser. With a step open it draws
 bands across the bar for that step's bit: **no cut** where its middle cannot go, and **to N**
-where it goes no deeper than N mm, less than in the middle. A line says how far out the bit is
+where it goes no deeper than N mm, less than in the middle. The lines at the foot of the drawing say how far out the bit is
 counted (the most a file lets it), and that N is only the room where the cutting length is not typed.
 While the drawing is edited the bands stay those of the step that was open. The bit is the one the
 bar's picture shows where that is one of the step's own, else the step's first; with several of its
@@ -1747,7 +1747,7 @@ A shape of the step that is refused where it lies is outlined, with a short line
 stick the bit out; the **?** has the whole of it. Every bit of the step is checked. Pockets,
 contours, drillings and facings are marked; chamfers, threads, inlays, a pocket down to the part, a
 pocket that runs past a part's open edge and any step with the bar at another angle than 0 or 180
-are not, and the line under the switch says so. The marks are a first look: the step's own check,
+are not, and a line says so. The marks are a first look: the step's own check,
 when its file is made, is what holds. Nothing is moved or changed.
 
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with

@@ -18,7 +18,7 @@ vi.mock("../state/store", async (original) => {
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { initial } from "../state/store";
-import { ReachBandsLayer, ReachSwitch, useReach, type Reach } from "./ReachBands";
+import { ReachBandsLayer, ReachSwitch, ReachTold, useReach, type Reach } from "./ReachBands";
 import type { Design } from "../core/types";
 import { noteStepOpen } from "../state/reachBit";
 
@@ -50,7 +50,13 @@ const draw = (held: "bed" | "axis", shown: boolean, flat = true) => {
   seen.shown = shown;
   seen.app = { activeStepId: null, project: { ...initial.project, base: { ...initial.project.base, held } } };
   function Page() {
-    return <ReachSwitch reach={useReach(flat)} />;
+    const reach = useReach(flat);
+    return (
+      <>
+        <ReachSwitch reach={reach} />
+        <ReachTold reach={reach} />
+      </>
+    );
   }
   return renderToStaticMarkup(<Page />);
 };
@@ -81,7 +87,13 @@ describe("the bands through Edit", () => {
     seen.shown = true;
     seen.app = { activeStepId: null, arranging: true, project, tools: [] };
     function Page() {
-      return <ReachSwitch reach={useReach(true)} />;
+      const reach = useReach(true);
+      return (
+        <>
+          <ReachSwitch reach={reach} />
+          <ReachTold reach={reach} />
+        </>
+      );
     }
     const out = renderToStaticMarkup(<Page />);
     expect(out).toContain("<b>Pocket 1</b>");

@@ -57,7 +57,7 @@ import { asLiesMatrix, asLiesNote, cutLabel, drawnSide, laidPlace, laidRect, off
 import { useStepSides } from "../state/useStepSides";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
-import { ReachBandsLayer, ReachSwitch, useReach } from "./ReachBands";
+import { ReachBandsLayer, ReachSwitch, ReachTold, useReach } from "./ReachBands";
 
 /** The ink of the shapes' lines on the stock: dark on a light stock, light on a dark one, whichever stands out more. */
 const INK_DARK = "#3a2c18";
@@ -1273,6 +1273,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           {footNote}
         </p>
       )}
+      <ReachTold reach={reach} />
     </div>
     {/* Under the drawing, not under the 3D view that stands in its place. */}
     {!(solid && hasModels) && !onEdgePage && <SideView />}

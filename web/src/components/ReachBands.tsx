@@ -89,11 +89,9 @@ export function useReach(flat: boolean): Reach {
 const HELP_TEXT =
   "Across the bar, where the bit's middle cannot go, or goes less deep than in the middle. \"to 6\": up to 6 mm deep there, below the top of the bar. The edge of the bit reaches half its width further than its middle. The outlined shapes are a first look: what holds is the step's own check when its file is made.";
 
-/** The switch, and under it the line of what the open step's shapes meet. */
+/** The switch, with the drawing's other view controls. */
 export function ReachSwitch({ reach }: { reach: Reach }) {
   if (!reach.offered) return null;
-  const said = reach.answer?.said;
-  const facts = reach.words !== null ? [reach.words] : reach.answer ? toldFacts(reach.answer.reach, reach.answer) : [];
   return (
     <div className="reach-switch">
       <div className="picking-for" role="group" aria-label="Reach">
@@ -117,17 +115,24 @@ export function ReachSwitch({ reach }: { reach: Reach }) {
         {reach.on && reach.tools.length === 1 && <span className="reach-tool">{reach.tools[0].name}</span>}
         {reach.on && <Tip entry={{ title: "Reach", text: HELP_TEXT }} />}
       </div>
-      {reach.on && (facts.length > 0 || reach.stepName !== null) && (
-        <div className={`reach-told${said && said.marked.length > 0 ? " bad" : ""}`} role="status">
-          {reach.stepName !== null && <b>{reach.stepName}</b>}
-          {facts.map((fact) => (
-            <p key={fact}>
-              {fact}
-              {fact === said?.line && said.detail && said.detail !== fact && <Tip entry={{ title: "Why", text: said.detail }} />}
-            </p>
-          ))}
-        </div>
-      )}
+    </div>
+  );
+}
+
+/** Over the foot of the drawing, clear of the bands and their words: what is counted and what the open step's shapes meet. */
+export function ReachTold({ reach }: { reach: Reach }) {
+  const said = reach.answer?.said;
+  const facts = reach.words !== null ? [reach.words] : reach.answer ? toldFacts(reach.answer.reach, reach.answer) : [];
+  if (!reach.on || (facts.length === 0 && reach.stepName === null)) return null;
+  return (
+    <div className={`reach-told${said && said.marked.length > 0 ? " bad" : ""}`} role="status">
+      {reach.stepName !== null && <b>{reach.stepName}</b>}
+      {facts.map((fact) => (
+        <p key={fact}>
+          {fact}
+          {fact === said?.line && said.detail && said.detail !== fact && <Tip entry={{ title: "Why", text: said.detail }} />}
+        </p>
+      ))}
     </div>
   );
 }
