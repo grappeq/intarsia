@@ -47,6 +47,12 @@ impl Gaps {
         Gaps { outer: vec![[0.0; 2]; lines], several: vec![false; lines], inner: HashMap::new() }
     }
 
+    /// Whether a line has any.
+    pub(super) fn any(&self, line: usize) -> bool {
+        let [near, far] = self.outer[line];
+        far > near
+    }
+
     /// The gaps of a line, from the outside in.
     fn of(&self, line: usize) -> impl Iterator<Item = [f64; 2]> + '_ {
         let inner = if self.several[line] { self.inner.get(&line) } else { None };
@@ -142,7 +148,7 @@ impl Gaps {
 
 impl<'a> Cutting<'a> {
     pub(super) fn new(stock: &'a mut Around) -> Cutting<'a> {
-        let gaps = Gaps::none(stock.map.z.len());
+        let gaps = Gaps::none(stock.map.z.len() + stock.corners.len());
         Cutting { stock, gaps, own: None }
     }
 
@@ -186,16 +192,17 @@ impl<'a> Cutting<'a> {
     /// Takes what the body holds with its tip at `tip` and the bar at `turned`
     /// degrees.
     fn stamp(&mut self, body: &Body, tip: P3, turned: f64) -> bool {
-        let Around { map, sweeps, directions } = &mut *self.stock;
-        let (sweeps, z, gaps) = (*sweeps, &mut map.z, &mut self.gaps);
-        let lines = super::Lines { nx: map.nx, cell: map.cell, start: map.start[0], sweeps, directions };
+        let Around { map, sweeps, directions, corners, .. } = &mut *self.stock;
+        let (sweeps, z, gaps, of_map) = (*sweeps, &mut map.z, &mut self.gaps, map.nx * map.ny);
+        let lines = super::Lines { nx: map.nx, rows: map.ny, cell: map.cell, start: map.start[0], sweeps, directions };
         let mut taken = false;
         lines.under(body, tip, turned, |index, ray, beside| {
-            let stood = out(sweeps, z[index]);
+            let z = if index < of_map { &mut z[index] } else { &mut corners[index - of_map] };
+            let stood = out(sweeps, *z);
             let mut stands = stood;
             body.held(ray, beside, tip, stood, |lo, hi| taken |= gaps.take(index, &mut stands, lo, hi));
             if stands < stood {
-                z[index] = z[index].min((stands - sweeps) as f32);
+                *z = z.min((stands - sweeps) as f32);
             }
         });
         taken
@@ -204,11 +211,18 @@ impl<'a> Cutting<'a> {
     /// As [`Around::held`], with the gaps taken since the stretch began known
     /// to be gone: a tool stands free in the place it has just cut.
     pub fn held(&self, body: &Body, tip: P3, turned: f64) -> Option<Held> {
-        self.stock.most_held(Some(&self.gaps), body, tip, turned)
+        self.stock.most_held(Some(&self.gaps), body, tip, turned, |_, _| true)
     }
 
     /// The same all along a move.
     pub fn held_along(&self, body: &Body, stroke: &Stroke) -> Option<Held> {
         most(self.stock.stamps(stroke).filter_map(|(tip, turned)| self.held(body, tip, turned)))
+    }
+
+    /// The same, of the material alone that no cut has come near: at the ends of
+    /// lines, for one that ends whole may be gone further in, by a flat view's cut.
+    pub(super) fn untouched_along(&self, body: &Body, stroke: &Stroke) -> Option<Held> {
+        let counts = |index: usize, end: bool| end && self.stock.untouched(&self.gaps, index);
+        most(self.stock.stamps(stroke).filter_map(|(tip, turned)| self.stock.most_held(Some(&self.gaps), body, tip, turned, counts)))
     }
 }

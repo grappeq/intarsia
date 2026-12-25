@@ -11,12 +11,12 @@ use crate::tools::{Tool, ToolKind};
 
 const HIGH: f64 = 25.0;
 
-fn flat() -> Tool {
+pub(super) fn flat() -> Tool {
     Tool { diameter: 6.0, shank_diameter: 6.0, flute_length: Some(20.0), ..end_mill() }
 }
 
 /// A flat, a ball, two pointed bits, one of them sharp, and a rounding one.
-fn every_tool() -> Vec<Tool> {
+pub(super) fn every_tool() -> Vec<Tool> {
     let v = |angle: f64| Tool { kind: ToolKind::VBit, tip_diameter: Some(0.1), tip_angle: Some(angle), ..flat() };
     vec![
         flat(),
@@ -28,14 +28,14 @@ fn every_tool() -> Vec<Tool> {
 }
 
 /// Moves on from where the tool and the bar are, a line each.
-struct Path {
+pub(super) struct Path {
     at: P3,
     turned: f64,
-    moves: Vec<RoundMove>,
+    pub(super) moves: Vec<RoundMove>,
 }
 
 impl Path {
-    fn from(x: f64, y: f64, turned: f64) -> Path {
+    pub(super) fn from(x: f64, y: f64, turned: f64) -> Path {
         Path { at: [x, y, HIGH], turned, moves: Vec::new() }
     }
 
@@ -46,36 +46,36 @@ impl Path {
         self
     }
 
-    fn rapid(self, to: P3) -> Path {
+    pub(super) fn rapid(self, to: P3) -> Path {
         let turned = self.turned;
         self.go(true, to, turned)
     }
 
-    fn feed(self, to: P3) -> Path {
+    pub(super) fn feed(self, to: P3) -> Path {
         let turned = self.turned;
         self.go(false, to, turned)
     }
 
-    fn turn(self, to: P3, by: f64) -> Path {
+    pub(super) fn turn(self, to: P3, by: f64) -> Path {
         let turned = self.turned + by;
         self.go(false, to, turned)
     }
 
-    fn up(self) -> Path {
+    pub(super) fn up(self) -> Path {
         let [x, y, _] = self.at;
         self.rapid([x, y, HIGH])
     }
 }
 
 /// Runs a path over a fresh bar 30 long.
-fn ran(shape: Shape, cell: f64, tool: &Tool, path: Path, holder: Option<Holder>) -> (Around, Ran) {
+pub(super) fn ran(shape: Shape, cell: f64, tool: &Tool, path: Path, holder: Option<Holder>) -> (Around, Ran) {
     let mut stock = Around::uncut(shape, 30.0, cell);
     let tools = HashMap::from([(1, tool.clone())]);
     let ran = run(&mut stock.cutting(), &path.moves, &tools, 36_000.0, holder);
     (stock, ran)
 }
 
-fn kinds(shape: Shape, cell: f64, tool: &Tool, path: Path) -> Vec<(ProblemKind, u32)> {
+pub(super) fn kinds(shape: Shape, cell: f64, tool: &Tool, path: Path) -> Vec<(ProblemKind, u32)> {
     ran(shape, cell, tool, path, None).1.problems.iter().map(|p| (p.kind, p.line)).collect()
 }
 
@@ -198,6 +198,28 @@ fn a_shank_wider_than_the_tool_is_said_where_it_meets_material() {
     assert_eq!((shank.line, shank.message.as_str()), (1, "the shank, 9 mm wide from 4 mm above the tip, meets material"));
 }
 
+/// A 2 mm tool with a 9 mm shank goes along a bar turned down to 5, over what
+/// is left, to where the shoulder stands beside its shank alone. That is asked
+/// with no holder, and with one whose question an earlier line has settled.
+#[test]
+fn a_shank_that_alone_meets_an_uncut_shoulder_is_said() {
+    let thin = Tool { diameter: 2.0, shank_diameter: 9.0, flute_length: Some(4.0), ..flat() };
+    let tools = HashMap::from([(1, thin), (2, flat())]);
+    // Turned to 5 from 5 to 25 along by the wide tool.
+    let mut cleared = Path::from(8.0, 0.0, 0.0).feed([8.0, 0.0, 5.0]).turn([22.0, 0.0, 5.0], 5040.0).turn([22.0, 0.0, 5.0], 360.0).up();
+    cleared.moves.iter_mut().for_each(|m| m.tool = 2);
+    let over = |to: f64| cleared.moves.iter().copied().chain(Path::from(15.0, 0.0, 0.0).feed([15.0, 0.0, 5.5]).feed([to, 0.0, 5.5]).moves).enumerate();
+    let went = |to: f64, holder: Option<Holder>| {
+        let moves: Vec<RoundMove> = over(to).map(|(k, m)| RoundMove { line: k as u32 + 1, ..m }).collect();
+        let found = run(&mut Around::uncut(ROUND, 30.0, 0.1).cutting(), &moves, &tools, 36_000.0, holder).problems;
+        found.into_iter().map(|p| (p.kind, p.line)).collect::<Vec<_>>()
+    };
+    for holder in [None, Some(Holder { radius: 12.0, spindle: None })] {
+        assert_eq!(went(9.0, holder), [(ProblemKind::Shank, 6)], "{holder:?}");
+        assert_eq!(went(10.0, holder), [], "{holder:?}");
+    }
+}
+
 /// Over the axis the tip may go down to a hair over it; beside it by its own
 /// radius and more as low as it likes; past the bar's end too.
 #[test]
@@ -239,7 +261,7 @@ fn asked_slowly(shape: Shape, cell: f64, tool: &Tool, moves: &[RoundMove], holde
         let places: Vec<(P3, f64)> = cutting.stock().stamps(&m.stroke).collect();
         for (tip, turned) in places {
             let stock = cutting.stock();
-            for row in 0..stock.map().ny {
+            for row in 0..stock.rows() {
                 let (s, c) = (stock.direction(row) - turned).to_radians().sin_cos();
                 for i in 0..stock.map().nx {
                     let beside = stock.map().centre(i, 0)[0] - tip[0];
@@ -307,8 +329,8 @@ fn a_corner_that_comes_round_under_the_holder_asks_for_it() {
     let stands = ran(FLAT_BAR, 0.1, &tool, down(), holder).1.leasts[0];
     assert!((stands.least - (4.5 - 4.0 + CLEARANCE)).abs() < 0.01 && stands.line == 1, "{stands:?}");
     let turns = ran(FLAT_BAR, 0.1, &tool, down().turn([15.0, 0.0, 4.0], 90.0), holder).1.leasts[0];
-    // No line of the stock runs to the very corner.
-    assert!((turns.least - (corner - 4.0 + CLEARANCE)).abs() < 0.04 && turns.line == 2, "{turns:?}");
+    // Less by what may go unsaid.
+    assert!((turns.least - (corner - 4.0 + CLEARANCE)).abs() < 0.006 && turns.line == 2, "{turns:?}");
 }
 
 /// A cut is as long as the file times it, but for one that asks the axis for

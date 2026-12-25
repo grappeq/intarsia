@@ -14,6 +14,10 @@
 //! the bar is. While a stretch of cuts is taken, [`Cutting`] remembers such
 //! gaps, so that a line is cut back over them once its end goes.
 //!
+//! **A corner of a rectangular bar** falls between two of its lines, which both
+//! end short of it by up to half a cell. So such a bar has four lines more,
+//! one straight at each corner (`corners`), cut and asked as every other.
+//!
 //! **Beside the flat views** of a bar cut at fixed angles too, it is lowered by
 //! them line by line (`from_flat`), and they by it (`views::walk::sectors`).
 //!
@@ -31,6 +35,7 @@ use crate::views::walk::SLIVER;
 use crate::views::Shape;
 
 mod body;
+mod corners;
 mod cutting;
 mod from_flat;
 mod part;
@@ -57,8 +62,13 @@ pub struct Around {
     map: HeightMap,
     /// How far from the axis the bar reaches as it turns, mm.
     sweeps: f64,
-    /// The sine and cosine of each row's direction.
+    /// The sine and cosine of each row's direction, then those of the corners.
     directions: Vec<[f64; 2]>,
+    /// The numbers of the lines at the bar's corners, as the map's: a row for
+    /// each corner, which count on from the map's rows.
+    corners: Vec<f32>,
+    /// Of each row, those of the corners too, the number no cut has shortened.
+    whole: Vec<f32>,
 }
 
 /// Material found in a tool's body: see [`Around::held`].
@@ -88,13 +98,20 @@ impl Around {
         let (nx, rows) = (cells_along(len, cell), steps_round(sweeps, cell));
         let mut map = HeightMap::on(cell, nx, rows);
         let mut directions = Vec::with_capacity(rows);
+        let mut whole = Vec::with_capacity(rows);
         for (k, row) in map.z.chunks_mut(nx).enumerate() {
             let degrees = k as f64 * 360.0 / rows as f64;
             let (s, c) = degrees.to_radians().sin_cos();
             directions.push([s, c]);
-            row.fill(Around::whole(shape, degrees));
+            whole.push(Around::whole(shape, degrees));
+            row.fill(whole[k]);
         }
-        Around { map, sweeps, directions }
+        // A corner is on the circle swept.
+        let at = shape.corners();
+        let corners = vec![0.0; nx * at.len()];
+        whole.resize(rows + at.len(), 0.0);
+        directions.extend(at.iter().map(|degrees| <[f64; 2]>::from(degrees.to_radians().sin_cos())));
+        Around { map, sweeps, directions, corners, whole }
     }
 
     /// The number of a line in the direction `degrees` that no cut has
@@ -104,11 +121,12 @@ impl Around {
         (shape.roof_over(degrees, 0.0, 0.0) - shape.swept() / 2.0).min(0.0) as f32
     }
 
-    /// The same bar with the numbers `z` in place of its own.
-    pub(crate) fn with(&self, z: Vec<f32>) -> Around {
-        assert_eq!(z.len(), self.map.z.len(), "a number for each line");
+    /// The same bar with the numbers `z` in place of its own, and `corners` in
+    /// place of those of its corners.
+    pub(crate) fn with(&self, z: Vec<f32>, corners: Vec<f32>) -> Around {
+        assert_eq!((z.len(), corners.len()), (self.map.z.len(), self.corners.len()), "a number for each line");
         let HeightMap { cell, nx, ny, start, .. } = self.map;
-        Around { map: HeightMap { z, cell, nx, ny, start }, sweeps: self.sweeps, directions: self.directions.clone() }
+        Around { map: HeightMap { z, cell, nx, ny, start }, corners, ..self.clone() }
     }
 
     /// The numbers as a map of heights: a column for each cell along the bar,
@@ -125,6 +143,9 @@ impl Around {
 
     /// The direction of a row, degrees from 0 up to 360.
     pub fn direction(&self, row: usize) -> f64 {
+        if row >= self.map.ny {
+            return self.corner_direction(row);
+        }
         row as f64 * 360.0 / self.map.ny as f64
     }
 
@@ -143,7 +164,7 @@ impl Around {
 
     /// The same of a cell along the bar and a row.
     pub fn at(&self, column: usize, row: usize) -> f64 {
-        out(self.sweeps, self.map.at(column, row))
+        out(self.sweeps, self.number(row * self.map.nx + column))
     }
 
     /// Takes a stretch of cuts: see [`Cutting`].
@@ -156,7 +177,7 @@ impl Around {
     /// than [`SLIVER`]. Whether a line has a gap further in is not known here,
     /// and it is taken as full: ask [`Cutting::held`] while a stretch is cut.
     pub fn held(&self, body: &Body, tip: P3, turned: f64) -> Option<Held> {
-        self.most_held(None, body, tip, turned)
+        self.most_held(None, body, tip, turned, |_, _| true)
     }
 
     /// The same all along a move: the most at any of the places the move is
@@ -175,13 +196,15 @@ impl Around {
         (0..=count).map(move |k| stroke.at(if count == 0 { 0.0 } else { k as f64 / count as f64 }))
     }
 
-    fn most_held(&self, gaps: Option<&Gaps>, body: &Body, tip: P3, turned: f64) -> Option<Held> {
+    /// The most of any line that `counts`, of those that stand in `body`: asked
+    /// of its place, and whether its end is in it.
+    fn most_held(&self, gaps: Option<&Gaps>, body: &Body, tip: P3, turned: f64, counts: impl Fn(usize, bool) -> bool) -> Option<Held> {
         let mut found: Option<(usize, f64)> = None;
         self.lines().under(body, tip, turned, |index, ray, beside| {
-            let stands = out(self.sweeps, self.map.z[index]);
+            let stands = out(self.sweeps, self.number(index));
             body.held(ray, beside, tip, stands, |lo, hi| {
                 let by = gaps.map_or(hi - lo, |gaps| gaps.longest_between(index, lo, hi));
-                if by > SLIVER && found.is_none_or(|(_, most)| by > most) {
+                if by > SLIVER && found.is_none_or(|(_, most)| by > most) && counts(index, hi >= stands - SLIVER) {
                     found = Some((index, by));
                 }
             });
@@ -194,7 +217,7 @@ impl Around {
     }
 
     fn lines(&self) -> Lines<'_> {
-        Lines { nx: self.map.nx, cell: self.map.cell, start: self.map.start[0], sweeps: self.sweeps, directions: &self.directions }
+        Lines { nx: self.map.nx, rows: self.map.ny, cell: self.map.cell, start: self.map.start[0], sweeps: self.sweeps, directions: &self.directions }
     }
 }
 
@@ -216,6 +239,8 @@ fn most(found: impl Iterator<Item = Held>) -> Option<Held> {
 /// Where the lines of a round stock lie, apart from how far out they stand.
 struct Lines<'a> {
     nx: usize,
+    /// The steps round; the directions past them are the corners'.
+    rows: usize,
     cell: f64,
     start: f64,
     sweeps: f64,
@@ -237,13 +262,13 @@ impl Lines<'_> {
             return;
         };
         let (s, c) = turned.rem_euclid(360.0).to_radians().sin_cos();
-        let rows = self.directions.len();
+        let rows = self.rows;
         let step = 360.0 / rows as f64;
         // The rows between, and one more to each side for the rounding.
         let from = ((from + turned.rem_euclid(360.0)) / step).floor() as i64 - 1;
         let to = ((to + turned.rem_euclid(360.0)) / step).ceil() as i64 + 1;
-        for k in from..=to.min(from + rows as i64 - 1) {
-            let row = k.rem_euclid(rows as i64) as usize;
+        let round = (from..=to.min(from + rows as i64 - 1)).map(|k| k.rem_euclid(rows as i64) as usize);
+        for row in round.chain(rows..self.directions.len()) {
             // A direction stands straight up with the bar turned to it, and
             // leans to the back by as much as the bar falls short of it.
             let [rs, rc] = self.directions[row];

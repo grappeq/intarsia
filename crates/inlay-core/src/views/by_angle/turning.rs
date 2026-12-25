@@ -38,8 +38,8 @@ pub struct RoundUp {
     stock: Around,
     /// The bar by the cuts that turned alone, with those of this stretch.
     own: Around,
-    /// The lines the views had lowered as it came up.
-    lowered: Lowered,
+    /// The lines the views had lowered as it came up, and those of the corners.
+    lowered: [Lowered; 2],
 }
 
 impl RoundUp {
@@ -56,9 +56,12 @@ impl RoundUp {
     /// What is kept of it: its own cuts alone on every line no cut shortened
     /// further than the views had, and each other as it stands.
     fn kept(&self) -> Around {
-        let (z, alone) = (&self.stock.map().z, &self.own.map().z);
-        let still: Vec<(u32, f32)> = self.lowered.still(z).into_iter().map(|(at, _)| (at, alone[at as usize])).collect();
-        self.own.with(own::heights(z, &still).into_owned())
+        let kept = |lowered: &Lowered, z: &[f32], alone: &[f32]| {
+            let still: Vec<(u32, f32)> = lowered.still(z).into_iter().map(|(at, _)| (at, alone[at as usize])).collect();
+            own::heights(z, &still).into_owned()
+        };
+        let [lines, corners] = &self.lowered;
+        self.own.with(kept(lines, &self.stock.map().z, &self.own.map().z), kept(corners, self.stock.corners(), self.own.corners()))
     }
 }
 
@@ -85,7 +88,7 @@ impl Workpiece {
         let own = (*by.own_round()).clone();
         let mut stock = own.clone();
         stock.lower_by(by.bar.section, &kept.iter().map(|view| &*view.own).collect::<Vec<_>>());
-        let lowered = Lowered::of(&own.map().z, &stock.map().z);
+        let lowered = [Lowered::of(&own.map().z, &stock.map().z), Lowered::of(own.corners(), stock.corners())];
         Some(RoundUp { stock, own, lowered })
     }
 

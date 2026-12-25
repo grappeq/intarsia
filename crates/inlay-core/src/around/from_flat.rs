@@ -106,10 +106,10 @@ impl Around {
         for view in views {
             assert!(view.map.nx == nx && view.map.cell == self.map.cell, "a view not on the cells of the round stock");
         }
-        for row in 0..self.map.ny {
+        for row in 0..self.rows() {
             let degrees = self.direction(row);
             let lines: Vec<Line> = views.iter().map(|view| Line::of(shape, view, degrees, sweeps)).collect();
-            for (i, z) in self.map.z[row * nx..(row + 1) * nx].iter_mut().enumerate() {
+            for (i, z) in self.numbers_mut(row).iter_mut().enumerate() {
                 let stood = out(sweeps, *z);
                 let stands = followed(&lines, i, stood);
                 if stands < stood {

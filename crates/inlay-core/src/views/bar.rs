@@ -47,6 +47,18 @@ impl Shape {
         }
     }
 
+    /// The directions round the axis its corners stand in, degrees as
+    /// [`crate::axis::Angle`] counts: none of a round one.
+    pub(crate) fn corners(&self) -> Vec<f64> {
+        match *self {
+            Shape::Rectangular { deep, thick } => {
+                let at = deep.atan2(thick).to_degrees();
+                vec![at, 180.0 - at, 180.0 + at, 360.0 - at]
+            }
+            Shape::Round { .. } => Vec::new(),
+        }
+    }
+
     /// How far above the axis the bar as it first lay reaches at a place
     /// `off` the middle, mm: 0 beside it.
     pub(crate) fn roof_at(&self, off: f64) -> f64 {

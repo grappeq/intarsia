@@ -235,7 +235,8 @@ within one turn of 0, and goes straight to each. Both cannot stay.
   step at the circle the bar sweeps is no longer than a cell. Direction 0 is up as the
   bar first lay, and they count the way `axis::Angle` does: at 90 the back face is up.
 - **Uncut**, a round bar is its radius everywhere, a rectangular bar its roof along
-  each line (`views::Shape`), where the corners stand furthest.
+  each line (`views::Shape`), where the corners stand furthest. A corner falls between two
+  lines, so a rectangular bar has one line more at each corner, cut and asked as the others.
 - **It is kept as a height map** (`sim::HeightMap`), a column for each cell along and a
   row for each step round, each number counted down from the circle swept: 0 there,
   below it negative. So what reads a flat map cell by cell with no size across in it
@@ -324,7 +325,8 @@ setups plan's one question holds, and the round stock is one more view that answ
 - **A cut at a locked angle is checked from its own direction, as now.** No cut is
   checked twice.
 - **Who cut into a part (`cut_by`) is not kept for a turning step.** The step is named by
-  `Against::cut_round` and by a warning.
+  `Against::cut_round` and by a warning, and the worst such step of the list by the part's
+  summary (`tiedRound` and `drawnRound`), which the agent's answers say too.
 - **Material left** over the part, seen round, is the round stock less the part's map.
   8a makes the two maps; what 8b says of it (a profile not yet down to size) is 8b's.
 
@@ -346,7 +348,8 @@ For a step that cuts while turning, each as near to today's words as it can be:
 
 **The slack of each**, before it is said:
 
-- A rapid: 0.02 mm, or half a cell where that is more.
+- A rapid: 0.02 mm, or half a cell where that is more. Where no cut has come within a cell,
+  0.02 mm alone, or a quarter of a cell for a pointed tool where that is more.
 - The cutting edges: one cell beside a straight tool; on a shaped one, a cell times the
   slope of its flank (a cell at the least) and 0.02 mm.
 - The shank: 0.05 mm.
@@ -439,7 +442,8 @@ the page.**
 ## Limits
 
 - A rapid shallower than its slack into material is not said.
-- At a sharp corner the holder's reach reads up to about 0.04 mm short.
+- At a corner that cuts have made, the holder's reach reads up to half a cell short. At one
+  of the bar's own it reads to 0.007 mm on cells up to 0.4 mm.
 - A hollow part counts to the axis: how deep a cut goes there counts the hollow.
 - The length a feed is counted over leaves out the hand of turning where the tool moves in
   Y while the bar turns.

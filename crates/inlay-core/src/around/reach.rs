@@ -18,15 +18,22 @@ const BLOCK: usize = 16;
 /// blocks it is over, which cuts have lowered since.
 const RECOUNT: usize = 256;
 
-/// How much less than the holder needs may go unsaid, mm: the furthest line of
+/// How much less than the holder needs is passed over, mm: the furthest line of
 /// a bar passes under the tool a hair off upright, and is a hair lower there
-/// than it is long. Little beside [`CLEARANCE`].
+/// than it is long. Little beside [`CLEARANCE`]. So much goes unsaid of a round
+/// bar and of a corner of an uncut one, which has a line of its own, and a
+/// thousandth more on cells of 0.25 mm for how far the bar turns between two
+/// places it is asked at. A corner that cuts have made falls between two lines,
+/// and is read low by up to half a cell.
 const HAIR: f64 = 0.005;
 
 /// The furthest out any line of each block stands, or more: cuts only shorten
 /// a line, so what was counted before a cut holds after it.
 pub(super) struct Reach {
     blocks_x: usize,
+    /// How many blocks go round the bar. Those past them are of one row each, a
+    /// corner's.
+    round: usize,
     /// As the map's numbers, blocks row by row.
     tops: Vec<f32>,
     /// A cut may have shortened its lines since it was counted.
@@ -61,10 +68,20 @@ impl Over {
 impl Reach {
     pub(super) fn of(stock: &Around) -> Reach {
         let blocks_x = stock.map.nx.div_ceil(BLOCK);
-        let count = blocks_x * stock.map.ny.div_ceil(BLOCK);
-        let mut reach = Reach { blocks_x, tops: vec![0.0; count], stale: vec![true; count], along: vec![0.0; blocks_x], since: 0 };
+        let round = stock.map.ny.div_ceil(BLOCK);
+        let count = blocks_x * (round + stock.rows() - stock.map.ny);
+        let mut reach = Reach { blocks_x, round, tops: vec![0.0; count], stale: vec![true; count], along: vec![0.0; blocks_x], since: 0 };
         reach.count_columns(stock, 0..blocks_x);
         reach
+    }
+
+    /// The rows of a row of blocks.
+    fn rows(&self, stock: &Around, by: usize) -> std::ops::Range<usize> {
+        let ny = stock.map.ny;
+        match by.checked_sub(self.round) {
+            None => by * BLOCK..((by + 1) * BLOCK).min(ny),
+            Some(corner) => ny + corner..ny + corner + 1,
+        }
     }
 
     /// Counts anew what of the columns of blocks `columns` was cut.
@@ -83,11 +100,10 @@ impl Reach {
         if !self.stale[block] {
             return;
         }
-        let (nx, ny) = (stock.map.nx, stock.map.ny);
-        let (x0, y0) = (block % self.blocks_x * BLOCK, block / self.blocks_x * BLOCK);
+        let x0 = block % self.blocks_x * BLOCK;
         let mut top = f32::NEG_INFINITY;
-        for row in y0..(y0 + BLOCK).min(ny) {
-            for &z in &stock.map.z[row * nx + x0..row * nx + (x0 + BLOCK).min(nx)] {
+        for row in self.rows(stock, block / self.blocks_x) {
+            for &z in &stock.numbers(row)[x0..(x0 + BLOCK).min(stock.map.nx)] {
                 top = top.max(z);
             }
         }
@@ -157,9 +173,11 @@ impl Reach {
         let (ts, tc) = turned.to_radians().sin_cos();
         let half_block = (BLOCK as f64 / 2.0) * 360.0 / rows as f64;
         let mut most = least;
-        for by in 0..rows.div_ceil(BLOCK) {
+        for by in 0..self.tops.len() / self.blocks_x {
+            let rows = self.rows(stock, by);
             // The nearest to straight up any row of the block is.
-            let middle = stock.direction(by * BLOCK) + half_block - turned;
+            let half_block = if by < self.round { half_block } else { 0.0 };
+            let middle = stock.direction(rows.start) + half_block - turned;
             let off = ((middle + 180.0).rem_euclid(360.0) - 180.0).abs();
             let steep = (off - half_block).max(0.0).to_radians().cos().max(0.0);
             for bx in columns.clone() {
@@ -167,7 +185,7 @@ impl Reach {
                 if top * steep - tip[2] + CLEARANCE <= most + HAIR {
                     continue;
                 }
-                for row in by * BLOCK..((by + 1) * BLOCK).min(rows) {
+                for row in rows.clone() {
                     let [rs, rc] = stock.directions[row];
                     let (s, c) = (rs * tc - rc * ts, rc * tc + rs * ts);
                     for i in bx * BLOCK..((bx + 1) * BLOCK).min(nx) {

@@ -1797,6 +1797,9 @@ export interface PartChecked {
   /** The worst any step tied to the model ever took of it, and the worst any drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. */
   tied: (Found & { stepId: string }) | null;
   drawn: (Found & { stepId: string }) | null;
+  /** The same of the steps that turned the bar in their cuts, which `tied` and `drawn` say nothing of. Missing where none cut into it. */
+  tiedRound?: CutRound & { stepId: string };
+  drawnRound?: CutRound & { stepId: string };
   /** The step that cut it loose, right through all round, the middle of the piece's box and its area, mm²: the last of the list to do so. Null where none did; missing from an older core. */
   cutLoose?: { stepId: string; at: [number, number]; area: number } | null;
   /** Where material is left on its level faces at the end of the list. Missing from an older core. */

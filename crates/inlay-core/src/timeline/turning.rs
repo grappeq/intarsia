@@ -11,7 +11,8 @@
 //!   to how it stands after. The check on the view up then says what the stock
 //!   holds, and not that the step cut it: no cut is checked twice. So the marks
 //!   of who cut beside a view know nothing of such a step; it is named by its
-//!   own [`Against::cut_round`] and by what it says.
+//!   own [`Against::cut_round`] and by what it says, and the worst such cut is
+//!   beside the worst of the others at the end of the list ([`WorstRound`]).
 //! - **What it cut into a part it says in words**, drawn as well as tied to the
 //!   model: its place is on no page of the bar.
 //! - In a list that is not laid from the axis there is no round stock. A cut
@@ -21,8 +22,10 @@
 
 use std::collections::HashMap;
 
+use serde::Serialize;
+
 use super::{Pass, StepRun, Stretch, Window, Workpiece};
-use crate::around::{self, RoundMove, Stroke};
+use crate::around::{self, CutRound, RoundMove, Stroke};
 use crate::axis::{module_of, InFile};
 use crate::build::Built;
 use crate::gcode::{Interpreted, Segment};
@@ -155,6 +158,41 @@ impl Pass<'_> {
                 against.cut_round = Some(cut);
             }
         }
+    }
+}
+
+/// The worst cut into a part while the bar turned by a step tied to the model,
+/// and by a drawn one, as [`super::ModelCheck::tied`] and `drawn` are of every
+/// other cut.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorstRound {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tied_round: Option<RoundBy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawn_round: Option<RoundBy>,
+}
+
+/// A cut into a part while the bar turned, with the step that made it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoundBy {
+    #[serde(flatten)]
+    pub cut: CutRound,
+    pub step_id: String,
+}
+
+impl WorstRound {
+    /// Of the part `model` by all of the list's steps: of two as deep, the first.
+    pub(super) fn of(steps: &[StepRun], model: u32) -> WorstRound {
+        let worst = |tied: bool| {
+            let cuts = steps.iter().filter(|went| went.cuts() && went.tied == tied).filter_map(|went| {
+                let cut = went.against.iter().find(|a| a.model == model)?.cut_round?;
+                Some(RoundBy { cut, step_id: went.step_id.clone() })
+            });
+            cuts.reduce(|most, one| if one.cut.most > most.cut.most { one } else { most })
+        };
+        WorstRound { tied_round: worst(true), drawn_round: worst(false) }
     }
 }
 

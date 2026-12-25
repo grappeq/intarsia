@@ -45,6 +45,39 @@ fn a_part_smaller_than_it_was_turned_to_is_not_cut_into() {
     a_part_of(6.5, None);
 }
 
+/// The end of the list names the step that cut deepest into the part while the
+/// bar turned, where that is, and whether it is tied to the model.
+#[test]
+fn the_worst_cut_while_turning_is_in_the_summary_of_the_part() {
+    let (p, maps) = with_part(bar(faced_then_turned()), &prism(&round(7.5), [20.0, 50.0]));
+    let t = run_with(&p, Some(&maps), &mut Cache::default(), &turned(7.0, 34.0, 36.0));
+    let by = RoundBy { cut: cut_round(&t).unwrap(), step_id: TURNED.into() };
+    assert_eq!(t.models[0].round, WorstRound { tied_round: None, drawn_round: Some(by.clone()) });
+    assert_eq!((&t.models[0].tied, &t.models[0].drawn), (&None, &None));
+    // As the page has it.
+    let page = serde_json::to_value(&t.models[0]).unwrap();
+    assert!(page.get("tiedRound").is_none());
+    assert_eq!((&page["drawnRound"]["stepId"], page["drawnRound"]["most"].as_f64()), (&TURNED.into(), Some(by.cut.most)));
+    assert!(["along", "round", "area"].iter().all(|key| page["drawnRound"][key].is_number()), "{page}");
+
+    // Of a step tied to the model, and of the deepest of several.
+    let mut steps = t.steps.clone();
+    steps[3].tied = true;
+    let of = |steps: &[StepRun]| WorstRound::of(steps, 1);
+    assert_eq!(of(&steps), WorstRound { tied_round: Some(by.clone()), drawn_round: None });
+    let mut deeper = steps[3].clone();
+    deeper.step_id = "deeper".into();
+    deeper.against[0].cut_round = Some(CutRound { most: by.cut.most + 0.1, ..by.cut });
+    let same = StepRun { step_id: "same".into(), ..steps[3].clone() };
+    steps.extend([deeper, same]);
+    assert_eq!(of(&steps).tied_round.unwrap().step_id, "deeper");
+    assert_eq!(WorstRound::of(&steps, 2), WorstRound::default());
+
+    // A list that cut nothing of the part says neither.
+    let t = run_with(&p, Some(&maps), &mut Cache::default(), &turned(7.6, 34.0, 36.0));
+    assert_eq!(t.models[0].round, WorstRound::default());
+}
+
 /// A flat 5.5 from the axis, square to the direction `middle`, on a round of
 /// 7.5: the section of a part.
 fn flatted(middle: f64) -> Vec<[f64; 2]> {

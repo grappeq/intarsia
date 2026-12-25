@@ -13,7 +13,10 @@
 //!   tool's side on a flat stock, or by half a cell where that is more. A cut is
 //!   taken at places up to half a cell apart and read on lines a cell apart, so
 //!   what is left standing at its walls and under a pointed tip is thinner than
-//!   that. Material a rapid goes less deep into is not said.
+//!   that. Material a rapid goes less deep into is not said. **Where no cut has
+//!   come near** nothing is left standing, and it is said from [`RAPID_SLACK`]
+//!   on, or from the quarter of a cell that the places a pointed tool is taken
+//!   at may lie from it: a corner of the bar that a rapid clips.
 //! - **The cutting edges are too short** where material stands within a cell of
 //!   a straight tool above where they end, or further than a cell inside the
 //!   flank of a pointed or a rounding one there.
@@ -106,7 +109,7 @@ pub fn smaller(tool: &ToolProfile, by: f64, cell: f64) -> (ToolProfile, f64) {
     (small, by * (1.0 + tool.slope))
 }
 
-/// How far into a tool material may stand on a rapid and not be said, on a
+/// How far into a tool material that cuts have left may stand on a rapid and not be said, on a
 /// stock of `cell` mm.
 pub fn rapid_slack(cell: f64) -> f64 {
     RAPID_SLACK.max(cell / 2.0)
@@ -129,6 +132,8 @@ struct Known {
     whole: Body,
     profile: ToolProfile,
     rapid: (Body, f64),
+    /// The same for material no cut has come near, where that is less.
+    rapid_whole: Option<(Body, f64)>,
     /// What is not yet said of it.
     asked: Vec<Asked>,
     /// How many places it is asked at before it cuts there.
@@ -156,10 +161,15 @@ impl Known {
             let body = Body::cylinder(shank.diameter / 2.0, shank.from);
             asked.push(Asked { kind: ProblemKind::Shank, body, up: SHANK_SLACK, floor: shank.from + SHANK_SLACK, says: shank.problem() });
         }
-        let (small, up) = smaller(&profile, rapid_slack(cell), cell);
+        let less = |by: f64| {
+            let (small, up) = smaller(&profile, by, cell);
+            (Body::whole(&small), up)
+        };
+        let whole_slack = if profile.slope > 0.0 { RAPID_SLACK.max(cell / 4.0) } else { RAPID_SLACK };
         Known {
             whole: Body::whole(&profile),
-            rapid: (Body::whole(&small), up),
+            rapid: less(rapid_slack(cell)),
+            rapid_whole: (whole_slack < rapid_slack(cell)).then(|| less(whole_slack)),
             asked,
             ahead: if shaped && above.flutes.is_some() { AHEAD } else { 1 },
             over: holder.map(|holder| Over::of(holder, tool.shank_diameter, cell)),
@@ -226,9 +236,11 @@ pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool
                 }
             }
             if meets {
+                let over = |up: f64| Stroke { from: raised(from, up), to: raised(to, up), ..m.stroke };
                 let (body, up) = &tool.rapid;
-                let stroke = Stroke { from: raised(from, *up), to: raised(to, *up), ..m.stroke };
-                if let Some(held) = cutting.held_along(body, &stroke) {
+                let held = cutting.held_along(body, &over(*up));
+                let whole = || tool.rapid_whole.as_ref().and_then(|(body, up)| cutting.untouched_along(body, &over(*up)));
+                if let Some(held) = held.or_else(whole) {
                     let where_ = format!("{:.1} mm along the bar and {:.0} degrees round it", held.along, held.round.round() % 360.0);
                     report(SimProblem::new(ProblemKind::Rapid, m.line, format!("a rapid move goes through material {where_}")));
                 }
@@ -245,7 +257,7 @@ pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool
         let mut to_axis: Option<f64> = None;
         let may_reach_axis = lowest <= 0.0 && !through.contains(&m.tool);
         let mut taken = false;
-        if meets || over.is_some() || may_reach_axis {
+        if meets || over.is_some() || may_reach_axis || !asked.is_empty() {
             let down = m.stroke.turned[0] == m.stroke.turned[1] && from[..2] == to[..2];
             let ahead = if down && tool.ahead > 1 { DOWN * tool.ahead } else { tool.ahead };
             let mut stamps = cutting.stock().stamps(&m.stroke);

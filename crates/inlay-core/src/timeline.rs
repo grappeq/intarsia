@@ -378,6 +378,9 @@ pub struct ModelCheck {
     /// is in `end`.
     pub tied: Option<Worst>,
     pub drawn: Option<Worst>,
+    /// The same of the steps that turned the bar in their cuts.
+    #[serde(flatten)]
+    pub round: turning::WorstRound,
     /// The step that cut it loose, right through all round, and where the
     /// piece lies and its area: the last of the list to do so. Nothing in the
     /// list joins material to a piece again, but for a glue-up into a pocket, so
@@ -1222,6 +1225,7 @@ fn taken_through(
                         end: Compared::default(),
                         tied: None,
                         drawn: None,
+                        round: Default::default(),
                         cut_loose: None,
                         places: Places::default(),
                         shapes: Vec::new(),
@@ -1260,6 +1264,7 @@ fn taken_through(
                 end,
                 tied: worst(true),
                 drawn: worst(false),
+                round: turning::WorstRound::of(&steps, placed.id),
                 cut_loose: steps.iter().rev().find_map(|went| {
                     let loose = went.cut_loose.iter().find(|l| l.model == placed.id)?;
                     Some(CutLoose {
