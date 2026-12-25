@@ -1,7 +1,7 @@
 //! What stands over the bit is to be typed before any step cuts on the axis:
-//! how far the collet stands out below the housing, and how wide the housing
-//! is. A housing not known could pass over a jaw unseen. On the bed nothing is
-//! asked.
+//! how far the collet stands out below the housing, without which that could
+//! pass over a jaw unseen. How far the housing reaches has a default
+//! (`housing_sides`). On the bed nothing is asked.
 
 use super::run::{all_round, by_hand, turned_bar};
 use super::*;
@@ -19,13 +19,15 @@ fn all() -> Project {
 }
 
 #[test]
-fn a_step_on_the_axis_is_refused_while_a_size_of_the_housing_is_not_typed() {
+fn a_step_on_the_axis_is_refused_while_how_high_the_housing_is_is_not_typed() {
     let typed = all();
     let file = build(&typed, "top", Part::Pocket).unwrap();
     let places = Places::of(&typed, SIZE).unwrap().unwrap();
-    for (below, housing, line) in [(None, None, COLLET_STANDS_OUT), (None, Some(52.0), COLLET_STANDS_OUT), (Some(20.0), None, HOUSING)] {
+    let line = COLLET_STANDS_OUT;
+    for (housing, side) in [(None, None), (Some(52.0), None), (None, Some(30.0))] {
         let mut p = typed.clone();
-        (p.machine.holder_height, p.machine.spindle_diameter) = (below, housing);
+        (p.machine.holder_height, p.machine.spindle_diameter) = (None, housing);
+        (p.machine.spindle_left, p.machine.spindle_right) = (side, side);
         for (at, step) in p.steps.iter().enumerate() {
             let want: Vec<String> = if step.task.cuts() { vec![line.to_string()] } else { Vec::new() };
             assert_eq!(refusals(&p, at), want, "{}", step.id);
@@ -35,7 +37,7 @@ fn a_step_on_the_axis_is_refused_while_a_size_of_the_housing_is_not_typed() {
         }
         let t = timeline(&p);
         // A width alone is none a project may hold, on the bed or off it.
-        if below.is_some() || housing.is_none() {
+        if housing.is_none() {
             let t = t.unwrap();
             assert!(t.steps[0].errors == [line] && t.files[0].built.is_none() && !t.files[0].complete);
         }
@@ -47,9 +49,8 @@ fn a_step_on_the_axis_is_refused_while_a_size_of_the_housing_is_not_typed() {
 }
 
 #[test]
-fn the_lines_say_what_is_missing_in_one_line_each() {
+fn the_line_says_what_is_missing() {
     assert_eq!(COLLET_STANDS_OUT, "How far the collet's flat bottom stands below the underside of the spindle's housing is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.");
-    assert_eq!(HOUSING, "How wide the spindle's housing is, twice the furthest its underside reaches sideways from the tool's middle, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.");
 }
 
 /// The same list on the bed, with neither typed, with the holder's diameter

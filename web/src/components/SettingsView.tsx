@@ -246,7 +246,7 @@ function MachinePage() {
             <Num label="Collet height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />
           </span>
         </Row>
-        <Row label="Housing above it" what="Needs the collet's height. Empty: as wide as the collet on the bed; the 4th axis needs it typed.">
+        <Row label="Housing above it" what="Needs the collet's height. Empty: as wide as the collet on the bed; on the 4th axis the Carvera Air's, 35 mm to the left and 45 to the right.">
           <Num label="Housing width" unit="mm wide" optional disabled={machine.holderHeight === undefined} min={SMALL} max={hold.spindleDiameter.max} value={machine.spindleDiameter} onChange={(v) => set({ spindleDiameter: v })} />
         </Row>
         <Row label="Grips at least" what="The least of a bit that must be inside the collet. A file that needs a bit to stick out further is refused or flagged.">

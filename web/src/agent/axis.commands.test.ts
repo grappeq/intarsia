@@ -246,8 +246,6 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     await run(host, "machine_set", { holderDiameter: 30 });
     expect(await errors()).toContain("How far the collet's flat bottom stands below");
     await run(host, "machine_set", { holderHeight: 20 });
-    expect(await errors()).toContain("How wide the spindle's housing is");
-    await run(host, "machine_set", { spindleDiameter: 50 });
     expect(await errors()).toContain("in the chuck");
   });
 
@@ -305,6 +303,36 @@ describe.skipIf(!built)("the machine's 4th-axis sizes", () => {
     const set = await run(host, "machine_set", { holderHeight: 25 });
     expect(set).toMatchObject({ holderHeight: 25, spindleDiameter: 50 });
     expect(host.now().machine).toMatchObject({ holderHeight: 25, spindleDiameter: 50 });
+  });
+
+  it("reads, sets and clears the housing's two sides, and refuses one out of range", async () => {
+    const host = app();
+    const asked: string[] = [];
+    vi.stubGlobal("confirm", (text: string) => (asked.push(text), true));
+    expect(await run(host, "machine_get")).toMatchObject({ spindleLeft: null, spindleRight: null });
+    const set = await run(host, "machine_set", { spindleLeft: 30, spindleRight: 40.5 });
+    expect(set).toMatchObject({ spindleLeft: 30, spindleRight: 40.5, spindleDiameter: null });
+    expect(asked[0].split("\n").slice(2, -2)).toEqual(["Housing to the left (mm): not typed -> 30", "Housing to the right (mm): not typed -> 40.5"]);
+    expect(host.now().machine).toMatchObject({ spindleLeft: 30, spindleRight: 40.5 });
+    expect(await run(host, "machine_get")).toMatchObject({ spindleLeft: 30, spindleRight: 40.5 });
+    for (const wrong of [0, -5, 250.5]) expect((await run(host, "machine_set", { spindleRight: wrong })).refused).toBeTruthy();
+    const cleared = await run(host, "machine_set", { spindleLeft: null });
+    expect(cleared).toMatchObject({ spindleLeft: null, spindleRight: 40.5 });
+    expect(host.now().machine).not.toHaveProperty("spindleLeft");
+  });
+
+  it("gives the core the housing's two sides: the wider to the left asks more of a bit beside the chuck", async () => {
+    const least = async (spindleLeft: number) => {
+      const host = app();
+      expect((await run(host, "machine_set", { holderDiameter: 3, holderHeight: 5, spindleLeft, spindleRight: 1, axis: { ...AXIS, chuckDiameter: 112 } })).refused).toBeUndefined();
+      await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 170, tailstock: false });
+      await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } });
+      const made = await run(host, "timeline_build");
+      expect(made.files[0].errors ?? []).toEqual([]);
+      return made.files[0].stickOut[0].least as number;
+    };
+    expect(await least(200)).toBe(36);
+    expect(await least(1)).toBe(30);
   });
 
   it("refuses a back out of range, and a housing's width with no collet's height, and changes nothing", async () => {

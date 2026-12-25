@@ -860,10 +860,16 @@ pub struct Machine {
     pub holder_diameter: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub holder_height: Option<f64>,
-    /// What is above the holder, as wide as this, mm. Used only with
-    /// `holder_height`; without it the spindle is taken as wide as the holder.
+    /// The housing above the collet, as wide as this, mm. Used only with `holder_height`;
+    /// without it as wide as the collet on the bed, and by its sides' defaults on the axis.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spindle_diameter: Option<f64>,
+    /// How far the housing reaches to the left and to the right of the tool's
+    /// middle, seen from the front, mm. Read on the 4th axis alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spindle_left: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spindle_right: Option<f64>,
     /// The least of a bit that must be inside the collet, mm.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_grip: Option<f64>,
@@ -903,6 +909,8 @@ impl Default for Machine {
             holder_diameter: None,
             holder_height: None,
             spindle_diameter: None,
+            spindle_left: None,
+            spindle_right: None,
             min_grip: None,
             axis: None,
         }

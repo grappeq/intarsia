@@ -96,13 +96,14 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
 }
 
 /// What a project cannot hold of the 4th axis, refused as it is read: the
-/// module's sizes out of range, a turn of the kind the stock does not take,
-/// and a bar that cannot be held so. How wide it is refuses nothing: past the
+/// module's sizes and the housing's two sides out of range, a turn of the
+/// kind the stock does not take, and a bar that cannot be held so. How wide it is refuses nothing: past the
 /// module's `widest_bar` its steps warn ([`super::swing_warning`]).
 pub fn validate(project: &Project) -> Result<(), String> {
     if let Some(axis) = &project.machine.axis {
         axis.validate()?;
     }
+    crate::stick_out::validate_housing(&project.machine)?;
     for step in &project.steps {
         if let Task::Turn(turn) = step.task {
             if !takes(project, turn) {

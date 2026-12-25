@@ -2161,7 +2161,7 @@ impl Pass<'_> {
                         }
                         None => {
                             let (feeding, leasts);
-                            let holder = crate::stick_out::holder_of(&project.machine);
+                            let holder = crate::stick_out::holder_in(project);
                             let glued = self.stock.before_cut(touched);
                             (went.problems, feeding, leasts) =
                                 sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);

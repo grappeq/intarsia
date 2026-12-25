@@ -497,7 +497,8 @@ pub(super) fn simulated(built: Built) -> Preview {
     let segments = &built.interpreted.segments;
     let before = sim::reaches_bottom(segments, thickness).then(|| map.material(thickness));
     // Simulate what the file says, read back from its text.
-    let holder = crate::stick_out::holder_of(&built.machine);
+    let on_axis = built.on_axis.is_some();
+    let holder = if on_axis { crate::stick_out::round_on_axis(&built.machine) } else { crate::stick_out::holder_of(&built.machine) };
     let (mut problems, _, leasts) =
         sim::simulate_segments_held(&mut map, segments, &tools, thickness + through, holder);
     let mut built = built;

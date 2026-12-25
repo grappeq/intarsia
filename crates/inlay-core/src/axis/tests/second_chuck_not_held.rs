@@ -85,8 +85,6 @@ fn it_stands_after_what_is_not_typed_and_before_the_stretch_and_the_bed() {
         p.machine.holder_diameter = Some(20.0);
         assert_eq!(why(&p), COLLET_STANDS_OUT);
         p.machine.holder_height = Some(20.0);
-        assert_eq!(why(&p), HOUSING);
-        p.machine.spindle_diameter = Some(52.0);
         assert_eq!(why(&p), IN_CHUCK);
         p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
         assert_eq!(why(&p), LINE);
