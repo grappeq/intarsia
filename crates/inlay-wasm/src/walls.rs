@@ -14,8 +14,8 @@ fn said(project: &Value) -> Value {
 
 /// A pocket that overruns the bar's low end goes over the jaws, which are
 /// low enough here for it to pass well over them. The step says the wall's
-/// line, whether files are given out or not: `info` says a step's errors
-/// beside the lock's line, not in its place.
+/// line: `info` says a step's errors beside a line that a file is not given
+/// out, not in its place.
 #[test]
 fn a_pocket_over_the_jaws_is_refused_through_the_call_the_page_makes() {
     let mut project = on_axis();

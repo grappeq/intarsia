@@ -424,7 +424,7 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   - Not tried on the machine: whether the chucks centre a rectangular bar on its
     larger side, as the core counts the jaws. What stands behind a chuck's body is
     not known.
-  - Neither of these two is asked before the lock is turned:
+  - Neither of these two was asked before the lock was turned:
     - **J6, the spindle shown at the tool's place in 3D**, when the owner says
       (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front and
       to the back, and a mockup.
@@ -472,8 +472,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     - One test does not assert that the limit of 24 corners was reached; the
       sliver-column case is tested at 90 and 270 degrees only.
   - **Left by 6c** (the A word):
-    - In the page, 6i's testers saw the screens at quarter angles only; no file's text is
-      given out there to look at.
+    - In the page, 6i's testers saw the screens at quarter angles only; no file's text was
+      given out there to look at then.
     - The Controller's test for an A word is not read to the letter: the plan has only
       "an A word outside a comment". Every file on the axis is taken as one for the axis
       by each of 16 ways to read that, and no file on the bed by any

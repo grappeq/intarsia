@@ -2008,9 +2008,10 @@ takes the tool up and straight back behind the module. After a change the bar is
 tool at the back. The tool then goes along the back, out over the bar and down.
 
 **The file.** A file of a bar on the axis is saved as one of the bed is: from the step's card,
-from Export, and joined from picked steps. Two such files have run on a Carvera Air with firmware
-2.3.1c and Controller 2.3.0: a change of tool, A to 90 degrees and back and the way to the back;
-and marks 0.2 mm deep at 0 and 180 degrees on a round bar 20 mm across held in two chucks. Other
+from Export, and joined from picked steps. Two try files have run on a Carvera Air with firmware
+2.3.1c and Controller 2.3.0: one that cut nothing, with a change of tool, A to 90 degrees and back
+and the way to the back; and one the app's core wrote, with marks 0.2 mm deep at 0 and 180 degrees
+on a round bar 20 mm across held in two chucks. Other
 versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rectangular bar and
 how its A0 is set, a tailstock or runout.
 

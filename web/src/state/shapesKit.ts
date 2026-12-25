@@ -165,7 +165,7 @@ export function makeKit(wasm: Wasm) {
       const preview = wasm.previewPart(JSON.stringify(project), stepId, "pocket");
       const info = JSON.parse(preview.info);
       code = info.built?.gcode;
-      // No file of a bar on the axis is given out: the tool's path, as the core reads it back, says where it would cut.
+      // A file that is not given out has no text: the tool's path, as the core reads it back, says where it would cut.
       if (!code && info.built && !info.problems?.length && preview.path.length > 0) return { box: boxOfPath(preview.path) };
       if (!code) return { none: JSON.stringify(info.problems ?? []) };
     } catch (error) {

@@ -1472,7 +1472,7 @@ holds: build by it and say in the report which sentence was stale.
   stays. It is said only where a step asked for a spoilboard.
 - Version 25 of the project file is taken once, by 6a.
 - An app of version 25 older than the second chuck would ignore its fields and take it
-  for a tailstock. The lock has been open since 2026-12-25, so that matters now.
+  for a tailstock. Such an app has the lock shut and gives out no file of the axis.
 
 **The code since this was designed**
 
