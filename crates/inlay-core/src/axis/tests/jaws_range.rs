@@ -87,7 +87,7 @@ fn a_new_bar_starts_on_the_only_face_that_holds_it() {
     assert_eq!(start(25.0, None, Some(8.0)), HeldOn::Tip);
     assert_eq!(start(25.0, Some(2.0), None), HeldOn::Tip);
     let mut none = held(25.0, HeldOn::Tip, Some(2.0), Some(8.0));
-    none.machine.axis.as_mut().unwrap().jaws = None;
+    none.machine.axis.as_mut().unwrap().jaws = Some(SaidJaws::None);
     assert_eq!(starts_on(&none), HeldOn::Tip);
 }
 

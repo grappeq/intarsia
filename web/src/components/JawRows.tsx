@@ -1,30 +1,32 @@
-// The chucks' jaws in the machine's settings: a row for each step from the long end, how thick a jaw is and, folded, how far the jaws
-// travel; or, with no jaw typed, what each chuck sweeps.
+// The chucks' jaws in the machine's settings: their pictures, a row for each step from the long end, how thick a jaw is and, folded,
+// how far the jaws travel; or, with the jaws removed, what each chuck sweeps. A jaw not typed shows the default's numbers.
 
-import { useEffect, useState, type ReactNode } from "react";
-import type { ChuckJaws, Machine } from "../core/types";
-import { travelRefusal, withJaws } from "../state/axisJaws";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { travelRefusal, typedJaws, withJaws } from "../state/axisJaws";
 import { screenShows } from "../state/axisScreen";
-import { addStep, applyDraft, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
-import { withAxisSize, type AxisSize } from "../state/machineAxis";
+import { addStep, applyDraft, applySteps, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
+import { putBackJaws, removeJaws, type JawsMemory } from "../state/jawsMemory";
+import { shownJaws, withAxisSize, type AxisSize } from "../state/machineAxis";
 import { useApp, useDispatch } from "../state/store";
 import { useMissingLine } from "./axisLines";
+import { JawPictures, SweepPicture } from "./AxisPictures";
+import { MEASURED_MARK } from "./axisSettingsRows";
 import { Num } from "./Cells";
 import { Tip } from "./HelpTip";
 import { NOT_TAKEN } from "./numberEntry";
 
 /** The longer reason behind a sweep's "?" while the core has no line to give, the bar being on the bed. */
-const SWEEP_WHY = "The jaws turn with the bar, and how far they reach keeps the tool off them. It has no default: no step is cut on the 4th axis without it.";
+const SWEEP_WHY = "The jaws turn with the bar, and how far they reach keeps the tool off them. No step is cut on the 4th axis without it.";
 
-/** By an empty sweep's field: one word, and the core's reason behind its "?". */
+/** By an empty sweep's field: that it is to be measured, and the core's reason behind the "?". */
 function SweepMissing({ missing }: { missing: "sweep" | "farSweep" }) {
   const { project } = useApp();
   const line = useMissingLine(project, missing);
   const title = missing === "sweep" ? "The first chuck's sweep" : "The second chuck's sweep";
   return (
-    <span className="sweep-missing">
-      missing <Tip entry={{ title, text: line ?? SWEEP_WHY }} />
-    </span>
+    <>
+      <span className="axis-measure">measure it</span> <Tip entry={{ title, text: line ?? SWEEP_WHY }} />
+    </>
   );
 }
 
@@ -41,29 +43,36 @@ function Row(props: { label: string; children: ReactNode; what?: ReactNode }) {
 export function JawRows() {
   const { machine } = useApp();
   const dispatch = useDispatch();
-  const stored = machine.axis?.jaws;
-  const key = JSON.stringify(stored ?? null);
-  // The draft of a jaw that is being typed: null while none is begun.
-  const [draft, setDraft] = useState<JawDraft | null>(stored ? draftOf(stored) : null);
+  const stored = typedJaws(machine.axis);
+  const shown = shownJaws(machine.axis);
+  const key = JSON.stringify(machine.axis?.jaws ?? null);
+  // The draft of the jaw as it is typed: the default's to start with, and null where the jaws are removed.
+  const [draft, setDraft] = useState<JawDraft | null>(shown ? draftOf(shown) : null);
   const [refused, setRefused] = useState<string | null>(null);
+  const memory = useRef<JawsMemory>({});
   // A jaw changed elsewhere, by an agent or by undo, is shown as it is.
   useEffect(() => {
     setDraft((had) => {
       const made = had && jawOfDraft(had);
-      if (made && "jaws" in made && JSON.stringify(made.jaws) === key) return had;
-      return stored ? draftOf(stored) : null;
+      if (shown && made && "jaws" in made && JSON.stringify(made.jaws) === JSON.stringify(shown)) return had;
+      return shown ? draftOf(shown) : null;
     });
     setRefused(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const keep = (jaws: ChuckJaws | undefined, was: Machine) => {
-    const made = withJaws(was, jaws);
+  const putDefault = () => {
+    const made = withJaws(machine, undefined);
     if (!("refused" in made)) dispatch({ type: "setMachine", machine: made.machine });
   };
-  const change = (next: JawDraft) => {
+  const swap = (to: typeof removeJaws) => {
+    const made = to(machine, memory.current);
+    memory.current = made.memory;
+    dispatch({ type: "setMachine", machine: made.machine });
+  };
+  const change = (next: JawDraft, apply = applyDraft) => {
     setDraft(next);
-    const made = applyDraft(machine, next);
+    const made = apply(machine, next);
     setRefused(made.refused);
     if (made.machine) dispatch({ type: "setMachine", machine: made.machine });
   };
@@ -76,13 +85,16 @@ export function JawRows() {
   };
   const waiting = draft !== null && "waiting" in jawOfDraft(draft);
   const shows = screenShows(machine.axis);
-  // The sweeps there is a field for and no number in.
-  const unsaid = shows.jawTyped ? [] : shows.sweeps.filter((size) => machine.axis?.[size] === undefined);
-  const num = (label: string, value: number | undefined, onChange: (v: number | undefined) => unknown, unit: string) => <Num deferred optional label={label} unit={unit} value={value} onChange={onChange} />;
+  const num = (label: string, value: number | undefined, onChange: (v: number | undefined) => unknown, unit: string, retake?: boolean) => (
+    <Num deferred optional retake={retake} label={label} unit={unit} value={value} onChange={onChange} />
+  );
+  // A default shown becomes the user's own when they type it.
+  const retake = !stored;
 
   return (
     <>
       <h4>The chucks' jaws</h4>
+      {shows.jaws && <JawPictures />}
       <table className="set-table">
         <tbody>
           {draft?.steps.map((step, i) => (
@@ -90,67 +102,82 @@ export function JawRows() {
               key={i}
               label={i === 0 ? "Step 1, the long one" : `Step ${i + 1}`}
               what={
-                <>
-                  {i === 0 && "“Out” is from the chuck's face."}
-                  {canRemoveStep(draft) && (
-                    <button type="button" className="link set-own" aria-label={`Remove step ${i + 1}`} onClick={() => change(removeStep(draft, i))}>
-                      Remove
-                    </button>
-                  )}
-                </>
+                canRemoveStep(draft) && (
+                  <button type="button" className="link set-own" aria-label={`Remove step ${i + 1}`} onClick={() => change(removeStep(draft, i), applySteps)}>
+                    Remove
+                  </button>
+                )
               }
             >
               <span className="pair">
-                {num(`Step ${i + 1} wide`, step.wide, (v) => change(setStep(draft, i, "wide", v)), "mm wide")}
-                {num(`Step ${i + 1} out`, step.out, (v) => change(setStep(draft, i, "out", v)), "mm out")}
+                {num(`Step ${i + 1} wide`, step.wide, (v) => change(setStep(draft, i, "wide", v)), "mm wide", retake)}
+                {num(`Step ${i + 1} out`, step.out, (v) => change(setStep(draft, i, "out", v)), "mm out", retake)}
               </span>
             </Row>
           ))}
-          {draft && <Row label="Jaw, thick across">{num("Jaw thick across", draft.thick, (v) => change({ ...draft, thick: v }), "mm")}</Row>}
-          {!shows.jawTyped &&
-            shows.sweeps.map((size) => {
-              const first = size === "chuckDiameter";
-              const label = first ? "First chuck and jaws sweep" : "Second chuck and jaws sweep";
-              return (
-                <Row key={size} label={label} what={unsaid.includes(size) && <SweepMissing missing={first ? "sweep" : "farSweep"} />}>
-                  {/* Empty until typed, so that the default typed is kept as typed. */}
-                  {num(label, machine.axis?.[size], (v) => travel(size, v), "mm across")}
-                </Row>
-              );
-            })}
+          {draft && (
+            <Row
+              label="Jaw, thick across"
+              what={
+                <>
+                  {!stored && <span className="axis-unmeasured">{MEASURED_MARK}</span>} One mark for the whole jaw.
+                  {stored && (
+                    <button type="button" className="link set-own" onClick={putDefault}>
+                      Put back the Carvera Air's jaw
+                    </button>
+                  )}
+                  <button type="button" className="link set-own" onClick={() => swap(removeJaws)}>
+                    Remove the jaws
+                  </button>
+                </>
+              }
+            >
+              {num("Jaw thick across", draft.thick, (v) => change({ ...draft, thick: v }), "mm", retake)}
+            </Row>
+          )}
         </tbody>
       </table>
-      {unsaid.length > 0 && (
-        <p className="axis-line sweeps-needed" role="alert">
-          Type the jaws' steps or what {shows.sweeps.length > 1 ? "each chuck" : "the chuck"} sweeps: no step is cut on the 4th axis until then.
-        </p>
+      {!shows.jaws && (
+        <>
+          <SweepPicture />
+          <table className="set-table">
+            <tbody>
+              {shows.sweeps.map((size) => {
+                const first = size === "chuckDiameter";
+                const label = first ? "First chuck and jaws sweep" : "Second chuck and jaws sweep";
+                return (
+                  <Row
+                    key={size}
+                    label={label}
+                    what={
+                      <>
+                        {machine.axis?.[size] === undefined && <SweepMissing missing={first ? "sweep" : "farSweep"} />}
+                        {first && " Across the jaws' outer corners, opened for your widest bar."}
+                      </>
+                    }
+                  >
+                    {/* Empty until typed, so that the number typed is kept as typed. */}
+                    {num(label, machine.axis?.[size], (v) => travel(size, v), "mm across")}
+                  </Row>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
       )}
       <div className="jaw-more">
         {draft === null ? (
-          <button type="button" onClick={() => setDraft(draftOf(undefined))}>
-            Add the jaws' steps
+          <button type="button" onClick={() => swap(putBackJaws)}>
+            Put back the jaws' steps
           </button>
         ) : (
-          <>
-            {canAddStep(draft) && (
-              <button type="button" onClick={() => change(addStep(draft))}>
-                Add a step
-              </button>
-            )}
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                setDraft(null);
-                setRefused(null);
-                if (stored) keep(undefined, machine);
-              }}
-            >
-              Remove the jaws
+          canAddStep(draft) && (
+            <button type="button" onClick={() => change(addStep(draft), applySteps)}>
+              Add a step
             </button>
-          </>
+          )
         )}
-        {waiting && <span className="hint">{stored ? "Kept as before until every size is typed." : "Not kept until every size is typed."}</span>}
+        {waiting && <span className="hint">Kept as before until every size is typed.</span>}
         {refused && (
           <span className="axis-line" role="alert">
             {refused}

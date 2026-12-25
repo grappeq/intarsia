@@ -2,24 +2,48 @@
 // The ranges and the Carvera Air's defaults are the core's (`axis/module.rs`), held against it by `axis.test.ts`. Free of the window,
 // and of the model, which reads the machine with it.
 
-import type { Machine, MachineAxis } from "../core/types";
+import type { ChuckJaws, Machine, MachineAxis } from "../core/types";
 import { farEndRefusal } from "./axisFarEnd";
 import { readJaws, travelRefusal } from "./axisJaws";
 
 /** The module's sizes, which are numbers. What is at its far end is a word, and is `axisFarEnd.ts`'s; the jaws' steps are `axisJaws.ts`'s. */
 export type AxisSize = Exclude<keyof MachineAxis, "farEnd" | "jaws">;
 
-/** The defaults the core reads a size left out as. `axisBelowTop`, `backY`, `jawsFrom` and `jawsTo` have none, and `farChuckDiameter` follows the first chuck's. */
+/** The defaults the core reads a size left out as. `axisBelowTop`, `jawsFrom` and `jawsTo` have none, and `farChuckDiameter` follows the first chuck's. */
 export const AXIS_DEFAULTS = {
-  jawsFace: 44,
+  jawsFace: 39.4,
   chuckDiameter: 50,
-  tailstockDiameter: 70,
+  tailstockDiameter: 47,
   longestBar: 200,
   widestBar: 92,
   clearance: 2,
   aSign: 1,
   turnRate: 1800,
+  backY: -21,
 } as const;
+
+/** The jaws the core reads where the machine says nothing of them. */
+export const JAWS_DEFAULT: ChuckJaws = { steps: [{ wide: 9.2, out: 13.4 }, { wide: 8.4, out: 8.5 }, { wide: 8.9, out: 3.3 }], thick: 10 };
+
+/** The jaws the settings show: the typed ones, else the default's; undefined where the chucks are said to have none. */
+export const shownJaws = (axis: MachineAxis | undefined): ChuckJaws | undefined => (axis?.jaws === "none" ? undefined : (axis?.jaws ?? JAWS_DEFAULT));
+
+/** The project format version whose defaults the sizes left out are read as, written beside the stored machine (`storedMachine`). */
+export const DEFAULTS_VERSION = 29;
+
+/**
+ * The stored axis of a machine written before the measured defaults, holding the numbers it was read by: the core's rule for a
+ * project file of version 28 (`axis/before_defaults.rs`), held against it by `storedMachine.test.ts`. Only an axis that says how far
+ * its chuck reaches (`jaws` or a sweep) cut anything; any other is left as it is and takes the defaults.
+ */
+export function beforeDefaults(axis: unknown): unknown {
+  if (!axis || typeof axis !== "object") return axis;
+  const out: Record<string, unknown> = { ...(axis as Record<string, unknown>) };
+  const says = (key: string) => out[key] !== undefined && out[key] !== null;
+  if (!["jaws", "chuckDiameter", "farChuckDiameter"].some(says)) return axis;
+  for (const [key, was] of [["jaws", "none"], ["jawsFace", 44], ["tailstockDiameter", 70]] as const) if (!says(key)) out[key] = was;
+  return out;
+}
 
 /** The most a length of the module may be, mm, and the most A may be said to turn at, degrees a minute. */
 export const MOST_LENGTH = 1000;
@@ -27,7 +51,7 @@ export const MOST_TURN_RATE = 100_000;
 
 /** What the core reads a size left out as; undefined where it has no default. A second chuck's sweep is the first's as that is read. */
 export function axisDefault(axis: MachineAxis | undefined, size: AxisSize): number | undefined {
-  if (size === "axisBelowTop" || size === "backY" || size === "jawsFrom" || size === "jawsTo") return undefined;
+  if (size === "axisBelowTop" || size === "jawsFrom" || size === "jawsTo") return undefined;
   if (size === "farChuckDiameter") return axis?.chuckDiameter ?? AXIS_DEFAULTS.chuckDiameter;
   return AXIS_DEFAULTS[size];
 }

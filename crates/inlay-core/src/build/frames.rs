@@ -59,7 +59,7 @@ impl OnAxis {
         let angle = side.angle().ok_or_else(|| vec!["Internal error: the angle the step is cut at is not known.".to_string()])?;
         let zero = file.zero(crate::views::size_of(project));
         let travel = file.travel(Setup::of(project, step).safe_height) + zero[2];
-        let back = file.back().map_err(|why| vec![why])?;
+        let back = file.back();
         Ok(Some(OnAxis { file, angle, zero, travel, back }))
     }
 
@@ -101,6 +101,11 @@ impl Frames {
     /// The zero in the frame of the first stretch.
     pub(super) fn first(&self) -> [f64; 3] {
         self.zeros[0].1
+    }
+
+    /// Whether they are of a file on the 4th axis.
+    pub(super) fn on_axis(&self) -> bool {
+        self.turning.is_some()
     }
 
     /// The moves as the file has them, measured from its zero. Curves are

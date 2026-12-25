@@ -13,7 +13,10 @@ pub(super) mod back_first;
 mod back_first_heights;
 mod back_first_read;
 mod clearance;
+mod collet;
 mod controllers_a;
+mod defaults;
+mod defaults_file;
 mod directions;
 mod engraved;
 pub(crate) mod file;
@@ -32,6 +35,7 @@ mod jaws_scene;
 mod jaws_stretches;
 mod jaws_tick;
 mod jaws_tick_for;
+mod jaws_tick_under;
 mod jaws_travel;
 mod joined;
 mod large_part;
@@ -98,7 +102,6 @@ mod wall_far_end;
 mod wall_holder;
 mod wall_housing;
 mod wall_housing_joined;
-mod wall_housing_unsaid;
 mod words;
 
 /// A turn to an angle, as a step.
@@ -114,15 +117,28 @@ fn bar(steps: Vec<Step>) -> Project {
     p
 }
 
-/// `p` with the sizes of the module typed that no step is cut without, how
-/// wide its chuck sweeps with its jaws among them, and those
-/// of what stands over a bit: without any of them no step that cuts is built
-/// on the axis. The axis is far enough down for the bits of these tests to be
+/// The module of these tests, the axis `below` the collet with Z fully up. Its
+/// sizes are typed and made up, so that none of them is a default's: its chuck
+/// has no jaws and sweeps 50.
+pub(crate) fn typed(below: f64) -> MachineAxis {
+    MachineAxis {
+        jaws_face: Some(44.0),
+        chuck_diameter: Some(50.0),
+        tailstock_diameter: Some(70.0),
+        jaws: Some(SaidJaws::None),
+        axis_below_top: Some(below),
+        back_y: Some(-20.0),
+        ..MachineAxis::default()
+    }
+}
+
+/// `p` with the module of these tests ([`typed`]) and with sizes of what stands
+/// over a bit. The axis is far enough down for the bits of these tests to be
 /// lifted over the tailstock and the largest bar, and the collet is no wider
 /// than they are, so that on bars this short it is the bit that comes first to
 /// a wall. Nor is the housing, which so is over nothing the bit is not over.
 fn sized(mut p: Project) -> Project {
-    p.machine.axis = Some(MachineAxis { chuck_diameter: Some(50.0), axis_below_top: Some(120.0), back_y: Some(-20.0), ..MachineAxis::default() });
+    p.machine.axis = Some(typed(120.0));
     over_the_bit(&mut p, 3.0, 20.0, 3.0);
     p
 }

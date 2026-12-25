@@ -29,7 +29,7 @@ fn the_jaws_change_no_move_and_the_rapids_ask_no_more_than_the_cuts() {
                 let built = build(&p, "cut", Part::Pocket).unwrap();
                 let mut bare = p.clone();
                 let axis = bare.machine.axis.as_mut().unwrap();
-                (axis.jaws, axis.chuck_diameter, axis.far_chuck_diameter) = (None, Some(4.0), Some(4.0));
+                (axis.jaws, axis.chuck_diameter, axis.far_chuck_diameter) = (Some(SaidJaws::None), Some(4.0), Some(4.0));
                 assert_eq!(moves(&built), moves(&build(&bare, "cut", Part::Pocket).unwrap()));
 
                 let places = Places::lying(&p, crate::turn::lyings(&p)[1]).unwrap().unwrap();

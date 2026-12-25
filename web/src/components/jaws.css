@@ -13,15 +13,6 @@
   padding: 6px 12px;
   font-size: 13px;
 }
-.axis-settings .sweeps-needed {
-  margin: 0;
-  padding: 4px 12px;
-}
-.axis-settings .sweep-missing {
-  color: var(--warn);
-  font-size: 12px;
-  white-space: nowrap;
-}
 .axis-settings .jaw-more {
   display: flex;
   flex-wrap: wrap;
@@ -29,21 +20,6 @@
   padding: 4px 12px;
   font-size: 13px;
 }
-.axis-height {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.axis-height svg {
-  width: 70px;
-  height: 88px;
-  flex: none;
-}
-.axis-height svg text {
-  font-size: 16px;
-  fill: var(--muted);
-}
-
 .jaw-faces {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
@@ -147,6 +123,11 @@
   background: var(--danger);
   opacity: 0.5;
 }
+.jaw-tick-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
 .jaw-tick {
   display: flex;
   align-items: flex-start;
@@ -164,10 +145,6 @@
   font-size: 12px;
 }
 
-/* The height's picture stands taller than a line: its row's words are beside its middle, not under it. */
-.axis-settings tr:has(.axis-height) > * {
-  vertical-align: middle;
-}
 .axis-settings > .hint {
   padding: 4px 12px 8px;
   margin: 0;

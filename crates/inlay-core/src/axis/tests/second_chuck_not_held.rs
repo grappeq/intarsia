@@ -67,7 +67,7 @@ fn a_step_at_any_angle_and_a_joined_list_are_refused_beside_a_second_chuck() {
     }
 }
 
-/// The one refusal a step has at a time: the sizes that are missing, how much
+/// The one refusal a step has at a time: the size that is missing, how much
 /// is in the chuck, this, what is missing of a bar that is held, and the bed.
 #[test]
 fn it_stands_after_what_is_not_typed_and_before_the_stretch_and_the_bed() {
@@ -76,15 +76,10 @@ fn it_stands_after_what_is_not_typed_and_before_the_stretch_and_the_bed() {
         // The axis no higher than the bed, and none of the rest said.
         p.machine.holder_above_bed = Some(1.0);
         p.machine.axis.as_mut().unwrap().axis_below_top = None;
-        (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (None, None, None);
         p.base.held.bar_mut().unwrap().in_chuck = None;
         let why = |p: &Project| refusal(p, 0).unwrap();
         assert_eq!(why(&p), AXIS_BELOW_TOP);
         p.machine.axis.as_mut().unwrap().axis_below_top = Some(120.0);
-        assert_eq!(why(&p), HOLDER);
-        p.machine.holder_diameter = Some(20.0);
-        assert_eq!(why(&p), COLLET_STANDS_OUT);
-        p.machine.holder_height = Some(20.0);
         assert_eq!(why(&p), IN_CHUCK);
         p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
         assert_eq!(why(&p), LINE);

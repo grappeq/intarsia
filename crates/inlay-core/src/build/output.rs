@@ -136,7 +136,7 @@ pub fn join_at(
     let stretch_of = |k: usize| stretches.get(places[k]).copied().unwrap_or(0);
     // On the 4th axis, the height the tool is at before the bar is turned:
     // the highest of the heights its steps travel at.
-    let back = axis.map(|axis| axis.back()).transpose().map_err(|why| vec![why])?;
+    let back = axis.map(|axis| axis.back());
     let turning = axis.zip(back).map(|(axis, back)| {
         let of_steps = places.iter().filter_map(|&place| project.steps.get(place)).map(|step| axis.travel(Setup::of(project, step).safe_height));
         frames::Turning { travel: of_steps.fold(frames::highest_travel(parts, &origins), f64::max), rate: axis.turn_rate(), back }
@@ -498,7 +498,7 @@ pub(super) fn simulated(built: Built) -> Preview {
     let before = sim::reaches_bottom(segments, thickness).then(|| map.material(thickness));
     // Simulate what the file says, read back from its text.
     let on_axis = built.on_axis.is_some();
-    let holder = if on_axis { crate::stick_out::round_on_axis(&built.machine) } else { crate::stick_out::holder_of(&built.machine) };
+    let holder = if on_axis { Some(crate::stick_out::round_on_axis(&built.machine)) } else { crate::stick_out::holder_of(&built.machine) };
     let (mut problems, _, leasts) =
         sim::simulate_segments_held(&mut map, segments, &tools, thickness + through, holder);
     let mut built = built;

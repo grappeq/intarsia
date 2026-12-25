@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 28;
+pub const PROJECT_FORMAT_VERSION: u32 = 29;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -45,6 +45,7 @@ const MIGRATIONS: &[Migration] = &[
     tilted_parts,
     scaled_parts,
     chuck_jaws,
+    crate::axis::measured_defaults,
 ];
 
 /// Version 27 to 28. The machine may say its chucks' jaws (`axis.jaws`,
@@ -867,7 +868,8 @@ pub struct Machine {
     pub holder_above_bed: Option<f64>,
     /// The collet and what is round it, taken as a cylinder this wide and
     /// `holder_height` tall, mm. Until the diameter is set, no stick-out is
-    /// worked out from the wood.
+    /// worked out from the material on the bed; on the 4th axis both have a
+    /// default, and are read by [`crate::axis::collet`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub holder_diameter: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -944,7 +946,8 @@ impl Machine {
         "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins";
 
     /// The holder's lengths are set enough for a stick-out to be worked out
-    /// at all: its diameter, or where it stands over the bed.
+    /// at all on the bed: its diameter, or where it stands over the bed. On
+    /// the 4th axis what is not typed has a default ([`crate::axis::collet`]).
     pub fn holding_known(&self) -> bool {
         self.holder_diameter.is_some() || self.holder_above_bed.is_some()
     }

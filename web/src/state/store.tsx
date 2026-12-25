@@ -79,6 +79,7 @@ import {
   profileSnapshots,
   readMachine,
   readSetup,
+  saveMachine,
   regionOwners,
   relinkTools,
   sameToolsButLogs,
@@ -1679,7 +1680,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!state.ready || state.machine === asLoaded.current.machine) return;
-    db.putSetting("machine", JSON.stringify(state.machine)).catch((e) => {
+    saveMachine(db.putSetting, state.machine).catch((e) => {
       if (state.home === "server" && server.getReach() === "unreachable")
         return;
       dispatch({

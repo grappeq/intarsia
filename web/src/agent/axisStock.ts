@@ -29,7 +29,7 @@ export const AXIS_STOCK_FIELDS: Record<string, Schema> = {
     minItems: 1,
     maxItems: MOST_STEPS,
     nullable: true,
-    description: "What the user read with a caliper across the jaws, mm, from their tips back: only numbers the user gave as read there, never the ones worked out in holding.jaws.readings. They are ticked for the jaw typed now, the face and the bar, and any change of those takes them back. null takes them back.",
+    description: "What the user read with a caliper across the jaws, mm, from their tips back: only numbers the user gave as read there, never the ones worked out in holding.jaws.readings. They are ticked for the jaw there now, typed or by default, the face and the bar, and any change of those takes them back. null takes them back.",
   },
 };
 

@@ -14,7 +14,7 @@ use crate::turn::refusals;
 fn sample_with_jaws() -> Project {
     let mut p = sample_on_the_axis();
     let axis = p.machine.axis.as_mut().unwrap();
-    (axis.jaws, axis.jaws_from, axis.jaws_to) = (Some(jaw()), Some(2.5), Some(25.0));
+    (axis.jaws, axis.jaws_from, axis.jaws_to) = (Some(jaw().into()), Some(2.5), Some(25.0));
     p.base.held.bar_mut().unwrap().held_on = HeldOn::Inner;
     let p = ticked(p);
     p.validate().unwrap();
@@ -25,18 +25,9 @@ fn file(p: &Project) -> Value {
     serde_json::from_str(&project_to_file_json(p)).unwrap()
 }
 
-/// Writes the fixture of the sample above. Run by hand, never to "fix" a
-/// failing test: `cargo test -p inlay-core write_the_jaws_fixture -- --ignored`
-#[test]
-#[ignore]
-fn write_the_jaws_fixture() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project-v28-jaws.json");
-    std::fs::write(path, project_to_file_json(&sample_with_jaws())).unwrap();
-}
-
 /// Version 28 holds the jaws. A version 27 file becomes the same but for the
-/// version, and says nothing of them. To renumber it, rename the fixtures and
-/// the numbers here.
+/// version, and says nothing of them. What each becomes in version 29 is
+/// `defaults_file`'s.
 #[test]
 fn version_28_fixtures_load_and_are_what_version_27_becomes() {
     macro_rules! both {
@@ -51,16 +42,18 @@ fn version_28_fixtures_load_and_are_what_version_27_becomes() {
         assert_eq!(v27.replace("\"formatVersion\": 27", "\"formatVersion\": 28"), v28);
         let project = project_from_file_json(v28).unwrap();
         assert_eq!(project_from_file_json(v27).unwrap(), project);
-        assert_eq!(project_to_file_json(&project).trim(), v28.trim());
+        let now = v28.replace("\"formatVersion\": 28", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+        assert_eq!(project_to_file_json(&project).trim(), now.trim());
         for word in ["jaws\"", "\"jawsFrom\"", "\"jawsTo\"", "\"heldOn\"", "\"jawsChecked\""] {
             assert!(!v28.contains(word), "{word}");
         }
     }
     let v28 = include_str!("../../../tests/fixtures/project-v28-jaws.json");
     let project = project_from_file_json(v28).unwrap();
-    assert_eq!(project, sample_with_jaws());
-    assert_eq!(project_to_file_json(&project).trim(), v28.trim());
-    assert_eq!(PROJECT_FORMAT_VERSION, 28);
+    // Its tailstock is as wide as it was read then.
+    let mut sample = sample_with_jaws();
+    sample.machine.axis.as_mut().unwrap().tailstock_diameter = Some(70.0);
+    assert_eq!(project, sample);
 }
 
 #[test]
@@ -114,8 +107,8 @@ fn what_is_no_jaw_is_refused_in_words() {
         assert!(steps(wrong).ends_with("the 4th axis: how wide a jaw's step is and how far it stands out of the chuck's face must be greater than 0 and at most 1000 mm"));
     }
     assert!(with(&|p| p["machine"]["axis"]["jaws"]["thick"] = json!(0.0)).ends_with("the 4th axis: how thick a jaw is across must be greater than 0 and at most 1000 mm"));
-    let fields = "the 4th axis: the chuck's jaws are \"steps\", from the long end, each \"wide\" and \"out\", and how \"thick\" a jaw is across";
-    for wrong in [json!(3), json!([]), json!({ "steps": 3, "thick": 10 }), json!({ "steps": [step(6.0, 20.0), { "wide": 7 }], "thick": 10 }), json!({ "steps": [step(6.0, 20.0), step(7.0, 12.0)] })] {
+    let fields = "the 4th axis: the chuck's jaws are \"steps\", from the long end, each \"wide\" and \"out\", and how \"thick\" a jaw is across, or \"none\"";
+    for wrong in [json!(3), json!([]), json!("nothing"), json!("None"), json!({ "steps": 3, "thick": 10 }), json!({ "steps": [step(6.0, 20.0), { "wide": 7 }], "thick": 10 }), json!({ "steps": [step(6.0, 20.0), step(7.0, 12.0)] })] {
         assert!(with(&|p| p["machine"]["axis"]["jaws"] = wrong.clone()).contains(fields), "{wrong}");
     }
     let travel = |key: &str, value: Value| with(&|p| p["machine"]["axis"][key] = value.clone());

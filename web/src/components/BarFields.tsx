@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Design, Project } from "../core/types";
 import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
+import { hasJaws } from "../state/axisJaws";
 import { sweepsUnsaid } from "../state/axisScreen";
 import { barStale, mended, setInFarChuck } from "../state/barStale";
 import { barLength, setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
@@ -122,8 +123,8 @@ export function BarSizes(props: { design: Design; onDesign: (change: Partial<Des
     if ("refused" in made) return NOT_TAKEN;
     apply();
   };
-  // With a jaw typed the length follows the bar's one number (`JawBar`).
-  const jawTyped = project.base.held === "axis" && !!project.machine.axis?.jaws;
+  // With jaws the length follows the bar's one number (`JawBar`).
+  const jawTyped = project.base.held === "axis" && hasJaws(project.machine.axis);
   const field = (size: BarSize) => {
     switch (size) {
       case "length":
@@ -235,7 +236,7 @@ export function BarBelow() {
   const farEnd = farEndOf(project.machine.axis);
   const far = farEndChoice(farEnd);
   const held = useMaterialHeld();
-  if (project.machine.axis?.jaws) return <JawBar />;
+  if (hasJaws(project.machine.axis)) return <JawBar />;
   const stale = barStale(project, null);
   const long = barLength(project);
   const { inChuck, inFarChuck } = project.base;
@@ -273,7 +274,7 @@ export function BarBelow() {
       <Refused line={held?.swingWarning ?? null} />
       <p className="hint">{barNote(project.base.inChuck)}</p>
       {unsaid === null ? (
-        <p className="hint">No jaw typed: each chuck counts as one cylinder, as wide as its sweep.</p>
+        <p className="hint">No jaws: each chuck counts as one cylinder, as wide as its sweep.</p>
       ) : (
         <p className="hint warn bar-line" role="alert">
           {unsaid} {why && <Tip entry={{ title: "Why", text: why }} />}

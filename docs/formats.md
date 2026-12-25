@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 28 and the tool library format at version 4. They may still change until the
+is at version 29 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,19 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 28** is the current one. The machine may say its chucks' jaws step by step
+**Version 29** is the current one. What the 4th axis is taken as where its sizes are left out
+is another: `axis.jaws` left out is now the Carvera Air's own jaws and no longer a chuck with
+none, which is said as `"none"`; `jawsFace` is 39.4 and was 44; `tailstockDiameter` is 47 and was
+70; and `axis.backY`, and on the axis `holderDiameter` and `holderHeight`, which had no default,
+have one (all below). An older file keeps what it meant. No step on the axis was cut from it with
+neither the jaws nor what the chuck sweeps typed, so where its `axis` says one of `jaws`,
+`chuckDiameter` and `farChuckDiameter`, what it leaves out is written in as it was read: `jaws` as
+`"none"`, `jawsFace` 44 and `tailstockDiameter` 70. It then builds as it did, and what it left out
+that had no default is now taken as below, in place of a refusal. Every other older file cut
+nothing on the axis, is left as it is and takes the defaults; it still cuts nothing there until a
+caliper's readings are ticked.
+
+Version 28: the machine may say its chucks' jaws step by step
 (`axis.jaws`, `jawsFrom`, `jawsTo`), and a bar on the 4th axis which face of them holds it and
 what a caliper read across them (`base.heldOn`, `jawsChecked`). Nothing in an older file
 changes: it says no jaws, and is written back without them. The version is raised so that an
@@ -509,8 +521,8 @@ Its length is the design's page's width.
 | `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
 | `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, or a second chuck there and this is not `true`, the project is read and no step that cuts is built. |
 | `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
-| `heldOn` | Which face of the chucks' jaws holds the bar, both chucks alike, where the machine's `axis.jaws` are typed: `inner`, `outer` or `outermost`, the jaws reversed and the bar on a riser between two steps, `inner` the one nearest the jaw's short end, `outer` the next one out and `outermost` the one after that, which only a jaw of four steps has. Missing (or `tip`): the long end, the usual way in, and not written. A face the jaw does not have: the project is read and no step that cuts is built. |
-| `jawsChecked` | The caliper's tick, `{ "readings": [56.0, 70.0, 88.0], "of": { ... } }`. `readings` is what a caliper read across the jaws set on this bar, mm, a number for each stretch from their tips back, one number with the jaws reversed. `of` is what they were read on (below). It counts while each reading is within 0.05 of what is worked out now, and `of` is the jaw, the face and the bar there now, to a millionth of a mm. Missing: not ticked. Where the jaws are typed no step that cuts is built until it counts; where they are not it is not asked. |
+| `heldOn` | Which face of the chucks' jaws holds the bar, both chucks alike, where the machine's `axis.jaws` are not `"none"`: `inner`, `outer` or `outermost`, the jaws reversed and the bar on a riser between two steps, `inner` the one nearest the jaw's short end, `outer` the next one out and `outermost` the one after that, which only a jaw of four steps has. Missing (or `tip`): the long end, the usual way in, and not written. A face the jaw does not have: the project is read and no step that cuts is built. |
+| `jawsChecked` | The caliper's tick, `{ "readings": [56.0, 70.0, 88.0], "of": { ... } }`. `readings` is what a caliper read across the jaws set on this bar, mm, a number for each stretch from their tips back, one number with the jaws reversed. `of` is what they were read on (below). It counts while no reading is more than 0.05 over what is worked out now or more than 4 under it, and `of` is the jaw, the face and the bar there now, to a millionth of a mm. The 4 is for the hollow grips a rod sits into; a reading further under is of another face of the jaws, or of a jaw of other sizes. Missing: not ticked. No step that cuts is built until it counts, the jaws typed or the default; where `axis.jaws` is `"none"` it is not asked. |
 
 `jawsChecked.of` is filled in by the app as the readings are given:
 
@@ -597,8 +609,8 @@ bed stays clean.
 | `firstTool` | Number of the first tool in a file, 1 to 99. Default 1. |
 | `travelZ` | How far the tool can move in Z, over 0 and at most 1000. Default 130, the Carvera Air's; not written when it is 130. |
 | `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. For a bar on the 4th axis `axis.axisBelowTop` stands for it, and the two together say how far the axis stands over the bed. Not written when unset. |
-| `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock, and no step that cuts is built on the 4th axis. Not written when unset. |
-| `holderHeight` | That cylinder's height, over 0 and at most 500: how far the collet's flat bottom stands below the underside of the spindle's housing. Until it is set no step that cuts is built on the 4th axis. On the bed it is used only with `spindleDiameter`. Not written when unset. |
+| `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock on the bed. On the 4th axis it is then 16, as measured on one Carvera Air. Not written when unset. |
+| `holderHeight` | That cylinder's height, over 0 and at most 500: how far the collet's flat bottom stands below the underside of the spindle's housing. Until it is set it is 20 on the 4th axis, as measured on one Carvera Air, and not known on the bed. On the bed it is used only with `spindleDiameter`. Not written when unset. |
 | `spindleDiameter` | What is above the holder, the spindle's housing, taken as a cylinder this wide, twice the furthest its underside reaches sideways from the tool's middle: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
 | `spindleLeft`, `spindleRight` | How far the spindle's housing reaches from the tool's middle along X, seen from the front of the machine, mm: to the left, towards the first chuck, and to the right, towards the bar's far end. Each over 0 and at most 250, any other refused. Used on the 4th axis alone, below. Each missing is half of `spindleDiameter` where that is set, and otherwise the Carvera Air's housing as measured on one machine: 35 to the left and 45 to the right. Not written when unset. |
 | `minGrip` | The least of a bit that must be inside the collet, over 0 and at most 100. Unset, a bit may stick out its whole length. Not written when unset. |
@@ -606,25 +618,27 @@ bed stays clean.
 
 `axis` holds the module's sizes, since version 25: `{ "jawsFace": 43.5, "axisBelowTop": 81.0 }`.
 Each may be missing, is then not written, and has its default: that of the Carvera Air's
-module, as a machine with no `axis` has them all. **None of the defaults is measured**: they
-are the Controller's drawing and the maker's own limits.
+module, as a machine with no `axis` has them all. Those of
+`jawsFace`, `tailstockDiameter`, `jaws` and `backY` were measured on one Carvera Air and that of
+`aSign` seen on it; the others
+are not measured: they are the Controller's drawing and the maker's own limits.
 
 | Field | Meaning |
 |---|---|
-| `jawsFace` | How far the face of the chuck's jaws stands from X0, the Controller's own point by the headstock, mm. Default 44, not measured. |
-| `chuckDiameter` | How wide the circle is that the chuck sweeps as it turns, with its jaws set on the bar, mm. The jaws stand out past the chuck's body, so it is more than the body's width. Default 50, not measured: the width of the body alone. With neither this nor `jaws` typed no step that cuts is built on the axis. With `jaws` typed it is what stands behind them. |
-| `tailstockDiameter` | How wide the tailstock's body is, mm. Default 70, not measured. |
+| `jawsFace` | How far the face of the chuck's jaws stands from X0, the Controller's own point by the headstock, mm. Default 39.4, as measured on one Carvera Air. |
+| `chuckDiameter` | How wide the circle is that the chuck sweeps as it turns, with its jaws set on the bar, mm. The jaws stand out past the chuck's body, so it is more than the body's width. Default 50, not measured: the width of the body alone. Where `jaws` is `"none"` no step that cuts is built on the axis until this is typed. With jaws it is what stands behind them. |
+| `tailstockDiameter` | How wide the tailstock's body is, mm. Default 47, as measured on one Carvera Air. |
 | `farEnd` | What the module has at the bar's far end, away from the headstock: `tailstock`, `chuck` (a second one like the first) or `none`. Missing: a tailstock. |
-| `farChuckDiameter` | How wide the second chuck sweeps, as `chuckDiameter` is of the first, mm. Used only with `farEnd` `chuck`. It has no default of its own: missing, it is taken as the first's, typed or default, and is not measured. With neither this nor `jaws` typed no step that cuts is built on a bar in a second chuck. |
-| `jaws` | The jaws of the chuck, and of a second one alike, as a staircase: `{ "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }`. Two to four steps, told from the jaw's long end, the end that stands furthest out of the chuck's face: `wide` along the jaw, which is towards the axis as it is mounted, `out` how far the step stands out of the chuck's face, less for each than for the one before; and `thick`, across the jaw. All mm. No default: missing, the chuck is one cylinder as wide as it sweeps. |
+| `farChuckDiameter` | How wide the second chuck sweeps, as `chuckDiameter` is of the first, mm. Used only with `farEnd` `chuck`. It has no default of its own: missing, it is taken as the first's, typed or default, and is not measured. Where `jaws` is `"none"` no step that cuts is built on a bar in a second chuck until this is typed. |
+| `jaws` | The jaws of the chuck, and of a second one alike, as a staircase: `{ "steps": [{ "wide": 6.0, "out": 20.0 }, { "wide": 7.0, "out": 12.0 }, { "wide": 9.0, "out": 5.0 }], "thick": 10.0 }`. Two to four steps, told from the jaw's long end, the end that stands furthest out of the chuck's face: `wide` along the jaw, which is towards the axis as it is mounted, `out` how far the step stands out of the chuck's face, less for each than for the one before; and `thick`, across the jaw. All mm. Missing (or `null`): three steps, 9.2 wide and 13.4 out, 8.4 and 8.5, 8.9 and 3.3, and 10 thick, as measured on one Carvera Air. `"none"`: the chucks have no such jaws, and each is one cylinder as wide as it sweeps, which is then to be typed. |
 | `jawsFrom`, `jawsTo` | The nearest and the furthest a jaw's inner end comes to the axis, whichever way in it is, mm. The inner end is the long one the usual way in and the short one reversed, so the two give what each face can hold. A bar outside that is warned of and cut. No default: with one missing that side is not asked. |
 | `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
 | `widestBar` | The widest circle a bar may sweep as it turns, mm: a round bar's diameter, a rectangular bar's diagonal. Default 92, the maker's, who does not say what it bounds. A bar that sweeps more is read and cut: each step that cuts warns of it, a joined file once, in words that say the swing and the limit and that one goes on at one's own measure. |
 | `clearance` | How much is kept between the tool, its holder or the spindle and the chuck, the tailstock or the second chuck, mm. Default 2, a choice and not measured. |
-| `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
+| `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, seen on one Carvera Air. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
 | `axisBelowTop` | How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, mm. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
-| `backY` | Where the back is: the machine's own Y behind the module, as the Controller shows it, mm, -1000 to 0. A file takes the tool straight there before each change of tool and at its end. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
+| `backY` | Where the back is: the machine's own Y behind the module, as the Controller shows it, mm, -1000 to 0. A file takes the tool straight there before each change of tool and at its end. Default -21, as measured on one Carvera Air. |
 
 Each length but `backY` is over 0 and at most 1000, `jawsFrom` may be 0 and is no more than `jawsTo`, and `turnRate` over 0 and at most 100000; any other
 is refused.
@@ -670,7 +684,7 @@ top, and never from the bed:
   what holds the bar wherever across the bar the tool stands. A side that reaches no further
   than the holder counts as none. Where one round housing stands for both sides, in the
   simulation and on the way to the back at the top of Z, it is as wide as the wider.
-- Where `jaws` is typed the housing is asked of the jaws stretch by stretch, in place of one
+- Unless `jaws` is `"none"` the housing is asked of the jaws stretch by stretch, in place of one
   cylinder. The bar's gripped side stands `g` from the axis: half a round bar's diameter, half
   the larger side of a rectangular one, whichever side is up, and no less than `jawsFrom` lets
   the face come. The usual way in the jaw climbs from its tips back towards the chuck. With `U`
@@ -693,8 +707,8 @@ top, and never from the bed:
 With `holderAboveBed` typed too, the axis stands `holderAboveBed` less `axisBelowTop` over
 the bed: a bar that reaches as far from the axis as it turns gives no file, nor does a chuck
 that sweeps as far, `chuckDiameter` or its default, or, where `farEnd` is `chuck`, a second
-one, `farChuckDiameter`, whether or not the bar is held in it. Where `jaws` is typed and their
-furthest corner on this bar is further out than that, it counts in its place. With either height missing
+one, `farChuckDiameter`, whether or not the bar is held in it. Unless `jaws` is `"none"`, where their
+furthest corner on this bar is further out than that it counts in its place. With either height missing
 that is not asked.
 
 The second chuck is taken from its jaws' tips, `inFarChuck` in from the bar's far end, outward

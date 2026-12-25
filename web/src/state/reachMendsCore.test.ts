@@ -30,7 +30,7 @@ function bar(task: object, tools: Tool[], regions: [number, number][][] = [], mo
     ...newProject("Bar"),
     design: { sourceName: "", width: 160, height: 40, scale: 1, mirror: false, regions: regions.map((outer, i) => ({ id: i + 1, outer, holes: [] })) },
     base: { thickness: 20, material: "hardwood", held: "axis", bar: "rectangular", inChuck: 30, ...more },
-    machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 6, spindleDiameter: undefined, spindleLeft: 30, spindleRight: 40, minGrip: 10, axis: { chuckDiameter: 70, axisBelowTop: 120, backY: -20 } },
+    machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 6, spindleDiameter: undefined, spindleLeft: 30, spindleRight: 40, minGrip: 10, axis: { jaws: "none", jawsFace: 44, chuckDiameter: 70, tailstockDiameter: 70, axisBelowTop: 120, backY: -20 } },
     steps: [step],
     tools,
   };

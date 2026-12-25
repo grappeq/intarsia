@@ -24,7 +24,7 @@
 
 use super::housing_side::{towards, Side};
 use super::{ceil_to, crossed, down, edges_words, fault, floor_to, height_words, mm, over_the_bit, up, Bounds, Cap, Why};
-use crate::axis::{said_kept, unsaid_over_the_bit, Places, HOLDER, JAWS, SECOND_JAWS};
+use crate::axis::{said_kept, Places, JAWS, SECOND_JAWS};
 use crate::gcode::{Segment, LIFT_Z};
 use crate::project::Machine;
 use crate::sim::{over_a_bit, SAME};
@@ -111,10 +111,6 @@ impl OnAxis {
         tools: &[ProgramTool],
         machine: &Machine,
     ) -> Result<(), Vec<String>> {
-        // A housing not known could pass over a place unseen.
-        if let Some(why) = unsaid_over_the_bit(machine) {
-            return Err(vec![why.to_string()]);
-        }
         let mut kept_off = Vec::new();
         let [jaws, second_jaws] = places.housing_over;
         for (place, off, jaws) in [
@@ -123,7 +119,7 @@ impl OnAxis {
             (places.second_chuck, Off::SecondChuck, second_jaws),
         ] {
             let Some(place) = place else { continue };
-            kept_off.push((place, off, jaws, towards(machine, off.side()).ok_or_else(|| vec![HOLDER.to_string()])?));
+            kept_off.push((place, off, jaws, towards(machine, off.side())));
         }
         for s in segments {
             let Some(tool) = tools.iter().find(|t| t.number == s.tool).map(|t| &t.tool) else {

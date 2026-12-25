@@ -26,7 +26,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the view of one 
     return {
       ...read,
       tools: [tool],
-      machine: { ...read.machine, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, backY: -20, chuckDiameter: 8, clearance: 0.1 } },
+      machine: { ...read.machine, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, backY: -20, jaws: "none", jawsFace: 44, chuckDiameter: 8, tailstockDiameter: 70, clearance: 0.1 } },
       base: { ...read.base, thickness: 30, held: "axis", bar: shape, inChuck: 0 },
       steps: [turn, facing],
       design: { ...read.design!, width: 120, height: shape === "round" ? 30 : 44, scale: 1, mirror: false, regions: [], layers: undefined, models: [] },

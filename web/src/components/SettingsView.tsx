@@ -8,7 +8,7 @@ import { DEFAULT_PORT, STATUS_TEXT, getLink, setPrefs, subscribeLink, validPort,
 import type { Machine, Setup } from "../core/types";
 import { DEFAULT_SETUP, FEED_MATERIALS, MACHINE_HOLDING, MACHINE_PRESETS, MAX_TOOL_CHANGE_SECONDS, SETUP_LIMITS, allMaterials, fmt, mergeSetup, sameSetup, withMachineChange, type SetupNumberKey } from "../state/model";
 import { useApp, useDispatch, type SettingsPage } from "../state/store";
-import { AxisSettings, MissingLine } from "./AxisSettings";
+import { AxisSettings } from "./AxisSettings";
 import { Num, PageHead } from "./Cells";
 import { HelpTip } from "./HelpTip";
 import { HELP } from "./help";
@@ -241,7 +241,7 @@ function MachinePage() {
         </Row>
       </Rows>
       <Rows title="Collet">
-        <Row label="Size" what="The collet, which grips the tool. Until its width is set, files do not say how far a bit must stick out. The 4th axis shows the same two sizes." own={<MissingLine missing="holder" />}>
+        <Row label="Size" what="The collet, which grips the tool. Until its width is set, files do not say how far a bit must stick out. On the 4th axis an empty one is 16 wide and 20 high.">
           <span className="pair">
             <Num label="Collet width" unit="mm wide" optional min={SMALL} max={hold.holderDiameter.max} value={machine.holderDiameter} onChange={(v) => set({ holderDiameter: v })} />
             <Num label="Collet height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />

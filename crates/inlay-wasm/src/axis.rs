@@ -2,7 +2,7 @@
 //! for the stock's and the machine's settings: worked out in
 //! `inlay_core::axis`; this only says it in JSON.
 
-use inlay_core::axis::{module_of, set_on, sweeps_with, swing_warning, BarShape, FarEnd, Module};
+use inlay_core::axis::{collet, module_of, set_on, sweeps_with, swing_warning, BarShape, FarEnd, Module};
 use inlay_core::project::Project;
 use inlay_core::views::Shape;
 use serde_json::{json, Value};
@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 
 /// How the project's material is held, as `MaterialHeld` JSON:
 /// `{ held, bar?, diameter?, sweptDiameter?, swingWarning?, length?, inChuck?, sticksOut?,
-/// tailstock?, inFarChuck?, noToolGoes?, module }`.
+/// tailstock?, inFarChuck?, noToolGoes?, module, collet }`.
 /// `held` is `bed` or `axis`, and what is optional is there on the axis
 /// alone: `bar` the bar's shape, `rectangular` or `round`; `diameter` how far
 /// across a round one is, mm, null for a rectangular one; `sweptDiameter` how
@@ -33,7 +33,7 @@ use wasm_bindgen::prelude::*;
 /// { diameter, beginsAt } | null, secondChuck: { diameter, beginsAt, holds } |
 /// null, clearance }`, all mm. A chuck's `diameter` is what the core holds a step
 /// against: what `module` says of the chuck, or how far across the furthest
-/// corner of its jaws sweeps on this bar where they are typed and that is more,
+/// corner of its jaws sweeps on this bar where it has any and that is more,
 /// to the thousandth. The chuck reaches
 /// from outside the bar's low end to `reachesTo` along the bar from that
 /// end, null where `inChuck` is; the tailstock from `beginsAt`, the bar's
@@ -49,21 +49,30 @@ use wasm_bindgen::prelude::*;
 /// `module` is there on the bed too, being the machine's: `{ jawsFace,
 /// chuckDiameter, tailstockDiameter, farEnd, farChuckDiameter, jaws, jawsFrom, jawsTo, longestBar,
 /// widestBar, clearance, aSign, turnRate, axisBelowTop, backY }`, each `{ value, typed }`. `typed` is false for
-/// the default of the Carvera Air's module, which nobody has measured.
+/// the default of the Carvera Air's module: the jaws' face, the tailstock, the
+/// jaws and the back as measured on one machine, the rest not measured.
 /// `chuckDiameter` is the circle the chuck sweeps with its jaws set on the bar,
 /// not its body. `farEnd` is `tailstock`, `chuck` or `none`, and
 /// `farChuckDiameter` the second chuck's sweep, where not typed the first's as it
 /// is read.
 /// `jaws` is `{ steps: [{ wide, out }], thick }`, the steps from the long end,
 /// and `jawsFrom` and `jawsTo` how near a jaw's inner end comes to the axis and
-/// how far from it: none has a default, and `value` is null until typed. How
+/// how far from it. `jaws.value` is null only where the machine says its chuck
+/// has none (`"none"`), and `typed` is then true. The other two have no default:
+/// their `value` is null until typed. How
 /// they stand on the bar is `jawsOnBar`'s (`jaws.rs`).
 /// `widestBar` is held against `sweptDiameter`. `axisBelowTop` is how far the
 /// axis lies below the flat bottom of the collet, where the
 /// tool comes out, with Z fully up, and has no default: its `value` is null
 /// until it is typed. `backY` is the machine's own Y behind the module, as the
 /// Controller shows it, 0 or less, where a file takes the tool before each
-/// change of it and at its end: it has no default either.
+/// change of it and at its end.
+///
+/// `collet` is there on the bed too: `{ diameter, height }`, each `{ value,
+/// typed }`, what stands over a bit as a bar on the axis is held against it: the
+/// machine's `holderDiameter` and `holderHeight`, or where not typed the Carvera
+/// Air's, measured on one machine. On the bed those not typed are not known, and
+/// these defaults are of no account.
 /// Lengths are mm, `turnRate` degrees a minute, `aSign` 1 or -1.
 #[wasm_bindgen(js_name = materialHeld)]
 pub fn material_held(project_json: &str) -> Result<String, JsError> {
@@ -118,6 +127,11 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
         });
     }
     said["module"] = module(&project);
+    let ([across, height], machine) = (collet(&project.machine), &project.machine);
+    said["collet"] = json!({
+        "diameter": { "value": across, "typed": machine.holder_diameter.is_some() },
+        "height": { "value": height, "typed": machine.holder_height.is_some() },
+    });
     Ok(said.to_string())
 }
 

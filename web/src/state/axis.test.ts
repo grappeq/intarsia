@@ -15,7 +15,7 @@ import { barAngle, lieOfAngle } from "./axisTurn";
 import { byHandWords } from "./exportSide";
 import { HeldCache, heldAsked, heldKey } from "./heldCache";
 import { DEFAULT_FAR_END } from "./axisFarEnd";
-import { AXIS_DEFAULTS, axisDefault, readAxis, withAxisSize } from "./machineAxis";
+import { AXIS_DEFAULTS, axisDefault, readAxis, withAxisSize, JAWS_DEFAULT } from "./machineAxis";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, emptyDesign, newProject, newStep, readMachine, stepSummary, withMachineChange } from "./model";
 import { initial, reducer, type AppState } from "./store";
 import { sidesKey, turnedAbout, turnSaid } from "./turn";
@@ -162,11 +162,11 @@ describe("the module's sizes", () => {
     expect(why2(withAxisSize(DEFAULT_MACHINE, "aSign", 2))).toContain("1 or -1");
   });
 
-  it("take where the back is from -1000 to 0, which has no default", () => {
+  it("take where the back is from -1000 to 0", () => {
     for (const backY of [0, -20, -1000]) expect(readAxis({ backY })).toEqual({ backY });
     for (const backY of [1, -1001, NaN, "-20"]) expect(readAxis({ backY })).toBeUndefined();
     expect(why2(withAxisSize(DEFAULT_MACHINE, "backY", 1))).toContain("from -1000 to 0 mm");
-    expect(axisDefault(undefined, "backY")).toBeUndefined();
+    expect(axisDefault(undefined, "backY")).toBe(-21);
     expect(readMachine(JSON.stringify({ ...DEFAULT_MACHINE, axis: { backY: -20 } })).axis).toEqual({ backY: -20 });
   });
 
@@ -333,6 +333,11 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
   it("has the module's defaults the page has", () => {
     const said = held(bar()).module;
     for (const [size, value] of Object.entries(AXIS_DEFAULTS)) expect(said[size as keyof typeof AXIS_DEFAULTS]).toEqual({ value, typed: false });
+    expect(said.jaws).toEqual({ value: JAWS_DEFAULT, typed: false });
+    expect(held({ ...bar(), machine: { ...DEFAULT_MACHINE, axis: { jaws: "none" } } }).module.jaws).toEqual({ value: null, typed: true });
+    // The collet is of the machine and not of the module, and has a default for the axis.
+    expect(held(bar()).collet).toEqual({ diameter: { value: 16, typed: false }, height: { value: 20, typed: false } });
+    expect(held({ ...bar(), machine: { ...DEFAULT_MACHINE, holderDiameter: 18 } }).collet).toMatchObject({ diameter: { value: 18, typed: true }, height: { typed: false } });
     expect(held(board()).held).toBe("bed");
   });
 
@@ -368,6 +373,8 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { clearance: 1001 } } },
       size(bar(), { height: 150 }),
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { widestBar: 10 } } },
+      { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { jaws: "none" } } },
+      { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { jaws: "some" as "none" } } },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "chuck", farChuckDiameter: 60 } } },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "vice" as "chuck" } } },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farChuckDiameter: 1001 } } },
