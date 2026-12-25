@@ -28,6 +28,23 @@ export const JAWS_DEFAULT: ChuckJaws = { steps: [{ wide: 9.2, out: 13.4 }, { wid
 /** The jaws the settings show: the typed ones, else the default's; undefined where the chucks are said to have none. */
 export const shownJaws = (axis: MachineAxis | undefined): ChuckJaws | undefined => (axis?.jaws === "none" ? undefined : (axis?.jaws ?? JAWS_DEFAULT));
 
+/** The project format version whose defaults the sizes left out are read as, written beside the stored machine (`storedMachine`). */
+export const DEFAULTS_VERSION = 29;
+
+/**
+ * The stored axis of a machine written before the measured defaults, holding the numbers it was read by: the core's rule for a
+ * project file of version 28 (`axis/before_defaults.rs`), held against it by `storedMachine.test.ts`. Only an axis that says how far
+ * its chuck reaches (`jaws` or a sweep) cut anything; any other is left as it is and takes the defaults.
+ */
+export function beforeDefaults(axis: unknown): unknown {
+  if (!axis || typeof axis !== "object") return axis;
+  const out: Record<string, unknown> = { ...(axis as Record<string, unknown>) };
+  const says = (key: string) => out[key] !== undefined && out[key] !== null;
+  if (!["jaws", "chuckDiameter", "farChuckDiameter"].some(says)) return axis;
+  for (const [key, was] of [["jaws", "none"], ["jawsFace", 44], ["tailstockDiameter", 70]] as const) if (!says(key)) out[key] = was;
+  return out;
+}
+
 /** The most a length of the module may be, mm, and the most A may be said to turn at, degrees a minute. */
 export const MOST_LENGTH = 1000;
 export const MOST_TURN_RATE = 100_000;

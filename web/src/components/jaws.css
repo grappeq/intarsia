@@ -123,6 +123,11 @@
   background: var(--danger);
   opacity: 0.5;
 }
+.jaw-tick-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
 .jaw-tick {
   display: flex;
   align-items: flex-start;

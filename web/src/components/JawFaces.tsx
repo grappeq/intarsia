@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { HeldOn, JawsOnBar, Project } from "../core/types";
 import { barLength, setTailstock, type AxisResult } from "../state/axis";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
-import { barNumber, holdDepth, inTwoChucks, setBarNumber, setFace, tickAction } from "../state/barBetween";
+import { barNumber, holdDepth, inTwoChucks, readingSpans, setBarNumber, setFace, tickAction } from "../state/barBetween";
 import { barStale, type BarStale } from "../state/barStale";
 import { jawPicture, type JawPicture, type PictureInput } from "../state/jawPictures";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
@@ -15,6 +15,7 @@ import { useApp, useDispatch } from "../state/store";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
+import { HelpTip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
 import { ReachLayer, ReachRow, useReachShown } from "./ReachRow";
@@ -22,8 +23,6 @@ import "./barFields.css";
 import "./jaws.css";
 
 const FACE_NAMES: Record<HeldOn, string> = { tip: "Usual", inner: "Reversed, inner", outer: "Reversed, outer", outermost: "Reversed, outermost" };
-
-const hundredth = (v: number) => String(Math.round(v * 100) / 100);
 
 function Picture({ picture, label, className, children }: { picture: JawPicture; label: string; className: string; children?: ReactNode }) {
   const [x, , width] = picture.viewBox;
@@ -200,20 +199,24 @@ export function JawBar() {
           <Warn line={jaws.rangeWarning} />
           {jaws.readings && (
             <>
-              <label className="jaw-tick">
-                <input
-                  type="checkbox"
-                  checked={jaws.checked}
-                  disabled={!current}
-                  onChange={(e) => {
-                    endStartFace(project.id);
-                    dispatch(tickAction(jaws, e.target));
-                  }}
-                />
-                <span>
-                  A caliper across the jaws, from the tips back, reads no more than <b>{jaws.readings.map(hundredth).join(", ")}</b> mm
-                </span>
-              </label>
+              <div className="jaw-tick-row">
+                <label className="jaw-tick">
+                  <input
+                    type="checkbox"
+                    checked={jaws.checked}
+                    disabled={!current}
+                    onChange={(e) => {
+                      endStartFace(project.id);
+                      dispatch(tickAction(jaws, e.target));
+                    }}
+                  />
+                  <span>
+                    A caliper across the jaws, from the tips back, reads <b>{readingSpans(jaws.readings)}</b> mm
+                  </span>
+                </label>
+                <HelpTip topic="jawReadings" />
+              </div>
+              <p className="hint bar-line">Less than that: check which face holds the bar.</p>
               {current && !jaws.checked && (
                 <Warn line={project.base.jawsChecked ? "The tick was for another jaw, face or bar: no file until it is measured again." : "Not ticked: no file for this bar."} />
               )}

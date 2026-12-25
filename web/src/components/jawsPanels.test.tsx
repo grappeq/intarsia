@@ -118,7 +118,9 @@ describe("the bar in the stepped jaws", () => {
     expect(html).toContain('value="80"');
     expect(html).not.toContain("Sticks out");
     for (const face of ["Usual", "Reversed, inner", "Reversed, outer"]) expect(html).toContain(face);
-    expect(html).toContain("reads no more than <b>32, 46, 64</b> mm");
+    expect(html).toContain("reads <b>28 to 32, 42 to 46, 60 to 64</b> mm");
+    expect(html).toContain("Less than that: check which face holds the bar.");
+    expect(html).toContain("About: The caliper&#x27;s span");
     expect(html).toContain("Not ticked: no file for this bar.");
     expect(panel({ ...said, checked: true })).not.toContain("Not ticked");
   });

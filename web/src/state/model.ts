@@ -1,6 +1,6 @@
 // Pure helpers over the data model: no React, no storage.
 
-import { readAxis } from "./machineAxis";
+import { beforeDefaults, DEFAULTS_VERSION, readAxis } from "./machineAxis";
 import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
 import { withLevels, type Levels } from "../model/levels";
@@ -128,12 +128,18 @@ export function stepSetup(step: Step, project: Project): Setup {
   return step.setup ?? project.setup;
 }
 
-/** Reads the machine kept in browser storage; anything unusable in it falls back to the usual value. */
+/** The machine as it is kept in browser storage: with the mark of the defaults its sizes left out are read as. */
+export const storedMachine = (machine: Machine): string => JSON.stringify({ ...machine, axisDefaults: DEFAULTS_VERSION });
+
+/**
+ * Reads the machine kept in browser storage; anything unusable in it falls back to the usual value. One stored with no mark of the
+ * measured defaults keeps the meaning it was written with.
+ */
 export function readMachine(text: string | undefined): Machine {
-  let stored: Partial<Machine> = {};
+  let stored: Partial<Machine> & { axisDefaults?: unknown } = {};
   try {
     const parsed: unknown = text ? JSON.parse(text) : null;
-    if (parsed && typeof parsed === "object") stored = parsed as Partial<Machine>;
+    if (parsed && typeof parsed === "object") stored = parsed as typeof stored;
   } catch {
     // Not JSON: the usual machine.
   }
@@ -162,7 +168,7 @@ export function readMachine(text: string | undefined): Machine {
     spindleLeft: optional(stored.spindleLeft, MOST_HOUSING_SIDE),
     spindleRight: optional(stored.spindleRight, MOST_HOUSING_SIDE),
     minGrip: optional(stored.minGrip, h.minGrip.max),
-    axis: readAxis(stored.axis),
+    axis: readAxis(typeof stored.axisDefaults === "number" && stored.axisDefaults >= DEFAULTS_VERSION ? stored.axis : beforeDefaults(stored.axis)),
   });
 }
 

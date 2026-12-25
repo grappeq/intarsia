@@ -1230,7 +1230,7 @@ export interface JawsOnBar {
   startsOn: HeldOn;
   /** What a caliper reads across the jaws at each stretch from the tips back, mm; null for a face the jaw does not have. */
   readings: number[] | null;
-  /** The bar's `jawsChecked` are no larger than those readings, of this very jaw, face and bar: no step is cut on the axis until then. */
+  /** The bar's `jawsChecked` are no more than 0.05 over those readings and no more than 4 under them, of this very jaw, face and bar: no step is cut on the axis until then. */
   checked: boolean;
   /** What readings given now are ticked for, to be kept beside them in `jawsChecked`; null for a face the jaw does not have. */
   tickedFor: JawsTickedFor | null;
@@ -1448,7 +1448,7 @@ export interface Project {
     inFarChuck?: number;
     /** Of a bar: the face of the chucks' jaws that holds it (version 28). Missing: `tip`. */
     heldOn?: HeldOn;
-    /** Of a bar: the caliper's tick. It counts while no reading is over what the core works out, and the jaw, the face and the bar the same. */
+    /** Of a bar: the caliper's tick. It counts while no reading is more than 0.05 over what the core works out or more than 4 under it, and the jaw, the face and the bar the same. */
     jawsChecked?: JawsTicked;
   };
   /** A copy of the machine set under Tools and settings. */

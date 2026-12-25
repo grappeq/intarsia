@@ -12,6 +12,15 @@ const SAME = 0.001;
 
 export const inTwoChucks = (project: Project): boolean => farEndOf(project.machine.axis) === "chuck";
 
+/** How far under what is worked out a caliper's reading still counts, mm: the core's `MOST_UNDER`, held against it by `jawsSpan.test.ts`. */
+export const MOST_UNDER = 4;
+
+/** What a caliper is to read at each stretch, as the span the core counts: "44.4 to 48.4, 61.2 to 65.2". */
+export const readingSpans = (readings: readonly number[]): string => {
+  const mm = (v: number) => String(Math.round(v * 100) / 100);
+  return readings.map((r) => `${mm(Math.max(0, r - MOST_UNDER))} to ${mm(r)}`).join(", ");
+};
+
 /** How much of the bar the jaws let in from their tips, mm; null where the core does not say, as for a face the jaw does not have. */
 export function holdDepth(jaws: JawsOnBar | null | undefined): number | null {
   if (!jaws) return null;

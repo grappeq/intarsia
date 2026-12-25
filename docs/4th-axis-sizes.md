@@ -18,7 +18,7 @@ All lengths are in mm.
 | **Measured** | Measured on one Carvera Air with a caliper, a rule or the machine's probe. Nothing is published for it | measured on one Carvera Air |
 | **Maker** | Published by Makera, on its pages or in the machine's firmware | Makera's |
 | **Choice** | A setting or a margin of the app, not a size of the machine | none |
-| **Not measured** | A default nobody has checked | none |
+| **Seen** | Watched on one Carvera Air | none |
 | **Yours** | No default | measure it, where a cut needs it |
 
 ## The module
@@ -56,9 +56,9 @@ The settings have one mark for the whole jaw, and **Put back the Carvera Air's j
 all of it again.
 
 **The check on each bar.** Before a bar is cut, measure across the jaws with a caliper as
-they hold that bar, from their tips back. The bar's panel says what each reading may be at
-most: tick that yours are no more than that, and no more than 4 mm under it. A reading further
-under means another face of the jaws holds the bar, or the jaw's sizes are not right. No step
+they hold that bar, from their tips back. The bar's panel gives each reading as a span, such as
+44.4 to 48.4 mm: tick only if yours are within it. It reaches 4 mm under the widths, for the
+hollow grips. A reading further under means another face of the jaws holds the bar, or the jaw's sizes are not right. No step
 is cut on the axis for that bar until you have ticked, and a change of the bar, the jaw or the
 way it holds asks again.
 Reversed, measure across the widest place: jaws set the usual way in read the same as
@@ -105,7 +105,7 @@ returns to the default jaw.
 |---|---|---|---|
 | Longest bar | 200 | The longest bar the module takes | Maker |
 | Widest bar with no warning | 92 | The widest circle a bar may sweep as it turns with no warning. A wider one is warned of and cut | Maker |
-| At A90 | The back comes up | Which way the bar rolls on a quarter turn. To check: stick a mark on the side of the bar that faces the back of the machine and send A90. The mark is on top: the back comes up. It went underneath: the front comes up | Not measured: check it |
+| At A90 | The back comes up | Which way the bar rolls on a quarter turn. To check: stick a mark on the side of the bar that faces the back of the machine and send A90. The mark is on top: the back comes up. It went underneath: the front comes up | Seen on one Carvera Air |
 | A turns at | 1800° a minute | How fast the axis turns: 5 turns a minute, the stock firmware's cap. The community firmware allows about 6.6 turns a minute, which is about 2380 | Maker's firmware |
 
 ## What happens while a number is missing

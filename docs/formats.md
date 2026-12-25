@@ -619,7 +619,8 @@ bed stays clean.
 `axis` holds the module's sizes, since version 25: `{ "jawsFace": 43.5, "axisBelowTop": 81.0 }`.
 Each may be missing, is then not written, and has its default: that of the Carvera Air's
 module, as a machine with no `axis` has them all. Those of
-`jawsFace`, `tailstockDiameter`, `jaws` and `backY` were measured on one Carvera Air; the others
+`jawsFace`, `tailstockDiameter`, `jaws` and `backY` were measured on one Carvera Air and that of
+`aSign` seen on it; the others
 are not measured: they are the Controller's drawing and the maker's own limits.
 
 | Field | Meaning |
@@ -634,7 +635,7 @@ are not measured: they are the Controller's drawing and the maker's own limits.
 | `longestBar` | The longest bar the module takes, mm. Default 200, not measured. |
 | `widestBar` | The widest circle a bar may sweep as it turns, mm: a round bar's diameter, a rectangular bar's diagonal. Default 92, the maker's, who does not say what it bounds. A bar that sweeps more is read and cut: each step that cuts warns of it, a joined file once, in words that say the swing and the limit and that one goes on at one's own measure. |
 | `clearance` | How much is kept between the tool, its holder or the spindle and the chuck, the tailstock or the second chuck, mm. Default 2, a choice and not measured. |
-| `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, not measured. |
+| `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, seen on one Carvera Air. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
 | `axisBelowTop` | How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, mm. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 | `backY` | Where the back is: the machine's own Y behind the module, as the Controller shows it, mm, -1000 to 0. A file takes the tool straight there before each change of tool and at its end. Default -21, as measured on one Carvera Air. |

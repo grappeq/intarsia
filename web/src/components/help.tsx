@@ -692,6 +692,7 @@ export const HELP = {
   axisHousingSides: { title: "Housing, from the tool's middle", text: "How far it reaches to each side. Not typed: 35 and 45, or half of Housing width under Collet." },
   axisBack: { title: "The back", text: "The tool goes there before each change of tool." },
   colletHousing: { title: "Housing above the collet", text: "Empty: as wide as the collet on the bed. On the 4th axis the two sides typed there count first, then half of this, then the Carvera Air's." },
+  jawReadings: { title: "The caliper's span", text: "The grips are hollow, so a rod sits into them and the jaws read a little less. Further under, another face holds the bar, or a size of the jaws is wrong. Over the span, the jaws stand out further than counted." },
   barBetween: { title: "Material between the chucks", text: "From one chuck's jaw tips to the other's. What the two chucks hold is added to the bar's length." },
 } satisfies Record<string, HelpEntry>;
 

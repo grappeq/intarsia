@@ -1,0 +1,83 @@
+// The machine as the browser keeps it: one stored before the measured defaults keeps the sizes it was read by, by the same rule as a
+// project file, which the real core is asked for where the page's copy of it is built (`npm run wasm`).
+
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../core/client", () => ({ core: {} }));
+
+import type { MachineAxis, Project } from "../core/types";
+import { beforeDefaults, DEFAULTS_VERSION } from "./machineAxis";
+import { DEFAULT_MACHINE, newProject, readMachine, storedMachine } from "./model";
+
+type Files = { readFileSync(path: URL): Uint8Array; existsSync(path: URL): boolean };
+const { existsSync, readFileSync }: Files = await import("node:" + "fs");
+const wasmFile = new URL("../wasm/inlay_wasm_bg.wasm", import.meta.url);
+
+/** As a page before the mark stored it. */
+const old = (axis?: object) => JSON.stringify({ ...DEFAULT_MACHINE, ...(axis ? { axis } : {}) });
+
+describe("a machine stored before the measured defaults", () => {
+  it("keeps the numbers it cut by, shown as typed: no jaw, the tips at 44 and the tailstock 70", () => {
+    expect(readMachine(old({ chuckDiameter: 66, axisBelowTop: 80 })).axis).toEqual({ chuckDiameter: 66, axisBelowTop: 80, jaws: "none", jawsFace: 44, tailstockDiameter: 70 });
+  });
+
+  it("keeps what it typed of those", () => {
+    const jaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }], thick: 10 };
+    expect(readMachine(old({ jaws, jawsFace: 41 })).axis).toEqual({ jaws, jawsFace: 41, tailstockDiameter: 70 });
+    expect(readMachine(old({ farChuckDiameter: 66, tailstockDiameter: 55 })).axis).toEqual({ farChuckDiameter: 66, tailstockDiameter: 55, jaws: "none", jawsFace: 44 });
+  });
+
+  it("takes the defaults where it cut nothing on the axis", () => {
+    expect("axis" in readMachine(old())).toBe(false);
+    expect(readMachine(old({ axisBelowTop: 80 })).axis).toEqual({ axisBelowTop: 80 });
+    expect(readMachine(old({ chuckDiameter: null, axisBelowTop: 80 })).axis).toEqual({ axisBelowTop: 80 });
+  });
+});
+
+describe("a machine stored now", () => {
+  it("is read as it is, however often it goes round", () => {
+    const axis: MachineAxis = { chuckDiameter: 66, axisBelowTop: 80 };
+    const machine = { ...DEFAULT_MACHINE, axis };
+    const stored = storedMachine(machine);
+    expect(JSON.parse(stored).axisDefaults).toBe(DEFAULTS_VERSION);
+    expect(readMachine(stored)).toEqual(machine);
+    // The mark is the store's alone: no project carries it, and it is written again after a change.
+    expect("axisDefaults" in readMachine(stored)).toBe(false);
+    expect(readMachine(storedMachine(readMachine(stored)))).toEqual(machine);
+  });
+
+  it("holds an old machine's numbers once it is written again", () => {
+    const read = readMachine(old({ chuckDiameter: 66 }));
+    expect(readMachine(storedMachine(read))).toEqual(read);
+  });
+});
+
+describe.skipIf(!existsSync(wasmFile))("the page's rule beside the core's for a project file", async () => {
+  const wasm = await import("../wasm/inlay_wasm");
+  wasm.initSync({ module: readFileSync(wasmFile) });
+
+  const migrated = (axis: object) => {
+    const project: Project = { ...newProject(), machine: { ...DEFAULT_MACHINE, axis: axis as MachineAxis } };
+    const file = JSON.parse(wasm.projectToFile(JSON.stringify(project)));
+    expect(file.formatVersion).toBe(DEFAULTS_VERSION);
+    file.formatVersion = DEFAULTS_VERSION - 1;
+    file.project.machine.axis = axis;
+    return (JSON.parse(wasm.projectFromFile(JSON.stringify(file))) as Project).machine.axis;
+  };
+
+  const jaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }], thick: 10 };
+  it.each([
+    { axisBelowTop: 80 },
+    { chuckDiameter: 66, axisBelowTop: 80 },
+    { farChuckDiameter: 66 },
+    { jaws },
+    { jaws: "none" },
+    { jaws, jawsFace: 41, tailstockDiameter: 55 },
+    { chuckDiameter: 66, jawsFace: 39.4 },
+    { jawsFace: 41 },
+    { chuckDiameter: null, axisBelowTop: 80 },
+  ])("is the same for %j", (axis) => {
+    expect(readMachine(old(axis)).axis).toEqual(migrated(axis));
+    expect(beforeDefaults(axis)).toBeDefined();
+  });
+});
