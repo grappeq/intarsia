@@ -601,12 +601,15 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   four parts, and 8a, 8b and 8c are built before slice 7, one after another: 8b and 8c
   stand on 8a. 8d is under [Further out](#further-out). The split came of a small round
   job of the owner's in brass held against this list: of what its parts hold, only flats
-  at fixed angles fit slice 6, and nearly all the rest needs the bar to turn during a
-  cut, and less than the carving all round: a ball end mill on a round map leaves no
-  square shoulder and no narrow groove. None of the three has a plan: each begins with
-  one under `design/`, and the owner's word on its open choices. All of it is built
-  behind the lock, which stays shut until the tries on the machine: **no file with an A
-  is given out before them.**
+  at fixed angles fit slice 6, and work along the bar's axis is cut upright on the bed.
+  Nearly all the rest needs the bar to turn during a cut, and less than the carving all
+  round: a profile turned as a lathe turns it, a cut along a helix, a cut right through.
+  A ball end mill on a round map leaves no square shoulder and no narrow groove. They
+  come before slice 7 because that job has no drawing on a side. None of the three has
+  a plan: each begins with one under `design/`, and the owner's word on its open
+  choices. All of it is built behind the lock, which stays shut until the tries on the
+  machine: **no file with an A is given out before them.** All three lean on what the
+  tries show (an A word in a cutting move, the feed while A turns).
   - **8a, A in a cutting move.** The move list, the post, the reader, and a round stock
     in the simulation: the stock today is a map for each direction, and a turned bar is
     read by none of them. Done when a bar cut while it turns is read and checked.
