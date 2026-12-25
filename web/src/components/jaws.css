@@ -148,3 +148,9 @@
 .jaw-tick input {
   margin-top: 2px;
 }
+
+/* The far end's three choices stay on one row in the 208 px of a desktop's field; on a narrower screen they wrap. */
+.axis-settings .seg.far-end button {
+  padding: 3px 6px;
+  font-size: 12px;
+}

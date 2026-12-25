@@ -12,6 +12,7 @@ import { useApp, useDispatch } from "../state/store";
 import { useMissingLine, type MissingValue } from "./axisLines";
 import { linesAfterEntry, notMeasured, SIZE_ROWS, sizeSaid, withLine, type SizeLines } from "./axisSettingsRows";
 import { Num } from "./Cells";
+import { HelpTip } from "./HelpTip";
 import { JawRows } from "./JawRows";
 import { NOT_TAKEN } from "./numberEntry";
 import "./axisSettings.css";
@@ -107,6 +108,8 @@ export function AxisSettings() {
       min={min}
       max={max}
       optional={size === "axisBelowTop" || size === "backY"}
+      // A default shown becomes the user's own when they type it.
+      retake={!sizeSaid(machine.axis, size).typed}
       value={sizeSaid(machine.axis, size).value}
       onChange={(v) => set(size, v)}
       onEntry={(kind) => setRefused((lines) => linesAfterEntry(lines, size, kind))}
@@ -138,8 +141,8 @@ export function AxisSettings() {
   const shows = screenShows(machine.axis);
   const hold = MACHINE_HOLDING;
   const SMALL = 0.001;
-  const side = (key: "spindleLeft" | "spindleRight", unit: string) => (
-    <Num deferred optional label={`Housing to the ${unit}`} unit={unit} min={SMALL} max={MOST_HOUSING_SIDE} hint={sidePlaceholder(machine, key)} value={machine[key]} onChange={(v) => change({ [key]: v })} />
+  const side = (key: "spindleLeft" | "spindleRight", to: string) => (
+    <Num deferred optional label={`Housing to the ${to}`} unit={`mm ${to}`} min={SMALL} max={MOST_HOUSING_SIDE} hint={sidePlaceholder(machine, key)} value={machine[key]} onChange={(v) => change({ [key]: v })} />
   );
 
   return (
@@ -148,7 +151,7 @@ export function AxisSettings() {
       <Group title="The module">
         {sized("jawsFace", label("jawsFace"), "mm")}
         <Row label="Far end">
-          <span className="seg wrap" role="group" aria-label="Far end">
+          <span className="seg wrap far-end" role="group" aria-label="Far end">
             {FAR_CHOICES.map(([value, text]) => (
               <button
                 key={value}
@@ -165,7 +168,7 @@ export function AxisSettings() {
           </span>
         </Row>
         {shows.tailstockBody && sized("tailstockDiameter", label("tailstockDiameter"), "mm across")}
-        {sized("clearance", "Kept off the chucks", "mm", "The gap between the collet and the jaws' tips, and above each step. ")}
+        {sized("clearance", "Kept off the chucks", "mm", "Gap kept off the jaws. ")}
       </Group>
       <JawRows />
       <Group title="The spindle">
@@ -175,7 +178,14 @@ export function AxisSettings() {
         <Row label="Collet's bottom below the housing">
           <Num deferred optional label="Collet's bottom below the housing" unit="mm" min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => change({ holderHeight: v })} />
         </Row>
-        <Row label="Housing, from the tool's middle" what="Seen from the front. Empty: half the housing width, or the Carvera Air's.">
+        <Row
+          label="Housing, from the tool's middle"
+          what={
+            <>
+              Seen from the front. <HelpTip topic="axisHousingSides" />
+            </>
+          }
+        >
           <span className="pair">
             {side("spindleLeft", "left")}
             {side("spindleRight", "right")}
@@ -202,7 +212,7 @@ export function AxisSettings() {
           label="The back: Y behind the module"
           what={
             <>
-              As the Controller shows it, 0 or less. The tool goes there before each change of tool.
+              As the Controller shows it, 0 or less. <HelpTip topic="axisBack" />
               {mark("backY", undefined)}
               <MissingLine missing="backY" />
             </>
@@ -230,7 +240,7 @@ export function AxisSettings() {
           </tbody>
         </table>
       </details>
-      <p className="hint">Sizes filled for the Carvera Air are not measured. Change one if your module differs.</p>
+      <p className="hint">Filled sizes are the Carvera Air's, not measured.</p>
     </section>
   );
 }

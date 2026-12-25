@@ -1,8 +1,8 @@
 // The jaw as it is typed in the machine's settings, a size at a time: the core takes a whole jaw or none, so what is typed is kept
 // here until it is one. Free of the window.
 
-import type { ChuckJaws } from "../core/types";
-import { jawsRefusal, LEAST_STEPS, MOST_STEPS } from "./axisJaws";
+import type { ChuckJaws, Machine } from "../core/types";
+import { jawsRefusal, LEAST_STEPS, MOST_STEPS, withJaws } from "./axisJaws";
 
 export interface JawDraft {
   steps: { wide?: number; out?: number }[];
@@ -34,4 +34,13 @@ export function jawOfDraft(draft: JawDraft): { jaws: ChuckJaws } | { waiting: tr
   const jaws = { steps: draft.steps.map((s) => ({ wide: s.wide!, out: s.out! })), thick };
   const why = jawsRefusal(jaws);
   return why ? { refused: why } : { jaws };
+}
+
+/** What a change of the draft comes to for the machine: its jaws kept once the draft is a whole jaw, and the line where the core would not take it. */
+export function applyDraft(machine: Machine, draft: JawDraft): { refused: string | null; machine?: Machine } {
+  const made = jawOfDraft(draft);
+  if ("refused" in made) return { refused: made.refused };
+  if ("waiting" in made) return { refused: null };
+  const kept = withJaws(machine, made.jaws);
+  return "refused" in kept ? { refused: kept.refused } : { refused: null, machine: kept.machine };
 }

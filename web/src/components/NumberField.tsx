@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { fmt } from "../state/model";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
@@ -36,17 +36,21 @@ interface Props {
   revision?: number;
   /** Told when a deferred field puts back or refuses what was typed as no number it takes, for a line by the field. */
   onUnusable?: () => void;
+  /** A deferred field: a number the user typed is handed over although it is the one shown. */
+  retake?: boolean;
 }
 
 /**
  * A number input that only reports complete, in-range numbers. While the text
  * is not a usable number the field is marked invalid and the last good value stays.
  */
-export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, placeholder, help, deferred, disabled, readOnly, onFocusChange, onUnusable, revision }: Props) {
+export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, placeholder, help, deferred, disabled, readOnly, onFocusChange, onUnusable, revision, retake }: Props) {
   const id = useId();
   const unusable = (n: number) => Number.isNaN(n) || n < min || n > max || (whole === true && !Number.isInteger(n));
   const [text, setText] = useState(value === undefined ? "" : fmt(value));
   const [invalid, setInvalid] = useState(false);
+  // Typed in since it was last taken: a field left untouched hands nothing over, `retake` or not.
+  const dirty = useRef(false);
 
   // Follow outside changes (another project opened, a reset) unless the user is mid-edit.
   useEffect(() => {
@@ -59,6 +63,7 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
   }, [value, revision]);
 
   function change(raw: string) {
+    dirty.current = true;
     setText(raw);
     const parsed = parse(raw);
     if (parsed === undefined) {
@@ -73,14 +78,17 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
   }
 
   function revert() {
+    dirty.current = false;
     setText(value === undefined ? "" : fmt(value));
     setInvalid(false);
   }
 
   /** Deferred fields: hands over what was typed, if it is a usable number and a new one. */
   function commit(leaving: boolean) {
-    if (onUnusable && entryKind(text, value, { min, max, whole, optional }, (v) => (v === undefined ? "" : fmt(v))) === "unusable") onUnusable();
-    const entry = commitNumber(text, value, { min, max, whole, optional }, (v) => (v === undefined ? "" : fmt(v)), onChange, leaving);
+    const rules = { min, max, whole, optional, retake: retake && dirty.current };
+    dirty.current = false;
+    if (onUnusable && entryKind(text, value, rules, (v) => (v === undefined ? "" : fmt(v))) === "unusable") onUnusable();
+    const entry = commitNumber(text, value, rules, (v) => (v === undefined ? "" : fmt(v)), onChange, leaving);
     setText(entry.text);
     setInvalid(entry.invalid);
   }

@@ -69,16 +69,16 @@ export function setFace(project: Project, on: HeldOn, hold: number | null): Axis
   return "refused" in made ? made : axisKept(project, made.project);
 }
 
-/** A bar newly put on the axis starts on the face the core offers: the project as it is where a face is said already. */
-export function startOnFace(project: Project, startsOn: HeldOn): Project {
-  if (project.base.held !== "axis" || project.base.heldOn !== undefined || startsOn === "tip") return project;
-  return { ...project, base: { ...project.base, heldOn: startsOn } };
-}
-
 /** The caliper's readings ticked for the bar as the core says it (`jaws.tickedFor`), or the tick taken off. */
 export function setTick(project: Project, jaws: JawsOnBar, ticked: boolean): Project {
   const { jawsChecked: _was, ...base } = project.base;
   if (!ticked) return { ...project, base };
   if (!jaws.readings || !jaws.tickedFor) return project;
   return { ...project, base: { ...base, jawsChecked: { readings: jaws.readings, of: jaws.tickedFor } } };
+}
+
+/** The change a tap on the tick's box makes. The box is read at once: the store runs the update later, when the box is as before. */
+export function tickAction(jaws: JawsOnBar, box: { checked: boolean }): { type: "updateProject"; update: (project: Project) => Project } {
+  const ticked = box.checked;
+  return { type: "updateProject", update: (project) => setTick(project, jaws, ticked) };
 }

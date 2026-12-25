@@ -16,7 +16,7 @@ export interface JawPicture {
   rects: Shape[];
   /** The tailstock's point. */
   paths: { d: string; kind: "body" }[];
-  /** The line the housing stays above, over each chuck. */
+  /** What each chuck sweeps as the bar turns, from the tips back, the chuck's body with it: the core's radii. */
   sweeps: string[];
   /** The walls at the jaws' tips and at the tailstock: x of each. */
   walls: number[];
@@ -32,6 +32,8 @@ export interface PictureInput {
   half: number;
   /** How much of the bar is drawn as it shows: the material between the tips, or what sticks out. */
   free: number;
+  /** Whether `free` is the user's number: else it only draws the bar, and is not written beside it. */
+  said: boolean;
   /** How much is kept off the chucks, mm. */
   clearance: number;
   /** The chuck's body behind the jaws, mm from the axis. */
@@ -58,7 +60,7 @@ const gripAt = (jaws: JawsOnBar, half: number): number => jaws.tickedFor?.at ?? 
 
 /** One chuck, its jaws' tips at x 0 with the chuck towards -x, or mirrored about `tips` with the chuck towards +x. */
 function chuckShapes(input: PictureInput, tips: number, mirrored: boolean): { rects: Shape[]; sweep: string } {
-  const { jaws, half, clearance, bodyRadius } = input;
+  const { jaws, half, bodyRadius } = input;
   const long = faceDepth(jaws);
   const g = gripAt(jaws, half);
   // From `from` to `to` mm behind the tips, as x.
@@ -72,16 +74,10 @@ function chuckShapes(input: PictureInput, tips: number, mirrored: boolean): { re
   jawStretches(jaws.chuck).forEach((s, i) => rects.push(...both(s.from, s.to, g, (jaws.readings?.[i] ?? 2 * g) / 2, "jaw")));
   // Reversed, the bar's end stands on a step of the jaw, short of the chuck's face. Its depth into the axis is only drawn.
   if (jaws.mostIn !== null && jaws.mostIn < long) rects.push(...both(jaws.mostIn, long, g * 0.55, g, "jaw"));
-  const stretches = jawStretches(jaws.chuck);
   const x = (from: number) => (mirrored ? tips + from : tips - from);
-  const sweep = stretches
-    .map((s, i) => {
-      const y = -(s.radius + clearance);
-      // The housing counts as over a stretch from the clearance before it along the bar.
-      const start = x(s.from - clearance);
-      const end = x(i === stretches.length - 1 ? s.to : s.to - clearance);
-      return `${i === 0 ? "M" : "L"}${n(start)} ${n(y)}L${n(end)} ${n(y)}`;
-    })
+  // The last stretch is what stands behind the jaws, without end: drawn to the back of the body.
+  const sweep = ((mirrored ? jaws.secondChuck : null) ?? jaws.chuck ?? [])
+    .map((s, i) => `${i === 0 ? "M" : "L"}${n(x(s.from))} ${n(-s.radius)}L${n(x(s.to ?? long + BODY))} ${n(-s.radius)}`)
     .join("");
   return { rects, sweep };
 }
@@ -90,7 +86,7 @@ const n = (v: number): number => Math.round(v * 100) / 100;
 const to1 = (v: number): string => String(Math.round(v * 10) / 10);
 
 export function jawPicture(input: PictureInput): JawPicture {
-  const { jaws, half, free, clearance, bodyRadius, farEnd, held, tailstockRadius, chuckOnly } = input;
+  const { jaws, half, free, said, clearance, bodyRadius, farEnd, held, tailstockRadius, chuckOnly } = input;
   const long = faceDepth(jaws);
   const in_ = jaws.mostIn ?? long;
   const two = !chuckOnly && farEnd === "chuck";
@@ -99,8 +95,7 @@ export function jawPicture(input: PictureInput): JawPicture {
   const first = chuckShapes(input, 0, false);
   const second = two ? chuckShapes(input, shown, true) : null;
   const barEnd = two ? shown + in_ : shown;
-  const stretches = jawStretches(jaws.chuck);
-  const tallest = Math.max(bodyRadius, half, ...stretches.map((s) => s.radius + clearance));
+  const tallest = Math.max(bodyRadius, half, ...(jaws.chuck ?? []).map((s) => s.radius));
   const top = tallest + 3;
   const left = -(long + BODY + 2);
   const right = two ? shown + long + BODY + 2 : tail ? shown + TAIL + 2 : shown + 2;
@@ -125,7 +120,7 @@ export function jawPicture(input: PictureInput): JawPicture {
   }
   const dims: JawPicture["dims"] = [];
   if (!chuckOnly) {
-    dims.push({ x0: 0, x1: shown, y: tallest + font * 0.9, label: `${to1(shown)} ${two ? "between the tips" : "sticks out"}` });
+    if (said) dims.push({ x0: 0, x1: shown, y: tallest + font * 0.9, label: `${to1(shown)} ${two ? "between the tips" : "sticks out"}` });
     dims.push({ x0: 0, x1: clearance, y: -(half + 2), label: to1(clearance) });
   }
   return {

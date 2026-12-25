@@ -2,17 +2,17 @@
 // how far it sticks out of the jaws and what its far end is on.
 
 import { useState } from "react";
-import { core } from "../core/client";
 import type { Design, Project } from "../core/types";
 import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
-import { startOnFace } from "../state/barBetween";
-import { heldAsked } from "../state/heldCache";
-import { setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
-import { useApp, useDispatch } from "../state/store";
+import { barStale, mended, setInFarChuck } from "../state/barStale";
+import { barLength, setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
+import { beginStartFace, endStartFace } from "../state/startFace";
+import { fmt } from "../state/model";
+import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
-import { JawBar } from "./JawFaces";
+import { JawBar, StaleLine } from "./JawFaces";
 import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
@@ -61,15 +61,6 @@ export function HeldFields() {
   // What the last change of the bar's shape made of its width, said while the bar is as that change left it.
   const [note, setNote] = useState<SwitchNote | null>(null);
   const axis = project.base.held === "axis";
-  const dispatch = useDispatch();
-  // A bar newly put on the axis starts on the face of the jaws the core offers.
-  const startFace = (after: AxisResult) => {
-    if (!("project" in after) || !after.project.machine.axis?.jaws) return;
-    core.call("jawsOnBar", heldAsked(after.project)).then(
-      (jaws) => jaws && dispatch({ type: "updateProject", update: (p) => (p.id === project.id ? startOnFace(p, jaws.startsOn) : p) }),
-      () => {},
-    );
-  };
   return (
     <>
       <Choice
@@ -80,8 +71,10 @@ export function HeldFields() {
           ["axis", "On the 4th axis"],
         ]}
         onChange={(held) => {
-          const refused = hold((p) => holdOn(p, held));
-          if (held === "axis" && !refused) startFace(holdOn(project, held));
+          if (hold((p) => holdOn(p, held))) return;
+          // The face of the jaws is chosen by the bar's size, in `JawBar`.
+          if (held === "axis") beginStartFace(project.id);
+          else endStartFace(project.id);
         }}
       />
       <Refused line={heldLine} />
@@ -220,14 +213,32 @@ export function BarBelow() {
   const [outLine, out] = useTried();
   const [endLine, end] = useTried();
   const missing = useMissingLine(project, "inChuck");
-  const far = farEndChoice(farEndOf(project.machine.axis));
+  const [secondLine, second] = useTried();
+  const [staleLine, put] = useTried();
+  const farEnd = farEndOf(project.machine.axis);
+  const far = farEndChoice(farEnd);
   const held = useMaterialHeld();
   if (project.machine.axis?.jaws) return <JawBar />;
+  const stale = barStale(project, null);
+  const long = barLength(project);
+  const { inChuck, inFarChuck } = project.base;
+  const between = long !== null && inChuck !== undefined && inFarChuck !== undefined && long - inChuck - inFarChuck > 0 ? long - inChuck - inFarChuck : null;
   return (
     <>
       <BarSide />
       <div className="row bar-row">
-        <NumberField deferred optional label="Sticks out of the jaws" unit="mm" value={sticksOut(project) ?? undefined} onChange={(v) => out((p) => setSticksOut(p, v))} />
+        <NumberField deferred optional label="Sticks out of the jaws" unit="mm" value={sticksOut(project) ?? undefined} retake={stale !== null} onChange={(v) => out((p) => setSticksOut(mended(p), v))} />
+        {farEnd === "chuck" && (
+          <NumberField
+            deferred
+            optional
+            label="In the second chuck's jaws"
+            unit="mm"
+            value={inFarChuck}
+            onChange={(v) => second((p) => setInFarChuck(p, v))}
+            hint={between === null ? undefined : `${fmt(Math.round(between * 1000) / 1000)} mm free between the chucks`}
+          />
+        )}
         <Choice
           label={far.label}
           value={project.base.tailstock ? "tailstock" : "free"}
@@ -240,6 +251,8 @@ export function BarBelow() {
       </div>
       <Refused line={outLine ?? missing} />
       <Refused line={endLine} />
+      <Refused line={secondLine ?? staleLine} />
+      <StaleLine stale={stale} put={put} />
       <Refused line={held?.swingWarning ?? null} />
       <p className="hint">{barNote(project.base.inChuck)}</p>
       <p className="hint">No jaw typed: each chuck counts as one cylinder, as wide as its sweep.</p>

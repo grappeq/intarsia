@@ -1,14 +1,16 @@
 // A bar held in the chucks' stepped jaws: the one number that says how it lies, the face of the jaws as a picture to tap, what a caliper
 // reads across them with its tick, and the bar between the chucks drawn to scale.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { HeldOn, JawsOnBar, Project } from "../core/types";
 import { barLength, setTailstock, type AxisResult } from "../state/axis";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
-import { barNumber, holdDepth, holdsAsJaws, inTwoChucks, setBarNumber, setFace, setTick } from "../state/barBetween";
+import { barNumber, holdDepth, inTwoChucks, setBarNumber, setFace, tickAction } from "../state/barBetween";
+import { barStale, type BarStale } from "../state/barStale";
 import { jawPicture, type JawPicture, type PictureInput } from "../state/jawPictures";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 import { fmt } from "../state/model";
+import { endStartFace, startFaceNow } from "../state/startFace";
 import { useApp, useDispatch } from "../state/store";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
@@ -60,6 +62,18 @@ const Warn = ({ line }: { line: string | null | undefined }) =>
     </p>
   ) : null;
 
+/** What the bar still says that the machine no longer fits, with the button that puts it right. */
+export function StaleLine({ stale, put }: { stale: BarStale | null; put: (change: BarStale["put"]) => unknown }) {
+  return stale ? (
+    <p className="hint warn bar-line" role="alert">
+      {stale.line}{" "}
+      <button type="button" className="link" onClick={() => put(stale.put)}>
+        {stale.button}
+      </button>
+    </p>
+  ) : null;
+}
+
 export function JawBar() {
   const { project } = useApp();
   const dispatch = useDispatch();
@@ -72,7 +86,10 @@ export function JawBar() {
   const two = inTwoChucks(project);
   const farEnd = farEndOf(project.machine.axis);
   const jaws = asked?.now ?? null;
-  const hold = holdDepth(jaws);
+  const face = project.base.heldOn ?? "tip";
+  // The answer before stays while a change is asked: nothing is made of it until it is of the face on the bar.
+  const current = jaws !== null && jaws.heldOn === face;
+  const hold = current ? holdDepth(jaws) : null;
   const number = barNumber(project);
   const label = two ? "Material between the chucks" : "Sticks out of the jaws";
 
@@ -82,6 +99,16 @@ export function JawBar() {
     return line === null ? undefined : NOT_TAKEN;
   };
 
+  // A bar newly put on the axis starts on the face the core offers, which its size says.
+  const offered = current ? jaws.startsOn : null;
+  useEffect(() => {
+    const on = offered === null ? null : startFaceNow(project, offered);
+    if (on !== null) tried((p) => setFace(p, on, holdDepth(asked?.byFace[on])));
+    // Only the offer is followed: a change the user makes is left alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offered]);
+
+  const stale = barStale(project, hold);
   const clearance = held?.module.clearance.value ?? AXIS_DEFAULTS.clearance;
   const bar = jaws?.tickedFor?.bar;
   const half = bar ? ("diameter" in bar ? bar.diameter : Math.max(...bar.sides)) / 2 : project.base.thickness / 2;
@@ -94,6 +121,7 @@ export function JawBar() {
       jaws: of,
       half,
       free,
+      said: number !== null,
       clearance,
       bodyRadius: (held?.module.chuckDiameter.value ?? AXIS_DEFAULTS.chuckDiameter) / 2,
       farEnd,
@@ -107,7 +135,7 @@ export function JawBar() {
   // A far end said held where nothing stands there is refused, so the choice is offered there only to take it back.
   const chooses = farEnd === "tailstock" || (farEnd === "none" && !!project.base.tailstock);
   const whole = jaws && jaws.readings ? picture(jaws, false) : null;
-  const what = two ? "Jaw tip to jaw tip. What is in the two chucks is added to the bar's length." : farEnd === "tailstock" && project.base.tailstock ? "Jaws' tips to the bar's end on the tailstock." : "Jaws' tips to the bar's end.";
+  const what = two ? "Jaw tip to jaw tip." : farEnd === "tailstock" && project.base.tailstock ? "Jaws' tips to the bar's end on the tailstock." : "Jaws' tips to the bar's end.";
 
   return (
     <>
@@ -121,6 +149,8 @@ export function JawBar() {
           value={number ?? undefined}
           onChange={(v) => (hold === null ? NOT_TAKEN : tried((p) => setBarNumber(p, v, hold)))}
           hint={what}
+          help={two ? "barBetween" : undefined}
+          retake={stale !== null}
         />
         {chooses && (
           <div className="field">
@@ -136,31 +166,27 @@ export function JawBar() {
         )}
       </div>
       {/* The core's line asks what sticks out of the jaws: with two chucks the field asks something else. */}
-      <Warn line={refused?.of === project ? refused.line : missing !== null && two ? "The material between the chucks is not said. No step is cut on the axis without it." : missing} />
-      {hold !== null && number !== null && !holdsAsJaws(project, hold) && (
-        <p className="hint warn bar-line" role="alert">
-          What is said to be in the chucks is not the {fmt(hold)} mm the jaws let in.{" "}
-          <button type="button" className="link" onClick={() => tried((p) => setBarNumber(p, number, hold))}>
-            Put it so
-          </button>
-        </p>
-      )}
+      <Warn line={refused?.of === project ? refused.line : missing !== null && two ? "The material between the chucks is not said: no step is cut on the axis." : missing} />
+      <StaleLine stale={stale} put={tried} />
       <Warn line={held?.swingWarning} />
       {jaws && (
         <>
           <span className="field-label">How the jaws hold it</span>
           <div className="jaw-faces" role="group" aria-label="How the jaws hold the bar">
             {jaws.faces.map((on) => {
-              const face = asked!.byFace[on];
+              const answer = asked!.byFace[on];
               return (
                 <button
                   key={on}
                   type="button"
-                  className={face?.rangeWarning ? "unfit" : undefined}
-                  aria-pressed={jaws.heldOn === on}
-                  onClick={() => jaws.heldOn !== on && tried((p) => setFace(p, on, holdDepth(face)))}
+                  className={answer?.rangeWarning ? "unfit" : undefined}
+                  aria-pressed={face === on}
+                  onClick={() => {
+                    endStartFace(project.id);
+                    if (face !== on) tried((p) => setFace(p, on, holdDepth(answer)));
+                  }}
                 >
-                  {face?.readings && <Picture picture={picture(face, true)} label={`The jaws: ${FACE_NAMES[on]}`} className="face" />}
+                  {answer?.readings && <Picture picture={picture(answer, true)} label={`The jaws: ${FACE_NAMES[on]}`} className="face" />}
                   <span>{FACE_NAMES[on]}</span>
                 </button>
               );
@@ -170,12 +196,20 @@ export function JawBar() {
           {jaws.readings && (
             <>
               <label className="jaw-tick">
-                <input type="checkbox" checked={jaws.checked} onChange={(e) => dispatch({ type: "updateProject", update: (p) => setTick(p, jaws, e.target.checked) })} />
+                <input
+                  type="checkbox"
+                  checked={jaws.checked}
+                  disabled={!current}
+                  onChange={(e) => {
+                    endStartFace(project.id);
+                    dispatch(tickAction(jaws, e.target));
+                  }}
+                />
                 <span>
                   A caliper across the jaws, from the tips back, reads <b>{jaws.readings.map(hundredth).join(", ")}</b> mm
                 </span>
               </label>
-              {!jaws.checked && <Warn line="Not ticked. No file is given for this bar." />}
+              {!jaws.checked && <Warn line="Not ticked: no file for this bar." />}
             </>
           )}
         </>
@@ -190,7 +224,7 @@ export function JawBar() {
             </span>
             <span>
               <i className="sweep" />
-              the housing stays above
+              what the jaws and the chuck sweep
             </span>
             <span>
               <i className="held" />
@@ -198,9 +232,14 @@ export function JawBar() {
             </span>
           </p>
           <p className="hint">
-            {fmt(clearance)} mm are kept off the jaws' tips and above each step.
-            {jaws!.mostIn !== null && ` The bar goes in no further than ${fmt(jaws!.mostIn)} mm behind the tips.`}
-            {long !== null && number !== null && ` The bar is ${fmt(long)} mm long.`} Y0 and Z0 are on the axis.
+            {[
+              long !== null && number !== null && `Bar ${fmt(long)} mm long`,
+              jaws!.mostIn !== null && `in ${fmt(jaws!.mostIn)} mm at most`,
+              `${fmt(clearance)} mm kept off the jaws`,
+              "Y0, Z0 on the axis",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </>
       )}

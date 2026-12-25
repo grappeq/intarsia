@@ -9,7 +9,7 @@ import { jawBlocks } from "../model/axisJawBlocks";
 import { axisView } from "../model/axisView";
 import { holdOn } from "./axis";
 import { screenShows, sidePlaceholder } from "./axisScreen";
-import { barNumber, holdDepth, holdsAsJaws, setBarNumber, setFace, setTick, startOnFace } from "./barBetween";
+import { barNumber, holdDepth, holdsAsJaws, setBarNumber, setFace, setTick } from "./barBetween";
 import { addStep, draftOf, jawOfDraft, removeStep, setStep } from "./jawDraft";
 import { jawPicture, type PictureInput } from "./jawPictures";
 import { withAxisSize } from "./machineAxis";
@@ -130,13 +130,6 @@ describe("the bar's one number", () => {
     expect(holdsAsJaws(barred(), 12)).toBe(true);
   });
 
-  it("starts a bar newly on the axis on the face offered, and leaves a said one", () => {
-    expect(startOnFace(barred(), "outer").base.heldOn).toBe("outer");
-    const inner = made(setFace(barred(), "inner", null)).project;
-    expect(startOnFace(inner, "outer")).toBe(inner);
-    expect(startOnFace(barred(), "tip").base.heldOn).toBeUndefined();
-  });
-
   it("keeps the readings with what they are ticked for, and takes them off", () => {
     const ticked = setTick(barred(), said(), true);
     expect(ticked.base.jawsChecked).toEqual({ readings: [32, 46, 64], of: said().tickedFor });
@@ -149,6 +142,7 @@ const input = (over: Partial<PictureInput> = {}): PictureInput => ({
   jaws: said(),
   half: 10,
   free: 80,
+  said: true,
   clearance: 2,
   bodyRadius: 25,
   farEnd: "chuck",
@@ -166,8 +160,8 @@ describe("the pictures from the core's stretches", () => {
     expect(jaws[1]).toMatchObject({ x: -8, width: 8, y: 10, height: 6 });
     expect(picture.walls).toEqual([0, 80]);
     expect(picture.sweeps).toHaveLength(2);
-    // The housing stays the clearance above the jaws, from the clearance before each stretch.
-    expect(picture.sweeps[0].startsWith("M2 -18.8")).toBe(true);
+    // What the jaws sweep, as the core says it, and no more.
+    expect(picture.sweeps[0].startsWith("M0 -16.8L-8 -16.8")).toBe(true);
     expect(picture.dims.map((d) => d.label)).toEqual(["80 between the tips", "2"]);
     expect(picture.rects.find((r) => r.kind === "bar")).toMatchObject({ x: -20, width: 120 });
   });

@@ -33,7 +33,7 @@ describe("the settings of the 4th axis", () => {
     expect(html).toContain("<summary>Limits and the A axis</summary>");
     expect(html).toContain("First chuck and jaws sweep");
     expect(html).toContain("Second chuck and jaws sweep");
-    expect(html).toContain("No step is cut on the axis.");
+    expect(html).toContain("no step is cut on the axis.");
     expect(html).toMatch(/aria-label="First chuck and jaws sweep"[^>]*value=""/);
     expect(html).not.toContain("Tailstock&#x27;s body");
   });
@@ -74,7 +74,7 @@ describe("the bar in the stepped jaws", () => {
     expect(html).not.toContain("Sticks out");
     for (const face of ["Usual", "Reversed, inner", "Reversed, outer"]) expect(html).toContain(face);
     expect(html).toContain("<b>32, 46, 64</b>");
-    expect(html).toContain("Not ticked. No file is given for this bar.");
+    expect(html).toContain("Not ticked: no file for this bar.");
     expect(panel({ ...said, checked: true })).not.toContain("Not ticked");
   });
 });

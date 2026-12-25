@@ -6,7 +6,7 @@ import type { ChuckJaws, Machine } from "../core/types";
 import { farEndOf } from "../state/axisFarEnd";
 import { travelRefusal, withJaws } from "../state/axisJaws";
 import { screenShows } from "../state/axisScreen";
-import { addStep, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
+import { addStep, applyDraft, canAddStep, canRemoveStep, draftOf, jawOfDraft, removeStep, setStep, type JawDraft } from "../state/jawDraft";
 import { withAxisSize, type AxisSize } from "../state/machineAxis";
 import { useApp, useDispatch } from "../state/store";
 import { useMissingLine } from "./axisLines";
@@ -15,8 +15,8 @@ import { NOT_TAKEN } from "./numberEntry";
 
 /** The said lines by the sweeps while the bar is on the bed, where the core has none to give. */
 const SWEEP_LINES: Record<"sweep" | "farSweep", string> = {
-  sweep: "Neither the jaws' steps nor what the chuck sweeps is typed. No step is cut on the axis.",
-  farSweep: "Neither the jaws' steps nor what the second chuck sweeps is typed. No step is cut on the axis.",
+  sweep: "No jaw and no chuck sweep is typed: no step is cut on the axis.",
+  farSweep: "No jaw and no second chuck sweep is typed: no step is cut on the axis.",
 };
 
 export function SweepLine({ missing }: { missing: "sweep" | "farSweep" }) {
@@ -67,9 +67,9 @@ export function JawRows() {
   };
   const change = (next: JawDraft) => {
     setDraft(next);
-    const made = jawOfDraft(next);
-    setRefused("refused" in made ? made.refused : null);
-    if ("jaws" in made) keep(made.jaws, machine);
+    const made = applyDraft(machine, next);
+    setRefused(made.refused);
+    if (made.machine) dispatch({ type: "setMachine", machine: made.machine });
   };
   const travel = (size: AxisSize, value: number | undefined) => {
     const made = withAxisSize(machine, size, value);
@@ -103,8 +103,8 @@ export function JawRows() {
               }
             >
               <span className="pair">
-                {num(`Step ${i + 1} wide`, step.wide, (v) => change(setStep(draft, i, "wide", v)), "wide")}
-                {num(`Step ${i + 1} out`, step.out, (v) => change(setStep(draft, i, "out", v)), "out")}
+                {num(`Step ${i + 1} wide`, step.wide, (v) => change(setStep(draft, i, "wide", v)), "mm wide")}
+                {num(`Step ${i + 1} out`, step.out, (v) => change(setStep(draft, i, "out", v)), "mm out")}
               </span>
             </Row>
           ))}
