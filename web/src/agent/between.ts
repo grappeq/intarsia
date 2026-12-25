@@ -7,6 +7,7 @@ import { BESIDE_BREAK, furthest, PERHAPS, thinnestBesideBreak } from "../model/b
 import { faceShort } from "../model/lie";
 import { isEdgeFace } from "../model/shapeFaces";
 import { coreAngle } from "../model/slant";
+import { NONE_NOT_MADE, type NotMade } from "../model/sidesNotMade";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -63,7 +64,8 @@ function worstIn(found: (Found & { stepId: string }) | null | undefined, project
 }
 
 /** A side's line: what it did, said as the part's own says it. */
-function sideSays(side: NonNullable<PartChecked["sides"]>[number]): string {
+function sideSays(side: NonNullable<PartChecked["sides"]>[number], notMade: NotMade): string {
+  if (side.notChecked && notMade.has(side.side)) return "not checked: a step of this side could not be made; nothing was looked for against the part";
   if (side.notChecked && side.face === null) return "not checked: the part or the bar as seen from there was not at hand; what was cut at that slant is not held against it";
   if (side.notChecked) return "not checked: the part as the edge sees it was not at hand; what was cut on that edge is not held against it";
   const bits: string[] = [];
@@ -107,7 +109,7 @@ function jointIn(joint: Joint, project: Project) {
 }
 
 /** For a part, what a list with a turn adds: its sides, what stands between them and what still joins it. Nothing for a part of a list with no turn. */
-export function betweenAs(part: PartChecked, project: Project) {
+export function betweenAs(part: PartChecked, project: Project, notMade: NotMade = NONE_NOT_MADE) {
   const { sides, leftBetween: web, stillJoined: joined } = part;
   return {
     ...(sides && sides.length > 0
@@ -115,7 +117,7 @@ export function betweenAs(part: PartChecked, project: Project) {
           sides: sides.map((side) => ({
             side: side.side,
             ...(side.face === null ? { angle: side.angle } : { face: side.face }),
-            says: sideSays(side),
+            says: sideSays(side, notMade),
             ...(side.notChecked ? { notChecked: true } : {}),
             tookOutByStepTiedToTheModel: worstIn(side.tied, project, side),
             tookOutByDrawnStep: worstIn(side.drawn, project, side),

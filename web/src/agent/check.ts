@@ -11,6 +11,7 @@ import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
 import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns, pageSaid, SLANT_MEANING } from "./between";
 import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
+import { sidesNotMade, type NotMade } from "../model/sidesNotMade";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -149,27 +150,34 @@ function placeAs(found: Found | null | undefined, side: StepSide | null | undefi
 
 /** What a step at a slant is told where the core names the part as not checked on its side. */
 const NOT_AT_STEP = "not checked against the part: the part or the bar as seen from there was not at hand";
+const NOT_MADE_AT_STEP = "not checked against the part: a step of this side could not be made";
 
-/** True where the step is cut at a slant and the core names part `model` as not checked on its side. */
-function uncheckedAtSlant(result: StockTimeline, model: number, side: StepSide | null | undefined): boolean {
-  if (side?.face !== null) return false;
+/** The sides of a part not checked because a step there could not be made, each step named as an answer names it. */
+function notMadeOf(result: StockTimeline, project: Project, part: PartChecked) {
+  return sidesNotMade(result, part, (id) => `"${project.steps.find((s) => s.id === id)?.name ?? id}"`);
+}
+
+/** What a step cut at a slant is told where the core names part `model` as not checked on its side; null where it does not. */
+function uncheckedAtSlant(result: StockTimeline, project: Project, model: number, side: StepSide | null | undefined): string | null {
+  if (side?.face !== null) return null;
   const part = result.models?.find((m) => m.model === model);
-  return !!part && ((part.notCheckedOn ?? []).includes(side.side) || (part.sides ?? []).some((s) => s.side === side.side && !!s.notChecked));
+  if (!part || !((part.notCheckedOn ?? []).includes(side.side) || (part.sides ?? []).some((s) => s.side === side.side && !!s.notChecked))) return null;
+  return notMadeOf(result, project, part).has(side.side) ? NOT_MADE_AT_STEP : NOT_AT_STEP;
 }
 
 /** A line of what the stock holds over a part at a point of the list. */
-function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, unchecked = false): string {
+function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, unchecked: string | null = null): string {
   const bits: string[] = [];
   if (held?.cutInto && usable(held.cutInto.most)) bits.push(`the stock stands up to ${r3(held.cutInto.most)} mm below the part`);
   if (cutByStep && usable(cutByStep.most)) bits.push(`this step took up to ${r3(cutByStep.most)} mm out of the part`);
   if (held?.left && usable(held.left.most)) bits.push(`material left up to ${r3(held.left.most)} mm`);
   if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
   if (bits.length > 0) return bits.join("; ");
-  return unchecked ? NOT_AT_STEP : "the stock is as the part has it";
+  return unchecked ?? "the stock is as the part has it";
 }
 
 /** What the end of the list came to for a part, as a line. A cut that was made is told in the past: a later step may have filled it. */
-function said(part: PartChecked, project: Project, smallest: number): string {
+function said(part: PartChecked, project: Project, smallest: number, notMade: NotMade): string {
   if (part.cells === 0) return "the part has no cells on the stock to compare";
   const bits: string[] = [];
   const stepName = (id: string) => project.steps.find((s) => s.id === id)?.name ?? id;
@@ -186,7 +194,7 @@ function said(part: PartChecked, project: Project, smallest: number): string {
   if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
   const loose = (part.shapes ?? []).filter((s) => s.verdict === "notCut" || s.verdict === "inPart").length;
   if (loose > 0) bits.push(`${loose} shape${loose === 1 ? "" : "s"} not cut or not cut through`);
-  const unchecked = notCheckedLine(part);
+  const unchecked = notCheckedLine(part, notMade);
   if (bits.length === 0 && unchecked) return `nothing found in what was checked; ${unchecked}`;
   const found = bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
   return unchecked ? `${found}; ${unchecked}` : found;
@@ -209,11 +217,12 @@ export function describeAgainst(result: StockTimeline, project: Project) {
       }
       const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(part.model));
       const standing = unaccountedCut(part, smallest);
+      const notMade = notMadeOf(result, project, part);
       return {
         model: part.model,
         name: modelName(result, project, part.model),
         checked: true,
-        says: said(part, project, smallest),
+        says: said(part, project, smallest, notMade),
         leftOnLevelFaces: foundAs(part.end?.left),
         leftOnSlopedFaces: foundAs(part.end?.leftSloped),
         ...(part.places
@@ -225,8 +234,8 @@ export function describeAgainst(result: StockTimeline, project: Project) {
               },
             }
           : {}),
-        ...betweenAs(part, project),
-        ...notCheckedAs(part),
+        ...betweenAs(part, project, notMade),
+        ...notCheckedAs(part, notMade),
         cutLooseByStep: looseAs(part.cutLoose, project, result),
         tookOutByStepTiedToTheModel: byStep(part.tied, project, listTurns(result) ? result : undefined),
         tookOutByDrawnStep: byStep(part.drawn, project, listTurns(result) ? result : undefined),
@@ -255,7 +264,7 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
     heldAtThisPoint: step.against.map((a) => ({
       model: a.model,
       name: modelName(result, project, a.model),
-      says: heldSays(a.held, a.cutInto, uncheckedAtSlant(result, a.model, step.side)),
+      says: heldSays(a.held, a.cutInto, uncheckedAtSlant(result, project, a.model, step.side)),
       ...(side ? { side: side.side } : {}),
       ...heldAs(a.held, side),
       cutIntoByThisStep: placeAs(a.cutInto, side),
@@ -279,7 +288,7 @@ export function describeLastStep(result: StockTimeline, project: Project, at: nu
       step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
       ...(side ? { side: side.side } : {}),
       // Null would read as nothing taken, which is not known of a side not checked.
-      ...(!a.cutInto && uncheckedAtSlant(result, a.model, step.side) ? { says: NOT_AT_STEP } : { tookOutOfThePart: placeAs(a.cutInto, side) }),
+      ...(!a.cutInto && uncheckedAtSlant(result, project, a.model, step.side) ? { says: uncheckedAtSlant(result, project, a.model, step.side) } : { tookOutOfThePart: placeAs(a.cutInto, side) }),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };
@@ -345,7 +354,7 @@ export function describeLastCheck(timeline: Timeline | null, project: Project) {
     models.map((m) => {
       const part = result.models?.find((p) => p.model === m.id);
       if (!part) return [m.id, null];
-      const line = typeof part.unchecked === "string" ? `not checked: ${part.unchecked}` : said(part, timeline.project, smallest);
+      const line = typeof part.unchecked === "string" ? `not checked: ${part.unchecked}` : said(part, timeline.project, smallest, notMadeOf(result, timeline.project, part));
       return [m.id, upToDate ? line : `out of date: ${line}`];
     }),
   );
