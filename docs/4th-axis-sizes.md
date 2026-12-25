@@ -57,16 +57,13 @@ the widest step, and a caliper reads about 70.5.
 The settings have one mark for the whole jaw, and **Put back the Carvera Air's jaw** brings
 all of it again.
 
-**The check on each bar.** Before a bar is cut, measure across the jaws with a caliper as
-they hold that bar, from their tips back. The bar's panel gives each reading as a span, such as
-44.4 to 48.4 mm: tick only if yours are within it. It reaches 4 mm under the widths, for the
-hollow grips. A reading further under means another face of the jaws holds the bar, or the jaw's sizes are not right. No step
-is cut on the axis for that bar until you have ticked, and a change of the bar, the jaw or the
-way it holds asks again.
-Reversed, measure across the widest place: jaws set the usual way in read the same as
-reversed ones at one of their steps.
-The check proves only how far across the jaws stand, not how far each step is out or how
-thick a jaw is.
+**Measuring across the jaws** is advice; no step waits on it. On the bar's panel, the **?**
+beside **How the jaws hold it** draws the jaws from the side, for this bar and face, with a
+caliper across two opposite jaws at each step from their tips back, and the reading to expect
+at each. A little less is usual, as the grips are hollow. More means the jaws stand out further
+than the app counts: check the jaw's sizes in the machine's settings.
+Reversed, there is one reading, across the widest place: jaws set the usual way in read the
+same as reversed ones at one of their steps.
 
 ### Without the jaws
 
@@ -74,7 +71,7 @@ thick a jaw is.
 and its jaws sweep as they turn, measured across the jaws' outer corners, opened for your
 widest bar: **First chuck and jaws sweep**, and with a second chuck **Second chuck and
 jaws sweep**. The app then treats the whole chuck as one cylinder of that width, which
-costs reach. It has no default, and there is no caliper check. **Put back the jaws' steps**
+costs reach. It has no default. **Put back the jaws' steps**
 returns the jaw as it was when you removed it (after a reload, the default one) and clears
 the sweeps. They come back if you remove the jaws again before leaving Settings.
 
@@ -116,7 +113,6 @@ the sweeps. They come back if you remove the jaws again before leaving Settings.
 - **Axis below the collet not typed**: no step is cut on the 4th axis.
 - **The jaws removed and no sweep typed** (the second chuck's too, where there is one): no
   step is cut on the 4th axis.
-- **A bar with no caliper tick** (with jaws): no step is cut for that bar.
 - **A bar that does not say how far it sticks out**: no step is cut for that bar.
 - **With a second chuck**: no step is cut until the bar's far end is said to be held and how
   much of the bar is in that chuck is said (0 is allowed). The bar's panel takes the

@@ -265,12 +265,12 @@ neither the jaws nor what the chuck sweeps typed, so where its `axis` says one o
 `chuckDiameter` and `farChuckDiameter`, what it leaves out is written in as it was read: `jaws` as
 `"none"`, `jawsFace` 44 and `tailstockDiameter` 70. It then builds as it did, and what it left out
 that had no default is now taken as below, in place of a refusal. Every other older file cut
-nothing on the axis, is left as it is and takes the defaults; it still cuts nothing there until a
-caliper's readings are ticked.
+nothing on the axis, is left as it is and takes the defaults.
 
 Version 28: the machine may say its chucks' jaws step by step
 (`axis.jaws`, `jawsFrom`, `jawsTo`), and a bar on the 4th axis which face of them holds it and
-what a caliper read across them (`base.heldOn`, `jawsChecked`). Nothing in an older file
+what a caliper read across them (`base.heldOn`, `jawsChecked`; the latter is no longer kept, see
+[How the stock is held](#how-the-stock-is-held)). Nothing in an older file
 changes: it says no jaws, and is written back without them. The version is raised so that an
 older app does not leave the jaws out and take the chuck as narrower than it is.
 
@@ -522,25 +522,13 @@ Its length is the design's page's width.
 | `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, or a second chuck there and this is not `true`, the project is read and no step that cuts is built. |
 | `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
 | `heldOn` | Which face of the chucks' jaws holds the bar, both chucks alike, where the machine's `axis.jaws` are not `"none"`: `inner`, `outer` or `outermost`, the jaws reversed and the bar on a riser between two steps, `inner` the one nearest the jaw's short end, `outer` the next one out and `outermost` the one after that, which only a jaw of four steps has. Missing (or `tip`): the long end, the usual way in, and not written. A face the jaw does not have: the project is read and no step that cuts is built. |
-| `jawsChecked` | The caliper's tick, `{ "readings": [56.0, 70.0, 88.0], "of": { ... } }`. `readings` is what a caliper read across the jaws set on this bar, mm, a number for each stretch from their tips back, one number with the jaws reversed. `of` is what they were read on (below). It counts while no reading is more than 0.05 over what is worked out now or more than 4 under it, and `of` is the jaw, the face and the bar there now, to a millionth of a mm. The 4 is for the hollow grips a rod sits into; a reading further under is of another face of the jaws, or of a jaw of other sizes. Missing: not ticked. No step that cuts is built until it counts, the jaws typed or the default; where `axis.jaws` is `"none"` it is not asked. |
 
-`jawsChecked.of` is filled in by the app as the readings are given:
+A version 29 file may also have `base.jawsChecked`, a tick on a caliper's readings that no step
+waits on any more. It is read and dropped without a word, and is not written back; the format
+number stays 29.
 
-| Key | Meaning |
-|---|---|
-| `jaws` | The machine's `axis.jaws` then, all of it. |
-| `heldOn` | The face then, `tip` written too. |
-| `bar` | The bar then: `{ "diameter": 50.0 }` of a round one, `{ "sides": [44.0, 40.0] }` of a rectangular one, whichever of the two is up. |
-| `at` | How far from the axis the face was counted, mm: half of the bar where it is gripped, or as near as `axis.jawsFrom` lets the face come where that is further out. |
-
-So the tick is taken back by any change of a step's `wide` or `out`, of `thick`, of the face, of
-the bar's shape, its diameter or either side, and of `jawsFrom` where the jaws are counted there.
-`jawsTo`, the bar's length and how much of it is in the jaws leave it. The readings prove only how
-far across the jaws stand: how far each step stands out and how thick a jaw is are not proved by
-them.
-
-Refused as the file is read, in words: `bar`, `inChuck`, `tailstock`, `inFarChuck`, `heldOn` or `jawsChecked` on the
-bed; another word in `heldOn`; `jawsChecked` whose `readings` are not 1 to 4 numbers over 0, or whose `of` lacks one of its keys; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
+Refused as the file is read, in words: `bar`, `inChuck`, `tailstock`, `inFarChuck` or `heldOn` on the
+bed; another word in `heldOn`; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
 nothing of the bar between them, where `tailstock` is `true` and the machine has a second chuck there; a bar longer than the module takes (the machine's `axis`, below; how wide the
 bar is refuses nothing here, see `widestBar`); a round
 bar whose page is not as deep as its diameter; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's

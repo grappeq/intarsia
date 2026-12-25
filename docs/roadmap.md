@@ -140,12 +140,7 @@ Within a section the order is the order to take things in, where there is one.
       counts them, so two stand clear of the narrow faces.
     - The wording under the bar's picture and in the bands' box is not in the mockup the
       owner agreed to.
-  - **The 4th axis's defaults and the caliper check (2026-12-25)**:
-    - The caliper check on a bar shows each reading as a span ("79 to 83") and is
-      ticked. That wording was not in the mockup. Typing the readings in would be the
-      stronger check, and needs a mockup first.
-    - The check's margin: a reading passes from 4 mm under what is expected to 0.05 mm
-      over. Built at 4 on the session's proposal: confirm?
+  - **The 4th axis's defaults (2026-12-25)**:
     - The A axis's rate stays at 1800 degrees a minute. The community firmware allows
       about 2380: which firmware runs on the owner's machine is not said.
 - **The download of a file marked "Do not run".** A step's card says so where the stock,
@@ -953,16 +948,14 @@ Looked at, and left for the reason given. None is waiting to be built.
 - **The reach in the bar's picture and in the bands** counts for the step last open, with
   the bit as far out as a file lets it, since a step has no stick-out of its own.
 - **The 4th axis's jaws and the machine's settings** (2026-12-25):
-  - Two wrong mountings pass the caliper check, whatever its margin: the bar said to be
-    on a reversed face, with the jaws really the usual way in. On a 20 mm rod the tips
-    then read 38.4 mm, as the outer reversed step would, and the middle step 55.2 mm, as
-    the inner one would. Only a reading across the widest place is sure to catch it; the
-    guide and [4th-axis-sizes.md](4th-axis-sizes.md) say so.
+  - Nothing in the app catches jaws that stand out further than typed, or jaws mounted
+    another way than said (most likely a reversed face said, with the jaws really the
+    usual way in). The owner was told this and chose to have no check.
   - Undo does not cover the machine's settings. "Put back the jaws' steps" returns typed
     jaws only while Settings are open.
   - An old project with a typed sweep, opened in a browser with no stored machine, takes
-    the default jaw and the tips at 39.4 mm, and asks for the caliper check: the
-    page uses the browser's machine in place of a project file's.
+    the default jaw and the tips at 39.4 mm: the page uses the browser's machine in place
+    of a project file's.
 - **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
 

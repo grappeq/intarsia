@@ -2621,10 +2621,10 @@ the Controller's own jogging and a line typed at its console, or with a short fi
 file is written here.** Where lines of G-code are meant, what they would have to do is
 said; the two files are written and checked as 6t, as the owner decided.
 
-**First, before any try with a bar**: set the jaws on the bar, measure across them with a
-caliper, and tick the readings on the bar's panel. Since the stepped jaws and the defaults
-of 2026-12-25 the jaws are counted from their steps, and no step is cut on the axis
-before that tick. What sweeps round on each chuck is measured and typed only where the
+**First, before any try with a bar**: set the jaws on the bar and measure across them with a
+caliper, against the readings the "?" beside "How the jaws hold it" shows. Since the stepped
+jaws and the defaults of 2026-12-25 the jaws are counted from their steps, and no step
+checks them. What sweeps round on each chuck is measured and typed only where the
 jaws are said to be none: the 50 mm is the body alone.
 
 | | At the machine | Look at | What it changes here |
@@ -2670,7 +2670,7 @@ jaws are said to be none: the 50 mm is the body alone.
      the headstock and the jaws' tips? Measure the jaws' tips from X0. Expected: on the
      axis, and 39.4 mm, the default since 2026-12-25, which rests on one probing.
   6. A round bar of known diameter in the chuck. Before anything else with a bar in:
-     measure across the jaws with a caliper and tick the readings on the bar's panel,
+     measure across the jaws with a caliper against the readings the bar's panel shows,
      and so for each bar after it. Then lower the tool onto its top and read Z.
      Expected: its radius.
   7. With Z at the top of its travel, read Z, and note which tool is in and how far it
@@ -2832,7 +2832,7 @@ meanwhile.
 36. What each chuck sweeps with its jaws set on the bar is not measured; the default 50 mm
     is the body alone. The owner measures both before any try with a bar. Since the
     stepped jaws and the defaults of 2026-12-25 this holds only where the jaws are said
-    to be none: otherwise the jaws are counted from their steps and the caliper's tick.
+    to be none: otherwise the jaws are counted from their steps.
 37. The owner's rule "never pass over a chuck's jaws" (said 2026-12-24): decided the
     same day, built as "The wall" for the moves of a file. The moves a file does not
     steer wait on the tries.
@@ -2851,7 +2851,7 @@ meanwhile.
 42. A rectangular bar is taken as centred, gripped on its larger side. Not tried on the
     machine.
 43. The jaws' profile is typed once, with the machine; a caliper's check is ticked for
-    each bar.
+    each bar. (The tick was later removed: `jaws-plan.md`, rule 4.)
 44. The jaws' steps are under `machine.axis`; the face is the bar's `heldOn`.
 
 ## To decide

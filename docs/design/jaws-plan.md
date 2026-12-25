@@ -40,11 +40,12 @@ move to the back are in `setups-plan.md`.
    is as tall as the tallest of the jaws and the chuck's body, without end.
 3. **The bed.** As the bar turns, the jaws' furthest corner is what must clear the bed,
    where it reaches further than the chuck's body.
-4. **The caliper's tick.** Unless the machine's jaws are said to be none, no step is cut until the owner has measured
-   across the jaws at each stretch with a caliper and ticked that the readings are no
-   more than the app's (`2 × (g + U)`), but for 0.05 mm, and no more than 4 mm under them (the grips are hollow; another face is further off). The tick is for the exact jaw, face and bar it was given for:
-   a change of any of them takes it back. It proves the widths only: how far each step
-   stands out and how thick the jaw is must be measured with care.
+4. **The caliper is advice.** A tick on the caliper's readings, without which no step was
+   cut, was built and then removed on the owner's word of 2026-12-25. In its place a "?"
+   beside "How the jaws hold it" draws the jaws from the side with the reading to expect
+   (`2 × (g + U)`) at each step, reversed one, across the widest place. Nothing waits on it,
+   and nothing in the app catches jaws that stand out further than typed or are mounted
+   another way than said.
 5. **The jaws said to be none, and what the chuck sweeps not typed**: no step is cut on the axis. The
    default width is the chuck's body alone and does not cover the jaws.
 6. **Reversed, too far in**: more of the bar in the jaws than the step lets in is
@@ -55,7 +56,7 @@ move to the back are in `setups-plan.md`.
 | Slice | What | State |
 |---|---|---|
 | J0 | The housing's two sides | built |
-| J1 | The jaw, its faces, the housing by stretch, the bed, the tick | built |
+| J1 | The jaw, its faces, the housing by stretch, the bed, the tick (later removed, rule 4) | built |
 | J2 | The reach: how deep a step's bit cuts along the bar | built |
 | J3 | The 4th axis's settings on the screen, machine and bar | built |
 | J4 | The reach drawn in the bar's side picture | built |
@@ -78,8 +79,8 @@ move to the back are in `setups-plan.md`.
   chucks' jaws, or what each chuck sweeps where no jaw is typed; the spindle with the
   housing's two sides; heights and the back. Limits and the A axis are folded away. The
   bar's panel: with two chucks one number, the material between the jaws' tips; the
-  jaws' faces as pictures to tap; the caliper's readings and their tick; the picture
-  with what is kept off the chucks. The axis's height below the collet is typed, with a
+  jaws' faces as pictures to tap; the caliper's readings (their tick later removed, rule 4);
+  the picture with what is kept off the chucks. The axis's height below the collet is typed, with a
   picture of what to measure.
 - **J4.** In the bar's side picture, for one bit: the depth it reaches along the bar,
   shaded, a number on each stretch, no cut at the tips. One line says how far to stick
@@ -148,7 +149,7 @@ A slice of its own, to be built when the owner says.
   shortfall where refused, the place is the move's, and it agrees with the check on what
   is refused.
 - **On the page.** `axisScene.ts`, and new files for the spindle's shape and its state.
-  A refusal with no place (the tick, a size not typed) shows no spindle.
+  A refusal with no place (a size not typed) shows no spindle.
 - **From the owner before it is built.** How far the housing reaches to the front and
   to the back of the tool's middle, how tall it is drawn, and a word on a mockup of the
   3D look.
