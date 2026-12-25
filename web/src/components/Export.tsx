@@ -23,7 +23,7 @@ import { waitingMark, waitingWhy } from "../model/waitingMarks";
 import { rowMarks, type RowMark } from "../model/restMarks";
 import { DoNotRun } from "./StopMark";
 import { BeforeRun } from "./BeforeRun";
-import { axisFileSummary, takeFiles, whyNotGiven } from "./givenOut";
+import { axisFileSummary, isHeld, takeFiles, whyNotGiven } from "./givenOut";
 import { filesAwaited, staleLine, unnamedFile } from "./exportFiles";
 import { splitBeforeAxis } from "./noteKinds";
 import { barOf } from "../state/axisWords";
@@ -261,8 +261,8 @@ export function ExportList() {
   };
   // Of the files there are, those that are given out: the others say why on their own cards.
   const givable = ready.filter((o) => o.built && whyNotGiven(o.built) === null);
-  // On the axis the core refuses to join a file it does not give out, so there is none to count: the card says the line.
-  const allHeld = !waiting && givable.length === 0 && (ready.length > 0 || (onAxis && outs.length > 0));
+  // A file that is held back says its line on its own card, also one the core refused to join: then there is nothing to download.
+  const allHeld = !waiting && givable.length === 0 && (ready.length > 0 || outs.some((o) => isHeld(o.built, o.errors)));
   // The steps whose shapes cut otherwise than when their files were last made: said where the files are taken.
   const changed = useChangedSteps();
 
@@ -359,7 +359,7 @@ export function ExportList() {
                     : `· origin ${originShort(originOf(made.base.origin))}`}
               </span>
             )}
-            {(why !== null || (onAxis && !out.built && out.errors.length > 0)) && (
+            {isHeld(out.built, out.errors) && (
               <button type="button" className="export-held" disabled>
                 Download
               </button>

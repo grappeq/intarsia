@@ -1558,8 +1558,8 @@ export interface Built {
   fileName: string;
   gcode: string;
   /**
-   * Why no file's text is given out, one line of the core's: `gcode` is then empty. Of a project on the 4th axis, and of a file there
-   * with no A that finds nothing to cut. Missing otherwise.
+   * Why no file's text is given out, one line of the core's: `gcode` is then empty. Of a file on the 4th axis with no A, which finds
+   * nothing to cut, and of one that cuts while the bar turns. Missing otherwise.
    */
   notGivenOut?: string;
   stats: BuildStats;

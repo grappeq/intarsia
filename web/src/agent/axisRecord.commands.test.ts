@@ -1,9 +1,9 @@
 // Nothing is recorded as made of a file that was not given out: what a tied step cut stays unrecorded after step_build and
-// timeline_build. The core is made up: a file with the line of the lock, and what a step cuts.
+// timeline_build. The core is made up: a file with a line that holds it back, and what a step cuts.
 
 import { describe, expect, it, vi } from "vitest";
 
-const made = vi.hoisted(() => ({ notGivenOut: undefined as string | undefined }));
+const made = vi.hoisted(() => ({ notGivenOut: undefined as string | undefined, refuses: undefined as string | undefined }));
 const file = () => ({ fileName: "p.nc", gcode: "", stock: { width: 200, height: 150, thickness: 18 }, stats: { lines: 1, cuttingLength: 1, minutes: 1, toolChangeMinutes: 0, toolChanges: 0, perTool: [] }, before: [], warnings: [], notes: [], narrow: [], ...(made.notGivenOut ? { notGivenOut: made.notGivenOut } : {}) });
 
 vi.mock("../core/client", () => ({
@@ -13,12 +13,13 @@ vi.mock("../core/client", () => ({
       const stepId = project.steps[0].id;
       return Promise.resolve({
         cell: 1, nx: 1, ny: 1, simulatedCell: 1, thickness: 18, glued: [], parts: [], snapshots: [],
-        files: [{ stepIds: [stepId], built: file(), complete: true, errors: [], problems: [] }],
+        files: [{ stepIds: [stepId], built: file(), complete: !made.refuses, errors: [], problems: [] }],
         steps: [{ stepId, byHand: false, file: 0, problems: [], errors: [], warnings: [], seat: null, startsAbove: null, suppressed: false, stats: file().stats, path: new Float32Array() }],
       });
     },
     cancel: () => undefined,
     call: (method: string) => {
+      if (method === "exportSteps") return Promise.reject(new Error(made.refuses));
       if (method === "modelMapsLacking" || method === "buildPartsLacking") return Promise.resolve([]);
       if (method === "stepCuts") return Promise.resolve({ cuts: [{ shape: 11, start: 6, depth: 11, through: false, side: "inside", recorded: [6, 11] }] });
       return Promise.reject(new Error("no core in a test"));
@@ -28,6 +29,7 @@ vi.mock("../core/client", () => ({
 
 import type { Project, Step, Tool } from "../core/types";
 import { initial, reducer, type Action, type AppState } from "../state/store";
+import { HELD_LINES } from "../components/givenOut";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
 
@@ -67,4 +69,31 @@ describe("what is recorded as made", () => {
       expect(locked.applied).not.toContain("recordBuilt");
     });
   }
+});
+
+describe("a file the core holds back", () => {
+  it("is listed by gcode_export with its line, not written, and its run is not logged", async () => {
+    made.notGivenOut = HELD_LINES[0];
+    const host = app();
+    const out = (await runCommand("gcode_export", {}, host)) as any;
+    expect(out.files).toEqual([]);
+    expect(out.notGivenOut).toHaveLength(1);
+    expect(out.notGivenOut[0]).toMatchObject({ notGivenOut: HELD_LINES[0], steps: ["Pocket 1"], fileName: "p.nc" });
+    await expect(runCommand("step_log_run", { id: "p", dryRun: true }, host)).rejects.toThrow(`Nothing was logged. ${HELD_LINES[0]}`);
+    made.notGivenOut = undefined;
+  });
+
+  it("is said so where the joined file is refused in such a line, and not made for any other reason", async () => {
+    for (const line of HELD_LINES) {
+      made.refuses = line;
+      const out = (await runCommand("gcode_export", {}, app())) as any;
+      expect(out.notGivenOut).toEqual([{ steps: ["Pocket 1"], notGivenOut: line }]);
+      expect(out.notMade).toEqual([]);
+    }
+    made.refuses = "Pocket 1: no tool.";
+    const out = (await runCommand("gcode_export", {}, app())) as any;
+    expect(out).not.toHaveProperty("notGivenOut");
+    expect(out.notMade).toEqual([{ steps: ["Pocket 1"], errors: ["Pocket 1: no tool."] }]);
+    made.refuses = undefined;
+  });
 });

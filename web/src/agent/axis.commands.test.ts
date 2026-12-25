@@ -30,6 +30,10 @@ vi.mock("../core/client", () => {
         return [];
       case "stepCuts":
         return null;
+      case "libraryToFile":
+        return w().libraryToFile(JSON.stringify(args[0]));
+      case "validateTool":
+        return w().validateTool(JSON.stringify(args[0])) ?? null;
       case "oneTrackWidths":
         return JSON.parse(w().oneTrackWidths(JSON.stringify(args[0]), args[1]));
       default:
@@ -69,6 +73,8 @@ import { JAWS_DEFAULT } from "../state/machineAxis";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { drawnOnAxisWords } from "../model/undersideWaits";
+import { takeFiles } from "../components/givenOut";
+import { exportStepsOf, stockOf } from "../state/work";
 import { guarded } from "./axis";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
@@ -98,7 +104,6 @@ async function run(host: Host, name: string, input: Record<string, unknown> = {}
   }
 }
 const steps = (host: { now(): AppState }) => host.now().project.steps;
-const LOCK = "Not given out: the 4th axis has not been tried on this machine.";
 /** What stands over the bit, and where the back is: invented numbers. */
 const OVER = { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50 };
 const AXIS = { jaws: "none", jawsFace: 44, chuckDiameter: 50, tailstockDiameter: 70, axisBelowTop: 80, backY: -20 };
@@ -121,7 +126,7 @@ async function list(host: ReturnType<typeof app>, round = false) {
 }
 
 describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
-  it("is held, read back, built, looked at and refused its file with the core's line", async () => {
+  it("is held, read back, built, looked at and given its file", async () => {
     const host = app();
     const stock = await list(host);
     expect(stock.holding).toMatchObject({ held: "axis", bar: "rectangular", length: 185, inChuck: 15, sticksOut: 170, tailstock: true });
@@ -144,7 +149,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(timeline.steps[2].errors).toEqual([drawnOnAxisWords(90)]);
     expect(timeline.files[0].turns).toEqual([180]);
     expect(timeline.files).toHaveLength(1);
-    expect(timeline.files[0]).toMatchObject({ notGivenOut: LOCK, turns: expect.any(Array) });
+    expect(timeline.files[0]).not.toHaveProperty("notGivenOut");
     expect(timeline.files[0].before[0]).toContain("Tick the Z probe");
     expect(timeline.files[0]).not.toHaveProperty("turnBefore");
     expect(timeline.files[0]).not.toHaveProperty("onEdge");
@@ -155,32 +160,50 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(under.from).toBe("below");
 
     const out = await run(host, "gcode_export");
-    expect(out.files).toEqual([]);
-    expect(out.made).toEqual([]);
+    expect(out).not.toHaveProperty("notGivenOut");
     expect(out).not.toHaveProperty("turns");
-    expect(out.notGivenOut).toHaveLength(1);
-    expect(out.notGivenOut[0]).toMatchObject({ notGivenOut: LOCK, fileName: timeline.files[0].fileName, turns: timeline.files[0].turns });
-    expect(out.notGivenOut[0].steps).toEqual(["Pocket 1", "Under"]);
+    expect(out.files).toHaveLength(1);
+    expect(out.files[0].text).toMatch(/^G0 A180(\.0+)?$/m);
+    expect(out.made).toHaveLength(1);
+    // The drill failed, so the other two are joined into a file of their own, named as the bed's are.
+    expect(out.files[0].name).toBe(out.made[0].fileName);
+    expect(out.made[0].fileName).toMatch(/\.(nc|cnc)$/);
+    expect(out.made[0]).toMatchObject({ steps: ["Pocket 1", "Under"], turns: [180] });
     expect(out.notMade.map((n: any) => n.step)).toEqual(["Drilling 1"]);
   });
 
-  it("refuses the file on every path: picked steps, one step, and with problems", async () => {
+  it("gives the file on every path: picked steps, one step, and with problems", async () => {
     const host = app();
     await list(host);
     const ids = steps(host).map((s) => s.id);
     for (const input of [{ stepIds: [ids[0], ids[2]] }, { stepIds: [ids[4]] }, { withProblems: true }, { stepIds: ids, withProblems: true }]) {
       const out = await run(host, "gcode_export", input);
-      expect(out.files, JSON.stringify(input)).toEqual([]);
-      expect(out.made).toEqual([]);
-      expect(out.notGivenOut[0].notGivenOut).toBe(LOCK);
-      expect(out.notGivenOut[0].turns).toEqual(expect.any(Array));
+      expect(out, JSON.stringify(input)).not.toHaveProperty("notGivenOut");
+      expect(out.files).toHaveLength(1);
+      expect(out.files[0].text).toContain("G0 A");
+      expect(out.made[0].turns).toEqual(expect.any(Array));
     }
     const turnOnly = await run(host, "gcode_export", { stepIds: [ids[1]] });
     expect(turnOnly.files).toEqual([]);
     expect(turnOnly.notMade[0].errors[0]).toContain("turn on the 4th axis");
     const one = await run(host, "step_build", { id: ids[0] });
-    expect(one.parts.pocket.notGivenOut).toBe(LOCK);
+    expect(one.parts.pocket).not.toHaveProperty("notGivenOut");
     expect((await run(host, "step_build", { id: ids[1] })).refused).toContain("turn on the 4th axis");
+  });
+
+  it("is saved by the page's own way, the whole file of the list and the joined file of picked steps", async () => {
+    const host = app();
+    await list(host);
+    const project = host.now().project;
+    const ids = steps(host).map((s) => s.id);
+    const result = await stockOf(project);
+    const whole = result.files[0].built!;
+    const joined = await exportStepsOf(project, [ids[0], ids[4]]);
+    expect(joined.fileName).not.toBe("");
+    const saved: [string, string][] = [];
+    for (const built of [whole, joined]) expect(takeFiles([{ built, cuts: [{ stepId: ids[0] }] }], (name, text) => saved.push([name, text]))).toEqual([ids[0]]);
+    expect(saved.map(([name]) => name)).toEqual([whole.fileName, joined.fileName]);
+    for (const [, text] of saved) expect(text).toContain("G0 A");
   });
 
   it("holds a round bar, with an underside from the fresh stock", async () => {
@@ -524,11 +547,13 @@ describe.skipIf(!built)("how a bar lies, as an agent is told it", () => {
   });
 });
 
-describe.skipIf(!built)("a run of a file that was not given out", () => {
-  it("is not logged, dry run or not, and the line is the core's", async () => {
+describe.skipIf(!built)("a run of a file on the axis", () => {
+  it("is logged, as on the bed", async () => {
     const host = app();
     await list(host);
-    for (const dryRun of [true, false]) expect((await run(host, "step_log_run", { id: steps(host)[0].id, dryRun })).refused).toBe(`Nothing was logged. ${LOCK}`);
+    const said = await run(host, "step_log_run", { id: steps(host)[0].id, dryRun: true });
+    expect(said.refused).toBeUndefined();
+    expect(said.logged.map((row: any) => row.toolId)).toEqual(["m"]);
     expect(host.now().tools).toEqual([mill, drill]);
   });
 });

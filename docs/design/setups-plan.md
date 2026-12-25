@@ -427,7 +427,7 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    from above once it is laid down again, and the time of a turn is written here.
 6. **The 4th axis, locked.** The bar on the axis, a turn to any angle chosen by a face,
    done by the machine in one file. The chuck and the tailstock as places no tool goes.
-   Starts with the tries [below](#to-learn-on-the-machine); no file with an A is given out
+   Starts with the tries [below](#to-learn-on-the-machine); no file with an A was given out
    before them. How the stock is held and read at an angle is reasoned in
    [Any angle](#any-angle-the-stock-and-the-check). Designed, with its sub-slices 6a to
    6k and the tries made ready, in [Slice 6, as designed](#slice-6-as-designed). Taken up
@@ -449,7 +449,8 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    off; 8c, a cut along a helix, for grooves and for an outside thread; 8d, the carving
    all round described above, last. The order is 8a, 8b, 8c, then slice 7, then 8d. Each
    of 8a to 8c gets a plan of its own beside this one, and all four are built behind the
-   lock: no file with an A is given out before the tries. The roadmap holds the parts,
+   lock: no file that cuts while the bar turns is given out before tries of one. The
+   roadmap holds the parts,
    and what none of them covers.
 
 ## Slice 5, as designed
@@ -1339,7 +1340,8 @@ found of 36 to 180 parts, mm / cells, by how steep the part's walls are as they 
 Designed on 2026-12-22, before building, from the code as it is on main at `6e5a297` and
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
 **6a to 6j are built and on main (6a and 6b since 2026-12-22, 6c to 6j since
-2026-12-23); 6t and 6k are not built, and no file has been run on the machine**: the
+2026-12-23). The lock was turned on 2026-12-25 (6k), after two files had run on the
+machine; 6t's cutting try file, with a scratch at A90, has not been run**: the
 sizes marked as measured in `docs/4th-axis-sizes.md` were measured on the owner's
 machine, those of the probe on 2026-12-24. What is
 reasoned and not measured says so. **The
@@ -1412,7 +1414,8 @@ holds: build by it and say in the report which sentence was stale.
 - Before a run the file's header and the page say, in this order: tick the Z probe;
   the origin for the 4th axis with 0 and 0 typed; levelling cleared; A0 set. A file that
   does not begin at the list's first step adds that A0 must be where it was.
-- **The lock**: until 6k no call gives the text of a file of a project on the axis.
+- **The lock**: since 6k (2026-12-25) only the text of a file that cuts while the bar
+  turns is held back.
 
 **The stock and the list**
 
@@ -1469,7 +1472,7 @@ holds: build by it and say in the report which sentence was stale.
   stays. It is said only where a step asked for a spoilboard.
 - Version 25 of the project file is taken once, by 6a.
 - An app of version 25 older than the second chuck would ignore its fields and take it
-  for a tailstock. That matters once the lock opens.
+  for a tailstock. Such an app has the lock shut and gives out no file of the axis.
 
 **The code since this was designed**
 
@@ -1494,8 +1497,8 @@ holds: build by it and say in the report which sentence was stale.
 
 **At the machine**
 
-- Nothing with an A is given out before the tries of "The tries on the machine, made
-  ready". The two try files are a piece of work of their own (6t), written by a session
+- A file that cuts while the bar turns is not given out before tries of such a cut; a
+  file cut with the bar held still is, since 2026-12-25. The two try files are a piece of work of their own (6t), written by a session
   and read by a reviewer line by line; the owner runs each first with no bar in the
   chuck.
 
@@ -2284,7 +2287,7 @@ adds:
   that would hit the chuck or the tailstock, or pass too near, as its error.
 - **`stock_render`**: the direction to look from, a face or an angle.
 - **`gcode_export`**: one file for the sides, with the turns in it as a list of angles;
-  until the tries, the refusal below in the place of the file.
+  a file that is not given out has its line in its place (below).
 - **The machine's settings**, as an agent reads and sets them: the module's sizes.
 
 Where it meets the code: `inlay-wasm` (`sides.rs`, `seen.rs`, `views.rs`, `edge_maps.rs`),
@@ -2293,22 +2296,30 @@ Where it meets the code: `inlay-wasm` (`sides.rs`, `seen.rs`, `views.rs`, `edge_
 
 ### What stays locked until the tries
 
-**No text of a file with an A leaves the core.** Every file to run of a project on the
-axis has one, the first side's too, since each begins by saying its angle.
+**A file that cuts while the bar turns is not given out.** No step makes one yet; slice 8
+will. A file cut with the bar held still, at a quarter angle or at a slant, is given out
+as the bed's are.
 
-- One function answers whether files for the axis are given out, and it says no. It is
-  a constant in a file of its own, held by a test that fails when it is changed without
-  the test.
-- With it at no: the core's export call refuses a project on the axis, and since 6i the
-  page and an agent save nothing for it and say why. The line is:
-  "Not given out: the 4th axis has not been tried on this machine."
-  The list, the simulation, the check, the pictures and the times work.
+**The lock was turned on 2026-12-25**, on the owner's word, after two files ran on the
+machine as expected, with firmware 2.3.1c and Controller 2.3.0:
+
+- A change of tool, A to 90 degrees and back, and the way to the back.
+- A file the core made for a round bar 20 mm across in two chucks, with marks 0.2 mm deep
+  at 0 and 180 degrees. All three measurements were as expected.
+
+How it is held:
+
+- The text of a file decides: an A anywhere but in a plain turn (`G0 A` and a number), a
+  `G93` or a `G92.4` shuts it. A constant in a file of its own (`axis/lock.rs`) says
+  whether such files are given out, held by a test that fails when it is changed without
+  the test. The line is: "Not given out: a cut while the bar turns has not been tried on
+  this machine."
+- Apart from the lock, a file on the axis that turns no A is none to run and is not given
+  out either: "None of its steps finds anything to cut: there is no file to run."
 - **Every way a file's text leaves the core is behind it**, not the export alone: a
-  step's preview and the list's files carry their text to the page today (`Built.gcode`),
-  and the page can save it. For a project on the axis each of those calls of `inlay-wasm`
-  gives the text empty with the reason beside it. A test names every such call and holds
-  each one. Found by the reviewer.
-- It is turned by the last sub-slice alone, after the tries, with what they found.
+  step's preview and the list's files carry their text to the page (`Built.gcode`). Each
+  of those calls of `inlay-wasm` gives the text empty with the reason beside it. A test
+  names every such call and holds each one.
 
 ### The sub-slices
 
@@ -2607,7 +2618,9 @@ do, as read". They go to the owner and into no committed file.
 the owner has them with the checklist.
 
 **6k. The lock turned.** What the tries found goes into the machine's settings and their
-defaults, the post and the header are mended by it, and the function says yes.
+defaults, the post and the header are mended by it, and the function says yes. Turned on
+2026-12-25 for files cut with the bar held still ("What stays locked until the tries");
+its done-when is the owner's and is open.
 *Done when*: the owner has cut a bar from two directions with a file the app gave out,
 and the two cuts lie where the stock said.
 
@@ -2654,6 +2667,11 @@ jaws are said to be none: the 50 mm is the body alone.
   (what a chuck sweeps only where its jaws are said to be none).
 - **The checklist, to take to the machine**, in this order. Write each answer down;
   where one differs from what is expected, stop and say so before the next.
+  **Done by 2026-12-25**, with firmware 2.3.1c and Controller 2.3.0: a change of tool
+  (3), the first try file, with A to 90 and back and the way to the back (4), and a file
+  the core made for a round bar 20 mm across in two chucks, marks at 0 and 180 degrees,
+  all three of its measurements as expected. That file counts as the check of the jaws'
+  tips at 39.4 mm (5). Not done: the scratch at A90 (8) and runout (10).
   1. The firmware's and the Controller's version. Expected: the community's, of late
      2026.
   2. What the machine answers to `model`: the last but one number. Odd means the module
@@ -2663,9 +2681,9 @@ jaws are said to be none: the 50 mm is the body alone.
      at the top of Z, A not turned.
   4. Put the probe in. Clear any levelling kept in the machine. Load the first try
      file: is levelling shown switched off? In the origin dialog type 0 and 0 and
-     confirm, tick the Z probe, and run the file with no bar. Expected: the probe
-     touches the module, not the bar; the tool is then left at the clearance place; at
-     the end `G28` goes to the top, then across.
+     confirm, tick the Z probe, and run the file with no bar. Expected: no probing, since
+     the Controller sends no Z probe for a file with no cutting move; at the end `G28`
+     goes to the top, then across.
   5. Jog to X0 Y0. Is the tool over the axis, across the module? Where is it against
      the headstock and the jaws' tips? Measure the jaws' tips from X0. Expected: on the
      axis, and 39.4 mm, the default since 2026-12-25, which rests on one probing.
