@@ -54,6 +54,33 @@ describe("a cylinder", () => {
   });
 });
 
+describe("the bar's own ends", () => {
+  const xs = (mesh: ReturnType<typeof roundMesh>) => triangles(mesh).flat().map((p) => p[0]);
+  // The positions are single floats.
+  const near = (mesh: ReturnType<typeof roundMesh>, x: number) => faces(mesh, Math.fround(x));
+
+  it("ends the mesh where the bar ends, and closes it there, where the last column reaches past", () => {
+    const mesh = roundMesh(bar(5, 8, () => 5), AXIS, "", grey, [0, 4.25]);
+    expect(Math.max(...xs(mesh))).toBe(4.25);
+    expect(near(mesh, 4.25)).toHaveLength(8);
+    expect(faces(mesh, 5)).toHaveLength(0);
+  });
+
+  it("draws nothing of a column that lies wholly past an end, and closes at the bar's own", () => {
+    const mesh = roundMesh({ ...bar(6, 8, () => 5), start: -1.5 }, AXIS, "", grey, [0, 3.5]);
+    expect([Math.min(...xs(mesh)), Math.max(...xs(mesh))]).toEqual([0, 3.5]);
+    expect(near(mesh, 0)).toHaveLength(8);
+    expect(near(mesh, 3.5)).toHaveLength(8);
+    // Six columns from -1.5: the first is all before 0, the last from 3.5 on.
+    expect(mesh.index.length / 3).toBe(4 * 8 * 2 + 16);
+  });
+
+  it("makes no sliver of a column the end meets", () => {
+    const mesh = roundMesh({ ...bar(5, 8, () => 5), cell: 0.1 }, AXIS, "", grey, [0, 0.1 * 3]);
+    expect(mesh.index.length / 3).toBe(3 * 8 * 2 + 16);
+  });
+});
+
 describe("the way round", () => {
   // Out to 9 along row 0 only, to 7 along the row at 90.
   const one = bar(1, 4, (_, k) => [9, 7, 5, 5][k]);

@@ -31,9 +31,9 @@ export function roundPaint(material: string, smallest: number | null): Paint {
   };
 }
 
-/** The bar as a group, to stand in the place of the stock seen from above. `smallest` null: no difference is coloured. */
-export function buildRoundStock(bar: RoundBar, axis: Pick<AxisView, "y" | "z">, lie: string, material: string, smallest: number | null): THREE.Group {
-  const { positions, colors, index } = roundMesh(bar, axis, lie, roundPaint(material, smallest));
+/** The bar as a group, to stand in the place of the stock seen from above, no longer than the bar. `smallest` null: no difference is coloured. */
+export function buildRoundStock(bar: RoundBar, axis: Pick<AxisView, "y" | "z" | "length">, lie: string, material: string, smallest: number | null): THREE.Group {
+  const { positions, colors, index } = roundMesh(bar, axis, lie, roundPaint(material, smallest), [0, axis.length]);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));

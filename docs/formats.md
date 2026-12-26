@@ -1702,8 +1702,9 @@ holes (not suppressed) say in their header that the stock lies on their pins.
 
 The files of a bar on the 4th axis turn it with `G0 A90.000`, alone on its line, at the
 height of travel. The core can also write and read a cut that turns the bar as it goes.
-**No step makes one yet, and a file that holds one is not given out.** It changes neither the
-project file nor the tool library.
+**A lathe profile and parting off make such files, and a file that holds such a cut is not
+given out** until one has been tried on the machine. The cut changes neither the project file
+nor the tool library.
 
 - **The cut** is a `G1` with an A, beside X, Y, Z or alone. The words stand in the order X, Y,
   Z, A, F, each only if it changes, A on every cut that turns the bar. X, Y, Z and A have three

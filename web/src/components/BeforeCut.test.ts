@@ -4,6 +4,17 @@ import { describe, expect, it } from "vitest";
 import { KINDS, OTHER } from "./BeforeCut";
 import { byKind } from "./noteKinds";
 
+// The stylesheet as a file: the tests run without a browser, where a stylesheet imported is empty.
+const fs: { readFileSync(path: URL, encoding: "utf8"): string } = await import("node:" + "fs");
+const css = fs.readFileSync(new URL("../app.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+describe("a row of marks", () => {
+  it.each([".before-marks", ".check-marks", ".note-marks"])("%s goes on to a next line where the card is too narrow for it", (selector) => {
+    const bodies = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selectors]) => selectors.split(",").some((s) => s.trim() === selector));
+    expect(bodies.map(([, , body]) => body).join("\n")).toMatch(/flex-wrap:\s*wrap/);
+  });
+});
+
 describe("the marks of what to do before cutting", () => {
   it("give a chamfer's edge its own mark, after a joined file's step name too", () => {
     const said = "Run this after the edge has been cut. The V-bit's tip runs 1 mm outside the outline, where it expects the material to be gone already; in uncut material it leaves a V-groove instead.";

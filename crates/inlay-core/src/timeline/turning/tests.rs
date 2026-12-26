@@ -1,5 +1,5 @@
-//! A list with a step that turns the bar in its cuts. No step makes such a cut
-//! yet, so the moves of a pocket are swapped for a list of moves written here:
+//! A list with a step that turns the bar in its cuts. So that any such move can
+//! be tried, the moves of a pocket are swapped for a list of moves written here:
 //! they are posted, joined with the other steps', read back and given to the
 //! stock as any step's are. The bar is 60.04 long, 44.03 deep and 16.02 thick,
 //! faced at 30 degrees first, so that it is laid from the axis.

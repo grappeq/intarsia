@@ -102,12 +102,26 @@ export interface RoundMesh {
 /** The colour of a cell with this difference from the part (NaN: none is said), as linear red, green and blue. */
 export type Paint = (difference: number) => ArrayLike<number>;
 
+/** The columns that lie between `from` and `to` along the bar, first and last; none where the last is before the first. */
+function columnsWithin(bar: RoundBar, from: number, to: number): [number, number] {
+  const { columns, cell, start } = bar;
+  // A hair of a column is none.
+  const first = Math.max(0, Math.floor((from - start) / cell + 1e-6));
+  const last = Math.min(columns, Math.ceil((to - start) / cell - 1e-6)) - 1;
+  return [first, last];
+}
+
 /**
  * The bar's surface: per column a ring of points at each of its two ends, a facet between two rows, a face wherever two columns
  * do not meet, and the two ends closed. Nothing is drawn of a stretch where the radius is 0. Each cell has its own colour.
+ *
+ * `ends`: where the bar itself begins and ends along x. The core's columns are whole cells, so the last can reach past the bar's end:
+ * nothing is drawn outside the two.
  */
-export function roundMesh(bar: RoundBar, axis: { y: number; z: number }, lie: string, paint: Paint): RoundMesh {
+export function roundMesh(bar: RoundBar, axis: { y: number; z: number }, lie: string, paint: Paint, ends: [number, number] = [-Infinity, Infinity]): RoundMesh {
   const { columns, rows, cell, start, radii, against } = bar;
+  const [first, last] = columnsWithin(bar, ends[0], ends[1]);
+  const along = (i: number) => Math.min(ends[1], Math.max(ends[0], start + i * cell));
   const ringed = 2 * columns * rows;
   // Two points more, on the axis at the two ends.
   const positions = new Float32Array((ringed + 2) * 3);
@@ -128,7 +142,7 @@ export function roundMesh(bar: RoundBar, axis: { y: number; z: number }, lie: st
         const v = point(i, side, k);
         const r = side ? rights[i] : lefts[i];
         at[v] = r;
-        positions[v * 3] = start + (i + side) * cell;
+        positions[v * 3] = along(i + side);
         positions[v * 3 + 1] = axis.y + r * y;
         positions[v * 3 + 2] = axis.z + r * z;
         colors[v * 3] = colour[0];
@@ -138,7 +152,7 @@ export function roundMesh(bar: RoundBar, axis: { y: number; z: number }, lie: st
     }
   }
   const plain = paint(NaN);
-  [start, start + columns * cell].forEach((x, end) => {
+  [along(first), along(last + 1)].forEach((x, end) => {
     const v = ringed + end;
     positions.set([x, axis.y, axis.z], v * 3);
     colors.set([plain[0], plain[1], plain[2]], v * 3);
@@ -152,7 +166,7 @@ export function roundMesh(bar: RoundBar, axis: { y: number; z: number }, lie: st
     index[n++] = b;
     index[n++] = c;
   };
-  for (let i = 0; i < columns; i++) {
+  for (let i = first; i <= last; i++) {
     for (let k = 0; k < rows; k++) {
       const next = (k + 1) % rows;
       const [a, b, c, d] = [point(i, 0, k), point(i, 1, k), point(i, 1, next), point(i, 0, next)];
@@ -161,8 +175,8 @@ export function roundMesh(bar: RoundBar, axis: { y: number; z: number }, lie: st
         triangle(a, b, c);
         triangle(a, c, d);
       }
-      if (i === 0 && (at[a] > 0 || at[d] > 0)) triangle(ringed, a, d);
-      if (i === columns - 1) {
+      if (i === first && (at[a] > 0 || at[d] > 0)) triangle(ringed, a, d);
+      if (i === last) {
         if (at[b] > 0 || at[c] > 0) triangle(ringed + 1, c, b);
         continue;
       }

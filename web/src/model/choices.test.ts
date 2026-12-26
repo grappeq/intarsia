@@ -84,6 +84,15 @@ describe("which steps' own cards say they are not checked against the part", () 
     expect(needsStockCheck({ ...p, design: { ...p.design!, models: [] } }, "whole")).toBe(false);
   });
 
+  it("is not a turning step, whose own card is of the list and says what it finds against the part", () => {
+    const p = withPart([
+      { id: "lathe", regionIds: [], task: { type: "lathe" } as never },
+      { id: "off", regionIds: [], task: { type: "part_off" } as never },
+    ]);
+    expect(needsStockCheck(p, "lathe")).toBe(false);
+    expect(needsStockCheck(p, "off")).toBe(false);
+  });
+
   it("is no step of a project without a part, nor one that is not there", () => {
     const p = withPart([{ id: "over", regionIds: [2] }]);
     expect(needsStockCheck({ ...p, design: { ...p.design!, models: [] } }, "over")).toBe(false);

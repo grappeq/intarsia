@@ -42,6 +42,9 @@ export function newJobHint(design: Pick<Design, "regions" | "models">, selection
  * Whether a step's own file is one the stock's list checks against a part, and its own card is not: it has depths from a part, or what
  * it cuts lies over a part's box. A Facing is one with no shapes (it faces the whole stock), or whose rectangle, with its margin and
  * how far its tool reaches beyond that, lies over one.
+ *
+ * Not a lathe profile or a parting off, which have no shapes and no depths from a part: their own card is shown out of the list, and
+ * says what the list finds of them against the part.
  */
 export function needsStockCheck(project: Pick<Project, "steps" | "design"> & Partial<Pick<Project, "tools">>, stepId: string): boolean {
   const step = project.steps.find((s) => s.id === stepId);
