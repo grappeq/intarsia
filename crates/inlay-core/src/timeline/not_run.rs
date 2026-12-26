@@ -1,21 +1,30 @@
-//! A lathe profile whose file is not to be run, as the list finds once it has cut the stock
-//! with it: a holder that would hit the bar, a rapid through material. The user leaves that
-//! file out, so the steps below are told that the profile gave none, as they are of one that
-//! is refused for its moves (`build/lathe/above.rs`): the bar past its part still stands.
+//! A step that turns the bar and whose file is not to be run, as the list finds once it has
+//! cut the stock with it: a holder that would hit the bar, a rapid through material. The user
+//! leaves that file out.
 //!
+//! - **The stock is still cut with such a file**, as with that of any step that has a
+//!   problem. So what is found of the steps below it, a holder that hits among it, takes its
+//!   material as gone. Each step below that cuts says so ([`as_if_cut`]), and that one is to
+//!   be mended first. It is a warning and no problem: a step is not to be run for its own
+//!   problems alone. A step that is refused cut nothing, and what is found below it is right.
+//! - **Of a lathe profile the steps below are told that it gave none**, as they are of one
+//!   that is refused for its moves (`build/lathe/above.rs`): the bar past its part still
+//!   stands.
+//! - **A profile above a parting off** leaves it to that to say what a neck covers of the
+//!   part. Where that is refused, or its file is not to be run, the profile says it itself
+//!   (`build/lathe.rs`, `covered`).
 //! - **It is found after the files of a run are made**: they are joined before the first is
 //!   cut. So what the steps below warn of is worked out again then. Their moves hang on
-//!   nothing of it, and nothing is joined or cut again. Where no profile has such a file
-//!   nothing is done.
+//!   nothing of it, and nothing is joined or cut again. Where no step that turns the bar has
+//!   such a file, and no parting off is refused, nothing is done.
 //! - **Any problem counts**, whatever its kind, and a step that the list made and could not
 //!   cut. So does a bit that no seating works for in the profile's own file where the list
 //!   puts that on another step, which asks more of it.
 //! - **Every file given out comes from here**: the list's, one saved for some of its steps
 //!   ([`super::export_given`]) and a step shown by itself ([`super::from_the_list`]) take the
 //!   steps' files as the list has them.
-//! - **What a step below was told is kept** by which steps are not to be run, beside its
+//! - **What a step was told is kept** by which steps are not to be run, beside its
 //!   file as it was made.
-//! - The stock is still cut with such a file, as with that of any step that has a problem.
 
 use std::rc::Rc;
 
@@ -28,6 +37,15 @@ use crate::project::Task;
 fn not_to_run(went: &StepRun) -> bool {
     let Some(Ok(built)) = went.part.as_deref() else { return false };
     !went.problems.is_empty() || !went.errors.is_empty() || crate::stick_out::no_seating(built, &went.leasts)
+}
+
+/// What a step says below those named that turn the bar and whose files are not to be run.
+fn as_if_cut(names: &[&str]) -> String {
+    let quoted: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+    match quoted.as_slice() {
+        [others @ .., last] if !others.is_empty() => format!("{} and {last} above have problems, and this step was checked as if their files had been cut. Mend those steps first.", others.join(", ")),
+        one => format!("{} above has a problem, and this step was checked as if its file had been cut. Mend that step first.", one.concat()),
+    }
 }
 
 impl Pass<'_> {
@@ -47,25 +65,44 @@ impl Pass<'_> {
         }
     }
 
-    /// Once all of the list is cut: has the steps below a lathe profile whose file is not to
-    /// be run warn of the bar that it leaves standing then, in their own files and in those
-    /// of the list. `steps` are those of the list from its first.
+    /// Once all of the list is cut: has the steps below one whose file is not to be run say
+    /// so, and warn of the bar that a lathe profile leaves standing then; and has a profile
+    /// say what its neck covers where the parting off below it does not. In their own files
+    /// and in those of the list. `steps` are those of the list from its first.
     pub(super) fn warn_below_files_not_to_run(&mut self, steps: &mut [StepRun], files: &mut [StockFile]) {
         let project = self.project;
-        let turns = |index: usize| matches!(project.steps[index].task, Task::Lathe(_));
-        let not_run: Vec<usize> = (0..steps.len()).filter(|&index| turns(index) && not_to_run(&steps[index])).collect();
-        let Some(first) = not_run.first() else { return };
+        let task = |index: usize| &project.steps[index].task;
+        let places = |wanted: &dyn Fn(usize) -> bool| -> Vec<usize> { (0..steps.len()).filter(|&index| task(index).cuts_while_turning() && wanted(index)).collect() };
+        let not_run = places(&|index| not_to_run(&steps[index]));
+        // One that was made and could not be cut took nothing off the stock.
+        let cut = places(&|index| not_to_run(&steps[index]) && steps[index].errors.is_empty());
+        let refused = places(&|index| steps[index].part.as_deref().is_some_and(|part| part.is_err()));
+        let parts_off = |at: usize, model: u32| matches!(task(at), Task::PartOff(off) if off.model == model);
         let mut changed: Vec<usize> = Vec::new();
-        for index in first + 1..steps.len() {
+        for index in 0..steps.len() {
             let Some(part) = steps[index].part.clone().filter(|part| part.is_ok()) else { continue };
-            let above: Vec<usize> = not_run.iter().copied().filter(|&at| at < index).collect();
-            let ids: Vec<&str> = above.iter().map(|&at| project.steps[at].id.as_str()).collect();
-            let key = hash_of(self.build_key(index), &["below files not to run", &ids.join("\n")]);
+            let mut left_out: Vec<usize> = not_run.iter().copied().filter(|&at| at < index && matches!(task(at), Task::Lathe(_))).collect();
+            if let Task::Lathe(lathe) = task(index) {
+                left_out.extend(not_run.iter().chain(&refused).copied().filter(|&at| at > index && parts_off(at, lathe.model)));
+            }
+            let as_if: Vec<usize> = if steps[index].errors.is_empty() { cut.iter().copied().filter(|&at| at < index).collect() } else { Vec::new() };
+            if left_out.is_empty() && as_if.is_empty() {
+                continue;
+            }
+            let ids = |of: &[usize]| of.iter().map(|&at| project.steps[at].id.as_str()).collect::<Vec<_>>().join("\n");
+            let key = hash_of(self.build_key(index), &["files not to run", &ids(&left_out), &ids(&as_if)]);
             self.used_builds.insert(key);
             let told = self.cache.builds.entry(key).or_insert_with(|| {
                 progress::report(Stage::Build, index, project.steps.len());
-                let again = part.as_ref().as_ref().ok().and_then(|built| build::below_not_run(project, index, built, self.parts, &above));
-                again.map_or_else(|| part.clone(), |again| Rc::new(Ok(again)))
+                let own = part.as_ref().as_ref().ok();
+                let again = own.filter(|_| !left_out.is_empty()).and_then(|built| build::below_not_run(project, index, built, self.parts, &left_out));
+                if as_if.is_empty() {
+                    return again.map_or_else(|| part.clone(), |again| Rc::new(Ok(again)));
+                }
+                let Some(mut told) = again.or_else(|| own.cloned()) else { return part.clone() };
+                let names: Vec<&str> = as_if.iter().map(|&at| project.steps[at].name.as_str()).collect();
+                told.warnings.insert(0, as_if_cut(&names));
+                Rc::new(Ok(told))
             });
             if !Rc::ptr_eq(told, &part) {
                 steps[index].part = Some(told.clone());
@@ -77,11 +114,13 @@ impl Pass<'_> {
             let of_it = steps.iter().zip(&project.steps).filter(|(went, _)| went.file == Some(file));
             let parts: Vec<(&str, &Built)> = of_it.filter_map(|(went, step)| Some((step.name.as_str(), went.part.as_deref()?.as_ref().ok()?))).collect();
             joined.warnings = build::joined_warnings(project, &parts);
+            joined.left_standing = build::joined_standing(&parts);
         }
     }
 }
 
-// Tried in `build/tests/not_run_by_the_list.rs`, beside those of a profile with no file.
+// Tried in `build/tests/not_run_by_the_list.rs` and `build/tests/checked_as_if_cut.rs`, beside
+// those of a profile with no file.
 #[cfg(test)]
 impl super::Cache {
     /// What is kept of step `index` of a list taken through, to be changed: its problems and
@@ -89,6 +128,20 @@ impl super::Cache {
     pub(crate) fn kept_of(&mut self, project: &crate::project::Project, parts: &crate::parts::Parts, index: usize) -> (&mut Vec<crate::sim::SimProblem>, &mut Vec<crate::stick_out::Held>) {
         let kept = self.outcomes.get_mut(&super::keys_of(project, parts).keys[index]).unwrap();
         (&mut kept.problems, &mut kept.leasts)
+    }
+
+    /// Changes the file kept of the step called `name` into one that says no angle of the
+    /// 4th axis, as a file made wrong would be, and takes what every step came to out: the
+    /// list then runs with it as it is, and the step cuts nothing.
+    pub(crate) fn no_angle_said(&mut self, name: &str) {
+        let mut changed = 0;
+        for built in self.builds.values_mut().filter_map(|built| Rc::make_mut(built).as_mut().ok()).filter(|built| built.program.name.ends_with(&format!(" - {name}"))) {
+            built.program.moves.retain(|m| !matches!(m, crate::toolpath::Move::Turn { .. }));
+            (built.interpreted.turns, built.interpreted.turning, built.interpreted.called_back) = Default::default();
+            changed += 1;
+        }
+        assert_eq!(changed, 1, "{:?}", self.builds.values().map(|built| built.as_ref().as_ref().map(|built| &built.program.name)).collect::<Vec<_>>());
+        self.outcomes.clear();
     }
 
     /// How many files of steps are kept.

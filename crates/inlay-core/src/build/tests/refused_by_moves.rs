@@ -21,13 +21,13 @@ fn short(mut mill: Tool) -> Tool {
 }
 
 /// With a mill of 3.175 that is too short, one of 6 and one of 6 too short.
-fn with_mills(mut scene: Scene) -> Scene {
+pub(super) fn with_mills(mut scene: Scene) -> Scene {
     let wide = short(mill_of("", 6.0));
     scene.p.tools.extend([short(mill_of("", 3.175)), mill_of("wide", 6.0), Tool { id: "wide-short".into(), ..wide }]);
     scene
 }
 
-fn with(id: &str, tool: &str, change: impl Fn(&mut crate::build::Lathe)) -> Step {
+pub(super) fn with(id: &str, tool: &str, change: impl Fn(&mut crate::build::Lathe)) -> Step {
     lathe(id, |task| {
         task.clearing_tool_ids = vec![tool.into()];
         change(task);

@@ -206,18 +206,20 @@ pub(crate) fn key(project: &Project, index: usize) -> String {
     }
     let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above) && above.task.cuts_while_turning());
     let after: String = above.map(|above| format!("|after {}", serde_json::to_string(above).unwrap_or_default())).collect();
-    let below = matches!(&step.task, Task::Lathe(task) if parted_below(project, index, task.model));
+    let below = matches!(&step.task, Task::Lathe(task) if parted_below(project, index, task.model, &[]));
     after + if below { "|parted off below" } else { "" }
 }
 
-/// Whether a step below step `index` parts off the part `model`.
-pub(super) fn parted_below(project: &Project, index: usize, model: u32) -> bool {
-    let mut below = project.steps[index + 1..].iter().filter(|below| !project.is_suppressed(below));
-    below.any(|below| matches!(&below.task, Task::PartOff(off) if off.model == model))
+/// Whether a step below step `index` parts off the part `model`, those at the places
+/// `not_run` in the list left out.
+pub(super) fn parted_below(project: &Project, index: usize, model: u32, not_run: &[usize]) -> bool {
+    let mut below = project.steps.iter().enumerate().skip(index + 1).filter(|(at, below)| !project.is_suppressed(below) && !not_run.contains(at));
+    below.any(|(_, below)| matches!(&below.task, Task::PartOff(off) if off.model == model))
 }
 
 /// Builds a step of either kind: every reason it is not cut. `parts` holds the
-/// parts as the bar first lies, and `not_run` the steps above whose files are not to be run.
+/// parts as the bar first lies, and `not_run` the steps above whose files are not to be run,
+/// and a parting off below that has none to run.
 pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     if part == Part::Plug {
         return Err(vec!["Only an inlay has a second part. This operation has one file.".to_string()]);

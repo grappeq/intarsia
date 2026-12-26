@@ -108,6 +108,11 @@ pub(crate) fn joined_warnings(project: &Project, parts: &[(&str, &Built)]) -> Ve
     warnings
 }
 
+/// The places left on the parts that the file that joins `parts` says.
+pub(crate) fn joined_standing(parts: &[(&str, &Built)]) -> Vec<LeftStanding> {
+    parts.iter().flat_map(|(_, built)| built.left_standing.clone()).collect()
+}
+
 /// As [`join`], with the place in the list of each part's step, `places`:
 /// held on the bed they stand in one stretch between two turns, on the 4th
 /// axis a file holds steps of several sides. Each part is then in the frame
@@ -414,7 +419,7 @@ pub fn join_at(
         pocket,
         // The steps before it in the file are to have cut what one needs gone.
         gone: None,
-        left_standing: parts.iter().flat_map(|(_, b)| b.left_standing.clone()).collect(),
+        left_standing: joined_standing(parts),
         parted: parts.iter().flat_map(|(_, b)| b.parted.clone()).collect(),
         slowest: parts.iter().filter_map(|(_, b)| b.slowest).reduce(f64::min),
         means: Means::default(),

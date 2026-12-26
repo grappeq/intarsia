@@ -107,7 +107,8 @@ fn at_the_end(to: f64, end: f64) -> bool {
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
 /// cut. `parts` holds those of the steps above it, and `not_run` which of them have a
-/// file that is not to be run ([`above`]).
+/// file that is not to be run ([`above`]), and which parting off below it has none to run
+/// ([`covered`]).
 pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let built = with_those_above(project, index, task, placed, part, parts, not_run);
     file_given::keep(project, index, part, built.is_ok());
@@ -116,7 +117,7 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
 
 /// The same, with what the steps above it make of it said.
 fn with_those_above(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
-    let MadeAlone { turned, mut of_it, left, free } = made(project, index, task, placed, part)?;
+    let MadeAlone { turned, mut of_it, left, free } = made(project, index, task, placed, part, not_run)?;
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
     let profiles = standing(project, index, &at_hand);
@@ -139,8 +140,8 @@ struct MadeAlone<'a> {
     free: Option<f64>,
 }
 
-/// Makes the moves of the step: see [`MadeAlone`].
-fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis) -> Result<MadeAlone<'a>, Vec<String>> {
+/// Makes the moves of the step: see [`MadeAlone`]. They hang on nothing of `not_run`.
+fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, not_run: &[usize]) -> Result<MadeAlone<'a>, Vec<String>> {
     let mut warnings = checked(project, task, placed, part)?;
     let stretch = stretch(task, part.ends).map_err(|why| vec![why])?;
     let turned = Turned::of(project, index)?;
@@ -196,7 +197,7 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
         notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(waste_takes.ceil())));
     }
     let mut left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
-    left_standing.extend(covered(project, index, task, part).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
+    left_standing.extend(covered(project, index, task, part, not_run).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
     left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
     warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
     let of_it = Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means };
@@ -205,12 +206,13 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
 
 /// Where along the bar the part lies inside a neck of the step: at a held far end, and
 /// at the low one where the neck and not the part makes the stem and no parting off
-/// below clears it. A stem of half the part's thickness is every profile's, and is
-/// not counted.
-fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis) -> Vec<[f64; 2]> {
+/// below clears it: one that does says itself what its neck covers. One among those
+/// `not_run`, refused or with a file that is not to be run, clears nothing. A stem of half
+/// the part's thickness is every profile's, and is not counted.
+fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis, not_run: &[usize]) -> Vec<[f64; 2]> {
     let radius = task.neck / 2.0;
     let widest = task.clearing_tool_ids.iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == *id)).map(|tool| tool.diameter).fold(0.0, f64::max);
-    let by_the_neck = limits::stem(part, task.neck, widest)[1] <= radius && !parted_below(project, index, task.model);
+    let by_the_neck = limits::stem(part, task.neck, widest)[1] <= radius && !parted_below(project, index, task.model, not_run);
     let low = by_the_neck.then(|| comes_to(&part.outline, radius, false)).flatten().map(|to| [part.ends[0], to]);
     let high = far_end_held(project).then(|| comes_to(&part.outline, radius, true)).flatten().map(|from| [from, part.ends[1]]);
     low.into_iter().chain(high).collect()
