@@ -383,7 +383,9 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     checked against the travel in Z until it is set. A file on the 4th axis is not checked
     against it, set or not. A change of the screen, asked of the owner on 2026-12-26:
     "Only files on the bed are checked against the travel in Z, and only once this is
-    set." was proposed.
+    set." was proposed. Two more texts of that page read as true of every file: its head
+    ("Every file is checked against these limits") and the line under "Travel" ("A file
+    whose moves span more is refused"), where a file on the axis is held in X and Y only.
   - The owner has not answered the mockup of the settings card and of the line before a
     run about Soft Limits: the wording is theirs to change.
   - That line says the machine "then stops before a height it cannot reach": read in the

@@ -2004,14 +2004,15 @@ habits, not slice 6's own case.
   types at the Controller is the same for every bar: 0 and 0. Decided by the owner on
   2026-12-22, over X0 at the bar's end with the distance typed in the Controller. The lines a file says before it is run of Z0 on the bed and of
   the automatic probe (`build/mod.rs`, `origin_before`, `origin_probe_before`, and their
-  like in `build/output.rs`) are not said on the axis: the axis has its own.
+  like in `build/output.rs`) are not said on the axis: the axis has its own. Since
+  2026-12-26 the list also asks for Soft Limits to be switched on.
 - **What the file says before it is run, on the axis**, from the reading, as short
   lines of the header and of the page's export: **tick the Controller's Z probe**, which
   touches the module and puts Z0 on the axis; set its origin for the 4th axis with **0
   and 0 typed**, since the dialog opens with the last job's; clear any levelling kept in
   the machine; set A0. A file run with the Z probe
   unticked cuts at whatever height the last job left, and nothing in the file can tell:
-  this line is the only guard, so it is the first.
+  this line is the only guard of it, so it is the first.
 - **Every file on the axis has an A word**, its first turn, A0 too: without one the
   Controller runs the file as a flat job and probes Z on the bar. A step that cuts
   nothing has a file with none, which is none to run. Where its text would be handed out
@@ -2197,7 +2198,8 @@ straight back behind the module, then along the back.**
   Only then the change of tool, or at the end the machine's `G28`, which from there runs
   along the back. `G28` is never written from over the bar. The two lines are
   `G53 G0 Z-3.000` and `G53 G0 Y<backY>`, before each `M6`, the first too, and before the
-  closing `G28`.
+  closing `G28`. **No longer so since 2026-12-26** (`axis-height-plan.md`): a tool that
+  has moved goes to `Y<backY>` first, at the height of travel, then to `Z-3.000`.
 - **After a change** the machine brings the tool back to where the file left it, at the
   back and at the top of Z. The bar is turned there; then the tool goes along the back in
   X alone, out in Y alone and then down.
@@ -2678,7 +2680,7 @@ jaws are said to be none: the 50 mm is the body alone.
 | 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop. On the Air the change is by hand: the machine goes to its place of change and waits | The way the spindle goes to the place of change and to the tool setter: over the module or past it, and how near. Whether the collet can be reached with the module on. Where it stands, and how high, when the change is done | The owner knows a tool is changed by hand with the module on. What is left: whether the longest tool clears the module on the way, which bounds the longest tool of a list, and where the spindle stands after a change, which sets whether the file may go to the height of travel from there |
 | 2. The Controller and a file with an A | Mount the module, with no bar for the run and a scrap bar in it for the looks after. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Whether the reading holds: X0 at the Controller's own point with 0 and 0 typed, Y0 and Z0 on the axis. If any does not, stop: the offset of every file changes. How far the jaws' tips stand from X0, for the machine's settings. If levelling stays on, the header and the page warn of it |
 | 3. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
-| 4. How far the axis lies below the flat bottom of the collet, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the collet noted: the two together are the number to type | The room above the axis for that tool | `axisBelowTop`, which has no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over is refused. Not tried, and not needed since 2026-12-26 |
+| 4. How far the axis lies below the flat bottom of the collet, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the collet noted: the two together are the number to type | The room above the axis for that tool | `axisBelowTop`, which has no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over was refused. Not tried; since 2026-12-26 the number is not needed and no bar is refused for that |
 | 5. Runout | A ground rod or a drill's shank in the chuck, a dial gauge on it near the chuck and near the free end, then with the tailstock on. Turn A through a full turn | The gauge's swing at each place | A number the app says, not a change of design: how far two sides may be off where they meet. Past about 0.1 mm the page says to turn the bar round before cutting faces on it, or to use the tailstock |
 
 - **What the reading says each will show**, to hold the machine against, not in place
