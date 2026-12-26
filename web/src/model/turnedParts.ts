@@ -1,0 +1,114 @@
+// What a turned part's card, and an agent's answers, leave to the check round the bar and to the parting off: the rows that look at
+// the part from above only are wrong of what was turned, or say it a second time. Each rule here drops a thing only where something
+// else says it; where that is in doubt it stays. Free of the window and of the core.
+
+import type { Found, LeftRound, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
+
+/** A lathe profile's end within this of the part's takes it, mm. */
+const AT_END = 0.05;
+/** How far a slope's outline, made of the drawing's cells, may reach past the stretch turned and still be of it, mm. */
+const SHAPE_SLACK = 0.5;
+/** How far along the bar the place found from above may lie from the one found round the bar and be the same material, mm. */
+const SAME_PLACE = 1;
+
+type Placed = Pick<PlacedModel, "id" | "at" | "size" | "turn">;
+
+/** How long the part is along the bar, mm: its box as it is turned about the upright. */
+function lengthAlong(model: Placed): number {
+  const turn = ((model.turn ?? 0) * Math.PI) / 180;
+  return Math.abs(Math.cos(turn)) * model.size[0] + Math.abs(Math.sin(turn)) * model.size[1];
+}
+
+/** The stretches of the part, from its low end, that the lathe profiles not suppressed take, those of `ids` alone where given; joined where they meet. */
+function turnedStretches(project: Project, model: Placed, ids?: ReadonlySet<string>): [number, number][] {
+  if (project.base?.held !== "axis") return [];
+  const length = lengthAlong(model);
+  const spans = project.steps
+    .flatMap((step): [number, number][] => {
+      const task = step.task;
+      if (step.suppressed || task?.type !== "lathe" || task.model !== model.id || (ids && !ids.has(step.id))) return [];
+      return [[task.from ?? 0, task.to ?? length]];
+    })
+    .sort((a, b) => a[0] - b[0]);
+  const joined: [number, number][] = [];
+  for (const [from, to] of spans) {
+    const last = joined[joined.length - 1];
+    if (last && from <= last[1] + AT_END) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  return joined;
+}
+
+/** Whether lathe profiles not suppressed take all of the part's length: it is then cut from all round, its underside too. */
+export function wholeTurned(project: Project, model: Placed): boolean {
+  const length = lengthAlong(model);
+  return turnedStretches(project, model).some(([from, to]) => from <= AT_END && to >= length - AT_END);
+}
+
+const xy = (ring: readonly (readonly [number, number])[]) => ({
+  x0: Math.min(...ring.map((p) => p[0])),
+  x1: Math.max(...ring.map((p) => p[0])),
+  y0: Math.min(...ring.map((p) => p[1])),
+  y1: Math.max(...ring.map((p) => p[1])),
+});
+
+/**
+ * The slopes of the part that are partly cut as seen from above and lie in a stretch turned: the sides of what was turned, which
+ * the check round the bar is of. Not one inside a hole's box, which that check does not see into; not one not cut at all.
+ */
+function turnedSlopes(result: Pick<StockTimeline, "steps">, part: PartChecked, project: Project, model: Placed): number[] {
+  if ((part.notCheckedRoundSteps?.length ?? 0) > 0) return [];
+  const ran = new Set((result.steps ?? []).filter((step) => (step.errors?.length ?? 0) === 0).map((step) => step.stepId));
+  const stretches = turnedStretches(project, model, ran);
+  if (stretches.length === 0) return [];
+  const regions = project.design?.regions ?? [];
+  const holes = regions.filter((r) => r.feature?.model === model.id && r.feature.kind === "hole").map((r) => xy(r.outer));
+  return (part.shapes ?? [])
+    .filter((shape) => shape.kind === "surface" && shape.verdict === "inPart")
+    .filter((shape) => {
+      const region = regions.find((r) => r.id === shape.shape);
+      if (!region?.outer?.length) return false;
+      const box = xy(region.outer);
+      if (holes.some((h) => box.x0 >= h.x0 - SHAPE_SLACK && box.x1 <= h.x1 + SHAPE_SLACK && box.y0 >= h.y0 - SHAPE_SLACK && box.y1 <= h.y1 + SHAPE_SLACK)) return false;
+      return stretches.some(([from, to]) => box.x0 - model.at[0] >= from - SHAPE_SLACK && box.x1 - model.at[0] <= to + SHAPE_SLACK);
+    })
+    .map((shape) => shape.shape);
+}
+
+/**
+ * The outlines held where the part hangs after a parting off, which its own row says ("Held by a neck of ..."). Not one a step that
+ * does not turn the bar cuts, on the bed or from a side, and not of a list with sides, which says what joins the part its own way.
+ */
+function partedOutlines(result: Pick<StockTimeline, "files">, part: PartChecked, project: Project, model: Placed): number[] {
+  if ((part.sides?.length ?? 0) > 0) return [];
+  const parted = (result.files ?? []).flatMap((file) => file.built?.parted ?? []).filter((one) => one.model === model.id).pop();
+  // A part cut right through and loose has no row of its parting.
+  if (!parted || (!(parted.neck > 0) && part.cutLoose)) return [];
+  const outlines = (part.shapes ?? []).filter((shape) => shape.kind === "outline" && shape.verdict === "inPart").map((shape) => shape.shape);
+  const cutOtherwise = project.steps.some((step) => !step.suppressed && step.task?.type !== "lathe" && step.task?.type !== "part_off" && (step.regionIds ?? []).some((id) => outlines.includes(id)));
+  return cutOtherwise ? [] : outlines;
+}
+
+/** The part's shapes that are to be counted and said: all but the turned slopes and the outline its parting off's row speaks for. */
+export function shapesToSay(result: Pick<StockTimeline, "steps" | "files">, part: PartChecked, project: Project): ShapeJudged[] | undefined {
+  const model = project.design?.models?.find((m) => m.id === part.model);
+  if (!part.shapes || !model) return part.shapes;
+  const left = new Set([...turnedSlopes(result, part, project, model), ...partedOutlines(result, part, project, model)]);
+  return left.size === 0 ? part.shapes : part.shapes.filter((shape) => !left.has(shape.shape));
+}
+
+/**
+ * Whether what stands over the part as seen from above (`found`, of its level faces or its slopes) is what the check round the bar
+ * has already said: at the same place along the bar, and no deeper straight down than what it found towards the axis can be there.
+ * A layer `d` thick round the axis is at most sqrt(d (d + 2y)) deep straight down, `y` to the side of the axis. Material that check
+ * does not see (deeper than that, or elsewhere along the part) is not said by it.
+ */
+export function saidRound(found: Found, part: Pick<PartChecked, "model" | "leftRound">, project: Project, smallest: number): boolean {
+  const [x, y] = found.at ?? [];
+  const height = project.design?.height;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(height)) return false;
+  const aside = Math.abs(y - height! / 2);
+  const said = (left: LeftRound | undefined) =>
+    !!left && left.most > 0 && Math.abs(left.along - x) <= SAME_PLACE && found.most <= Math.sqrt(left.most * (left.most + 2 * aside)) + smallest;
+  return said(part.leftRound?.overOutline) || said(part.leftRound?.forOtherSteps);
+}

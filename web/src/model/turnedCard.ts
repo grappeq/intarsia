@@ -106,7 +106,7 @@ function overRow(left: LeftRound, standing: LeftStanding[], say: Words, along: (
   const where = Number(along(left.along));
   const match = standing.filter((s) => where >= s.from - SAME_PLACE && where <= s.to + SAME_PLACE).sort((a, b) => b.deep - a.deep)[0];
   const text = match?.groove
-    ? `Material left: ${say.depth(left.most)} mm in a groove at ${at((match.from + match.to) / 2)} mm`
+    ? `Material left: ${say.depth(left.most)} mm in a groove at ${at(match.from)} mm`
     : `Material left: up to ${say.depth(left.most)} mm at ${at(where)} mm`;
   const why = match?.groove ? ` The groove, ${at(match.from)} to ${at(match.to)} mm, is too close for the mills.` : match?.neck ? " The neck covers the part there." : "";
   return { key: "overOutline", tone: "plain", text, title: `Further out than the part, which turning leaves. Thickest ${place(left)}.${why}`, go: say.toEnd };

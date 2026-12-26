@@ -63,6 +63,10 @@
   stroke: var(--focus);
   stroke-width: 4;
 }
+/* The gap the rows of fields have, under the button. */
+.turning-all {
+  margin-bottom: 10px;
+}
 .turning-unreached {
   margin: 8px 0;
   padding: 7px 10px;

@@ -8,6 +8,8 @@ import { againstColour, againstColours } from "./against";
 
 /** The line along the bar stands this much proud of its surface, mm. */
 const PROUD = 0.1;
+/** Where no more than this stands from the axis, mm, nothing is left for the line to lie on: the bar turned away down to its axis. */
+const LEAST_UNDER_LINE = 0.2;
 
 /** The material's colour, and over it the difference from the part's where `smallest` is given, as the flat stock is coloured. */
 export function roundPaint(material: string, smallest: number | null): Paint {
@@ -45,7 +47,8 @@ export function buildRoundStock(bar: RoundBar, axis: Pick<AxisView, "y" | "z">, 
 
 /**
  * The line where the top was as the bar first lay, laid on the turned surface in the place of the straight rod (`buildAxis`, named
- * "mark"), which would stand in the air where the bar is turned down. `onStock` stands on the axis.
+ * "mark"), which would stand in the air where the bar is turned down. It ends with the material, and leaves out a stretch turned
+ * away or cut through. `onStock` stands on the axis.
  */
 export function layRoundMark(onStock: THREE.Group, bar: RoundBar, view: AxisView, lie: string): void {
   const rod = onStock.getObjectByName("mark") as THREE.Mesh | undefined;
@@ -70,7 +73,7 @@ export function layRoundMark(onStock: THREE.Group, bar: RoundBar, view: AxisView
   for (let i = 0; i < bar.columns; i++) {
     const x0 = Math.max(view.mark.from[0], bar.start + i * bar.cell);
     const x1 = Math.min(view.mark.to[0], bar.start + (i + 1) * bar.cell);
-    if (!(x1 > x0) || !(left[i] > 0)) {
+    if (!(x1 > x0) || !(bar.radii[i] > LEAST_UNDER_LINE)) {
       before = null;
       continue;
     }

@@ -93,7 +93,7 @@ function ProfileFields({ task, outline, held, built, onChange }: { task: LatheSt
         <NumberField deferred optional label="From" unit="mm" min={RANGES.stretch[0]} max={RANGES.stretch[1]} value={from} placeholder="end" help="turnStretch" onChange={typed("from")} />
         <NumberField deferred optional label="To" unit="mm" min={RANGES.stretch[0]} max={RANGES.stretch[1]} value={to} placeholder="end" onChange={typed("to")} />
       </div>
-      <button type="button" disabled={task.from === undefined && task.to === undefined} onClick={() => onChange({ from: undefined, to: undefined })}>
+      <button type="button" className="turning-all" disabled={task.from === undefined && task.to === undefined} onClick={() => onChange({ from: undefined, to: undefined })}>
         All of the part
       </button>
       <div className="row">

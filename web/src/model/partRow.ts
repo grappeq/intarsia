@@ -5,12 +5,13 @@
 
 import type { Design, ModelCheck, PlacedModel, Project, StockTimeline } from "../core/types";
 import { allShapesOf, isSlope, partLayer, shapesOf } from "./features";
-import { holesBehind, noteMarks, PLAIN_BEHIND, plainBehind, type NoteMark, type Noted } from "./notes";
+import { holesBehind, noteMarks, notesTurnedWhole, PLAIN_BEHIND, plainBehind, type NoteMark, type Noted } from "./notes";
 import { cardOf, type Card } from "./partCard";
 import { sidesOf } from "./undersideWaits";
 import { otherFaceComesUp } from "./shapeFaces";
 import { cannotLayOver, unlaidWords } from "./unlaid";
 import { turnCounts } from "./undersides";
+import { wholeTurned } from "./turnedParts";
 
 /**
  * The marks of a part's shapes: how many are lost first, then what the core found that is no shape. A part of a project kept before
@@ -159,8 +160,11 @@ export function partsSaid(
     const card = cardOf(timeline, project, model, calledOff);
     first ??= card;
     const unlaid = turnCounts(project.steps) && cannotLayOver(model, project.base.thickness) ? unlaidWords(model.name) : null;
-    const marks = shapeMarks(design, model, look.noted(model), otherFaceComesUp(sidesOf(project)), unlaid);
-    const sits = look.sits(model);
+    // Of a part turned all over its length, the underside is cut and no face is out of reach for lying underneath.
+    const round = wholeTurned(project, model);
+    const noted = look.noted(model);
+    const marks = shapeMarks(design, model, noted && round ? { ...noted, notes: notesTurnedWhole(noted.notes) } : noted, otherFaceComesUp(sidesOf(project)), unlaid);
+    const sits = look.sits(model).filter((check) => !(round && check.kind === "lifted"));
     // A part that could not be checked says why on its own: its file not read is that.
     const unread = card.state === "unchecked" ? "" : look.unread(model);
     said.set(model.id, { marks, sits, checks: sits.length, unread, card, writing: look.writing(model), warnings: partWarnings({ marks, checks: sits.length, unread, card }) });

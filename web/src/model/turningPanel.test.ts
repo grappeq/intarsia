@@ -106,8 +106,10 @@ describe("what a made file says in the panel", () => {
   it("is one line for what the mills cannot reach, the deepest first", () => {
     expect(unreachedLine(undefined)).toBeNull();
     expect(unreachedLine([place({ neck: true })])).toBeNull();
-    expect(unreachedLine([place({})])).toBe("Groove at 18 mm, 2 wide and 1.5 deep: too narrow for these mills.");
-    expect(unreachedLine([place({ from: 30, to: 31, deep: 0.3, groove: false }), place({})])).toBe("Groove at 18 mm, 2 wide and 1.5 deep: too narrow for these mills. And 1 more.");
+    expect(unreachedLine([place({})])).toBe("Groove at 17 mm, 2 wide and 1.5 deep: too narrow for these mills.");
+    expect(unreachedLine([place({ from: 30, to: 31, deep: 0.3, groove: false }), place({})])).toBe("Groove at 17 mm, 2 wide and 1.5 deep: too narrow for these mills. And 1 more.");
+    // Other material keeps its middle.
+    expect(unreachedLine([place({ groove: false })])).toBe("Material left at 18 mm, 2 wide and 1.5 deep: these mills do not reach it.");
   });
 
   it("gives the slowest cut in the numbers of the core's note, else as a share", () => {

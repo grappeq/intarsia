@@ -26,6 +26,7 @@ import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
 import { cutAsTurned, turnedRows } from "./turnedCard";
 import { facedRow } from "./facedCard";
+import { saidRound, shapesToSay } from "./turnedParts";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -232,7 +233,9 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   // Once a turn brings the underside up each side says its own: the first side's line says so, and the others follow it.
   const stepSides = project.design ? sidesOf(project) : [];
   const twoFaced = otherFaceComesUp(stepSides);
-  const first = toCutLine(part.shapes, project);
+  // Not what was turned, nor the outline the parting off's row speaks for.
+  const shapes = shapesToSay(result, part, project);
+  const first = toCutLine(shapes, project);
   const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
   const otherSides = twoFaced && project.design ? [...sideToCutLines(project.design, model.id, stepSides, project.steps, first), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
   // What the check did not say of a side where the part as its edge sees it was not at hand: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
@@ -243,7 +246,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   faults.push(...unsaid.filter((line) => line.tone === "check"));
   // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
-  const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
+  const held = turned && !loose ? joined : heldOutlineRow(shapes, project);
   const between = turned ? leftBetweenRow(part.leftBetween, say) : null;
   const edge: EdgeParts = {
     outlineNotCut: (part.shapes ?? []).some((s) => s.kind === "outline" && s.verdict === "notCut"),
@@ -268,10 +271,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toStep(drawn.stepId),
     });
   }
-  // Seen from above, what is left round the bar shows again: its own lines say it, unless there is more here than they found.
-  const seenRound = Math.max(part.leftRound?.overOutline?.most ?? 0, part.leftRound?.forOtherSteps?.most ?? 0);
-  const saidRound = (most: number) => seenRound > 0 && most <= seenRound + smallest;
-  if (!turned && usable(final.left?.most) && !saidRound(final.left.most)) {
+  // Seen from above, what is left round the bar shows again: its own lines say it, where they are of the same material.
+  if (!turned && usable(final.left?.most) && !saidRound(final.left, part, project, smallest)) {
     const places = part.places?.count;
     facts.push({
       key: "left",
@@ -282,7 +283,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  if (!turned && usable(final.leftSloped?.most) && !saidRound(final.leftSloped.most)) {
+  if (!turned && usable(final.leftSloped?.most) && !saidRound(final.leftSloped, part, project, smallest)) {
     facts.push({
       key: "sloped",
       tone: "plain",

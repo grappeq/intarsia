@@ -125,7 +125,8 @@ export function unreachedLine(left: readonly LeftStanding[] | undefined): string
   if (places.length === 0) return null;
   const most = places.reduce((a, b) => (b.deep > a.deep ? b : a));
   const size = `${fmt(hundredth(most.to - most.from))} wide and ${fmt(hundredth(most.deep))} deep`;
-  const where = `at ${fmt(hundredth((most.from + most.to) / 2))} mm, ${size}`;
+  // A groove is named by where it begins, as the file's own warning names it.
+  const where = `at ${fmt(hundredth(most.groove ? most.from : (most.from + most.to) / 2))} mm, ${size}`;
   const line = most.groove ? `Groove ${where}: too narrow for these mills.` : `Material left ${where}: these mills do not reach it.`;
   return places.length > 1 ? `${line} And ${places.length - 1} more.` : line;
 }

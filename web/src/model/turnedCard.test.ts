@@ -8,7 +8,7 @@ import { cardOf, lineOf, type Card, type CardLine } from "./partCard";
 const model = { id: 1, name: "Handle", at: [10, 5] } as unknown as PlacedModel;
 const step = (id: string, name: string, task: Record<string, unknown>) => ({ id, name, task }) as unknown as Step;
 const steps = [step("l", "Lathe profile", { type: "lathe", model: 1 }), step("o", "Part off", { type: "part_off", model: 1 })];
-const project = { id: "p", name: "P", base: {}, design: { models: [model], regions: [], layers: [] }, steps } as unknown as Project;
+const project = { id: "p", name: "P", base: {}, design: { models: [model], regions: [], layers: [], height: 14 }, steps } as unknown as Project;
 
 const cut: CutRound & { stepId: string } = { stepId: "l", most: 0.2, along: 32, round: 90, area: 3 };
 const left = (most: number, along: number): LeftRound => ({ most, along, round: 45, area: 5, volume: 2 });
@@ -53,7 +53,7 @@ describe("the card of a turned part", () => {
   });
 
   it("says what is left for other steps and over the outline, and does not say it again as seen from above", () => {
-    const end = { ...nothing, left: { most: 1.4, at: [1, 1] as [number, number], area: 3, cells: 3 } };
+    const end = { ...nothing, left: { most: 1.4, at: [28, 7] as [number, number], area: 3, cells: 3 } };
     const of = card({ end, leftRound: { forOtherSteps: left(1, 20), overOutline: left(1.5, 28) } });
     expect(texts(of)).toEqual(["Left for other steps: up to 1.0 mm", "Material left: up to 1.5 mm at 18 mm"]);
     expect(lines(of).every((l) => l.tone === "plain" && l.go)).toBe(true);
@@ -64,7 +64,7 @@ describe("the card of a turned part", () => {
 
   it("names a groove where a step's list has one at the place, of this part's own files", () => {
     const over = { leftRound: { overOutline: left(1.5, 28) } };
-    expect(texts(card(over, [file(["l"], { leftStanding: [standing()] })]))).toEqual(["Material left: 1.5 mm in a groove at 18 mm"]);
+    expect(texts(card(over, [file(["l"], { leftStanding: [standing()] })]))).toEqual(["Material left: 1.5 mm in a groove at 17 mm"]);
     expect(texts(card(over, [file(["l"], { leftStanding: [standing({ from: 30, to: 32 })] })]))).toEqual(["Material left: up to 1.5 mm at 18 mm"]);
     expect(texts(card(over, [file(["l"], { leftStanding: [standing({ groove: false })] })]))).toEqual(["Material left: up to 1.5 mm at 18 mm"]);
     // A file that turns another part too does not say whose place it is.

@@ -133,7 +133,8 @@ import { bringModel } from "../model/bring";
 import { bodyCount } from "../model/bodies";
 import { alongOf, stretchLength } from "../model/stretch";
 import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes, turningSteps } from "../model/features";
-import { bringingTo, featureNotes, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
+import { bringingTo, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
+import { foundOf, modelNotes } from "./partSaid";
 import { errorsOf, faceSaid, noSideReaches, noSideReachesOfParts, partOtherSide, placeNewStep, updateRefused, waitingFor, waitingSteps, waitsSaid } from "./otherSide";
 import { replaceModel } from "../model/replace";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
@@ -659,15 +660,6 @@ function describeModel(model: PlacedModel) {
   };
 }
 
-/** What the core says of how one part sits in the stock, or nothing when it cannot say. */
-async function modelNotes(project: Project, id: number): Promise<string[]> {
-  try {
-    return (await core.call("modelChecks", project)).filter((check) => check.model === id).map((check) => check.text);
-  } catch {
-    return [];
-  }
-}
-
 function describeProject(state: AppState, said: SidesSaid = UNASKED) {
   const { project } = state;
   const design = project.design;
@@ -716,7 +708,7 @@ function describeProject(state: AppState, said: SidesSaid = UNASKED) {
               // What a turn over brings up of it: its underside's shapes counted apart, and what only the other side sees.
               ...partOtherSide(design, model, said.sides),
               // What the core found of it that is no shape, where it was worked out in this visit.
-              ...foundOf(model),
+              ...foundOf(model, project),
               // What the last worked-out stock found of it, in short; null where the stock is not worked out.
               lastCheck: last.lastCheck?.get(model.id) ?? null,
             })),
@@ -2139,7 +2131,7 @@ export const COMMANDS: Command[] = withFinishing([
           ? { model: describeModel(brought.placed) }
           : {}),
         said: brought.text,
-        ...(brought.how === "placed" ? foundOf(brought.placed) : {}),
+        ...(brought.how === "placed" ? foundOf(brought.placed, host.state().project) : {}),
       };
     },
   },
@@ -2291,7 +2283,7 @@ export const COMMANDS: Command[] = withFinishing([
         ...plainCount(designOf(state), placed.id),
         ...(lost.length > 0 ? { lostShapes: lost } : {}),
         notes: await modelNotes(state.project, placed.id),
-        ...foundOf(placed),
+        ...foundOf(placed, state.project),
       };
     },
   },
@@ -4572,14 +4564,4 @@ async function withCuts<D extends { id: string }>(described: D, state: AppState)
     // The project as it is cannot be read by the core: what it said is said.
     return { ...described, cutsError: message(e) };
   }
-}
-
-/**
- * What the core found of a part that is no shape of it, as `found`, where it is at hand: a round hole it cannot reach, and the like;
- * and as `unreached` the area of its faces not reached from above, mm², where the core said it.
- */
-function foundOf(model: PlacedModel): { found?: string[]; unreached?: number } {
-  const noted = featureNotes.get(model);
-  if (!noted) return {};
-  return { ...(noted.notes.length > 0 ? { found: noted.notes } : {}), ...(noted.unreached !== undefined ? { unreached: r3(noted.unreached) } : {}) };
 }

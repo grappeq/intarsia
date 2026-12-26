@@ -9,7 +9,10 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export const UNCHECKED_ROUND_MEANING =
   " notCheckedRound: these steps cut while the bar turned and were not held against the part, whose lines round the bar were not at hand. Nothing was looked for, so none of their cuts being found says nothing of them.";
 export const LEFT_ROUND_MEANING =
-  " leftRound: what stands on the part at the end of the list, seen round the bar, over the part's own length (no neck or stem past its ends); alongTheBar is mm from the bar's low end, degreesRound as the bar's angle counts. overOutline is further out than the part reaches anywhere round it there, which turning leaves; forOtherSteps is under that, on a flat or in a hole, which no turning takes: no fault. Material left is no error by itself.";
+  " leftRound: what stands on the part at the end of the list, seen round the bar, over the part's own length (no neck or stem past its ends); alongTheBar is mm from the bar's low end, degreesRound as the bar's angle counts. overOutline is further out than the part reaches anywhere round it there, which turning leaves; forOtherSteps is under that, on a flat or in a hole, which no turning takes: no fault. Material left is no error by itself. What is seen from above at the same place and no deeper than this accounts for is not said again (leftOnLevelFaces and leftOnSlopedFaces are then null).";
+
+export const TURNED_SHAPES_SAY =
+  "Left out of shapes and of the count of shapes not cut: slopes in a stretch a lathe profile turned, and an outline held where the parted part hangs. leftRound and the parting off say what is left there.";
 
 const namesOf = (ids: readonly string[], project: Pick<Project, "steps">) => ids.map((id) => `"${project.steps.find((s) => s.id === id)?.name ?? id}"`);
 

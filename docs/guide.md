@@ -2120,7 +2120,7 @@ only what those before it left. The finish leaves the ridge you set on cones and
 
 **What is left on the part.**
 
-- A groove narrower than every mill stays, and the step says it: "Groove at 18 mm, 2 wide and
+- A groove narrower than every mill stays, and the step says it, named by where it begins: "Groove at 18 mm, 2 wide and
   1.5 deep: too narrow for these mills." A narrower mill added after clears it.
 - A corner no flat mill reaches is said the same way, with its place and depth.
 - A flat, a hole or a slot is not turned. It is left for other steps.
@@ -2132,6 +2132,11 @@ the far end is held, the profile leaves a neck there too.
 
 **The order in the list.** The profile first, then flats and holes, and the part off last. With two
 parts, start with the one furthest from the chuck.
+
+**The part's card.** What was turned is judged round the bar. Material seen from above is not
+said a second time, turned slopes are not counted as partly cut, and after a part off the neck's
+line stands in place of "Outline held". Where lathe profiles take all of the part's length, its
+underside is cut: it is not said to be "Underside not cut" or "not reached".
 
 After a part off:
 
