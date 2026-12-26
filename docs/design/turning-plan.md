@@ -589,7 +589,7 @@ Speeds and depths come from each mill's cutting row, as in every step.
     corners sweep."
 
 - **A part a little off the axis** counts as round up to about 0.9 mm off at a radius of 6, and
-  comes out thicker by as much. Over 0.05 mm off, the step says how far: "The middle of "Pen"
+  comes out thicker by as much. Over 0.05 mm off, the step says how far: "The middle of "Handle"
   lies 0.4 mm off the bar's axis: it comes out that much thicker."
 
 **Refused, in words:**
