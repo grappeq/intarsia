@@ -105,7 +105,6 @@
     "id": "p",
     "machine": {
       "axis": {
-        "axisBelowTop": 140.0,
         "backY": -20.0,
         "chuckDiameter": 50.0,
         "jaws": "none",

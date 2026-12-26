@@ -44,7 +44,7 @@ impl Scene {
     pub(super) fn bar_of(shape: BarShape, far: Far, [long, thick]: [f64; 2]) -> Scene {
         let mut p = board(Vec::new());
         p.base.thickness = thick;
-        p.machine.axis = Some(typed(140.0));
+        p.machine.axis = Some(typed());
         let mut bar = Bar { shape, in_chuck: Some(10.0), ..Bar::default() };
         match far {
             Far::Free => {}
