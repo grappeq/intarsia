@@ -531,7 +531,8 @@ they were asked.
 
 # 8b: a profile turned with a flat end mill
 
-**Designed on 2026-12-25, nothing built.** Written from the code at `40de02fd`. The owner
+**Designed on 2026-12-25.** What is built of it is under [The sub-slices of 8b](#the-sub-slices-of-8b).
+Written from the code at `40de02fd`. The owner
 took all three choices as recommended that day ([Open, for the owner: 8b](#open-for-the-owner-8b)).
 The numbers below are worked out from the geometry, for a mill of 3.175 mm unless said
 otherwise. **None is tried on the machine**, and no file of it is given out: the lock stays
@@ -842,13 +843,14 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 | 8b-2 | **The two steps in the project.** Version 30, both tasks in a file of their own, their checks and refusals, `cuts_while_turning`, the list laid from the axis | A file of 29 reads as it did, one of 30 goes round. Each refusal has a test. Neither step writes a move yet, and says so | `builder-core` |
 | 8b-3 | **The profile, roughed.** Depths, passes, the way round, the speed, the calling back, several mills, both ends | On the test part no cut goes within the allowance of the outline. The turning never passes `turnRate`. The hand's test | `builder-core` |
 | 8b-4 | **The profile, finished.** Cylinders, slopes, corners squared, grooves, what is not reached | The first five of the table of wrong cuts | `builder-core` |
-| 8b-5 | **Parting off, and the checks.** The slot, the neck, right through; `to-axis` where it is meant, and cut through by the stock; stick-out and `in_the_bar` | The table's last row; each stretch that is not meant is still an error; the profile, flats at a locked angle and the parting off in one list | `builder-core` |
+| 8b-5a | **Parting off.** The low end's own finish, the slot, the neck, right through; a neck that joins nothing and another part in the slot refused | A neck of 2 stands 2 across. With 0 and the far end free it is refused. The profile, flats at a locked angle and the parting off in one list | `builder-core` |
+| 8b-5b | **The checks of a bar cut through.** `to-axis` where it is meant, from the part's own end; cut through and a neck too thin, by the stock; stick-out and `in_the_bar`; the slowest cut without those next to the axis | Each stretch that is not meant is still an error, with the rim over the axis too | `builder-core` |
 | 8b-6 | **What the page is given.** `give_round` in the wasm, the mark, the material left, the firmware line, the round stock as numbers for 3D. The simulation timed, natively and in the page, and made faster if the example takes over 10 s in the page | The part is checked in the page with no step's word that it is not. The times are written here. The gate's test | `builder-core` |
 | 8b-7 | **The steps on the screen**, after the mockup: the panel, the list, the lines before a run, the agent's commands | A user and an agent can add both steps; the page and an agent give out no file, with the lock's line | `builder` |
 | 8b-8 | **The card and the 3D view**, after their mockups | A turned cut into a part is named with its step; the bar is seen round, step by step | `builder` |
 | 8b-9 | **The documents**: `formats.md`, `guide.md`, `agent-brief.md`, this plan as built | A reviewer finds no line that is untrue | `builder` |
 
-- A tester and a reviewer after 8b-5, on what is cut, and after 8b-8, on the whole.
+- A tester and a reviewer after 8b-5b, on what is cut, and after 8b-8, on the whole.
 - 8b-3 needs nothing in `gcode.rs` or `post/`. 8b-6 adds the firmware line to the header: main is
   merged in before it, with the new order after a change of tool.
 - 8b-7 and 8b-8 wait on the mockups; the core's slices do not.
@@ -906,7 +908,8 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`).
 - **The test part**: 466 turns and 95 minutes, 147 of the turns the finish's. Built in 2.5 s and cut
   from the round stock in 7.4 s, unoptimised, on a busy machine.
 - **The slowest cut** is now nearly always that at a dome's tip or an end face, next to the axis: its
-  line says 1 mm/min and little that is of use.
+  line says 1 mm/min and little that is of use. **To change in 8b-5b**: cuts of material nearer the
+  axis than the mill's radius are left out of it.
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.
