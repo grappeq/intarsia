@@ -176,19 +176,21 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const dispatch = useDispatch();
   // A bar on the 4th axis, in the view of the stock step by step: the chuck and what holds the far end about the axis, as the project was when the
   // stock was worked out; the circle swept while a turn on the axis is open in the list.
-  const made = stage === "timeline" ? (timeline?.project ?? project) : project;
+  // A step's own preview out of the list (`preview.round`) is of the project its files were made of.
+  const made = preview.round && of ? of : stage === "timeline" ? (timeline?.project ?? project) : project;
   const filed = of ?? made;
   const held = useMaterialHeldOf(made);
   const jaws = useJawsOnBar(made)?.now;
   const open = project.steps.find((s) => s.id === activeStepId);
   const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
   const designDepth = made.design ? made.design.height * made.design.scale : 0;
+  const bar = round ?? preview.round;
   const axisKey =
-    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height, jaws)) : "null";
+    stage === "timeline" || preview.round ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height, jaws)) : "null";
   // The same sizes give the same object, so that the view is not made anew for nothing.
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof axisView>, [axisKey]);
   // The bar is drawn round where there is a round one to show and its axis is known.
-  const turned = axis ? round : undefined;
+  const turned = axis ? bar : undefined;
   // Its difference from the part is coloured while the box is ticked.
   const turnedColoured = againstOn && onAgainst !== undefined && notCompared === undefined && turned !== undefined && turned.against.length > 0;
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);

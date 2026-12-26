@@ -10,6 +10,7 @@ import { builtFrom, builtLevelsFrom, type BuiltLevelPairs, type BuiltPairs } fro
 import { sizeLying } from "../model/lie";
 import { sizeOfStock } from "../model/lyingAt";
 import { hasSlantTurn, sizeSaid } from "../model/slant";
+import { shownFromList } from "../model/listShown";
 import { isTied } from "../model/tie";
 import { sidesKey } from "./turn";
 import { bothLacking, withBuildParts } from "../model/buildParts";
@@ -142,6 +143,29 @@ export function fileProgress() {
   };
 }
 
+/**
+ * What the core's words say of a step's file shown out of the list (`shownFromList`), as changes to the task of its part called
+ * `label`: the taking of the stock through the steps called `names` is said as "Stock, step by step" says it, counted, with the
+ * step in hand under the bar. Once the list is through, the part's own words come back.
+ */
+export function listedProgress(names: string[], label: string) {
+  const list = stockProgress(names);
+  let at = 0;
+  return (p: CoreProgress): Change | null => {
+    if (p.stage === "list" && p.done >= p.total) return { label, stage: null, part: null };
+    const change = list(p);
+    if (!change) return null;
+    if (change.done !== undefined) at = change.done;
+    const count = names.length;
+    const cut = p.stage === "cut" ? (change.part ?? 0) : 0;
+    return {
+      label: count < 2 ? "Cutting the stock" : `Cutting the stock, step ${Math.min(at + 1, count)} of ${count}`,
+      ...(change.stage !== undefined ? { stage: change.stage } : {}),
+      part: count > 0 ? (at + cut) / count : null,
+    };
+  };
+}
+
 /** A step of the list as the stock is taken through it: kept from the last time, done now, the one in hand, or still to come. */
 export interface StockRow {
   name: string;
@@ -177,8 +201,17 @@ const partReader = async () => (await import("../model/live")).partOf;
 /** One file for the picked entries of the list, with the parts it is built from handed to the core. */
 export const exportStepsOf = (project: Project, ids: string[]): Promise<Built> => withParts(project, (given) => core.call("exportSteps", project, ids, given));
 
-/** A step's part built and simulated on its own, with the parts it is built from handed to the core. */
-export const previewPartOf = (project: Project, stepId: string, part: Part): Promise<PocketPreview> => withParts(project, (given) => core.call("previewPart", project, stepId, part, given), stepId);
+/**
+ * `withParts` for a step's preview. One shown out of the list takes the whole list through, so the maps of the parts go with it,
+ * as `stockOf` gives them: without them a cut into a part is not named.
+ */
+function withPreviewGiven<T>(project: Project, stepId: string, ask: (given: GivenMaps) => Promise<T>): Promise<T> {
+  if (!shownFromList(project, stepId)) return withParts(project, ask, stepId);
+  return withMaps(project, async () => bothLacking(await core.call("modelMapsLacking", project), await core.call("buildPartsLacking", project, stepId)), ask, partReader);
+}
+
+/** A step's part built and simulated, with the parts it is built from handed to the core. */
+export const previewPartOf = (project: Project, stepId: string, part: Part): Promise<PocketPreview> => withPreviewGiven(project, stepId, (given) => core.call("previewPart", project, stepId, part, given));
 
 /**
  * Takes the stock through the list of a project, which also makes its files.
@@ -229,8 +262,9 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
   const tag = runTag("generate");
   return tasks.run({ key: generateKey(step.id), label: label(0), total: parts.length + (vcarve ? 1 : 0), heavy: true, view: "design", by, again, onCancel: () => core.cancel(tag) }, async (task) => {
     /** Follows one call to the core: each starts with nothing said of a list. */
-    const watch = () => {
-      const said = fileProgress();
+    /** `listed`: the part's own label, where the call takes the stock through the list to show its file. */
+    const watch = (listed?: string) => {
+      const said = listed === undefined ? fileProgress() : listedProgress(project.steps.map((s) => s.name), listed);
       return (p: CoreProgress) => {
         const change = said(p);
         if (change) task.update(change);
@@ -239,7 +273,8 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
     for (const [i, part] of parts.entries()) {
       task.update({ label: label(i), done: i, stage: null, part: null });
       try {
-        out.parts[part] = await withParts(project, (given) => core.work(tag, watch(), "previewPart", project, step.id, part, given), step.id);
+        const listed = part === "pocket" && shownFromList(project, step.id) ? label(i) : undefined;
+        out.parts[part] = await withPreviewGiven(project, step.id, (given) => core.work(tag, watch(listed), "previewPart", project, step.id, part, given));
       } catch (e) {
         if (isCancelled(e)) throw e;
         for (const line of text(e).split("\n")) if (!out.errors.includes(line)) out.errors.push(line);

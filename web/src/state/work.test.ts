@@ -29,7 +29,7 @@ import type { Built, Project } from "../core/types";
 import { newProject, newStep } from "./model";
 import type { Output } from "./store";
 import { createTasks, fraction, tasks } from "./tasks";
-import { FILES, STOCK, createFileRuns, fileProgress, generateKey, isCancelled, makeOutput, remakeOutput, stockCalledOff, stockOf, stockProgress, stockRows } from "./work";
+import { FILES, STOCK, createFileRuns, fileProgress, generateKey, isCancelled, listedProgress, makeOutput, remakeOutput, stockCalledOff, stockOf, stockProgress, stockRows } from "./work";
 
 /** Lets what waits on a settled promise run. */
 const settle = async () => {
@@ -624,5 +624,69 @@ describe("the paths of a pocket down to the part, counted in levels", () => {
     const said = stockProgress(["Face", "Leaf"]);
     said({ stage: "ahead", done: 0, total: 2 });
     expect(said({ stage: "paths", done: 1, total: 4 })).toEqual({ stage: 'Measuring the stock after "Face": level 2 of 4', part: 0.25 });
+  });
+});
+
+describe("a step's file out of the list, on a bar that is turned", () => {
+  function turned(models: unknown[] = []) {
+    const blank = newProject("Knob");
+    const flat = { ...newStep("pocket", [1], [], blank.setup), name: "Flat" };
+    const lathe = { ...flat, id: "lathe", name: "Lathe profile", task: { type: "lathe", model: 1 } as unknown as typeof flat.task };
+    const p = { ...blank, base: { ...blank.base, held: "axis" }, design: { models }, steps: [flat, lathe] } as unknown as Project;
+    return { project: p, flat: p.steps[0], lathe: p.steps[1] };
+  }
+  const answer = async (method: string, value: unknown) => {
+    await settle();
+    const call = calls.find((c) => c.method === method)!;
+    expect(call).toBeDefined();
+    call.resolve(value);
+  };
+
+  it("has the maps of the parts asked for before it, as the stock does", async () => {
+    const { project: p, lathe } = turned([{ id: 1 }]);
+    const run = makeOutput(p, lathe);
+    await answer("modelMapsLacking", []);
+    await answer("buildPartsLacking", []);
+    await settle();
+    expect(calls.map((c) => c.method)).toEqual(["modelMapsLacking", "buildPartsLacking", "previewPart"]);
+    expect(calls[2].args[3]).toEqual({ parts: [], missing: [] });
+    calls[2].resolve({ built: {} });
+    await run;
+    expect(tasks.get()).toHaveLength(0);
+  });
+
+  it("asks for no maps for a step of a list that turns nothing", async () => {
+    const { project: p, flat } = turned([{ id: 1 }]);
+    const run = makeOutput({ ...p, steps: [flat] }, flat);
+    await answer("buildPartsLacking", []);
+    await settle();
+    expect(calls.map((c) => c.method)).toEqual(["buildPartsLacking", "previewPart"]);
+    calls[1].resolve({ built: {} });
+    await run;
+  });
+
+  it("says which step the list is at, can be called off, and says the file again after", async () => {
+    const { project: p, flat } = turned();
+    const run = makeOutput(p, flat);
+    const now = () => tasks.find(generateKey(flat.id))!;
+    await settle();
+    const own = now().label;
+    const call = calls.find((c) => c.method === "previewPart")!;
+    call.say({ stage: "list", done: 0, total: 2 });
+    expect(now()).toMatchObject({ label: "Cutting the stock, step 1 of 2", stage: "Flat", part: 0, cancellable: true });
+    call.say({ stage: "step", done: 1, total: 2 });
+    call.say({ stage: "cut", done: 1, total: 2 });
+    expect(now()).toMatchObject({ label: "Cutting the stock, step 2 of 2", stage: "Lathe profile", part: 0.75 });
+    call.say({ stage: "list", done: 2, total: 2 });
+    expect(now()).toMatchObject({ label: own, stage: null, part: null });
+    tasks.cancel(now().id);
+    await expect(run).rejects.toSatisfy(isCancelled);
+    expect(tasks.get()).toHaveLength(0);
+  });
+
+  it("counts no steps for a list of one", () => {
+    const said = listedProgress(["Lathe profile"], "Working out the pocket");
+    expect(said({ stage: "list", done: 0, total: 1 })).toMatchObject({ label: "Cutting the stock" });
+    expect(said({ stage: "write", done: 0, total: 0 })).toBeNull();
   });
 });

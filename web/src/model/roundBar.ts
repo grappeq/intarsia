@@ -40,6 +40,13 @@ export function roundOf(timeline: RoundCalls, at: number): { round?: RoundBar } 
   return { round: { columns, rows, cell, start, reaches, radii, against: against && against.length === radii.length ? against : new Float32Array(0) } };
 }
 
+/** The round bar a step's own preview gives beside it, as `{ round }`: the three getters of the core's preview, read once each. */
+export function roundOfPreview(preview: { roundGrid?: ArrayLike<number>; roundRadii?: Float32Array; roundAgainst?: Float32Array }): { round?: RoundBar } {
+  const { roundGrid: grid, roundRadii: radii, roundAgainst: against } = preview;
+  if (!grid || !radii) return {};
+  return roundOf({ roundGrid: () => grid, roundRadii: () => radii, ...(against ? { roundAgainst: () => against } : {}) }, 0);
+}
+
 /** A step this many cells high from one column to the next is a face whatever stands beside it. */
 const STEEP = 1.5;
 /** A step this many times those beside it, and over `LEAST` mm, is a shoulder and not part of a slope. */

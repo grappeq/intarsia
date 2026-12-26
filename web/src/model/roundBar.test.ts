@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { roundPaint } from "../components/roundStock";
 import { snapshotsOf, type TimelineSnapshots } from "./maps";
-import { roundCellAt, roundMesh, roundOf, rowEnds, type RoundBar } from "./roundBar";
+import { roundCellAt, roundMesh, roundOf, roundOfPreview, rowEnds, type RoundBar } from "./roundBar";
 
 /** A bar of `radius(column, row)`, 1 mm columns from x 0. */
 function bar(columns: number, rows: number, radius: (i: number, k: number) => number, against: number[] = []): RoundBar {
@@ -166,5 +166,20 @@ describe("a large grid", () => {
     const mesh = roundMesh(bar(500, 400, (i, k) => 5 + ((i + k) % 7) * 0.01), AXIS, "", grey);
     expect(mesh.positions.length / 3).toBe(2 * 200_000 + 2);
     expect(mesh.index.length % 3).toBe(0);
+  });
+});
+
+describe("the round bar of a step's own preview", () => {
+  const grid = new Float64Array([2, 4, 0.5, 1, 7]);
+  const radii = new Float32Array([6, 6, 6, 6, 6, 6, 6, 6]);
+
+  it("is made of the three getters, with the difference where a part is checked", () => {
+    const against = new Float32Array(8).fill(0.2);
+    expect(roundOfPreview({ roundGrid: grid, roundRadii: radii, roundAgainst: against }).round).toEqual({ columns: 2, rows: 4, cell: 0.5, start: 1, reaches: 7, radii, against });
+    expect(roundOfPreview({ roundGrid: grid, roundRadii: radii }).round?.against).toHaveLength(0);
+  });
+
+  it("is none for a step on a flat stock, whose getters give nothing", () => {
+    expect(roundOfPreview({ roundGrid: undefined, roundRadii: undefined, roundAgainst: undefined })).toEqual({});
   });
 });

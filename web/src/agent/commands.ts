@@ -13,7 +13,7 @@ import { withThreadMillPicked } from "./threadMill";
 import { core } from "../core/client";
 import { problemsSaid, rapidAbout, rapidAboutSteps } from "./rapidProblems";
 import { fitListSaid, STOCK_LIST_ABOUT, stockListSaid } from "./listSaid";
-import { listChecks, listSays, type ListSays } from "../state/listSays";
+import { listChecks, listSays, saysOfFile, type ListSays } from "../state/listSays";
 import type { RapidMoves } from "../model/rapidMoves";
 import type {
   Built,
@@ -3572,7 +3572,7 @@ export const COMMANDS: Command[] = withFinishing([
         preview
           ? {
               ...describeBuilt(named(preview.built), listChecks(preview.checks, list)),
-              stockList: stockListSaid(list),
+              stockList: stockListSaid(saysOfFile(list, preview)),
               ...boardSaid(out.project, step.id, preview.built.stock, said.sides),
               ...firstProblems(preview.problems, rapid),
               // Each tab the file leaves: its middle, mm on the drawing as the shapes are (taken back for a step after a turn), and whether it was placed.

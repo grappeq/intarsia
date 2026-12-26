@@ -10,6 +10,8 @@ import { rangeOf } from "../model/bodies";
 import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
 import { createGiven } from "../model/given";
 import { giveBuildParts } from "../model/buildParts";
+import { shownFromList } from "../model/listShown";
+import { roundOfPreview } from "../model/roundBar";
 import { giveMaps, snapshotsOf, type TimelineSnapshots } from "../model/maps";
 import type { PartName } from "../model/scaledPart";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
@@ -54,6 +56,20 @@ const trianglesAsked = (name: PartName, range: [number, number] | null, part?: G
 /** The parts of the project that a build of its files needs, given to the core before the call that builds: those of `stepId`'s build where the call builds that one step. */
 function giveParts(project: Parameters<CoreApi["previewPart"]>[0], given: Parameters<CoreApi["previewPart"]>[3], stepId?: string): void {
   giveBuildParts(project, wasm as unknown as Parameters<typeof giveBuildParts>[1], given, (name, range, part) => trianglesAsked(name, range, part), stepId);
+}
+
+/** The maps of the parts the core lacks, given before a call that takes the stock through the list. A core older than the check has none to keep, and checks nothing. */
+function giveModelMaps(project: Parameters<CoreApi["previewPart"]>[0], given: Parameters<CoreApi["previewPart"]>[3]): void {
+  const core = wasm as unknown as Record<string, unknown>;
+  const [lacking, make] = [core.modelMapsLacking, core.modelMap] as ((...args: unknown[]) => unknown)[];
+  if (typeof lacking !== "function" || typeof make !== "function") return;
+  const text = JSON.stringify(project);
+  giveMaps(
+    project,
+    { lacking: () => JSON.parse(lacking(text) as string), make: (triangles, placed) => void make(triangles, JSON.stringify(placed), text) },
+    given,
+    (name, range, part) => trianglesAsked(name, range, part),
+  );
 }
 
 /**
@@ -132,9 +148,11 @@ const api: CoreApi = {
   camNameProblem: (tool) => wasm.camNameProblem(JSON.stringify(tool)) ?? null,
   previewPart: (project, stepId, part, given) => {
     giveParts(project, given, stepId);
+    // Out of the list, the maps come first: without them the list does not check the part, and is checked again after.
+    if (part === "pocket" && shownFromList(project, stepId)) giveModelMaps(project, given);
     const preview = wasm.previewPart(JSON.stringify(project), stepId, part);
     try {
-      return { ...JSON.parse(preview.info), heights: preview.heights, path: preview.path };
+      return { ...JSON.parse(preview.info), heights: preview.heights, path: preview.path, ...roundOfPreview(preview) };
     } finally {
       preview.free();
     }
@@ -160,17 +178,7 @@ const api: CoreApi = {
   stockTimeline: (project, given) => {
     const text = JSON.stringify(project);
     giveParts(project, given);
-    // The maps of the parts the core lacks, first. A core older than the check has none to keep, and checks nothing.
-    const core = wasm as unknown as Record<string, unknown>;
-    const [lacking, make] = [core.modelMapsLacking, core.modelMap] as ((...args: unknown[]) => unknown)[];
-    if (typeof lacking === "function" && typeof make === "function") {
-      giveMaps(
-        project,
-        { lacking: () => JSON.parse(lacking(text) as string), make: (triangles, placed) => void make(triangles, JSON.stringify(placed), text) },
-        given,
-        (name, range, part) => trianglesAsked(name, range, part),
-      );
-    }
+    giveModelMaps(project, given);
     const timeline = wasm.stockTimeline(text);
     // The timeline is kept, to be asked what the stock looks like from a face (`seenFrom`), until the next one is made.
     held?.timeline.free();

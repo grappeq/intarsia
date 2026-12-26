@@ -1738,6 +1738,15 @@ export interface SimProblem {
 
 export interface PocketPreview {
   built: Built;
+  /**
+   * The step was shown on the stock as the list has it, a step of the list turning the bar in its cuts: the problems, checks and
+   * heights are the list's for this step, not those of the file simulated by itself.
+   */
+  fromList?: boolean;
+  /** With `fromList`: the step's `against`, as the list's step has it. */
+  against?: StepAgainst[];
+  /** With `fromList`: the bar seen round after the step. Missing for a flat above the first step that turns it. */
+  round?: import("../model/roundBar").RoundBar;
   /** Problems found while simulating, each with its G-code line. */
   problems: SimProblem[];
   /** What is worth checking that the simulation found, apart from the file's own warnings: the pieces it cuts free. Missing from a core older than it. */

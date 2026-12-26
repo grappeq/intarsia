@@ -2157,6 +2157,11 @@ and how the part hangs. In 3D the bar is seen round, as it is after each step, a
 step the mill stands by it where it made its last cut, or where the path shown ends. **Tool**
 hides it.
 
+**One step's file.** In a list with a lathe profile or a part off, **Generate file** of any
+step simulates it on the round stock as the list has it, and its 3D view draws the bar as
+**Stock, step by step** does. The first time it takes the whole list through, which can take
+minutes: a bar says which step is being cut, and **Cancel** ends it.
+
 **Firmware.** Such a file needs the community firmware 2.2.0c or later, and says so among the
 lines before a run.
 
@@ -2165,7 +2170,8 @@ lines before a run.
 Every line of the list has a grip: drag it to put the list in the order to cut in, or
 select the grip and press the up or down arrow.
 
-Each inlay and operation can make a file of its own, simulated on a fresh stock. The tab
+Each inlay and operation can make a file of its own, simulated on a fresh stock (but for a
+list with a [lathe profile or a part off](#turning-a-part-on-the-4th-axis)). The tab
 **Stock, step by step**, beside "Drawing" above the drawing, takes one stock through the
 whole list instead, from top to bottom: each line is cut into the stock as the line before
 left it, and a glue-up puts the plug or the inserts on it, in their material. It is there as
