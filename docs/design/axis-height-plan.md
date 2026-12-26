@@ -151,6 +151,10 @@ optional. The lock stays shut.
 
 ## What the owner's try must show
 
+**No try in air of the new order is needed, by the owner's word of 2026-12-26.** Soft Limits
+is on in their Controller (their word of that day). What follows was written before: none of
+it has been seen on the machine.
+
 In air, the module on, no bar, a hand on the stop:
 
 1. **The limit stops the machine.** A bit seated to stick out far, and a file that names
@@ -195,4 +199,5 @@ Where it differs from the plan above:
 - The line before a run that says to switch **Soft Limits** on in the Controller stands right
   after the one of the Z probe, in the file's header and on the page. The guide says it too.
 - The 4th axis's lock has since been opened for cuts at locked angles, so files with the new
-  order are given out before the try in air, where the plan counted on the lock.
+  order are given out with no try in air, where the plan counted on the lock; the owner has
+  since said that none is needed.
