@@ -22,7 +22,8 @@
 //!
 //! With the tip at the axis itself the first is 0 all the way, and the second goes down to
 //! where the line is level: its logarithm bends upwards where `g` changes by less than
-//! itself a radian, for it bends upwards alone as the tool goes along.
+//! itself a radian, for it bends upwards alone as the tool goes along
+//! ([`evenly_at_the_axis`]).
 //!
 //! So the lowest place is found by going down from a guess at it, and what is past a
 //! place that is higher than it is higher still. Where the tool is so narrow over the
@@ -46,7 +47,7 @@ const FEW: usize = 24;
 const DIGITS: f64 = 1e-10;
 /// A side of the tool nearer to over the axis than this is asked at every place, mm.
 const BESIDE: f64 = 1e-6;
-/// See [`Turning::changes_slowly`]: the sine of the angle whose cosine is the golden section.
+/// See [`evenly_at_the_axis`]: the sine of the angle whose cosine is the golden section.
 const MOST_SLOWLY: f64 = 0.786_151_377_757_423_3;
 
 /// How the tool lies over the lines at one place along the bar, for a stretch of places.
@@ -58,7 +59,7 @@ enum Lies {
     Beside,
     /// At its very edge.
     Edge,
-    /// With a side of it right over the axis.
+    /// With a side of it right over the axis, or so near it that it changes fast.
     Any,
 }
 
@@ -135,13 +136,11 @@ pub(super) struct Turning<'a> {
     lowest: f64,
     /// Further from upright than this no line is in the tool, degrees.
     widest: f64,
-    /// How far beside the tool's middle its side still changes slowly enough.
-    even: f64,
+    /// From how far to how far along from the tool's middle its side changes slowly
+    /// enough. Nowhere where the first is past the second.
+    evenly: [f64; 2],
     /// Nearer to the axis than this no line is cut past there.
     edge: f64,
-    /// With the tip at the axis: how much of the tool's radius `g` must be, by
-    /// [`Turning::changes_slowly`].
-    slowly: Option<f64>,
 }
 
 impl<'a> Turning<'a> {
@@ -166,26 +165,17 @@ impl<'a> Turning<'a> {
         if leans.abs() < 1e-5 || leans.abs() > 0.2 || lowest <= 1e-5 * sweeps && !at_the_axis || lowest >= sweeps || climbs.abs() > 0.5 * slow {
             return None;
         }
-        let slowly = at_the_axis.then(|| goes.abs() / (0.85 * leans.abs() * radius));
         // The side changes by off / half of what the tool goes along.
-        let even = if goes == 0.0 || at_the_axis { radius } else { radius / (1.0 + (goes / (0.9 * slow)).powi(2)).sqrt() };
+        let evenly = if at_the_axis {
+            evenly_at_the_axis(radius, aside, goes.abs() / (0.85 * leans.abs()))
+        } else {
+            [0.0, if goes == 0.0 { radius } else { radius / (1.0 + (goes / (0.9 * slow)).powi(2)).sqrt() }]
+        };
         let angles = places.iter().map(|(_, turned)| turned.rem_euclid(360.0).to_radians().sin_cos().into()).collect();
         let widest = (lowest / sweeps).acos().to_degrees() + 1e-4;
-        let begins = if at_the_axis { MOST_SLOWLY * radius } else { even };
+        let begins = evenly[1];
         let edge = lowest.hypot((aside - (radius * radius - begins * begins).max(0.0).sqrt()).max(0.0)) - DIGITS;
-        Some(Turning { body, places, angles, sweeps, y: first[1], turns, leans, climbs, lowest, widest, even, edge, slowly })
-    }
-
-    /// With the tip at the axis and `off` along from the tool's middle: whether `g`
-    /// changes by less than itself a radian there. For a tool with its rim over the axis
-    /// that is as `cos a * tan(a / 2)` is more than what the tool goes along comes to,
-    /// `a` being how far round the tool `off` is. That grows up to [`MOST_SLOWLY`] of the
-    /// radius and falls from there on. Of a rim a hair past the axis `g` is still nearly
-    /// as much; as long as it is not, the answer is no.
-    fn changes_slowly(&self, off: f64, half: f64, least: f64) -> bool {
-        let radius = self.body.radius();
-        let aside = radius - half;
-        aside >= 20.0 * (radius - self.y.abs()) && aside > 0.0 && half * aside > least * radius * off
+        Some(Turning { body, places, angles, sweeps, y: first[1], turns, leans, climbs, lowest, widest, evenly, edge })
     }
 
     /// Takes them all from the stock. Says whether any material went, as `taken` says
@@ -313,31 +303,33 @@ impl<'a> Turning<'a> {
     }
 
     /// How the tool lies over the lines whose middle is at `middle` along the bar: 0 over
-    /// the axis, 1 with a side of it right there, 2 beside it, 3 at its edge, where its
-    /// side changes fast, 4 not at all. It never goes down as the tool goes away.
+    /// the axis, 1 with a side of it right there or so near that it changes fast, 2 beside
+    /// it, 3 at its edge, where its side changes fast too, 4 not at all.
+    ///
+    /// It never goes down as the tool goes away, whatever the numbers are: `off` only
+    /// grows then and `half` only shrinks, so each question here is answered one way up to
+    /// some place and the other way from there on. How far the side changes slowly is no
+    /// question of this place, but two numbers known before ([`Turning::evenly`]).
     fn level(&self, middle: f64, k: usize) -> usize {
         let off = middle - self.places[k].0[0];
         let Some(beside) = Beside::of(self.body.radius(), off) else { return 4 };
         let over = beside.half - self.y.abs();
+        let [from, to] = self.evenly;
         if over >= BESIDE {
             0
-        } else if let Some(least) = self.slowly {
-            // `a` tells the two apart where the answer is no, whatever `least` is.
-            let near = off.abs() < MOST_SLOWLY * self.body.radius();
-            if over <= -BESIDE && self.changes_slowly(off.abs(), beside.half, least) {
-                2
-            } else if near {
-                1
-            } else {
-                3
-            }
-        } else if off.abs() > self.even {
+        } else if off.abs() > to {
             3
-        } else if over <= -BESIDE {
-            2
-        } else {
+        } else if off.abs() < from || over > -BESIDE {
             1
+        } else {
+            2
         }
+    }
+
+    /// How the tool lies over those lines at each place, one after another.
+    #[cfg(test)]
+    pub(super) fn levels(&self, middle: f64) -> Vec<usize> {
+        (0..self.places.len()).map(|k| self.level(middle, k)).collect()
     }
 
     /// The places, as they would count on past the first and the last, at which a line in
@@ -614,6 +606,40 @@ impl<'a> Turning<'a> {
         }
         taken
     }
+}
+
+/// With the tip at the axis and the tool's middle `aside` of it: from how far to how far
+/// along from its middle `g` changes by less than itself a radian, where the tool goes
+/// `goes` along for each. Nowhere is said with the first past the second.
+///
+/// For a tool with its rim over the axis that is where `cos a * tan(a / 2)` is more than
+/// `goes` over its radius, `a` being how far round the tool the place is. That grows up to
+/// [`MOST_SLOWLY`] of the radius and falls from there on, so where it is enough is one
+/// stretch with that place in it, or nowhere. Of a rim a hair past the axis `g` is still
+/// nearly as much, from where it is far more than that hair: also from some place on. A rim
+/// so far past the axis that this place is after [`MOST_SLOWLY`] is taken as having no such
+/// stretch, and its places are gone through.
+///
+/// Both ends are places at which it was found to be so.
+fn evenly_at_the_axis(radius: f64, aside: f64, goes: f64) -> [f64; 2] {
+    let slowly = |off: f64| {
+        let half = (radius * radius - off * off).max(0.0).sqrt();
+        let gap = radius - half;
+        gap > 0.0 && gap >= 20.0 * (radius - aside) && half * gap > goes * off
+    };
+    let most = MOST_SLOWLY * radius;
+    if !slowly(most) {
+        return [f64::INFINITY, most];
+    }
+    // Between a place where it is so and one where it is not.
+    let end = |mut so: f64, mut not: f64| {
+        for _ in 0..40 {
+            let middle = (so + not) / 2.0;
+            *(if slowly(middle) { &mut so } else { &mut not }) = middle;
+        }
+        so
+    };
+    [end(most, 0.0), end(most, radius)]
 }
 
 /// The places from one up to another, sixteen at a time.

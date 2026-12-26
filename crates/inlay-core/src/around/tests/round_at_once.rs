@@ -82,6 +82,112 @@ at_once! {
     a_thick_bar_again: 3, 9;
 }
 
+/// A move along with the tip at the axis or next to it and the mill's rim about over the
+/// axis, on either side of it, the bar turning either way: as fast along as may still go at
+/// once, and faster. `beside` is how far of its radius the mill's middle is to the side.
+fn along_the_axis(chance: &mut Chance, at: &Stroke, radius: f64, beside: f64) -> Stroke {
+    let either = |chance: &mut Chance| if chance.next() < 0.5 { 1.0 } else { -1.0 };
+    let turns = chance.between(0.4, 3.0);
+    // How far along for each radian: at more than 0.255 of the radius its side changes too
+    // fast everywhere.
+    let goes = [0.0, chance.between(0.0, 0.02), chance.between(0.0, 0.3)][(chance.next() * 3.0) as usize] * radius;
+    let y = beside * radius * either(chance);
+    let z = [0.0, 0.0, 0.0, 1e-7, 1e-4, 0.003, 0.05, -1e-4][(chance.next() * 8.0) as usize];
+    let long = (goes * turns * std::f64::consts::TAU).min(9.0);
+    // Back and forth, so that it stays over the bar.
+    let x = if at.to[0] > 6.0 { at.to[0] - long } else { at.to[0] + long };
+    Stroke { from: [at.to[0], y, z], to: [x, y, z], turned: [at.turned[1], at.turned[1] + 360.0 * turns * either(chance)] }
+}
+
+/// How far of its radius a mill is to the side: over the axis by a little, at it, and past
+/// it, and mostly where its rim comes over the axis by a fiftieth to a twentieth of that.
+fn beside(chance: &mut Chance) -> f64 {
+    let all = [chance.between(0.95, 0.982), chance.between(0.95, 0.982), chance.between(0.9, 1.02), chance.between(0.999, 1.0), 1.0];
+    all[(chance.next() * all.len() as f64) as usize]
+}
+
+/// The same as [`agrees`] says, for a mill whose rim is about over the axis.
+fn agrees_at_the_axis(shape: Shape, diameter: f64, seed: u64) {
+    let mut chance = Chance(seed);
+    let r = shape.swept() / 2.0;
+    let tool = ToolProfile::flat(diameter);
+    let body = Body::whole(&tool);
+    let mut at_once = 0;
+    for list in 0..4 {
+        let mut stock = Around::uncut(shape, 12.0, [0.1, 0.17][list % 2]);
+        let mut plain = AsItWas::new(&stock);
+        let mut cutting = stock.cutting();
+        // Some of it is gone before, so that lines end near the axis and have gaps.
+        let from = chance.between(0.0, 12.0);
+        let mut stroke = Stroke { from: [from, 0.0, 0.3 * r], to: [from, 0.0, 0.3 * r], turned: [33.0, 33.0 + 400.0 * chance.next()] };
+        for k in 0..9 {
+            let what = format!("{shape:?}, a mill of {diameter}, list {list}, move {k}: {stroke:?}");
+            let places: Vec<(P3, f64)> = plain.stock.stamps(&stroke).collect();
+            at_once += usize::from(stroke.to[2] == 0.0 && Turning::of(&body, &places, r).is_some());
+            assert_eq!(cutting.cut(&tool, &stroke), plain.cut(&tool, &stroke), "{what}");
+            same_as(&cutting, &plain, |_| true, &what);
+            let aside = beside(&mut chance);
+            stroke = along_the_axis(&mut chance, &stroke, tool.radius, aside);
+        }
+    }
+    assert!(at_once > 4, "{at_once} moves");
+}
+
+macro_rules! at_the_axis {
+    ($($name:ident: $bar:expr, $diameter:expr, $seed:expr;)*) => { $(#[test] fn $name() { agrees_at_the_axis(BARS[$bar], $diameter, $seed); })* };
+}
+
+at_the_axis! {
+    a_rim_over_the_axis_of_a_thin_bar: 0, 1.0, 11;
+    a_rim_over_the_axis_of_a_thin_bar_of_a_wide_mill: 0, 12.0, 12;
+    a_rim_over_the_axis_of_a_bar_of_14: 1, 3.175, 13;
+    a_rim_over_the_axis_of_a_bar_of_14_of_a_wide_mill: 1, 12.0, 14;
+    a_rim_over_the_axis_of_a_flat_bar: 2, 6.0, 15;
+    a_rim_over_the_axis_of_a_flat_bar_of_a_wide_mill: 2, 12.0, 16;
+    a_rim_over_the_axis_of_a_thick_bar: 3, 6.0, 17;
+    a_rim_over_the_axis_of_a_thin_bar_again: 0, 1.0, 18;
+    a_rim_over_the_axis_of_a_thin_bar_of_a_wide_mill_again: 0, 12.0, 19;
+    a_rim_over_the_axis_of_a_bar_of_14_again: 1, 3.175, 20;
+    a_rim_over_the_axis_of_a_bar_of_14_of_a_wide_mill_again: 1, 12.0, 21;
+    a_rim_over_the_axis_of_a_flat_bar_again: 2, 6.0, 22;
+    a_rim_over_the_axis_of_a_flat_bar_of_a_wide_mill_again: 2, 12.0, 23;
+    a_rim_over_the_axis_of_a_thick_bar_again: 3, 6.0, 24;
+    a_rim_over_the_axis_of_a_thin_bar_once_more: 0, 1.0, 25;
+    a_rim_over_the_axis_of_a_thin_bar_of_a_wide_mill_once_more: 0, 12.0, 26;
+    a_rim_over_the_axis_of_a_bar_of_14_once_more: 1, 3.175, 27;
+    a_rim_over_the_axis_of_a_bar_of_14_of_a_wide_mill_once_more: 1, 12.0, 28;
+    a_rim_over_the_axis_of_a_flat_bar_once_more: 2, 6.0, 29;
+    a_rim_over_the_axis_of_a_flat_bar_of_a_wide_mill_once_more: 2, 12.0, 30;
+}
+
+/// What the stretches of places are found by: how a mill lies over a place along the bar
+/// goes one way as it comes nearer and the other way as it goes. At the axis, with its rim
+/// over it by a fiftieth to a twentieth of its radius, that was once not so.
+#[test]
+fn a_mill_lies_over_a_place_more_and_more_and_then_less_and_less() {
+    let mut chance = Chance(21);
+    let fresh = Around::uncut(BARS[1], 12.0, 0.17);
+    let (mut asked, mut met) = (0, [0; 5]);
+    for _ in 0..4000 {
+        let radius = [0.5, 1.5875, 3.0, 6.0][(chance.next() * 4.0) as usize];
+        let body = Body::whole(&ToolProfile::flat(2.0 * radius));
+        let aside = beside(&mut chance);
+        let stand = Stroke { from: [0.0; 3], to: [chance.between(0.0, 12.0), 0.0, 0.0], turned: [0.0; 2] };
+        let stroke = along_the_axis(&mut chance, &stand, radius, aside);
+        let places: Vec<(P3, f64)> = fresh.stamps(&stroke).collect();
+        let Some(turning) = Turning::of(&body, &places, 7.0) else { continue };
+        for _ in 0..8 {
+            let middle = chance.between(stroke.from[0].min(stroke.to[0]) - radius, stroke.from[0].max(stroke.to[0]) + radius);
+            let levels = turning.levels(middle);
+            let falls = levels.iter().zip(&levels[1..]).take_while(|(a, b)| a >= b).count();
+            assert!(levels[falls..].is_sorted(), "{radius}, {aside}, {stroke:?} at {middle}: {levels:?}");
+            asked += 1;
+            levels.iter().for_each(|level| met[*level] += 1);
+        }
+    }
+    assert!(asked > 10_000 && met.iter().all(|met| *met > 1000), "{asked}, {met:?}");
+}
+
 /// Whether a move that takes next to nothing took any is said as it was: of a hair less
 /// than counts, of a hair more, and of nothing.
 #[test]

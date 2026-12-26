@@ -287,3 +287,6 @@ fn under_block(stock: &Around, over: &Over, (tip, [ts, tc]): (P3, [f64; 2]), (ro
     }
     most
 }
+
+#[cfg(test)]
+pub(super) mod as_it_was;
