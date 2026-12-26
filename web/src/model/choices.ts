@@ -72,6 +72,13 @@ export function needsStockCheck(project: Pick<Project, "steps" | "design"> & Par
 }
 
 /**
+ * Whether a step's card, with its `own` file on it, points to the stock's list for the check against the part. Not where the file was
+ * itself shown out of the list (`fromList`), as every step's is where one turns the bar in its cuts: that card has the list's check.
+ */
+export const pointsToStockCheck = (project: Parameters<typeof needsStockCheck>[0], stepId: string, own: { fromList?: boolean } | undefined): boolean =>
+  !own?.fromList && needsStockCheck(project, stepId);
+
+/**
  * Where "see Stock, step by step" of a step's own card goes: the step's place in the worked-out list, found by its id; and whether the
  * stock has to be worked out first, as it is not, or is of another project than the one now.
  */

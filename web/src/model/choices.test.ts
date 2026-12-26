@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, Project, Step } from "../core/types";
-import { INLAYS_FOR_DRAWN, hasPart, inlaysGreyed, newJobHint, onlyPartShapes, needsStockCheck, stockAtActions, stockAtStep, stepNoteHead } from "./choices";
+import { INLAYS_FOR_DRAWN, hasPart, inlaysGreyed, newJobHint, onlyPartShapes, needsStockCheck, pointsToStockCheck, stockAtActions, stockAtStep, stepNoteHead } from "./choices";
 
 const region = (id: number, part = false) => ({ id, outer: [], holes: [], ...(part ? { feature: { model: 1, key: "k", kind: "area", floor: 1 } } : {}) });
 const drawing = (regions: ReturnType<typeof region>[], models = false) => ({ regions, ...(models ? { models: [{ id: 1 }] } : {}) }) as unknown as Design;
@@ -91,6 +91,14 @@ describe("which steps' own cards say they are not checked against the part", () 
     ]);
     expect(needsStockCheck(p, "lathe")).toBe(false);
     expect(needsStockCheck(p, "off")).toBe(false);
+  });
+
+  it("is not a step whose file was shown out of the list, which has the list's check on its card", () => {
+    const p = withPart([{ id: "over", regionIds: [2] }, { id: "clear", regionIds: [1] }]);
+    expect(pointsToStockCheck(p, "over", undefined)).toBe(true);
+    expect(pointsToStockCheck(p, "over", { fromList: false })).toBe(true);
+    expect(pointsToStockCheck(p, "over", { fromList: true })).toBe(false);
+    expect(pointsToStockCheck(p, "clear", {})).toBe(false);
   });
 
   it("is no step of a project without a part, nor one that is not there", () => {

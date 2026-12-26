@@ -17,7 +17,7 @@ import { fitAloneOnly, fitInList, fitRow, fitVerdict } from "../state/fitSays";
 import { LIST_HEADING, cardSays, listSays } from "../state/listSays";
 import { useStepSides } from "../state/useStepSides";
 import { ProgressLine, Spinner, useTask } from "./Progress";
-import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
+import { pointsToStockCheck, stockAtActions, stockAtStep } from "../model/choices";
 import { useWorkOut } from "./Timeline";
 import { hasRapid } from "../model/rapid";
 import { RapidAlert } from "./RapidAlert";
@@ -136,11 +136,11 @@ export function GenerateBar({ step, state }: { step: Step; state: OutputState })
 }
 
 /** Said once under a step's files, where its cut is one the stock's list holds against a part and this card does not: where to see it. */
-function NotCheckedHere({ step }: { step: Step }) {
+function NotCheckedHere({ step, own }: { step: Step; own: { fromList?: boolean } | undefined }) {
   const { project, timeline } = useApp();
   const dispatch = useDispatch();
   const { busy, workOut } = useWorkOut();
-  if (!needsStockCheck(project, step.id)) return null;
+  if (!pointsToStockCheck(project, step.id, own)) return null;
   const go = () => {
     const to = stockAtStep(timeline, project, step.id);
     if (to.work) {
@@ -199,7 +199,7 @@ export function Results({ step, state }: { step: Step; state: OutputState }) {
         ) : null;
       })}
 
-      <NotCheckedHere step={step} />
+      <NotCheckedHere step={step} own={mine.parts.pocket} />
 
       {step.task.type === "vcarve" && (mine.fit || mine.fitErrors.length > 0) && (
         <section className="card">
