@@ -1623,6 +1623,8 @@ the longer sentence is behind its "?", which can be tapped:
   nothing holds it at the end of the list.
 - "▲ Cut into by "Pocket 2": up to 0.2 mm": an operation with depths from the part took material
   from the part. That is a fault, and the file is still given.
+- "▲ Cut into by "Facing 1": up to 1.0 mm": a facing took material from the part. No facing is
+  meant to, so it is a fault too, and the file is still given.
 - "▲ Cut into, by no step known: up to 0.3 mm": the stock stands below the part where no
   step named accounts for it.
 - "▲ Overlaps "Wedge": 30.5 mm²", on both parts: they hold the same material seen from above.

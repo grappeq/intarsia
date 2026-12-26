@@ -24,6 +24,7 @@ import { sidesNotMade } from "./sidesNotMade";
 import { sidesOf } from "./undersideWaits";
 import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
+import { facedRow } from "./facedCard";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -177,6 +178,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toStep(tied.stepId),
     });
   }
+  if (part.faced && usable(part.faced.most) && !turned) faults.push(facedRow(part.faced, { names, quoted, toStep }, `${depth(part.faced.most)} mm`, where(part.faced)));
   // A cut standing at the end that no step named accounts for: where none is named, or where it is deeper than the worst of them.
   const standing = unaccountedCut(part, smallest);
   if (standing && !turned) {
@@ -276,17 +278,18 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
 }
 
 /**
- * The cut standing below a part at the end of the list that no step named accounts for: where neither a step tied to the model nor
- * a drawn step is named for it, or where it is deeper than the worst of them by the smallest difference said or more. Null where
+ * The cut standing below a part at the end of the list that no step named accounts for: where no step tied to the model, no Facing and
+ * no other drawn step is named for it, or where it is deeper than the worst of them by the smallest difference said or more. Null where
  * there is none. The card and an agent's answers both say it by this.
  */
 export function unaccountedCut(part: PartChecked, smallest: number): Found | null {
   const standing = part.end?.cutInto;
   if (!standing || !usable(standing.most)) return null;
   const tied = part.tied && usable(part.tied.most) ? part.tied.most : null;
+  const faced = part.faced && usable(part.faced.most) ? part.faced.most : null;
   const drawn = part.drawn && usable(part.drawn.most) ? part.drawn.most : null;
-  if (tied === null && drawn === null) return standing;
-  return standing.most >= Math.max(tied ?? 0, drawn ?? 0) + smallest ? standing : null;
+  if (tied === null && faced === null && drawn === null) return standing;
+  return standing.most >= Math.max(tied ?? 0, faced ?? 0, drawn ?? 0) + smallest ? standing : null;
 }
 
 /** What kind a shape is, for a hover. A wall other than the outline that is judged by the material beside it is a way through. */

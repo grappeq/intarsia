@@ -5,6 +5,7 @@
 
 import type { Found, Project, SideChecked, StockTimeline } from "../core/types";
 import { mmShort, sideLabel } from "./between";
+import { isFacing } from "./facedCard";
 import { cardOf, quoted, type CardLine } from "./partCard";
 import { coreAngle } from "./slant";
 
@@ -20,6 +21,7 @@ export interface SlantMark {
 /** The card's rows of a side that have a place, by the end of their key, and the finding each is of. */
 const ROWS: [string, (side: SideChecked) => Found | null | undefined][] = [
   ["tied", (side) => side.tied],
+  ["faced", (side) => side.faced],
   ["cut", (side) => side.end?.cutInto],
   ["drawn", (side) => side.drawn],
   ["left", (side) => side.end?.left],
@@ -66,8 +68,10 @@ export function slantMarks(timeline: { project: Project; result: StockTimeline |
       // Where a row of the card already marks the place, the step's own is the same cut.
       if (!cut || !at || here(at)) continue;
       const name = project.steps.find((s) => s.id === step.stepId)?.name;
+      const facing = isFacing(project, step.stepId);
+      const fault = step.tied || facing;
       const by = name !== undefined ? quoted(name) : step.tied ? "an operation with depths from the part" : "a step";
-      add(at, step.tied ? "check" : "plain", `${sideLabel(step.side.side, step.side.angle)} · ${step.tied ? "Cut into by" : "Cut as drawn by"} ${by}: up to ${mmShort(cut.most)} mm`);
+      add(at, fault ? "check" : "plain", `${sideLabel(step.side.side, step.side.angle)} · ${fault ? "Cut into by" : "Cut as drawn by"} ${by}: up to ${mmShort(cut.most)} mm`);
     }
   }
   return marks;

@@ -7,6 +7,7 @@ import type { Found, Joint, LeftBetween, PartChecked, ShortOf, SideChecked, Stil
 import type { CardLine, Go } from "./partCard";
 import { isEdgeFace } from "./shapeFaces";
 import { coreAngle } from "./slant";
+import { facedRow } from "./facedCard";
 import { placeWords, sideFace, splitLeft, type EdgeParts } from "./sideLeft";
 
 /** What the words of the rows need from the card: the steps' names, how a name and a depth are said, and where a click leads. */
@@ -14,7 +15,7 @@ export interface Say {
   names: ReadonlyMap<string, string>;
   quoted: (name: string, short?: boolean) => string;
   /** The cut into a part at the end of a side that no step named accounts for, or null. */
-  unaccounted: (part: Pick<PartChecked, "end" | "tied" | "drawn">) => Found | null;
+  unaccounted: (part: Pick<PartChecked, "end" | "tied" | "faced" | "drawn">) => Found | null;
   toStep: (stepId: string) => Go | undefined;
   toEnd: Go;
 }
@@ -108,8 +109,8 @@ export function leftBetweenRow(between: LeftBetween | undefined, say: Say): Card
 
 /**
  * The rows of what each side did to a part, a side only where it has something to say, its number at the start of the row: a cut into
- * by a step tied to the model (a fault), a cut no step named accounts for (a fault), a cut as drawn, material left, material left on
- * slopes. `faults` and `facts` are kept apart so that the card sets faults first. `between` is what stands between the sides: material
+ * by a step tied to the model (a fault), by a Facing (a fault), a cut no step named accounts for (a fault), a cut as drawn, material
+ * left, material left on slopes. `faults` and `facts` are kept apart so that the card sets faults first. `between` is what stands between the sides: material
  * left that is only that is not said again for a side. On a side with an edge up, `edge` makes the material left quiet while the part's
  * outline is not cut, and says apart what a drill's point left (`sideLeft.ts`). A side at a slant is named with its angle, and one
  * the core checked and found nothing on says so in a quiet row, as no row for all the sides is said of a list with a slant;
@@ -137,7 +138,9 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         go: say.toStep(tied.stepId),
       });
     }
-    const standing = say.unaccounted({ end: side.end ?? { left: null, leftSloped: null, cutInto: null }, tied: side.tied, drawn: side.drawn });
+    const faced = worst(side.faced);
+    if (faced) faults.push(facedRow(faced, say, `${mmShort(faced.most)} mm`, placeWords(faced.at, side.face, true, side.angle), { side: side.side, label, sideName: side.sideName }));
+    const standing = say.unaccounted({ end: side.end ?? { left: null, leftSloped: null, cutInto: null }, tied: side.tied, faced: side.faced, drawn: side.drawn });
     if (standing) {
       faults.push({
         key: `side${side.side}-cut`,
@@ -212,8 +215,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
  * it nor another side at the same angle is named as not checked. A side with no answer is not clean.
  */
 function cleanSlant(side: SideChecked, sides: readonly SideChecked[], unchecked: readonly number[]): boolean {
-  const { end, tied, drawn } = side;
-  if (!end || tied || drawn || end.left || end.leftSloped || end.cutInto) return false;
+  const { end, tied, faced, drawn } = side;
+  if (!end || tied || faced || drawn || end.left || end.leftSloped || end.cutInto) return false;
   return !sides.some((one) => one.face === null && one.angle === side.angle && (one.notChecked || unchecked.includes(one.side)));
 }
 

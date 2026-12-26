@@ -6,13 +6,15 @@ import { againstColour, againstColours, legendScale, type AgainstKind } from "..
 import { isPlainEdge } from "../model/features";
 import { isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
+import { unaccountedCut } from "../model/partCard";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
 import { isOnAxis } from "./axis";
 import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns, pageSaid, SLANT_MEANING } from "./between";
 import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
 import { sidesNotMade, type NotMade } from "../model/sidesNotMade";
-import { FACING_MEANING, facingSays, isFacing, unaccountedWithFacing } from "./facingInto";
+import { FACING_MEANING, facingSays } from "./facingInto";
+import { isFacing } from "../model/facedCard";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -259,7 +261,7 @@ function said(part: PartChecked, project: Project, smallest: number, notMade: No
   const { tiedRound, drawnRound } = part;
   if (roundUsable(tiedRound)) bits.push(`FAULT: a step tied to the model took ${roundSays(tiedRound)} (${stepName(tiedRound.stepId)})`);
   if (roundUsable(drawnRound)) bits.push(`a drawn step took ${roundSays(drawnRound)}, as drawn (${stepName(drawnRound.stepId)})`);
-  const standing = unaccountedWithFacing(part, smallest);
+  const standing = unaccountedCut(part, smallest);
   if (standing && cutWhileTurned(part)) bits.push(`seen from above the stock stands up to ${r3(standing.most)} mm below the part, which may be what was cut while the bar turned`);
   else if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
   if (part.leftBetween && usable(part.leftBetween.thickest)) bits.push(`FAULT: ${leftBetweenSays(part.leftBetween)}, joining the part to the stock (the file is still given)`);
@@ -290,7 +292,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
         return { model: part.model, name: modelName(result, project, part.model), checked: false, why: whyKind(part.why) ?? "unchecked", says: part.unchecked };
       }
       const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(part.model));
-      const standing = unaccountedWithFacing(part, smallest);
+      const standing = unaccountedCut(part, smallest);
       const notMade = notMadeOf(result, project, part);
       return {
         model: part.model,
