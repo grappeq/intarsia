@@ -380,8 +380,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
 - **A bar on the 4th axis with no height measured, what is left.** Built 2026-12-26
   ([design/axis-height-plan.md](design/axis-height-plan.md)): no height of the axis is
   typed or checked.
-  - The owner has not answered the mockup of the line before a run about Soft Limits: the
-    wording is theirs to change.
+  - The owner has not answered the mockup of the 4th axis's settings card and of the line
+    before a run about Soft Limits: the wording is theirs to change.
   - That line says the machine "then stops before a height it cannot reach": read in the
     firmware's code, not tried.
   - Soft Limits is on in the owner's Controller (the owner, 2026-12-26). Not tried on the
