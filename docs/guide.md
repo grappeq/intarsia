@@ -1958,7 +1958,7 @@ longest and widest bar and A's rate the maker's. Confirm them on yours.
 - **The spindle**: **Collet, across** and **Collet's bottom below the housing** (the same two sizes
   as under **Collet**), and the **Housing, from the tool's middle** to the left and to the right,
   seen from the front.
-- **Heights and the back**.
+- **The back**.
 
 No height of the axis is typed: the Controller's Z probe on the module puts Z0 on the axis, and
 the machine measures each tool.

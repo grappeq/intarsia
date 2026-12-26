@@ -4,7 +4,7 @@ The 4th axis holds a bar in a chuck and turns it under the tool. To keep the too
 collet and the spindle's housing clear of what holds the bar, the app needs the sizes on
 this page. They are typed in **Settings, Machine, 4th axis**.
 
-Every size has a default, though with the jaws removed what each chuck sweeps is to be
+Every size a file needs has a default, though with the jaws removed what each chuck sweeps is to be
 typed. The defaults are the Carvera Air's with its K02-50 chuck. Most were measured on one
 machine, so **confirm the exact sizes on your own machine**. A caliper and a rule do for all
 but the jaws' tips from X0 and how far each step
@@ -88,7 +88,7 @@ the sweeps. They come back if you remove the jaws again before leaving Settings.
 | Collet's bottom below the housing | 20 | From the underside of the housing down to the flat bottom of the collet, where the tool comes out. The same size as **Collet height** | Measured |
 | Housing, from the tool's middle (left and right) | 35 and 45 | How far the housing reaches from the tool's middle to each side, seen from the front of the machine. Left is towards the first chuck. With **Housing width** typed under **Collet**, a side not typed is half of it | Measured |
 
-## Heights and the back
+## The back
 
 ![The back, seen from above](pictures/axis-back.svg)
 
