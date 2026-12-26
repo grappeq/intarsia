@@ -72,6 +72,59 @@ pub(super) fn stem(part: &OnTheAxis, neck: f64, widest: f64) -> [f64; 2] {
     [comes_to(&part.outline, stem, false).unwrap_or(low_end), stem]
 }
 
+/// How far along the bar the mills of a profile go: all that is known of it without the
+/// part's outline.
+pub(super) struct Reaches {
+    /// As [`Limits::middles`].
+    pub(super) middles: Vec<[f64; 2]>,
+    /// Whether a mill has room beside the part at a held far end, so that a neck is cut
+    /// there, and by how much the nearest has none.
+    pub(super) beside: bool,
+    short: f64,
+    /// As far as an edge goes past the part's held end: a slot for the neck.
+    pub(super) slot: f64,
+    /// Whether all the bar past the part is turned away.
+    pub(super) free: bool,
+    /// Why a mill does not fit in the stretch.
+    pub(super) errors: Vec<String>,
+}
+
+impl Reaches {
+    /// Of the stretch from `from` to `to` along the bar of a part that ends at `ends`,
+    /// or why where the mills may be is not known.
+    pub(super) fn of(project: &Project, task: &Lathe, [low_end, high_end]: [f64; 2], [from, to]: [f64; 2], mills: &[&Tool]) -> Result<Reaches, Vec<String>> {
+        let [long, ..] = crate::views::size_of(project);
+        let widest = mills.iter().map(|mill| mill.diameter).fold(0.0, f64::max);
+        let at_the_low = from - low_end < SAME_PLACE;
+        let at_the_high = at_the_end(to, high_end);
+        let held = far_end_held(project);
+        let slot = high_end + task.allowance + SLOT * widest;
+        let mut out = Reaches { middles: Vec::new(), beside: false, short: f64::INFINITY, slot, free: at_the_high && !held, errors: Vec::new() };
+        for mill in mills {
+            let radius = mill.diameter / 2.0;
+            let walls = off_the_ends(project, mill).map_err(|why| vec![why])?;
+            // Past the part's low end one width of the mill at the most.
+            let low = if at_the_low { from - radius + SAME_PLACE } else { from + radius }.max(walls[0]);
+            let wanted = match (at_the_high, held) {
+                (false, _) => to - radius,
+                (true, false) => long.max(high_end) + radius + AIR,
+                (true, true) => slot - radius,
+            };
+            let high = wanted.min(walls[1]);
+            if at_the_high && held {
+                let beside = high_end + task.allowance + radius;
+                out.beside |= high >= beside;
+                out.short = out.short.min(beside - high);
+            }
+            if high < low {
+                out.errors.push(format!("The stretch is {} mm long, and \"{}\" is {} mm wide: it does not fit in it. Take a longer stretch or a narrower mill.", num(((to - from) * 100.0).round() / 100.0), mill.name, num(mill.diameter)));
+            }
+            out.middles.push([low, high]);
+        }
+        Ok(out)
+    }
+}
+
 impl Limits {
     /// Of the stretch from `from` to `to` along the bar, turned with `mills`, in a
     /// bar that sweeps `sweeps` from its axis; or why it is not turned.
@@ -79,7 +132,6 @@ impl Limits {
         let [long, ..] = crate::views::size_of(project);
         let widest = mills.iter().map(|mill| mill.diameter).fold(0.0, f64::max);
         let [low_end, high_end] = part.ends;
-        let at_the_low = from - low_end < SAME_PLACE;
         let at_the_high = at_the_end(to, high_end);
         let held = far_end_held(project);
 
@@ -99,66 +151,23 @@ impl Limits {
         let narrowest = mills.iter().map(|mill| mill.diameter).fold(f64::INFINITY, f64::min);
         let finished = [from.max(low_end), if at_the_high { high_end + narrowest / 2.0 } else { to }];
 
-        let mut errors = Vec::new();
-        let mut middles = Vec::new();
-        // As far as an edge goes past the part's held end: a slot for the neck.
-        let slot = high_end + task.allowance + SLOT * widest;
-        let mut neck_cut = false;
-        let mut short = f64::INFINITY;
-        for mill in mills {
-            let radius = mill.diameter / 2.0;
-            let walls = off_the_ends(project, mill).map_err(|why| vec![why])?;
-            // Past the part's low end one width of the mill at the most.
-            let low = if at_the_low { from - radius + SAME_PLACE } else { from + radius }.max(walls[0]);
-            let wanted = match (at_the_high, held) {
-                (false, _) => to - radius,
-                (true, false) => long.max(high_end) + radius + AIR,
-                (true, true) => slot - radius,
-            };
-            let high = wanted.min(walls[1]);
-            if at_the_high && held {
-                let beside = high_end + task.allowance + radius;
-                neck_cut |= high >= beside;
-                short = short.min(beside - high);
-            }
-            if high < low {
-                errors.push(format!("The stretch is {} mm long, and \"{}\" is {} mm wide: it does not fit in it. Take a longer stretch or a narrower mill.", num(((to - from) * 100.0).round() / 100.0), mill.name, num(mill.diameter)));
-            }
-            middles.push([low, high]);
-        }
-        let free = (at_the_high && !held).then_some(high_end);
-        errors.extend(in_the_way(project, placed, &middles, mills, free.is_some()));
+        let Reaches { middles, beside, short, slot, free, mut errors } = Reaches::of(project, task, part.ends, [from, to], mills)?;
+        errors.extend(in_the_way(project, placed, &middles, mills, free));
         if !errors.is_empty() {
             return Err(errors);
         }
+        let free = free.then_some(high_end);
         let mut said = Vec::new();
-        if at_the_high && held && !neck_cut {
+        if at_the_high && held && !beside {
             said.push(format!("No neck is cut at the far end of \"{}\": what holds the bar there is {} mm too near for a mill beside the part. The bar stays as thick there as it is.", placed.name, up(short)));
         }
         Ok(Limits { skin, fine, finished, bar: Outline::bar(0.0, long, sweeps), long, middles, free, neck: stays.map(|from| Neck { from, to: slot, across: task.neck }), said })
     }
 }
 
-/// The neck that the profile `task` leaves at a held far end, up to where the slot it
-/// is cut in ends; None where it cuts none there. Said without the part's triangles:
-/// of a part turned off the square by the box round it.
-pub(in super::super) fn far_neck(project: &Project, task: &Lathe) -> Option<Neck> {
-    let placed = project.design.as_ref()?.models.iter().find(|placed| placed.id == task.model)?;
-    let [low, _, high, _] = placed.bounds();
-    let [_, to] = super::stretch(task, [low, high]).ok()?;
-    let sweeps = crate::axis::InFile::of(project).ok()??.sweeps();
-    if !far_end_held(project) || !at_the_end(to, high) || task.neck >= 2.0 * sweeps {
-        return None;
-    }
-    let mills: Vec<&Tool> = task.clearing_tool_ids.iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == *id)).collect();
-    let fits = |mill: &&Tool| off_the_ends(project, mill).is_ok_and(|walls| walls[1] >= high + task.allowance + mill.diameter / 2.0);
-    let widest = mills.iter().map(|mill| mill.diameter).fold(0.0, f64::max);
-    mills.iter().any(fits).then_some(Neck { from: high, to: high + task.allowance + SLOT * widest, across: task.neck })
-}
-
 /// The other parts of the bar that the mills would cut, going so far along it: all
 /// that stands there is turned away, all the way round.
-fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f64; 2]], mills: &[&Tool], free: bool) -> Vec<String> {
+pub(super) fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f64; 2]], mills: &[&Tool], free: bool) -> Vec<String> {
     let reach = middles.iter().zip(mills).fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], ([from, to], mill)| {
         let radius = mill.diameter / 2.0;
         [low.min(from - radius), if free { f64::INFINITY } else { high.max(to + radius) }]

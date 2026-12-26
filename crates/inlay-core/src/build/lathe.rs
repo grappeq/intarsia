@@ -11,8 +11,7 @@ mod rough;
 mod standing;
 
 pub use self::standing::LeftStanding;
-pub(super) use self::above::bar_ends;
-pub(super) use self::limits::far_neck;
+pub(super) use self::above::{bar_ends, far_necks, standing, FarNeck, Profile};
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;
@@ -166,9 +165,12 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     left_standing.extend(covered(project, index, task, part).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
     left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
     warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
-    let mut lefts = above::left_by(project, index, parts, turned.sweeps());
+    let others: Vec<(u32, OnTheAxis)> = project.design.iter().flat_map(|design| &design.models).filter(|other| other.id != placed.id).filter_map(|other| Some((other.id, OnTheAxis::of(project, parts.of(other)?.triangles())?))).collect();
+    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.iter().find(|(other, _)| *other == id).map(|(_, part)| part) };
+    let profiles = standing(project, index, &at_hand);
+    let mut lefts = above::left_by(project, &profiles, &at_hand, turned.sweeps());
     lefts.push(left);
-    let ends = bar_ends(project, index, (placed.id, part.ends)).min(limits.free.unwrap_or(f64::INFINITY));
+    let ends = bar_ends(project, &profiles).min(limits.free.unwrap_or(f64::INFINITY));
     warnings.extend(sticks_out(project, limits.free.map(|_| placed.name.as_str()), &lefts, ends));
     turned.built(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means })
 }

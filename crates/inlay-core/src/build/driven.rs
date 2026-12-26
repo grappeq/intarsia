@@ -3,16 +3,30 @@
 //! does. Asked of the moves of the step's own file, whatever it cuts: a part's
 //! shapes, drawn ones, a facing or a profile.
 //!
-//! - **Past the slot of a parting off** the step is refused. One that cut the bar
-//!   right through leaves nothing to drive it: that is refused before there is a file
-//!   (`turning_tasks::parted_off`).
-//! - **Past the neck a lathe profile leaves** at a held far end it is said how thick
-//!   that is, and no more: it may have been set thick for this.
+//! - **Past the slot of a parting off**, and into the neck in it, the step is refused.
+//!   One that cut the bar right through leaves nothing to drive it: that is refused
+//!   before there is a file (`turning_tasks::parted_off`).
+//! - **Past the neck a lathe profile leaves** at a held far end, and into it, it is said
+//!   how thick that is, and no more: it may have been set thick for this. Of the necks
+//!   that several profiles of one part leave the thinnest is said. A profile of the same
+//!   part cuts its own there and is told nothing.
+//! - **Over the slot and above the neck** there is no material, and a cut there is none.
+//!
+//! What a cut takes is what the tool sweeps from its underside up, as wide as it is at
+//! each height: a V bit counts with its flank and not with its full width. The bar past
+//! a neck is taken as wide as it was, for how far it was turned down is not known here.
 
-use super::lathe::far_neck;
-use super::turning_tasks::{part_of, SAME_PLACE};
+use super::lathe::{far_necks, hundredth, FarNeck};
+use super::part_off::SLOT;
+use super::turning_tasks::{part_of, PartOff, SAME_PLACE};
 use super::{num, Built};
+use crate::gcode::Segment;
 use crate::project::{Project, Task};
+
+/// How high a slice of a tapered tool is, mm: it counts as wide as at its top.
+const SLICE: f64 = 0.02;
+/// How near the lowest place of a move is looked for, mm along it.
+const FOUND: f64 = 0.001;
 
 /// The file `built` of step `index`, with what is to be said of it, or why it is not
 /// given.
@@ -21,26 +35,142 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built) -> Resu
     if !above().any(|above| above.task.cuts_while_turning()) {
         return Ok(built);
     }
-    let reaches = furthest_cut(&built);
-    let past = |x: f64| reaches > x + SAME_PLACE;
-    let parted = above().find_map(|above| match &above.task {
-        Task::PartOff(off) => part_of(project, off.model).filter(|part| past(part.bounds()[0])).map(|_| above),
-        _ => None,
-    });
-    if let Some(parted) = parted {
-        return Err(vec![format!("\"{}\" above leaves only a neck to drive the bar past its slot, and this step cuts there: move this step above it.", parted.name)]);
-    }
+    let sweeps = crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps());
+    let cuts = Cuts { axis: [built.stock.height / 2.0, -built.stock.thickness / 2.0], built: &built };
     for above in above() {
-        let Task::Lathe(lathe) = &above.task else { continue };
-        let Some(neck) = far_neck(project, lathe).filter(|neck| past(neck.to)) else { continue };
-        built.warnings.push(format!("This step cuts past the neck that \"{}\" above leaves, {} mm thick at {} mm from the bar's end in the chuck: only that neck drives the bar there. Move this step above it.", above.name, num(neck.across), super::lathe::hundredth(neck.from)));
+        let Task::PartOff(off) = &above.task else { continue };
+        let Some([from, low]) = slot(project, off) else { continue };
+        let there = if cuts.come_into([low, f64::INFINITY], sweeps) {
+            "cuts there"
+        } else if cuts.come_into([from, low], off.neck / 2.0) {
+            "cuts into it"
+        } else {
+            continue;
+        };
+        return Err(vec![format!("\"{}\" above leaves only a neck to drive the bar past its slot, and this step {there}: move this step above it.", above.name)]);
     }
+
+    let own = match &project.steps[index].task {
+        Task::Lathe(lathe) => Some(lathe.model),
+        _ => None,
+    };
+    let mut necks: Vec<FarNeck> = far_necks(project, index).into_iter().filter(|neck| Some(neck.model) != own).collect();
+    let mut said = Vec::new();
+    while let Some(first) = necks.first() {
+        let model = first.model;
+        let (mut of_one, others): (Vec<FarNeck>, Vec<FarNeck>) = necks.into_iter().partition(|neck| neck.model == model);
+        necks = others;
+        of_one.sort_by(|a, b| a.neck.across.total_cmp(&b.neck.across).then(b.neck.to.total_cmp(&a.neck.to)));
+        let (name, thin) = (of_one[0].name, of_one[0].neck);
+        // Past the thinnest the bar stands as thick as a wider slot left it, then whole.
+        let mut end = thin.to;
+        let mut past = false;
+        for FarNeck { neck, .. } in &of_one[1..] {
+            if neck.to > end {
+                past |= cuts.come_into([end, neck.to], neck.across / 2.0);
+                end = neck.to;
+            }
+        }
+        let (across, from) = (num(thin.across), hundredth(thin.from));
+        if cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
+            said.push(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar past it. Move this step above it."));
+        } else if past || cuts.come_into([end, f64::INFINITY], sweeps) {
+            said.push(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar there. Move this step above it."));
+        }
+    }
+    built.warnings.extend(said);
     Ok(built)
 }
 
-/// How far along the bar an edge of a tool comes on a cut of the file.
-fn furthest_cut(built: &Built) -> f64 {
-    let radius = |number: u32| built.program.tools.iter().find(|tool| tool.number == number).map_or(0.0, |tool| tool.tool.diameter / 2.0);
-    let cuts = built.interpreted.segments.iter().filter(|s| !s.rapid);
-    cuts.map(|s| s.from[0].max(s.to[0]) + radius(s.tool)).fold(f64::NEG_INFINITY, f64::max)
+/// From where to where along the bar the slot of a parting off is; None of one whose
+/// part is not in the drawing. Said without the part's triangles: of a part turned off
+/// the square by the box round it.
+pub(super) fn slot(project: &Project, off: &PartOff) -> Option<[f64; 2]> {
+    let low = part_of(project, off.model)?.bounds()[0];
+    let mill = project.tools.iter().find(|tool| Some(&tool.id) == off.tool_id.as_ref());
+    Some([low - SLOT * mill.map_or(0.0, |mill| mill.diameter), low])
+}
+
+/// The cuts of a file, with the Y and the Z of the bar's axis in it.
+pub(super) struct Cuts<'a> {
+    pub(super) axis: [f64; 2],
+    pub(super) built: &'a Built,
+}
+
+impl Cuts<'_> {
+    /// Whether a cut comes nearer the axis than `radius` anywhere from `from` to `to`
+    /// along the bar, at any angle of it.
+    pub(super) fn come_into(&self, [from, to]: [f64; 2], radius: f64) -> bool {
+        let over = [from + SAME_PLACE, to - SAME_PLACE];
+        let radius = radius - SAME_PLACE;
+        over[0] < over[1] && self.built.interpreted.segments.iter().filter(|s| !s.rapid).any(|s| self.comes_into(s, over, radius))
+    }
+
+    fn comes_into(&self, s: &Segment, over: [f64; 2], radius: f64) -> bool {
+        let [y, z] = self.axis;
+        let ends = [s.from, s.to].map(|p| [p[0], p[1] - y, p[2] - z]);
+        // Of the tool, what is higher than that over its tip is clear of it.
+        let high = radius - ends[0][2].min(ends[1][2]);
+        if high <= 0.0 {
+            return false;
+        }
+        let Some(tool) = self.built.program.tools.iter().find(|tool| tool.number == s.tool) else { return true };
+        let profile = tool.tool.profile();
+        let widest = profile.radius_at(high);
+        if ends[0][0].max(ends[1][0]) + widest <= over[0] || ends[0][0].min(ends[1][0]) - widest >= over[1] {
+            return false;
+        }
+        // The tool in slices, each a flat end mill of its own.
+        let tapers = high.min(profile.height(profile.radius).unwrap_or(0.0));
+        let slices = (tapers / SLICE).ceil().max(1.0) as usize;
+        (0..slices).any(|k| {
+            let up = k as f64 * SLICE;
+            let wide = profile.radius_at(up + SLICE);
+            nearest(ends.map(|[x, y, z]| [x, y, z + up]), over, wide).is_some_and(|near| near < radius)
+        })
+    }
+}
+
+/// How near the axis a flat end mill, `wide` from its middle to its edge, comes over a
+/// stretch of the bar as it goes from one place to another, both counted from the axis.
+/// None where it is not over it.
+fn nearest([a, b]: [[f64; 3]; 2], over: [f64; 2], wide: f64) -> Option<f64> {
+    let at = |t: f64| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t);
+    // The part of the way on which it is over the stretch.
+    let (mut from, mut to) = (0.0, 1.0);
+    let along = b[0] - a[0];
+    for (limit, way) in [(over[0] - wide, 1.0), (over[1] + wide, -1.0)] {
+        // Where way * (x - limit) is above 0.
+        let (is, grows) = (way * (a[0] - limit), way * along);
+        if grows == 0.0 {
+            if is <= 0.0 {
+                return None;
+            }
+        } else if grows > 0.0 {
+            from = f64::max(from, -is / grows);
+        } else {
+            to = f64::min(to, -is / grows);
+        }
+    }
+    if from > to {
+        return None;
+    }
+    let near = |t: f64| {
+        let [x, y, z] = at(t);
+        let beside = (over[0] - x).max(x - over[1]).max(0.0);
+        let half = (wide * wide - beside * beside).max(0.0).sqrt();
+        (y.abs() - half).max(0.0).hypot(z.max(0.0))
+    };
+    // It bows down between the ends of the way at the most: its lowest is closed in on.
+    let least = near(from).min(near(to));
+    let long = (0..3).map(|k| (b[k] - a[k]).powi(2)).sum::<f64>().sqrt();
+    while (to - from) * long > FOUND {
+        let third = (to - from) / 3.0;
+        if near(from + third) <= near(to - third) {
+            to -= third;
+        } else {
+            from += third;
+        }
+    }
+    Some(least.min(near((from + to) / 2.0)))
 }

@@ -22,13 +22,14 @@ use super::super::part_off::SLOT;
 use super::super::turned_path::{thousandth_up, TurnedPath};
 use super::super::turning_tasks::{OnTheAxis, PartOff, SAME_PLACE};
 use super::super::{num, Means, Neck};
+use super::above::Profile;
 use super::along::Along;
 use super::finish::Finish;
 use super::limits::{comes_to, stem, Limits, FAR};
 use super::rough::{joined, Rough, BEFORE, SKIN};
 use super::standing::{covered, left_standing, LeftStanding};
 use crate::lathe::{FlatMill, Heights, Outline};
-use crate::project::{PlacedModel, Project, Task};
+use crate::project::{PlacedModel, Project};
 use crate::tools::{CuttingSettings, Tool};
 
 /// Left on the part for its finish as the slot goes down, mm, and no more of the
@@ -64,23 +65,20 @@ pub(in super::super) fn means(task: &PartOff, part: &OnTheAxis, mill: &Tool) -> 
     Means { to_the_axis: Some([far - SAME_PLACE, near + SAME_PLACE]), through: Some([slot, meets(part, THROUGH)]), neck: None }
 }
 
-/// The stems that the lathe profiles above step `index` leave at the low end of `part`,
-/// each by the name of its step: [`stem`], and how thick it is across.
-fn stems<'a>(project: &'a Project, index: usize, task: &'a PartOff, part: &'a OnTheAxis) -> impl Iterator<Item = (&'a str, [f64; 2])> {
-    let width = |id: &String| project.tools.iter().find(|tool| tool.id == *id).map_or(0.0, |tool| tool.diameter);
-    project.steps[..index].iter().filter(|above| !project.is_suppressed(above)).filter_map(move |above| match &above.task {
-        Task::Lathe(lathe) if lathe.model == task.model && lathe.from.unwrap_or(0.0) < SAME_PLACE => {
-            let [to, radius] = stem(part, lathe.neck, lathe.clearing_tool_ids.iter().map(width).fold(0.0, f64::max));
-            Some((above.name.as_str(), [to, 2.0 * radius]))
-        }
-        _ => None,
+/// The stems that the `profiles` above the step leave at the low end of `part`, each by
+/// the name of its step: [`stem`], and how thick it is across.
+fn stems<'a>(profiles: &'a [Profile], task: &'a PartOff, part: &'a OnTheAxis) -> impl Iterator<Item = (&'a str, [f64; 2])> {
+    let own = profiles.iter().filter(|above| above.task.model == task.model && above.task.from.unwrap_or(0.0) < SAME_PLACE);
+    own.map(|above| {
+        let [to, radius] = stem(part, above.task.neck, above.widest());
+        (above.name, [to, 2.0 * radius])
     })
 }
 
 /// Why the neck cannot be as thick as asked: a lathe profile above leaves the bar
 /// thinner there. In words.
-pub(in super::super) fn thinner_already(project: &Project, index: usize, task: &PartOff, part: &OnTheAxis) -> Option<String> {
-    let (name, [_, thick]) = stems(project, index, task, part).reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
+pub(in super::super) fn thinner_already(profiles: &[Profile], task: &PartOff, part: &OnTheAxis) -> Option<String> {
+    let (name, [_, thick]) = stems(profiles, task, part).reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
     (task.neck > thick + SAME_PLACE).then(|| {
         // To a hundredth, down: as thick can be left.
         let most = num((thick * 100.0 + 1e-6).floor() / 100.0);
@@ -88,12 +86,12 @@ pub(in super::super) fn thinner_already(project: &Project, index: usize, task: &
     })
 }
 
-/// How far along the bar step `index` finishes the low end of `part` with `mill`: as
-/// far as the stem reaches that a profile above it left there, or one with this mill
+/// How far along the bar the step finishes the low end of `part` with `mill`: as far as
+/// the stem reaches that one of the `profiles` above it left there, or one with this mill
 /// would. The part's end itself where no stem reaches over it.
-pub(in super::super) fn finishes_to(project: &Project, index: usize, task: &PartOff, part: &OnTheAxis, mill: &Tool) -> f64 {
+pub(in super::super) fn finishes_to(profiles: &[Profile], task: &PartOff, part: &OnTheAxis, mill: &Tool) -> f64 {
     let own = stem(part, task.neck, mill.diameter)[0];
-    stems(project, index, task, part).map(|(_, [to, _])| to).chain([own]).fold(part.ends[0], f64::max)
+    stems(profiles, task, part).map(|(_, [to, _])| to).chain([own]).fold(part.ends[0], f64::max)
 }
 
 /// Where along the bar a neck `across` wide meets the part.

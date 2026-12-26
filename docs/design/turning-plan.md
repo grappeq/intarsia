@@ -996,12 +996,23 @@ sticks out (`build/lathe/above.rs`).
 - **After a cut right through** every step below that cuts is refused, wherever it cuts: the piece
   past the slot is loose.
 - **After a parting off with a neck** a step below that cuts past the part's low end is refused,
-  whatever it cuts: another part, a flat, a hole, a drawn shape, a facing. It is read from the moves
-  of the step's own file, with the tool's radius. Nearer the chuck it is allowed.
+  whatever it cuts: another part, a flat, a hole, a drawn shape, a facing. So is one that comes into
+  the neck itself, over the slot and nearer the axis than the neck's radius, at any angle of the bar.
+  Nearer the chuck, and over the slot above the neck, it is allowed.
 - **Past the neck of a profile** at a held far end a step below is warned, not refused, with the
-  profile's name and how thick the neck is. Past is past the slot the neck is cut in, so work on the
-  part itself up to its end says nothing. Only where a neck is cut: not where what holds the bar leaves
-  no room for a mill, nor where the neck is as thick as the bar.
+  profile's name and how thick the neck is, and one that comes into the neck is told that it does.
+  Past is past the slot the neck is cut in, so work on the part itself up to its end says nothing.
+  Only where a neck is cut: not where what holds the bar leaves no room for a mill, nor where the
+  neck is as thick as the bar.
+- **Several profiles of one part** give one warning, of the thinnest neck. A profile of the same part
+  is told nothing of it: it cuts its own there, and with a wider mill a wider slot.
+- **It is read from the moves** of the step's own file. A tool counts as wide as it is at each height
+  over its tip, a V bit, a ball and a rounding bit too, in slices of 0.02 mm, each as wide as at its
+  top. Past the slot the bar is taken as wide as it was: how far it was turned down is not counted.
+- **A refused profile turned nothing**: no neck, no stem, and the bar past its part still stands.
+  Whether one gives a file is asked in one place (`build/lathe/above.rs`), without making its moves.
+  What only a part's triangles say, as that nothing of it is round, is known where they are at hand:
+  not to a parting off of another part, nor to a step that turns nothing.
 
 **What the page is given as built** (8b-6, the part of it done):
 

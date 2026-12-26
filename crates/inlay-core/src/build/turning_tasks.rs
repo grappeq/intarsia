@@ -22,7 +22,7 @@ use super::{checked_tool, lathe, num, part_off, Built, Part};
 use crate::lathe::Outline;
 use crate::model::Triangle;
 use crate::parts::Parts;
-use crate::project::{PlacedModel, Project, Step, Task};
+use crate::project::{PlacedModel, Project, Side, Step, Task};
 use crate::tools::{Tool, ToolKind};
 
 /// A part's outline turned with flat end mills, roughed and finished.
@@ -168,9 +168,8 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
         let Some(placed) = part_of(project, id) else { return Some(NO_PART.to_string()) };
         // Turned off the square, the box round its box is not where the part
         // ends: that is asked with its triangles alone.
-        let quarters = placed.turn / 90.0;
         let [x0, _, x1, _] = placed.bounds();
-        let ends = ((quarters - quarters.round()).abs() < 1e-9).then_some([x0, x1]);
+        let ends = square(placed).then_some([x0, x1]);
         all.extend(match &step.task {
             Task::Lathe(task) => lathe::refusals(project, task, ends),
             Task::PartOff(task) => part_off::refusals(project, task, ends),
@@ -183,14 +182,15 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
 /// What the file of a step hangs on besides its own step: every step above it that
 /// turns the bar in its cuts, by what it leaves to drive the bar ([`super::driven`]),
 /// how far the bar then sticks out, and the stem that a parting off finishes and holds
-/// its neck against. Of a lathe profile also whether its part is parted off below.
+/// its neck against: all of that step, for its rows and its material say whether it gives
+/// a file ([`lathe::standing`]). Of a lathe profile also whether its part is parted off below.
 pub(crate) fn key(project: &Project, index: usize) -> String {
     let step = &project.steps[index];
     if !step.task.cuts() {
         return String::new();
     }
     let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above) && above.task.cuts_while_turning());
-    let after: String = above.map(|above| format!("|after {:?} {}", above.name, serde_json::to_string(&above.task).unwrap_or_default())).collect();
+    let after: String = above.map(|above| format!("|after {}", serde_json::to_string(above).unwrap_or_default())).collect();
     let below = matches!(&step.task, Task::Lathe(task) if parted_below(project, index, task.model));
     after + if below { "|parted off below" } else { "" }
 }
@@ -216,6 +216,13 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) 
         Task::PartOff(task) => part_off::built(project, index, task, placed, &part),
         _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
     }
+}
+
+/// Whether a part is turned in its place by whole quarters, so that the box round its box
+/// ends where the part does.
+pub(super) fn square(placed: &PlacedModel) -> bool {
+    let quarters = placed.turn / 90.0;
+    (quarters - quarters.round()).abs() < 1e-9
 }
 
 pub(super) fn part_of(project: &Project, id: u32) -> Option<&PlacedModel> {
@@ -285,12 +292,14 @@ fn cuts_part(project: &Project, step: &Step, placed: &PlacedModel) -> bool {
     if held().any(|region| region.feature.as_ref().is_some_and(|feature| feature.model == placed.id)) {
         return true;
     }
-    // A contour and a chamfer run beside their shapes, and a facing covers the
-    // rectangle round all of its shapes and goes past it.
-    let wide = step.tool_ids().iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == **id)).map(|tool| tool.diameter).fold(0.0, f64::max);
+    // A facing covers the rectangle round all of its shapes and goes past it, and a
+    // contour with an end mill runs beside its shapes. A tapered tool is as wide as the
+    // depth makes it: how far it reaches is read off the moves ([`super::driven`]).
+    let mills = step.tool_ids().iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == **id)).filter(|tool| tool.kind == ToolKind::FlatEnd).map(|tool| tool.diameter).fold(0.0, f64::max);
     let (past, as_one) = match step.task {
-        Task::Facing { .. } => (super::facing_margin(project, step) + super::facing::facing_past(&step.task) + wide, true),
-        Task::Contour { .. } | Task::Chamfer { .. } => (wide, false),
+        Task::Facing { .. } => (super::facing_margin(project, step) + super::facing::facing_past(&step.task) + mills, true),
+        Task::Contour { side: Side::Outside, .. } => (mills, false),
+        Task::Contour { side: Side::On, .. } => (mills / 2.0, false),
         _ => (0.0, false),
     };
     let along = |id: u32| {
