@@ -113,13 +113,19 @@ impl Frames {
     /// is left without the points that add nothing to its shape.
     pub(super) fn as_written(&self, moves: &[Move]) -> Vec<Move> {
         let ends = self.zeros.iter().skip(1).map(|(at, _)| *at).chain([moves.len()]);
-        self.zeros
-            .iter()
-            .zip(ends)
-            .flat_map(|((from, origin), to)| {
-                measured_from(&thin(&fit_arcs_in_a_file(&moves[*from..to], ARC_FIT_TOLERANCE), THIN_TOLERANCE), *origin)
-            })
-            .collect()
+        let mut written: Vec<Move> = Vec::new();
+        for ((from, origin), to) in self.zeros.iter().zip(ends) {
+            // No more than two copies of the moves at once.
+            let mut stretch = fit_arcs_in_a_file(&moves[*from..to], ARC_FIT_TOLERANCE);
+            stretch = thin(&stretch, THIN_TOLERANCE);
+            measure_from(&mut stretch, *origin);
+            if written.is_empty() {
+                written = stretch;
+            } else {
+                written.append(&mut stretch);
+            }
+        }
+        written
     }
 
     /// `program` as text: on the 4th axis as such a file is written, but for
@@ -173,14 +179,11 @@ pub(super) fn read_by_part(frames: &Frames, gcode: &str, mut read: Interpreted, 
         if again.segments.len() != read.segments.len() {
             return Err(vec!["Internal error: the G-code reads back otherwise from another side.".to_string()]);
         }
-        for (segment, again) in read.segments.iter_mut().zip(again.segments) {
-            if segment.line != again.line {
-                return Err(vec!["Internal error: the G-code reads back otherwise from another side.".to_string()]);
-            }
-            if part_of(segment.line).is_some_and(|k| origins[k] == origin) {
-                *segment = again;
-            }
+        if read.segments.iter().zip(&again.segments).any(|(segment, again)| segment.line != again.line) {
+            return Err(vec!["Internal error: the G-code reads back otherwise from another side.".to_string()]);
         }
+        let own = |line: u32| part_of(line).is_some_and(|k| origins[k] == origin);
+        read.segments = read.segments.iter().zip(&again.segments).map(|(segment, again)| if own(segment.line) { again } else { segment }.clone()).collect();
     }
     Ok(read)
 }
