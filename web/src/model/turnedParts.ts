@@ -111,7 +111,7 @@ export function shapesToSay(result: Pick<StockTimeline, "steps" | "files">, part
 /**
  * Whether all the material seen from above over the part's level faces is what the check round the bar has said: its deepest spot
  * (`left`) and every one of its places (`saidRound`). Where there are more places than the core gives, the rest are not known to be.
- * Material on slopes has no places of its own, so it is never taken as said.
+ * Material on slopes has no places of its own: `saidRound` of its deepest spot tells of it.
  */
 export function leftSaidRound(left: Found, part: Pick<PartChecked, "model" | "leftRound" | "places">, project: Project, smallest: number): boolean {
   const places = part.places;

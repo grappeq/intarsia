@@ -284,13 +284,13 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  if (!turned && usable(final.leftSloped?.most)) {
-    const twice = saidRound(final.leftSloped, part, project, smallest) ? " The deepest of it may be what a line of the material seen round the bar says too." : "";
+  // On slopes the deepest is enough: the lines round the bar give the most that stands anywhere on the part.
+  if (!turned && usable(final.leftSloped?.most) && !saidRound(final.leftSloped, part, project, smallest)) {
     facts.push({
       key: "sloped",
       tone: "plain",
       text: `Material left on slopes: up to ${depth(final.leftSloped.most)} mm`,
-      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.${twice}`,
+      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.`,
       go: toEnd,
     });
   }

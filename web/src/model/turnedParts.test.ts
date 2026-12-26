@@ -78,14 +78,14 @@ describe("material seen from above of a turned part", () => {
     }
   });
 
-  it("is always said on slopes, which have no places to hold to the check", () => {
+  it("is not said again on slopes where its deepest is the groove seen round, which is the most that stands anywhere", () => {
     expect(saidRound(found(3.2), part(), both, 0.05)).toBe(true);
-    const row = card(both, part()).lines.find((l) => l.key === "sloped")!;
-    expect(row.text).toBe("Material left on slopes: up to 3.2 mm");
-    expect(row.title).toContain("seen round the bar says too");
+    expect(card(both, part()).lines.find((l) => l.key === "sloped")).toBeUndefined();
+    expect(texts(both, part()).join()).toContain("1.5 mm");
     const agent = answer(both, part());
-    expect(agent.leftOnSlopedFaces).toMatchObject({ most: 3.2 });
-    expect(agent.says).toContain("sloped or curved faces up to 3.2 mm");
+    expect(agent.leftOnSlopedFaces).toBeNull();
+    expect(agent.says).not.toContain("sloped or curved faces");
+    expect(agent.says).toContain("material left seen round");
   });
 
   it("stays where that check did not say it", () => {

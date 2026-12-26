@@ -2135,8 +2135,8 @@ the far end is held, the profile leaves a neck there too.
 parts, start with the one furthest from the chuck.
 
 **The part's card.** What was turned is judged round the bar. Material seen from above on level
-faces is not said a second time where the check round the bar says every place of it; on slopes it
-is always said. Turned slopes are not counted as partly cut, and after a part off the neck's line
+faces is not said a second time where the check round the bar says every place of it, nor on
+slopes where its deepest is what that check found. Turned slopes are not counted as partly cut, and after a part off the neck's line
 stands in place of "Outline held". A cut into the part seen from above that no step accounts for
 is said also where the bar was cut as it turned, as perhaps that. Where lathe profiles that ran
 take all of the part's length, its underside is cut: it is not said to be "Underside not cut" or
