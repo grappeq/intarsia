@@ -7,12 +7,14 @@
 //! between: it hangs on no cell, and a steep face is looked at as closely as a
 //! level one. A ridge's top may lie between two places: one of a pass left out
 //! is told up to a quarter lower than it is. What the ball could not have reached is passed over: it is no
-//! fault of the passes ([`Why`]).
+//! fault of the passes ([`Why`]). Where everything is gone over, upright walls
+//! are asked in the same way where the tool comes beside them ([`super::walls`]).
 
 use crate::finish::left::{thin, why, Why};
 use crate::finish::measure::Swept;
 use crate::finish::passes::Asked;
 use crate::finish::surface::Surface;
+use crate::finish::walls::{height, walls, way_out};
 use crate::model::Triangle;
 use crate::toolpath::P3;
 
@@ -28,12 +30,13 @@ const MOVES: usize = 200_000;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {
     pub at: P3,
-    /// The way the face looks there, up.
+    /// The way the face looks there, up, or of a wall level and out of the part.
     pub normal: P3,
     /// How much is left, mm, square to the face: the ball's diameter where it
     /// is that or more.
     pub left: f64,
-    /// How much of the face the place stands for, seen from above, mm².
+    /// How much of the face the place stands for, seen from above, mm², and of a
+    /// wall of the material left on it.
     pub area: f64,
 }
 
@@ -48,7 +51,8 @@ fn apart(radius: f64, ridge: f64) -> f64 {
 /// frame of the part.
 pub fn looked(asked: &Asked, moves: &[(P3, P3)], allowed: f64, mut each: impl FnMut(Place)) {
     let (Some(surface), Some(thin)) = (Surface::new(asked), thin(asked.part)) else { return };
-    let faces: Vec<(&Triangle, P3)> = asked.part.iter().zip(&surface.faces).filter_map(|(t, face)| Some((t, (*face)?))).collect();
+    let mut faces: Vec<(&Triangle, P3)> = asked.part.iter().zip(&surface.faces).filter_map(|(t, face)| Some((t, (*face)?))).collect();
+    faces.extend(walls(&surface));
     let apart = apart(asked.radius, asked.ridge);
     let area: f64 = faces.iter().map(|(t, n)| across(t, along(*n)).abs()).sum();
     let every = (apart / 4.0).max((area / MOST_PLACES).sqrt());
@@ -85,9 +89,23 @@ pub fn looked(asked: &Asked, moves: &[(P3, P3)], allowed: f64, mut each: impl Fn
                 continue;
             }
             let d = along(*face);
-            let seen = every * every * face[2] / face[d].abs();
+            let wall = face[2] == 0.0;
+            let seen = every * every / face[d].abs() * if wall { 1.0 / height(t) } else { face[2] };
             places(t, *face, d, every, |p| {
                 if p[k] < from || p[k] >= to || !surface.in_bound([p[0], p[1]]) {
+                    return;
+                }
+                if wall {
+                    // From which side is asked where neither is known to do.
+                    let near = |side: f64, last: &mut usize| swept.within_beside(p, [p[0] + side * radius * face[0], p[1] + side * radius * face[1]], allowed, last);
+                    if near(1.0, &mut last) || near(-1.0, &mut last) {
+                        return;
+                    }
+                    let Some(normal) = way_out(&surface, p, *face) else { return };
+                    let left = swept.left_beside(p);
+                    if left > allowed {
+                        each(Place { at: p, normal, left, area: seen * left });
+                    }
                     return;
                 }
                 let axis = [p[0] + radius * face[0], p[1] + radius * face[1]];
@@ -104,7 +122,7 @@ pub fn looked(asked: &Asked, moves: &[(P3, P3)], allowed: f64, mut each: impl Fn
 }
 
 /// The axis a face looks along the most.
-fn along(n: P3) -> usize {
+pub(super) fn along(n: P3) -> usize {
     (0..3).max_by(|&i, &j| n[i].abs().total_cmp(&n[j].abs())).unwrap_or(2)
 }
 
@@ -117,7 +135,7 @@ fn across(t: &Triangle, d: usize) -> f64 {
 /// The places of a triangle, facing `n`, on the lines of a grid `every` apart
 /// that runs through all the part, seen along the axis `d`: so a face of many
 /// slivers is looked at as closely as one of few triangles, and no closer.
-fn places(t: &Triangle, n: P3, d: usize, every: f64, mut each: impl FnMut(P3)) {
+pub(super) fn places(t: &Triangle, n: P3, d: usize, every: f64, mut each: impl FnMut(P3)) {
     let (i, j) = ((d + 1) % 3, (d + 2) % 3);
     let (low, high) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p[j]), h.max(p[j])));
     // Off the round numbers, where a part's edges and the passes lie.

@@ -435,7 +435,10 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                         };
                         Err(format!("Shape {id} is neither a part's outline nor a sloped or curved face of a part: {only}."))
                     };
+                    let finishing = matches!(step.task, Task::Finish(_));
+                    let bottom = || part_bottom(project, feature.model);
                     match cut {
+                        Ok(cut) if finishing => cuts.push(crate::finish_step::cut_of(project, step, bottom(), cut)),
                         Ok(cut) => cuts.push(cut),
                         Err(problem) => problems.push(problem),
                     }

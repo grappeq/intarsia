@@ -18,6 +18,7 @@ pub mod passes;
 mod path;
 pub mod pick;
 mod surface;
+mod walls;
 
 #[cfg(test)]
 pub(crate) mod tests;

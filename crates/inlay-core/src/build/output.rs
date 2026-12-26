@@ -417,6 +417,7 @@ pub fn join_at(
         stick_out,
         thick_from,
         on_axis,
+        left_between: parts.iter().flat_map(|(_, b)| b.left_between.clone()).collect(),
         machine: project.machine.clone(),
     };
     Ok(Joined { built, starts, deep })

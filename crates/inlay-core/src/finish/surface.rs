@@ -125,6 +125,12 @@ impl<'a> Surface<'a> {
         self.bound.as_ref().is_none_or(|bound| bound.inside(at) || bound.near(at, OFF))
     }
 
+    /// True where a place is inside what everything is asked for in, and not at
+    /// its edge.
+    pub fn well_inside(&self, at: Point) -> bool {
+        self.bound.as_ref().is_some_and(|bound| bound.inside(at) && !bound.near(at, WELL_INSIDE))
+    }
+
     /// True for a straight move of the real ball that keeps off the part and
     /// off what it is to keep out of.
     pub fn clear(&self, from: P3, to: P3) -> bool {

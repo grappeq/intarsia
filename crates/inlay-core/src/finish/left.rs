@@ -1,8 +1,10 @@
 //! What was asked for and is not gone over, and why.
 
 use crate::finish::kernel::Kernel;
+use crate::finish::looked::{along, places};
 use crate::finish::measure::Swept;
 use crate::finish::surface::Surface;
+use crate::finish::walls::{walls, way_out};
 use crate::toolpath::P3;
 
 /// Why a part of the surface is not gone over.
@@ -11,9 +13,11 @@ pub enum Why {
     /// Something of the part is straight above it: an underside, or under
     /// a shelf.
     Under,
-    /// The ball does not get in: a corner or a groove tighter than it is.
+    /// The part itself holds the ball off: a corner or a groove tighter than
+    /// it is, or the foot of a slope on a floor.
     Tight,
-    /// The tip would go below the lowest it may.
+    /// The ball would get there, or nearer than it does, but for the lowest its
+    /// tip may go.
     Low,
     /// The ball would be over a region to keep out of.
     KeptOut,
@@ -57,14 +61,19 @@ pub fn why(surface: &Surface, thin: &Kernel, p: P3, face: P3) -> Why {
     let axis = [p[0] + radius * face[0], p[1] + radius * face[1]];
     let z = p[2] + radius * face[2] - asked.radius;
     let over = thin.tip(p[0], p[1]).is_some_and(|tip| tip > p[2] + 0.01 + 2.0 * THIN / face[2]);
+    // What holds the ball first is the reason: the part, where it does so no
+    // lower than the tip may go. A thinner tab or parts further apart would
+    // not let it in there.
+    let held = surface.height(axis);
+    let tight = held > z + 1e-4 / face[2];
     if over {
         Why::Under
+    } else if tight && held >= asked.lowest {
+        Why::Tight
     } else if surface.kept_out(axis) {
         Why::KeptOut
     } else if z < asked.lowest {
         Why::Low
-    } else if surface.height(axis) > z + 1e-4 / face[2] {
-        Why::Tight
     } else {
         Why::Rough
     }
@@ -105,7 +114,7 @@ pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
                 let why = why(surface, &thin, p, face);
                 // Where the ball does not come, no pass need be near where it
                 // would touch the place, and one beside it may still take most.
-                let most = if why == Why::Tight { most.min(swept.left_round(p)) } else { most };
+                let most = if matches!(why, Why::Tight | Why::Low) { most.min(swept.left_round(p)) } else { most };
                 match found.iter_mut().find(|l| l.why == why) {
                     Some(l) => {
                         l.area += each;
@@ -117,6 +126,21 @@ pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
                 }
             }
         }
+    }
+    // The walls, where everything is gone over: what the tool comes to beside
+    // them is for the passes to take.
+    for (t, n) in walls(surface) {
+        places(t, n, along(n), every, |p| {
+            let most = way_out(surface, p, n).map_or(0.0, |_| swept.left_beside(p));
+            if most <= allowed {
+                return;
+            }
+            let each = every * every;
+            match found.iter_mut().find(|l| l.why == Why::Rough) {
+                Some(l) => *l = Left { area: l.area + each, at: if most > l.most { p } else { l.at }, most: most.max(l.most), ..*l },
+                None => found.push(Left { why: Why::Rough, area: each, at: p, most }),
+            }
+        });
     }
     found.sort_by_key(|l| l.why);
     found

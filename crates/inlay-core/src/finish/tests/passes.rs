@@ -213,19 +213,31 @@ fn along_x(from: f64, to: f64, z: impl Fn(f64) -> f64) -> Vec<Triangle> {
     drawn_out(&line, 5.0)
 }
 
+fn holds_in_a_groove_and_over_a_wave(turn: f64) {
+    // Grooves near the ball's own size are the hard ones.
+    for radius in [1.05_f64, 1.4, 4.0] {
+        let part = Put(turn, [0.0, 0.0]).part(&along_x(-0.97 * radius, 0.97 * radius, |x| 6.0 - (radius * radius - x * x).sqrt()));
+        let shapes = all(&part);
+        holds(&format!("a groove of {radius}"), &asked(&part, &shapes));
+    }
+    let part = Put(turn, [0.0, 0.0]).part(&along_x(-7.0, 7.0, |x| 2.0 * x.sin()));
+    let shapes = all(&part);
+    holds("a wave", &asked(&part, &shapes));
+}
+
 #[test]
 fn the_ridge_holds_in_a_groove_and_over_a_wave() {
-    for turn in [0.0, 90.0, 35.0] {
-        // Grooves near the ball's own size are the hard ones.
-        for radius in [1.05_f64, 1.4, 4.0] {
-            let part = Put(turn, [0.0, 0.0]).part(&along_x(-0.97 * radius, 0.97 * radius, |x| 6.0 - (radius * radius - x * x).sqrt()));
-            let shapes = all(&part);
-            holds(&format!("a groove of {radius} turned {turn}"), &asked(&part, &shapes));
-        }
-        let part = Put(turn, [0.0, 0.0]).part(&along_x(-7.0, 7.0, |x| 2.0 * x.sin()));
-        let shapes = all(&part);
-        holds(&format!("a wave turned {turn}"), &asked(&part, &shapes));
-    }
+    holds_in_a_groove_and_over_a_wave(0.0);
+}
+
+#[test]
+fn the_ridge_holds_in_a_groove_and_over_a_wave_a_quarter_round() {
+    holds_in_a_groove_and_over_a_wave(90.0);
+}
+
+#[test]
+fn the_ridge_holds_in_a_groove_and_over_a_wave_at_a_slant() {
+    holds_in_a_groove_and_over_a_wave(35.0);
 }
 
 /// A hollow in facets, as a reader of a CAD file gives it: a pass right
@@ -418,34 +430,46 @@ fn a_link_stays_on_the_surface_between_passes_of_one_slope() {
     assert!(level.windows(2).all(|w| w[1].points[0][2] <= w[0].points[0][2]));
 }
 
-/// A part of [`irregular`], gone over three ways.
-fn is_never_cut_into(place: usize) {
+/// A part of [`irregular`], gone over with a ball of `radius`.
+fn is_never_cut_into(place: usize, (radius, everything, along): (f64, bool, Along)) {
     let (name, part) = irregular().swap_remove(place);
     let shapes = all(&part);
     let [x0, y0, x1, y1] = seen(&part, 1.0);
     let bound = [Region::new(rect(x0, y0, x1, y1))];
-    for (radius, everything, along) in [(0.6, false, Along::Y), (2.0, false, Along::X), (1.0, true, Along::X)] {
-        let part_asked = Asked {
-            everything: everything.then_some(&bound[..]),
-            radius,
-            along,
-            ridge: 0.04,
-            zero: [0.123_4, -7.7, 3.000_7],
-            ..asked(&part, &shapes)
-        };
-        let passes = lay(&part_asked).unwrap();
-        keeps_off(name, &part_asked, &passes);
-        // With everything asked for there is always something to go over.
-        assert!(!everything || passes.passes.len() > 10, "{name}: {}", passes.passes.len());
-    }
+    let part_asked = Asked {
+        everything: everything.then_some(&bound[..]),
+        radius,
+        along,
+        ridge: 0.04,
+        zero: [0.123_4, -7.7, 3.000_7],
+        ..asked(&part, &shapes)
+    };
+    let passes = lay(&part_asked).unwrap();
+    keeps_off(name, &part_asked, &passes);
+    // With everything asked for there is always something to go over.
+    assert!(!everything || passes.passes.len() > 10, "{name}: {}", passes.passes.len());
 }
 
-/// A test a part, so that they run side by side.
+/// A test a part and a way of going over it, so that they run side by side.
 macro_rules! never_cut_into {
     ($($name:ident: $place:literal,)*) => {
-        $(#[test]
-        fn $name() {
-            is_never_cut_into($place);
+        $(mod $name {
+            use super::*;
+
+            #[test]
+            fn with_a_small_ball() {
+                is_never_cut_into($place, (0.6, false, Along::Y));
+            }
+
+            #[test]
+            fn with_a_large_ball() {
+                is_never_cut_into($place, (2.0, false, Along::X));
+            }
+
+            #[test]
+            fn over_everything() {
+                is_never_cut_into($place, (1.0, true, Along::X));
+            }
         })*
 
         #[test]

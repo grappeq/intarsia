@@ -14,7 +14,10 @@ use crate::timeline::{timeline_given, Cache, Timeline};
 
 mod checked;
 mod file;
+mod left;
+mod panel;
 mod stock;
+mod told;
 mod turned;
 
 /// A step that finishes `shapes` with the ball of [`ball_end`].

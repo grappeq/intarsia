@@ -50,22 +50,53 @@ fn by_hand(p: P3, moves: &[(P3, P3)]) -> f64 {
 /// Passes laid right leave nothing worth telling on parts of every kind, along
 /// X and Y, at odd turns. Triangles thrown about have slits that no pass comes
 /// into: what is told there is left there.
-#[test]
-fn passes_laid_right_leave_nothing_over_what_is_allowed() {
-    for (name, part) in irregular() {
-        let shapes: Vec<usize> = (0..part.len()).collect();
-        for along in [Along::X, Along::Y] {
-            let asked = asked(&part, &shapes, along);
-            let Ok(_) = lay(&asked) else { continue };
-            let moves = moves(&asked, |_| false);
-            let found = found(&asked, &moves, 2.0 * RIDGE + 0.005);
-            assert!(found.is_empty() || name.contains("thrown"), "{name} along {along:?}: {found:?}");
-            for place in found {
-                let left = by_hand(place.at, &moves).min(2.0);
-                assert!((left - place.left).abs() < 1e-9, "{name} along {along:?}: {place:?}, and it is {left}");
-            }
-        }
+fn leave_nothing_over_what_is_allowed(place: usize, along: Along) {
+    let (name, part) = irregular().swap_remove(place);
+    let shapes: Vec<usize> = (0..part.len()).collect();
+    let asked = asked(&part, &shapes, along);
+    let Ok(_) = lay(&asked) else { return };
+    let moves = moves(&asked, |_| false);
+    let found = found(&asked, &moves, 2.0 * RIDGE + 0.005);
+    assert!(found.is_empty() || name.contains("thrown"), "{name}: {found:?}");
+    for place in found {
+        let left = by_hand(place.at, &moves).min(2.0);
+        assert!((left - place.left).abs() < 1e-9, "{name}: {place:?}, and it is {left}");
     }
+}
+
+/// A test a part and a way, so that they run side by side.
+macro_rules! laid_right {
+    ($($name:ident: $place:literal,)*) => {
+        $(mod $name {
+            use super::*;
+
+            #[test]
+            fn along_x_leaves_nothing_over_what_is_allowed() {
+                leave_nothing_over_what_is_allowed($place, Along::X);
+            }
+
+            #[test]
+            fn along_y_leaves_nothing_over_what_is_allowed() {
+                leave_nothing_over_what_is_allowed($place, Along::Y);
+            }
+        })*
+
+        #[test]
+        fn every_irregular_part_has_its_test() {
+            assert_eq!([$($place),*].len(), irregular().len());
+        }
+    };
+}
+
+laid_right! {
+    a_drafted_pocket: 0,
+    a_counterbore: 1,
+    a_tumbled_counterbore: 2,
+    a_slot_under_a_shelf: 3,
+    a_tumbled_slot: 4,
+    a_hill: 5,
+    triangles_thrown_about: 6,
+    others_thrown_about: 7,
 }
 
 /// With no moves at all every face is told whole, by its size seen from above,
@@ -104,4 +135,39 @@ fn a_pass_left_out_leaves_the_ridge_of_two() {
     let most = found.iter().map(|p| p.left).fold(0.0, f64::max);
     assert!(ridge > 0.05 && most < ridge + 0.002 && most > 0.7 * ridge, "{most}, and it is {ridge}");
     assert!(found.iter().all(|p| (p.at[1] - y(middle)).abs() < apart / 2.0));
+}
+
+/// Upright walls, with everything gone over: whichever way they are wound and
+/// at whatever turn, right passes leave nothing on them; those kept off a wall
+/// leave as much as they are off it there, and the ball's own corner at its foot
+/// is asked for from no pass.
+#[test]
+fn walls_are_asked_where_the_tool_comes_beside_them() {
+    use crate::geom::fixtures::rect;
+    use crate::geom::Region;
+    use crate::model::fixtures::{inside_out, plate_with_pocket};
+    for (turn, wound) in [(0.0, false), (17.3, true), (45.0, false)] {
+        let put = Put(turn, [2.0, -5.0]);
+        let whole = put.part(&plate_with_pocket());
+        let part = if wound { inside_out(&whole) } else { whole };
+        let bound = [Region::new(rect(5.0, 4.0, 34.0, 26.0).into_iter().map(|[x, y]| put.at(x, y)).collect())];
+        let asked = Asked { everything: Some(&bound), ..asked(&part, &[], Along::X) };
+        let right = moves(&asked, |_| false);
+        assert_eq!(found(&asked, &right, 2.0 * RIDGE + 0.005), [], "{turn}");
+        // Away from the wall at 10 of the plate by 0.2, as the plate lies.
+        let [ox, oy] = put.at(0.0, 0.0);
+        let [ux, uy] = [put.at(1.0, 0.0)[0] - ox, put.at(1.0, 0.0)[1] - oy];
+        let off = |p: P3| {
+            let x = (p[0] - ox) * ux + (p[1] - oy) * uy;
+            let by = if p[2] < 9.9 { (11.2 - x).max(0.0) } else { 0.0 };
+            [p[0] + by * ux, p[1] + by * uy, p[2]]
+        };
+        let wrong: Vec<(P3, P3)> = right.iter().map(|&(a, b)| (off(a), off(b))).collect();
+        let on_walls: Vec<Place> = found(&asked, &wrong, 2.0 * RIDGE + 0.005).into_iter().filter(|p| p.normal[2] == 0.0).collect();
+        assert!(on_walls.len() > 100, "{turn}: {}", on_walls.len());
+        for place in on_walls {
+            let x = (place.at[0] - ox) * ux + (place.at[1] - oy) * uy;
+            assert!((x - 10.0).abs() < 1e-6 && (place.normal[0] - ux).abs() < 1e-6 && place.left < 0.21, "{turn}: {place:?}");
+        }
+    }
 }

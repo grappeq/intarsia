@@ -229,6 +229,11 @@ pub struct Built {
     /// Of a file on the 4th axis, what its stick-outs hang on there.
     #[serde(skip)]
     pub(crate) on_axis: Option<crate::stick_out::OnAxis>,
+    /// Of a file that finishes to the model, each part its path leaves more
+    /// than the ridge asked for on between passes, which a warning says, with
+    /// how much, mm ([`finish`]).
+    #[serde(skip)]
+    pub(crate) left_between: Vec<(u32, f64)>,
     /// The machine the file is for: what it is simulated with.
     #[serde(skip)]
     pub machine: Machine,
@@ -1470,6 +1475,7 @@ pub(crate) fn build_lying(
         stick_out,
         thick_from: Vec::new(),
         on_axis,
+        left_between: cut.left_between,
         machine: machine.clone(),
     };
     Ok((built, tabs_laid))
