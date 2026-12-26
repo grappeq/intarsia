@@ -16,7 +16,7 @@ import { forgetUnreadable } from "./maps";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
 import { createUnreachedNotes } from "./unreached";
-import { createUndersideKeeper, facesAsked, projectForFaces, withFacesFound } from "./undersides";
+import { createUndersideKeeper, facesAsked, projectForFaces, projectForReach, withFacesFound } from "./undersides";
 import { anglesAsked, createAngleKeeper, withAnglesFound } from "./angleShapes";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
@@ -128,7 +128,7 @@ export async function featuresOf(part: ReadPart, model: PlacedModel): Promise<Fo
 /** What no side of the open project's list reaches of its parts: kept for the visit, asked for when wanted, and asked again when what it hangs on changes. */
 export const unreachedNotes = createUnreachedNotes(async (project, model) => {
   const part = await partOf(model);
-  return withGiven((withPart) => core.call("modelUnreached", partName(model), bodyRange(part, model.body), projectForFaces(project), model.id, sent(part, withPart)));
+  return withGiven((withPart) => core.call("modelUnreached", partName(model), bodyRange(part, model.body), projectForReach(project), model.id, sent(part, withPart)));
 });
 
 /** The shapes of a part's other faces, the underside's and the edges', through the core, for the keeper of them (`createUndersideKeeper`). */
