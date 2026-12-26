@@ -1753,6 +1753,8 @@ export interface PocketPreview {
   checks?: string[];
   /** Height-map cell size, mm. */
   cell: number;
+  /** The cell the stock was cut on, mm, as `StockTimeline.simulatedCell`: with `fromList` the heights are thinned and `cell` is larger. Missing from a core older than it. */
+  simulatedCell?: number;
   nx: number;
   ny: number;
   /** Where the first cell begins, [x, y] mm: cell i, j lies from x + i · cell, y + j · cell. [0, 0] where missing. */

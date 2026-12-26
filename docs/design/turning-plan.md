@@ -783,7 +783,7 @@ part takes more than an hour and a quarter**, and nearly all of it is the axis's
 | The round stock in 3D | **Taken, after its mockup** |
 | Material left over the part, seen round | **Taken**: beside what the mills cannot reach, by the round stock less the part's lines. Under a flat of the part it is not a fault, and is said as left for other steps |
 | Stick-out and `in_the_bar` | **Done in 8b-5b**: tested, and nothing was wrong with either. See "The checks of a bar cut through as built" |
-| How long the simulation takes | **Taken**: 390 turns is eight times what 8a timed. By 8a's 68 ms a turn, on a 20 mm bar with a 6 mm mill, that is about 27 s natively. Measured first, in the page too |
+| How long the simulation takes | **Taken**: 390 turns is eight times what 8a timed. By 8a's 68 ms a turn, on a 20 mm bar with a 6 mm mill, that is about 27 s natively. Measured first, in the page too. **The guess was low**: see "How long it takes as built" |
 | `misturned` with no angle; `build/pocket.rs`; arcs in a stretch that turns; `InFile::zero` | **Minded**: both steps are laid with Y and Z on the axis (0 across, 0 high), hold no arc, and go through none of the pocket's code |
 | The feed's length leaves out the hand of turning | **Left**: only the slide onto the axis moves in Y while the bar turns, 1.6 mm on a way of 25 |
 
@@ -884,8 +884,8 @@ sticks out (`build/lathe/above.rs`).
   part is turned off the square. A free end only, with the stretch going to it.
 - **The slowest cut** is a number of the built step (`Built::slowest`) and a line in its notes.
 - **The test part**: 319 turns and 65 minutes with 12 mm of waste past its end, 21 of them there.
-  Built in 1.4 s and cut from the round stock in 8.5 s on cells of 0.1 mm, natively, on a busy
-  machine.
+  How long that takes is under "How long it takes as built": the 8.5 s that stood here were on
+  cells of 0.1 mm, and the list is cut on 0.05.
 
 **The finish as built** says these:
 
@@ -922,8 +922,8 @@ sticks out (`build/lathe/above.rs`).
   a dome or a point is freed as the neck is sawn.
 - **At the low end** the same is said where the neck itself makes the stem and no parting off below
   clears it. A stem of half the part's thickness is every profile's, and is said by nothing.
-- **The test part**: 466 turns and 95 minutes, 147 of the turns the finish's; four turns more since 8b-5b. Built in 2.5 s and cut
-  from the round stock in 7.4 s, unoptimised, on a busy machine.
+- **The test part**: 466 turns and 95 minutes, 147 of the turns the finish's; four turns more since 8b-5b. How long
+  that takes is under "How long it takes as built".
 - **The slowest cut** leaves out cuts whose furthest material is nearer the axis than the mill's
   radius, unless there is no other: those at a dome's tip or an end face passed 1 mm/min, which is of
   no use. Where a slower one was left out the line says "But for those next to the axis".
@@ -991,6 +991,34 @@ sticks out (`build/lathe/above.rs`).
   leaves, so it can miss a cut through the turned bar, which the check above then says where nothing
   thicker than 0.1 mm stays across. A hole or a pocket through a turned bar that leaves material beside
   it is not said by either. That is read from the code, not tested.
+
+**How long it takes as built**: the test part's profile (58 mm, a bar of 14, a mill of 3.175, 472
+turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In seconds:
+
+| List | Native before | Native now | Page's build before | Page's build now |
+|---|---|---|---|---|
+| The profile, with the page's own machine: its collet, and the housing over it | 302 | 5.5 | not timed | 9.0 to 9.8 |
+| The profile, with a holder as thin as the mill | 48.5 | 4.9 | 81 to 86 | 7.3 to 9.2 |
+| Profile, flat, parting off, thin holder | 57.5 | 8.0 | 101 | 12.6 to 14.3 |
+| Parting off alone, 18 mm bar, mill of 6, thin holder | 29.1 | 2.9 | 48.5 | 4.2 to 4.8 |
+
+- **In the page itself**, from a press on "Generate file" to the 3D view, the first list takes 9.2 s.
+- **The machine**: a Ryzen 5900X, one thread used, other programs taking 5 to 40 % of it. With all
+  of it taken by other work the same list takes twice as long. The page's build was run by node and
+  by a browser without a window.
+- **Every number is the same to the bit**, and every check is asked at every place it was. The way it
+  was done before stays in the tests as plain functions, and the new one is held against it, line by
+  line, in both copies of the bar.
+- **A flat end mill's places are taken at once as the bar comes round** (`around/round_at_once.rs`):
+  a line ends where it is in the tool the furthest in, and that place is worked out, not looked for.
+  Which places those are is as it was. A ball, a V and a rounding bit go place by place, and so do a
+  tool that goes across the bar, a bar that stands, a steep way down and fewer than 24 places.
+- **The holder and the shank are asked first of the bar with the last cuts not yet taken**. It has
+  no less on it than the true one, so what asks nothing there asks nothing.
+- **The housing is asked only of what could reach it**. It stands high over the bar, and yet
+  every line under it was gone through at every place: about 240 s with the page's machine.
+- **Where the rest goes**, native, the first list on a run of 6.7 s: taking the cuts 3.1 s, building the file 1.4, the
+  holder 0.9, the flat view after it 0.8.
 
 **What still drives the bar as built**: the chuck turns the bar at its low end.
 

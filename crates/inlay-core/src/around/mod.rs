@@ -42,6 +42,7 @@ mod furthest;
 mod left;
 mod part;
 mod reach;
+mod round_at_once;
 mod run;
 mod shown;
 mod stroke;

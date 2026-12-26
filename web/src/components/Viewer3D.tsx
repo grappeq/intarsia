@@ -817,7 +817,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
         </div>
       )}
       <p className="viewer-hint muted">
-        Drag to turn, scroll to zoom, right-drag to move. Simulated at {simulatedCell ?? preview.cell} mm per cell from the G-code file{simulatedCell ? "s" : ""}.
+        Drag to turn, scroll to zoom, right-drag to move. Simulated at {simulatedCell ?? preview.simulatedCell ?? preview.cell} mm per cell from the G-code file{simulatedCell ? "s" : ""}.
         {showDimensions && " Dimensions are in mm; point at the stock to read a position and its depth."}
       </p>
     </div>

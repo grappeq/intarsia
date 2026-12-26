@@ -13,7 +13,7 @@ use super::body::Beside;
 use super::{Around, Lines};
 
 /// How many lines are passed by at once.
-const SIDE: usize = 16;
+pub(super) const SIDE: usize = 16;
 
 /// The number of the line that stands furthest of each block of a row, as the lines
 /// stand now.

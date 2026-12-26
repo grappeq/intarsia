@@ -5,7 +5,7 @@ use super::*;
 use crate::sim::ToolProfile;
 
 mod agree;
-mod as_it_was;
+pub(super) mod as_it_was;
 mod corners;
 mod held;
 mod laid;
@@ -15,7 +15,8 @@ mod measure;
 mod measure_checked;
 mod order;
 pub(crate) mod part;
-mod run;
+pub(super) mod run;
+mod round_at_once;
 mod shown;
 pub(crate) mod slow;
 mod thin;

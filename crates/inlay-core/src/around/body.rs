@@ -57,6 +57,12 @@ impl Body {
         self.profile.radius
     }
 
+    /// Whether it is all of a tool with a flat end and an upright side.
+    pub(super) fn is_flat(&self) -> bool {
+        let tool = &self.profile;
+        tool.ball <= 0.0 && tool.round <= 0.0 && tool.slope <= LEVEL && self.from <= 0.0 && self.to == f64::INFINITY
+    }
+
     /// The lowest of it, over the tip.
     fn lowest(&self) -> f64 {
         self.from.max(0.0)
@@ -256,8 +262,8 @@ pub(super) struct Ray {
     /// One over `s`, 0 where it is upright.
     per: f64,
     /// Between how far out it is at the heights of the body.
-    lo: f64,
-    hi: f64,
+    pub(super) lo: f64,
+    pub(super) hi: f64,
 }
 
 impl Ray {
@@ -280,7 +286,7 @@ impl Ray {
 
     /// Between how far out it is within `half` to either side of `y`.
     #[inline]
-    fn across(&self, y: f64, half: f64) -> [f64; 2] {
+    pub(super) fn across(&self, y: f64, half: f64) -> [f64; 2] {
         if self.per == 0.0 {
             return if y.abs() < half - LEVEL { [0.0, f64::INFINITY] } else { [f64::INFINITY, 0.0] };
         }

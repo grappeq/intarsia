@@ -15,6 +15,7 @@ use crate::{parts_for, PocketPreview, MODEL_MAPS, TIMELINE};
 
 /// What a preview out of the list has beside one simulated by itself.
 pub(crate) struct Listed {
+    simulated_cell: f64,
     against: Vec<Against>,
     round: Option<Rc<Shown>>,
 }
@@ -24,6 +25,7 @@ impl Listed {
     pub(crate) fn put_in(&self, start: [f64; 2], info: &mut Value) {
         info["fromList"] = true.into();
         info["start"] = json!(start);
+        info["simulatedCell"] = json!(self.simulated_cell);
         info["against"] = json!(self.against);
     }
 }
@@ -33,7 +35,7 @@ impl Listed {
 pub(crate) fn preview(project: &Project, step_id: &str) -> Option<Result<PocketPreview, Vec<String>>> {
     let parts = parts_for(&*by_the_list(project, step_id)?);
     let shown = TIMELINE.with(|kept| MODEL_MAPS.with(|maps| from_the_list(project, step_id, &mut kept.borrow_mut(), Some(&maps.borrow()), &parts)))?;
-    Some(shown.map(|FromTheList { preview, against, round }| PocketPreview { preview: Rc::new(preview), gate: Gate::of(project), listed: Some(Listed { against, round }) }))
+    Some(shown.map(|FromTheList { preview, simulated_cell, against, round }| PocketPreview { preview: Rc::new(preview), gate: Gate::of(project), listed: Some(Listed { simulated_cell, against, round }) }))
 }
 
 #[wasm_bindgen]

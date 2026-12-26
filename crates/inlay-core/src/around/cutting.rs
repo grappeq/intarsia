@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::furthest::{Furthest, Under};
+use super::round_at_once::Turning;
 use super::{most, out, Around, Body, Held, Stroke};
 use crate::sim::ToolProfile;
 use crate::toolpath::P3;
@@ -106,6 +107,17 @@ impl Gaps {
         self.take_among(line, lo, hi)
     }
 
+    /// Whether every gap of a line is known to begin at `at` or further out: where there
+    /// is none, or one. Of several the outermost may be too short to say there is any.
+    pub(super) fn all_past(&self, line: usize, at: f64) -> bool {
+        !self.several[line] && (!self.any(line) || f64::from(self.outer[line][0]) >= at)
+    }
+
+    /// Lets the one gap of a line go, which ended nearer in.
+    pub(super) fn let_go(&mut self, line: usize) {
+        self.outer[line] = [0.0; 2];
+    }
+
     /// The line was drawn in over its outermost gap: over the next too where
     /// it has come to it.
     fn draw_in(&mut self, line: usize, stands: &mut f64) {
@@ -206,23 +218,21 @@ impl<'a> Cutting<'a> {
     /// point of it moves more than half a cell against the bar between two.
     /// What it takes between them is left standing: far under a cell.
     pub fn cut(&mut self, tool: &ToolProfile, stroke: &Stroke) -> bool {
-        if let Some(own) = &mut self.own {
-            own.cut(tool, stroke);
-        }
-        let body = Body::whole(tool);
-        let mut taken = false;
-        for (tip, turned) in self.stock.stamps(stroke) {
-            taken |= self.stamp(&body, tip, turned);
-        }
-        taken
+        let places: Vec<(P3, f64)> = self.stock.stamps(stroke).collect();
+        self.take(&Body::whole(tool), &places, false)
     }
 
-    /// As [`Cutting::cut`], at one place of a move alone.
-    pub(super) fn stamp_at(&mut self, body: &Body, tip: P3, turned: f64) -> bool {
+    /// As [`Cutting::cut`], at some of the places of one move, which follow one another.
+    /// `taken` is what the places before them said.
+    pub(super) fn take(&mut self, body: &Body, places: &[(P3, f64)], taken: bool) -> bool {
+        // Whether the second copy gives any is asked by none.
         if let Some(own) = &mut self.own {
-            own.stamp(body, tip, turned);
+            own.take(body, places, true);
         }
-        self.stamp(body, tip, turned)
+        if let Some(turning) = Turning::of(body, places, self.stock.sweeps) {
+            return turning.take(self.stock, &mut self.gaps, &mut self.furthest, taken);
+        }
+        places.iter().fold(taken, |taken, (tip, turned)| self.stamp(body, *tip, *turned) | taken)
     }
 
     /// Takes what the body holds with its tip at `tip` and the bar at `turned`

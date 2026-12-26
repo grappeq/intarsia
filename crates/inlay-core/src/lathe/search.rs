@@ -93,7 +93,10 @@ impl Search<'_> {
             all.map(|piece| (piece, piece[0][0].max(self.from), piece[1][0].min(self.to))).filter(|(_, from, to)| to > from)
         };
         // One place of each: the highest is no lower than any of them.
-        let least = near().map(|(piece, from, _)| self.worth_at(from, along(&piece, from))).fold(f64::NEG_INFINITY, f64::max) - UNDER;
+        let least = near().fold(f64::NEG_INFINITY, |least, (piece, from, _)| {
+            let v = along(&piece, from);
+            if self.at_most(v) <= least { least } else { least.max(self.worth_at(from, v)) }
+        }) - UNDER;
         for (piece, from, to) in near() {
             if self.no_higher_than(least, &piece, [from, to]) {
                 continue;
@@ -126,10 +129,15 @@ impl Search<'_> {
         Some(Found { value, at: best.1 })
     }
 
+    /// What the value `v` is worth at the most, wherever it is.
+    fn at_most(&self, v: f64) -> f64 {
+        if self.want == Want::Height { v * v } else { -(v * v) }
+    }
+
     /// What a place with the value `v` is worth, as [`Search::worth`] says it of its end.
     fn worth_at(&self, x: f64, v: f64) -> f64 {
         let gap = self.mill.gap(self.off(x));
-        (if self.want == Want::Height { v * v } else { -v * v }) - gap * gap
+        self.at_most(v) - gap * gap
     }
 
     /// Whether nothing on a piece between two places is worth as much as `least`:
@@ -138,7 +146,7 @@ impl Search<'_> {
     fn no_higher_than(&self, least: f64, piece: &[At; 2], [from, to]: [f64; 2]) -> bool {
         let (a, b) = (along(piece, from), along(piece, to));
         let v = if self.want == Want::Height { a.max(b) } else { a.min(b) };
-        self.worth_at(self.middle.clamp(from, to), v) < least
+        self.at_most(v) < least || self.worth_at(self.middle.clamp(from, to), v) < least
     }
 
     /// The ends of a stretch, in order, at which the distance from the mill stops

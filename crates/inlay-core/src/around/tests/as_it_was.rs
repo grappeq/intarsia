@@ -10,18 +10,18 @@ const THIN: Shape = Shape::Round { diameter: 5.0 };
 const THICK: Shape = Shape::Round { diameter: 23.0 };
 
 /// One copy of the bar and the gaps in its lines.
-pub(super) struct AsItWas {
-    pub(super) stock: Around,
-    pub(super) gaps: Gaps,
+pub(in crate::around) struct AsItWas {
+    pub(in crate::around) stock: Around,
+    pub(in crate::around) gaps: Gaps,
 }
 
 impl AsItWas {
-    pub(super) fn new(stock: &Around) -> AsItWas {
+    pub(in crate::around) fn new(stock: &Around) -> AsItWas {
         AsItWas { stock: stock.clone(), gaps: Gaps::none(stock.map.z.len() + stock.corners.len()) }
     }
 
     /// Takes what the body holds at one place.
-    pub(super) fn stamp(&mut self, body: &Body, tip: P3, turned: f64) -> bool {
+    pub(in crate::around) fn stamp(&mut self, body: &Body, tip: P3, turned: f64) -> bool {
         let Around { map, sweeps, directions, corners, .. } = &mut self.stock;
         let (sweeps, z, gaps, of_map) = (*sweeps, &mut map.z, &mut self.gaps, map.nx * map.ny);
         let lines = Lines { nx: map.nx, rows: map.ny, cell: map.cell, start: map.start[0], sweeps, directions };
@@ -38,19 +38,32 @@ impl AsItWas {
         taken
     }
 
-    pub(super) fn cut(&mut self, tool: &ToolProfile, stroke: &Stroke) -> bool {
+    pub(in crate::around) fn held(&self, body: &Body, tip: P3, turned: f64) -> Option<Held> {
+        self.stock.most_held(Some(&self.gaps), body, tip, turned, |_, _| true)
+    }
+
+    pub(in crate::around) fn held_along(&self, body: &Body, stroke: &Stroke) -> Option<Held> {
+        most(self.stock.stamps(stroke).filter_map(|(tip, turned)| self.held(body, tip, turned)))
+    }
+
+    pub(in crate::around) fn untouched_along(&self, body: &Body, stroke: &Stroke) -> Option<Held> {
+        let counts = |index: usize, end: bool| end && self.stock.untouched(&self.gaps, index);
+        most(self.stock.stamps(stroke).filter_map(|(tip, turned)| self.stock.most_held(Some(&self.gaps), body, tip, turned, counts)))
+    }
+
+    pub(in crate::around) fn cut(&mut self, tool: &ToolProfile, stroke: &Stroke) -> bool {
         let places: Vec<(P3, f64)> = self.stock.stamps(stroke).collect();
         places.into_iter().fold(false, |taken, (tip, turned)| self.stamp(&Body::whole(tool), tip, turned) | taken)
     }
 }
 
-fn bits(stock: &Around) -> Vec<u32> {
+pub(in crate::around) fn bits(stock: &Around) -> Vec<u32> {
     stock.map.z.iter().chain(&stock.corners).map(|z| z.to_bits()).collect()
 }
 
 /// Whether a stretch being cut holds the bar as the plain one does, line by line: how
 /// far out each stands, and what is gone further in. Of the lines `counts` says.
-pub(super) fn same_as(cutting: &Cutting, plain: &AsItWas, counts: impl Fn(usize) -> bool, what: &str) {
+pub(in crate::around) fn same_as(cutting: &Cutting, plain: &AsItWas, counts: impl Fn(usize) -> bool, what: &str) {
     let (now, was) = (bits(cutting.stock()), bits(&plain.stock));
     for line in (0..now.len()).filter(|line| counts(*line)) {
         assert_eq!(now[line], was[line], "{what}: line {line}");
@@ -60,7 +73,7 @@ pub(super) fn same_as(cutting: &Cutting, plain: &AsItWas, counts: impl Fn(usize)
     cutting.furthest_is_right();
 }
 
-pub(super) fn tools() -> [ToolProfile; 5] {
+pub(in crate::around) fn tools() -> [ToolProfile; 5] {
     [ToolProfile::flat(3.175), ToolProfile::ball(3.0), ToolProfile::v_bit(4.0, 0.3, 60.0), ToolProfile::v_bit(6.0, 0.0, 130.0), ToolProfile::corner_round(5.0, 1.5, 1.5)]
 }
 

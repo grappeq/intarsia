@@ -39,6 +39,8 @@ pub struct FromTheList {
     /// says of how the step went as its checks, and the stock after the step seen from the
     /// side up, thinned as the list's pictures are.
     pub preview: Preview,
+    /// The cell the list was cut on, mm: the thinned one is `preview.map.cell`.
+    pub simulated_cell: f64,
     /// What the stock holds over each part checked after the step, and what the step cut
     /// into it: [`super::StepRun::against`].
     pub against: Vec<Against>,
@@ -96,7 +98,7 @@ fn shown(list: &Project, step_id: &str, cache: &mut Cache, check: Option<&Maps>,
 
     let shot = &timeline.snapshots[at + 1];
     let map = HeightMap { cell: timeline.cell, nx: shot.nx, ny: shot.ny, start: shot.start, z: shot.heights.clone() };
-    Ok(FromTheList { preview: Preview { map, problems, checks: went.warnings, built }, against: went.against, round: shot.round.clone() })
+    Ok(FromTheList { preview: Preview { map, problems, checks: went.warnings, built }, simulated_cell: timeline.simulated_cell, against: went.against, round: shot.round.clone() })
 }
 
 /// The moves of a step in the list's file and in its own. Its cuts are the same, one by one.

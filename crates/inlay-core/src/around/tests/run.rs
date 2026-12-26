@@ -11,12 +11,12 @@ use crate::tools::{Tool, ToolKind};
 
 const HIGH: f64 = 25.0;
 
-pub(super) fn flat() -> Tool {
+pub(in crate::around) fn flat() -> Tool {
     Tool { diameter: 6.0, shank_diameter: 6.0, flute_length: Some(20.0), ..end_mill() }
 }
 
 /// A flat, a ball, two pointed bits, one of them sharp, and a rounding one.
-pub(super) fn every_tool() -> Vec<Tool> {
+pub(in crate::around) fn every_tool() -> Vec<Tool> {
     let v = |angle: f64| Tool { kind: ToolKind::VBit, tip_diameter: Some(0.1), tip_angle: Some(angle), ..flat() };
     vec![
         flat(),

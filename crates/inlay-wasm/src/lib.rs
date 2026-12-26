@@ -744,9 +744,10 @@ fn reasons(reasons: Vec<String>) -> JsError {
 impl PocketPreview {
     /// `PreviewInfo` as JSON: the G-code (as [`Gate::built`] gives it),
     /// statistics, warnings, problems (each as [`problems_json`] gives it), what the simulation found worth
-    /// checking, and the height map's dimensions. Of a step shown out of the list also
-    /// `fromList`, true, `start`, where the first cell begins, `[x, y]` mm, and `against`,
-    /// as the list's step has it.
+    /// checking, the cell the stock was cut on, mm, and the height map's dimensions. Of a
+    /// step shown out of the list, whose heights are thinned, also `fromList`, true,
+    /// `start`, where the first cell begins, `[x, y]` mm, and `against`, as the list's step
+    /// has it.
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let p = &self.preview;
@@ -756,6 +757,7 @@ impl PocketPreview {
             "problems": problems,
             "checks": p.checks,
             "cell": p.map.cell,
+            "simulatedCell": p.map.cell,
             "nx": p.map.nx,
             "ny": p.map.ny,
         });

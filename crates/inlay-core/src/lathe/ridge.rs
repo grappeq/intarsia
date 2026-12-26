@@ -84,7 +84,8 @@ impl FlatMill {
             }
         }
         let first = (low, cone.touches(low));
-        let stands = |along: f64| {
+        // Whether the ridge of that way stands over what is asked.
+        let too_high = |along: f64| {
             let second = (low + along * square, cone.touches(low + along * square));
             let left = |(middle, touch): &(f64, Found), x: f64| self.leaves(touch.value, x - middle).unwrap_or(f64::INFINITY);
             // Up from where the first turn touches, down to where the second does:
@@ -103,23 +104,27 @@ impl FlatMill {
             // On a steep slope the mill may leave out what lies between two places it
             // touches at once. That is no ridge of two turns, and stands anywhere.
             let (from, to) = (first.1.at, second.1.at);
-            (1..HUMPS).map(|i| over(from + (to - from) * i as f64 / HUMPS as f64)).fold(top, f64::max) * square
+            let high = |over: f64| over * square > ridge;
+            high(top) || (1..HUMPS).any(|i| high(over(from + (to - from) * i as f64 / HUMPS as f64)))
         };
-        if stands(most) <= ridge {
+        if !too_high(most) {
             return Some(most);
         }
-        if stands(NO_WAY) > ridge {
+        if too_high(NO_WAY) {
             return None;
         }
         let (mut low, mut high) = (0.0, most);
         for _ in 0..40 {
             let middle = (low + high) / 2.0;
-            if stands(middle) <= ridge {
-                low = middle;
-            } else {
+            if too_high(middle) {
                 high = middle;
+            } else {
+                low = middle;
             }
         }
         Some(low)
     }
 }
+
+#[cfg(test)]
+mod tests;

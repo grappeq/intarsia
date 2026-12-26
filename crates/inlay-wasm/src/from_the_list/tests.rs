@@ -59,6 +59,7 @@ fn says_what_the_list_says(project: &Value, id: &str) -> (Value, Value) {
     assert_eq!(info["built"]["stats"], went["stats"], "{id}");
     let grid = list.grid_size(k + 1);
     assert_eq!((&info["cell"], json!([info["nx"], info["ny"]]), &info["start"]), (&all["cell"], json!(grid), &json!(list.grid_start(k + 1))), "{id}");
+    assert_eq!(info["simulatedCell"], all["simulatedCell"], "{id}");
     assert!(preview.heights() == list.heights(k + 1), "{id}");
     let same = |own: Option<Vec<f32>>, of_list: Vec<f32>| own.unwrap_or_default().iter().map(|v| v.to_bits()).eq(of_list.iter().map(|v| v.to_bits()));
     assert_eq!(preview.round_grid().unwrap_or_default(), list.round_grid(k + 1), "{id}");
@@ -230,6 +231,8 @@ fn a_step_on_a_flat_stock_is_previewed_as_it_was() {
     let preview = previewed(&project, "flat");
     let info = read(&preview.info());
     assert!(["fromList", "start", "against"].iter().all(|name| info.get(name).is_none()), "{info}");
+    // Its heights are not thinned.
+    assert!(info["simulatedCell"].is_f64() && info["simulatedCell"] == info["cell"], "{info}");
     assert!(preview.round_grid().is_none() && preview.round_radii().is_none() && preview.round_against().is_none());
     assert!(*preview.preview == by_itself(&project, "flat"));
 }
