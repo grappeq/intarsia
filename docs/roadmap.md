@@ -410,6 +410,19 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     machine: that the limit stops a bit too long or too short, the new order of the moves,
     and what stands behind the module at the height of travel. No try in air of the new
     order is needed, by the owner's word of 2026-12-26.
+- **A bar's stock is the material between the jaws** (the owner, 2026-12-26). Today the
+  bar's panel asks "Material between the chucks", jaw tip to jaw tip, and the drawing's
+  panel shows a longer "Length (X)" that counts what the jaws hold as well (150 mm and
+  176.8 mm of one bar), so it is unclear where the stock starts. Wanted: one length, the
+  material between the jaws, the same in both places, with the stock starting at a jaw's
+  tip; what the jaws hold is no longer counted or kept. A mockup first. It takes in the
+  clean-up of the three numbers the saved project holds for a bar's length (below, under
+  slice 6). Not started; it touches what slice 8b builds on, so it is built after 8b is
+  on main.
+- **The clearances of a bar shown in 3D** (the owner, 2026-12-26): a layer over the 3D
+  view that shows where a part can safely lie and be cut, between what holds the bar and
+  what no tool reaches. Switched on and off, in the view and while editing alike. A
+  mockup first. Not started.
 - **Slice 6, the 4th axis locked at any angle, on main: what is left.**
   Designed 2026-12-22, when the owner made it the priority, in the plan's "Slice 6, as designed", which begins with a brief for
   a builder; the choices of the design are made and are there, and the page's mockup is
