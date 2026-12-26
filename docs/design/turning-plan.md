@@ -586,9 +586,15 @@ Speeds and depths come from each mill's cutting row, as in every step.
     the step says so with its place: "Not round from 12 to 20 mm: turned to the circle its
     corners sweep."
 
+- **A part a little off the axis** counts as round up to about 0.9 mm off at a radius of 6, and
+  comes out thicker by as much. Over 0.05 mm off, the step says how far: "The middle of "Pen"
+  lies 0.4 mm off the bar's axis: it comes out that much thicker."
+
 **Refused, in words:**
 
 - A stock on the bed.
+- **Another part in the way**: one that lies where this step would cut, past a free end, beside
+  the stretch within the mill's reach, or in the slot of the parting off.
 - A stretch where nothing is round about the bar's axis. It says how far off the axis the
   part's own middle lies, where a cylinder of it lies along the bar beside the axis.
 - A part that reaches out of the bar over the stretch.
@@ -744,6 +750,8 @@ part takes more than an hour and a quarter**, and nearly all of it is the axis's
 - **It is the last cut of its part.** A step below it that cuts the same part is refused. The far
   end's neck is cut by the profile, before it: the chuck drives the bar through the low end.
 - **What the operator does** is among the lines before a run: which necks, how thick, where.
+- **A neck that joins nothing** is refused: where the part has no material at the axis at its low
+  end, as with a bore wider than the neck.
 - **The mill must reach**: its cutting edges as long as the slot is deep. 8a's check says it.
 
 ### A cut to the axis
