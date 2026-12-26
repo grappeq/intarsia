@@ -13,22 +13,22 @@ are of that commit, and 8b's of its branch as it stood that day.
 Mockups: [One bar, one length](https://claude.ai/artifact/NxnKQ8xsw8NWTt3ftmkow3) and
 [Clearances on the bar in 3D](https://claude.ai/artifact/78BvzL3VdfyjNamBpQtxcR).
 
-**State: the choices below wait for the owner's word. Nothing is built.**
+**State: the owner took all eight picks on 2026-12-26. Nothing is built.**
 
 ## The choices
 
-| No. | Question | Pick | Other options | The owner's answer |
-|---|---|---|---|---|
-| 1 | Bar projects saved today | A: every cut stays where it was, X 43.4 is shown as 30 | B: the typed numbers stay, cuts land 13.4 mm further | waits |
-| 2 | The material inside the jaws | A: a grey end, no number | B: not drawn | waits |
-| 3 | "Fit stock to shapes" on a bar | A: the margin or what the widest bit needs at a jaw, whichever is more | B: the margin only. C: no Fit on a bar | waits |
-| 4 | The length with a free far end | A: to the bar's real end | B: to where cutting ends | waits |
-| 5 | A board just switched to the 4th axis | A: the length is empty and asked for first | B: the board's width is taken | waits |
-| 6 | Whose clearances the layer shows | A: the open step's bit, with a list to look at another | B: the bar alone, one ring for every bit | waits |
-| 7 | The layer with no step yet | A: only the ring that holds for every bit | B: the project's widest bit. C: nothing | waits |
-| 8 | Its colours beside "Compare with the part" | A: orange hatch and green rings, both layers on at once | B: red as in the drawing today, one layer at a time | waits |
+| No. | Question | The owner's answer | Not taken |
+|---|---|---|---|
+| 1 | Bar projects saved today | A: every cut stays where it was, X 43.4 is shown as 30 | B: the typed numbers stay, cuts land 13.4 mm further |
+| 2 | The material inside the jaws | A: a grey end, no number | B: not drawn |
+| 3 | "Fit stock to shapes" on a bar | A: the margin or what the widest bit needs at a jaw, whichever is more | B: the margin only. C: no Fit on a bar |
+| 4 | The length with a free far end | A: to the bar's real end | B: to where cutting ends |
+| 5 | A board just switched to the 4th axis | A: the length is empty and asked for first | B: the board's width is taken |
+| 6 | Whose clearances the layer shows | A: the open step's bit, with a list to look at another | B: the bar alone, one ring for every bit |
+| 7 | The layer with no step yet | A: only the ring that holds for every bit | B: the project's widest bit. C: nothing |
+| 8 | Its colours beside "Compare with the part" | A: orange hatch and green rings, both layers on at once | B: red as in the drawing today, one layer at a time |
 
-Decided unless the owner objects:
+Put to the owner as decided unless they object, and not objected to:
 
 - The field is called "Between the jaws", "Jaws to tailstock" or "Out of the jaws", the
   same in both panels.
@@ -91,8 +91,8 @@ What was tried on the built core, with a script outside the tree:
 | More is said to be in the jaws than they let in | Not needed: nothing is said of it |
 | Enough of the bar is gripped | Never was checked: 0 mm in the jaws is allowed today |
 
-If the owner answers 5B, the "length not said" mark is set all the same for an old project
-that lacks what the jaws hold; only a board switched from then on takes its width.
+The "length not said" mark is set for a board as it is switched to the axis (5A), and for
+an old project that lacks what the jaws hold.
 
 ## What was found: the clearances
 
@@ -120,7 +120,7 @@ that lacks what the jaws hold; only a board switched from then on takes its widt
 It needs a new `formatVersion`. Main is at 30; 31 is slice 8b's and 32 slice 8c's. The
 number is given out by the orchestrating session and is **asked for, not taken**.
 
-The migration of a bar's project, with answer 1A:
+The migration of a bar's project, by answer 1A:
 
 - `design.width` becomes the width less `inChuck` and `inFarChuck`.
 - Everything that holds an X along the bar moves by `-inChuck`: the outlines and holes of
@@ -134,9 +134,6 @@ The migration of a bar's project, with answer 1A:
   "length not said".
 - `inChuck`, `inFarChuck` and `tailstock` go; what the far end was set up on comes.
 - A board, not on the axis, is left exactly as it is.
-
-With answer 1B nothing moves but the width, and the note as the project opens says that
-the cuts have.
 
 The migration goes in a file of its own: `project.rs` is on the list of files that may not
 grow, and only its line in `MIGRATIONS` and the fields themselves go there.
@@ -187,8 +184,10 @@ gripped.
   `useFit.ts`, `model/{axisView,axisJawBlocks}.ts`, `barPicture.ts`, `jawPictures.ts`, `axisScene.ts`,
   `Export.tsx`, `BeforeRun.tsx`.
 - **Done:** the same field with the same name and number in both panels; X 0 drawn at the
-  first jaw's tip; the held ends as answered in 2; Fit as answered in 3; the length empty
-  or taken as answered in 5; the note as an old project opens.
+  first jaw's tip; the held ends grey, with no number; Fit leaves at a jaw the margin
+  or what the widest bit needs, whichever is more; the length empty and asked for first on
+  a board just switched; the free end's length to the bar's real end; the note as an old
+  project opens.
 - **Tests that must fail on a wrong place:** a length typed in either panel is
   `design.width` and is read back the same in the other; another way of holding leaves
   shapes and width as they were; Fit leaves 13 mm at each jaw for a 6 mm bit and 5 mm
@@ -229,11 +228,13 @@ gripped.
 
 - **Files:** new files for the layer's data and its scene; the switch and legend in
   `Viewer3D.tsx`, `Parts3D.tsx`, `ReachBands.tsx`, `ReachRow.tsx`, `reachBit.ts`.
-- **Done:** as in the mockup and as answered in 6 to 8; one switch for all the views; it
+- **Done:** as in the mockup: orange hatch and green rings, for the open step's bit, with a
+  list to look at another, and beside Compare; with no bit only the ring that holds for
+  every bit, and "Pick a bit to see where a part fits"; one switch for all the views; it
   turns with the view and holds round the bar; the legend is at most three short entries.
 - **Tests that must fail on a wrong place:** the sleeves and rings lie at the core's
   numbers in the view's own X, for each far end; the bit is the open step's, then the one
-  looked at, then as answered in 7; on in one view is on in the other; with Compare on, no
+  looked at, and with neither only the 10 mm rings are drawn; on in one view is on in the other; with Compare on, no
   colour of the layer is one of Compare's.
 
 Three are in the core (1, 2, 5) and four in the page (3, 4, 6, 7).
