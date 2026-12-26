@@ -2157,6 +2157,10 @@ and how the part hangs. In 3D the bar is seen round, as it is after each step, a
 step the mill stands by it where it made its last cut, or where the path shown ends. **Tool**
 hides it.
 
+The file of a flat or a hole below such a step is given out. It was checked on the bar as that step
+turns it, so it warns: "... above is not given out, and this step was checked as if its file had
+been cut."
+
 **One step's file.** In a list with a lathe profile or a part off, **Generate file** of any
 step simulates it on the round stock as the list has it, and its 3D view draws the bar as
 **Stock, step by step** does. The first time it takes the whole list through, which can take

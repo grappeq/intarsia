@@ -7,6 +7,7 @@
 //!   material as gone. Each step below that cuts says so ([`as_if_cut`]), and that one is to
 //!   be mended first. It is a warning and no problem: a step is not to be run for its own
 //!   problems alone. A step that is refused cut nothing, and what is found below it is right.
+//!   One without a problem whose file the lock holds back is said by [`super::held_back`].
 //! - **Of a lathe profile the steps below are told that it gave none**, as they are of one
 //!   that is refused for its moves (`build/lathe/above.rs`): the bar past its part still
 //!   stands.
@@ -34,17 +35,27 @@ use crate::progress::{self, Stage};
 use crate::project::Task;
 
 /// Whether the file of a step as it `went` is not to be run.
-fn not_to_run(went: &StepRun) -> bool {
+pub(super) fn not_to_run(went: &StepRun) -> bool {
     let Some(Ok(built)) = went.part.as_deref() else { return false };
     !went.problems.is_empty() || !went.errors.is_empty() || crate::stick_out::no_seating(built, &went.leasts)
 }
 
-/// What a step says below those named that turn the bar and whose files are not to be run.
-fn as_if_cut(names: &[&str]) -> String {
+/// The names of steps in a sentence: `"A"`, `"A" and "B"`, `"A", "B" and "C"`.
+pub(super) fn quoted(names: &[&str]) -> String {
     let quoted: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
     match quoted.as_slice() {
-        [others @ .., last] if !others.is_empty() => format!("{} and {last} above have problems, and this step was checked as if their files had been cut. Mend those steps first.", others.join(", ")),
-        one => format!("{} above has a problem, and this step was checked as if its file had been cut. Mend that step first.", one.concat()),
+        [others @ .., last] if !others.is_empty() => format!("{} and {last}", others.join(", ")),
+        one => one.concat(),
+    }
+}
+
+/// What a step says below those named that turn the bar and whose files are not to be run.
+fn as_if_cut(names: &[&str]) -> String {
+    let named = quoted(names);
+    if names.len() > 1 {
+        format!("{named} above have problems, and this step was checked as if their files had been cut. Mend those steps first.")
+    } else {
+        format!("{named} above has a problem, and this step was checked as if its file had been cut. Mend that step first.")
     }
 }
 

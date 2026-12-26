@@ -33,6 +33,7 @@ pub(crate) mod facing_into;
 mod finished;
 mod from_angle;
 mod from_the_list;
+mod held_back;
 mod in_a_run;
 mod lying;
 mod not_run;
@@ -1099,6 +1100,7 @@ fn taken_through(
         snapshots.push(snapshot);
     }
     pass.warn_below_files_not_to_run(&mut steps, &mut files);
+    held_back::warn_each(project, &steps, &mut files);
 
     progress::report(Stage::List, count, count);
 
@@ -1378,6 +1380,7 @@ pub fn export_given(
     let held: Vec<crate::stick_out::Held> = picked.iter().flat_map(|step| step.leasts.iter().cloned()).collect();
     let problems = crate::stick_out::settle(&mut built, &held);
     built.warnings.extend(problems.into_iter().map(|p| p.message));
+    held_back::warn(project, &timeline.steps, step_ids, true, &mut built);
     Ok(built)
 }
 

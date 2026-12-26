@@ -1079,6 +1079,10 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   makes no other file one not to be run. Below a step that is refused nothing is said: that cut nothing.
   A step that does not turn the bar and has a problem gives no such line below it, nor does any on the
   bed.
+- **A file that is given out below one that the lock holds back says that** (`timeline/held_back.rs`):
+  `"A" above is not given out, and this step was checked as if its file had been cut.` It is asked of
+  the lock, so it goes when such files are given out. A step above that has a problem as well is named
+  by the line before alone.
 - **What a profile's neck covers of the part at its low end** is left to a parting off below to say.
   Where that is refused, or its file is not to be run, the profile says it itself, with its place among
   what is left standing. It is worked out once the list is cut, with the rest.
