@@ -43,9 +43,36 @@ const PLACES: f64 = 200_000.0;
 /// The ball that asks whether anything stands over a place, mm.
 const THIN: f64 = 1e-3;
 
+/// The ball that asks whether anything stands over a place.
+pub fn thin(part: &[crate::model::Triangle]) -> Option<Kernel> {
+    Kernel::new(part, THIN)
+}
+
+/// Why the ball does not touch a place `p` of a triangle that faces `face`,
+/// where no pass comes near it. [`Why::Rough`] where it could. `thin` is
+/// [`thin`]'s, of the part.
+pub fn why(surface: &Surface, thin: &Kernel, p: P3, face: P3) -> Why {
+    let asked = surface.asked;
+    let radius = asked.radius + asked.tolerance;
+    let axis = [p[0] + radius * face[0], p[1] + radius * face[1]];
+    let z = p[2] + radius * face[2] - asked.radius;
+    let over = thin.tip(p[0], p[1]).is_some_and(|tip| tip > p[2] + 0.01 + 2.0 * THIN / face[2]);
+    if over {
+        Why::Under
+    } else if surface.kept_out(axis) {
+        Why::KeptOut
+    } else if z < asked.lowest {
+        Why::Low
+    } else if surface.height(axis) > z + 1e-4 / face[2] {
+        Why::Tight
+    } else {
+        Why::Rough
+    }
+}
+
 pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
     let asked = surface.asked;
-    let Some(thin) = Kernel::new(asked.part, THIN) else { return Vec::new() };
+    let Some(thin) = thin(asked.part) else { return Vec::new() };
     let wanted = || asked.part.iter().zip(&surface.faces).filter_map(|(t, face)| Some((t, (*face)?)));
     let area = |t: &[P3; 3]| {
         let (u, v) = (crate::finish::path::less(t[1], t[0]), crate::finish::path::less(t[2], t[0]));
@@ -75,19 +102,7 @@ pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
                 if most <= allowed {
                     continue;
                 }
-                let z = p[2] + radius * face[2] - asked.radius;
-                let over = thin.tip(p[0], p[1]).is_some_and(|tip| tip > p[2] + 0.01 + 2.0 * THIN / face[2]);
-                let why = if over {
-                    Why::Under
-                } else if surface.kept_out(axis) {
-                    Why::KeptOut
-                } else if z < asked.lowest {
-                    Why::Low
-                } else if surface.height(axis) > z + 1e-4 / face[2] {
-                    Why::Tight
-                } else {
-                    Why::Rough
-                };
+                let why = why(surface, &thin, p, face);
                 // Where the ball does not come, no pass need be near where it
                 // would touch the place, and one beside it may still take most.
                 let most = if why == Why::Tight { most.min(swept.left_round(p)) } else { most };

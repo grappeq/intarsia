@@ -6,9 +6,11 @@
 
 mod fence;
 mod grid;
+pub mod into;
 pub mod kernel;
 pub mod left;
 mod levels;
+pub mod looked;
 mod lines;
 mod measure;
 mod order;

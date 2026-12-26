@@ -28,6 +28,7 @@ use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
+mod finished;
 mod from_angle;
 mod in_a_run;
 mod lying;
@@ -648,6 +649,8 @@ struct Outcome {
     /// What the steps up to it asked of the parts, the step's own with it:
     /// what the steps after it are checked with.
     asked: Rc<Asked>,
+    /// What the finishing steps up to it left and cut, beside the stock.
+    finished: Rc<finished::Finished>,
 }
 
 impl Outcome {
@@ -1048,6 +1051,7 @@ fn taken_through(
         touched: None,
         failed: Vec::new(),
         asked: Rc::new(Asked::default()),
+        finished: Rc::default(),
         turned: crate::turn::first_turn(project).is_some_and(|at| at < resume),
     };
     let mut glued: Vec<String> = Vec::new();
@@ -1155,7 +1159,7 @@ fn taken_through(
 
     // What is not part of this list any more is let go.
     let Pass {
-        cache, mut used_builds, ..
+        cache, mut used_builds, finished, stock, ..
     } = pass;
     // The files of the steps below, by either of the keys [`Pass::part`] may
     // keep them by.
@@ -1209,7 +1213,7 @@ fn taken_through(
         .collect();
 
     // Each part as the list leaves it.
-    let models = design
+    let mut models: Vec<ModelCheck> = design
         .models
         .iter()
         .zip(&statuses)
@@ -1280,6 +1284,7 @@ fn taken_through(
             }
         })
         .collect();
+    finished.at_the_end(&mut models, &sides, &stock);
 
     Ok(Timeline {
         cell: simulated_cell * stride as f64,
@@ -1467,6 +1472,7 @@ struct Pass<'a> {
     /// What the steps so far asked of the parts (see `asked`): of each part,
     /// how low the stock may stand at each cell.
     asked: Rc<Asked>,
+    finished: Rc<finished::Finished>,
     /// The material has been turned over: the parts' difference is made anew
     /// whole.
     turned: bool,
@@ -1550,6 +1556,7 @@ impl Pass<'_> {
                 snapshot.against_kinds = self.last_snapshot.against_kinds.clone();
                 snapshot.below = self.last_snapshot.below.clone();
             }
+            self.draw_finished(&mut snapshot);
         }
         let snapshot = Rc::new(snapshot);
         self.last_snapshot = snapshot.clone();
@@ -1595,6 +1602,7 @@ impl Pass<'_> {
                 // Of a file's steps, those after it are built by now too.
                 whole: !self.lacks_wood(index),
                 asked: self.asked.clone(),
+                finished: self.finished.clone(),
             },
         );
         snapshot
@@ -1617,6 +1625,7 @@ impl Pass<'_> {
         went.air_minutes = outcome.feeding.map(|f| f.air);
         let snapshot = outcome.snapshot.clone();
         self.asked = outcome.asked.clone();
+        self.finished = outcome.finished.clone();
         // By the part: on an edge a part with no map there has none.
         for a in &went.against {
             if let Some(k) = self.checked.iter().position(|(id, ..)| *id == a.model).filter(|&k| k < self.last_held.len()) {
@@ -1681,6 +1690,7 @@ impl Pass<'_> {
         if self.checked.is_empty() {
             return;
         }
+        self.after_no_cut(cutting || touched.is_none());
         let smallest = self.smallest;
         let project = self.project;
         // Of a step that cuts into a part where a depth typed has it: that
@@ -1744,6 +1754,7 @@ impl Pass<'_> {
                 }
             });
             let held = sides.held(now, stock, map, smallest, &floors, held);
+            let (held, took) = self.finished.with(sides.lying(now), *model, &went.step_id, stock.cell, held, took);
             let (held, took) = sides.drawn(now, held, took);
             let cut_into = if cutting { took } else { None };
             if let (true, Some(cut)) = (went.tied, &cut_into) {
@@ -2219,6 +2230,7 @@ impl Pass<'_> {
                             .collect();
                         went.warnings.extend(sim::cut_free_check_naming(&freed, &parts));
                     }
+                    self.after_finishing(index, &mut went, &segments, &tools);
                     went.segments = segments;
                     // Cut: what it asks of the parts, from what it cut.
                     self.ask(index, &before);

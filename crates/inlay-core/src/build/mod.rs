@@ -49,7 +49,7 @@ use self::drill::*;
 pub(crate) use self::drill::drilled_holes;
 mod chamfer;
 pub use self::chamfer::*;
-mod finish;
+pub(crate) mod finish;
 mod over_the_path;
 mod facing;
 pub use self::facing::*;

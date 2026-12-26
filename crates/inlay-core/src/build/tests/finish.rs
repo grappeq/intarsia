@@ -12,6 +12,7 @@ use crate::parts::Parts;
 use crate::project::{CutOverride, FromModel, ToModel};
 use crate::timeline::{timeline_given, Cache, Timeline};
 
+mod checked;
 mod file;
 mod stock;
 mod turned;

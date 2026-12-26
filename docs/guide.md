@@ -1409,6 +1409,8 @@ operations, pick the part's outline (for all its slopes) or single Slopes, and a
 - Flat floors and upright walls are left to the end mill. Tick *Flat floors and upright walls too* to go
   over everything inside the shapes.
 - The ball never cuts into the part. What it cannot reach stays, and the check against the part tells of it.
+- The check looks closer at the faces this step goes over: it tells a cut into them from 0.02 mm, and
+  material left there that is more than about twice the ridge height.
 - Where more material stands over the path than the bit should take in one pass, the file warns how high
   and what to do.
 - The time shown is an estimate: how much the machine slows on many short moves is not measured yet.

@@ -263,6 +263,29 @@ impl Kernel {
         false
     }
 
+    /// Gives each triangle that may lie within `by` of the side of a ball at
+    /// `tip` or of the tool above it: that comes so near its axis seen from
+    /// above, and reaches as high as the ball's underside less `by`.
+    pub fn round(&self, tip: P3, by: f64, mut each: impl FnMut(&Triangle)) {
+        let reach = self.radius + by;
+        let out = |low: [f64; 2], high: [f64; 2], top: f64| {
+            let apart = [0, 1].map(|i| (low[i] - tip[i]).max(tip[i] - high[i]).max(0.0));
+            apart[0] * apart[0] + apart[1] * apart[1] > reach * reach || top < tip[2] - by
+        };
+        let mut waiting = if self.nodes.is_empty() { Vec::new() } else { vec![0] };
+        while let Some(index) = waiting.pop() {
+            let node = &self.nodes[index as usize];
+            if out(node.low, node.high, node.top) {
+                continue;
+            }
+            if node.count == 0 {
+                waiting.extend([index + 1, node.first]);
+                continue;
+            }
+            self.triangles[node.first as usize..(node.first + node.count) as usize].iter().for_each(&mut each);
+        }
+    }
+
     /// The point of the part that would raise the tip the most on its way.
     fn highest(&self, from: P3, to: P3) -> Option<Hold> {
         assert!(from.iter().chain(&to).all(|v| v.is_finite()), "a ball at no place");

@@ -61,6 +61,22 @@ impl Swept {
         (nearest - self.radius).min(2.0 * self.radius)
     }
 
+    /// Whether no more than `by` is left at a point, as [`left`](Self::left)
+    /// has it. `last` is the stretch that was near the point asked of before,
+    /// which is mostly near this one: it is asked first, and kept.
+    pub fn within(&self, point: P3, axis: Point, by: f64, last: &mut usize) -> bool {
+        let below = [point[0], point[1], point[2] - self.radius];
+        let near = |index: usize| self.stretches.get(index).is_some_and(|&(a, b)| off_line(below, a, b) - self.radius <= by);
+        if near(*last) {
+            return true;
+        }
+        let (i, j) = self.square(axis);
+        let round = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)];
+        let mut all = round.iter().filter_map(|(di, dj)| self.squares.get(&(i + di, j + dj))).flatten();
+        let found = all.find(|&&index| near(index as usize));
+        found.inspect(|&&index| *last = index as usize).is_some()
+    }
+
     /// As [`left`](Self::left), of a place the ball does not touch: whatever
     /// pass comes nearest to it is looked for as far round it as one may leave
     /// less than the ball's diameter.
