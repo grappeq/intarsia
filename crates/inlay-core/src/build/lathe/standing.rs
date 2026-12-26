@@ -100,8 +100,7 @@ pub(in super::super) fn said(places: &[LeftStanding], mills: usize, neck: f64) -
 /// ends with, where this step turns away all that is past it. Nothing up to five times
 /// the thickness.
 pub(in super::super) fn sticks_out(project: &Project, name: Option<&str>, lefts: &[Outline], ends: f64) -> Option<String> {
-    let bar = project.base.held.bar().filter(|_| !crate::axis::far_end_held(project))?;
-    let jaws = bar.in_chuck.unwrap_or(0.0);
+    let jaws = crate::axis::Tips::of(project).filter(|_| !crate::axis::far_end_held(project))?.free_from();
     let places = lefts.iter().flat_map(|left| {
         let within = left.points().iter().copied().filter(|[x, _]| *x > jaws && *x < ends);
         std::iter::once([jaws, left.at(jaws)]).chain(within)

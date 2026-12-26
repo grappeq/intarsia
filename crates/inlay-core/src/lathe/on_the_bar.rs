@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use super::{round_along, Outline};
-use crate::axis::far_end_held;
+use crate::axis::{far_end_held, Tips};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project};
 use crate::views::{size_of, Shape};
@@ -60,7 +60,7 @@ pub fn turned_outline(project: &Project, placed: &PlacedModel, triangles: &[Tria
 }
 
 fn made(project: &Project, placed: &PlacedModel, triangles: &[Triangle]) -> Result<TurnedOutline, String> {
-    let (Some(held), Some(shape)) = (project.base.held.bar(), Shape::of(project)) else {
+    let (Some(tips), Some(shape)) = (Tips::of(project), Shape::of(project)) else {
         return Err(ON_THE_BED.to_string());
     };
     placed.validate()?;
@@ -82,7 +82,7 @@ fn made(project: &Project, placed: &PlacedModel, triangles: &[Triangle]) -> Resu
             .filter(|one| !one.round && one.to - one.from > SHORT)
             .map(|one| NotRound { from: from_low(one.from), to: from_low(one.to) })
             .collect(),
-        bar: BarSeen { length: written(long), reaches: written(shape.swept() / 2.0), jaws: written(held.in_chuck.unwrap_or(0.0)), far_held: far_end_held(project) },
+        bar: BarSeen { length: written(long), reaches: written(shape.swept() / 2.0), jaws: written(tips.free_from()), far_held: far_end_held(project) },
     })
 }
 

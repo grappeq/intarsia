@@ -2,7 +2,7 @@
 //! step that cuts ([`unsaid`]), and what is warned of ([`range_warning`]).
 
 use super::jaws::{gripped, Range};
-use super::{far_end, module_of, said, set_on, HeldOn};
+use super::{module_of, said, set_on, FarEnd, HeldOn, Tips};
 use crate::project::Project;
 
 /// What refuses a step that cuts where the chuck is said to have no jaws
@@ -32,13 +32,13 @@ fn way(on: HeldOn) -> &'static str {
 pub(super) fn unsaid(project: &Project) -> Option<String> {
     let bar = project.base.held.bar()?;
     let module = module_of(project);
-    let two = far_end::in_two_chucks(project);
+    let tips = Tips::on(bar, module.far_end);
     if module.jaws.is_none() {
         let typed = project.machine.axis.unwrap_or_default();
         return if typed.chuck_diameter.is_none() {
             Some(NO_SWEEP.to_string())
         } else {
-            (two && typed.far_chuck_diameter.is_none()).then(|| NO_FAR_SWEEP.to_string())
+            (tips.far_end() == FarEnd::Chuck && typed.far_chuck_diameter.is_none()).then(|| NO_FAR_SWEEP.to_string())
         };
     }
     // With no drawing there is no step to refuse.
@@ -47,7 +47,7 @@ pub(super) fn unsaid(project: &Project) -> Option<String> {
         return Some(NO_SUCH_FACE.to_string());
     };
     if let Some(most) = set.most_in {
-        for (holds, whose) in [(bar.in_chuck, super::JAWS), (bar.in_far_chuck.filter(|_| two), super::SECOND_JAWS)] {
+        for (holds, whose) in [(tips.in_first(), super::JAWS), (tips.in_second(), super::SECOND_JAWS)] {
             if let Some(holds) = holds.filter(|holds| *holds > most + super::refused::SAME) {
                 return Some(format!(
                     "{} mm of the bar are said to be in {whose}, and {} those let in {} mm at most, where its end is on a step: put the one or the other right. No step is cut on the axis until then.",

@@ -19,6 +19,9 @@
 //! The text of a file that cuts while the bar turns is not given out
 //! ([`not_given_out`]); every other is, as the bed's are.
 //!
+//! Where along the bar what holds it ends is said in one place ([`Tips`]), which
+//! alone reads how much of it is in the jaws.
+//!
 //! The chucks' jaws are a staircase ([`Jaws`]) and stand on the bar as the
 //! face says that holds it ([`Set`]): the spindle's housing is kept above them
 //! step by step (`housing_over`). How they are set is the user's to see to; what
@@ -68,6 +71,7 @@ mod slanted;
 mod swept;
 mod swing;
 mod round_tabs;
+mod tips;
 mod wall;
 mod words;
 
@@ -100,6 +104,7 @@ pub(crate) use places::{over_the_edges, widest, Places, JAWS, SECOND_JAWS};
 pub use said_jaws::SaidJaws;
 pub use slanted::Slanted;
 pub use swing::swing_warning;
+pub use tips::Tips;
 pub use reach::{at_a_hole, at_a_spot, reach, AtSpot, Reach, ReachAsk, ReachStretch, Spot};
 pub use reach_bounds::BoundBy;
 pub use refused::{refusal, takes, validate};

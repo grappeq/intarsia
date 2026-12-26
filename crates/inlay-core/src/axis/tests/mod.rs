@@ -96,6 +96,7 @@ mod steps;
 mod stick_out;
 mod swing;
 mod threaded;
+mod tips;
 mod wall;
 mod wall_facing;
 mod wall_far_end;

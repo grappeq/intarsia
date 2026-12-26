@@ -1,7 +1,7 @@
 //! What is refused of the 4th axis, in words: of a project as it is read
 //! ([`validate`]), and of a step where it stands ([`refusal`]).
 
-use super::{far_end, jaws_words, module_of, said, BarShape};
+use super::{far_end, jaws_words, module_of, said, BarShape, Tips};
 use crate::project::{Project, Task};
 use crate::turn::Turn;
 
@@ -89,8 +89,8 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
 /// the axis, in words, whatever it cuts: the first alone of what [`refusal`]
 /// says of the module, the machine and how the bar is held.
 pub(super) fn of_the_bar(project: &Project) -> Option<String> {
-    let in_chuck = project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none());
-    let why = in_chuck.then(|| IN_CHUCK.to_string());
+    let unsaid = Tips::of(project).is_some_and(|tips| tips.first().is_none());
+    let why = unsaid.then(|| IN_CHUCK.to_string());
     why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project))
 }
 
@@ -114,11 +114,13 @@ pub fn validate(project: &Project) -> Result<(), String> {
     let Some(bar) = project.base.held.bar() else {
         return Ok(());
     };
-    if bar.in_chuck.is_some_and(|length| !(length.is_finite() && length >= 0.0)) {
+    let far_end = module_of(project).far_end;
+    let in_chuck = Tips::on(bar, far_end).in_first();
+    if in_chuck.is_some_and(|length| !(length.is_finite() && length >= 0.0)) {
         return Err("how much of the bar is in the chuck must be 0 mm or more".into());
     }
     if let Some((long, deep)) = project.design.as_ref().map(|d| d.placed_size()) {
-        if let Some(held) = bar.in_chuck.filter(|held| *held >= long) {
+        if let Some(held) = in_chuck.filter(|held| *held >= long) {
             return Err(format!(
                 "{} mm of the bar are in the chuck and the bar is {} mm long: nothing of it sticks out to be cut",
                 said(held),
@@ -138,5 +140,5 @@ pub fn validate(project: &Project) -> Result<(), String> {
             ));
         }
     }
-    far_end::validate(bar, module_of(project).far_end, project.design.as_ref().map(|d| d.placed_size().0))
+    far_end::validate(bar, far_end, project.design.as_ref().map(|d| d.placed_size().0))
 }

@@ -12,7 +12,7 @@
 //! characters [`crate::post::carvera::comment_line`] keeps, so that it is
 //! read in the file as it stands here.
 
-use super::{far_end, module_of, said, step_angles, Bar, BarShape, Module};
+use super::{module_of, said, step_angles, Bar, BarShape, Module, Tips};
 use crate::project::Project;
 
 /// Before a run: the Controller's Z probe, which is off until it is ticked.
@@ -151,26 +151,24 @@ pub(crate) fn header(project: &Project, places: &[usize]) -> Vec<String> {
         }
         .to_string(),
     ];
-    lines.extend(of_the_bar(bar, crate::views::size_of(project), far_end::in_two_chucks(project)));
+    lines.extend(of_the_bar(bar, crate::views::size_of(project), Tips::on(bar, module_of(project).far_end)));
     lines.extend(of_the_sides(project, places));
     lines.push(IN_THIS_ORDER.to_string());
     lines.extend(before_run(project, places));
     lines
 }
 
-/// The bar `long` by `wide` by `thick` as it first lay, and how it is held,
-/// in a chuck at each end where `two_chucks`.
-fn of_the_bar(bar: &Bar, [long, wide, thick]: [f64; 3], two_chucks: bool) -> Vec<String> {
+/// The bar `long` by `wide` by `thick` as it first lay, and how it is held.
+fn of_the_bar(bar: &Bar, [long, wide, thick]: [f64; 3], tips: Tips) -> Vec<String> {
     let mut lines = vec![match bar.shape {
         BarShape::Rectangular => format!("Bar: rectangular, {} mm long, {} wide, {} thick", said(long), said(wide), said(thick)),
         BarShape::Round => format!("Bar: round, {} mm long, {} across", said(long), said(thick)),
     }];
     // A step is refused, and gives no file, while either is not said.
-    let far = bar.in_far_chuck.filter(|_| two_chucks);
-    if let (Some(held), Some(far)) = (bar.in_chuck, far) {
-        lines.push(format!("{} mm of it in the chuck, {} mm of it in the second chuck, {} mm between the jaws", said(held), said(far), said(long - held - far)));
-    } else if let Some(held) = bar.in_chuck {
-        lines.push(format!("{} mm of it in the chuck, {} mm out of the jaws", said(held), said(long - held)));
+    if let (Some(held), Some(far), Some(out)) = (tips.in_first(), tips.in_second(), tips.out(long)) {
+        lines.push(format!("{} mm of it in the chuck, {} mm of it in the second chuck, {} mm between the jaws", said(held), said(far), said(out)));
+    } else if let (Some(held), Some(out)) = (tips.in_first(), tips.sticks_out(long)) {
+        lines.push(format!("{} mm of it in the chuck, {} mm out of the jaws", said(held), said(out)));
     }
     lines
 }

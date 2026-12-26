@@ -12,7 +12,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{module_of, said, Bar, Module};
+use super::{module_of, said, Bar, Module, Tips};
 use crate::project::Project;
 
 /// What the module has at the far end, as `machine.axis.farEnd` says it.
@@ -58,8 +58,7 @@ pub const NOT_IN_SECOND_CHUCK: &str = "The machine's settings have a second chuc
 /// is, mm. None where the bar's far end is free, which beside a second chuck
 /// [`unsaid`] refuses, or the machine has nothing there.
 pub(super) fn standing(bar: &Bar, module: &Module) -> Option<(FarEnd, f64)> {
-    match module.far_end {
-        _ if !bar.tailstock => None,
+    match Tips::on(bar, module.far_end).far_end() {
         FarEnd::Tailstock => Some((FarEnd::Tailstock, module.tailstock_diameter)),
         FarEnd::Chuck => Some((FarEnd::Chuck, module.far_chuck_diameter)),
         FarEnd::Nothing => None,
@@ -68,8 +67,7 @@ pub(super) fn standing(bar: &Bar, module: &Module) -> Option<(FarEnd, f64)> {
 
 /// Whether the bar of `project` is held by a second chuck. Not on the bed.
 pub(super) fn in_two_chucks(project: &Project) -> bool {
-    let at = project.base.held.bar().and_then(|bar| standing(bar, &module_of(project)));
-    matches!(at, Some((FarEnd::Chuck, _)))
+    Tips::of(project).is_some_and(|tips| tips.far_end() == FarEnd::Chuck)
 }
 
 /// Why no step is cut on the bar of `project` for what holds its far end, in
@@ -78,27 +76,27 @@ pub(super) fn in_two_chucks(project: &Project) -> bool {
 /// the bar contradicts itself or the machine on one ([`contradicted`]), and
 /// then what is missing.
 pub(super) fn unsaid(project: &Project) -> Option<String> {
-    let bar = project.base.held.bar()?;
+    let tips = Tips::of(project)?;
     let has = module_of(project).far_end;
-    if has == FarEnd::Chuck && !bar.tailstock {
+    if has == FarEnd::Chuck && !tips.said_held() {
         return Some(NOT_IN_SECOND_CHUCK.to_string());
     }
-    if let Some(why) = bar.in_far_chuck.and_then(|holds| contradicted(bar, has, holds)) {
+    if let Some(why) = tips.said_in_second().and_then(|holds| contradicted(&tips, has, holds)) {
         return Some(why);
     }
-    if bar.tailstock && has == FarEnd::Nothing {
+    if tips.said_held() && has == FarEnd::Nothing {
         return Some(NO_FAR_END.to_string());
     }
-    (in_two_chucks(project) && bar.in_far_chuck.is_none()).then(|| IN_FAR_CHUCK.to_string())
+    (in_two_chucks(project) && tips.said_in_second().is_none()).then(|| IN_FAR_CHUCK.to_string())
 }
 
 /// What refuses a step that cuts where the bar says `holds` mm of it are in a
 /// second chuck, 0 too, and the machine `has` none there, whether or not its
 /// far end is said to be held: the jaws may be there all the same,
 /// and nothing would be kept off them.
-fn contradicted(bar: &Bar, has: FarEnd, holds: f64) -> Option<String> {
+fn contradicted(tips: &Tips, has: FarEnd, holds: f64) -> Option<String> {
     let holds = said(holds);
-    if !bar.tailstock {
+    if !tips.said_held() {
         return Some(format!(
             "The bar says {holds} mm of it are in a second chuck, and its far end is not said to be held: say it is held, or clear the {holds} mm said of the second chuck. No step is cut on the axis until then."
         ));
@@ -119,13 +117,14 @@ fn contradicted(bar: &Bar, has: FarEnd, holds: f64) -> Option<String> {
 /// `has` no second chuck, the project is read, and its steps are refused
 /// ([`unsaid`]).
 pub(super) fn validate(bar: &Bar, has: FarEnd, long: Option<f64>) -> Result<(), String> {
-    let Some(far) = bar.in_far_chuck else { return Ok(()) };
+    let tips = Tips::on(bar, has);
+    let Some(far) = tips.said_in_second() else { return Ok(()) };
     if !(far.is_finite() && far >= 0.0) {
         return Err("how much of the bar is in the second chuck must be 0 mm or more".into());
     }
-    let near = bar.in_chuck.unwrap_or(0.0);
+    let near = tips.in_first().unwrap_or(0.0);
     match long {
-        Some(long) if bar.tailstock && has == FarEnd::Chuck && near + far > long - super::refused::SAME => Err(format!(
+        Some(long) if tips.far_end() == FarEnd::Chuck && near + far > long - super::refused::SAME => Err(format!(
             "{} mm of the bar are in the chuck and {} mm in the second chuck, and the bar is {} mm long: nothing of it is left between them to be cut",
             said(near),
             said(far),

@@ -54,6 +54,7 @@ mod firmware;
 mod sheet;
 mod from_version_24;
 mod bar;
+mod held_bars;
 mod scaled_holes;
 mod thread_wide_holes;
 use self::clearing::*;

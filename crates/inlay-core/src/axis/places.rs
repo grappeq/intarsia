@@ -30,7 +30,8 @@
 //! it are asked as every other ([`Places::crossed`]).
 
 use super::wall::{Reach, Wall};
-use super::{far_end, said, said_kept, BarShape, FarEnd, FreeStretch, HousingOver, InFile, Slanted};
+use super::tips::Stretch;
+use super::{far_end, said, said_kept, BarShape, FarEnd, FreeStretch, HousingOver, InFile, Slanted, Tips};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::stick_out::Side;
@@ -78,18 +79,6 @@ pub(crate) struct Places {
     pub(super) slanted: Option<Slanted>,
 }
 
-/// A stretch of the bar that a chuck's jaws hold: no step cuts it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Stretch {
-    /// From where to where along the bar, and how long that is as it was
-    /// said, mm.
-    from: f64,
-    to: f64,
-    long: f64,
-    /// Whose jaws, in words.
-    jaws: &'static str,
-}
-
 /// What of a file reaches into one [`Stretch`], the first of each.
 #[derive(Default, Clone, Copy)]
 struct Reached<'a> {
@@ -122,8 +111,9 @@ impl Places {
         let (Some(bar), Some(file)) = (project.base.held.bar(), InFile::of(project)?) else {
             return Ok(None);
         };
-        let in_chuck = bar.in_chuck.ok_or(super::IN_CHUCK)?;
         let module = super::module_of(project);
+        let tips = Tips::on(bar, module.far_end);
+        let first = tips.first().ok_or(super::IN_CHUCK)?;
         let [_, y, z] = file.zero(size);
         let place = |from: f64, to: f64, wide: f64| Place { from, to, middle: [y, z], radius: wide / 2.0 };
         if let Some(why) = far_end::unsaid(project) {
@@ -143,25 +133,23 @@ impl Places {
             Some(HousingOver::new(&jaws?, side, tips, z, wide / 2.0, housing))
         };
         let holder = crate::stick_out::round_on_axis(&project.machine);
-        let long = size[0];
-        let (mut tailstock, mut second_chuck, mut in_second, mut over_second) = (None, None, None, None);
-        let mut walls = [Some(Wall::chuck(in_chuck)), None, None];
+        let far = tips.far(size[0]).ok_or(super::IN_FAR_CHUCK)?;
+        let (mut tailstock, mut second_chuck, mut over_second) = (None, None, None);
+        let mut walls = [Some(Wall::chuck(first)), None, None];
         match far_end::standing(bar, &module) {
             Some((FarEnd::Chuck, wide)) => {
-                let holds = bar.in_far_chuck.ok_or(super::IN_FAR_CHUCK)?;
-                second_chuck = Some(place(long - holds, f64::INFINITY, whole(wide)));
-                over_second = over(Side::Right, long - holds, wide);
-                in_second = Some(Stretch { from: long - holds, to: long, long: holds, jaws: SECOND_JAWS });
-                walls[2] = Some(Wall::second_chuck(long - holds));
+                second_chuck = Some(place(far, f64::INFINITY, whole(wide)));
+                over_second = over(Side::Right, far, wide);
+                walls[2] = Some(Wall::second_chuck(far));
             }
             Some((_, wide)) => {
-                tailstock = Some(place(long, f64::INFINITY, wide));
-                walls[1] = Some(Wall::tailstock(long));
+                tailstock = Some(place(far, f64::INFINITY, wide));
+                walls[1] = Some(Wall::tailstock(far));
             }
             None => {}
         }
         Ok(Some(Places {
-            chuck: place(f64::NEG_INFINITY, in_chuck, whole(module.chuck_diameter)),
+            chuck: place(f64::NEG_INFINITY, first, whole(module.chuck_diameter)),
             tailstock,
             second_chuck,
             keep: module.clearance,
@@ -170,8 +158,8 @@ impl Places {
             #[cfg(not(test))]
             walls,
             holder,
-            housing_over: [over(Side::Left, in_chuck, module.chuck_diameter), over_second],
-            held: [Some(Stretch { from: 0.0, to: in_chuck, long: in_chuck, jaws: JAWS }), in_second],
+            housing_over: [over(Side::Left, first, module.chuck_diameter), over_second],
+            held: tips.in_the_jaws(size[0]),
             across: size[1],
             high: size[2],
             shape: match bar.shape {

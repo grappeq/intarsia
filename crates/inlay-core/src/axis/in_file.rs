@@ -11,7 +11,7 @@
 //! back, where it has just been put in ([`InFile::turned`]), or between two
 //! steps of one tool with it up at that height.
 
-use super::{module_of, swept, Angle, Module, IN_CHUCK};
+use super::{module_of, swept, Angle, Module, Tips, IN_CHUCK};
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::toolpath::Move;
@@ -36,16 +36,16 @@ impl InFile {
     /// step; None on the bed. An error, in words, where how much of the bar
     /// is in the chuck is not said: where X0 lies is then not known.
     pub fn of(project: &Project) -> Result<Option<InFile>, String> {
-        let Some(bar) = project.base.held.bar() else {
+        let Some(tips) = Tips::of(project) else {
             return Ok(None);
         };
-        let in_chuck = bar.in_chuck.ok_or(IN_CHUCK)?;
+        let tips = tips.first().ok_or(IN_CHUCK)?;
         let module = module_of(project);
         let Some(sweeps) = swept::of(project) else {
             return Ok(None);
         };
         Ok(Some(InFile {
-            x0: in_chuck - module.jaws_face,
+            x0: tips - module.jaws_face,
             sweeps,
             module,
         }))
