@@ -106,15 +106,16 @@ fn at_the_end(to: f64, end: f64) -> bool {
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
-/// cut. `parts` holds those of the steps above it.
-pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
-    let built = with_those_above(project, index, task, placed, part, parts);
+/// cut. `parts` holds those of the steps above it, and `not_run` which of them have a
+/// file that is not to be run ([`above`]).
+pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
+    let built = with_those_above(project, index, task, placed, part, parts, not_run);
     file_given::keep(project, index, part, built.is_ok());
     built
 }
 
 /// The same, with what the steps above it make of it said.
-fn with_those_above(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
+fn with_those_above(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let MadeAlone { turned, mut of_it, left, free } = made(project, index, task, placed, part)?;
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
@@ -123,7 +124,7 @@ fn with_those_above(project: &Project, index: usize, task: &Lathe, placed: &Plac
     lefts.push(left);
     let [long, ..] = crate::views::size_of(project);
     let name = free.map(|_| placed.name.as_str());
-    of_it.warnings.extend(sticks_out_past(project, &profiles, &at_hand, long.min(free.unwrap_or(f64::INFINITY)), |ends| sticks_out(project, name, &lefts, ends)));
+    of_it.warnings.extend(sticks_out_past(project, &profiles, &at_hand, not_run, long.min(free.unwrap_or(f64::INFINITY)), |ends| sticks_out(project, name, &lefts, ends)));
     turned.built(of_it)
 }
 

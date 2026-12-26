@@ -617,7 +617,7 @@ pub fn build_listed(
     // A step that turns the bar in its cuts is built from the bar as it first
     // lies, whatever angle it begins at.
     if project.steps[index].task.cuts_while_turning() {
-        return turning_tasks::build(project, index, part, parts).and_then(|built| driven::checked(project, index, built, parts));
+        return turning(project, index, part, parts, &[]);
     }
     // Locating holes are built by the builders there are: see `crate::locate`.
     if let Task::Locate(locate) = &project.steps[index].task {
@@ -648,7 +648,26 @@ pub fn build_listed(
     }
     built.warnings.extend(crate::turn::hangs_out::warnings(project, index));
     built.warnings.extend(crate::axis::warnings_of_the_bar(project));
-    driven::checked(project, index, given.said(built, &laid), as_first_laid)
+    driven::checked(project, index, given.said(built, &laid), as_first_laid, &[])
+}
+
+/// Builds a step that turns the bar in its cuts, as [`build_listed`] does. `not_run` are
+/// the places in the list of the steps above it whose files are not to be run.
+fn turning(project: &Project, index: usize, part: Part, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
+    turning_tasks::build(project, index, part, parts, not_run).and_then(|built| driven::checked(project, index, built, parts, not_run))
+}
+
+/// The file `built` of step `index`, as it is where those of the steps `not_run` above it
+/// are not to be run: it warns of the bar that then still stands. Its moves are the same.
+/// None where nothing else is said.
+pub(crate) fn below_not_run(project: &Project, index: usize, built: &Built, parts: &Parts, not_run: &[usize]) -> Option<Built> {
+    let again = if project.steps[index].task.cuts_while_turning() {
+        turning(project, index, Part::Pocket, parts, not_run).ok()
+    } else {
+        driven::said_again(project, index, built, parts, not_run)
+    };
+    debug_assert!(again.as_ref().is_none_or(|again| again.gcode.lines().count() == built.gcode.lines().count()), "other moves below a file not to run");
+    again.filter(|again| again.warnings != built.warnings)
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the

@@ -35,6 +35,7 @@ mod from_angle;
 mod from_the_list;
 mod in_a_run;
 mod lying;
+mod not_run;
 mod turning;
 
 use facing_into::By;
@@ -1097,6 +1098,7 @@ fn taken_through(
         steps.push(went);
         snapshots.push(snapshot);
     }
+    pass.warn_below_files_not_to_run(&mut steps, &mut files);
 
     progress::report(Stage::List, count, count);
 
@@ -1894,24 +1896,8 @@ impl Pass<'_> {
                 ..
             }
         );
-        // A facing that takes something from the list hangs on what the
-        // step's own key hangs on; any other part on itself alone.
-        let hangs = matches!(
-            step.task,
-            Task::Facing {
-                margin_auto: true,
-                ..
-            }
-        );
-        // A pocket or a contour built on the stock hangs on it, which hangs on every step
-        // above it, as its key does.
         let rest = is_rest(&step.task) || self.stands[index];
-        let word = crate::turn::part_key(self.project, index);
-        let key = if listed || hangs || rest {
-            hash_of(self.keys[index], &[&word])
-        } else {
-            own_part_key(self.base, &self.texts[index], &word, self.at_hand[index].as_deref())
-        };
+        let key = self.build_key(index);
         self.used_builds.insert(key);
         if rest {
             if !self.cache.builds.contains_key(&key) {

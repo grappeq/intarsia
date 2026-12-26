@@ -41,6 +41,7 @@ mod cut_through;
 mod driven;
 mod faced_bar;
 mod parts_above;
+mod not_run_by_the_list;
 mod refused_by_moves;
 mod firmware;
 mod sheet;

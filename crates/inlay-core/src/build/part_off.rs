@@ -94,8 +94,9 @@ fn checked(project: &Project, profiles: &[Profile], task: &PartOff, placed: &Pla
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
-/// cut. `parts` holds those of the steps above it.
-pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
+/// cut. `parts` holds those of the steps above it, and `not_run` which of them have a
+/// file that is not to be run.
+pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
     let profiles = standing(project, index, &at_hand);
@@ -121,7 +122,7 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     if task.neck > 0.0 {
         let necked = [parting::necked(part.ends[0], mill, task.neck)];
         let past = |ends: f64| if ends > part.ends[1] + SAME_PLACE { sticks_out(project, None, &necked, ends) } else { None };
-        warnings.extend(sticks_out_past(project, &profiles, &at_hand, long, past));
+        warnings.extend(sticks_out_past(project, &profiles, &at_hand, not_run, long, past));
     }
     let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
     let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };

@@ -1,0 +1,98 @@
+//! A lathe profile whose file is not to be run, as the list finds once it has cut the stock
+//! with it: a holder that would hit the bar, a rapid through material. The user leaves that
+//! file out, so the steps below are told that the profile gave none, as they are of one that
+//! is refused for its moves (`build/lathe/above.rs`): the bar past its part still stands.
+//!
+//! - **It is found after the files of a run are made**: they are joined before the first is
+//!   cut. So what the steps below warn of is worked out again then. Their moves hang on
+//!   nothing of it, and nothing is joined or cut again. Where no profile has such a file
+//!   nothing is done.
+//! - **Any problem counts**, whatever its kind, and a step that the list made and could not
+//!   cut. So does a bit that no seating works for in the profile's own file where the list
+//!   puts that on another step, which asks more of it.
+//! - **Every file given out comes from here**: the list's, one saved for some of its steps
+//!   ([`super::export_given`]) and a step shown by itself ([`super::from_the_list`]) take the
+//!   steps' files as the list has them.
+//! - **What a step below was told is kept** by which steps are not to be run, beside its
+//!   file as it was made.
+//! - The stock is still cut with such a file, as with that of any step that has a problem.
+
+use std::rc::Rc;
+
+use super::{hash_of, is_rest, own_part_key, Pass, StepRun, StockFile};
+use crate::build::{self, Built};
+use crate::progress::{self, Stage};
+use crate::project::Task;
+
+/// Whether the file of a step as it `went` is not to be run.
+fn not_to_run(went: &StepRun) -> bool {
+    let Some(Ok(built)) = went.part.as_deref() else { return false };
+    !went.problems.is_empty() || !went.errors.is_empty() || crate::stick_out::no_seating(built, &went.leasts)
+}
+
+impl Pass<'_> {
+    /// What the file of step `index` is kept by.
+    pub(super) fn build_key(&self, index: usize) -> u64 {
+        let step = &self.project.steps[index];
+        // A facing that takes something from the list hangs on what the
+        // step's own key hangs on; any other part on itself alone.
+        let listed = matches!(step.task, Task::Facing { above_auto: true, .. } | Task::Facing { margin_auto: true, .. });
+        let word = crate::turn::part_key(self.project, index);
+        // A pocket or a contour built on the stock hangs on it, which hangs on every step
+        // above it, as its key does.
+        if listed || is_rest(&step.task) || self.stands[index] {
+            hash_of(self.keys[index], &[&word])
+        } else {
+            own_part_key(self.base, &self.texts[index], &word, self.at_hand[index].as_deref())
+        }
+    }
+
+    /// Once all of the list is cut: has the steps below a lathe profile whose file is not to
+    /// be run warn of the bar that it leaves standing then, in their own files and in those
+    /// of the list. `steps` are those of the list from its first.
+    pub(super) fn warn_below_files_not_to_run(&mut self, steps: &mut [StepRun], files: &mut [StockFile]) {
+        let project = self.project;
+        let turns = |index: usize| matches!(project.steps[index].task, Task::Lathe(_));
+        let not_run: Vec<usize> = (0..steps.len()).filter(|&index| turns(index) && not_to_run(&steps[index])).collect();
+        let Some(first) = not_run.first() else { return };
+        let mut changed: Vec<usize> = Vec::new();
+        for index in first + 1..steps.len() {
+            let Some(part) = steps[index].part.clone().filter(|part| part.is_ok()) else { continue };
+            let above: Vec<usize> = not_run.iter().copied().filter(|&at| at < index).collect();
+            let ids: Vec<&str> = above.iter().map(|&at| project.steps[at].id.as_str()).collect();
+            let key = hash_of(self.build_key(index), &["below files not to run", &ids.join("\n")]);
+            self.used_builds.insert(key);
+            let told = self.cache.builds.entry(key).or_insert_with(|| {
+                progress::report(Stage::Build, index, project.steps.len());
+                let again = part.as_ref().as_ref().ok().and_then(|built| build::below_not_run(project, index, built, self.parts, &above));
+                again.map_or_else(|| part.clone(), |again| Rc::new(Ok(again)))
+            });
+            if !Rc::ptr_eq(told, &part) {
+                steps[index].part = Some(told.clone());
+                changed.extend(steps[index].file.filter(|file| !changed.contains(file)));
+            }
+        }
+        for file in changed {
+            let Some(joined) = &mut files[file].built else { continue };
+            let of_it = steps.iter().zip(&project.steps).filter(|(went, _)| went.file == Some(file));
+            let parts: Vec<(&str, &Built)> = of_it.filter_map(|(went, step)| Some((step.name.as_str(), went.part.as_deref()?.as_ref().ok()?))).collect();
+            joined.warnings = build::joined_warnings(project, &parts);
+        }
+    }
+}
+
+// Tried in `build/tests/not_run_by_the_list.rs`, beside those of a profile with no file.
+#[cfg(test)]
+impl super::Cache {
+    /// What is kept of step `index` of a list taken through, to be changed: its problems and
+    /// what it asked of the holder.
+    pub(crate) fn kept_of(&mut self, project: &crate::project::Project, parts: &crate::parts::Parts, index: usize) -> (&mut Vec<crate::sim::SimProblem>, &mut Vec<crate::stick_out::Held>) {
+        let kept = self.outcomes.get_mut(&super::keys_of(project, parts).keys[index]).unwrap();
+        (&mut kept.problems, &mut kept.leasts)
+    }
+
+    /// How many files of steps are kept.
+    pub(crate) fn files_kept(&self) -> usize {
+        self.builds.len()
+    }
+}

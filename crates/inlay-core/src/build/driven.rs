@@ -10,7 +10,8 @@
 //!   how thick that is, and no more: it may have been set thick for this. Of the necks
 //!   that several profiles of one part leave the thinnest is said. Where nothing is said of
 //!   them together and something would be of one alone, those of profiles that are refused
-//!   for their moves are left out: one thinner than is there would hide it. A profile of the same
+//!   for their moves, or whose files are not to be run, are left out: one thinner than is
+//!   there would hide it. The latter one after the other, until something is said. A profile of the same
 //!   part cuts its own there and is told nothing.
 //! - **Over the slot and above the neck** there is no material, and a cut there is none.
 //!
@@ -35,8 +36,9 @@ const SLICE: f64 = 0.02;
 const FOUND: f64 = 0.001;
 
 /// The file `built` of step `index`, with what is to be said of it, or why it is not
-/// given. `parts` holds the parts as the bar first lies.
-pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: &Parts) -> Result<Built, Vec<String>> {
+/// given. `parts` holds the parts as the bar first lies, and `not_run` the steps above whose
+/// files are not to be run.
+pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let above = || project.steps[..index].iter().filter(|above| !project.is_suppressed(above));
     // On the bed the steps that turn the bar are refused (`NEEDS_THE_AXIS`), and leave no neck.
     if !project.base.held.on_axis() || !above().any(|above| above.task.cuts_while_turning()) {
@@ -44,8 +46,8 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: 
     }
     let hand = AtHand::above(project, index, parts, None);
     let at_hand = |id: u32| hand.get(id);
-    let sweeps = crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps());
-    let cuts = Cuts { axis: [built.stock.height / 2.0, -built.stock.thickness / 2.0], built: &built };
+    let sweeps = sweeps(project);
+    let cuts = Cuts::of(&built);
     for above in above() {
         let Task::PartOff(off) = &above.task else { continue };
         let Some([from, low]) = slot(project, off, &at_hand) else { continue };
@@ -58,27 +60,62 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: 
         };
         return Err(vec![format!("\"{}\" above leaves only a neck to drive the bar past its slot, and this step {there}: move this step above it.", above.name)]);
     }
+    let said = past_necks(project, index, &cuts, &at_hand, not_run);
+    built.warnings.extend(said);
+    Ok(built)
+}
 
+/// The file `built` of step `index`, which [`checked`] gave with none of the files above
+/// it `not_run`, with what is said of necks where those are not to be run. None where that
+/// is the same.
+pub(super) fn said_again(project: &Project, index: usize, built: &Built, parts: &Parts, not_run: &[usize]) -> Option<Built> {
+    let hand = AtHand::above(project, index, parts, None);
+    let said = |not_run: &[usize]| past_necks(project, index, &Cuts::of(built), &|id| hand.get(id), not_run);
+    let (was, now) = (said(&[]), said(not_run));
+    if was == now {
+        return None;
+    }
+    let mut again = built.clone();
+    again.warnings.retain(|line| !was.contains(line));
+    again.warnings.extend(now);
+    Some(again)
+}
+
+/// How far the bar sweeps from its axis.
+fn sweeps(project: &Project) -> f64 {
+    crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps())
+}
+
+/// What is said of the `cuts` of step `index` into and past the necks that the profiles
+/// above it leave at a held far end.
+fn past_necks<'p>(project: &Project, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, not_run: &[usize]) -> Vec<String> {
+    let sweeps = sweeps(project);
     let own = match &project.steps[index].task {
         Task::Lathe(lathe) => Some(lathe.model),
         _ => None,
     };
-    let mut necks: Vec<FarNeck> = far_necks(project, index, &at_hand).into_iter().filter(|neck| Some(neck.model) != own).collect();
+    let mut necks: Vec<FarNeck> = far_necks(project, index, at_hand).into_iter().filter(|neck| Some(neck.model) != own).collect();
     let mut said = Vec::new();
     while let Some(first) = necks.first() {
         let model = first.model;
         let (mut of_one, others): (Vec<FarNeck>, Vec<FarNeck>) = necks.into_iter().partition(|neck| neck.model == model);
         necks = others;
         of_one.sort_by(|a, b| a.neck.across.total_cmp(&b.neck.across).then(b.neck.to.total_cmp(&a.neck.to)));
-        let mut line = of_the_necks(&cuts, &of_one, sweeps);
-        if line.is_none() && of_one.len() > 1 && of_one.iter().any(|neck| of_the_necks(&cuts, std::slice::from_ref(neck), sweeps).is_some()) {
-            of_one.retain(|neck| neck.is_cut(project, &at_hand));
-            line = of_the_necks(&cuts, &of_one, sweeps);
+        let mut line = of_the_necks(cuts, &of_one, sweeps);
+        if line.is_none() && of_one.len() > 1 && of_one.iter().any(|neck| of_the_necks(cuts, std::slice::from_ref(neck), sweeps).is_some()) {
+            of_one.retain(|neck| neck.is_cut(project, at_hand));
+            line = of_the_necks(cuts, &of_one, sweeps);
+            // Those not to be run one by one, the thinnest first: a thicker neck may be found
+            // wrong only because the thinner was cut, and stands as asked without it.
+            while line.is_none() {
+                let Some(at) = of_one.iter().position(|neck| neck.is_among(not_run)) else { break };
+                of_one.remove(at);
+                line = of_the_necks(cuts, &of_one, sweeps);
+            }
         }
         said.extend(line);
     }
-    built.warnings.extend(said);
-    Ok(built)
+    said
 }
 
 /// What is said of `cuts` that come into or past the necks that profiles of one part leave,
@@ -121,7 +158,11 @@ pub(super) struct Cuts<'a> {
     pub(super) built: &'a Built,
 }
 
-impl Cuts<'_> {
+impl<'a> Cuts<'a> {
+    fn of(built: &'a Built) -> Cuts<'a> {
+        Cuts { axis: [built.stock.height / 2.0, -built.stock.thickness / 2.0], built }
+    }
+
     /// Whether a cut comes nearer the axis than `radius` anywhere from `from` to `to`
     /// along the bar, at any angle of it.
     pub(super) fn come_into(&self, [from, to]: [f64; 2], radius: f64) -> bool {

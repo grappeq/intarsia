@@ -233,3 +233,36 @@ fn a_step_on_a_flat_stock_is_previewed_as_it_was() {
     assert!(preview.round_grid().is_none() && preview.round_radii().is_none() && preview.round_against().is_none());
     assert!(*preview.preview == by_itself(&project, "flat"));
 }
+
+/// A profile with so short a bit that the collet hits the bar, which only the list finds:
+/// its file is not to be run, and the parting off below warns of the bar that then still
+/// stands, shown by itself as in the list's file, whichever is asked for first.
+#[test]
+fn a_step_below_a_file_not_to_be_run_warns_in_every_call() {
+    let mut round = lathe();
+    round["task"]["clearingToolIds"] = json!(["stub"]);
+    let mut project = turned(vec![round, part_off()]);
+    for name in ["tailstock", "inFarChuck", "heldOn"] {
+        project["base"].as_object_mut().unwrap().remove(name);
+    }
+    project["machine"]["holderDiameter"] = json!(5.0);
+    // Further from the jaws, for the wider collet.
+    project["design"]["width"] = json!(42.0);
+    project["design"]["models"][0]["at"] = json!([22.0, 2.0]);
+    let mut stub = project["tools"][0].clone();
+    (stub["id"], stub["name"], stub["fluteLength"], stub["length"]) = (json!("stub"), json!("stub"), json!(2.5), json!(3.0));
+    project["tools"].as_array_mut().unwrap().push(stub);
+    hand_over(&project);
+    let from = cuts();
+    let of = project_of(&project);
+    let alone = build::build_given(&of, "off", Part::Pocket, None, None, &parts_for(&of)).unwrap();
+    let said = |built: &Value| built["warnings"].as_array().unwrap().iter().filter(|line| line.as_str().unwrap().contains("The bar sticks out 23.97 mm")).count();
+    assert_eq!(said(&read(&previewed(&project, "off").info())["built"]), 1);
+    let list = read(&stock_timeline_now(&project.to_string()).ok().unwrap().info());
+    let kinds: Vec<&Value> = list["steps"][0]["problems"].as_array().unwrap().iter().map(|problem| &problem["kind"]).collect();
+    assert!(kinds.contains(&&json!("stick-out")) && list["steps"][0]["errors"] == json!([]), "{}", list["steps"][0]);
+    assert_eq!(said(&list["files"][0]["built"]), 1);
+    assert_eq!(cuts(), from + 2);
+    // By itself, as no call of the page has it, it is not known.
+    assert_eq!(said(&json!({ "warnings": alone.warnings })), 0);
+}

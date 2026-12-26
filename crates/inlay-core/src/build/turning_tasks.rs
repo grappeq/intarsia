@@ -217,8 +217,8 @@ pub(super) fn parted_below(project: &Project, index: usize, model: u32) -> bool 
 }
 
 /// Builds a step of either kind: every reason it is not cut. `parts` holds the
-/// parts as the bar first lies.
-pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) -> Result<Built, Vec<String>> {
+/// parts as the bar first lies, and `not_run` the steps above whose files are not to be run.
+pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     if part == Part::Plug {
         return Err(vec!["Only an inlay has a second part. This operation has one file.".to_string()]);
     }
@@ -227,8 +227,8 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) 
     let model = parts.of(placed).ok_or_else(|| vec![parts.why_not(placed)])?;
     let part = OnTheAxis::of(project, model.triangles()).ok_or_else(|| vec![parts.why_not(placed)])?;
     match task {
-        Task::Lathe(task) => lathe::built(project, index, task, placed, &part, parts),
-        Task::PartOff(task) => part_off::built(project, index, task, placed, &part, parts),
+        Task::Lathe(task) => lathe::built(project, index, task, placed, &part, parts, not_run),
+        Task::PartOff(task) => part_off::built(project, index, task, placed, &part, parts, not_run),
         _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
     }
 }

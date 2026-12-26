@@ -1026,8 +1026,24 @@ sticks out (`build/lathe/above.rs`).
   - **It costs** as much as building the profile, 0.3 s for a plain cylinder of 30 mm and 2.5 s for the
     test part. In a list that was just done: whether a profile gave a file is kept as it is built
     (`build/lathe/file_given.rs`), and the parting off takes it from there.
-- **Not seen**: a holder that only the simulation finds to hit the bar. The profile then has a file
-  with an error, and the stock is cut with it; the steps below take it as cut.
+- **A profile whose file is not to be run** counts the same (`timeline/not_run.rs`): one the list
+  has a file for and finds a problem in as it cuts the stock with it, of whatever kind, above all a
+  holder that hits the bar. So does one whose bit no seating works for in its own file, where the
+  list puts that on another step. It leaves the bar past its part standing, and its neck hides none.
+  - **It is known once the list is cut**, after the files of its steps are made. What the steps below
+    warn of is worked out again then, for their own files and the list's. Their moves are the same, and
+    nothing is cut again. It costs one more build of each step below that turns the bar, once, and
+    nothing in a list where no profile has a problem.
+  - **Every file given out takes it from the list**: the list's own, one saved for some of its steps,
+    and a step shown by itself, for the page and for an agent. Each takes the list through first, from
+    what is kept. Only the core's own `build_given`, which no call of the page uses for such a list,
+    does not know it.
+  - **Of several such necks** the thinnest is left out first, until something is said: a thicker one is
+    found thinner than asked for only because the thinner was cut before it.
+  - **A parting off that is not to be run** makes no step below it say less: what it refuses it refuses
+    all the same, and it is not counted as making the bar shorter.
+- **The stock is cut with such a file all the same**, as with that of any step that has a problem. What
+  the simulation says of the steps below is said of the bar as if it had been run.
 - **Where the bar was cut to is told from the triangles of the parts.** Every step that cuts is
   built with the parts of the steps above it that turn the bar, whatever it does itself: a hole and
   a facing too (`parts::wanted_by`). A part drawn off the square and set straight again ends short of

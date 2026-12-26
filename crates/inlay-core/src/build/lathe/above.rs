@@ -8,7 +8,10 @@
 //! such a one counts as cut. That makes the steps below say more and never less but in two
 //! places, and there its file is asked for ([`Profile::gives_a_file`]), where the answer
 //! changes what is said: where the bar ends ([`sticks_out_past`]), and which of the necks
-//! of one part is left ([`FarNeck`]). Where it cut the bar to is told from its part's
+//! of one part is left ([`FarNeck`]). One whose file is not to be run, as only the list
+//! finds once it has cut the stock with it, gives none in the same two places: the list
+//! names those, by their places in it, as `not_run` (`timeline::not_run`).
+//! Where a profile cut the bar to is told from its part's
 //! triangles: every step below one that turns the bar is given those parts
 //! ([`crate::parts::wanted_by`], [`AtHand`]). One that is not at hand all the same is taken
 //! as in order, and by the box round it: its neck then begins at the first place where
@@ -144,9 +147,10 @@ impl Profile<'_> {
     }
 
     /// Whether its step gives a file, all that is asked of the moves with it
-    /// ([`file_given`]). None is given of a part that is not at hand.
-    fn gives_a_file<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
-        at_hand(self.placed.id).is_some_and(|part| file_given::given(project, self.at, self.task, self.placed, part))
+    /// ([`file_given`]), and that it is not among those `not_run`. None is given of a part
+    /// that is not at hand.
+    fn gives_a_file<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, not_run: &[usize]) -> bool {
+        !not_run.contains(&self.at) && at_hand(self.placed.id).is_some_and(|part| file_given::given(project, self.at, self.task, self.placed, part))
     }
 
     /// The neck it leaves at a held far end, up to where the slot it is cut in ends;
@@ -168,9 +172,14 @@ pub(in super::super) struct FarNeck<'a> {
 }
 
 impl FarNeck<'_> {
-    /// Whether it is cut: [`Profile::gives_a_file`].
+    /// Whether its profile gives a file: [`Profile::gives_a_file`].
     pub(in super::super) fn is_cut<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
-        self.profile.gives_a_file(project, at_hand)
+        self.profile.gives_a_file(project, at_hand, &[])
+    }
+
+    /// Whether the step that leaves it is among those at `places` in the list.
+    pub(in super::super) fn is_among(&self, places: &[usize]) -> bool {
+        places.contains(&self.profile.at)
     }
 }
 
@@ -185,11 +194,11 @@ pub(in super::super) fn far_necks<'a, 'p>(project: &'a Project, index: usize, at
 /// away all that was past its part's free end, or at `end`. Of a longer bar no less is said
 /// than of a shorter one. So where nothing is of the longest no more is asked, and else
 /// whether a profile gives a file is, the one that leaves the shortest bar first.
-pub(in super::super) fn sticks_out_past<'p>(project: &Project, profiles: &[Profile], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, end: f64, said: impl Fn(f64) -> Option<String>) -> Option<String> {
+pub(in super::super) fn sticks_out_past<'p>(project: &Project, profiles: &[Profile], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, not_run: &[usize], end: f64, said: impl Fn(f64) -> Option<String>) -> Option<String> {
     let of_the_longest = said(end)?;
     let mut shorter: Vec<(f64, &Profile)> = profiles.iter().filter_map(|profile| Some((profile.bar_to.filter(|to| *to < end)?, profile))).collect();
     shorter.sort_by(|a, b| a.0.total_cmp(&b.0));
-    match shorter.into_iter().find(|(_, profile)| profile.gives_a_file(project, at_hand)) {
+    match shorter.into_iter().find(|(_, profile)| profile.gives_a_file(project, at_hand, not_run)) {
         Some((to, _)) => said(to),
         None => Some(of_the_longest),
     }

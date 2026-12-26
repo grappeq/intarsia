@@ -428,6 +428,41 @@ pub(crate) fn before_simulated(
     Ok(list)
 }
 
+/// The greatest least that `held` asks of each of the `tools` of a file, by its number, and
+/// its line. Of a bit found, the file's tool is said at [`settle`].
+fn greatest(tools: &[ProgramTool], held: &[Held]) -> Vec<(u32, f64, u32)> {
+    let mut greatest: Vec<(u32, f64, u32)> = Vec::new();
+    for h in held {
+        let Some(t) = tools
+            .iter()
+            .find(|t| t.tool.id == h.tool.id)
+            .or_else(|| tools.iter().find(|t| t.tool.same_bit(&h.tool)))
+        else {
+            continue;
+        };
+        match greatest.iter_mut().find(|(n, ..)| *n == t.number) {
+            Some(g) if g.1 < h.least => (g.1, g.2) = (h.least, h.line),
+            Some(_) => {}
+            None => greatest.push((t.number, h.least, h.line)),
+        }
+    }
+    greatest
+}
+
+/// Whether no seating works for some bit of the file `built`, with what the simulation
+/// found of the holder, `held`: whether [`settle`] gives a problem.
+pub(crate) fn no_seating(built: &Built, held: &[Held]) -> bool {
+    if (built.on_axis.is_none() && built.machine.holder_diameter.is_none()) || built.stick_out.is_empty() {
+        return false;
+    }
+    let greatest = greatest(&built.program.tools, held);
+    let word = blank_word(built.part == crate::build::Part::Plug);
+    built.program.tools.iter().filter(|t| built.stick_out.iter().any(|s| s.number == t.number)).any(|t| {
+        let holder = greatest.iter().find(|(n, ..)| *n == t.number).map_or(0.0, |g| g.1);
+        of_bit(&built.machine, t, word, Some(holder), built.on_axis.as_ref()).1.is_some()
+    })
+}
+
 /// Takes in what the simulation found of the holder, `held`, with the lines
 /// of the file simulated: each bit's range, what is said of it before a run
 /// and in the header. A bit found is the file's tool of its id, or else
@@ -448,23 +483,7 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
     let mut problems = Vec::new();
     let mut lines = Vec::new();
     let (mut olds, mut news) = (Vec::new(), Vec::new());
-    // The greatest least of each of the file's tools, and its line.
-    let mut greatest: Vec<(u32, f64, u32)> = Vec::new();
-    for h in held {
-        let tools = &built.program.tools;
-        let Some(t) = tools
-            .iter()
-            .find(|t| t.tool.id == h.tool.id)
-            .or_else(|| tools.iter().find(|t| t.tool.same_bit(&h.tool)))
-        else {
-            continue;
-        };
-        match greatest.iter_mut().find(|(n, ..)| *n == t.number) {
-            Some(g) if g.1 < h.least => (g.1, g.2) = (h.least, h.line),
-            Some(_) => {}
-            None => greatest.push((t.number, h.least, h.line)),
-        }
-    }
+    let greatest = greatest(&built.program.tools, held);
     for t in &built.program.tools {
         let Some(at) = built.stick_out.iter().position(|s| s.number == t.number) else {
             continue;
