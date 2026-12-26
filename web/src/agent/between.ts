@@ -8,6 +8,7 @@ import { pageName } from "../model/edgeView";
 import { isEdgeFace } from "../model/shapeFaces";
 import { coreAngle } from "../model/slant";
 import { isOnAxis } from "./axis";
+import { facingSays } from "./facingInto";
 import { NONE_NOT_MADE, type NotMade } from "../model/sidesNotMade";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -71,6 +72,7 @@ function sideSays(side: NonNullable<PartChecked["sides"]>[number], notMade: NotM
   if (side.notChecked) return "not checked: the part as the edge sees it was not at hand; what was cut on that edge is not held against it";
   const bits: string[] = [];
   if (side.tied && usable(side.tied.most)) bits.push(`FAULT: a step of this side tied to the model took up to ${r3(side.tied.most)} mm out of the part`);
+  if (side.faced && usable(side.faced.most)) bits.push(facingSays("a Facing of this side", side.faced.most));
   if (side.drawn && usable(side.drawn.most)) bits.push(`a drawn step of this side took up to ${r3(side.drawn.most)} mm out of the part, as drawn`);
   if (side.end?.cutInto && usable(side.end.cutInto.most)) bits.push(`seen from this ${side.face === null ? "side" : "face"} the stock stands up to ${r3(side.end.cutInto.most)} mm below the part`);
   if (side.end?.left && usable(side.end.left.most)) bits.push(`material left up to ${r3(side.end.left.most)} mm${side.places ? ` in ${side.places.count} place${side.places.count === 1 ? "" : "s"}` : ""}`);
@@ -121,6 +123,7 @@ export function betweenAs(part: PartChecked, project: Project, notMade: NotMade 
             says: sideSays(side, notMade),
             ...(side.notChecked ? { notChecked: true } : {}),
             tookOutByStepTiedToTheModel: worstIn(side.tied, project, side),
+            tookOutByFacing: worstIn(side.faced, project, side),
             tookOutByDrawnStep: worstIn(side.drawn, project, side),
             ...(side.end ? { left: foundIn(side.end.left, project, side), leftSloped: foundIn(side.end.leftSloped, project, side), cutInto: foundIn(side.end.cutInto, project, side) } : {}),
             ...(side.places ? { placesLeft: { count: side.places.count, area: r3(side.places.area) } } : {}),

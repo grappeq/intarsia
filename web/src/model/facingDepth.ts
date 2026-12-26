@@ -29,7 +29,7 @@ export function partTopLying(model: PlacedModel, thickness: number, lie: Rot | n
 const fromSurface = (task: Task): task is FacingOp => task.type === "facing" && !task.aboveAuto && !(task.above > 0) && !((task.startDepth ?? 0) > 0);
 
 /** The box round shapes of the drawing, a part's among them, as they lie on the stock: mirrored if asked, then scaled, as the core's `Design::placed_regions`. */
-function boxOnStock(design: Design, ids: readonly number[]): Box | null {
+export function boxOnStock(design: Design, ids: readonly number[]): Box | null {
   const box = boxOf(design.regions.filter((r) => ids.includes(r.id)));
   if (!box) return null;
   const [x0, x1] = design.mirror ? [design.width - box[2], design.width - box[0]] : [box[0], box[2]];

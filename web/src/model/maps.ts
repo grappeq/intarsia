@@ -23,7 +23,7 @@ export const AGAINST_BITS = {
   sloped: 2,
   /** That difference is a cut into the part by a drawn step. */
   drawn: 4,
-  /** That difference is a cut into the part by a step tied to the model. */
+  /** That difference is a cut into the part by a step tied to the model, or by a Facing. */
   tied: 8,
   /** That difference is material left between the sides of a turned list: a thickness that stands between two cuts. Coloured as material left; the bit is for the words under the pointer. */
   between: 16,

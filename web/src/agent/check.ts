@@ -3,7 +3,6 @@
 
 import type { Compared, CutRound, Found, PartChecked, Project, ShapeJudged, StepSide, StockTimeline } from "../core/types";
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
-import { unaccountedCut } from "../model/partCard";
 import { isPlainEdge } from "../model/features";
 import { isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
@@ -13,6 +12,7 @@ import { isOnAxis } from "./axis";
 import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns, pageSaid, SLANT_MEANING } from "./between";
 import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
 import { sidesNotMade, type NotMade } from "../model/sidesNotMade";
+import { FACING_MEANING, facingSays, isFacing, unaccountedWithFacing } from "./facingInto";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -24,7 +24,7 @@ export const OVERLAPS_MOST = 10;
 
 /** What the check's words mean, said once with the answer. */
 export const AGAINST_MEANING =
-  "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of material left above the part, or a depth cut below it. A step tied to the model that took material out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A bevel a chamfer has typed wider than the part has it, or for a plain edge of the part, is asked for: the band it bevels on its own part, down to its slope and no lower than the chamfer cut, is not counted here at all; the chamfer's file says it once in its notes. A cut into another part or a wall of the part in that band still counts. A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user. A step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Material left is no error by itself: it is material no step has cut yet. Material left on sloped or curved faces is not cut smooth by any step yet: a pocket down to the part on the slope's shape (a surface) clears down to it as stairs one level high, and what stands above the stairs is left here. Held means the part is still joined to the stock by material there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; materialStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Material cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
+  "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of material left above the part, or a depth cut below it. A step tied to the model that took material out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A bevel a chamfer has typed wider than the part has it, or for a plain edge of the part, is asked for: the band it bevels on its own part, down to its slope and no lower than the chamfer cut, is not counted here at all; the chamfer's file says it once in its notes. A cut into another part or a wall of the part in that band still counts. A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user. Any other step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Material left is no error by itself: it is material no step has cut yet. Material left on sloped or curved faces is not cut smooth by any step yet: a pocket down to the part on the slope's shape (a surface) clears down to it as stairs one level high, and what stands above the stairs is left here. Held means the part is still joined to the stock by material there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; materialStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Material cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
 
 /**
  * What a part is called in an answer: its name, and where it lies where another part of the project has the same name (two copies of
@@ -229,10 +229,10 @@ function uncheckedAtSlant(result: StockTimeline, project: Project, model: number
 }
 
 /** A line of what the stock holds over a part at a point of the list. */
-function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, cutRound: CutRound | undefined, unchecked: string | null = null): string {
+function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined, cutRound: CutRound | undefined, unchecked: string | null = null, facing = false): string {
   const bits: string[] = [];
   if (held?.cutInto && usable(held.cutInto.most)) bits.push(`the stock stands up to ${r3(held.cutInto.most)} mm below the part`);
-  if (cutByStep && usable(cutByStep.most)) bits.push(`this step took up to ${r3(cutByStep.most)} mm out of the part`);
+  if (cutByStep && usable(cutByStep.most)) bits.push(facing ? facingSays("this Facing", cutByStep.most) : `this step took up to ${r3(cutByStep.most)} mm out of the part`);
   if (roundUsable(cutRound)) bits.push(`this step took ${roundSays(cutRound)}`);
   if (held?.left && usable(held.left.most)) bits.push(`material left up to ${r3(held.left.most)} mm`);
   if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)`);
@@ -249,15 +249,17 @@ function said(part: PartChecked, project: Project, smallest: number, notMade: No
   const bits: string[] = [];
   const stepName = (id: string) => project.steps.find((s) => s.id === id)?.name ?? id;
   const tied = part.tied && usable(part.tied.most) ? part.tied : null;
+  const faced = part.faced && usable(part.faced.most) ? part.faced : null;
   const drawn = part.drawn && usable(part.drawn.most) ? part.drawn : null;
   const cutLoose = part.cutLoose;
   if (cutLoose && typeof cutLoose.stepId === "string") bits.push(`FAULT: cut loose by "${stepName(cutLoose.stepId)}": nothing holds it`);
   if (tied) bits.push(`FAULT: a step tied to the model took up to ${r3(tied.most)} mm out of the part (${stepName(tied.stepId)})`);
+  if (faced) bits.push(`${facingSays("a Facing", faced.most)} (${stepName(faced.stepId)})`);
   if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
   const { tiedRound, drawnRound } = part;
   if (roundUsable(tiedRound)) bits.push(`FAULT: a step tied to the model took ${roundSays(tiedRound)} (${stepName(tiedRound.stepId)})`);
   if (roundUsable(drawnRound)) bits.push(`a drawn step took ${roundSays(drawnRound)}, as drawn (${stepName(drawnRound.stepId)})`);
-  const standing = unaccountedCut(part, smallest);
+  const standing = unaccountedWithFacing(part, smallest);
   if (standing && cutWhileTurned(part)) bits.push(`seen from above the stock stands up to ${r3(standing.most)} mm below the part, which may be what was cut while the bar turned`);
   else if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
   if (part.leftBetween && usable(part.leftBetween.thickest)) bits.push(`FAULT: ${leftBetweenSays(part.leftBetween)}, joining the part to the stock (the file is still given)`);
@@ -281,14 +283,14 @@ export function describeAgainst(result: StockTimeline, project: Project) {
   const smallest = usable(result.smallest) ? result.smallest : smallestSaid(project);
   const turning = listTurns(result) ? result : undefined;
   return {
-    againstMeaning: (listTurns(result) ? AGAINST_MEANING + BETWEEN_MEANING + (models.some((m) => m.sides?.some((s) => s.face === null)) ? SLANT_MEANING : "") + (models.some((m) => notCheckedAs(m).notChecked) ? NOT_CHECKED_MEANING : "") : AGAINST_MEANING) + (models.some(cutWhileTurned) ? ROUND_MEANING : ""),
+    againstMeaning: (listTurns(result) ? AGAINST_MEANING + FACING_MEANING + BETWEEN_MEANING + (models.some((m) => m.sides?.some((s) => s.face === null)) ? SLANT_MEANING : "") + (models.some((m) => notCheckedAs(m).notChecked) ? NOT_CHECKED_MEANING : "") : AGAINST_MEANING + FACING_MEANING) + (models.some(cutWhileTurned) ? ROUND_MEANING : ""),
     smallestDifference: smallest,
     againstModels: models.map((part) => {
       if (typeof part.unchecked === "string") {
         return { model: part.model, name: modelName(result, project, part.model), checked: false, why: whyKind(part.why) ?? "unchecked", says: part.unchecked };
       }
       const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(part.model));
-      const standing = unaccountedCut(part, smallest);
+      const standing = unaccountedWithFacing(part, smallest);
       const notMade = notMadeOf(result, project, part);
       return {
         model: part.model,
@@ -310,6 +312,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
         ...notCheckedAs(part, notMade),
         cutLooseByStep: looseAs(part.cutLoose, project, result),
         ...tookAs("tookOutByStepTiedToTheModel", byStep(part.tied, project, turning), roundByStep(part.tiedRound, project, turning)),
+        tookOutByFacing: byStep(part.faced, project, turning),
         ...tookAs("tookOutByDrawnStep", byStep(part.drawn, project, turning), roundByStep(part.drawnRound, project, turning)),
         cutIntoAtTheEnd: foundAs(part.end?.cutInto),
         cutIntoWithNoStepKnown: cutWhileTurned(part) ? null : foundAs(standing),
@@ -337,7 +340,7 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
     heldAtThisPoint: step.against.map((a) => ({
       model: a.model,
       name: modelName(result, project, a.model),
-      says: heldSays(a.held, a.cutInto, a.cutRound, uncheckedAtSlant(result, project, a.model, step.side)),
+      says: heldSays(a.held, a.cutInto, a.cutRound, uncheckedAtSlant(result, project, a.model, step.side), isFacing(project, step.stepId)),
       ...(side ? { side: side.side } : {}),
       ...heldAs(a.held, side, isOnAxis(project)),
       cutIntoByThisStep: placeAs(a.cutInto, side, isOnAxis(project)) ?? roundAs(a.cutRound),
@@ -362,6 +365,7 @@ export function describeLastStep(result: StockTimeline, project: Project, at: nu
       ...(side ? { side: side.side } : {}),
       // Null would read as nothing taken, which is not known of a side not checked.
       ...(!a.cutInto && !a.cutRound && uncheckedAtSlant(result, project, a.model, step.side) ? { says: uncheckedAtSlant(result, project, a.model, step.side) } : { tookOutOfThePart: placeAs(a.cutInto, side, isOnAxis(project)) ?? roundAs(a.cutRound) }),
+      ...(a.cutInto && isFacing(project, step.stepId) ? { says: facingSays("this Facing", a.cutInto.most) } : {}),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };
@@ -373,8 +377,8 @@ export function againstLegend(smallest: number, stock: string) {
   const means: Record<AgainstKind, string> = {
     left: "material left on level faces of a part: stronger with more",
     sloped: "material left on sloped or curved faces: not cut smooth by any step yet, a pocket down to the part leaves stairs",
-    fault: "a cut into a part by a step tied to the model, or by none known: a FAULT",
-    drawn: "a cut into a part by a drawn step: what the user drew, no fault",
+    fault: "a cut into a part by a step tied to the model, by a Facing, or by none known: a FAULT",
+    drawn: "a cut into a part by any other drawn step: what the user drew, no fault",
   };
   return {
     colours: (Object.keys(colours) as AgainstKind[]).map((kind) => ({ colour: colours[kind], means: means[kind] })),
