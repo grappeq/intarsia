@@ -1919,7 +1919,8 @@ an inlay and locating holes are cut with the material on the bed.
 **At a slant** (any angle but those four):
 
 - Built: a facing of all of the bar, and a drilling or a pocket on a part's shapes seen at that
-  angle, with depths from the part. Every other step is refused in words.
+  angle, with depths from the part. **Lathe profile** and **Part off** turn the bar themselves, so
+  the angle it stands at is no matter to them. Every other step is refused in words.
 - A facing's picture is the bar's section as it stands, with 0 at the highest the uncut bar
   reaches. A depth taken from a part before a turn was put above the facing stays as it was, and
   the panel says so under it.
@@ -2025,8 +2026,8 @@ versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rect
 how its A0 is set, a tailstock or runout.
 
 A file that cuts nothing turns no A and is not one to run: Export says why in its place. A file
-that cuts while the bar turns would not be given out either, since no such cut has been tried; no
-step makes one yet.
+that cuts while the bar turns is not given out either: see
+[Turning a part](#turning-a-part-on-the-4th-axis).
 
 Under the file stands what is to be done before a run:
 
@@ -2066,6 +2067,65 @@ it also answers `holes`, one for each shape, with its place, its depth and in `r
 is refused in, the drilling's own among them. `gcode_export`
 writes the files as it does the bed's, each in `made` with the angles it turns to (`turns`). One
 that is not given out is listed in `notGivenOut` with the line that says why.
+
+### Turning a part on the 4th axis
+
+Two steps cut while the bar turns. Both are offered only for a bar on the 4th axis, and each is
+of one part of a 3D model.
+
+- **Lathe profile** turns the part's outline: cylinders, cones, square shoulders, grooves and
+  domed ends.
+- **Part off** cuts the slot that takes the part off the bar, at its end by the chuck.
+
+**What you set.** In a lathe profile: the part, the stretch (**From**, **To**, counted from the
+part's end by the chuck, or all of it), **Left for the finish** (0.2 mm), **Ridge on slopes**
+(0.02 mm), the neck and the tools. The panel draws the outline, and what the tools cannot reach in
+orange. In a part off: the part, one tool and the neck. Speeds and depths come from each tool's
+cutting row.
+
+**How it cuts.** The mill stands beside the axis, its rim over it, so that its side cuts and not
+its middle. It moves onto the axis only to square a corner or to finish a tip. It works from the
+free end towards the chuck. The bar turns so that the material furthest out passes at the row's
+feed, never faster than the A axis turns. A thin part is therefore cut slowly, and the step says
+how slowly.
+
+**Tools.** One flat end mill or more, in the order they are used: put the widest first. Each cuts
+only what those before it left. The finish leaves the ridge you set on cones and domes.
+
+**What is left on the part.**
+
+- A groove narrower than every mill stays, and the step says it: "Groove at 18 mm, 2 wide and
+  1.5 deep: too narrow for these mills." A narrower mill added after clears it.
+- A corner no flat mill reaches is said the same way, with its place and depth.
+- A flat, a hole or a slot is not turned. It is left for other steps.
+- A stretch that is not round is turned to the circle its corners sweep, and the step says where.
+
+**The neck.** A part off leaves a neck, 2 mm across unless you set another. Stop the spindle and saw it by hand, then file
+the stub. A neck of 0 cuts the part free, and is taken only where the bar's far end is held. Where
+the far end is held, the profile leaves a neck there too.
+
+**The order in the list.** The profile first, then flats and holes, and the part off last. With two
+parts, start with the one furthest from the chuck.
+
+After a part off:
+
+- nothing more of that part is cut;
+- with a neck, only what lies between the chuck and the slot may still be cut, not the neck;
+- with a neck of 0, no step that cuts may follow at all.
+
+**How long.** It is slow, mostly because of the A axis. For a test part 58 mm long in a 14 mm bar,
+with a 3.175 mm mill taking 0.5 mm a pass, the app works out about 95 minutes for the profile and
+13 for the part off. Neither was timed on the machine. Bar past a free end is turned away, so a
+shorter bar saves time.
+
+**No file yet.** A file that cuts while the bar turns is held back until such a cut has been tried
+on the machine. Where the file would be, the app says: "Not given out: a cut while the bar turns
+has not been tried on this machine." You can still build the steps, simulate them and check them
+against the part. The part's card says what a turning step cut into, what is left for other steps
+and how the part hangs. In 3D the bar is seen round, as it is after each step.
+
+**Firmware.** Such a file needs the community firmware 2.2.0c or later, and says so among the
+lines before a run.
 
 ### The stock, step by step
 

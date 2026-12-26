@@ -619,30 +619,16 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   built behind the lock, which stays shut for a cut while the bar turns until the tries
   of one on the machine: **no such file is given out before them.** The tries are in the
   plan's "Only the machine can answer".
-  - **8b, a profile turned.** The part's outline along the axis (cylinders, cones, square
-    shoulders, narrow grooves, domed ends) roughed and finished with a flat end mill
-    while the bar turns. Parting off is its last cut. To settle in its plan: whether the
-    mill stands off the axis in Y, so that its edge cuts and not its middle.
+  - **8b, a profile turned and parted off, is built**, its files held back by the lock.
+    What is left and what is open:
+    - The times of the simulation in a release build and in the page are not measured.
+    - A hole or a pocket at a slant that goes through a bar already turned thinner is not
+      said, where material stays beside it: `in_the_bar` asks the bar uncut.
+    - Nothing was tried on the machine. The tries are the plan's "Only the machine can
+      answer: 8b".
   - **8c, a cut along a helix.** X and A move together, one pass to a groove, and the
     tool's shape is the groove's: grooves by their lead, count and hand from the part.
     An outside thread is the same move with a 60° cutter.
-  - **Owed before a step makes a turning file**, left by 8a:
-    - The line, in the file's header and at export, that names the firmware a file which
-      winds past a turn needs (2.2.0c, for `G92.4 A0 S0`).
-    - The part's card, which would say "Cut into, by no step known" of a turned cut: it
-      needs a mockup.
-    - The call of `between::round_maps::give_round` where the page gives a part's maps,
-      and a mark in the data on a turning step whose part lines are not at hand. Until
-      then such a step warns "not checked against the part", and an agent's answers can
-      still say it took nothing.
-    - A hole or a pocket at a slant that goes through a bar already turned thinner is
-      not said, where material stays beside it: `in_the_bar` asks the bar uncut.
-  - **For 8b to mind**: a step that turns passes no angle to `misturned`;
-    `build/pocket.rs` lowers Feed and Arc by the start depth, not `FeedTurn`; an arc or a
-    helix inside a turning stretch is written as G2 under G93, which only the lint
-    refuses; `InFile::zero` gives Y and Z on the axis only with size 0 across and 0 high;
-    an agent's answers give a cut at the end of a part that a turning step may have made
-    as `cutIntoPerhapsWhileTheBarTurned`.
 - **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
   it was looked at in the page, and its last two commits had the suites only:
   - It says what is left between and what still joins only where the list ends with a
@@ -982,7 +968,7 @@ Looked at, and left for the reason given. None is waiting to be built.
     shipped (read, not tried), so a file asks for Soft Limits to be switched on.
   - Nothing asks whether the bar or a chuck's jaws clear the bed as they turn, nor whether
     the bar fits under the spindle. A bar wider than the widest is still warned of.
-- **A cut while the bar turns** (8a; no step makes one yet):
+- **A cut while the bar turns** (8a and 8b):
   - After a turning cut off the axis, or through a short part of a turn, later flat views
     read fuller than the truth, by up to 10 mm (a tool at Y 5, the view at 90 degrees):
     the careful side.
@@ -1002,6 +988,14 @@ Looked at, and left for the reason given. None is waiting to be built.
   - Each turning cut is taken twice: from the stock and from the round stock's own copy.
   - Who cut (`cut_by`) is not kept for a turning step; it is named by `cut_round` and by
     the summary's `tiedRound` and `drawnRound`.
+- **A profile turned** (8b):
+  - A hexagon whose corners reach 1.5 mm or less counts as round.
+  - A groove narrower than the narrowest mill is left. Undercuts and hollows are not cut.
+  - The size turned hangs on Z0, twice its error on the diameter. No field corrects it after
+    measuring.
+  - How far a thin bar bends under the cut is not worked out. A stretch sticking out more
+    than five times its thickness with a free end is said, but for a part alone on its neck.
+  - Between two rings of a part's triangles a dome may be cut 0.005 mm small.
 - **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
 
