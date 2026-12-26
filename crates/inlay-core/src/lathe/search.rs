@@ -143,6 +143,13 @@ impl Search<'_> {
     /// Whether nothing on a piece between two places is worth as much as `least`:
     /// even the best value on it does not come to it at the place nearest to the mill.
     /// Such a piece settles nothing, and its angles are not worked out.
+    ///
+    /// **Nothing is lost of what the search errs by** to the side of leaving material: with
+    /// the piece gone into, the answer is the same to the bit. The first bound of a part of
+    /// it ([`Search::bound`]) is that same best value at the nearest place, but of the part
+    /// alone, so it is no higher than that of the whole piece, which is under `least` here.
+    /// The best found before any part is looked at is [`UNDER`] over `least`. So each part
+    /// would be done with at once, and its bound would raise nothing.
     fn no_higher_than(&self, least: f64, piece: &[At; 2], [from, to]: [f64; 2]) -> bool {
         let (a, b) = (along(piece, from), along(piece, to));
         let v = if self.want == Want::Height { a.max(b) } else { a.min(b) };

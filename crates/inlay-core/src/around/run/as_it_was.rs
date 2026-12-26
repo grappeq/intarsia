@@ -2,6 +2,7 @@
 //! run as it is: the same said, of the same lines, the same least that a tool sticks
 //! out, the same time in air and the same bar, to the bit.
 
+use super::super::reach::as_it_was::least_as_it_was;
 use super::super::tests::as_it_was::{bits, AsItWas};
 use super::super::tests::run::{every_tool, flat};
 use super::*;
@@ -42,7 +43,7 @@ fn as_it_was(cutting: &mut AsItWas, moves: &[RoundMove], tools: &HashMap<u32, To
         if m.rapid {
             if let Some(over) = over {
                 for (tip, turned) in cutting.stock.stamps(&m.stroke) {
-                    let least = reach.least(&mut &cutting.stock, over, tip, turned, running.0);
+                    let least = least_as_it_was(&mut reach, &cutting.stock, over, tip, turned, running.0);
                     if least > running.0 {
                         *running = (least, m.line);
                     }
@@ -82,7 +83,7 @@ fn as_it_was(cutting: &mut AsItWas, moves: &[RoundMove], tools: &HashMap<u32, To
                 }
                 for &(tip, turned) in &places {
                     if let Some(over) = over {
-                        let least = reach.least(&mut &cutting.stock, over, tip, turned, running.0);
+                        let least = least_as_it_was(&mut reach, &cutting.stock, over, tip, turned, running.0);
                         if least > running.0 {
                             *running = (least, m.line);
                         }
