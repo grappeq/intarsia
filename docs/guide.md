@@ -1649,9 +1649,9 @@ the longer sentence is behind its "?", which can be tapped:
 - "Material left: up to 5.0 mm in 3 places, 8.1 mm² in all": what no step has cut yet, with the
   area of all the places, which says how little it may be: the corners a round bit leaves
   are many and small. It is no error by itself; the places are those that hang together.
-- "Material left on slopes: up to 2.0 mm": material that stands on a slope. No step cuts a slope
-  smooth yet: down to the part leaves it as stairs, and what stands above the stairs is
-  counted here.
+- "Material left on slopes: up to 2.0 mm": material that stands on a slope. A pocket down to
+  the part leaves it as stairs, and *Finish to the model* goes over those. What its ball does not
+  get into stays, as where a slope meets a floor. Its "?" says where the most stands.
 - "The stock is as the part has it", where there is nothing to say.
 
 After a turn each side says its own rows. On a side with an edge up two of them are quiet: "Side
