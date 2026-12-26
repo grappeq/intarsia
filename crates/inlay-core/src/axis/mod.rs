@@ -55,6 +55,7 @@ mod jaws;
 mod jaws_words;
 mod lock;
 mod module;
+mod near_an_end;
 mod no_a;
 mod over_the_bit;
 mod past_machine;
@@ -91,6 +92,7 @@ pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep,
 pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};
 pub use lock::{cuts_while_turning, not_given_out, TURNING_CUTS_GIVEN_OUT, TURNING_CUT_NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module, HOUSING_LEFT, HOUSING_RIGHT};
+pub(crate) use near_an_end::{far_end_held, off_the_ends, too_near_an_end};
 pub use no_a::not_to_run;
 pub use over_the_bit::{collet, COLLET_DIAMETER, COLLET_HEIGHT};
 pub(crate) use past_machine::past_the_machine;
@@ -103,8 +105,8 @@ pub use reach_bounds::BoundBy;
 pub use refused::{refusal, takes, validate};
 pub use refused::{BY_HAND_ON_AXIS, FINISH, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
-pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, SET_A0_ROUND, SOFT_LIMITS, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
-pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
+pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NEWER_FIRMWARE, NOTHING_TO_RUN, SET_A0, SET_A0_ROUND, SOFT_LIMITS, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
+pub(crate) use words::{before_run, before_run_first, before_run_of, header, is_before_run, is_first_cut, true_of_the_bar, with_firmware};
 #[cfg(test)]
 pub(crate) use words::SPOILBOARD;
 

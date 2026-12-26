@@ -124,7 +124,9 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     const rod = new THREE.CylinderGeometry(radius, radius, long, 8);
     rod.rotateZ(Math.PI / 2);
     rod.translate((from[0] + to[0]) / 2, from[1] - view.y, from[2] - view.z);
-    onStock.add(new THREE.Mesh(rod, new THREE.MeshBasicMaterial({ color: colours.mark })));
+    const laid = new THREE.Mesh(rod, new THREE.MeshBasicMaterial({ color: colours.mark }));
+    laid.name = "mark";
+    onStock.add(laid);
   }
 
   for (const band of [view.band, view.farBand]) if (band) onStock.add(bandMesh(band));

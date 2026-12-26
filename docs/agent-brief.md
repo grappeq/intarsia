@@ -55,6 +55,22 @@ under `cuts`, with the part's own numbers beside what is typed. A short end mill
 at that point of the list, and a file that counts on an earlier step taking material away says in `before` which one to
 run first: report it.
 
+## Turning a part on the 4th axis
+
+With the stock a bar on the 4th axis, `step_add` takes two types that cut while the bar turns:
+`lathe` (a part's outline, roughed and finished with flat end mills) and `part_off` (the slot
+that cuts the part off at its end by the chuck). Each names its part in `task.model` and takes no
+`shapeIds`; `step_settings` gives their fields. Name the mills widest first: each cuts only what
+those before it left. Put the profile first, then flats and holes, and the parting off last; with
+two parts start with the one furthest from the chuck. Nothing can cut a part after its parting
+off. A `neck` of 0 is refused unless the bar's far end is held.
+
+`step_build` makes and simulates their files, but none is given out (`notGivenOut`): a cut while
+the bar turns has not been tried on the machine. Do not look for another way to get the G-code.
+Report `leftStanding` (where the mills leave more than the part), `parted` (how the part hangs),
+the warnings, and what the check says was cut into the part. A turning step's cut into a part is
+a fault.
+
 ## What the service is
 
 `https://tools.example` is my **Intarsia** server: the app I make CNC files with, and the

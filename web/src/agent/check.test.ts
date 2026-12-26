@@ -8,7 +8,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { CutRound, Found, Project, StockTimeline } from "../core/types";
 import { pocket, project as projectOf } from "../model/testParts";
 import type { Timeline } from "../state/store";
-import { describeAgainst, describeHeldAt, describeLastCheck, describeLastStep } from "./check";
+import { describeAgainst, describeHeldAt, describeLastCheck, describeLastStep, whyNoColours } from "./check";
 
 const CUT: CutRound = { most: 0.5, along: 35.05, round: 120, area: 310 };
 const NOTHING = { left: null, leftSloped: null, cutInto: null };
@@ -56,6 +56,11 @@ describe("a cut into a part while the bar turned", () => {
     expect(endOf({ tied: true }).againstMeaning).toContain("whileTheBarTurned");
   });
 
+  it("is a fault of a lathe profile or a parting off, tied or not", () => {
+    const lathe = { ...project, steps: [{ ...project.steps[0], task: { type: "lathe", model: 1 } }] } as unknown as Project;
+    expect((describeAgainst(listOf({ tied: false }), lathe) as any).againstModels[0].says).toBe(`FAULT: a turning step took up to ${WHERE} (a)`);
+  });
+
   it("is said by project_get, and where no cell of the stock seen from above has the part", () => {
     const lines = (made: Made) => describeLastCheck({ result: listOf(made), project, errors: [] } as unknown as Timeline, project).lastCheck!.get(1);
     expect(lines({ tied: true })).toContain(WHERE);
@@ -101,5 +106,59 @@ describe("a cut into a part while the bar turned", () => {
     expect(part).toMatchObject({ tookOutByStepTiedToTheModel: null, tookOutByDrawnStep: null, cutIntoWithNoStepKnown: null });
     expect((describeAgainst(list, project) as any).againstMeaning).not.toContain("whileTheBarTurned");
     expect((describeLastStep(list, project, 1).lastStepTook![0] as any).tookOutOfThePart).toBeNull();
+  });
+});
+
+describe("a cut made while the bar turned that was not checked", () => {
+  /** A list of one such step, nothing found of it. */
+  function unchecked(part: Record<string, unknown> = {}, side?: boolean): StockTimeline {
+    const list = listOf({ tied: true, side, part: { tiedRound: undefined, notCheckedRoundSteps: ["a"], ...part } });
+    const [against] = list.steps[0].against!;
+    delete against.cutRound;
+    against.notCheckedRound = true;
+    return list;
+  }
+  const SAID = 'what "a" cut while the bar turned is not checked against the part';
+
+  it("is never a part that is whole, nor a step that took nothing", () => {
+    const answer = describeAgainst(unchecked(), project) as any;
+    const [part] = answer.againstModels;
+    expect(part.says).toBe(`nothing found in what was checked; ${SAID}`);
+    expect(part.notCheckedRound).toMatchObject({ stepIds: ["a"], steps: ["a"] });
+    expect(answer.againstMeaning).toContain("notCheckedRound");
+    const [held] = describeHeldAt(unchecked(), project, 1).heldAtThisPoint! as any[];
+    expect(held.says).toBe(`nothing found in what was checked; ${SAID}`);
+    expect(held).toMatchObject({ notCheckedRound: true });
+    expect(held.cutIntoByThisStep).toBeUndefined();
+    const [last] = describeLastStep(unchecked(), project, 1).lastStepTook! as any[];
+    expect(last.notCheckedRound).toBe(true);
+    expect(last).not.toHaveProperty("tookOutOfThePart");
+    expect(describeLastCheck({ result: unchecked({ cells: 0 }), project, errors: [] } as unknown as Timeline, project).lastCheck!.get(1)).toContain(SAID);
+    const picture = { ...unchecked(), snapshots: [{}, {}] } as unknown as StockTimeline;
+    const listed = { ...project, design: { ...project.design!, models: [{ id: 1 }] } } as unknown as Project;
+    expect(whyNoColours(picture, listed, 1, 0.05)).toContain(SAID);
+  });
+
+  it("is no fault of a step not known where material is cut at the end, and leaves its side not whole", () => {
+    const found = { most: 0.9, at: [35, 5], area: 40, cells: 4 };
+    const [part] = (describeAgainst(unchecked({ end: { ...NOTHING, cutInto: found } }), project) as any).againstModels;
+    expect(part.says).not.toContain("FAULT");
+    expect(part).toMatchObject({ cutIntoWithNoStepKnown: null, cutIntoPerhapsWhileTheBarTurned: { most: 0.9 } });
+    const sides = [{ side: 1, face: "top", tied: null, drawn: null, end: NOTHING }];
+    const [side] = (describeAgainst(unchecked({ sides }, true), project) as any).againstModels[0].sides;
+    expect(side.says).toBe(`nothing found in what was checked; ${SAID}`);
+  });
+
+  it("says what is left seen round, over the outline and for other steps", () => {
+    const left = { most: 0.8, along: 12, round: 90, area: 20, volume: 5 };
+    const list = unchecked({ notCheckedRoundSteps: undefined, leftRound: { overOutline: left, forOtherSteps: { ...left, most: 2 } } });
+    delete list.steps[0].against![0].notCheckedRound;
+    const answer = describeAgainst(list, project) as any;
+    const [part] = answer.againstModels;
+    expect(part.says).toContain("which turning leaves, up to 0.8 mm");
+    expect(part.says).toContain("for other steps and no fault, up to 2 mm");
+    expect(part.says).not.toContain("as the part has it");
+    expect(part.leftRound).toMatchObject({ overOutline: { most: 0.8, alongTheBar: 12, degreesRound: 90 }, forOtherSteps: { most: 2 } });
+    expect(answer.againstMeaning).toContain("leftRound");
   });
 });

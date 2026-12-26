@@ -38,6 +38,11 @@ const head = (sides: readonly number[]): string => sidesWords(sides).replace(/^.
 /** True where the core did not check a side, or did not work out what is left between the sides: "every side is as the part has it" is then not said. */
 export const somethingUnsaid = (part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid">): boolean => (part.notCheckedOn?.length ?? 0) > 0 || !!part.betweenUnsaid;
 
+export function cutsTurning(part: Pick<PartChecked, "notSaid">): boolean {
+  // The core gives one reason, "hasSlant", for a list with a slant and for one with no slant that cuts while the bar turns: its line tells them apart.
+  return part.notSaid?.some((line) => line.endsWith("the list cuts while the bar turns.")) ?? false;
+}
+
 /** The sides `numbers` in order, those at a slant (no face up) apart from those on an edge. */
 export function notCheckedSides(part: Pick<PartChecked, "sides">, numbers: readonly number[]): { edge: number[]; slant: number[] } {
   const slanted = new Set((part.sides ?? []).filter((side) => side.face === null).map((side) => side.side));
@@ -54,7 +59,7 @@ export const NOT_CHECKED_KEY = "not-checked";
  * for what is left between the sides ("Left between the sides: not worked out across an edge"). None where the core says nothing of either, as for every list with no quarter
  * turn onto an edge.
  */
-export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid" | "sides">, tones: Readonly<Record<Unsaid, Tone>> = TONES, notMade: NotMade = NONE_NOT_MADE): CardLine[] {
+export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid" | "notSaid" | "sides">, tones: Readonly<Record<Unsaid, Tone>> = TONES, notMade: NotMade = NONE_NOT_MADE): CardLine[] {
   const rows: CardLine[] = [];
   const { edge: sides, slant: slanted } = notCheckedSides(part, part.notCheckedOn ?? []);
   const failed = slanted.filter((side) => notMade.has(side));
@@ -88,7 +93,20 @@ export function unsaidRows(part: Pick<PartChecked, "notCheckedOn" | "betweenUnsa
       title: `What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand: ${sidesWords(slant)}. Nothing was looked for there, so it is not a finding of none.`,
     });
   }
-  if (part.betweenUnsaid === "hasSlant") {
+  if (part.betweenUnsaid === "hasSlant" && cutsTurning(part)) {
+    rows.push({
+      key: "between-unsaid",
+      tone: toneOf("between", tones),
+      text: "Left between the sides: not worked out for cuts as the bar turns",
+      title: "What is left standing between the cuts of the sides is not worked out: the list cuts while the bar turns. It is not a finding of none.",
+    });
+    rows.push({
+      key: "joined-unsaid",
+      tone: toneOf("between", tones),
+      text: "Still joined: not worked out for cuts as the bar turns",
+      title: "Whether material still joins the part to the rest of the stock is not worked out: the list cuts while the bar turns. It is not a finding of none.",
+    });
+  } else if (part.betweenUnsaid === "hasSlant") {
     // Two lines, as an edge would have the two rows they stand for. The tabs held are said by the core's warning on their step.
     rows.push({
       key: "between-unsaid",

@@ -24,7 +24,9 @@ import { sidesNotMade } from "./sidesNotMade";
 import { sidesOf } from "./undersideWaits";
 import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
+import { cutAsTurned, turnedRows } from "./turnedCard";
 import { facedRow } from "./facedCard";
+import { leftSaidRound, saidRound, shapesToSay } from "./turnedParts";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -142,6 +144,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     names,
     quoted,
     unaccounted: (side) => unaccountedCut(side as PartChecked, smallest),
+    // What a side shows may then be that cut: it is said all the same, as perhaps that.
+    perhapsTurned: cutAsTurned(part) || !!part.notCheckedRoundSteps?.length,
     toStep,
     toEnd,
   };
@@ -181,7 +185,17 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   if (part.faced && usable(part.faced.most) && !turned) faults.push(facedRow(part.faced, { names, quoted, toStep }, `${depth(part.faced.most)} mm`, where(part.faced)));
   // A cut standing at the end that no step named accounts for: where none is named, or where it is deeper than the worst of them.
   const standing = unaccountedCut(part, smallest);
-  if (standing && !turned) {
+  // Seen from above, a part cut as the bar turned may show that cut, or a deeper one that nothing explains: it is said either way.
+  const unlooked = (part.notCheckedRoundSteps?.length ?? 0) > 0;
+  if (standing && !turned && (cutAsTurned(part) || unlooked)) {
+    faults.push({
+      key: "cut",
+      tone: "check",
+      text: `Cut into, perhaps as the bar turned: up to ${depth(standing.most)} mm`,
+      title: `Seen from above the stock stands below the part${where(standing)}, which may be what was cut while the bar turned.`,
+      go: toEnd,
+    });
+  } else if (standing && !turned) {
     faults.push({
       key: "cut",
       tone: "check",
@@ -190,6 +204,10 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
+  // What was found round the bar, where a step turned it as it cut: of the whole part, whatever sides the list has.
+  const round = turnedRows(result, part, model, timeline.project.steps, { quoted, depth, toStep, toEnd }, (part.notCheckedOn?.length ?? 0) > 0);
+  faults.push(...round.faults);
+
   // The parts that hold the same material, in one line.
   const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(model.id));
   if (overlaps.length > 0) {
@@ -216,7 +234,9 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   // Once a turn brings the underside up each side says its own: the first side's line says so, and the others follow it.
   const stepSides = project.design ? sidesOf(project) : [];
   const twoFaced = otherFaceComesUp(stepSides);
-  const first = toCutLine(part.shapes, project);
+  // Not what was turned, nor the outline the parting off's row speaks for.
+  const shapes = shapesToSay(result, part, project);
+  const first = toCutLine(shapes, project);
   const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
   const otherSides = twoFaced && project.design ? [...sideToCutLines(project.design, model.id, stepSides, project.steps, first), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
   // What the check did not say of a side where the part as its edge sees it was not at hand: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
@@ -227,7 +247,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   faults.push(...unsaid.filter((line) => line.tone === "check"));
   // After a turn what still joins the part is said place by place; a part cut loose, or a list with no turn, keeps the outline's row.
   const joined = turned && !loose ? stillJoinedRow(part.stillJoined, say, Math.max(0, result.models?.indexOf(part) ?? 0)) : null;
-  const held = turned && !loose ? joined : heldOutlineRow(part.shapes, project);
+  const held = turned && !loose ? joined : heldOutlineRow(shapes, project);
   const between = turned ? leftBetweenRow(part.leftBetween, say) : null;
   const edge: EdgeParts = {
     outlineNotCut: (part.shapes ?? []).some((s) => s.kind === "outline" && s.verdict === "notCut"),
@@ -238,7 +258,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   faults.push(...eachSide.faults);
   // Nothing to say of any side (what is left between them is said by its own row): one quiet line, after what joins.
   // Not where a side was not checked: "every side is as the part has it" would read as nothing found.
-  const sidesClean = turned && eachSide.faults.length === 0 && eachSide.facts.length === 0 && !somethingUnsaid(part) ? [cleanSides(part.sides?.length ?? 0)] : [];
+  const sidesClean = turned && eachSide.faults.length === 0 && eachSide.facts.length === 0 && !somethingUnsaid(part) && !cutAsTurned(part) && !unlooked ? [cleanSides(part.sides?.length ?? 0)] : [];
   facts.unshift(...eachSide.facts);
 
   // What a drawn step did, plainly; material left; material on slopes.
@@ -252,7 +272,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toStep(drawn.stepId),
     });
   }
-  if (!turned && usable(final.left?.most)) {
+  // Seen from above, what is left round the bar shows again: its own lines say it, where they are of the same material, all of it.
+  if (!turned && usable(final.left?.most) && !leftSaidRound(final.left, part, project, smallest)) {
     const places = part.places?.count;
     facts.push({
       key: "left",
@@ -263,7 +284,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  if (!turned && usable(final.leftSloped?.most)) {
+  // On slopes the deepest is enough: the lines round the bar give the most that stands anywhere on the part.
+  if (!turned && usable(final.leftSloped?.most) && !saidRound(final.leftSloped, part, project, smallest)) {
     facts.push({
       key: "sloped",
       tone: "plain",
@@ -272,7 +294,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  const lines = [...faults, ...(todo ? [todo] : []), ...otherSides, ...(held ? [held] : []), ...sidesClean, ...unsaid.filter((line) => line.tone !== "check"), ...facts];
+  const lines = [...faults, ...(todo ? [todo] : []), ...otherSides, ...(held ? [held] : []), ...sidesClean, ...unsaid.filter((line) => line.tone !== "check"), ...round.unchecked, ...facts, ...round.facts];
   if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the part has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
   return { state: "checked", lines };
 }

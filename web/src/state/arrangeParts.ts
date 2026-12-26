@@ -15,7 +15,7 @@
 // same.
 
 import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
-import { allShapesOf, carrying, partLayer, shapesLost, withFeatures } from "../model/features";
+import { allShapesOf, carrying, partLayer, shapesLost, turningSteps, withFeatures } from "../model/features";
 import { liftedTo, MOST_AWAY, movedBy, movedTo, removeModel, tidyTurn, withModel } from "../model/place";
 import { centreOnBoard, duplicateShapes, emptiedSteps, heldByPart, modelBox, moveOnBoard, placedBox, removeShapes, rotateOnBoard, type Box, type Placed } from "./arrange";
 
@@ -345,22 +345,27 @@ export function deleteQuestion(project: Project, shapes: readonly number[], part
     const consequence = emptied.length > 0 ? `${emptied.map((n) => `"${n}"`).join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${used === 1 ? "it" : "them"}.`;
     return `${used} of these shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Delete?`;
   }
+  // The steps that turn a part go with it, whether or not it has shapes.
+  const turning = models.flatMap((model) => turningSteps(project.steps, model.id)).map((step) => `"${step.name}"`);
+  const turnSays = (what: string) => (turning.length > 0 ? `${turning.join(" and ")} ${turning.length === 1 ? "turns" : "turn"} ${what} and will be removed too. ` : "");
   if (models.length === 1 && shapes.length === 0) {
     const losing = shapesLost(project, models[0].id);
-    if (losing.length === 0) return null;
+    if (losing.length === 0 && turning.length === 0) return null;
     const emptied = losing.filter((step) => step.emptied).map((step) => `"${step.name}"`);
     const used = losing.reduce((sum, step) => sum + step.shapes.length, 0);
     const consequence = emptied.length > 0 ? `${emptied.join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${losing.length === 1 ? "it" : "them"}.`;
-    return `${used} of its shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Remove "${models[0].name}"?`;
+    const shapesSay = used > 0 ? `${used} of its shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} ` : "";
+    return `${shapesSay}${turnSays("it")}Remove "${models[0].name}"?`;
   }
   const drawn = new Set(shapes.filter((id) => design.regions.some((region) => region.id === id && !heldByPart(design)(region))));
   const gone = new Set([...drawn, ...models.flatMap((model) => allShapesOf(design, model.id).map((region) => region.id))]);
   const used = [...gone].filter((id) => inUse.has(id)).length;
-  if (used === 0) return null;
+  if (used === 0 && turning.length === 0) return null;
   const emptied = project.steps.filter((step) => step.regionIds.length > 0 && step.regionIds.every((id) => gone.has(id))).map((step) => `"${step.name}"`);
   const touched = project.steps.filter((step) => step.regionIds.some((id) => gone.has(id))).length;
   const consequence = emptied.length > 0 ? `${emptied.join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${touched === 1 ? "it" : "them"}.`;
-  return `${used} of the shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Delete ${selectionWords(design, [...drawn], parts)}?`;
+  const shapesSay = used > 0 ? `${used} of the shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} ` : "";
+  return `${shapesSay}${turnSays("a part deleted here")}Delete ${selectionWords(design, [...drawn], parts)}?`;
 }
 
 /**

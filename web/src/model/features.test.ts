@@ -320,6 +320,9 @@ describe("the question asked before the drawing is replaced", () => {
     expect(replaceWords({ design, steps: steps([0]) as Project["steps"] })).toBe("");
     // A shape of a part that is gone is drawn.
     expect(replaceWords({ design: { ...design, models: [] }, steps: steps([4]) as Project["steps"] })).toBe("");
+    // A step that turns a part holds no shape, and goes all the same.
+    const lathe = { id: "l", name: "Profile", material: "hardwood", regionIds: [], task: { type: "lathe", model: 1 } };
+    expect(replaceWords({ design, steps: [lathe] as unknown as Project["steps"] })).toBe(" Those on the parts too.");
   });
 });
 

@@ -13,7 +13,7 @@ import { withThreadMillPicked } from "./threadMill";
 import { core } from "../core/client";
 import { problemsSaid, rapidAbout, rapidAboutSteps } from "./rapidProblems";
 import { fitListSaid, STOCK_LIST_ABOUT, stockListSaid } from "./listSaid";
-import { listChecks, listSays, type ListSays } from "../state/listSays";
+import { listChecks, listSays, saysOfFile, type ListSays } from "../state/listSays";
 import type { RapidMoves } from "../model/rapidMoves";
 import type {
   Built,
@@ -88,7 +88,6 @@ import {
   emptyDesign,
   glueOf,
   glueStep,
-  insertAfter,
   isByHand,
   isSuppressed,
   withSuppressed,
@@ -133,9 +132,10 @@ import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
 import { bodyCount } from "../model/bodies";
 import { alongOf, stretchLength } from "../model/stretch";
-import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes } from "../model/features";
-import { bringingTo, featureNotes, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
-import { insertAt } from "../model/newStepPlace";
+import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes, turningSteps } from "../model/features";
+import { bringingTo, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
+import { foundOf, modelNotes } from "./partSaid";
+import { asTurned } from "../model/turnedParts";
 import { errorsOf, faceSaid, noSideReaches, noSideReachesOfParts, partOtherSide, placeNewStep, updateRefused, waitingFor, waitingSteps, waitsSaid } from "./otherSide";
 import { replaceModel } from "../model/replace";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
@@ -155,6 +155,7 @@ import { MOST_WIDTH, stepWidth, widthsAfter, widthsHeld, widthsOf, widthsProblem
 import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
+import { stretchForPart } from "../model/turningNew";
 import { isTurn } from "../state/turn";
 import { faceOfShape, isEdgeShape } from "../model/shapeFaces";
 import { isFolderPath } from "../state/folders";
@@ -180,6 +181,7 @@ import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/sm
 import { snapshotGrid } from "../model/snapshotGrid";
 import { object, problemWith, type Schema } from "./schema";
 import { SEEN_FROM_FACES, seenFromSaid } from "./seenFrom";
+import { isTurningType, STEP_TYPES, TURNING_ADD_SAID, TURNING_BUILD_SAID, TURNING_KEYS, TURNING_SETUP, TURNING_UPDATE_SAID, turningAdded, turningBuiltSaid, turningChecked, turningRead, placedAboveSaid, placeAbove, listWith, turningSettings } from "./turningSteps";
 import { TURN_NOTES, TURN_WHAT, belowSaid, builtTab, tabsOfBuilt, fileSide, newTurn, sidesError, sidesFor, sidesOfList, stockSizeOf, tabsAsDrawn, turnAddRefused, turnUpdateRefused, turnsBetween, updatedTurn, withSide, sideSaid, type SidesSaid, UNASKED } from "./turn";
 
 /**
@@ -240,7 +242,6 @@ const ids = (description: string): Schema => ({
   minItems: 1,
   description,
 });
-const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
 
 function designOf(state: AppState) {
   const design = state.project.design;
@@ -661,15 +662,6 @@ function describeModel(model: PlacedModel) {
   };
 }
 
-/** What the core says of how one part sits in the stock, or nothing when it cannot say. */
-async function modelNotes(project: Project, id: number): Promise<string[]> {
-  try {
-    return (await core.call("modelChecks", project)).filter((check) => check.model === id).map((check) => check.text);
-  } catch {
-    return [];
-  }
-}
-
 function describeProject(state: AppState, said: SidesSaid = UNASKED) {
   const { project } = state;
   const design = project.design;
@@ -718,7 +710,7 @@ function describeProject(state: AppState, said: SidesSaid = UNASKED) {
               // What a turn over brings up of it: its underside's shapes counted apart, and what only the other side sees.
               ...partOtherSide(design, model, said.sides),
               // What the core found of it that is no shape, where it was worked out in this visit.
-              ...foundOf(model),
+              ...foundOf(model, project, state.timeline),
               // What the last worked-out stock found of it, in short; null where the stock is not worked out.
               lastCheck: last.lastCheck?.get(model.id) ?? null,
             })),
@@ -790,7 +782,7 @@ const OPTIONAL_KEYS: Partial<Record<StepType, string[]>> = {
   thread: ["fromModel"],
   glue: [],
   saw: [],
-  turn: ["moves", "up", "front", "to"],
+  turn: ["moves", "up", "front", "to"], ...TURNING_KEYS,
 };
 
 /** What each setting of a step means, for step_settings. From the data model (core/types.ts). */
@@ -903,7 +895,7 @@ const SETUP_USES: Partial<Record<StepType, string>> = {
   thread: "safeHeight, plungeClearance and throughCut (a thread right through). rampAngle, helix and finishAllowance do not touch it.",
   glue: "Nothing: it is done by hand.",
   saw: "Nothing: it is done by hand.",
-  turn: "Nothing: a turn has no setup.",
+  turn: "Nothing: a turn has no setup.", ...TURNING_SETUP,
 };
 
 /** What `helix` does, for the schema and step_settings. */
@@ -1240,9 +1232,9 @@ function checkTools(step: Step, state: AppState, only?: readonly string[]): void
   if (task.type === "vcarve") {
     list(task.clearingToolIds, "task.clearingToolIds");
     need(task.vbitToolId, ["v_bit"], "task.vbitToolId");
-  } else if (task.type === "flat" || task.type === "pocket")
+  } else if (task.type === "flat" || task.type === "pocket" || task.type === "lathe")
     list(task.clearingToolIds, "task.clearingToolIds");
-  else if (task.type === "facing")
+  else if (task.type === "facing" || task.type === "part_off")
     need(task.toolId, ["flat_end"], "task.toolId");
   else if (task.type === "contour") {
     need(task.toolId, ["flat_end", "ball_end", "v_bit"], "task.toolId");
@@ -1334,7 +1326,7 @@ function describeBuilt(built: Built, checks?: string[]) {
     ...describeStats(built.stats),
     /** What to do before the file is run. */
     before: built.before,
-    ...(built.notGivenOut ? { notGivenOut: built.notGivenOut } : {}),
+    ...turningBuiltSaid(built), ...(built.notGivenOut ? { notGivenOut: built.notGivenOut } : {}),
     /** Once the machine's collet is set in Settings: how far each bit must stick out of the collet, mm; a bound is null where nothing sets it, and `fits` is false where no seating works. */
     ...(built.stickOut ? { stickOut: built.stickOut } : {}),
     /** What may not come out as drawn or meant, and the pieces the simulation finds it cuts free. */
@@ -1494,7 +1486,7 @@ export const COMMANDS: Command[] = withFinishing([
       return {
         ...described,
         // What no side reaches of each part, once a turn counts: asked of the core once for what it hangs on.
-        ...(described.models ? { models: await Promise.all(described.models.map(async (m) => ({ ...m, ...(await noSideReaches(state.project, parts.find((p) => p.id === m.id)!, sides)) }))) } : {}),
+        ...(described.models ? { models: await Promise.all(described.models.map(async (m) => ({ ...m, ...(await noSideReaches(asTurned(state.timeline, state.project), parts.find((p) => p.id === m.id)!, sides)) }))) } : {}),
         ...(await holdingSaid(state.project)),
         // Sides are said only once a turn counts in the list: before it every step is cut from side 1, and a project with no turn reads as it did.
         ...(lies ? { sides: lies } : {}),
@@ -2141,7 +2133,7 @@ export const COMMANDS: Command[] = withFinishing([
           ? { model: describeModel(brought.placed) }
           : {}),
         said: brought.text,
-        ...(brought.how === "placed" ? foundOf(brought.placed) : {}),
+        ...(brought.how === "placed" ? foundOf(brought.placed, host.state().project, host.state().timeline) : {}),
       };
     },
   },
@@ -2292,8 +2284,8 @@ export const COMMANDS: Command[] = withFinishing([
         shapes: countedShapes(partShapes(designOf(state), placed.id)).filter((r) => !r.feature?.lost).length,
         ...plainCount(designOf(state), placed.id),
         ...(lost.length > 0 ? { lostShapes: lost } : {}),
-        notes: await modelNotes(state.project, placed.id),
-        ...foundOf(placed),
+        notes: await modelNotes(state.project, placed.id, state.timeline),
+        ...foundOf(placed, state.project, state.timeline),
       };
     },
   },
@@ -2301,7 +2293,7 @@ export const COMMANDS: Command[] = withFinishing([
     name: "model_remove",
     title: "Take a model's part away",
     description:
-      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
+      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed, as is a lathe or part_off step of the part: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
     inputSchema: object(
       { id: { type: "integer", description: "The model's id, from project_get." } },
       ["id"],
@@ -2317,6 +2309,7 @@ export const COMMANDS: Command[] = withFinishing([
           `There is no model ${input.id}. project_get lists the models.`,
         );
       const losing = shapesLost(host.state().project, input.id);
+      const turning = turningSteps(host.state().project.steps, input.id);
       const state = await change(
         host,
         editDrawing((p) => removeModel(p, input.id)),
@@ -2324,7 +2317,7 @@ export const COMMANDS: Command[] = withFinishing([
       return {
         models: (state.project.design?.models ?? []).map(describeModel),
         stepsLosingShapes: losing.map((step) => ({ step: step.id, name: step.name, shapes: step.shapes })),
-        removedSteps: losing.filter((step) => step.emptied).map((step) => step.id),
+        removedSteps: [...losing.filter((step) => step.emptied), ...turning].map((step) => step.id),
       };
     },
   },
@@ -3223,7 +3216,7 @@ export const COMMANDS: Command[] = withFinishing([
     readOnly: true,
     run: async (input, host) => ({
       types: (input.type ? [input.type as StepType] : STEP_TYPES).map(
-        (type) => type === "turn" && isOnAxis(host.state().project) ? turnSettings(STEP_LABELS[type], SETTING_NOTES.to, SETTING_NOTES.face) : ({
+        (type) => isTurningType(type) ? turningSettings(type) : type === "turn" && isOnAxis(host.state().project) ? turnSettings(STEP_LABELS[type], SETTING_NOTES.to, SETTING_NOTES.face) : ({
           type,
           what: STEP_LABELS[type],
           ...(type === "turn" ? { note: TURN_WHAT } : {}),
@@ -3258,7 +3251,7 @@ export const COMMANDS: Command[] = withFinishing([
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer, drill, thread and finish are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape; a thread mills a screw thread with a thread mill in the hole at the centre of each shape, to a depth or right through, the hole drilled before by a drill step or outside the app (task.holesThere); a finish goes over a part's slopes and curves with a ball end mill); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes; turn is done by hand too, with no shapes, tools or setup: it turns the material to any way it can lie (a turn over, a quarter turn onto an edge, a spin on the bed) as one step: task.about (x, y, z) with task.angle (90, 180, 270), or task.moves in order, or task.up and task.front (step_settings turn says how); it is written as its fewest moves, over about y by 180 by default, at the end of the list or after `after`, and every step after it is cut from the next side (Side 2, then Side 3 after a second turn; project_get gives each step's `side`), a shape drawn keeping its place in the material. The answer says where the material ends up (`ends`) and its moves in the core's words (`moves`). A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer, drilling or thread on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket, a contour, a drilling or a thread to a depth typed for the shape in task.fromModel.depths and from a start typed in task.fromModel.starts, of a pocket on a part's outline each level to the start and the depth typed for it in task.fromModel.levelCuts, and of a chamfer to a bevel's width typed for an edge in task.fromModel.widths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own side, and its own width unless one is typed, are cut, project_get gives them under its shape, and the step's are left out of its task; but a plain edge, which has no width of its own, is bevelled to the step's width where none is typed for it, and the step's width is then said); a plain edge, and a bevel or rounding along part of a rim only (project_get gives its edge.along), are a chamfer's alone, and a pocket, a contour, a drilling or a thread on one is refused; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface, or with task.fromModel.toModel level by level down to it (see step_settings); with toModel the shapes may be the part's slopes (kind surface) in place of the outline: it then clears only over them and as far beside them as the step's widest end mill is wide, no deeper than their lowest point, and leaves stairs one pass high on them until a finish step goes over them. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline (a level's separate floors are levels of their own, C1, C2 after its C, picked by key as any level): the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width, and for a thread the thread mill sold for its width and pitch, else the only thread mill: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took, also on a pocket down to the part (task.fromModel.toModel), which then clears at each level only what the stock still holds there; no other type takes it. Shapes of a part after a turn over: a step on the shapes of a face goes where the page puts it, at the end of the side that has that face up (the first side for the face first up), unless `after` names a place; where that face is not up at the place, the step waits and gives no file, and the answer's `waiting` says why. A step holds shapes of one face. Facing, saw and inlays on a part's shapes after a turn are refused in the core's words, and so are glue-ups, sawing off and inlays with an edge up. Drawn shapes cannot be cut with an edge up: the step waits, and `waiting` says so. Where the core cannot tell the sides, `sidesError` says why and the side lines are left out." + AXIS_SAID.stepTurn,
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer, drill, thread and finish are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape; a thread mills a screw thread with a thread mill in the hole at the centre of each shape, to a depth or right through, the hole drilled before by a drill step or outside the app (task.holesThere); a finish goes over a part's slopes and curves with a ball end mill); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes; turn is done by hand too, with no shapes, tools or setup: it turns the material to any way it can lie (a turn over, a quarter turn onto an edge, a spin on the bed) as one step: task.about (x, y, z) with task.angle (90, 180, 270), or task.moves in order, or task.up and task.front (step_settings turn says how); it is written as its fewest moves, over about y by 180 by default, at the end of the list (above a parting off that ends it) or after `after`, and every step after it is cut from the next side (Side 2, then Side 3 after a second turn; project_get gives each step's `side`), a shape drawn keeping its place in the material. The answer says where the material ends up (`ends`) and its moves in the core's words (`moves`). A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer, drilling or thread on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket, a contour, a drilling or a thread to a depth typed for the shape in task.fromModel.depths and from a start typed in task.fromModel.starts, of a pocket on a part's outline each level to the start and the depth typed for it in task.fromModel.levelCuts, and of a chamfer to a bevel's width typed for an edge in task.fromModel.widths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own side, and its own width unless one is typed, are cut, project_get gives them under its shape, and the step's are left out of its task; but a plain edge, which has no width of its own, is bevelled to the step's width where none is typed for it, and the step's width is then said); a plain edge, and a bevel or rounding along part of a rim only (project_get gives its edge.along), are a chamfer's alone, and a pocket, a contour, a drilling or a thread on one is refused; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface, or with task.fromModel.toModel level by level down to it (see step_settings); with toModel the shapes may be the part's slopes (kind surface) in place of the outline: it then clears only over them and as far beside them as the step's widest end mill is wide, no deeper than their lowest point, and leaves stairs one pass high on them until a finish step goes over them. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline (a level's separate floors are levels of their own, C1, C2 after its C, picked by key as any level): the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width, and for a thread the thread mill sold for its width and pitch, else the only thread mill: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took, also on a pocket down to the part (task.fromModel.toModel), which then clears at each level only what the stock still holds there; no other type takes it. Shapes of a part after a turn over: a step on the shapes of a face goes where the page puts it, at the end of the side that has that face up (the first side for the face first up), unless `after` names a place; where that face is not up at the place, the step waits and gives no file, and the answer's `waiting` says why. A step holds shapes of one face. Facing, saw and inlays on a part's shapes after a turn are refused in the core's words, and so are glue-ups, sawing off and inlays with an edge up. Drawn shapes cannot be cut with an edge up: the step waits, and `waiting` says so. Where the core cannot tell the sides, `sidesError` says why and the side lines are left out." + AXIS_SAID.stepTurn + TURNING_ADD_SAID,
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -3311,10 +3304,11 @@ export const COMMANDS: Command[] = withFinishing([
       if (type === "turn") {
         const refused = turnAddRefused(input, isOnAxis(project));
         if (refused) throw new CommandError("invalid_input", refused);
-        const at = after === undefined ? project.steps.length : project.steps.findIndex((s) => s.id === after) + 1;
+        index = placeAbove(project.steps, type, undefined, after);
+        const at = after === undefined ? (index ?? project.steps.length) : project.steps.findIndex((s) => s.id === after) + 1;
         const given = await withFaceAngle(input, project, at, (why) => new CommandError("invalid_input", why));
-        step = newTurn(given, project.steps, project.base.material, after, isOnAxis(project));
-        const why = await coreRefuses(project, after === undefined ? [...project.steps, step] : insertAfter(project.steps, after, step));
+        step = newTurn(given, project.steps.slice(0, index), project.base.material, after, isOnAxis(project));
+        const why = await coreRefuses(project, listWith(project.steps, step, index, after));
         if (why) throw new CommandError("invalid_input", why);
       } else if (input.forInlay !== undefined) {
         const owner = stepOf(state, input.forInlay);
@@ -3375,7 +3369,7 @@ export const COMMANDS: Command[] = withFinishing([
         const placed = project.design ? placeNewStep(type, project.design, project.steps, (await sidesFor(project)).sides, shapeIds, after) : {};
         if ("refused" in placed) throw new CommandError("invalid_input", placed.refused);
         index = placed.index;
-        step = newStep(type, shapeIds, project.steps, state.defaults, stockColor(project, state.lists));
+        step = isTurningType(type) ? turningAdded(type, input, project, state.defaults, (why) => new CommandError("invalid_input", why)) : newStep(type, shapeIds, project.steps, state.defaults, stockColor(project, state.lists));
       }
       // Where the tool list leaves no choice, make it, as the app does.
       const only = (kind: ToolKind) => {
@@ -3387,11 +3381,11 @@ export const COMMANDS: Command[] = withFinishing([
       if (
         (task.type === "vcarve" ||
           task.type === "flat" ||
-          task.type === "pocket") &&
+          task.type === "pocket" || task.type === "lathe") &&
         endMill
       )
         task.clearingToolIds = [endMill];
-      if (task.type === "facing" || task.type === "contour")
+      if (task.type === "facing" || task.type === "contour" || task.type === "part_off")
         task.toolId = endMill;
       if (task.type === "vcarve") task.vbitToolId = only("v_bit");
       if (task.type === "chamfer")
@@ -3402,6 +3396,7 @@ export const COMMANDS: Command[] = withFinishing([
           step.regionIds,
           state.tools,
         );
+      index = placeAbove(project.steps, type, index, after);
       // A new step lies as the one before it where it goes: its depths are held to the stock as the material lies there.
       const where = stepWhereNew((await sidesFor(project)).sides, project.steps, { index, after }, project);
       step = await withoutOwnDepths(applyStepInput(step, input, state, true, where.thickness), input, state);
@@ -3412,17 +3407,12 @@ export const COMMANDS: Command[] = withFinishing([
       }
       // Without a depth of the agent's, a facing goes down to the part in its area, as one made on the page does.
       if (input.forInlay === undefined && input.task?.depth === undefined) step = withDepthToPart(step, project.design, where.thickness, where.lie);
-      const added = step;
+      const added = await turningRead(step, (s) => listWith(project.steps, s, index, after), project, coreRefuses, (why) => new CommandError("invalid_input", why));
       const next = await change(host, {
         type: "updateProject",
         update: (p) => ({
           ...p,
-          steps:
-            index !== undefined
-              ? insertAt(p.steps, index, added)
-              : after === undefined
-                ? [...p.steps, added]
-                : insertAfter(p.steps, after, added),
+          steps: listWith(p.steps, added, index, after),
         }),
       });
       await host.apply({ type: "setActiveStep", id: added.id });
@@ -3431,6 +3421,7 @@ export const COMMANDS: Command[] = withFinishing([
         step: withSide(await withCuts(describeStep(stepOf(next, added.id), next, said), next), next.project.steps, said.sides, stockSizeOf(next.project)),
         ...sidesError(said),
         ...(isTied(added) ? { became: "tied to the model" } : {}),
+        ...placedAboveSaid(project.steps, added, index, input.after),
       };
     },
   },
@@ -3438,7 +3429,7 @@ export const COMMANDS: Command[] = withFinishing([
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away; for a turn it replaces the turn: about and angle, or moves, or up and front, never mixed); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, helix, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer, drilling or thread to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: starts, levelCuts and depths (where each shape or level starts and ends; a leave above the floors is gone and refused: type the ends instead) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8), toModel (a pocket clears down to the part, on the part's outline or on its slopes, shapes of kind surface: { allowance, start, deepest }, {} for the defaults, null or false takes it away; see step_settings) and, for a pocket, a contour, a drilling or a thread, starts: by shape id, the start typed for a shape, mm below the stock's top, 0 or more and under its thickness, where its cut starts in place of the part's, as { \"12\": 3 }, merged as depths are (null takes one away; one equal to the part's is none kept), and, for a pocket on a part's outline, levelCuts: by the outline's shape id and the level's key (a level's separate floors, C1, C2 after its C, are levels of their own), { start, depth } typed for that level, each optional and null to take it away, merged as depths are, and depths: by shape id, the depth typed for a shape, mm below the stock's top, where its cut ends in place of the part's (of a hole ending in a point, where its point ends), as { \"12\": 9 }, merged over those there (null for a shape gives it the part's depth again; depths null all of them), kept to the thousandth of a mm (one where the part ends the cut is none kept), more than 0 and at most 2 mm past the stock's bottom, where at or past its thickness it cuts right through; not for a pocket on the part's outline; and, for a chamfer, widths: by shape id, the bevel's width typed for an edge, mm, merged over those there as depths are, more than 0 and at most as wide as keeps the bevel's foot above the stock's bottom and no wider than the stock (not for a rounded edge; one equal to the part's is none kept): a bevel typed wider than the part's is asked for, and no cut into the part. A pocket on the part's outline clears all the material above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit or a ball end mill. A tied chamfer cuts each edge to its own side and width, which project_get gives under its shape, or to the width typed in task.fromModel.widths: the step's side is kept, unused, and left out of its task, and so is its width, unless it holds a plain edge, which it bevels to the step's width (task.width) where none is typed for it. A plain edge, and a bevel or rounding along part of a rim only, are a chamfer's alone: a pocket, a contour, a drilling or a thread on one is refused. The answer's became says when the step became tied or untied. Changing a thread's diameter or pitch without naming task.toolId picks its thread mill as the page does, and the answer's mill says what became of it. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again. shapeIds of a part follow the same refusals as step_add; shapes of a face not up where the step stands make it wait (`waiting` in the answer says why). Where the core cannot tell the sides, `sidesError` says why and the side lines are left out." + AXIS_SAID.stepTurn,
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away; for a turn it replaces the turn: about and angle, or moves, or up and front, never mixed); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, helix, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer, drilling or thread to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: starts, levelCuts and depths (where each shape or level starts and ends; a leave above the floors is gone and refused: type the ends instead) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8), toModel (a pocket clears down to the part, on the part's outline or on its slopes, shapes of kind surface: { allowance, start, deepest }, {} for the defaults, null or false takes it away; see step_settings) and, for a pocket, a contour, a drilling or a thread, starts: by shape id, the start typed for a shape, mm below the stock's top, 0 or more and under its thickness, where its cut starts in place of the part's, as { \"12\": 3 }, merged as depths are (null takes one away; one equal to the part's is none kept), and, for a pocket on a part's outline, levelCuts: by the outline's shape id and the level's key (a level's separate floors, C1, C2 after its C, are levels of their own), { start, depth } typed for that level, each optional and null to take it away, merged as depths are, and depths: by shape id, the depth typed for a shape, mm below the stock's top, where its cut ends in place of the part's (of a hole ending in a point, where its point ends), as { \"12\": 9 }, merged over those there (null for a shape gives it the part's depth again; depths null all of them), kept to the thousandth of a mm (one where the part ends the cut is none kept), more than 0 and at most 2 mm past the stock's bottom, where at or past its thickness it cuts right through; not for a pocket on the part's outline; and, for a chamfer, widths: by shape id, the bevel's width typed for an edge, mm, merged over those there as depths are, more than 0 and at most as wide as keeps the bevel's foot above the stock's bottom and no wider than the stock (not for a rounded edge; one equal to the part's is none kept): a bevel typed wider than the part's is asked for, and no cut into the part. A pocket on the part's outline clears all the material above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit or a ball end mill. A tied chamfer cuts each edge to its own side and width, which project_get gives under its shape, or to the width typed in task.fromModel.widths: the step's side is kept, unused, and left out of its task, and so is its width, unless it holds a plain edge, which it bevels to the step's width (task.width) where none is typed for it. A plain edge, and a bevel or rounding along part of a rim only, are a chamfer's alone: a pocket, a contour, a drilling or a thread on one is refused. The answer's became says when the step became tied or untied. Changing a thread's diameter or pitch without naming task.toolId picks its thread mill as the page does, and the answer's mill says what became of it. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again. shapeIds of a part follow the same refusals as step_add; shapes of a face not up where the step stands make it wait (`waiting` in the answer says why). Where the core cannot tell the sides, `sidesError` says why and the side lines are left out." + AXIS_SAID.stepTurn + TURNING_UPDATE_SAID,
     inputSchema: object(
       {
         id: { type: "string" },
@@ -3484,7 +3475,7 @@ export const COMMANDS: Command[] = withFinishing([
       let updated = await withoutOwnDepths(applyStepInput(was, input, state, false, where.thickness), input, state);
       const picked = withThreadMillPicked(was, updated, input.task, state.tools);
       updated = picked.step;
-      const why = was.task.type === "turn" ? await coreRefuses(state.project, state.project.steps.map((j) => (j.id === was.id ? updated : j))) : null;
+      const why = was.task.type === "turn" || isTurningType(was.task.type) ? await coreRefuses(state.project, state.project.steps.map((j) => (j.id === was.id ? updated : j))) : null;
       if (why) throw new CommandError("invalid_input", why);
       // A facing's depth from the part follows its shapes and margin, as on the page, unless the agent gives one.
       if (input.task?.depth === undefined) updated = withDepthFollowing(was, updated, state.project.design, where.thickness, DEFAULT_FACING_DEPTH, where.lie);
@@ -3560,7 +3551,7 @@ export const COMMANDS: Command[] = withFinishing([
     name: "step_build",
     title: "Make and simulate one step's files",
     description:
-      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run; a tool's shank meeting material is one, said once per tool per file; each has its `kind`, and a rapid move through material comes with its place (`at`: its two ends, the tool, and where it went deepest, how high the material stood there and how low the bit came, mm from the board's lower-left corner and from its top face), what it lies over (`over`, as the depth table names it, for example Level D) and, on the list, the cause (`cause`) where it is certain); `errors` say why a part could not be made; `fit` how the plug sits; `tabs` each tab a part's file leaves, x, y of its middle on the drawing as the shapes are, and whether it was placed (a step after a turn over is cut from the material as it lies: its tabs are taken back to the drawing, and a problem's place `at` is of its file, as the material lies). Where the core cannot tell the sides, `sidesError` says why and the side lines and the tabs are left out. Takes seconds to a minute. A file says how far each bit must stick out of the collet (`stickOut`: per bit, `least` and `most` in mm, null where nothing sets that bound, and `said`, the line also in `before`) once the machine's collet is set in Settings. `fits` is false where no seating of the bit works (then `said` is null, and least and most need not cross); a problem (in a file of some steps of the list, a warning) names it: report it to the user. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\". A step that waits (its shapes are of a face not up where it stands) is refused in words and the core is not asked for its file." + STOCK_LIST_ABOUT + AXIS_SAID.stepBuild,
+      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run; a tool's shank meeting material is one, said once per tool per file; each has its `kind`, and a rapid move through material comes with its place (`at`: its two ends, the tool, and where it went deepest, how high the material stood there and how low the bit came, mm from the board's lower-left corner and from its top face), what it lies over (`over`, as the depth table names it, for example Level D) and, on the list, the cause (`cause`) where it is certain); `errors` say why a part could not be made; `fit` how the plug sits; `tabs` each tab a part's file leaves, x, y of its middle on the drawing as the shapes are, and whether it was placed (a step after a turn over is cut from the material as it lies: its tabs are taken back to the drawing, and a problem's place `at` is of its file, as the material lies). Where the core cannot tell the sides, `sidesError` says why and the side lines and the tabs are left out. Takes seconds to a minute. A file says how far each bit must stick out of the collet (`stickOut`: per bit, `least` and `most` in mm, null where nothing sets that bound, and `said`, the line also in `before`) once the machine's collet is set in Settings. `fits` is false where no seating of the bit works (then `said` is null, and least and most need not cross); a problem (in a file of some steps of the list, a warning) names it: report it to the user. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\". A step that waits (its shapes are of a face not up where it stands) is refused in words and the core is not asked for its file." + STOCK_LIST_ABOUT + AXIS_SAID.stepBuild + TURNING_BUILD_SAID,
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     run: async (input, host) => {
       const step = stepOf(host.state(), input.id);
@@ -3583,7 +3574,7 @@ export const COMMANDS: Command[] = withFinishing([
         preview
           ? {
               ...describeBuilt(named(preview.built), listChecks(preview.checks, list)),
-              stockList: stockListSaid(list),
+              stockList: stockListSaid(saysOfFile(list, preview)),
               ...boardSaid(out.project, step.id, preview.built.stock, said.sides),
               ...firstProblems(preview.problems, rapid),
               // Each tab the file leaves: its middle, mm on the drawing as the shapes are (taken back for a step after a turn), and whether it was placed.
@@ -3746,7 +3737,7 @@ export const COMMANDS: Command[] = withFinishing([
       await host.apply({ type: "setStage", stage: "timeline" });
       const tools = host.state().tools;
       const said = await sidesFor(timeline.project);
-      return { ...describeTimeline(result, timeline.project, tools, await widthsOfSteps(timeline.project, tools), await rapidAboutSteps(result.steps, timeline.project), said.sides), ...(await noSideReachesOfParts(timeline.project, said.sides)), ...sidesError(said) };
+      return { ...describeTimeline(result, timeline.project, tools, await widthsOfSteps(timeline.project, tools), await rapidAboutSteps(result.steps, timeline.project), said.sides), ...(await noSideReachesOfParts(asTurned(timeline, timeline.project), said.sides)), ...sidesError(said) };
     },
   },
   {
@@ -4062,7 +4053,7 @@ export const COMMANDS: Command[] = withFinishing([
           : {}),
         // The numbers of the end of the list go with a picture of the end only: a picture of another point has its own.
         ...(end
-          ? { ...describeAgainst(result, timeline.project), ...(await noSideReachesOfParts(timeline.project, (await sidesFor(timeline.project)).sides)) }
+          ? { ...describeAgainst(result, timeline.project), ...(await noSideReachesOfParts(asTurned(timeline, timeline.project), (await sidesFor(timeline.project)).sides)) }
           : (result.models?.length ?? 0) > 0
             ? { againstModelsNote: `The numbers for how the stock differs from each part at the end of the list come with timeline_build, or with stock_render at ${result.steps.length}.` }
             : {}),
@@ -4321,7 +4312,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     }
     // Tabs placed and edges kept free are read against the step's shapes as they are now, shapeIds named with them taken.
     const { tabsAt: givenAt, tabsFree: givenFree, ...settings } = input.task as Input;
-    out.task = patchTask(out.task, settings);
+    out.task = stretchForPart(step.task, patchTask(out.task, settings), settings);
     if (givenAt !== undefined || givenFree !== undefined) out.task = withPlacesGiven(out, givenAt, givenFree, state);
     out.task = withTabsByChecked(out.task, (settings as Input).tabsBy, givenAt, givenFree);
     // Tied by hand: only on a model's shapes.
@@ -4429,7 +4420,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
   // A new step is checked whole; a changed one only in what is set, so that a stored value an older build allowed does not lock it.
   checkTools(out, state, added ? undefined : Object.keys(input.task ?? {}));
   checkOwners(out, state);
-  return out;
+  return turningChecked(out, state.project, (why) => new CommandError("invalid_input", why));
 }
 
 /** A setup as a command asks for it: the settings named set over what it has, each within the core's limits; null is `whole`. */
@@ -4575,14 +4566,4 @@ async function withCuts<D extends { id: string }>(described: D, state: AppState)
     // The project as it is cannot be read by the core: what it said is said.
     return { ...described, cutsError: message(e) };
   }
-}
-
-/**
- * What the core found of a part that is no shape of it, as `found`, where it is at hand: a round hole it cannot reach, and the like;
- * and as `unreached` the area of its faces not reached from above, mm², where the core said it.
- */
-function foundOf(model: PlacedModel): { found?: string[]; unreached?: number } {
-  const noted = featureNotes.get(model);
-  if (!noted) return {};
-  return { ...(noted.notes.length > 0 ? { found: noted.notes } : {}), ...(noted.unreached !== undefined ? { unreached: r3(noted.unreached) } : {}) };
 }

@@ -16,12 +16,15 @@ import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { addAxisLabels } from "./axisLabels";
 import { AXIS_METAL, buildAxis } from "./axisScene";
+import { buildRoundStock, layRoundMark } from "./roundStock";
+import { roundCellAt, type RoundBar } from "../model/roundBar";
+import { MILL_LONG, millStands, type MillStands } from "../model/millStands";
 import type { Look, LookButton } from "../model/lookViews";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
 import { cameraPlan, fittedCamera, keepAt, type V3 } from "../model/turnCamera";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
-import { buildPath, dressView, type PathView, type ViewShown } from "./pathView";
+import { buildPath, CEILING, dressView, type PathView, type ViewShown } from "./pathView";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
 import { rapidOf } from "../model/rapid";
 import { useApp, useDispatch } from "../state/store";
@@ -120,13 +123,17 @@ interface Props {
   of?: Project;
   /** Of a rectangular bar on the 4th axis: the views its front and back faces are drawn from (`useWalls`), of this very point. */
   walls?: Walls;
+  /** Of a bar on the axis that a step turns in its cuts: how it is at this point, round. Drawn in place of the stock seen from above. */
+  round?: RoundBar;
+  /** The step shown turns the bar in its cuts: with the bar round, its mill stands by it. */
+  turning?: boolean;
 }
 
 /** How many moves of the file are drawn: `upTo`, or all of them for null. */
 const shownMovesOf = (path: ArrayLike<number>, upTo: number | null): number => (upTo === null ? path.length / PIECE : Math.min(upTo, path.length / PIECE));
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls, round, turning }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -158,6 +165,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const [showRapids, setShowRapids] = useState(true);
   // How many moves of the file are drawn; null for all of them.
   const [upTo, setUpTo] = useState<number | null>(null);
+  const [showTool, setShowTool] = useState(true);
+  const millMesh = useRef<THREE.Mesh | null>(null);
 
   // Another file's path starts whole.
   useEffect(() => setUpTo(null), [preview.path]);
@@ -167,17 +176,23 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const dispatch = useDispatch();
   // A bar on the 4th axis, in the view of the stock step by step: the chuck and what holds the far end about the axis, as the project was when the
   // stock was worked out; the circle swept while a turn on the axis is open in the list.
-  const made = stage === "timeline" ? (timeline?.project ?? project) : project;
+  // A step's own preview out of the list (`preview.round`) is of the project its files were made of.
+  const made = preview.round && of ? of : stage === "timeline" ? (timeline?.project ?? project) : project;
   const filed = of ?? made;
   const held = useMaterialHeldOf(made);
   const jaws = useJawsOnBar(made)?.now;
   const open = project.steps.find((s) => s.id === activeStepId);
   const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
   const designDepth = made.design ? made.design.height * made.design.scale : 0;
+  const bar = round ?? preview.round;
   const axisKey =
-    stage === "timeline" ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height, jaws)) : "null";
+    stage === "timeline" || preview.round ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height, jaws)) : "null";
   // The same sizes give the same object, so that the view is not made anew for nothing.
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof axisView>, [axisKey]);
+  // The bar is drawn round where there is a round one to show and its axis is known.
+  const turned = axis ? bar : undefined;
+  // Its difference from the part is coloured while the box is ticked.
+  const turnedColoured = againstOn && onAgainst !== undefined && notCompared === undefined && turned !== undefined && turned.against.length > 0;
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);
   const rapidTotal = useMemo(() => rapidOf(preview.problems).length, [preview.problems]);
   const hand: ProblemPiece | undefined = scope !== undefined && rapidHand?.scope === scope ? hot.find((h) => h.n === rapidHand.n && h.problem.line === rapidHand.line) : undefined;
@@ -197,9 +212,6 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     () => (showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMovesOf(preview.path, upTo))) : []),
     [showPath, showDimensions, preview, upTo],
   );
-  const shown: ViewShown = { showPath, showRapids, hideStock, moves: shownMovesOf(preview.path, upTo), place, marks };
-  const shownNow = useRef(shown);
-  shownNow.current = shown;
 
   // The difference as it is drawn, and found again under the pointer; none where this point of the list has none.
   const least = saidSmallest(smallest);
@@ -234,6 +246,19 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       color: toolColor(index, color),
     }));
   }, [preview, color]);
+
+  // At the place shown while the path is stepped through, else at the step's last cut.
+  const mill = useMemo(
+    () => (turning && turned ? millStands(preview.path, preview.built.stats.perTool, showPath && upTo !== null ? shownMoves : null, CEILING) : null),
+    [turning, turned, preview, showPath, upTo, shownMoves],
+  );
+  // Read when the view is set up.
+  const millNow = useRef<MillStands | null>(null);
+  millNow.current = showTool ? mill : null;
+  // The mill stands where the marker would, where it is drawn.
+  const shown: ViewShown = { showPath, showRapids, hideStock, moves: shownMovesOf(preview.path, upTo), place, mill: millNow.current !== null, marks };
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
 
   useEffect(() => {
     const el = host.current;
@@ -331,9 +356,13 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       controls.update();
     };
 
-    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside, againstBelow ?? undefined, walls);
+    const stock =
+      axis && turned
+        ? buildRoundStock(turned, axis, lie, color, turnedColoured ? least : null)
+        : buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least, underside, againstBelow ?? undefined, walls);
     // The grid's cells begin where the core says, off the corner by under half a cell after some turns.
-    const [startX, startY] = preview.start ?? [0, 0];
+    // The round bar is made where it stands.
+    const [startX, startY] = turned ? [0, 0] : (preview.start ?? [0, 0]);
     stock.position.set(startX, startY, 0);
     scene.add(stock);
     stockGroup.current = stock;
@@ -342,12 +371,18 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       const token = (name: string, plain: string) => style.getPropertyValue(name).trim() || plain;
       const colours = { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line), mark: token("--accent", AXIS_METAL.mark) };
       const { fixed, onStock } = buildAxis(axis, colours);
+      if (turned) layRoundMark(onStock, turned, axis, lie);
       scene.add(fixed);
       // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.
       onStock.position.x -= startX;
       onStock.position.y -= startY;
       stock.add(onStock);
     }
+    // In the scene and not in the stock: hidden by its own switch alone, and the pointer reads through it to the bar.
+    const body = buildMill();
+    standMill(body, millNow.current);
+    scene.add(body);
+    millMesh.current = body;
     // The parts of the 3D models, where they lie in the stock: drawn over the stock whatever is in front of them, as something
     // seen through it, since the stock itself is not. Here z is 0 at the stock's top; a part's place is counted up from the
     // stock's bottom.
@@ -480,18 +515,22 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // What is under the pointer: shown as it moves with no button held, and, for a finger, where a tap lands.
     const show = (e: PointerEvent) => {
       readout.style.display = "none";
-      if (!dimensionsOn.current && !against && !againstBelow) return;
+      if (!dimensionsOn.current && !against && !againstBelow && !turnedColoured) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
       raycaster.setFromCamera(pointer, camera);
       const { origin, direction } = raycaster.ray;
-      const hit = surfaceHit(preview, origin.toArray() as Vec3, direction.toArray() as Vec3);
+      const hit = turned ? raycaster.intersectObject(stock.children[0], false)[0]?.point : surfaceHit(preview, origin.toArray() as Vec3, direction.toArray() as Vec3);
       if (!hit) return;
       const said: string[] = [];
       if (dimensionsOn.current) said.push(placeWords(filed, hit, preview.built.stock.height, thickness));
       // From above the side up's difference is read, from below the face underneath's.
       const read = mapFor(sideOfCamera(camera.position.z, thickness), against, againstBelow, hasUnder);
-      const off = read ? againstText(cellUnder(read, preview.cell, preview.start, hit.x, hit.y)) : null;
+      let off = read && !turned ? againstText(cellUnder(read, preview.cell, preview.start, hit.x, hit.y)) : null;
+      if (axis && turned && turnedColoured) {
+        const cell = roundCellAt(turned, axis, lie, hit);
+        off = cell && againstText({ diff: cell.difference, bits: 0 });
+      }
       if (off) said.push(off);
       if (said.length === 0) return;
       readout.textContent = said.join("   ");
@@ -565,14 +604,15 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       pathView.current = null;
       stockGroup.current = null;
       modelGroup.current = null;
+      millMesh.current = null;
     };
-  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis, walls]);
+  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis, walls, turned, turnedColoured]);
 
   useEffect(() => {
     modelOn.current = showModel;
     if (modelGroup.current) modelGroup.current.visible = showModel;
     redraw.current();
-  }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts, axis, walls]);
+  }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts, axis, walls, turned, turnedColoured]);
 
   // The rings are drawn as the camera moves; a change of the comparison or of the row asked for draws them again.
   useEffect(() => {
@@ -596,12 +636,17 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     if (at) aim.current([at.x, at.y, at.bit]);
     // Once for each move put in hand, and again where the view is made anew.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, axis, walls]);
+  }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, axis, walls, turned, turnedColoured]);
 
   useEffect(() => {
     dressView(pathView.current, stockGroup.current, edges.current, preview.path, shownNow.current);
     redraw.current();
-  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls]);
+  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls, turned, turnedColoured, mill, showTool]);
+
+  useEffect(() => {
+    if (millMesh.current) standMill(millMesh.current, millNow.current);
+    redraw.current();
+  }, [mill, showTool]);
 
   useEffect(() => {
     dimensionsOn.current = showDimensions;
@@ -611,7 +656,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       view.labels.style.display = showDimensions ? "" : "none";
     }
     redraw.current();
-  }, [showDimensions, preview, thickness, axis, walls]);
+  }, [showDimensions, preview, thickness, axis, walls, turned, turnedColoured]);
 
   const last = shownMoves > 0 ? (shownMoves - 1) * PIECE : -1;
   const lastTool = last >= 0 ? tools.find((t) => t.number === preview.path[last + 7]) : undefined;
@@ -640,7 +685,13 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
             {notCompared && <span className="muted"> ({notCompared})</span>}
           </label>
         )}
-        {onAgainst && againstOn && (against || againstBelow) && (
+        {mill && (
+          <label className="check">
+            <input type="checkbox" checked={showTool} onChange={(e) => setShowTool(e.target.checked)} />
+            Tool
+          </label>
+        )}
+        {onAgainst && againstOn && (turned ? turnedColoured : against || againstBelow) && (
           <ul className="path-legend against-legend" aria-label="Colours of the difference from the part">
             {legendEntries(color).map((entry) => (
               <li key={entry.kind}>
@@ -725,7 +776,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
           </span>
         )}
       </div>
-      {axis && <p className="axis-note">{[axisCaption(axis, !(showPath && hideStock)), walls?.note && !(showPath && hideStock) ? walls.note : ""].filter(Boolean).join(" ")}</p>}
+      {axis && <p className="axis-note">{[axisCaption(turned ? { ...axis, mark: { ...axis.mark, round: true } } : axis, !(showPath && hideStock)), walls?.note && !turned && !(showPath && hideStock) ? walls.note : ""].filter(Boolean).join(" ")}</p>}
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>
@@ -766,11 +817,26 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
         </div>
       )}
       <p className="viewer-hint muted">
-        Drag to turn, scroll to zoom, right-drag to move. Simulated at {simulatedCell ?? preview.cell} mm per cell from the G-code file{simulatedCell ? "s" : ""}.
+        Drag to turn, scroll to zoom, right-drag to move. Simulated at {simulatedCell ?? preview.simulatedCell ?? preview.cell} mm per cell from the G-code file{simulatedCell ? "s" : ""}.
         {showDimensions && " Dimensions are in mm; point at the stock to read a position and its depth."}
       </p>
     </div>
   );
+}
+
+/** A flat end mill of radius 1 and length 1, standing on its end, to be sized and put by `standMill`. */
+function buildMill(): THREE.Mesh {
+  const geometry = new THREE.CylinderGeometry(1, 1, 1, 32);
+  geometry.rotateX(Math.PI / 2);
+  geometry.translate(0, 0, 0.5);
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xa5acb6, roughness: 0.4, metalness: 0.4 }));
+}
+
+function standMill(mesh: THREE.Mesh, mill: MillStands | null): void {
+  mesh.visible = mill !== null;
+  if (!mill) return;
+  mesh.position.set(...mill.at);
+  mesh.scale.set(mill.radius, mill.radius, MILL_LONG);
 }
 
 /**

@@ -1,0 +1,107 @@
+//! A cylinder of a part that lies along the bar beside its axis: what a part
+//! that is not on the axis is told by.
+
+use std::collections::{HashMap, HashSet};
+use std::f64::consts::TAU;
+
+use crate::model::Triangle;
+
+/// How straight along the bar a face lies, mm: its corners seen along the bar
+/// are no further than this from one line.
+const STRAIGHT: f64 = 1e-4;
+/// How near two corners are one, seen along the bar, mm.
+const ONE: f64 = 1e-3;
+/// The most and the least two faces of a cylinder side by side turn from one
+/// another, radians: ten sides and more.
+const BEND: [f64; 2] = [0.005, 0.65];
+/// How near the middles that two pairs of faces have are one, mm.
+const NEAR: f64 = 0.05;
+/// How much of the turn has to be of the cylinder.
+const SHARE: f64 = 0.1;
+
+/// How far off the axis the middle of the largest cylinder of the part lies that
+/// runs along the bar somewhere from `from` to `to`, mm. A hole is none. None
+/// where the part has no such cylinder.
+pub fn beside_the_axis(triangles: &[Triangle], from: f64, to: f64) -> Option<f64> {
+    // A mesh whose triangles all look inwards is one turned inside out.
+    let inside_out = triangles.iter().map(volume).sum::<f64>() < 0.0;
+    let cell = |p: [f64; 2]| p.map(|v| (v / ONE).round() as i64);
+    // Each once: a face of a cylinder is two triangles or more.
+    let mut seen = HashSet::new();
+    let mut faces: Vec<[[f64; 2]; 2]> = triangles.iter().filter_map(|t| face(t, from, to)).collect();
+    faces.iter_mut().filter(|_| inside_out).for_each(|line| line.reverse());
+    faces.retain(|line| seen.insert(line.map(cell)));
+    // Side by side: one ends where the next begins, the part to its left.
+    let mut begins: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+    for (i, face) in faces.iter().enumerate() {
+        begins.entry(cell(face[0])).or_default().push(i);
+    }
+    // Of each pair the middle, and how much of the turn it is.
+    let mut pairs: Vec<([f64; 2], f64, f64)> = Vec::new();
+    for a in &faces {
+        let [cy, cz] = cell(a[1]);
+        let next = (-1..=1).flat_map(|i| (-1..=1).map(move |j| [cy + i, cz + j])).filter_map(|c| begins.get(&c)).flatten();
+        for b in next.map(|i| &faces[*i]).filter(|b| near(a[1], b[0], ONE)) {
+            pairs.extend(middle(a[0], a[1], b[1]));
+        }
+    }
+    // The largest: of all with as much of the turn as counts.
+    let of = |at: [f64; 2]| pairs.iter().filter(move |(middle, ..)| near(*middle, at, NEAR));
+    let whole = pairs.iter().filter(|(at, radius, _)| of(*at).filter(|(_, r, _)| (r - radius).abs() < NEAR).map(|(.., turn)| turn).sum::<f64>() >= SHARE * TAU);
+    whole.reduce(|most, one| if one.1 > most.1 + NEAR { one } else { most }).map(|([y, z], ..)| y.hypot(*z))
+}
+
+fn near(a: [f64; 2], b: [f64; 2], within: f64) -> bool {
+    (a[0] - b[0]).hypot(a[1] - b[1]) < within
+}
+
+/// A triangle that lies along the bar as it is seen from the bar's end: a line,
+/// the part to its left. None for one that does not, or is not in the stretch.
+fn face(t: &Triangle, from: f64, to: f64) -> Option<[[f64; 2]; 2]> {
+    let xs = t.map(|p| p[0]);
+    let (low, high) = (xs[0].min(xs[1]).min(xs[2]), xs[0].max(xs[1]).max(xs[2]));
+    if !(low < to && high > from) {
+        return None;
+    }
+    let seen = t.map(|p| [p[1], p[2]]);
+    let far = |i: usize, j: usize| (seen[i][0] - seen[j][0]).hypot(seen[i][1] - seen[j][1]);
+    let (i, j) = [(0, 1), (1, 2), (2, 0)].into_iter().reduce(|a, b| if far(b.0, b.1) > far(a.0, a.1) { b } else { a })?;
+    let (long, k) = (far(i, j), 3 - i - j);
+    if long < ONE {
+        return None;
+    }
+    let along = [(seen[j][0] - seen[i][0]) / long, (seen[j][1] - seen[i][1]) / long];
+    let off = (seen[k][0] - seen[i][0]) * along[1] - (seen[k][1] - seen[i][1]) * along[0];
+    if off.abs() > STRAIGHT {
+        return None;
+    }
+    // The way out of the part, across the bar.
+    let (u, v) = ([0, 1, 2].map(|a| t[1][a] - t[0][a]), [0, 1, 2].map(|a| t[2][a] - t[0][a]));
+    let out = [u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    // The way out is to the right of a line with the part to its left.
+    let right = out[0] * along[1] - out[1] * along[0];
+    Some(if right > 0.0 { [seen[i], seen[j]] } else { [seen[j], seen[i]] })
+}
+
+/// Six times what a triangle adds to the part's volume, less than 0 where it
+/// looks towards the place all is counted from.
+fn volume([a, b, c]: &Triangle) -> f64 {
+    a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+}
+
+/// The middle of the circle through three points in order round it, its radius,
+/// and how much of the turn the two lines between them are. None where they are
+/// of no cylinder, or of a hole, round which the part lies on the outside.
+fn middle(p: [f64; 2], s: [f64; 2], q: [f64; 2]) -> Option<([f64; 2], f64, f64)> {
+    let (a, b) = ([s[0] - p[0], s[1] - p[1]], [q[0] - s[0], q[1] - s[1]]);
+    let cross = a[0] * b[1] - a[1] * b[0];
+    let bend = cross.atan2(a[0] * b[0] + a[1] * b[1]);
+    if !(BEND[0]..=BEND[1]).contains(&bend) {
+        return None;
+    }
+    // Where the lines square to both in their middles meet.
+    let share = ((b[0] + a[0]) * b[0] + (b[1] + a[1]) * b[1]) / (2.0 * cross);
+    let at = [p[0] + a[0] / 2.0 - a[1] * share, p[1] + a[1] / 2.0 + a[0] * share];
+    let radius = (at[0] - s[0]).hypot(at[1] - s[1]);
+    Some((at, radius, bend))
+}

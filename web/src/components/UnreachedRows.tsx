@@ -14,9 +14,9 @@ import { useApp, useDispatch } from "../state/store";
 const MOST_ROWS = 8;
 
 export function UnreachedRows({ model }: { model: PlacedModel }) {
-  const { project, arranging, activeStepId } = useApp();
+  const { project, timeline, arranging, activeStepId } = useApp();
   const dispatch = useDispatch();
-  const unreached = useUnreached(project, model);
+  const unreached = useUnreached(project, model, timeline);
   const marked = useUnreachedMark(project.id);
   const id = useId();
   const total = unreachedTotal(unreached, hasSlantTurn(project));

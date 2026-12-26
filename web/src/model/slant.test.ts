@@ -123,6 +123,15 @@ describe("a slant", () => {
     expect(last).not.toHaveProperty("tookOutOfThePart");
   });
 
+  it("says of a list with no slant that cuts while the bar turns what is true of it", () => {
+    const turning = { ...part, sides: undefined, notCheckedOn: undefined, notSaid: ["What is left between the sides, what still joins and the tabs held are not said: the list cuts while the bar turns."] };
+    expect(notCheckedAs(turning).notChecked!.betweenSidesSays).toBe("What is left between the sides, what still joins and the tabs held are not said: the list cuts while the bar turns.");
+    expect(notCheckedLine(turning)).toBe("what is left between the sides, what still joins the part and the tabs held are not said: the list cuts while the bar turns");
+    const card = JSON.stringify(cardOf({ project, result: { ...result, models: [turning] } }, project, model));
+    expect(card).toContain("the list cuts while the bar turns");
+    expect(card).not.toContain("slant");
+  });
+
   it("keeps the edge's words for a side on an edge beside a slant one", () => {
     const mixed = { ...part, notCheckedOn: [2, 3], sides: [...part.sides!, { side: 3, sideName: "side 3", face: "back", tied: null, drawn: null, notChecked: true }] as never };
     expect(notCheckedAs(mixed).notChecked!.says).toContain("so the cuts of Side 3 are not checked");

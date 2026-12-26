@@ -51,6 +51,13 @@ export function listFindings(says: ListSays, own: readonly SimProblem[]): string
   ];
 }
 
+/**
+ * What is said of a file that was itself shown on the stock as the list has it (`fromList`) while the stock, step by step, is not
+ * worked out for the project: the list's findings are the file's own, so nothing of it was told alone.
+ */
+export const saysOfFile = (says: ListSays, own: { fromList?: boolean; problems: readonly SimProblem[] }): ListSays =>
+  !says.known && own.fromList ? { known: true, problems: [...own.problems], errors: [], checks: [] } : says;
+
 /** The checks of a file's own simulation with those the list finds; `fileChecks` says each once. */
 export const listChecks = (own: string[] | undefined, says: ListSays): string[] => [...(own ?? []), ...(says.known ? says.checks : [])];
 
@@ -68,7 +75,8 @@ export function aloneOnly(says: ListSays, project: Project, stepId: string, part
  * What a file's card says of its simulation: the list's alert, the checks of the file and of the list, and the line that it was
  * simulated without problems, null where the file's own simulation or the list found some.
  */
-export function cardSays(says: ListSays, own: { problems: readonly SimProblem[]; checks?: string[]; built: { warnings: string[] } }, project: Project, stepId: string, part: Part) {
+export function cardSays(asked: ListSays, own: { fromList?: boolean; problems: readonly SimProblem[]; checks?: string[]; built: { warnings: string[] } }, project: Project, stepId: string, part: Part) {
+  const says = saysOfFile(asked, own);
   const found = listFindings(says, own.problems);
   const checks = listChecks(own.checks, says);
   const clean = own.problems.length > 0 || found ? null : cleanStatus(checkCount(fileChecks(own.built.warnings, checks)), aloneOnly(says, project, stepId, part));

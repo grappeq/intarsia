@@ -28,15 +28,20 @@ use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
+pub(crate) mod cut_through;
 pub(crate) mod facing_into;
 mod finished;
 mod from_angle;
+mod from_the_list;
+mod held_back;
 mod in_a_run;
 mod lying;
+mod not_run;
 mod turning;
 
 use facing_into::By;
 pub use from_angle::{seen_at_angle, SeenAtAngle};
+pub use from_the_list::{by_the_list, from_the_list, FromTheList};
 
 /// Most cells per side of the stock as it is handed out for drawing. The
 /// steps are simulated on the finer grid a single file is simulated on.
@@ -234,15 +239,13 @@ impl Workpiece {
             owners,
             unders,
             floors,
-            against: Vec::new(),
-            against_kinds: Vec::new(),
             underside: self.aside.as_ref().map(|aside| aside.shown()),
             sides: self.aside.as_ref().and_then(|aside| aside.sides()),
-            below: None,
             start: self.map.start,
             nx: dx,
             ny: dy,
             thickness: self.thickness(thickness),
+            ..Snapshot::default()
         }
     }
 }
@@ -354,8 +357,8 @@ pub struct Against {
     /// the smallest difference said or more. None for an entry done by hand.
     pub cut_into: Option<Found>,
     /// The same of a step that turned the bar in its cuts, `cut_into` then none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cut_round: Option<crate::around::CutRound>,
+    #[serde(flatten)]
+    pub round: turning::TookRound,
 }
 
 /// A part of the drawing's models as the whole list leaves it.
@@ -384,7 +387,8 @@ pub struct ModelCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faced: Option<Worst>,
     pub drawn: Option<Worst>,
-    /// The same of the steps that turned the bar in their cuts.
+    /// The same of the steps that turned the bar in their cuts, those of them it was
+    /// not checked against, and what they left on it.
     #[serde(flatten)]
     pub round: turning::WorstRound,
     /// The step that cut it loose, right through all round, and where the
@@ -527,7 +531,7 @@ pub struct PartFile {
 }
 
 /// The stock at one point of the list, thinned for drawing.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     /// Height per cell, row by row from Y = 0.
     pub heights: Vec<f32>,
@@ -555,6 +559,8 @@ pub struct Snapshot {
     pub sides: Option<Rc<Vec<crate::views::Side>>>,
     /// After a turn, the difference of the face underneath: see [`crate::between::Below`].
     pub below: Option<Rc<crate::between::Below>>,
+    /// The bar seen round, from the first step on that turned it in its cuts.
+    pub round: Option<Rc<crate::around::Shown>>,
     /// Where the grid's first cell begins, mm, as the material lies: see [`crate::sheet`].
     pub start: [f64; 2],
     /// The cells along X and Y as handed out, and how thick the material is,
@@ -577,6 +583,7 @@ impl PartialEq for Snapshot {
             && same(&self.against, &other.against)
             && self.against_kinds == other.against_kinds
             && self.below == other.below
+            && self.round == other.round
             && self.sides == other.sides
             && self.start == other.start
             && (self.nx, self.ny, self.thickness.to_bits()) == (other.nx, other.ny, other.thickness.to_bits())
@@ -684,7 +691,7 @@ pub struct Cache {
     first: Option<(u64, Rc<Snapshot>, Vec<Compared>)>,
     /// What is named of each part checked at the end of the list, by the key
     /// of the list and of the check.
-    named: Option<(u64, Vec<(Places, Vec<Judged>)>)>,
+    named: Option<(u64, Vec<(Places, Vec<Judged>, Option<crate::around::RoundLeft>)>)>,
     /// Where the parts checked overlap, by the key of the check.
     overlaps: Option<(u64, Vec<Overlap>)>,
     /// The parts as each side sees them, and what the end of a list that turns came to.
@@ -796,7 +803,7 @@ fn keys_of(project: &Project, parts: &Parts) -> Keys {
     };
     // Nothing of the check: what the stock and the files are hangs on
     // nothing of it. And the grid, which the lies of the list choose, and
-    // whether a slant among them has it laid from the axis.
+    // whether it is laid from the axis.
     let base = {
         let mut bare = project.clone();
         bare.steps.clear();
@@ -1055,6 +1062,7 @@ fn taken_through(
         changed: false,
         touched: None,
         failed: Vec::new(),
+        in_the_stock: Vec::new(),
         asked: Rc::new(Asked::default()),
         finished: Rc::default(),
         turned: crate::turn::first_turn(project).is_some_and(|at| at < resume),
@@ -1092,6 +1100,8 @@ fn taken_through(
         steps.push(went);
         snapshots.push(snapshot);
     }
+    pass.warn_below_files_not_to_run(&mut steps, &mut files);
+    held_back::warn_each(project, &steps, &mut files);
 
     progress::report(Stage::List, count, count);
 
@@ -1101,7 +1111,8 @@ fn taken_through(
     // After a turn, the stock as the face first up sees it, every view counted.
     let first_face = crate::between::first_face(&pass.stock);
     if !checked.is_empty() && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
-        let named: Vec<(Places, Vec<Judged>)> = checked
+        let turned = turning::Turned::of(&pass.stock, &steps, &sides, smallest);
+        let named: Vec<_> = checked
             .iter()
             .map(|(id, _, map)| {
                 // The areas an outline keeps, placed as its shape is.
@@ -1135,16 +1146,12 @@ fn taken_through(
                 debug_assert!(map.grid().fits(&first_face), "a part not on the grid of the face first up");
                 let mut places = against::places(&first_face, map, sides.least(0, smallest, simulated_cell));
                 against::place_shapes(&mut places, map, thickness, &shapes);
-                (places, against::judge(&first_face, map, smallest, thickness, &shapes))
+                (places, against::judge(&first_face, map, smallest, thickness, &shapes), turned.as_ref().and_then(|turned| turned.left_on(*id)))
             })
             .collect();
         pass.cache.named = Some((named_key, named));
     }
-    let named: Vec<(Places, Vec<Judged>)> = if checked.is_empty() {
-        Vec::new()
-    } else {
-        pass.cache.named.as_ref().map(|(_, named)| named.clone()).unwrap_or_default()
-    };
+    let named = pass.cache.named.as_ref().filter(|_| !checked.is_empty()).map(|(_, named)| named.clone()).unwrap_or_default();
     // Where parts overlap hangs on their maps alone.
     if let Some(key) = check_key {
         if pass.cache.overlaps.as_ref().is_none_or(|(k, _)| *k != key) {
@@ -1250,7 +1257,7 @@ fn taken_through(
                 .and_then(|went| went.against.iter().find(|a| a.model == placed.id))
                 .map_or(fresh_held[at], |a| a.held));
             let worst = |by: By| facing_into::worst(project, steps.iter().enumerate(), placed.id, by);
-            let (places, shapes) = named.get(at).cloned().unwrap_or_default();
+            let (places, shapes, left_round) = named.get(at).cloned().unwrap_or_default();
             ModelCheck {
                 model: placed.id,
                 name: placed.name.clone(),
@@ -1261,7 +1268,7 @@ fn taken_through(
                 tied: worst(By::Tied),
                 faced: worst(By::Faced),
                 drawn: worst(By::Drawn),
-                round: turning::WorstRound::of(&steps, placed.id),
+                round: turning::WorstRound { left_round, ..turning::WorstRound::of(&steps, placed.id).not_checked(&steps, &sides, placed.id) },
                 cut_loose: steps.iter().rev().find_map(|went| {
                     let loose = went.cut_loose.iter().find(|l| l.model == placed.id)?;
                     Some(CutLoose {
@@ -1374,6 +1381,7 @@ pub fn export_given(
     let held: Vec<crate::stick_out::Held> = picked.iter().flat_map(|step| step.leasts.iter().cloned()).collect();
     let problems = crate::stick_out::settle(&mut built, &held);
     built.warnings.extend(problems.into_iter().map(|p| p.message));
+    held_back::warn(project, &timeline.steps, step_ids, true, &mut built);
     Ok(built)
 }
 
@@ -1461,6 +1469,8 @@ struct Pass<'a> {
     /// The entries so far that could not be made: a file that could not be
     /// built, a step done by hand that could not be done.
     failed: Vec<usize>,
+    /// Those so far that the stock was cut with (`build::counts::in_the_stock`).
+    in_the_stock: Vec<usize>,
     /// What the steps so far asked of the parts (see `asked`): of each part,
     /// how low the stock may stand at each cell.
     asked: Rc<Asked>,
@@ -1550,7 +1560,7 @@ impl Pass<'_> {
             }
             self.draw_finished(&mut snapshot);
         }
-        let snapshot = Rc::new(snapshot);
+        let snapshot = self.seen_round(index, snapshot);
         self.last_snapshot = snapshot.clone();
         let after = (self.keeps)(index).then(|| Rc::new(self.stock.clone()));
         // What is known of it with a check is not given up for this, which
@@ -1708,7 +1718,7 @@ impl Pass<'_> {
                     model: *model,
                     held: self.last_held[k],
                     cut_into: None,
-                    cut_round: None,
+                    round: Default::default(),
                 });
                 continue;
             };
@@ -1767,7 +1777,7 @@ impl Pass<'_> {
                 model: *model,
                 held,
                 cut_into,
-                cut_round: None,
+                round: Default::default(),
             });
         }
         went.against = against;
@@ -1892,24 +1902,8 @@ impl Pass<'_> {
                 ..
             }
         );
-        // A facing that takes something from the list hangs on what the
-        // step's own key hangs on; any other part on itself alone.
-        let hangs = matches!(
-            step.task,
-            Task::Facing {
-                margin_auto: true,
-                ..
-            }
-        );
-        // A pocket or a contour built on the stock hangs on it, which hangs on every step
-        // above it, as its key does.
         let rest = is_rest(&step.task) || self.stands[index];
-        let word = crate::turn::part_key(self.project, index);
-        let key = if listed || hangs || rest {
-            hash_of(self.keys[index], &[&word])
-        } else {
-            own_part_key(self.base, &self.texts[index], &word, self.at_hand[index].as_deref())
-        };
+        let key = self.build_key(index);
         self.used_builds.insert(key);
         if rest {
             if !self.cache.builds.contains_key(&key) {
@@ -2037,7 +2031,7 @@ impl Pass<'_> {
                 // What it can have met of the other side's cuts: after a turn only.
                 let touched = copy.aside.as_ref().and_then(|_| turning::swept(copy, segments, &tools));
                 let thickness = built.stock.thickness + built.stock.through;
-                turning::With { project, index, tools: &tools, thickness, file: Some(&built.interpreted), stride: self.stride }.cut_ahead(copy, segments);
+                turning::With { project, index, tools: &tools, thickness, file: Some(&built.interpreted), stride: self.stride, own: Some(built) }.cut_ahead(copy, segments);
                 copy.after_cut(touched);
                 shots.push((index, Rc::new(copy.snapshot(self.stride, project.base.thickness))));
             }
@@ -2141,6 +2135,9 @@ impl Pass<'_> {
             };
             let file_of = record.built.as_ref().or(parts[k].as_ref().as_ref().ok());
             let stretch = self.at_its_angle(index, stretch, file_of, &mut went);
+            if crate::build::counts::in_the_stock(&went) {
+                self.in_the_stock.push(index);
+            }
             let start = stretch.as_ref().map_or(0, |s| s.3);
             let snapshot = if index < self.resume {
                 let snapshot = self.known(index, &mut went, start);
@@ -2182,7 +2179,7 @@ impl Pass<'_> {
                         None => {
                             let (feeding, leasts);
                             let glued = self.stock.before_cut(touched);
-                            (went.problems, feeding, leasts) = self.cut_with(index, &segments, &tools, thickness, file_of);
+                            (went.problems, feeding, leasts) = self.cut_with(index, &segments, &tools, thickness, [file_of, parts[k].as_ref().as_ref().ok()]);
                             went.leasts = crate::stick_out::held(&leasts, &tools);
                             self.stock.after_cut(touched);
                             went.problems.extend(self.stock.glued_reached(&segments, &tools, glued));

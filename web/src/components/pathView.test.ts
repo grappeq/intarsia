@@ -41,6 +41,11 @@ describe("a 3D view made anew", () => {
     expect(edges).toEqual([marks]);
   });
 
+  it("has no marker where the mill itself is drawn, and has it again with the mill hidden", () => {
+    expect(dressed({ moves: 2, mill: true }).view.marker.visible).toBe(false);
+    expect(dressed({ moves: 2, mill: false }).view.marker.visible).toBe(true);
+  });
+
   it("shows the stock and no path while the path is not ticked", () => {
     const { view, stock } = dressed({ showPath: false, hideStock: true });
     expect(view.group.visible).toBe(false);

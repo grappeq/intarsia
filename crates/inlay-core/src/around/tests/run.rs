@@ -11,12 +11,12 @@ use crate::tools::{Tool, ToolKind};
 
 const HIGH: f64 = 25.0;
 
-pub(super) fn flat() -> Tool {
+pub(in crate::around) fn flat() -> Tool {
     Tool { diameter: 6.0, shank_diameter: 6.0, flute_length: Some(20.0), ..end_mill() }
 }
 
 /// A flat, a ball, two pointed bits, one of them sharp, and a rounding one.
-pub(super) fn every_tool() -> Vec<Tool> {
+pub(in crate::around) fn every_tool() -> Vec<Tool> {
     let v = |angle: f64| Tool { kind: ToolKind::VBit, tip_diameter: Some(0.1), tip_angle: Some(angle), ..flat() };
     vec![
         flat(),
@@ -240,6 +240,26 @@ fn a_tip_at_the_axis_or_past_it_is_said() {
     let v = Tool { kind: ToolKind::VBit, tip_diameter: None, tip_angle: Some(90.0), ..flat() };
     let at = |z: f64| kinds(ROUND, 0.1, &v, Path::from(15.0, 2.0, 0.0).feed([15.0, 2.0, z]));
     assert_eq!((at(-1.9), at(-2.1)), (vec![], vec![(ProblemKind::ToAxis, 1)]));
+}
+
+/// Where a step means to go to the axis has two ends, and past either of them the tip
+/// is there by mistake.
+#[test]
+fn a_tip_at_the_axis_is_no_fault_in_the_stretch_it_is_meant_in() {
+    let found = |x: f64, meant: Option<[f64; 2]>| {
+        let path = Path::from(x, 0.0, 0.0).feed([x, 0.0, 0.0]).turn([x, 0.0, 0.0], 360.0);
+        let ran = run_meaning(&mut Around::uncut(ROUND, 30.0, 0.1).cutting(), &path.moves, &HashMap::from([(1, flat())]), 36_000.0, None, meant);
+        ran.problems.iter().map(|p| p.kind).collect::<Vec<_>>()
+    };
+    let slot = Some([12.0, 13.5]);
+    for x in [12.0, 12.7, 13.5] {
+        assert_eq!(found(x, slot), [], "{x}");
+        assert_eq!(found(x, None), [ProblemKind::ToAxis], "{x}");
+    }
+    for x in [5.0, 11.99, 13.51, 25.0] {
+        assert_eq!(found(x, slot), [ProblemKind::ToAxis], "{x}");
+    }
+    assert_eq!((found(25.0, Some([12.0, f64::INFINITY])), found(11.9, Some([12.0, f64::INFINITY]))), (vec![], vec![ProblemKind::ToAxis]));
 }
 
 #[test]

@@ -208,12 +208,34 @@ pub fn part_key(placed: &PlacedModel) -> String {
     )
 }
 
-/// The ids of the placed models whose triangles a build of `step` needs:
-/// those whose outline or sloped or curved faces it holds, of a pocket that
-/// clears down to the part, or of a step that finishes to the model, which
-/// always goes down to it. None for any other step. Each once, in the
-/// order of the step's shapes.
+/// The ids of the placed models whose triangles a build of `step` asks for:
+/// those its cuts are made from ([`cut_from`]) first, and the parts of the steps
+/// above it that turn the bar in their cuts: where those cut the bar to, and how
+/// thin, is said of every step below them that cuts. Without one of the latter the
+/// step is built all the same, by the box round the part. Each once.
 pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
+    let mut ids = cut_from(project, step);
+    if step.task.cuts() {
+        let at = project.steps.iter().position(|one| one.id == step.id).unwrap_or(0);
+        for id in project.turned_above(at) {
+            if !ids.contains(&id) && project.design.iter().flat_map(|d| &d.models).any(|m| m.id == id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// The ids of the placed models whose triangles the cuts of `step` are made
+/// from: those whose outline or sloped or curved faces it holds, of a pocket that
+/// clears down to the part, or of a step that finishes to the model, which
+/// always goes down to it, and the part of a step that turns the bar in its
+/// cuts. Without one of them the step is refused. None for any other step. Each
+/// once, in the order of the step's shapes.
+pub(crate) fn cut_from(project: &Project, step: &Step) -> Vec<u32> {
+    if let Some(id) = step.task.turned_part() {
+        return project.design.iter().flat_map(|d| &d.models).map(|m| m.id).filter(|of| *of == id).collect();
+    }
     let down_to_the_part = match step.task {
         Task::Pocket { .. } => step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_some()),
         Task::Finish(_) => true,
@@ -236,9 +258,9 @@ pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
     ids
 }
 
-/// The ids of the placed models whose triangles a build of `project` needs:
+/// The ids of the placed models whose triangles a build of `project` asks for:
 /// those of the parts whose shapes a pocket that clears down to the part or a
-/// step that finishes to the model holds, suppressed or not, since whoever asks does not know beforehand
+/// step that finishes to the model holds, and those a step turns, suppressed or not, since whoever asks does not know beforehand
 /// which step is built. Each once, in the order of the list.
 pub fn wanted(project: &Project) -> Vec<u32> {
     let mut ids: Vec<u32> = Vec::new();
@@ -253,7 +275,7 @@ pub fn wanted(project: &Project) -> Vec<u32> {
 }
 
 /// What a build of `step` hangs on beyond its text: whether each part it
-/// needs is at hand. None for a step that needs none, whose keys stay as
+/// asks for is at hand. None for a step that asks for none, whose keys stay as
 /// they were.
 pub(crate) fn at_hand_key(project: &Project, step: &Step, parts: &Parts) -> Option<String> {
     let wanted = wanted_by(project, step);

@@ -59,6 +59,8 @@ mod too_deep;
 pub(crate) use self::too_deep::{cutting_length, of_a_cut, of_a_hole};
 mod down_to_part;
 mod in_the_bar;
+mod means;
+pub use self::means::{Means, Neck};
 pub(crate) use self::in_the_bar::{goes_through, right_through};
 mod kept_off;
 pub(crate) use self::kept_off::kept_off;
@@ -75,6 +77,19 @@ pub use self::pocket::*;
 mod tied;
 use self::tied::*;
 mod mouths;
+mod turning_tasks;
+pub use self::turning_tasks::{Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
+pub(crate) use self::turning_tasks::{key as turning_key, refusal as turning_refusal};
+pub(crate) mod lathe;
+pub(crate) use self::lathe::parting::THROUGH;
+pub use self::lathe::LeftStanding;
+mod driven;
+pub(crate) mod counts;
+pub use self::counts::counts_as_cut;
+mod part_off;
+mod turned_path;
+mod turning_file;
+pub use self::part_off::{Parted, NOTHING_HOLDS};
 mod other_sides;
 mod clearing;
 pub use self::clearing::*;
@@ -114,6 +129,8 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Glue { .. }) => "glue-up",
         (_, Task::Saw { .. }) => "sawing",
         (_, Task::Turn(_)) => "turn",
+        (_, Task::Lathe(_)) => "lathe profile",
+        (_, Task::PartOff(_)) => "parting off",
         (Part::Plug, Task::Locate(_)) => "board",
     }
 }
@@ -214,6 +231,24 @@ pub struct Built {
     /// Material the file expects to be gone before it runs.
     #[serde(skip)]
     pub gone: Option<Gone>,
+    /// Of a lathe profile: the places of the part's outline that no mill of the step
+    /// cuts down to it, in order along the part. Of a joined file, all its parts'.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_standing: Vec<LeftStanding>,
+    /// Of a parting off: how the part hangs on the bar once it is done. Of a joined
+    /// file, one for each part it parts off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parted: Vec<Parted>,
+    /// Of a step that turns the bar in its cuts: how fast the material goes
+    /// that is furthest out in its slowest cut, as a share of its row's feed. The
+    /// 4th axis turns so fast and no faster, and it goes down no faster than the
+    /// row's plunge. Cuts of material nearer the axis than the mill's radius are left
+    /// out, where there are others. Of a joined file, the least of its parts'.
+    pub slowest: Option<f64>,
+    /// What it means to do to the bar that would else be a fault. Of a joined file
+    /// nothing: it is asked step by step.
+    #[serde(skip)]
+    pub means: Means,
     /// How far each bit must stick out of the holder, in the order of the
     /// file's tools: empty while the machine's holder is not known. From the
     /// bits themselves, and on the 4th axis what holds the bar, until the file
@@ -581,6 +616,11 @@ pub fn build_listed(
             return Err(refused);
         }
     }
+    // A step that turns the bar in its cuts is built from the bar as it first
+    // lies, whatever angle it begins at.
+    if project.steps[index].task.cuts_while_turning() {
+        return turning(project, index, part, parts, &[]);
+    }
     // Locating holes are built by the builders there are: see `crate::locate`.
     if let Task::Locate(locate) = &project.steps[index].task {
         return crate::locate::build(project, index, locate, part, stock, parts);
@@ -590,6 +630,7 @@ pub fn build_listed(
     // the material first lay, or it says they cannot.
     let given = crate::turn::tabs::as_first_laid(project, index, part);
     let lying = crate::turn::as_it_lies(project, index);
+    let as_first_laid = parts;
     let parts = crate::turn::place::parts_at(project, index, parts);
     // What the earlier sides cleared, for a piece to run out into.
     let _list = other_sides::in_the_list(project, index);
@@ -609,7 +650,34 @@ pub fn build_listed(
     }
     built.warnings.extend(crate::turn::hangs_out::warnings(project, index));
     built.warnings.extend(crate::axis::warnings_of_the_bar(project));
-    Ok(given.said(built, &laid))
+    driven::checked(project, index, given.said(built, &laid), as_first_laid, &[])
+}
+
+/// Builds a step that turns the bar in its cuts, as [`build_listed`] does. `not_run` are
+/// the places in the list of the steps above it whose files are not to be run, and of a
+/// parting off below it that is refused or has such a file.
+fn turning(project: &Project, index: usize, part: Part, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
+    let built = turning_tasks::build(project, index, part, parts, not_run).and_then(|built| driven::checked(project, index, built, parts, not_run));
+    if part != Part::Plug && not_run.is_empty() {
+        counts::keep(project, index, parts, built.is_ok());
+    }
+    built
+}
+
+/// The file `built` of step `index`, as it is where those of the steps `not_run` are not to
+/// be run ([`turning`]): it warns of the bar that then still stands, and of what a neck
+/// covers of the part. Its moves and its G-code stay those the stock was cut with, whatever
+/// it is told: only what is said is taken from the file made again. None where nothing else
+/// is said.
+pub(crate) fn below_not_run(project: &Project, index: usize, built: &Built, parts: &Parts, not_run: &[usize]) -> Option<Built> {
+    let again = if project.steps[index].task.cuts_while_turning() {
+        turning(project, index, Part::Pocket, parts, not_run).ok()
+    } else {
+        driven::said_again(project, index, built, parts, not_run)
+    };
+    debug_assert!(again.as_ref().is_none_or(|again| again.program.moves == built.program.moves), "other moves below a file not to run");
+    let again = again.filter(|again| again.warnings != built.warnings)?;
+    Some(Built { warnings: again.warnings, left_standing: again.left_standing, ..built.clone() })
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the
@@ -667,7 +735,7 @@ pub(crate) fn build_lying(
     // A pocket that clears down to the part needs each part whose outline
     // it holds: without it, it is refused, never cut as its flat levels. So
     // does a step that finishes to the model.
-    let wanted = crate::parts::wanted_by(project, step);
+    let wanted = crate::parts::cut_from(project, step);
     if !wanted.is_empty() {
         let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
         let missing: Vec<String> = models
@@ -742,7 +810,7 @@ pub(crate) fn build_lying(
         // As deep as the part, which its path says.
         (_, Task::Finish(_)) => (0.0, project.base.thickness),
         // Worked out from the V-bit once it is known.
-        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => {
+        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_) | Task::Lathe(_) | Task::PartOff(_)) => {
             (0.0, project.base.thickness)
         }
         (Part::Pocket, Task::Flat { pocket_depth, .. }) => (*pocket_depth, project.base.thickness),
@@ -1004,6 +1072,11 @@ pub(crate) fn build_lying(
     let cut = match (part, &step.task) {
         // Turned away above.
         (_, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => None,
+        // Built by [`build_listed`] alone.
+        (_, Task::Lathe(_) | Task::PartOff(_)) => {
+            ctx.errors.push("Internal error: a step that turns the bar is not built here.".into());
+            None
+        }
         (
             _,
             Task::Pocket {
@@ -1410,7 +1483,7 @@ pub(crate) fn build_lying(
         before.extend(exact_board_before(project, width, height, blank));
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
-    let before = crate::axis::before_run_first(crate::axis::true_of_the_bar(project, before));
+    let before = crate::axis::before_run_of(&gcode, crate::axis::true_of_the_bar(project, before));
 
     let built = Built {
         part,
@@ -1466,6 +1539,10 @@ pub(crate) fn build_lying(
         interpreted,
         pocket,
         gone,
+        left_standing: Vec::new(),
+        parted: Vec::new(),
+        slowest: None,
+        means: Means::default(),
         stick_out,
         on_axis,
         left_between: cut.left_between,
@@ -1619,9 +1696,10 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
         moves: frames.as_written(&program.moves, &program.as_laid),
         as_laid: Vec::new(),
     });
+    let (gcode, asked) = crate::axis::with_firmware(gcode);
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
-    let header = 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
+    let header = asked + 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
     let gcode = crate::stick_out::with_header_lines(gcode, frames.on_axis() || machine.holding_known(), &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A

@@ -959,6 +959,35 @@ export interface TurnStep {
   to?: number;
 }
 
+/** A part's outline turned with flat end mills, the bar turning as they cut (version 31). Its panel adds it; its file is not given out: the core holds it back (`notGivenOut`). Lengths mm. */
+export interface LatheStep {
+  type: "lathe";
+  /** The placed part's id among the drawing's models. */
+  model: number;
+  /** Where the stretch begins and ends, from the part's low end, the one towards the chuck. Absent for the part's own end. */
+  from?: number;
+  to?: number;
+  /** Flat end mills, in the order they are used. */
+  clearingToolIds: string[];
+  /** Left for the finish, on radii and on shoulders. */
+  allowance: number;
+  /** The most the finish leaves standing on a cone or a dome. */
+  ridge: number;
+  /** How thick the bar is left at the part's far end where something holds it there. */
+  neck: number;
+}
+
+/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it; its file is not given out: the core holds it back (`notGivenOut`). */
+export interface PartOffStep {
+  type: "part_off";
+  /** The placed part's id among the drawing's models. */
+  model: number;
+  /** A flat end mill. */
+  toolId: string | null;
+  /** How thick the bar is left at the part's end face, mm. 0 is right through. */
+  neck: number;
+}
+
 /** The face of the material, as it first lay, that is up as a step is cut, or that a shape is of: the six faces. */
 export type Face = "top" | "bottom" | "front" | "back" | "left" | "right";
 
@@ -1084,7 +1113,7 @@ export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
 export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp | FinishOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
-export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep;
+export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep | LatheStep | PartOffStep;
 export type StepType = Task["type"];
 
 /** The numbers of a tool's cutting row that one step changes. A number left out is the row's own. Lengths mm, feeds mm/min. */
@@ -1574,6 +1603,31 @@ export interface Built {
   warnings: string[];
   /** What the file does as it was asked to, worth knowing but asking for nothing. */
   notes: string[];
+  /** Of a lathe profile or a parting off: where more than the part is left on it, in order along the part. Missing where there is none. */
+  leftStanding?: LeftStanding[];
+  /** Of a parting off: how the part hangs on the bar once it is done; of a joined file, one a part. Missing where there is none. */
+  parted?: Parted[];
+  /** Of a step that turns the bar in its cuts: how fast the material furthest out goes in its slowest cut, as a share of its row's feed. Null of every other. */
+  slowest?: number | null;
+}
+
+/** How a part hangs on the bar after its parting off. `neck` is mm across, 0 where the part is free; `at` mm along the bar from its end in the chuck. */
+export interface Parted {
+  model: number;
+  neck: number;
+  at: number;
+}
+
+/** A place of a turned part where material is left on it. Lengths mm, `from` and `to` from the part's low end. */
+export interface LeftStanding {
+  from: number;
+  to: number;
+  /** The most left there, out from the axis. */
+  deep: number;
+  /** It lies between two walls: a groove too narrow for the mills. */
+  groove: boolean;
+  /** The neck covers the part there. Missing where it does not. */
+  neck?: boolean;
 }
 
 /** How a simulated plug sits in its simulated pocket. Lengths in mm. */
@@ -1657,8 +1711,8 @@ export interface EdgePlan {
 }
 
 /** What the simulation found wrong in a file: the line it is at, what it says, and of what kind. */
-/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. `turning`: a cut made while the 4th axis turns was given to a flat stock, a fault of the app's own. `to-axis`: a tool goes to the axis or past it, the bar cut through. */
-export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in" | "locator" | "turning" | "to-axis";
+/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. `turning`: a cut made while the 4th axis turns was given to a flat stock, a fault of the app's own. `to-axis`: a tool goes to the axis or past it, or a step leaves the bar cut through. `thin-neck`: a neck on a bar that turns stands thinner than it was asked for. */
+export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in" | "locator" | "turning" | "to-axis" | "thin-neck";
 
 /** Where a rapid move went through material: its two ends, mm from the board's lower-left corner and below its top face (z up, 0 at the top). */
 export interface RapidAt {
@@ -1684,12 +1738,23 @@ export interface SimProblem {
 
 export interface PocketPreview {
   built: Built;
+  /**
+   * The step was shown on the stock as the list has it, a step of the list turning the bar in its cuts: the problems, checks and
+   * heights are the list's for this step, not those of the file simulated by itself.
+   */
+  fromList?: boolean;
+  /** With `fromList`: the step's `against`, as the list's step has it. */
+  against?: StepAgainst[];
+  /** With `fromList`: the bar seen round after the step. Missing for a flat above the first step that turns it. */
+  round?: import("../model/roundBar").RoundBar;
   /** Problems found while simulating, each with its G-code line. */
   problems: SimProblem[];
   /** What is worth checking that the simulation found, apart from the file's own warnings: the pieces it cuts free. Missing from a core older than it. */
   checks?: string[];
   /** Height-map cell size, mm. */
   cell: number;
+  /** The cell the stock was cut on, mm, as `StockTimeline.simulatedCell`: with `fromList` the heights are thinned and `cell` is larger. Missing from a core older than it. */
+  simulatedCell?: number;
   nx: number;
   ny: number;
   /** Where the first cell begins, [x, y] mm: cell i, j lies from x + i · cell, y + j · cell. [0, 0] where missing. */
@@ -1711,6 +1776,11 @@ export interface TimelineStep {
   problems: SimProblem[];
   /** Why the step could not be done. The stock is then left as it was. */
   errors: string[];
+  /**
+   * Whether the step counts as having cut, by the core's one rule: it has a file, no error and no problem. The stock is cut with a
+   * file that has a problem too, and that does not count. Missing from a core older than it, and then not known.
+   */
+  countsAsCut?: boolean;
   /** Things worth checking about how the step went, among them the pieces it cuts free of the stock. */
   warnings: string[];
   /** A glue-up: where the part rests, how much higher that is than designed, and how far it stands above the surface, mm. */
@@ -1768,6 +1838,8 @@ export interface StepAgainst {
   cutInto: Found | null;
   /** The same of a step that turned the bar in its cuts. Missing from every other. */
   cutRound?: CutRound;
+  /** Of such a step: its cuts were not held against the part, whose lines round the bar were not at hand. Nothing was looked for, so a missing `cutRound` is then no word that it took nothing. */
+  notCheckedRound?: true;
 }
 
 /** A cut into a part while the bar turned: how deep at most towards the axis (mm), where that is, mm along the bar from its low end and degrees round it, and how much of the part's surface is cut into (mm²). */
@@ -1776,6 +1848,15 @@ export interface CutRound {
   along: number;
   round: number;
   area: number;
+}
+
+/** Material left on a part, seen round the bar: how thick at most (mm), where that is, mm along the bar from its low end and degrees round it, over how much of the part's surface (mm²) and how much there is of it (mm³). */
+export interface LeftRound {
+  most: number;
+  along: number;
+  round: number;
+  area: number;
+  volume: number;
 }
 
 /** A part of the drawing's models as the whole list leaves it. */
@@ -1797,6 +1878,10 @@ export interface PartChecked {
   /** The same of the steps that turned the bar in their cuts, which `tied` and `drawn` say nothing of. Missing where none cut into it. */
   tiedRound?: CutRound & { stepId: string };
   drawnRound?: CutRound & { stepId: string };
+  /** The ids of such steps whose cuts were not held against the part (`notCheckedRound`): the two above say nothing of them. Missing where all were. */
+  notCheckedRoundSteps?: string[];
+  /** Once a step turned the bar in its cuts: what stands on the part at the end of the list, seen round. Of the part's own length alone, so no neck, stem or rest of the bar past its ends. `overOutline`: further out than the part reaches anywhere round it there, which turning leaves. `forOtherSteps`: under that, on a flat or in a hole, which no turning takes: no fault. Each missing where nothing comes to the smallest difference said. */
+  leftRound?: { overOutline?: LeftRound; forOtherSteps?: LeftRound };
   /** The step that cut it loose, right through all round, the middle of the piece's box and its area, mm²: the last of the list to do so. Null where none did; missing from an older core. */
   cutLoose?: { stepId: string; at: [number, number]; area: number } | null;
   /** Where material is left on its level faces at the end of the list. Missing from an older core. */
@@ -1813,7 +1898,7 @@ export interface PartChecked {
   notSaid?: string[];
   /** The sides, by number, whose cuts were not checked against the part: those the material stood on an edge on and a step cut on, where the part as that edge sees it was not at hand, to the end of the list. A fact, not a warning. */
   notCheckedOn?: number[];
-  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or the list turns the bar to a slant. A fact, not a warning. */
+  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or ("hasSlant") the list turns the bar to a slant or cuts while it turns, as its line in `notSaid` says. A fact, not a warning. */
   betweenUnsaid?: "endsOnEdge" | "hasSlant";
 }
 
@@ -2104,6 +2189,8 @@ export interface StockTimeline {
     nx?: number;
     ny?: number;
     thickness?: number;
+    /** A bar on the 4th axis that a step turns in its cuts, as it is here, round (`roundOf`, model/roundBar.ts). Missing where there is none to show. */
+    round?: import("../model/roundBar").RoundBar;
   }[];
 }
 

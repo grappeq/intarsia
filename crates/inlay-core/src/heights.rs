@@ -1080,7 +1080,7 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
             start_depth,
             ..
         } => cut(start_depth, Some(start_depth + pocket_depth)),
-        Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => cut(0.0, Some(0.0)),
+        Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Lathe(_) | Task::PartOff(_) => cut(0.0, Some(0.0)),
         // It has no numbers to cut a drawn shape to, and its build refuses one.
         Task::Finish(_) => cut(0.0, Some(0.0)),
         Task::Locate(ref locate) => cut(0.0, locate.depth),

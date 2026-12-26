@@ -18,6 +18,7 @@ import { useSeenFrom } from "../state/useSeenFrom";
 import { useWalls } from "../state/useWalls";
 import { FIRST_LIE, sizeLying } from "../model/lie";
 import { snapshotGrid } from "../model/snapshotGrid";
+import { isTurningType } from "../model/turningNew";
 import { lieToShow, type LieShown } from "../model/turnCamera";
 import { useSidesOf } from "../state/useStepSides";
 import { againstAt, againstBelowAt, hasAgainst } from "../model/againstSeen";
@@ -381,6 +382,8 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       <Viewer3D
         preview={preview}
         walls={faceView ? undefined : walls}
+        round={result.snapshots[at].round}
+        turning={isTurningType(step ? (stepOf(step.stepId)?.task.type ?? "") : "")}
         thickness={faceView ? faceView.seen.thickness : snapshotGrid(result, at).thickness}
         color={colors[0]}
         owners={faceView ? undefined : result.snapshots[at].owners}

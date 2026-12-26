@@ -7,7 +7,7 @@ import type { Mark } from "./dimensions";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
 
 /** Moves above this height are drawn at it: the descent from the tool-change height would dwarf the model. */
-const CEILING = 15;
+export const CEILING = 15;
 
 /** The tool path as drawn: one set of lines per tool, one for the rapids, and a marker for the tool. */
 export interface PathView {
@@ -30,6 +30,8 @@ export interface ViewShown {
   moves: number;
   /** Where the move in hand went deepest, ringed. */
   place?: { x: number; y: number; bit: number };
+  /** The mill of a step that turns the bar is drawn where it stands: the marker would stand in it. */
+  mill?: boolean;
   /** The lines from the stock's edges to the moves drawn; none where they are not shown. */
   marks: Mark[];
 }
@@ -39,7 +41,7 @@ export interface ViewShown {
  * done as it is made and again as anything of `shown` changes.
  */
 export function dressView(view: PathView | null, stock: THREE.Object3D | null, edges: (marks: Mark[]) => void, path: ArrayLike<number>, shown: ViewShown): void {
-  const { showPath, showRapids, hideStock, moves, place, marks } = shown;
+  const { showPath, showRapids, hideStock, moves, place, mill, marks } = shown;
   if (view) {
     view.ring.visible = place !== undefined;
     if (place) view.ring.position.set(place.x, place.y, place.bit);
@@ -52,7 +54,7 @@ export function dressView(view: PathView | null, stock: THREE.Object3D | null, e
       set.lines.geometry.setDrawRange(0, n * 2);
     }
     // The tool stands where the last move shown ends.
-    view.marker.visible = moves > 0 && moves < path.length / PIECE;
+    view.marker.visible = moves > 0 && moves < path.length / PIECE && !mill;
     if (view.marker.visible) {
       const i = (moves - 1) * PIECE;
       view.marker.position.set(path[i + 3], path[i + 4], Math.min(path[i + 5], CEILING));

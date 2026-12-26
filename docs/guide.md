@@ -1616,7 +1616,8 @@ a piece cut free are written out as lines, not only as marks. A step's own card,
 own, says once "Not checked against the part here: see Stock, step by step", where the step
 has depths from a part, or what it cuts lies over a part (a facing without shapes mills the
 whole stock, and one with shapes also its margin and its tool's reach beyond them): only the
-stock worked through the list is compared.
+stock worked through the list is compared. A file that was shown out of the list has that check
+on its card, and says this only of a part the check could not be made against.
 
 A step's card also says what the stock, step by step, finds of its file, on the stock as the
 steps before leave it (a glued insert standing proud, say): its warnings are listed, and where
@@ -1850,7 +1851,8 @@ mended by dragging it back or picking shapes of the side it stands on. The part'
 says "From side 2: a recess and 2 holes" for what only the other side brings up, and, where
 no side of the list reaches a face of the part, "No side reaches: 5 faces, 185 mm²" over a
 table of them (face, where, how high, area); that is read from the part's own geometry, not
-from what the steps cut, and the files are still given. Facing, sawing off and inlays
+from what the steps cut, and the files are still given. What a lathe profile turns
+counts as reached once the stock is worked out with it. Facing, sawing off and inlays
 cannot take a part's shapes after a turn, and say so. An agent reads the same in
 `project_get` (each shape's `face`, any of the six, and `sides`, a part's `undersideShapes`,
 `edgeShapes` for each edge, `fromOtherSide` and `noSideReaches`, a step's `waiting`) and in `timeline_build`; `step_add` puts a step on
@@ -1945,7 +1947,8 @@ an inlay and locating holes are cut with the material on the bed.
 **At a slant** (any angle but those four):
 
 - Built: a facing of all of the bar, and a drilling or a pocket on a part's shapes seen at that
-  angle, with depths from the part. Every other step is refused in words.
+  angle, with depths from the part. **Lathe profile** and **Part off** turn the bar themselves, so
+  the angle it stands at is no matter to them. Every other step is refused in words.
 - A facing's picture is the bar's section as it stands, with 0 at the highest the uncut bar
   reaches. A depth taken from a part before a turn was put above the facing stays as it was, and
   the panel says so under it. Where the facing then cuts into a part, the step warns of it.
@@ -2051,8 +2054,8 @@ versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rect
 how its A0 is set, a tailstock or runout.
 
 A file that cuts nothing turns no A and is not one to run: Export says why in its place. A file
-that cuts while the bar turns would not be given out either, since no such cut has been tried; no
-step makes one yet.
+that cuts while the bar turns is not given out either: see
+[Turning a part](#turning-a-part-on-the-4th-axis).
 
 Under the file stands what is to be done before a run:
 
@@ -2093,12 +2096,97 @@ is refused in, the drilling's own among them. `gcode_export`
 writes the files as it does the bed's, each in `made` with the angles it turns to (`turns`). One
 that is not given out is listed in `notGivenOut` with the line that says why.
 
+### Turning a part on the 4th axis
+
+Two steps cut while the bar turns. Both are offered only for a bar on the 4th axis, and each is
+of one part of a 3D model.
+
+- **Lathe profile** turns the part's outline: cylinders, cones, square shoulders, grooves and
+  domed ends.
+- **Part off** cuts the slot that takes the part off the bar, at its end by the chuck.
+
+**What you set.** In a lathe profile: the part, the stretch (**From**, **To**, counted from the
+part's end by the chuck, or all of it), **Left for the finish** (0.2 mm), **Ridge on slopes**
+(0.02 mm) and the tools, and where the bar's far end is held the neck there. The panel draws the outline, and what the tools cannot reach in
+orange. In a part off: the part, one tool and the neck. Speeds and depths come from each tool's
+cutting row.
+
+**How it cuts.** The mill stands beside the axis, its rim over it, so that its side cuts and not
+its middle. It moves onto the axis only to square a corner or to finish a tip. It works from the
+free end towards the chuck. The bar turns so that the material furthest out passes at the row's
+feed, never faster than the A axis turns. A thin part is therefore cut slowly, and the step says
+how slowly.
+
+**Tools.** One flat end mill or more, in the order they are used: put the widest first. Each cuts
+only what those before it left. The finish leaves the ridge you set on cones and domes.
+
+**What is left on the part.**
+
+- A groove narrower than every mill stays, and the step says it, named by where it begins: "Groove at 18 mm, 2 wide and
+  1.5 deep: too narrow for these mills." A narrower mill added after clears it.
+- A corner no flat mill reaches is said the same way, with its place and depth.
+- A stretch that is not all in the bar is refused by its profile, and a part that is not is
+  warned of by its part off.
+- A flat, a hole or a slot is not turned. It is left for other steps.
+- A stretch that is not round is turned to the circle its corners sweep, and the step says where.
+
+**The neck.** A part off leaves a neck, 2 mm across unless you set another. Stop the spindle and saw it by hand, then file
+the stub. A neck of 0 cuts the part free, and is taken only where the bar's far end is held. Where
+the far end is held, the profile leaves a neck there too. At the end by the chuck it leaves a stem,
+at least half as thick as the part there, which drives the part until it is parted off. A later step
+that cuts into that stem, or into or past the neck at the far end, says so, and how thick it was. A
+flat on the part that runs out over the stem is not said, unless it goes less than half as far
+from the axis as the part reaches there.
+
+**The order in the list.** The profile first, then flats and holes, and the part off last. With two
+parts, start with the one furthest from the chuck.
+
+**The part's card.** What was turned is judged round the bar. Material seen from above on level
+faces is not said a second time where the check round the bar says every place of it, nor on
+slopes where its deepest is what that check found. Turned slopes are not counted as partly cut, and after a part off the neck's line
+stands in place of "Outline held". A cut into the part seen from above that no step accounts for
+is said also where the bar was cut as it turned, as perhaps that. Where lathe profiles that ran
+take all of the part's length, its underside is cut: it is not said to be "Underside not cut" or
+"not reached". That takes the stock worked out as the project is now.
+
+After a part off:
+
+- nothing more of that part is cut;
+- with a neck, only what lies between the chuck and the slot may still be cut, not the neck;
+- with a neck of 0, no step that cuts may follow at all.
+
+**How long.** It is slow, mostly because of the A axis. For a test part 58 mm long in a 14 mm bar,
+with a 3.175 mm mill taking 0.5 mm a pass, the app works out about 95 minutes for the profile and
+13 for the part off. Neither was timed on the machine. Bar past a free end is turned away, so a
+shorter bar saves time.
+
+**No file yet.** A file that cuts while the bar turns is held back until such a cut has been tried
+on the machine. Where the file would be, the app says: "Not given out: a cut while the bar turns
+has not been tried on this machine." You can still build the steps, simulate them and check them
+against the part. The part's card says what a turning step cut into, what is left for other steps
+and how the part hangs. In 3D the bar is seen round, as it is after each step, and at a turning
+step the mill stands by it where it made its last cut, or where the path shown ends. **Tool**
+hides it.
+
+The file of a flat or a hole below such a step is given out. It was checked on the bar as that step
+turns it, so it warns: "... above is not given out, and this step was checked as if its file had
+been cut."
+
+**One step's file.** In a list with a lathe profile or a part off, **Generate file** of any
+step simulates it on the round stock as the list has it, and its 3D view draws the bar as
+**Stock, step by step** does. The first time it takes the whole list through, which can take
+minutes: a bar says which step is being cut, and **Cancel** ends it.
+
+**Firmware.** Such a file needs the community firmware 2.2.0c or later, and says so among the
+lines before a run.
+
 ### The stock, step by step
 
 Every line of the list has a grip: drag it to put the list in the order to cut in, or
 select the grip and press the up or down arrow.
 
-Each inlay and operation can make a file of its own, simulated on a fresh stock. The tab
+Each inlay and operation can make a file of its own, simulated on a fresh stock (but for a
+list with a [lathe profile or a part off](#turning-a-part-on-the-4th-axis)). The tab
 **Stock, step by step**, beside "Drawing" above the drawing, takes one stock through the
 whole list instead, from top to bottom: each line is cut into the stock as the line before
 left it, and a glue-up puts the plug or the inserts on it, in their material. It is there as

@@ -31,13 +31,18 @@ export const undersideAsked = (project: Pick<Project, "design" | "steps">): bool
 export { facesAsked };
 
 /**
- * The project as the core is sent it to lay a part over or to say what no side reaches: the material's size, the parts as placed and
+ * The project as the core is sent it to lay a part over: the material's size, the parts as placed and
  * the list's turns, and nothing of the drawing's shapes or the other steps, which a large project has many of and these calls do not
  * read. The same project where it has no drawing.
  */
 export function projectForFaces(project: Project): Project {
   const design = project.design ? { ...project.design, regions: [], layers: undefined } : null;
   return { ...project, steps: project.steps.filter((step) => isTurn(step.task)), design };
+}
+
+/** The same, to say what no side reaches: with the lathe profiles too, whose stretches are reached all round. */
+export function projectForReach(project: Project): Project {
+  return { ...projectForFaces(project), steps: project.steps.filter((step) => isTurn(step.task) || step.task.type === "lathe") };
 }
 
 /** The words for a face's shapes that could not be found; `onAxis` of a bar on the 4th axis, which has no edge. */

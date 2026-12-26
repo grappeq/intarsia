@@ -1,0 +1,262 @@
+//! A lathe profile ([`Lathe`]): what refuses it, what is said of the part it is to
+//! turn, and its file: its roughing ([`rough`]) and its finish ([`finish`]), and
+//! what is said of the bar as they leave it ([`standing`]).
+
+mod above;
+mod along;
+mod finish;
+mod limits;
+pub(super) mod parting;
+mod rough;
+pub(crate) mod sides;
+mod standing;
+
+pub use self::standing::LeftStanding;
+pub(super) use self::above::{far_necks, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
+pub(super) use self::limits::told_apart;
+pub(super) use self::standing::{said as standing_said, sticks_out};
+
+use self::finish::Finish;
+use self::limits::{comes_to, Limits};
+use self::rough::Rough;
+use super::counts::Counted;
+use super::turned_path::{thousandth_up, Slowest};
+use super::turning_file::{Made, Turned};
+use super::turning_tasks::{flat_mills, parted_below, up, Lathe, OnTheAxis, SAME_PLACE};
+use super::{num, Built, Means};
+use crate::axis::{far_end_held, too_near_an_end};
+use crate::lathe::{beside_the_axis, round_along, FlatMill, Outline};
+use crate::model::Triangle;
+use crate::parts::Parts;
+use crate::project::{PlacedModel, Project, Task};
+use crate::toolpath::ProgramTool;
+use crate::views::Shape;
+
+/// How far a part may reach out of the bar and still be in it, mm: more than
+/// the numbers are rounded by, and no cut.
+const PAST: f64 = 0.005;
+/// How far off the axis the middle of a part may be and nothing is said, mm.
+const OFF_THE_AXIS: f64 = 0.05;
+/// A stretch no longer than this along the bar is not said by itself, mm.
+const SHORT: f64 = 0.01;
+
+/// What refuses the step that can be said without the part's triangles: its
+/// mills, and where the part's `ends` along the bar are known its stretch.
+pub(super) fn refusals(project: &Project, task: &Lathe, ends: Option<[f64; 2]>) -> Vec<String> {
+    let mills = match flat_mills(project, &Task::Lathe(task.clone()), &task.clearing_tool_ids) {
+        Ok(mills) => mills,
+        Err(why) => return why,
+    };
+    let Some(ends) = ends else { return Vec::new() };
+    match stretch(task, ends) {
+        Ok(stretch) => too_near_an_end(project, &mills, stretch, "The stretch"),
+        Err(why) => vec![why],
+    }
+}
+
+/// From where to where along the bar the step turns the part that reaches from
+/// `ends[0]` to `ends[1]`, or why it cannot, in words.
+fn stretch(task: &Lathe, ends: [f64; 2]) -> Result<[f64; 2], String> {
+    let long = ends[1] - ends[0];
+    let (from, to) = (task.from.unwrap_or(0.0), task.to.unwrap_or(long));
+    if from >= long || to > long + SAME_PLACE {
+        return Err(format!("The stretch goes from {} to {} mm, and the part is {} mm long.", num(from), num(to), hundredth(long)));
+    }
+    if to - from < SAME_PLACE {
+        return Err(format!("The stretch begins at {} mm and ends at {} mm: it has to end further from the part's low end than it begins.", num(from), num(to)));
+    }
+    Ok([ends[0] + from, ends[0] + to.min(long)])
+}
+
+/// What refuses the step once the part `placed` is at hand as `part`, all of
+/// it, or what is to be said of the stretch all the same.
+pub(super) fn checked(project: &Project, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis) -> Result<Vec<String>, Vec<String>> {
+    let mut errors = refusals(project, task, Some(part.ends));
+    let Ok([from, to]) = stretch(task, part.ends) else { return Err(errors) };
+    // The stretches of it that are round and those that are not.
+    let within = |round: bool| {
+        let all = round_along(&part.triangles, &part.outline).into_iter().filter(move |one| one.round == round);
+        all.map(|one| [one.from.max(from), one.to.min(to)]).filter(|[a, b]| b - a > SHORT).collect::<Vec<_>>()
+    };
+    let off = beside_the_axis(&part.triangles, from, to);
+    if within(true).is_empty() {
+        let off = off.filter(|off| *off > SAME_PLACE);
+        errors.push(match off {
+            Some(off) => format!("Nothing of the stretch is round about the bar's axis: the middle of \"{}\" lies {} mm off it. Place the part on the axis.", placed.name, hundredth(off)),
+            None => "Nothing of the stretch is round about the bar's axis: there is nothing to turn.".to_string(),
+        });
+    }
+    errors.extend(out_of_the_bar(project, placed, &part.triangles, [from, to]));
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let places: Vec<String> = within(false).into_iter().map(|[a, b]| format!("{} to {}", hundredth(a - part.ends[0]), hundredth(b - part.ends[0]))).collect();
+    let off = off.filter(|off| *off > OFF_THE_AXIS).map(|off| format!("The middle of \"{}\" lies {} mm off the bar's axis: it comes out that much thicker.", placed.name, hundredth(off)));
+    let not_round = (!places.is_empty()).then(|| format!("Not round from {} mm: turned to the circle its corners sweep.", places.join(" and from ")));
+    Ok(off.into_iter().chain(not_round).collect())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether the tests of the roughing build it without the finish.
+    pub(super) static ROUGH_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a stretch that ends at `to` goes to the part's far `end`.
+fn at_the_end(to: f64, end: f64) -> bool {
+    end - to < SAME_PLACE
+}
+
+/// Builds the step of the part `placed`, at hand as `part`: every reason it is not
+/// cut. `parts` holds those of the steps above it, and `not_run` which of them, and which
+/// parting off below it ([`covered`]), the list found not to count as cut.
+pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
+    let MadeAlone { turned, mut of_it, left, free } = made(project, index, task, placed, part, not_run)?;
+    let others = AtHand::above(project, index, parts, Some(placed.id));
+    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
+    let counted = Counted { project, parts, not_cut: not_run };
+    let profiles = standing(&counted, index, &at_hand);
+    let [long, ..] = crate::views::size_of(project);
+    let name = free.map(|_| placed.name.as_str());
+    of_it.warnings.extend(sticks_out_past(&profiles, &counted, long.min(free.unwrap_or(f64::INFINITY)), |cut, ends| {
+        let mut lefts = above::left_by(project, cut, &at_hand, turned.sweeps());
+        lefts.push(left.clone());
+        sticks_out(project, name, &lefts, ends)
+    }));
+    turned.built(of_it)
+}
+
+/// What a profile comes to by itself, before what the steps above it make of it is said:
+/// they change nothing of its moves.
+struct MadeAlone<'a> {
+    turned: Turned<'a>,
+    of_it: Made,
+    /// The bar as it leaves it, and where the bar then ends, where it turns away all past
+    /// a free end.
+    left: Outline,
+    free: Option<f64>,
+}
+
+/// Makes the moves of the step: see [`MadeAlone`]. They hang on nothing of `not_run`.
+fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, not_run: &[usize]) -> Result<MadeAlone<'a>, Vec<String>> {
+    let mut warnings = checked(project, task, placed, part)?;
+    let stretch = stretch(task, part.ends).map_err(|why| vec![why])?;
+    let turned = Turned::of(project, index)?;
+    let (mills, said, mut notes) = turned.mills(&task.clearing_tool_ids)?;
+    warnings.extend(said);
+    let tools: Vec<&crate::tools::Tool> = mills.iter().map(|(tool, _)| *tool).collect();
+    let limits = Limits::of(project, task, placed, part, stretch, &tools, turned.sweeps())?;
+    warnings.extend(limits.said.iter().cloned());
+
+    // The bar as it was: what a step above took of it is cut again, in air. That
+    // it was made is not known here.
+    let mut left = limits.bar.clone();
+    let mut path = turned.path(limits.free.unwrap_or(f64::INFINITY))?;
+    let mut used: Vec<ProgramTool> = Vec::new();
+    let mut waste_takes = 0.0;
+    for ((tool, cutting), middles) in mills.iter().zip(&limits.middles) {
+        let number = project.machine.first_tool + used.len() as u32;
+        let mill = FlatMill { radius: tool.diameter / 2.0, off: thousandth_up(tool.diameter / 2.0) };
+        let ridge = task.ridge.max(task.allowance / 2.0);
+        let rough = Rough { mill, cutting, limits: &limits, middles: *middles, ridge };
+        let finish = Finish { mill, cutting, limits: &limits, middles: *middles, ridge: task.ridge, rough: ridge, first: used.is_empty(), advances: Default::default() };
+        // Roughing and finish one after the other, so that no mill is put in twice.
+        let roughs = rough.finds_any(&left);
+        if !roughs && finish.planned(&left).is_none() {
+            notes.push(format!("\"{}\" finds nothing left to cut.", tool.name));
+            continue;
+        }
+        path.start(number, tool, cutting, mill.off);
+        used.push(ProgramTool { number, tool: (*tool).clone() });
+        if roughs {
+            let before = path.past();
+            left = rough.cut(&mut path, left);
+            waste_takes += path.past() - before;
+        }
+        #[cfg(test)]
+        if ROUGH_ALONE.get() {
+            continue;
+        }
+        if let Some(planned) = finish.planned(&left) {
+            finish.cut(&mut path, &planned, &left);
+            left = planned.left;
+        }
+    }
+    if used.is_empty() {
+        return Err(vec!["There is nothing to turn: the bar is no thicker than the part over the stretch.".to_string()]);
+    }
+    // Past the part's own end at a free one, not that of the box round its box.
+    let means = Means { to_the_axis: limits.free.map(|end| [end, f64::INFINITY]), through: None, neck: limits.neck };
+    let (moves, slowest) = path.finish();
+    notes.extend(slowest.as_ref().map(slowest_said));
+    let widest = tools.iter().map(|tool| tool.diameter).fold(0.0, f64::max);
+    if let Some(waste) = limits.free.map(|end| limits.long - end).filter(|waste| *waste > 2.0 * widest) {
+        notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(waste_takes.ceil())));
+    }
+    let mut left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
+    left_standing.extend(covered(project, index, task, part, not_run).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
+    left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
+    warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
+    let of_it = Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means };
+    Ok(MadeAlone { turned, of_it, left, free: limits.free })
+}
+
+/// Where along the bar the part lies inside a neck of the step: at a held far end, and
+/// at the low one where the neck and not the part makes the stem and no parting off
+/// below clears it: one that does says itself what its neck covers. One that does not count
+/// as cut clears nothing: the list says which, among those `not_run`. A stem of half
+/// the part's thickness is every profile's, and is not counted.
+fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis, not_run: &[usize]) -> Vec<[f64; 2]> {
+    let radius = task.neck / 2.0;
+    let widest = task.clearing_tool_ids.iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == *id)).map(|tool| tool.diameter).fold(0.0, f64::max);
+    let by_the_neck = limits::stem(part, task.neck, widest)[1] <= radius && !parted_below(project, index, task.model, not_run);
+    let low = by_the_neck.then(|| comes_to(&part.outline, radius, false)).flatten().map(|to| [part.ends[0], to]);
+    let high = far_end_held(project).then(|| comes_to(&part.outline, radius, true)).flatten().map(|from| [from, part.ends[1]]);
+    low.into_iter().chain(high).collect()
+}
+
+/// The slowest cut in words.
+pub(super) fn slowest_said(slowest: &Slowest) -> String {
+    let share = num((slowest.share * 1000.0).round() / 10.0);
+    let but = if slowest.but_the_axis { "But for those next to the axis, the" } else { "The" };
+    format!("{but} slowest cut passes \"{}\" at {} mm/min, {share} % of its feed of {}.", slowest.tool, num(slowest.speed.round()), num(slowest.feed))
+}
+
+/// Where the part reaches the furthest out of the bar over the stretch, in
+/// words. None where it is within it.
+pub(super) fn out_of_the_bar(project: &Project, placed: &PlacedModel, triangles: &[Triangle], [from, to]: [f64; 2]) -> Option<String> {
+    let bar = Shape::of(project)?;
+    let [long, ..] = crate::views::size_of(project);
+    let past = |[x, y, z]: [f64; 3]| {
+        let across = match bar {
+            Shape::Round { diameter } => y.hypot(z) - diameter / 2.0,
+            Shape::Rectangular { deep, thick } => (y.abs() - deep / 2.0).max(z.abs() - thick / 2.0),
+        };
+        across.max(-x).max(x - long)
+    };
+    // How far out is greatest at a corner of what of a triangle is in the
+    // stretch: each way out grows evenly or faster.
+    let out: Vec<[f64; 2]> = triangles.iter().flat_map(|t| cut_to(t, from, to)).map(|p| [past(p), p[0]]).filter(|[by, _]| *by > PAST).collect();
+    let most = out.iter().map(|[by, _]| *by).reduce(f64::max)?;
+    // The first place it is that far out, whatever the numbers are rounded by.
+    let at = out.iter().filter(|[by, _]| *by > most - 1e-6).map(|[_, x]| *x).fold(f64::INFINITY, f64::min);
+    Some(format!("\"{}\" reaches {} mm out of the bar, {} mm from the bar's end in the chuck. Place the part inside the bar, or take a thicker one.", placed.name, up(most), hundredth(at)))
+}
+
+/// The corners of what of a triangle lies from `from` to `to` along the bar.
+fn cut_to(t: &Triangle, from: f64, to: f64) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = t.iter().filter(|p| (from..=to).contains(&p[0])).copied().collect();
+    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+        for x in [from, to] {
+            if (a[0] < x) != (b[0] < x) {
+                let share = (x - a[0]) / (b[0] - a[0]);
+                out.push([x, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share]);
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn hundredth(value: f64) -> String {
+    num((value * 100.0).round() / 100.0 + 0.0)
+}

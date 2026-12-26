@@ -42,6 +42,8 @@ export interface AxisView {
   /** Where the axis stands in the view: it runs along x at this y and z. */
   y: number;
   z: number;
+  /** How long the bar is: it lies from x 0 to here. */
+  length: number;
   /** The chuck: its body outward from the bar's low end, and over the bar the stretch it reaches to (null where that is not said, or 0). */
   chuck: { body: Span; over: Span | null };
   tailstock: Span | null;
@@ -151,6 +153,7 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
   return {
     y,
     z,
+    length,
     chuck: bodies
       ? { body: bodies.first, over: null }
       : { body: { from, to: 0, radius: chuck.diameter / 2 }, over: reach > 0 ? { from: 0, to: reach, radius: chuck.diameter / 2 } : null },

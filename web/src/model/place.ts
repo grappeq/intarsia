@@ -4,7 +4,7 @@
 import type { Design, PlacedModel, Project, Up } from "../core/types";
 import { stepsWithout } from "../state/arrange";
 import { bodyOffset, bodyRange, bodySize } from "./bodies";
-import { allShapesOf, carried, withoutFeatures } from "./features";
+import { allShapesOf, carried, turningSteps, withoutFeatures } from "./features";
 import type { ReadPart } from "./reader";
 import { stanceOf, stoodBoxOf, type Stance } from "./stance";
 import { thinnest } from "./turn";
@@ -200,15 +200,17 @@ export function withoutModel(design: Design, id: number): Design {
 
 /**
  * The project without one of its parts: the part, its shapes and its layer go, and the steps lose those shapes, as when drawn shapes
- * are deleted; a step left without shapes goes too. One step to undo, which brings them all back. The same project when there is no
- * such part.
+ * are deleted; a step left without shapes goes too, and so does a step that turns the part. One step to undo, which brings them all
+ * back. The same project when there is no such part.
  */
 export function removeModel<P extends Pick<Project, "design" | "steps">>(project: P, id: number): P {
   if (!project.design) return project;
   const gone = new Set(allShapesOf(project.design, id).map((region) => region.id));
   const design = withoutModel(project.design, id);
   if (design === project.design) return project;
-  return { ...project, design, steps: gone.size > 0 ? stepsWithout(project.steps, gone) : project.steps };
+  const turning = new Set<Project["steps"][number]>(turningSteps(project.steps, id));
+  const steps = turning.size > 0 ? project.steps.filter((step) => !turning.has(step)) : project.steps;
+  return { ...project, design, steps: gone.size > 0 ? stepsWithout(steps, gone) : steps };
 }
 
 /** A project with its drawing changed. The same project when it has no drawing or the change changes nothing, so that it is no step to undo. */

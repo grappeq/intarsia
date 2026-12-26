@@ -1,6 +1,6 @@
 // What no side of the list reaches of a part (`modelUnreached`), kept for the visit as the notes of a part are: asked for when a
 // card wants it, and asked again when what it hangs on changes: the part (its file, body, side up, tilt, place, turn and lift), the
-// material's size and the list's turns. Free of the window, the reader and the core, which it is given, so that it can be tested.
+// material's size, the list's turns and the lathe profiles of the part. Free of the window, the reader and the core, which it is given, so that it can be tested.
 
 import type { PlacedModel, Project, Unreached } from "../core/types";
 import { isTurn } from "../state/turn";
@@ -13,13 +13,18 @@ const KEPT = 64;
 /** Whether a turn over that counts stands in the list, as a text part of the key: which steps are turns, with which moves, and suppressed or not. */
 const turnsOf = (project: Project): string => project.steps.filter((step) => isTurn(step.task)).map((step) => `${step.id}${step.task.type === "turn" ? movesKey(step.task) : ""}${step.suppressed ? "!" : ""}`).join(",");
 
+/** The lathe profiles that turn the part, as a text part of the key: from where to where along it each goes. Those suppressed turn nothing. */
+const profilesOf = (project: Project, model: PlacedModel): string =>
+  project.base.held !== "axis" ? "" : project.steps.flatMap((step) => (step.task?.type === "lathe" && !step.suppressed && step.task.model === model.id ? [`${step.task.from ?? ""}-${step.task.to ?? ""}`] : [])).join(",");
+
 /**
- * What the answer depends on, as a text: the part as it is placed, the material's size and the list's turns. Where the drawing
+ * What the answer depends on, as a text: the part as it is placed, the material's size, the list's turns and what of the part is turned. Where the drawing
  * does not place the part, the part alone.
  */
 export function unreachedKey(project: Project, model: PlacedModel): string {
   const design = project.design;
-  return JSON.stringify([project.id, model.id, model.fingerprint, model.body ?? null, stanceOf(model), model.at, model.turn ?? 0, model.lift ?? 0, model.size, project.base.thickness, design?.width, design?.height, design?.scale, design?.mirror, turnsOf(project)]);
+  const profiles = profilesOf(project, model);
+  return JSON.stringify([project.id, model.id, model.fingerprint, model.body ?? null, stanceOf(model), model.at, model.turn ?? 0, model.lift ?? 0, model.size, project.base.thickness, design?.width, design?.height, design?.scale, design?.mirror, turnsOf(project), ...(profiles ? [profiles] : [])]);
 }
 
 /** The kept answers: `null` is an answer, for a list with no turn that counts. */

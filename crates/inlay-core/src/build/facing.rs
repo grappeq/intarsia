@@ -17,7 +17,7 @@ fn grown(rect: [f64; 4], by: f64) -> [f64; 4] {
 /// How far past the edge of its area a facing's tool's centre goes, mm,
 /// when it stops past the edge; 0 when it stops on it or inside the area,
 /// and for any other step.
-fn facing_past(task: &Task) -> f64 {
+pub(super) fn facing_past(task: &Task) -> f64 {
     match task {
         Task::Facing {
             stop: FacingStop::Past,

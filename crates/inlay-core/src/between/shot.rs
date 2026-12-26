@@ -19,7 +19,7 @@ use crate::views::opposite;
 /// [`THIN_BETWEEN`]; and the difference of the face underneath ([`Below`]),
 /// with them too. `stock` is the stock after the step, of stretch `now`,
 /// `asked` the floors the steps asked of the parts.
-/// In a list with a slant the difference of the face underneath alone.
+/// In a list laid from the axis the difference of the face underneath alone.
 /// Nothing before a turn, nor with an edge up or at a slant: the part is not
 /// seen from underneath there ([`super::Kept`]), and nothing is left between.
 pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, now: usize, asked: &Asked, smallest: f64, stride: usize) {
@@ -49,7 +49,7 @@ pub(crate) fn shot(snapshot: &mut Snapshot, stock: &Workpiece, sides: &Sides, no
     let parts: Vec<&ModelMap> = sides.kept.below[now].iter().map(|part| &**part).collect();
     debug_assert!(parts.iter().all(|part| part.grid().fits(&from_below)), "a part not on the grid of the side up");
     let (mut worst, mut kinds) = sides.thinned(now, &from_below, &parts, &by, &floors, smallest, stride, None);
-    if sides.has_slant() {
+    if sides.laid_from_the_axis() {
         // What is left between the sides is not said: the difference alone.
         snapshot.below = Some(Rc::new(Below { against: worst, kinds }));
         return;

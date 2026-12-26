@@ -28,6 +28,9 @@
 //! with it up ([`super::place::placed_as_lying`]): one turned in its place
 //! by a whole number of quarter turns.
 //!
+//! **On a bar on the 4th axis** what a lathe profile of the list turns is reached too, at any
+//! angle ([`TurnedSides`]): the outline over the profile's stretch, and nothing further in.
+//!
 //! **A part's faces** are those its file gives ([`PartFace`]): each face not
 //! wholly seen is one entry, by its index among them. A part of triangles
 //! alone has none: its triangles not seen are taken in patches joined along
@@ -43,6 +46,7 @@ use serde::Serialize;
 use super::place::{placed_as_lying, point_as_lying, triangles_as_lying};
 use super::shapes::{is_edge, lie_of};
 use super::{lyings, stretches, Face, Lie};
+use crate::build::lathe::sides::TurnedSides;
 use crate::holes::{norm, unit, upright_within, PartFace, Solid};
 #[cfg(test)]
 use crate::holes::UPRIGHT;
@@ -133,7 +137,8 @@ pub fn unreached(project: &Project, model: u32, triangles: &[Triangle], faces: O
             from.push(up);
         }
     }
-    let hidden = hidden_within(&part, &from, size, upright_within(placed))?;
+    let turned = TurnedSides::of(project, model, &part);
+    let hidden = hidden_within(&part, &from, size, upright_within(placed), turned.as_ref())?;
     // The entries: by face, or by patch.
     let groups: Vec<(Option<usize>, Vec<usize>)> = match faces {
         Some(faces) => faces
@@ -201,14 +206,14 @@ impl Hidden {
 /// [`hidden_within`] of a part that is not tilted.
 #[cfg(test)]
 pub(crate) fn hidden_from(part: &[Triangle], from: &[Face], size: [f64; 3]) -> Option<Vec<Hidden>> {
-    hidden_within(part, from, size, UPRIGHT)
+    hidden_within(part, from, size, UPRIGHT, None)
 }
 
 /// Of each triangle of `part`, placed as the material first lay, what no
 /// face of `from` up sees of it from above, as the module says. None where
 /// a face cannot be laid up. A triangle stands upright within `upright`
-/// radians.
-fn hidden_within(part: &[Triangle], from: &[Face], size: [f64; 3], upright: f64) -> Option<Vec<Hidden>> {
+/// radians. What is `turned` is seen.
+fn hidden_within(part: &[Triangle], from: &[Face], size: [f64; 3], upright: f64, turned: Option<&TurnedSides>) -> Option<Vec<Hidden>> {
     let first = Solid::new(part);
     // Each triangle's way out of the part, by the solid just off it, as the
     // material first lay; as it is wound where the solid does not say.
@@ -252,7 +257,7 @@ fn hidden_within(part: &[Triangle], from: &[Face], size: [f64; 3], upright: f64)
                 .collect();
             // Whether a face up sees the point `p` of the triangle.
             let seen = |p: P3| {
-                lies.iter().zip(&solids).zip(&ways).any(|(((lie, _), solid), d)| {
+                turned.is_some_and(|turned| turned.come_to(p)) || lies.iter().zip(&solids).zip(&ways).any(|(((lie, _), solid), d)| {
                     let c = point_as_lying(*lie, size, p).unwrap();
                     if d[2] > sin {
                         solid.clear_above([c[0], c[1], c[2] + OFF])

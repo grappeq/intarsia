@@ -245,6 +245,10 @@ export function defaultInlay(type: StepType): Task {
     case "turn":
       // About Y, as a turn is first added: left and right swap.
       return { type, about: "y", angle: 180 };
+    case "lathe":
+      return { type, model: 0, clearingToolIds: [], allowance: 0.2, ridge: 0.02, neck: 2 };
+    case "part_off":
+      return { type, model: 0, toolId: null, neck: 2 };
   }
 }
 
@@ -270,6 +274,8 @@ export const STEP_LABELS: Record<StepType, string> = {
   glue: "Glue-up",
   saw: "Sawing off",
   turn: "Turn over",
+  lathe: "Lathe profile",
+  part_off: "Part off",
 };
 
 /** True for an inlay, which has a second part; false for a plain operation on the stock. */
@@ -606,7 +612,7 @@ export function stepToolIds(step: Step): string[] {
   const ids: (string | null)[] =
     inlay.type === "vcarve"
       ? [...inlay.clearingToolIds, inlay.vbitToolId]
-      : inlay.type === "flat" || inlay.type === "pocket"
+      : inlay.type === "flat" || inlay.type === "pocket" || inlay.type === "lathe"
         ? [...inlay.clearingToolIds]
         : inlay.type === "glue" || inlay.type === "saw" || inlay.type === "turn"
           ? []
@@ -634,7 +640,8 @@ export function cutOutDepth(step: Step, project: Project): number {
  */
 export function missingFor(step: Step, design: Design | null = null, toolOf?: (id: string | null) => Tool | undefined, thickness?: number, waiting?: { detail: string } | null): string | null {
   const inlay = step.task;
-  if (step.regionIds.length === 0 && inlay.type !== "facing" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
+  // A lathe profile and a parting off are of a part, not of shapes of it.
+  if (step.regionIds.length === 0 && inlay.type !== "facing" && inlay.type !== "lathe" && inlay.type !== "part_off" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
   // Shapes of a face that is not up where the step stands (`stepWaiting`): no file is asked of the core.
   if (waiting) return waiting.detail;
   const shapes = shapesProblem(step, design);
@@ -672,6 +679,10 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
       return inlay.toolId === null ? "Choose a thread mill first." : null;
     case "finish":
       return inlay.toolId === null ? "Choose a ball end mill first." : null;
+    case "lathe":
+      return inlay.clearingToolIds.length === 0 ? "Choose a flat end mill first." : null;
+    case "part_off":
+      return inlay.toolId === null ? "Choose a flat end mill first." : null;
     case "glue":
     case "saw":
     case "turn":
@@ -1916,6 +1927,9 @@ export function stepSummary(step: Step, design: Design | null = null, side?: Pic
       return "By hand, no file";
     case "turn":
       return turnLine(inlay, side, step.suppressed === true);
+    case "lathe":
+    case "part_off":
+      return STEP_LABELS[inlay.type];
   }
 }
 

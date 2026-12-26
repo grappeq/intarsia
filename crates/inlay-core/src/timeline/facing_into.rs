@@ -28,7 +28,8 @@ pub(crate) enum By {
     Tied,
     /// A facing.
     Faced,
-    /// Any other on drawn shapes: its cut is taken as meant.
+    /// Any other on drawn shapes: its cut is taken as meant. What a step cuts as it
+    /// turns the bar is not told by this but has its own way ([`super::turning`]).
     Drawn,
 }
 

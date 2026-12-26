@@ -28,7 +28,7 @@ struct Over {
 }
 
 /// A line as a view sees it.
-struct Line<'a> {
+pub(super) struct Line<'a> {
     map: &'a HeightMap,
     /// How high above the axis the view's heights count from.
     top: f64,
@@ -40,7 +40,7 @@ struct Line<'a> {
 
 impl<'a> Line<'a> {
     /// The line in the direction `degrees` of a bar that reaches `sweeps`.
-    fn of(shape: Shape, view: &'a View, degrees: f64, sweeps: f64) -> Line<'a> {
+    pub(super) fn of(shape: Shape, view: &'a View, degrees: f64, sweeps: f64) -> Line<'a> {
         let map = &view.map;
         let (across, rise) = (degrees - view.angle).to_radians().sin_cos();
         let mut over: Vec<Over> = (0..map.ny)
@@ -121,7 +121,7 @@ impl Around {
 }
 
 /// How far out a line that stood to `stood` stands by every view.
-fn followed(lines: &[Line], i: usize, stood: f64) -> f64 {
+pub(super) fn followed(lines: &[Line], i: usize, stood: f64) -> f64 {
     // Where it is by the material more than a sliver deep, and the least far
     // out a surface was met on the way there.
     let (mut at, mut stands) = (stood, stood);

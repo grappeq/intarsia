@@ -50,11 +50,15 @@ fn version_28_fixtures_become_the_same_but_for_the_version() {
         ($($name:literal)*) => { [$(include_str!(concat!("../../../tests/fixtures/project-v28", $name, ".json"))),*] };
     }
     for v28 in all!("" "-axis" "-bottom-shapes" "-depths" "-hole-tabs" "-levels" "-locate" "-model" "-model-shapes" "-partial-edges" "-plain-edges" "-quarter-turns" "-scale" "-tabs" "-threads" "-tilt" "-to-model" "-turns" "-typed-ends" "-widths") {
-        let v29 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 29");
-        assert_ne!(v28, v29);
         let project = project_from_file_json(v28).unwrap();
-        assert_eq!(project_to_file_json(&project).trim(), without_the_height(&as_now(&v29)).trim());
-        assert_eq!(project_from_file_json(&v29).unwrap(), project);
+        for version in [29, PROJECT_FORMAT_VERSION] {
+            let later = v28.replace("\"formatVersion\": 28", &format!("\"formatVersion\": {version}"));
+            assert_ne!(v28, later);
+            assert_eq!(project_from_file_json(&later).unwrap(), project);
+            if version == PROJECT_FORMAT_VERSION {
+                assert_eq!(project_to_file_json(&project).trim(), without_the_height(&later).trim());
+            }
+        }
     }
 }
 

@@ -52,6 +52,8 @@ import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangePart
 import { chooseShape, tieOf } from "../model/tie";
 import { pickedFloorClick } from "../model/floorPieces";
 import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, sameTargets, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
+import { turnedPart } from "../model/features";
+import { isTurningType } from "../model/turningNew";
 import { withBuilt, withBuiltPruned, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
 import { boxIntoSelection, boxIntoStep } from "../model/boxPick";
 import { withDepthsPruned, type Member } from "../model/depths";
@@ -935,7 +937,7 @@ function withCheckOf(project: Project, other: Project): Project {
 
 /**
  * The steps after the drawing goes back to `other`: the steps there are keep the order they have now, with their present
- * settings; one made since is kept where its shapes are still in the drawing; one `other` has and the list lost goes back
+ * settings; one made since is kept where its shapes are still in the drawing, and the part it turns; one `other` has and the list lost goes back
  * after the step that stood before it.
  */
 function stepsAfterUndo(now: Project["steps"], other: Project, left: Project | undefined): Project["steps"] {
@@ -944,6 +946,9 @@ function stepsAfterUndo(now: Project["steps"], other: Project, left: Project | u
     // Its tabs placed and its free edges go back where the change taken back rewrote them, and only there.
     // A step's levels go back with its shapes: they say which of them it cuts.
     if (old) return [withLevels({ ...step, regionIds: old.regionIds, task: placesAfterUndo(step.task, old.task, left?.steps.find((j) => j.id === step.id)?.task) }, tieOf(old)?.levels ?? {})];
+    // One that turns a part goes where the part does: its id would be given to the next part placed.
+    const part = turnedPart(step);
+    if (part !== null && !other.design?.models?.some((model) => model.id === part)) return [];
     return step.regionIds.every((id) => other.design?.regions.some((r) => r.id === id)) ? [step] : [];
   });
   other.steps.forEach((old, i) => {
@@ -980,8 +985,8 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
   // A shape not shown, a plain edge with no chamfer open, is not there to be clicked; one the step holds can still be taken out.
   if (hiddenNow(state, id) && !active?.regionIds.includes(id)) return state;
 
-  // A step done by hand has no shapes of its own.
-  if (active && isByHand(active.task)) return state;
+  // A step done by hand has no shapes of its own, nor one that turns the bar: it names its part.
+  if (active && (isByHand(active.task) || isTurningType(active.task.type))) return state;
   if (active) {
     // An open line has no area: only a contour runs along it.
     const line = state.project.design?.regions.find((r) => r.id === id)?.open === true;
@@ -1084,7 +1089,7 @@ function clickLevel(state: AppState, shape: number, key: string, add: boolean, t
   if (!pickable(design, false)(shape) || notAtSlant(state, shape)) return state;
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
   if (active) {
-    if (isByHand(active.task)) return state;
+    if (isByHand(active.task) || isTurningType(active.task.type)) return state;
     return intoStep(state, active, chooseLevel(active, design, { shape, key }, take ? "take" : add ? "add" : "toggle"));
   }
   const how: How = take ? "take" : add ? "add" : "only";
@@ -1100,7 +1105,7 @@ function clickWholePart(state: AppState, shape: number, how: How): AppState {
   if (state.arranging || !design || !pickable(design, false)(shape) || notAtSlant(state, shape)) return state;
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
   if (active) {
-    if (isByHand(active.task)) return state;
+    if (isByHand(active.task) || isTurningType(active.task.type)) return state;
     return intoStep(state, active, chooseWhole(active, design, shape, how));
   }
   const picked = pickedWhole({ ids: state.selection, levels: state.selectedLevels }, shape, how);

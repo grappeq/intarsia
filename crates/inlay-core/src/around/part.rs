@@ -21,7 +21,7 @@ use crate::against::HAIR;
 use crate::model::Triangle;
 
 /// Lines within this of the deepest, mm, are where it is deepest.
-const AS_DEEP: f64 = 1e-4;
+pub(super) const AS_DEEP: f64 = 1e-4;
 
 /// A cut into a part, found on the round stock.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -43,12 +43,21 @@ pub struct CutRound {
 /// `part` is its triangles as it lies in the bar as that first lay: X along the
 /// bar from its low end, Y to the back and Z up from the axis.
 pub fn lines_of(part: &[Triangle], like: &Around) -> Vec<f32> {
+    let [least, _] = both_lines_of(part, like);
+    least
+}
+
+/// The lines of [`lines_of`], and beside them the most that the part reaches along
+/// each line and those of its eight neighbours it is on: what material left on it
+/// is held against ([`super::left_on`]). NaN there where it is on none of the nine.
+pub fn both_lines_of(part: &[Triangle], like: &Around) -> [Vec<f32>; 2] {
     let (nx, rows) = (like.map().nx, like.map().ny);
     let mut out = vec![f32::NAN; nx * rows];
     for triangle in part.iter().filter(|t| t.iter().flatten().all(|v| v.is_finite())) {
         lay(triangle, like, &mut out);
     }
-    least_of_nine(&out, nx, rows)
+    // `f32::max` passes over a NaN, so beside the part's end it takes the lines it is on.
+    [of_nine(&out, nx, rows, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.min(b) }), of_nine(&out, nx, rows, f32::max)]
 }
 
 /// Lays one triangle: on each line it crosses, how far out it does, where that
@@ -100,21 +109,20 @@ fn sliced(triangle: &Triangle, x: f64) -> Option<[[f64; 2]; 2]> {
     (n == 2).then_some(ends)
 }
 
-/// The least of each line and its eight neighbours, round the bar past the
-/// last row to the first: NaN where one of them is, and at the bar's ends.
-fn least_of_nine(all: &[f32], nx: usize, rows: usize) -> Vec<f32> {
-    let least = |a: f32, b: f32| if a.is_nan() || b.is_nan() { f32::NAN } else { a.min(b) };
+/// The one that `pick` takes of each line and its eight neighbours, round the bar
+/// past the last row to the first: NaN at the bar's ends.
+fn of_nine(all: &[f32], nx: usize, rows: usize, pick: impl Fn(f32, f32) -> f32) -> Vec<f32> {
     let mut along = vec![f32::NAN; all.len()];
     for (from, to) in all.chunks(nx).zip(along.chunks_mut(nx)) {
         for (i, three) in from.windows(3).enumerate() {
-            to[i + 1] = least(least(three[0], three[1]), three[2]);
+            to[i + 1] = pick(pick(three[0], three[1]), three[2]);
         }
     }
     let mut out = vec![f32::NAN; all.len()];
     for row in 0..rows {
         let (before, after) = ((row + rows - 1) % rows, (row + 1) % rows);
         for i in 0..nx {
-            out[row * nx + i] = least(least(along[before * nx + i], along[row * nx + i]), along[after * nx + i]);
+            out[row * nx + i] = pick(pick(along[before * nx + i], along[row * nx + i]), along[after * nx + i]);
         }
     }
     out
@@ -147,8 +155,23 @@ pub fn cut_into(part: &[f32], before: &[f32], after: &Around, smallest: f64) -> 
             at.push(index);
         }
     }
-    // Of the lines where it is deepest, the one nearest their middle, round the
-    // bar as along it.
+    let index = middle_of(after, at)?;
+    Some(CutRound {
+        most: rounded(most, 1e4),
+        along: rounded(map.centre(index % nx, 0)[0], 100.0),
+        round: rounded(after.direction(index / nx), 10.0) % 360.0,
+        area: rounded(area, 100.0),
+    })
+}
+
+pub(super) fn rounded(v: f64, scale: f64) -> f64 {
+    (v * scale).round() / scale + 0.0
+}
+
+/// Of the lines `at`, by their places in the map, the one nearest their middle,
+/// round the bar as along it.
+pub(super) fn middle_of(after: &Around, at: Vec<usize>) -> Option<usize> {
+    let (map, nx) = (after.map(), after.map().nx);
     let n = at.len() as f64;
     let place = |index: usize| {
         let [s, c] = after.directions[index / nx];
@@ -159,14 +182,7 @@ pub fn cut_into(part: &[f32], before: &[f32], after: &Around, smallest: f64) -> 
         [0, 1, 2].map(|k| sum[k] + p[k] / n)
     });
     let off = |index: usize| place(index).iter().zip(middle).map(|(a, b)| (a - b) * (a - b)).sum::<f64>();
-    let index = at.into_iter().min_by(|a, b| off(*a).total_cmp(&off(*b)))?;
-    let rounded = |v: f64, scale: f64| (v * scale).round() / scale + 0.0;
-    Some(CutRound {
-        most: rounded(most, 1e4),
-        along: rounded(place(index)[0], 100.0),
-        round: rounded(after.direction(index / nx), 10.0) % 360.0,
-        area: rounded(area, 100.0),
-    })
+    at.into_iter().min_by(|a, b| off(*a).total_cmp(&off(*b)))
 }
 
 impl CutRound {

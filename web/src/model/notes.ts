@@ -247,6 +247,9 @@ export function noteMarks(notes: readonly string[], undersideUp = false): NoteMa
   return out;
 }
 
+/** The notes without the area of faces not reached from above, for a part turned all over its length. The holes not reached stay. */
+export const notesTurnedWhole = (notes: readonly string[]): string[] => notes.filter((note) => !NOTE_KINDS[0].says.test(note));
+
 /** What the core found, with, for a part whose faces were set aside when it was read or kept, that said: the core was given none to set aside itself. */
 export function withSetAside(found: Found, part: Pick<ReadPart, "facesSetAside">): Found {
   return part.facesSetAside && !found.notes.includes(FACES_SET_ASIDE) ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;

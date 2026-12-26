@@ -101,7 +101,8 @@ describe.skipIf(!existsSync(wasmFile))("the page's rule beside the core's for a 
   const migrated = (axis: object) => {
     const project: Project = { ...newProject(), machine: { ...DEFAULT_MACHINE, axis: axis as MachineAxis } };
     const file = JSON.parse(wasm.projectToFile(JSON.stringify(project)));
-    expect(file.formatVersion).toBe(30);
+    // The file has moved on since the version that brought the measured defaults.
+    expect(file.formatVersion).toBeGreaterThanOrEqual(DEFAULTS_VERSION);
     file.formatVersion = DEFAULTS_VERSION - 1;
     file.project.machine.axis = axis;
     return (JSON.parse(wasm.projectFromFile(JSON.stringify(file))) as Project).machine.axis;

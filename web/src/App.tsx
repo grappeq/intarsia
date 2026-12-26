@@ -27,6 +27,8 @@ import { useShownParts } from "./model/useOutlines";
 import { lieAt, sizeOfStock } from "./model/lyingAt";
 import { partsInStock } from "./model/lookParts";
 import { stepPreviewLie } from "./model/stepPreview";
+import { isTurningType } from "./model/turningNew";
+import { smallestSaid } from "./model/smallest";
 import { sidesNow } from "./model/sidesNow";
 import { useLevelKeys } from "./model/useLevelKeys";
 import { useUndersides } from "./model/useUndersides";
@@ -129,7 +131,7 @@ function Shell() {
 }
 
 function DesignView() {
-  const { project, output, timeline, stockAt, stage, activeStepId, arranging, lists } =
+  const { project, output, timeline, stockAt, stage, activeStepId, arranging, lists, stockAgainst } =
     useApp();
   const dispatch = useDispatch();
   // The files of the step shown being made: what is on the stage of it is the last made.
@@ -239,6 +241,11 @@ function DesignView() {
             of={mine?.project}
             // On the 4th axis the block is the bar as it lies where the step stands.
             lie={stepPreviewLie(mine?.project ?? project, sideOfStep)}
+            // A turned bar is drawn round, with its mill at a step that turns it and the difference from the part.
+            turning={isTurningType(step?.task.type ?? "")}
+            againstOn={stockAgainst}
+            onAgainst={preview.round?.against.length ? (on) => dispatch({ type: "setStockAgainst", on }) : undefined}
+            smallest={smallestSaid(mine?.project ?? project)}
             // The parts of the 3D models lie in the stock, not in the board a plug is cut from.
             parts={shown === "plug" ? undefined : stockParts}
             scope={step ? `${step.id}:${shown}` : undefined}

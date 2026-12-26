@@ -179,6 +179,26 @@ fn material_left_is_said_from_two_cells_in_a_list_with_a_slant() {
     assert_eq!(least_said_with_a_slant(0.5, 0.1), 0.5);
 }
 
+/// A list with no slant and a step that turns the bar in its cuts is laid from
+/// the axis too, and says so in words of its own; with the step suppressed it
+/// says what it did.
+#[test]
+fn a_list_that_cuts_while_the_bar_turns_says_what_it_does_not_say() {
+    let list = |suppressed: bool| {
+        let lathe = Step { suppressed, ..crate::turn::tests::step("lathe", vec![], Task::Lathe(crate::build::Lathe::new(1))) };
+        with_part([9.0, 7.0, 3.0], 0.0, 7.0, vec![pocket("top", WIDE, 6.0), to("t180", 180.0), pocket("under", UNDER, 7.0), lathe])
+    };
+    let said = |suppressed: bool| {
+        let (p, maps) = list(suppressed);
+        timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap().models[0].turned.clone()
+    };
+    let turning = said(false);
+    assert_eq!(turning.not_said, ["What is left between the sides, what still joins and the tabs held are not said: the list cuts while the bar turns."]);
+    assert!(turning.left_between.is_none() && turning.still_joined.is_none() && turning.between_unsaid == Some(Unsaid::HasSlant));
+    let without = said(true);
+    assert!(without.not_said.is_empty() && without.between_unsaid.is_none() && without.still_joined.is_some());
+}
+
 /// The facts and the lines, at the end on a slant and on a quarter angle: the
 /// sides cut at a slant are not checked, and what is left between is not said
 /// of a list with a slant; one of quarter angles alone says what it said.

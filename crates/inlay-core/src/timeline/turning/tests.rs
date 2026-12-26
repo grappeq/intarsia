@@ -1,5 +1,5 @@
-//! A list with a step that turns the bar in its cuts. No step makes such a cut
-//! yet, so the moves of a pocket are swapped for a list of moves written here:
+//! A list with a step that turns the bar in its cuts. So that any such move can
+//! be tried, the moves of a pocket are swapped for a list of moves written here:
 //! they are posted, joined with the other steps', read back and given to the
 //! stock as any step's are. The bar is 60.04 long, 44.03 deep and 16.02 thick,
 //! faced at 30 degrees first, so that it is laid from the axis.
@@ -25,7 +25,9 @@ use crate::turn::tests::pocket;
 use crate::views::tests::round::to;
 
 mod checked;
+mod faced;
 mod listed;
+mod parted;
 mod said;
 
 pub(super) const DEEP: f64 = 44.03;
@@ -105,7 +107,9 @@ pub(super) fn run_with(p: &Project, maps: Option<&Maps>, cache: &mut Cache, path
         }
     }
     assert!(swapped > 0, "the step's file is not kept");
+    // What was kept of the list with the pocket's own moves, its end too.
     cache.outcomes.clear();
+    (cache.seen, cache.named) = (Default::default(), None);
     timeline_with(p, cache, maps).unwrap()
 }
 
@@ -167,5 +171,5 @@ pub(super) fn with_part(mut p: Project, part: &[Triangle]) -> (Project, Maps) {
 }
 
 pub(super) fn cut_round(t: &Timeline) -> Option<CutRound> {
-    step_of(t, TURNED).against[0].cut_round
+    step_of(t, TURNED).against[0].round.cut_round
 }

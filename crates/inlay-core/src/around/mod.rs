@@ -38,15 +38,22 @@ mod body;
 mod corners;
 mod cutting;
 mod from_flat;
+mod furthest;
+mod left;
 mod part;
 mod reach;
+mod round_at_once;
 mod run;
+mod shown;
 mod stroke;
+mod thin;
 
 pub use body::Body;
 pub use cutting::Cutting;
-pub use part::{cut_into, lines_of, CutRound};
-pub use run::{rapid_slack, run, smaller, Ran, RoundMove};
+pub use left::{left_on, LeftRound, RoundLeft};
+pub use part::{both_lines_of, cut_into, lines_of, CutRound};
+pub use run::{rapid_slack, run, run_meaning, smaller, Ran, RoundMove};
+pub use shown::{Shown, MOST_SHOWN};
 pub use stroke::Stroke;
 
 use body::{Beside, Ray};
@@ -252,13 +259,27 @@ impl Lines<'_> {
     /// bar at `turned` degrees: its place in the map, how it stands in the
     /// machine, and how far beside the tool's middle it is along X.
     fn under(&self, body: &Body, tip: P3, turned: f64, mut each: impl FnMut(usize, &Ray, &Beside)) {
-        let radius = body.radius();
-        let first = ((tip[0] - radius - self.start) / self.cell).floor().max(0.0) as usize;
-        let last = ((tip[0] + radius - self.start) / self.cell).ceil().clamp(0.0, self.nx as f64) as usize;
-        let columns: Vec<(usize, Beside)> = (first..last)
-            .filter_map(|i| Some((i, Beside::of(radius, crate::sheet::middle(self.start, self.cell, i) - tip[0])?)))
-            .collect();
-        let Some((from, to)) = body.seen(tip, self.sweeps).filter(|_| !columns.is_empty()) else {
+        let columns: Vec<(usize, Beside)> = self.columns_under(body.radius(), tip[0]).collect();
+        if columns.is_empty() {
+            return;
+        }
+        self.rows_under(body, tip, turned, |row, ray| {
+            for (i, beside) in &columns {
+                each(row * self.nx + i, ray, beside);
+            }
+        });
+    }
+
+    /// The cells along the bar under a tool of `radius` whose middle is at `x`.
+    fn columns_under(&self, radius: f64, x: f64) -> impl Iterator<Item = (usize, Beside)> + '_ {
+        let first = ((x - radius - self.start) / self.cell).floor().max(0.0) as usize;
+        let last = ((x + radius - self.start) / self.cell).ceil().clamp(0.0, self.nx as f64) as usize;
+        (first..last).filter_map(move |i| Some((i, Beside::of(radius, crate::sheet::middle(self.start, self.cell, i) - x)?)))
+    }
+
+    /// The rows of the lines of [`Lines::under`], and how each stands.
+    fn rows_under(&self, body: &Body, tip: P3, turned: f64, mut each: impl FnMut(usize, &Ray)) {
+        let Some((from, to)) = body.seen(tip, self.sweeps) else {
             return;
         };
         let (s, c) = turned.rem_euclid(360.0).to_radians().sin_cos();
@@ -276,9 +297,7 @@ impl Lines<'_> {
             if ray.misses() {
                 continue;
             }
-            for (i, beside) in &columns {
-                each(row * self.nx + i, &ray, beside);
-            }
+            each(row, &ray);
         }
     }
 }

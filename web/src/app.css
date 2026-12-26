@@ -5450,6 +5450,7 @@ button.export-show:focus-visible {
 /* What to do before a file is run: a mark for each kind of thing, with a card that says it */
 .before-marks {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 2px;
@@ -5457,6 +5458,7 @@ button.export-show:focus-visible {
 }
 .before-mark {
   display: inline-flex;
+  flex: none;
   width: 24px;
   height: 22px;
   padding: 0;
@@ -6764,6 +6766,7 @@ button.sync-way:disabled {
 .check-marks,
 .note-marks {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 2px;

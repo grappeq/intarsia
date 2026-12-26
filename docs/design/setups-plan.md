@@ -2327,8 +2327,8 @@ Where it meets the code: `inlay-wasm` (`sides.rs`, `seen.rs`, `views.rs`, `edge_
 
 ### What stays locked until the tries
 
-**A file that cuts while the bar turns is not given out.** No step makes one yet. The
-core writes and reads one since [slice 8a](turning-plan.md); 8b adds the first step. A file
+**A file that cuts while the bar turns is not given out.** A lathe profile and parting off
+make such files. The core writes and reads them since [slice 8a](turning-plan.md). A file
 cut with the bar held still, at a quarter angle or at a slant, is given out as the bed's
 are.
 

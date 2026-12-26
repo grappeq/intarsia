@@ -102,6 +102,7 @@ const said = (name: string): string => new RegExp(`pub const ${name}: &str = "([
 describe("the lines before a run on the axis, as the core words them", () => {
   // A change of the core's words fails here, so that no mark is dropped, nor a short name left to say what is no longer so.
   const CORE: [string, string, string][] = [
+    ["NEWER_FIRMWARE", "Have the community firmware 2.2.0c or later on the machine: an older one takes the turns of this file otherwise.", "Community firmware 2.2.0c or later"],
     ["TICK_Z_PROBE", "Tick the Z probe in the Controller: it touches the module and puts Z0 on the axis.", "Z probe ticked: it touches the module"],
     ["SOFT_LIMITS", "Switch on Soft Limits in the Controller: the machine then stops before a height it cannot reach.", "Soft Limits on: a height out of reach stops it"],
     ["TYPE_ORIGIN", "Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.", "Origin: 4th axis, 0 and 0 typed"],
@@ -117,8 +118,8 @@ describe("the lines before a run on the axis, as the core words them", () => {
     expect(byKind([sentence], KINDS, OTHER).map((g) => g.kind.title)).toEqual([title]);
   });
 
-  it("are the seven of BEFORE_RUN and KEEP_A0, and come first in the core's order", () => {
-    expect(/pub const BEFORE_RUN: \[&str; 7\] = \[([^\]]*)\];/.exec(words)![1]).toBe(CORE.slice(0, 7).map((c) => c[0]).join(", "));
+  it("are the firmware line, the seven of BEFORE_RUN and KEEP_A0, and come first in the core's order", () => {
+    expect(/pub const BEFORE_RUN: \[&str; 7\] = \[([^\]]*)\];/.exec(words)![1]).toBe(CORE.slice(1, 8).map((c) => c[0]).join(", "));
     expect(BEFORE_AXIS).toHaveLength(CORE.length);
     const stick = "\"Ø6\" must stick out 14 to 46 mm.";
     const texts = [...CORE.map((c) => c[1]), stick, "Something new."];

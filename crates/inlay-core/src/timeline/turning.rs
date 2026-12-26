@@ -11,21 +11,23 @@
 //!   to how it stands after. The check on the view up then says what the stock
 //!   holds, and not that the step cut it: no cut is checked twice. So the marks
 //!   of who cut beside a view know nothing of such a step; it is named by its
-//!   own [`Against::cut_round`] and by what it says, and the worst such cut is
+//!   own [`TookRound::cut_round`] and by what it says, and the worst such cut is
 //!   beside the worst of the others at the end of the list ([`WorstRound`]).
 //! - **What it cut into a part it says in words**, drawn as well as tied to the
 //!   model: its place is on no page of the bar.
 //! - In a list that is not laid from the axis there is no round stock. A cut
 //!   that turns is given to the flat stock there, which says an internal error.
 //!
-//! No step makes such a cut yet.
+//! A lathe profile and parting off make such cuts, and a list with either is laid
+//! from the axis ([`crate::turn::laid_from_the_axis`]).
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use serde::Serialize;
 
-use super::{Pass, StepRun, Stretch, Window, Workpiece};
-use crate::around::{self, CutRound, RoundMove, Stroke};
+use super::{Pass, Snapshot, StepRun, Stretch, Window, Workpiece};
+use crate::around::{self, CutRound, RoundLeft, RoundMove, Shown, Stroke};
 use crate::axis::{module_of, InFile};
 use crate::build::Built;
 use crate::gcode::{Interpreted, Segment};
@@ -83,6 +85,8 @@ pub(super) struct With<'a> {
     /// The file the moves are of, as it reads back.
     pub(super) file: Option<&'a Interpreted>,
     pub(super) stride: usize,
+    /// The step's own file, which says how far down it means to go.
+    pub(super) own: Option<&'a Built>,
 }
 
 impl With<'_> {
@@ -94,7 +98,7 @@ impl With<'_> {
         }
         let (moves, turn_rate) = moves_of(self.project, self.index, segments, self.file?)?;
         let mut round = stock.round_stock()?;
-        let ran = around::run(&mut round.cutting(), &moves, self.tools, turn_rate, holder);
+        let ran = around::run_meaning(&mut round.cutting(), &moves, self.tools, turn_rate, holder, self.own.and_then(|own| own.means.to_the_axis));
         stock.put_round_aside(round, self.stride);
         Some(ran)
     }
@@ -119,10 +123,17 @@ impl With<'_> {
 
 impl Pass<'_> {
     /// Cuts the stock with the stretch of step `index`: see [`With::cut`].
-    /// `file` is the file it is of.
-    pub(super) fn cut_with(&mut self, index: usize, segments: &[Segment], tools: &HashMap<u32, Tool>, thickness: f64, file: Option<&Built>) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
-        let with = With { project: self.project, index, tools, thickness, file: file.map(|file| &file.interpreted), stride: self.stride };
-        with.cut(&mut self.stock, segments, crate::stick_out::holder_in(self.project))
+    /// `file` is the file it is of, and `own` that of the step alone. What it cuts
+    /// through of a bar laid from the axis is said with the rest
+    /// ([`super::cut_through`]).
+    pub(super) fn cut_with(&mut self, index: usize, segments: &[Segment], tools: &HashMap<u32, Tool>, thickness: f64, [file, own]: [Option<&Built>; 2]) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+        let before = self.stock.laid_from_the_axis().then(|| self.stock.clone());
+        let with = With { project: self.project, index, tools, thickness, file: file.map(|file| &file.interpreted), stride: self.stride, own };
+        let mut cut = with.cut(&mut self.stock, segments, crate::stick_out::holder_in(self.project));
+        if let Some(before) = before {
+            self.cut_through(index, &before, (segments, tools), own, &mut cut.0);
+        }
+        cut
     }
 
     /// How the bar stands before a stretch that turns it, line by line round
@@ -150,15 +161,51 @@ impl Pass<'_> {
         for (model, name, _) in self.checked {
             let Some(part) = self.sides.round(*model) else {
                 went.warnings.push(not_checked(name));
+                if let Some(against) = went.against.iter_mut().find(|against| against.model == *model) {
+                    against.round.not_checked_round = true;
+                }
                 continue;
             };
             let Some(cut) = around::cut_into(part.lines(), &before, after.stock(), self.smallest) else { continue };
             went.warnings.push(cut.said(name));
             if let Some(against) = went.against.iter_mut().find(|against| against.model == *model) {
-                against.cut_round = Some(cut);
+                against.round.cut_round = Some(cut);
             }
         }
     }
+
+    /// `snapshot`, of the stock after step `index`, with the bar seen round.
+    pub(super) fn seen_round(&self, index: usize, snapshot: Snapshot) -> Rc<Snapshot> {
+        Rc::new(Snapshot { round: self.shown_round(index), ..snapshot })
+    }
+
+    /// The bar seen round after step `index`, to be drawn, once a step turned it in its
+    /// cuts. An entry that cut nothing leaves it as it was drawn before: a turn takes
+    /// no material.
+    fn shown_round(&self, index: usize) -> Option<Rc<Shown>> {
+        if !self.stock.was_turned() {
+            return None;
+        }
+        let cut = self.project.steps[index].task.cuts() && self.touched.is_some();
+        if let Some(last) = self.last_snapshot.round.as_ref().filter(|_| !cut) {
+            return Some(last.clone());
+        }
+        let parts: Vec<_> = self.checked.iter().filter_map(|(id, ..)| self.sides.round(*id)).map(|part| [part.lines(), part.most_lines()]).collect();
+        let parts = (!self.checked.is_empty()).then_some(&parts[..]);
+        Some(Rc::new(Shown::of(self.stock.round_stock()?.stock(), parts, self.smallest)))
+    }
+}
+
+/// What a step that turned the bar in its cuts took of a part.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TookRound {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_round: Option<CutRound>,
+    /// Its cuts were not held against the part, whose lines round the bar are not at
+    /// hand: that nothing is said here is no word that it took nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_checked_round: bool,
 }
 
 /// The worst cut into a part while the bar turned by a step tied to the model,
@@ -171,6 +218,15 @@ pub struct WorstRound {
     pub tied_round: Option<RoundBy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawn_round: Option<RoundBy>,
+    /// The steps, by their ids, whose cuts while the bar turned were not held against
+    /// the part, its lines round the bar not at hand: nothing was looked for, and
+    /// neither of the two above says that they took nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_checked_round_steps: Vec<String>,
+    /// What stands on the part at the end of the list, seen round, where a step turned
+    /// the bar in its cuts and the part's lines are at hand. None where nothing does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_round: Option<RoundLeft>,
 }
 
 /// A cut into a part while the bar turned, with the step that made it.
@@ -187,12 +243,49 @@ impl WorstRound {
     pub(super) fn of(steps: &[StepRun], model: u32) -> WorstRound {
         let worst = |tied: bool| {
             let cuts = steps.iter().filter(|went| went.cuts() && went.tied == tied).filter_map(|went| {
-                let cut = went.against.iter().find(|a| a.model == model)?.cut_round?;
+                let cut = went.against.iter().find(|a| a.model == model)?.round.cut_round?;
                 Some(RoundBy { cut, step_id: went.step_id.clone() })
             });
             cuts.reduce(|most, one| if one.cut.most > most.cut.most { one } else { most })
         };
-        WorstRound { tied_round: worst(true), drawn_round: worst(false) }
+        WorstRound { tied_round: worst(true), drawn_round: worst(false), ..WorstRound::default() }
+    }
+
+    /// With the steps that turned the bar and were not checked against the part `model`.
+    pub(super) fn not_checked(self, steps: &[StepRun], sides: &crate::between::Sides, model: u32) -> WorstRound {
+        if !sides.laid_from_the_axis() || sides.round(model).is_some() {
+            return self;
+        }
+        let unchecked = steps.iter().filter(|went| turned_the_bar(went)).map(|went| went.step_id.clone());
+        WorstRound { not_checked_round_steps: unchecked.collect(), ..self }
+    }
+}
+
+/// Whether the simulated stock was cut with the step while the bar turned.
+fn turned_the_bar(went: &StepRun) -> bool {
+    crate::build::counts::in_the_stock(went) && went.segments.iter().any(|s| s.turns.is_some())
+}
+
+/// The bar at the end of a list with steps that turned it, for what is left on each part.
+pub(super) struct Turned<'a> {
+    stock: around::Around,
+    sides: &'a crate::between::Sides<'a>,
+    smallest: f64,
+}
+
+impl<'a> Turned<'a> {
+    /// None where no step turned the bar in its cuts, or no part's lines are at hand.
+    pub(super) fn of(stock: &Workpiece, steps: &[StepRun], sides: &'a crate::between::Sides<'a>, smallest: f64) -> Option<Turned<'a>> {
+        if !sides.any_round() || !steps.iter().any(turned_the_bar) {
+            return None;
+        }
+        Some(Turned { stock: stock.round_stock()?.stock().clone(), sides, smallest })
+    }
+
+    /// What stands on the part `model`: see [`around::left_on`].
+    pub(super) fn left_on(&self, model: u32) -> Option<RoundLeft> {
+        let part = self.sides.round(model)?;
+        around::left_on([part.lines(), part.most_lines()], &self.stock, self.smallest)
     }
 }
 

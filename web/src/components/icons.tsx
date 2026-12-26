@@ -117,6 +117,20 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
       <path d="M3 17.5h14" strokeDasharray="2 2" />
     </>
   ),
+  // A bar turned to a profile, seen from the side, on its axis.
+  lathe: (
+    <>
+      <path d="M2 5h5v2.5h5V5h6v10h-6v-2.5H7V15H2z" {...SOLID} />
+      <path d="M1 10h18" strokeDasharray="3 1.6" />
+    </>
+  ),
+  // The same bar with a slot down to a neck.
+  part_off: (
+    <>
+      <path d="M2 5h6v4h3V5h7v10h-7v-4H8v4H2z" {...SOLID} />
+      <path d="M9.5 1.5v5" />
+    </>
+  ),
   // In section: the plug, turned over, going down into its pocket.
   glue: (
     <>

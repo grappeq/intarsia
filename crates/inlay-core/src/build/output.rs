@@ -97,6 +97,22 @@ pub fn join(
     join_at(project, parts, &vec![first; parts.len()], first, what)
 }
 
+/// What the file that joins `parts` warns of: what is of the bar once, and what is of a
+/// part with its name.
+pub(crate) fn joined_warnings(project: &Project, parts: &[(&str, &Built)]) -> Vec<String> {
+    let mut warnings = crate::axis::warnings_of_the_bar(project);
+    let of_the_bar = warnings.clone();
+    for (name, built) in parts {
+        warnings.extend(built.warnings.iter().filter(|w| !of_the_bar.contains(w)).map(|w| format!("{name}: {w}")));
+    }
+    warnings
+}
+
+/// The places left on the parts that the file that joins `parts` says.
+pub(crate) fn joined_standing(parts: &[(&str, &Built)]) -> Vec<LeftStanding> {
+    parts.iter().flat_map(|(_, built)| built.left_standing.clone()).collect()
+}
+
 /// As [`join`], with the place in the list of each part's step, `places`:
 /// held on the bed they stand in one stretch between two turns, on the 4th
 /// axis a file holds steps of several sides. Each part is then in the frame
@@ -333,8 +349,6 @@ pub fn join_at(
 
     let mut before: Vec<String> = Vec::new();
     // Of the bar, not of a part: once for the file.
-    let of_the_bar = crate::axis::warnings_of_the_bar(project);
-    let mut warnings: Vec<String> = of_the_bar.clone();
     let mut notes: Vec<String> = Vec::new();
     // Said once for the whole file, not for each of its parts.
     let once: Vec<String> = origin_before(project, thickness, false)
@@ -358,7 +372,6 @@ pub fn join_at(
                 before.push(format!("{name}: {w}"));
             }
         }
-        warnings.extend(built.warnings.iter().filter(|w| !of_the_bar.contains(w)).map(|w| format!("{name}: {w}")));
         notes.extend(built.notes.iter().map(|w| format!("{name}: {w}")));
     }
     // The thickness always, with Z0 on the bed; the size where a part asked for it.
@@ -373,7 +386,7 @@ pub fn join_at(
         }
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
-    let before = crate::axis::before_run_first(before);
+    let before = crate::axis::before_run_of(&gcode, before);
     let pocket: Vec<Region> = parts.iter().flat_map(|(_, b)| b.pocket.clone()).collect();
     let built = Built {
         part: Part::Pocket,
@@ -399,13 +412,17 @@ pub fn join_at(
         stats,
         gcode,
         before,
-        warnings,
+        warnings: joined_warnings(project, parts),
         notes,
         program,
         interpreted,
         pocket,
         // The steps before it in the file are to have cut what one needs gone.
         gone: None,
+        left_standing: joined_standing(parts),
+        parted: parts.iter().flat_map(|(_, b)| b.parted.clone()).collect(),
+        slowest: parts.iter().filter_map(|(_, b)| b.slowest).reduce(f64::min),
+        means: Means::default(),
         stick_out,
         on_axis,
         left_between: parts.iter().flat_map(|(_, b)| b.left_between.clone()).collect(),
@@ -452,6 +469,12 @@ pub fn preview_with(
 /// them.
 pub fn preview_given(project: &Project, step_id: &str, part: Part, parts: &Parts) -> Result<Preview, Vec<String>> {
     Ok(simulated(build_given(project, step_id, part, None, None, parts)?))
+}
+
+/// [`preview_with`] and [`preview_given`] at once: with the height the list gives a
+/// facing, and the placed parts at hand.
+pub fn preview_standing(project: &Project, step_id: &str, part: Part, standing: Option<f64>, parts: &Parts) -> Result<Preview, Vec<String>> {
+    Ok(simulated(build_given(project, step_id, part, standing, None, parts)?))
 }
 
 /// Builds one file that runs several steps on the stock, and simulates it.

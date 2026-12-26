@@ -5,6 +5,7 @@ import { boxOf, modelBox } from "../state/arrange";
 import { facingMargin } from "../state/reachBands";
 import { boxOnStock } from "./facingDepth";
 import { isTied } from "./tie";
+import { turnedModel } from "./turningNew";
 import type { Action } from "../state/store";
 
 /** What an inlay button says while only a part's shapes are selected. */
@@ -42,6 +43,9 @@ export function newJobHint(design: Pick<Design, "regions" | "models">, selection
  * Whether a step's own file is one the stock's list checks against a part, and its own card is not: it has depths from a part, or what
  * it cuts lies over a part's box. A Facing is one with no shapes (it faces the whole stock), or whose rectangle, with its margin and
  * how far its tool reaches beyond that, lies over one.
+ *
+ * Not a lathe profile or a parting off, which have no shapes and no depths from a part: their own card is shown out of the list, and
+ * says what the list finds of them against the part.
  */
 export function needsStockCheck(project: Pick<Project, "steps" | "design"> & Partial<Pick<Project, "tools">>, stepId: string): boolean {
   const step = project.steps.find((s) => s.id === stepId);
@@ -66,6 +70,25 @@ export function needsStockCheck(project: Pick<Project, "steps" | "design"> & Par
     const [x0, y0, x1, y1] = modelBox(m);
     return left < x1 && right > x0 && front < y1 && back > y0;
   });
+}
+
+/**
+ * Whether a step's card, with its `own` file on it, points to the stock's list for the check against the part. Where the file was
+ * itself shown out of the list (`fromList`), as every step's is where one turns the bar in its cuts, that card has the list's check:
+ * then only where a part is not among those the check was made against (`against`), as one higher than the stock, with no room to
+ * compare or with its file missing is not, and it is the step's own to turn or what the step cuts lies over a part.
+ */
+export function pointsToStockCheck(
+  project: Parameters<typeof needsStockCheck>[0],
+  stepId: string,
+  own: { fromList?: boolean; against?: readonly { model: number }[] } | undefined,
+): boolean {
+  if (!own?.fromList) return needsStockCheck(project, stepId);
+  const task = project.steps.find((s) => s.id === stepId)?.task;
+  const checked = new Set((own.against ?? []).map((a) => a.model));
+  const unchecked = (project.design?.models ?? []).filter((model) => !checked.has(model.id));
+  if (!task || unchecked.length === 0) return false;
+  return unchecked.some((model) => model.id === turnedModel(task)) || needsStockCheck(project, stepId);
 }
 
 /**

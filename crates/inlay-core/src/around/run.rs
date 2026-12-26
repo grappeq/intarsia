@@ -22,7 +22,7 @@
 //!   flank of a pointed or a rounding one there.
 //! - **The shank** meets what stands in it over [`SHANK_SLACK`].
 //! - **The tip at the axis or past it** with the tool over the axis: the bar
-//!   is cut through.
+//!   is cut through. A step that means it says where ([`run_meaning`]).
 //! - **The holder and the spindle**: how far the tool must stick out for them to
 //!   keep off the bar, from the highest it reaches under them.
 //!
@@ -34,8 +34,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::reach::{Over, Reach};
-use super::{Body, Cutting, Stroke};
+use super::reach::{Bar, Over, Reach};
+use super::{Around, Body, Cutting, Stroke};
 use crate::axis::against_material;
 use crate::progress::{self, Stage};
 use crate::sim::{AboveFlutes, Feeding, Holder, Least, ProblemKind, SimProblem, ToolProfile, RAPID_SLACK, SHANK_SLACK};
@@ -191,10 +191,49 @@ fn raised([x, y, z]: P3, by: f64) -> P3 {
     [x, y, z + by]
 }
 
+/// The bar under a move whose places are cut only once something asks how it stands:
+/// what was not looked at in between is cut at once, and all as if one by one.
+struct Behind<'c, 'a> {
+    cutting: &'c mut Cutting<'a>,
+    body: &'c Body,
+    places: &'c [(P3, f64)],
+    /// Up to which of them it is cut, and up to which it is to be before it is asked.
+    cut: usize,
+    due: usize,
+    taken: bool,
+}
+
+impl Behind<'_, '_> {
+    fn catch_up(&mut self) -> &Cutting<'_> {
+        if self.cut < self.due {
+            self.taken = self.cutting.take(self.body, &self.places[self.cut..self.due], self.taken);
+            self.cut = self.due;
+        }
+        self.cutting
+    }
+}
+
+impl Bar for Behind<'_, '_> {
+    fn laid(&self) -> &Around {
+        self.cutting.stock()
+    }
+
+    fn stands(&mut self) -> &Around {
+        self.catch_up().stock()
+    }
+}
+
 /// Cuts the round stock with the moves of a stretch, `tools` by their numbers,
 /// on an axis that turns `turn_rate` degrees a minute at the most. With
 /// `holder`, how far each tool must stick out of it is worked out too.
 pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool>, turn_rate: f64, holder: Option<Holder>) -> Ran {
+    run_meaning(cutting, moves, tools, turn_rate, holder, None)
+}
+
+/// As [`run`], of a step that means to cut the bar down to its axis over the stretch
+/// `to_the_axis` along it: a tip at the axis or past it is no problem where the
+/// tool's middle is within that, and is one on either side of it.
+pub fn run_meaning(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool>, turn_rate: f64, holder: Option<Holder>, to_the_axis: Option<[f64; 2]>) -> Ran {
     let mut problems: Vec<SimProblem> = Vec::new();
     let mut report = |problem: SimProblem| {
         let known = |p: &SimProblem| p.line == problem.line && p.message == problem.message;
@@ -229,7 +268,7 @@ pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool
         if m.rapid {
             if let Some(over) = over {
                 for (tip, turned) in cutting.stock().stamps(&m.stroke) {
-                    let least = reach.least(cutting.stock(), over, tip, turned, running.0);
+                    let least = reach.least(&mut cutting.stock(), over, tip, turned, running.0);
                     if least > running.0 {
                         *running = (least, m.line);
                     }
@@ -260,34 +299,33 @@ pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool
         if meets || over.is_some() || may_reach_axis || !asked.is_empty() {
             let down = m.stroke.turned[0] == m.stroke.turned[1] && from[..2] == to[..2];
             let ahead = if down && tool.ahead > 1 { DOWN * tool.ahead } else { tool.ahead };
-            let mut stamps = cutting.stock().stamps(&m.stroke);
-            loop {
-                places.clear();
-                places.extend(stamps.by_ref().take(ahead));
-                if places.is_empty() {
-                    break;
-                }
-                for &(tip, turned) in &places {
+            places.clear();
+            places.extend(cutting.stock().stamps(&m.stroke));
+            let mut bar = Behind { cutting: &mut *cutting, body: &tool.whole, places: &places, cut: 0, due: 0, taken };
+            for some in places.chunks(ahead) {
+                for &(tip, turned) in some {
                     if let Some(over) = over {
-                        let least = reach.least(cutting.stock(), over, tip, turned, running.0);
+                        let least = reach.least(&mut bar, over, tip, turned, running.0);
                         if least > running.0 {
                             *running = (least, m.line);
                         }
                     }
-                    if may_reach_axis {
+                    if may_reach_axis && to_the_axis.is_none_or(|[from, to]| tip[0] < from || tip[0] > to) {
                         to_axis = tool.past_the_axis(tip, len).map(|by| by.max(to_axis.unwrap_or(0.0))).or(to_axis);
                     }
                     for (k, found) in asked.iter().zip(&mut found).filter(|(_, found)| !**found) {
                         let ask = &tool.asked[*k];
-                        *found = cutting.held(&ask.body, raised(tip, ask.up), turned).is_some();
+                        // What is not in it before the last cuts are taken is not after them.
+                        let held = |cutting: &Cutting| cutting.held(&ask.body, raised(tip, ask.up), turned).is_some();
+                        *found = held(bar.cutting) && held(bar.catch_up());
                     }
                 }
                 if meets {
-                    for &(tip, turned) in &places {
-                        taken |= cutting.stamp_at(&tool.whole, tip, turned);
-                    }
+                    bar.due += some.len();
                 }
             }
+            bar.catch_up();
+            taken = bar.taken;
             if meets {
                 reach.cut(cutting.stock(), along, radius);
             }
@@ -312,3 +350,6 @@ pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool
     leasts.sort_by_key(|least| least.tool);
     Ran { problems, feeding, leasts }
 }
+
+#[cfg(test)]
+mod as_it_was;

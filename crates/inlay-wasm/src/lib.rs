@@ -8,6 +8,7 @@ mod directions;
 mod edge_maps;
 mod faces;
 mod from_angle;
+mod from_the_list;
 mod gate;
 mod held;
 mod jaws;
@@ -15,11 +16,13 @@ mod nearest;
 mod pages;
 mod problems;
 mod reach;
+mod round_maps;
 mod scaled;
 mod seen;
 mod sides;
 mod thread_numbers;
 mod tilt;
+mod turned;
 mod views;
 
 use gate::Gate;
@@ -643,6 +646,8 @@ fn stepover_for_scallop_of(tool_json: &str, height: f64) -> Result<Option<f64>, 
 pub struct PocketPreview {
     preview: Rc<build::Preview>,
     gate: Gate,
+    /// Of a step shown out of the list: see [`from_the_list`].
+    listed: Option<from_the_list::Listed>,
 }
 
 /// The last simulated pocket and plug, kept so that checking their fit does
@@ -739,20 +744,27 @@ fn reasons(reasons: Vec<String>) -> JsError {
 impl PocketPreview {
     /// `PreviewInfo` as JSON: the G-code (as [`Gate::built`] gives it),
     /// statistics, warnings, problems (each as [`problems_json`] gives it), what the simulation found worth
-    /// checking, and the height map's dimensions.
+    /// checking, the cell the stock was cut on, mm, and the height map's dimensions. Of a
+    /// step shown out of the list, whose heights are thinned, also `fromList`, true,
+    /// `start`, where the first cell begins, `[x, y]` mm, and `against`, as the list's step
+    /// has it.
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let p = &self.preview;
         let problems = problems_json(&p.problems);
-        serde_json::json!({
+        let mut info = serde_json::json!({
             "built": self.gate.built(&p.built),
             "problems": problems,
             "checks": p.checks,
             "cell": p.map.cell,
+            "simulatedCell": p.map.cell,
             "nx": p.map.nx,
             "ny": p.map.ny,
-        })
-        .to_string()
+        });
+        if let Some(listed) = &self.listed {
+            listed.put_in(p.map.start, &mut info);
+        }
+        info.to_string()
     }
 
     /// Stock height per cell, row by row from Y = 0, each row from X = 0.
@@ -856,6 +868,7 @@ impl StockTimeline {
                     "file": step.file,
                     "problems": problems_json(&step.problems),
                     "errors": step.errors,
+                    "countsAsCut": inlay_core::build::counts_as_cut(step),
                     "warnings": step.warnings,
                     "seat": step.seat,
                     "startsAbove": step.starts_above,
@@ -1084,6 +1097,13 @@ fn preview_part_now(
         "plug" => build::Part::Plug,
         other => return Err(JsError::new(&format!("Unknown part \"{other}\"."))),
     };
+    // In a list that turns the bar in its cuts every step is shown on the stock as the
+    // list has it: a flat board of its own cannot hold what such a cut takes off.
+    if part == build::Part::Pocket {
+        if let Some(listed) = from_the_list::preview(&project, step_id) {
+            return listed.map_err(reasons);
+        }
+    }
     let parts = parts_for(&project);
     let gate = Gate::of(&project);
     // A pocket that clears only what is left, or a pocket or a contour that
@@ -1098,6 +1118,7 @@ fn preview_part_now(
                 .map(|built| PocketPreview {
                     preview: Rc::new(build::preview_built(built)),
                     gate,
+                    listed: None,
                 })
                 .map_err(reasons);
         }
@@ -1113,15 +1134,16 @@ fn preview_part_now(
         })
         .flatten();
     if standing.is_some() {
-        return build::preview_with(&project, step_id, part, standing)
+        return build::preview_standing(&project, step_id, part, standing, &parts)
             .map(|preview| PocketPreview {
                 preview: Rc::new(preview),
                 gate,
+                listed: None,
             })
             .map_err(reasons);
     }
     preview_of(&project, step_id, part, &parts)
-        .map(|preview| PocketPreview { preview, gate })
+        .map(|preview| PocketPreview { preview, gate, listed: None })
         .map_err(reasons)
 }
 
@@ -2479,13 +2501,15 @@ pub fn build_parts_lacking(project_json: &str, step_id: Option<String>) -> Resul
 /// stock as the steps before it leave it, each of them built for that. So is
 /// a facing that takes the material above the surface from the list: where
 /// it starts is read off that stock, and a step before it left unbuilt for
-/// want of its part would leave the stock other than it will be.
+/// want of its part would leave the stock other than it will be. And so is every
+/// step of a list that turns the bar in its cuts.
 fn wanted_for(project: &Project, step_id: Option<&str>) -> Vec<u32> {
     let step = step_id
         .and_then(|id| project.steps.iter().find(|s| s.id == id))
         .filter(|s| !matches!(s.task, project::Task::Pocket { rest: true, .. }))
         .filter(|s| !matches!(s.task, project::Task::Facing { above_auto: true, .. }))
-        .filter(|s| !build::stands_on_the_stock(project, s));
+        .filter(|s| !build::stands_on_the_stock(project, s))
+        .filter(|s| inlay_core::timeline::by_the_list(project, &s.id).is_none());
     match step {
         Some(step) => inlay_core::parts::wanted_by(project, step),
         None => inlay_core::parts::wanted(project),

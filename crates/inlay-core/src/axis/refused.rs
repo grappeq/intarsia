@@ -44,8 +44,10 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// is not said, or where what holds its far end is not said, contradicts itself
 /// or is a second chuck the bar is not in ([`far_end::unsaid`]), or where how
 /// its chucks' jaws reach is not said ([`jaws_words::unsaid`]): the first of
-/// these alone, in this order. None for every step of a project on the bed with
-/// no turn to an angle.
+/// these alone, in this order. After them, what refuses a step that turns the
+/// bar in its cuts, on the bed that alone, and one that cuts a part after its
+/// parting off (`build::turning_tasks`). None for every step of a project on
+/// the bed with no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
     let on_axis = project.base.held.on_axis();
@@ -65,6 +67,9 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
             return Some(FINISH.to_string());
         }
     }
+    if !on_axis && step.task.cuts_while_turning() {
+        return Some(crate::build::NEEDS_THE_AXIS.to_string());
+    }
     // The last turn above it that is not made.
     let above = project.steps[..index].iter().rev().find_map(|s| match s.task {
         Task::Turn(turn) if !takes(project, turn) && !project.is_suppressed(s) => Some(turn),
@@ -74,7 +79,7 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         (true, Some(above)) if above.origin.is_some() => MEASURED,
         (true, Some(_)) => UNDER_BY_HAND,
         (false, Some(_)) => UNDER_TO,
-        (true, None) if step.task.cuts() => return of_the_bar(project),
+        (true, None) if step.task.cuts() => return of_the_bar(project).or_else(|| crate::build::turning_refusal(project, index)),
         (_, None) => return None,
     };
     Some(why.to_string())

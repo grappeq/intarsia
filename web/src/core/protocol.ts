@@ -5,6 +5,7 @@ import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
 import type { PartName } from "../model/scaledPart";
+import type { TurnedOutline } from "./turnedOutline";
 import type { AnglePage, Attention, BarReach, BroughtUp, Built, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ReachAsk, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
@@ -48,6 +49,8 @@ export interface CoreApi {
   modelOutline(name: PartName, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { outer: Ring; holes: Ring[] }[];
   /** The triangles of a model's part as it lies in the stock: nine numbers each, mm, z up from the stock's bottom. Asked as `modelOutline` is. */
   modelMesh(name: PartName, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): Float32Array;
+  /** The outline of a turned part from the side, on the bar of `project`, asked as `modelOutline` is. Null where the core has no such call. */
+  turnedOutline(name: PartName, placed: PlacedModel, range: [number, number] | null, project: Project, part?: GivenPart): TurnedOutline | null;
   /**
    * The shapes of a model's part as it is placed, largest first, each with its heights above the stock's bottom and its key, and
    * `feature.model` the id of `placed`: its outline, which keeps its areas at flat heights, its ways through, round holes and edges.

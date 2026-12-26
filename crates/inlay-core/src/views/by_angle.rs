@@ -5,7 +5,7 @@
 //!
 //! - **The whole list is laid so, from its first stock**
 //!   ([`ByAngle::first`]), so that no stock is ever read by both readers.
-//!   `turn::has_slant` says which list it is.
+//!   `turn::laid_from_the_axis` says which list it is.
 //! - **Two frames.** Kept aside, a view counts its cells across from the axis
 //!   ([`walk::View`]). The view up is a stock's own map and lies on the page
 //!   the step is cut on, which counts from the bar's edge as it is seen:
@@ -257,7 +257,7 @@ impl Workpiece {
     /// The first stock of a list with a slant, of the bar `section`, `size`
     /// large as it first lies: laid from the axis, with its underside from the
     /// start.
-    pub(super) fn first_by_angle(section: Shape, size: [f64; 3], cell: f64, parts: bool, stride: usize) -> Workpiece {
+    pub(crate) fn first_by_angle(section: Shape, size: [f64; 3], cell: f64, parts: bool, stride: usize) -> Workpiece {
         let by = ByAngle::first(section, size, cell);
         let empty = HeightMap::on(cell, 0, 0);
         let mut stock = Workpiece { map: empty, owner: Vec::new(), cut_by: Vec::new(), bodies: Vec::new(), aside: None };

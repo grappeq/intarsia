@@ -7,7 +7,7 @@ vi.mock("../core/client", () => ({ core: {} }));
 import { cleanStatus } from "../components/fileStatus";
 import type { Project, SimProblem, StockTimeline } from "../core/types";
 import { initial, reducer } from "./store";
-import { aloneOnly, cardSays, listChecks, listFindings, listSays, type ListSays } from "./listSays";
+import { aloneOnly, cardSays, listChecks, listFindings, listSays, saysOfFile, type ListSays } from "./listSays";
 
 const rapid = (line: number): SimProblem => ({ line, message: "A rapid move goes through the stock.", kind: "rapid" });
 const shank = (line: number): SimProblem => ({ line, message: "The shank meets material.", kind: "shank" as SimProblem["kind"] });
@@ -107,5 +107,27 @@ describe("what a card says in all", () => {
     state = reducer(state, { type: "recordBuilt", projectId: tied.id, built: { b: {} }, stock: 18, begun: 1 });
     expect(state.project).not.toBe(tied);
     expect(listSays(state.timeline, state.output!.project, "b", "pocket").known).toBe(true);
+  });
+});
+
+describe("a file shown on the stock as the list has it", () => {
+  const own = { fromList: true, problems: [] as SimProblem[], checks: ["Cuts into the part."], built: { warnings: [] } };
+
+  it("is not said to be simulated alone where the stock is not worked out", () => {
+    expect(cardSays({ known: false }, { ...own, checks: [] }, project, "b", "pocket").clean?.text).toBe("Simulated without problems.");
+    expect(cardSays({ known: false }, { ...own, checks: [], fromList: undefined }, project, "b", "pocket").clean?.text).toBe("Simulated without problems, this step alone.");
+  });
+
+  it("says the list's findings are its own, each once and with no second alert", () => {
+    const said = cardSays({ known: false }, { ...own, problems: [rapid(3)] }, project, "b", "pocket");
+    expect(said.found).toBeNull();
+    expect(said.clean).toBeNull();
+    expect(said.checks).toEqual(["Cuts into the part."]);
+    expect(saysOfFile({ known: false }, { ...own, problems: [rapid(3)] })).toEqual({ known: true, problems: [rapid(3)], errors: [], checks: [] });
+  });
+
+  it("keeps what the stock, step by step, says where it is worked out", () => {
+    const says = known({ errors: ["No."] });
+    expect(saysOfFile(says, own)).toBe(says);
   });
 });

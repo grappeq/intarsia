@@ -16,6 +16,8 @@ export interface Say {
   quoted: (name: string, short?: boolean) => string;
   /** The cut into a part at the end of a side that no step named accounts for, or null. */
   unaccounted: (part: Pick<PartChecked, "end" | "tied" | "faced" | "drawn">) => Found | null;
+  /** That a step cut into the part as the bar turned, or was not looked at: a cut a side shows may be that. */
+  perhapsTurned?: boolean;
   toStep: (stepId: string) => Go | undefined;
   toEnd: Go;
 }
@@ -145,8 +147,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
       faults.push({
         key: `side${side.side}-cut`,
         tone: "check",
-        text: `${label} · Cut into, by no step known: up to ${mmShort(standing.most)} mm`,
-        title: `${seen}, the stock stands below the part${placeWords(standing.at, side.face, true, side.angle)}, deeper than any step named took it.`,
+        text: `${label} · Cut into, ${say.perhapsTurned ? "perhaps as the bar turned" : "by no step known"}: up to ${mmShort(standing.most)} mm`,
+        title: `${seen}, the stock stands below the part${placeWords(standing.at, side.face, true, side.angle)}, ${say.perhapsTurned ? "which may be what was cut while the bar turned" : "deeper than any step named took it"}.`,
         go: say.toEnd,
       });
     }

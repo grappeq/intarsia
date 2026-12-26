@@ -345,14 +345,19 @@ impl ModelMap {
     /// ([`crate::around::lines_of`]), kept by `key` among the maps: `lines`, a
     /// number for each place of `grid`, whose rows go round the bar. Seen from
     /// above it is a map of no cells.
-    pub(crate) fn of_lines(lines: Vec<f32>, grid: Grid, key: String) -> ModelMap {
+    pub(crate) fn of_lines([least, most]: [Vec<f32>; 2], grid: Grid, key: String) -> ModelMap {
         let none = Window { x0: 0, y0: 0, w: 0, h: 0 };
-        ModelMap { key, grid, window: none, top: Vec::new(), highest: Vec::new(), lowest: Vec::new(), flags: Vec::new(), under: lines, bottom: 0.0, peak: 0.0, crests: Default::default() }
+        ModelMap { key, grid, window: none, top: Vec::new(), highest: most, lowest: Vec::new(), flags: Vec::new(), under: least, bottom: 0.0, peak: 0.0, crests: Default::default() }
     }
 
-    /// The lines of a map made by [`ModelMap::of_lines`].
+    /// The lines of a map made by [`ModelMap::of_lines`]: the least of each nine.
     pub(crate) fn lines(&self) -> &[f32] {
         &self.under
+    }
+
+    /// And the most of each nine.
+    pub(crate) fn most_lines(&self) -> &[f32] {
+        &self.highest
     }
 
     /// The part as it is seen with the material lying otherwise, on the
@@ -471,7 +476,7 @@ impl ModelMap {
 
     /// How many bytes its cells take.
     pub fn bytes(&self) -> usize {
-        self.top.len() * (3 * std::mem::size_of::<f32>() + 1) + self.under.len() * std::mem::size_of::<f32>()
+        (self.top.len() + self.highest.len() + self.lowest.len() + self.under.len()) * std::mem::size_of::<f32>() + self.flags.len()
     }
 
     fn cell_at(&self, k: usize) -> Cell {

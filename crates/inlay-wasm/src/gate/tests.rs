@@ -11,6 +11,10 @@ use serde_json::{json, Value};
 
 use super::scene::{at_slants, on_axis, on_bed, CUTS, SLANT_CUTS};
 use super::*;
+
+mod held_back;
+mod turning;
+
 use crate::{export_steps_now, preview_part_now, stock_timeline_now, PocketPreview, StockTimeline};
 
 /// The calls whose answer carries a file's text: `PocketPreview.info` of
@@ -23,6 +27,10 @@ const OF_TEXT: [&str; 3] = ["PocketPreview::info", "StockTimeline::info", "expor
 /// anything a file could be made from as text, in its answer.
 const OF_NO_TEXT: &[&str] = &[
     "core_version",
+    "turned_outline",
+    "StockTimeline::round_grid",
+    "StockTimeline::round_radii",
+    "StockTimeline::round_against",
     "import_svg",
     "import_dxf",
     "project_from_file",
@@ -68,6 +76,9 @@ const OF_NO_TEXT: &[&str] = &[
     "preview_part",
     "PocketPreview::heights",
     "PocketPreview::path",
+    "PocketPreview::round_grid",
+    "PocketPreview::round_radii",
+    "PocketPreview::round_against",
     "stock_timeline",
     "StockTimeline::heights",
     "StockTimeline::owners",
@@ -267,10 +278,10 @@ fn no_text_of_a_file_that_cuts_while_the_bar_turns_is_handed_out() {
         let of: Project = serde_json::from_value(project).unwrap();
         // PocketPreview::info.
         for id in cuts {
-            let PocketPreview { preview, gate } = preview_part_now(&text, id, "pocket").ok().unwrap();
+            let PocketPreview { preview, gate, .. } = preview_part_now(&text, id, "pocket").ok().unwrap();
             let mut preview = (*preview).clone();
             turning(&mut preview.built);
-            let preview = PocketPreview { preview: Rc::new(preview), gate };
+            let preview = PocketPreview { preview: Rc::new(preview), gate, listed: None };
             let info = preview.info();
             held_back(&parsed(&info)["built"], id);
             assert!(!moves.iter().any(|line| info.contains(line.as_str())), "{id}");

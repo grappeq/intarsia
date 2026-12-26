@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 30 and the tool library format at version 4. They may still change until the
+is at version 31 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,13 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 30** is the current one: a step may finish a part's slopes and curves with a ball end
+**Version 31** is the current one. A step may turn the bar while it cuts: a lathe profile
+(`task.type` `lathe`) or a parting off (`part_off`), see their `task` below. Nothing in an older
+file changes. The version is raised so that an older app says the file is from a newer version
+("This file was written by a newer version of the app (format 31; this version reads up to
+30)."), in place of stopping on a type of step it does not know.
+
+Version 30: a step may finish a part's slopes and curves with a ball end
 mill (`task` `finish`). Nothing in an older file changes: it holds no such step. The version is
 raised so that an older app says the file is from a newer one.
 
@@ -1073,7 +1079,8 @@ Lengths other than heights are at most 100000.
 ### Step
 
 One inlay (a pocket and its matching plug or insert), one plain operation on the stock
-(a pocket, a facing, a contour, a chamfer, a drilling, a thread, finishing to the model or locating holes), or one thing done by hand (a glue-up,
+(a pocket, a facing, a contour, a chamfer, a drilling, a thread, finishing to the model or locating holes), one cut made while the bar turns
+on the 4th axis (a lathe profile, a parting off), or one thing done by hand (a glue-up,
 a sawing, a turn). What
 it is and its numbers are its `task`. The order of the steps is the order the stock goes
 through them.
@@ -1271,6 +1278,38 @@ seconds on a line of its own, and goes back to 0.5 mm above where it stopped. Th
 no higher than the surface, or an end mill's more than its `fluteLength` below the
 surface. In the simulation a drill is its cylinder with a cone of its
 `tipAngle` for a point.
+
+`task` for a lathe profile: a part's outline turned with flat end mills, roughed and finished,
+while the bar turns. Since version 31. The step holds no shapes (`regionIds` is empty): it names
+its part. Lengths along the bar count from the part's low end, the one towards the chuck.
+
+| Field | Meaning |
+|---|---|
+| `type` | `lathe` |
+| `model` | The id of the placed part among the design's `models`. |
+| `from`, `to` | Where the stretch turned begins and ends, mm from the part's low end, 0 to 100000. Each may be missing, and is not written then: the part's own end. A stretch that does not end further along than it begins, or goes past the part, is read and refused where the step is built. |
+| `clearingToolIds` | Flat end mills, in the order they are used: each cuts only what those before it left. Default empty, which gives no file. |
+| `allowance` | What the roughing leaves for the finish, on radii and on shoulders, mm, 0 to 2. Default 0.2. |
+| `ridge` | The most the finish leaves standing on a cone or a dome, mm, 0.005 to 0.5. Default 0.02. |
+| `neck` | How thick the bar is left at the part's far end where something holds it there (`base.tailstock`), mm across, 0.5 to 50. Default 2. |
+
+`task` for a parting off: the slot that cuts a part off the bar at its low end, the bar turning.
+Since version 31. It holds no shapes either.
+
+| Field | Meaning |
+|---|---|
+| `type` | `part_off` |
+| `model` | The id of the placed part, as for a lathe profile. |
+| `toolId` | A flat end mill, or `null` when not chosen yet. |
+| `neck` | How thick the bar is left at the part's end face, mm across: 0.5 to 50, or 0, which cuts right through and is refused where nothing holds the bar's far end. Default 2. |
+
+A number outside these ranges is refused as the file is read, in words. Speeds and depths come
+from each mill's cutting row, and `rowProfiles` and `cutOverrides` apply as to any step. Of the
+step's `setup` only `safeHeight` and `plungeClearance` touch a cut made while the bar turns.
+Both need the stock held on the 4th axis: with it on the bed the file is read and the step is
+refused. A list that holds one of them not suppressed is laid from the axis from its first
+stock, every step of it: what is left between sides, what still joins and the tabs held are not
+worked out for it.
 
 `task` for a thread: a screw thread milled with a thread mill in a hole at the centre of each
 region, the hole drilled before. Since version 20. Every field is written.
@@ -1663,8 +1702,9 @@ holes (not suppressed) say in their header that the stock lies on their pins.
 
 The files of a bar on the 4th axis turn it with `G0 A90.000`, alone on its line, at the
 height of travel. The core can also write and read a cut that turns the bar as it goes.
-**No step makes one yet, and a file that holds one is not given out.** It changes neither the
-project file nor the tool library.
+**A lathe profile and parting off make such files, and a file that holds such a cut is not
+given out** until one has been tried on the machine. The cut changes neither the project file
+nor the tool library.
 
 - **The cut** is a `G1` with an A, beside X, Y, Z or alone. The words stand in the order X, Y,
   Z, A, F, each only if it changes, A on every cut that turns the bar. X, Y, Z and A have three
