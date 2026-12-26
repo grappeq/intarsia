@@ -412,3 +412,14 @@ test("nextest.toml: every test it names is a test function in crates/", () => {
     .join("\n");
   for (const name of named) assert.equal(rust.split(`fn ${name}()`).length - 1, 1, name);
 });
+
+test("runLanes: a failed step says when a test ran out of time, and says nothing of it for a wrong answer or a pass", async () => {
+  const outputs = {
+    late: { ok: false, output: "Error: Test timed out in 30000ms.\n" },
+    hook: { ok: false, output: "Error: Hook timed out in 10000ms.\n" },
+    wrong: { ok: false, output: "AssertionError: expected 1 to be 2\n" },
+    named: { ok: true, output: "✓ says Test timed out in 30000ms.\n" },
+  };
+  const results = await runLanes([Object.keys(outputs).map((name) => ({ name }))], { run: async (step) => outputs[step.name], have: () => ({ node_modules: true, wasm: true }), upToDate: () => null });
+  assert.deepEqual(results.map((r) => /ran out of time/.test(r.note ?? "")), [true, true, false, false]);
+});

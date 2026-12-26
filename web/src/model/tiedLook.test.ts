@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, Ring } from "../core/types";
 import { deltaE } from "../util/colour";
 import coreValues from "../core/core-values.json";
-import { capLooks, edgeLineStyle, edgeSpot, givesWay, givingWay, kindOf, markColour, MARK_APART, pickedColour, plainEdgeRefused, pointedColour, type Look, insidePoint, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, rimLooks, shapeHidden, shapeLook, shapeTop, stepCutsShape, taggedShapes, tagHot, tagSpot, tagsOf, takesPlainEdges, tiedClass } from "./tiedLook";
+import { counted } from "../util/counted";
+import { capLooks, edgeLineStyle, edgeSpot, givesWay, givingWay, kindOf, markColour, MARK_APART, pickedColour, plainEdgeRefused, pointedColour, type Look, insidePoint, MOST_POINTS, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, rimLooks, shapeHidden, shapeLook, shapeTop, stepCutsShape, taggedShapes, tagHot, tagSpot, tagsOf, takesPlainEdges, tiedClass } from "./tiedLook";
 
 const circle = (cx: number, cy: number, r: number): Ring => Array.from({ length: 48 }, (_, k) => [cx + r * Math.cos((k * Math.PI) / 24), cy + r * Math.sin((k * Math.PI) / 24)]);
 const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -112,11 +113,13 @@ describe("what is left as it was", () => {
     for (const stock of ["", "tan", "#12", "rgb(1,2,3)", "#zzzzzz"]) expect(partColour(PART_GREY.light, stock), stock).toBe(PART_GREY.light);
   });
 
-  it("works a tag's place for a ring of many thousand points in a moment, and for a long one without overflowing the stack", () => {
+  it("works a tag's place for a ring of many thousand points from a few of them, and for a long one without overflowing the stack", () => {
     const ring: Ring = Array.from({ length: 200000 }, (_, k) => [50 + 40 * Math.cos((k * 2 * Math.PI) / 200000), 50 + 40 * Math.sin((k * 2 * Math.PI) / 200000)]);
-    const began = Date.now();
-    const spot = insidePoint({ outer: ring });
-    expect(Date.now() - began).toBeLessThan(1500);
+    const count = { reads: 0, most: 2 * MOST_POINTS };
+    const spot = insidePoint({ outer: counted(ring, count) });
+    // The ring is thinned first: its own points are read for that and no more, however many places are then tried.
+    expect(count.reads).toBeGreaterThan(0);
+    expect(count.reads).toBeLessThanOrEqual(2 * MOST_POINTS);
     expect(spot.room).toBeGreaterThan(35);
   });
 

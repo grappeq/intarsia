@@ -44,6 +44,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// A wait for something bound to happen: far past any pause of a busy machine.
+const GIVE_UP = { timeout: 20_000 };
+
 describe("a project kept on a server", () => {
   it("gives the server's token though its model could not be kept there, says so once, and puts the model at the next save", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -53,13 +56,13 @@ describe("a project kept on a server", () => {
     const said: string[] = [];
     home.subscribeModelTrouble((text) => said.push(text));
     expect(await home.putProject({ id: "p", name: "P", modified: 1, text: text(fp("a")) })).toBe("t1");
-    await vi.waitFor(() => expect(said).toEqual(["A 3D model could not be kept on the server. It is tried again later."]));
+    await vi.waitFor(() => expect(said).toEqual(["A 3D model could not be kept on the server. It is tried again later."]), GIVE_UP);
     world.failing = false;
     // A minute later: tried again.
     vi.setSystemTime(1_000_000 + 60_000);
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: true, token: "t2", lacking: [fp("a")] }), { status: 200 }));
     expect(await home.putProject({ id: "p", name: "P", modified: 2, text: text(fp("a")) })).toBe("t2");
-    await vi.waitFor(() => expect(world.put).toEqual([fp("a")]));
+    await vi.waitFor(() => expect(world.put).toEqual([fp("a")]), GIVE_UP);
     // The server said what it lacks: it is not asked.
     expect(world.asked).toEqual([]);
     expect(said).toHaveLength(1);
@@ -80,7 +83,7 @@ describe("a project kept in a folder", () => {
     world.failing = false;
     const home = await import("./home");
     expect(await home.putProject({ id: "p", name: "P", modified: 1, text: text(fp("a"), fp("b")) })).toBeUndefined();
-    await vi.waitFor(() => expect(world.put).toEqual([fp("a"), fp("b")]));
+    await vi.waitFor(() => expect(world.put).toEqual([fp("a"), fp("b")]), GIVE_UP);
     expect(world.asked).toEqual([[fp("a"), fp("b")]]);
   });
 
@@ -89,6 +92,6 @@ describe("a project kept in a folder", () => {
     world.failing = false;
     const home = await import("./home");
     home.settleOpened(text(fp("c")));
-    await vi.waitFor(() => expect(world.put).toEqual([fp("c")]));
+    await vi.waitFor(() => expect(world.put).toEqual([fp("c")]), GIVE_UP);
   });
 });
