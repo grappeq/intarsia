@@ -297,6 +297,29 @@ fn a_facing_of_a_glued_backer_over_the_part_names_0() {
     }
 }
 
+/// The same gap, uncovered by a saw before the facing: no step is known for it
+/// after the saw, and the facing does not make it one that is as drawn.
+#[test]
+fn a_gap_a_saw_uncovered_is_shown_after_a_facing_as_before_it() {
+    let part = prism(&circle(10.0, 10.0, 10.0, 8), THICK);
+    let shapes = vec![rect(5.0, 5.0, 35.0, 25.0), rect(40.0, 5.0, 55.0, 35.0)];
+    let glue = crate::turn::tests::step("glue", Vec::new(), Task::Glue { inlay_id: "j".into() });
+    let saw = crate::turn::tests::step("saw", Vec::new(), Task::Saw { inlay_id: "j".into(), leave: 0.5 });
+    let steps = vec![crate::build::tests::backer_project().steps[0].clone(), glue, saw, facing("f", 0.5)];
+    let (mut p, maps) = holding(&[(placed(1, "high", &part, 17.0, [18.0, 8.0]), part)], shapes, steps);
+    let Task::Facing { above, above_auto, depth, .. } = facing_of(&mut p, "f") else { panic!() };
+    (*above, *above_auto, *depth) = (0.0, true, 0.0);
+    let t = run(&p, &maps);
+    assert!(said(&t, "f").is_empty());
+    let gap = |at: usize| {
+        let shown = &t.snapshots[at];
+        let cuts = shown.against.iter().zip(&shown.against_kinds).filter(|(d, _)| **d < 0.0);
+        cuts.map(|(_, k)| k & (against::THIN_DRAWN | against::THIN_TIED)).collect::<Vec<_>>()
+    };
+    assert!(!gap(3).is_empty() && gap(3).iter().all(|k| *k == 0), "{:?}", gap(3));
+    assert_eq!(gap(4), gap(3));
+}
+
 #[test]
 fn no_depth_is_named_where_none_can_be_typed() {
     let none = |steps: Vec<Step>, part: (PlacedModel, Vec<Triangle>), why: &str| {

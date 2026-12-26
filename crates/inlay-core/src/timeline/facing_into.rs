@@ -73,6 +73,17 @@ pub(super) fn opened(z: f32, floor: f32) -> bool {
     z < floor - 1e-3
 }
 
+/// Whether a facing down to `floor` opened the hollow at cell `at` of the stock,
+/// `nx` cells to a row: it stands lower there than the tool went, and higher
+/// `before`, by the smallest difference said. Where a saw had the hollow open
+/// already it is as it was, not the facing's doing.
+pub(super) fn opened_by_it(before: &[f32], map: &ModelMap, stock: &HeightMap, at: usize, floor: f32, smallest: f64) -> bool {
+    let (window, z) = (map.window(), stock.z[at]);
+    let (ix, iy) = (at % stock.nx, at / stock.nx);
+    let stood = before[(iy - window.y0) * window.w + ix - window.x0];
+    opened(z, floor) && stood - z >= smallest as f32 - 1e-3
+}
+
 /// The stock over a part before a facing whose tool goes down to `floor`, as
 /// `against::check_part` takes it, `stock` the stock after it: where that
 /// stands below the floor, lowered by as much, so that what the facing is

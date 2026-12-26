@@ -1712,7 +1712,7 @@ impl Pass<'_> {
             let nx = stock.nx;
             let floors = sides.asked(now, &asked, *model);
             let own = floor.map(|floor| facing_into::as_faced(before, stock, map, &floors, floor));
-            let before = own.as_ref().unwrap_or(before);
+            let (stood, before) = (before, own.as_ref().unwrap_or(before));
             // After a cut standing on an edge the stock read from a face is up to a cell fuller where
             // that cut shows, and blind to it inside: that cut is held from its edge
             // (`between::edge_maps`), or named as not checked (`between::end`, `notCheckedOn`).
@@ -1724,7 +1724,7 @@ impl Pass<'_> {
                     if *mark != against::CUT_BY_TIED {
                         *mark = by.mark();
                     }
-                } else if cut && *mark == 0 && floor.is_some_and(|floor| facing_into::opened(stock.z[at], floor)) {
+                } else if cut && *mark == 0 && floor.is_some_and(|floor| facing_into::opened_by_it(stood, map, stock, at, floor, smallest)) {
                     // Opened by a facing, not cut by it: what an inlay left beside its plug.
                     *mark = against::CUT_BY_DRAWN;
                 } else if !cut {
