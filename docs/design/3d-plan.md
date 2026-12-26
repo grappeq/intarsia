@@ -478,8 +478,23 @@ The first eight are decided; the rest are not.
      [Stage 5 in slices](#stage-5-in-slices)).
 10. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of
     its own. For a ball, dropping it onto triangles is exact and a known method
-    ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
-    two are measured.
+    ([OpenCAMLib](https://github.com/aewallin/opencamlib)). Decided on 2026-12-26 by
+    measurement: on the triangles (`finish/kernel.rs`). Measured on a hill, a dome and a
+    wave of 100 by 100 mm, with balls of 1, 3 and 6 mm radius, on a computer busy with
+    other builds, so the times are good only for holding one against the other:
+
+    | | Triangles, 51,200 | Triangles, 500,000 | Map, cells of 0.1 mm | Map, cells of 0.02 mm |
+    |---|---|---|---|---|
+    | To build | under 0.1 s | 0.3 to 0.6 s | 0.3 to 2.5 s | 5 to 31 s |
+    | Memory | 5 MB | 51 MB | 4 MB | 100 MB |
+    | A million questions | 3 to 21 s | 9 to 102 s | 4 to 327 s | 59 to 5,300 s |
+    | Too high by, at most | rounding, 1e-14 mm | rounding, 1e-14 mm | 0.04 mm on the hill, 0.28 on the wave, 1.8 at the dome's upright rim | 0.008, 0.06 and 0.45 mm |
+
+    A map's error is as its cell, so one true to 0.01 mm on a steep face needs cells of a
+    few thousandths. The map was asked cell by cell, with nothing to skip cells by: that
+    would make it quicker and no truer. A million straight moves of 0.1 mm, each asked
+    exactly over its whole length, took the triangles 7 to 214 s. The kernel asks with a
+    ball a millionth of a millimetre larger than the one given, so as never to be too low.
 11. **A bull-nose end mill**, the usual tool for a floor's fillet: a tool kind the app
     does not have. Not planned. To decide when floor fillets are cut.
 
@@ -2177,8 +2192,8 @@ with a bar on the 4th axis it waits, with a line that says so.
 - **The kernel** (`finish/kernel.rs`). A placed part in, and one question answered: with
   the ball's axis at (x, y), how low may its tip go before it touches the part, and what
   does it touch there (which triangles, and the way the surface faces). It knows nothing
-  of the stock, the step or how the material is held. Triangles or a height map: decision
-  10, by measurement. Everything after it asks through that one function.
+  of the stock, the step or how the material is held. It works on the triangles, as
+  measured for decision 10. Everything after it asks through that one function.
 - **What is gone over** is told by what the ball touches, not by where its axis is: a
   place counts where the ball touches a sloped or curved triangle of the step's shapes.
   So a pass ends where the ball first touches the floor at a slope's foot, or a wall, and
@@ -2339,7 +2354,7 @@ interpreter and the simulation.
 - [x] A hole right through the part: floor, and what is selected says how deep
 - [x] How a step tied to the model is written (stage 3), and how "to the model" is
       written in a pocket (stage 5): `fromModel`, and `fromModel.toModel`
-- [ ] The kernel for finishing
+- [x] The kernel for finishing: on the triangles
 - [ ] A bull-nose end mill
 
 ### 0. A trial
@@ -2656,7 +2671,7 @@ The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball 
 - [ ] A finishing file's simulation measured: time and memory
 - [ ] The simulation changed as that asks: cells under the move only, a ball's lowest
       point, moves not kept several times
-- [ ] The kernel chosen by measurement, and kept behind one function
+- [x] The kernel chosen by measurement, and kept behind one function
 - [ ] The operation, inside shapes: parallel passes along X or Y where the surface is
       shallow
 - [ ] Passes along the levels where it is steep

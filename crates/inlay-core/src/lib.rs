@@ -14,6 +14,7 @@ pub mod export;
 pub mod features;
 pub mod feeds;
 pub mod file;
+pub mod finish;
 pub mod gcode;
 pub mod geom;
 pub mod heights;
