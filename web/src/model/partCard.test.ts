@@ -120,7 +120,7 @@ describe("a part that is checked", () => {
   it("says wood on sloped or curved faces short, and what cuts it on hover", () => {
     const c = card({ end: { left: null, leftSloped: found(2), cutInto: null } });
     expect(texts(c)).toEqual(["Material left on slopes: up to 2.0 mm"]);
-    expect(lines(c)[0].title).toContain("A pocket down to the part cuts it, as stairs, held to the slope or on the outline.");
+    expect(lines(c)[0].title).toContain("A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.");
     expect(lines(c)[0].title).not.toContain("later");
     expect(lines(c)[0].go).toEqual({ to: "stock", at: 3, colours: true });
   });

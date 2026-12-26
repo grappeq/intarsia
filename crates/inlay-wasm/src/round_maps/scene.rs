@@ -47,7 +47,7 @@ pub(crate) fn part_off() -> Value {
 
 /// The bar with the part in it and `steps`.
 pub(crate) fn turned(steps: Vec<Value>) -> Value {
-    let text = include_str!("../../../inlay-core/tests/fixtures/project-v30-turning.json");
+    let text = include_str!("../../../inlay-core/tests/fixtures/project-v31-turning.json");
     let mut project = serde_json::to_value(inlay_core::project::project_from_file_json(text).unwrap()).unwrap();
     project["steps"] = json!(steps);
     project["base"]["thickness"] = json!(14.0);

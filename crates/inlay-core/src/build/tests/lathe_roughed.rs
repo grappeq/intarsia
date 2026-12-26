@@ -530,7 +530,7 @@ fn through_the_list_nothing_is_wrong() {
     let t = timeline_given(p, &mut Cache::default(), Some(&maps), &scene.parts).unwrap();
     let went = &t.steps[1];
     assert!(went.errors.is_empty() && went.problems.is_empty(), "{:?} {:?}", went.errors, went.problems);
-    assert_eq!(went.against[0].cut_round, None);
+    assert_eq!(went.against[0].round.cut_round, None);
     assert!(went.warnings.is_empty(), "{:?}", went.warnings);
     assert!(t.files.iter().all(|file| file.complete && file.errors.is_empty()), "{:?}", t.files[0].errors);
     // Of the slowest cut the joined file says as much as the step's.

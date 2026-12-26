@@ -40,6 +40,15 @@ export function aboutTime(minutes: number): string {
 }
 
 /**
+ * Whether the time of a file that holds steps of these kinds is to be said to be an estimate: one that finishes to the model,
+ * whose many short moves the machine slows down on by an amount not yet measured.
+ */
+export const timeIsEstimate = (types: readonly string[]): boolean => types.includes("finish");
+
+/** What follows such a time. */
+export const ESTIMATE = ", an estimate";
+
+/**
  * The stock a single step's file is said to be cut from: the built one, but at a slant the size the core says of the step's side
  * (`said`, from `stepSides`), as the list's heading has it, and without one the bar's own sizes.
  */
@@ -64,12 +73,13 @@ const two = (v: number) => String(Math.round(v * 100) / 100);
  * 3 min, plus loading the tool · T1 Ø3 drill`. With more than one tool,
  * each is given its time; a file that cuts past the board's bottom says how far.
  */
-export function fileFacts(stock: Built["stock"], stats: BuildStats, roundBar = false): string {
+export function fileFacts(stock: Built["stock"], stats: BuildStats, roundBar = false, estimate = false): string {
   const changes = stats.toolChanges === 1 ? "loading the tool" : `${stats.toolChanges} tool changes`;
+  const said = estimate ? ESTIMATE + "," : ",";
   const time =
     stats.toolChangeMinutes > 0
-      ? `${aboutTime(stats.minutes + stats.toolChangeMinutes)}, with ${changes}`
-      : `${aboutTime(stats.minutes)}, plus ${changes}`;
+      ? `${aboutTime(stats.minutes + stats.toolChangeMinutes)}${said} with ${changes}`
+      : `${aboutTime(stats.minutes)}${said} plus ${changes}`;
   const many = stats.perTool.length > 1;
   const tools = stats.perTool.map((t) => `T${t.number} ${t.name}${many ? ` (${formatMinutes(t.minutes)})` : ""}`).join(", ");
   const through = stock.through > 0 ? `cuts ${two(stock.through)} mm past the bottom` : "";

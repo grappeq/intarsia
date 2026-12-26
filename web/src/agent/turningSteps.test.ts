@@ -6,7 +6,7 @@ import { STEP_TYPES, turningBuiltSaid, turningChecked } from "./turningSteps";
 describe("the steps that turn the bar as they cut", () => {
   it("have a name and are among the types an agent adds", () => {
     expect([STEP_LABELS.lathe, STEP_LABELS.part_off]).toEqual(["Lathe profile", "Part off"]);
-    expect(STEP_TYPES).toEqual(["vcarve", "flat", "pocket", "facing", "contour", "chamfer", "drill", "thread", "glue", "saw", "turn", "lathe", "part_off"]);
+    expect(STEP_TYPES).toEqual(["vcarve", "flat", "pocket", "facing", "contour", "chamfer", "drill", "thread", "finish", "glue", "saw", "turn", "lathe", "part_off"]);
   });
 
   it("name their mills", () => {

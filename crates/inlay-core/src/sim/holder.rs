@@ -193,6 +193,20 @@ impl Holding {
         for by in y0 / BLOCK..y1.div_ceil(BLOCK) {
             for bx in x0 / BLOCK..x1.div_ceil(BLOCK) {
                 let block = by * self.blocks_x + bx;
+                // A block not looked at since it was cut stands no higher
+                // than it did.
+                if self.tops[block] as f64 <= most + lowest - CLEARANCE {
+                    continue;
+                }
+                // Its cells ask nothing where none is within reach, nor
+                // where only the spindle is over them and stays clear.
+                let near = nearest_to_block(map, [bx, by], from, to);
+                if near > reach {
+                    continue;
+                }
+                if near > r && spindle.is_some_and(|(height, _)| self.tops[block] as f64 - lowest + CLEARANCE - height <= most) {
+                    continue;
+                }
                 self.refresh(map, block);
                 if self.tops[block] as f64 <= most + lowest - CLEARANCE {
                     continue;
@@ -234,6 +248,21 @@ impl Holding {
     }
 }
 
+/// No more than the nearest the axis comes, on the move `from` -> `to`, to
+/// the middle of any cell of a block: from the block's middle, less how far
+/// the block reaches from there, and a hair.
+fn nearest_to_block(map: &HeightMap, block: [usize; 2], from: P3, to: P3) -> f64 {
+    let middle = [0, 1].map(|k| map.start[k] + (block[k] * BLOCK) as f64 * map.cell + BLOCK as f64 / 2.0 * map.cell);
+    let along = [to[0] - from[0], to[1] - from[1]];
+    let off = [from[0] - middle[0], from[1] - middle[1]];
+    let a = along[0] * along[0] + along[1] * along[1];
+    let t = if a > 0.0 { (-(off[0] * along[0] + off[1] * along[1]) / a).clamp(0.0, 1.0) } else { 0.0 };
+    let away = (off[0] + t * along[0]).hypot(off[1] + t * along[1]);
+    away - (BLOCK - 1) as f64 / 2.0 * map.cell * std::f64::consts::SQRT_2 - 1e-6
+}
+
+#[cfg(test)]
+mod as_before;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,7 +525,7 @@ mod tests {
         // within the arc tolerance of the circle, a tenth of the margin of
         // the finest map or less.
         let text = "G90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\nG0 X50.000 Y20.000\nG0 Z5.000\nG1 Z-1.000 F90\nG3 X30.000 Y40.000 I-20.000 J0.000 F600\nG0 Z5.000\nM5\nG28\nM30\n";
-        let arc: Vec<_> = interpret(text).unwrap().segments.into_iter().filter(|s| s.line == 10).collect();
+        let arc: Vec<_> = interpret(text).unwrap().segments.iter().filter(|s| s.line == 10).cloned().collect();
         assert!(arc.len() > 10);
         for s in &arc {
             let middle = [(s.from[0] + s.to[0]) / 2.0 - 30.0, (s.from[1] + s.to[1]) / 2.0 - 20.0];

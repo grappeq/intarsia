@@ -11,7 +11,7 @@
 //!   to how it stands after. The check on the view up then says what the stock
 //!   holds, and not that the step cut it: no cut is checked twice. So the marks
 //!   of who cut beside a view know nothing of such a step; it is named by its
-//!   own [`Against::cut_round`] and by what it says, and the worst such cut is
+//!   own [`TookRound::cut_round`] and by what it says, and the worst such cut is
 //!   beside the worst of the others at the end of the list ([`WorstRound`]).
 //! - **What it cut into a part it says in words**, drawn as well as tied to the
 //!   model: its place is on no page of the bar.
@@ -162,14 +162,14 @@ impl Pass<'_> {
             let Some(part) = self.sides.round(*model) else {
                 went.warnings.push(not_checked(name));
                 if let Some(against) = went.against.iter_mut().find(|against| against.model == *model) {
-                    against.not_checked_round = true;
+                    against.round.not_checked_round = true;
                 }
                 continue;
             };
             let Some(cut) = around::cut_into(part.lines(), &before, after.stock(), self.smallest) else { continue };
             went.warnings.push(cut.said(name));
             if let Some(against) = went.against.iter_mut().find(|against| against.model == *model) {
-                against.cut_round = Some(cut);
+                against.round.cut_round = Some(cut);
             }
         }
     }
@@ -194,6 +194,18 @@ impl Pass<'_> {
         let parts = (!self.checked.is_empty()).then_some(&parts[..]);
         Some(Rc::new(Shown::of(self.stock.round_stock()?.stock(), parts, self.smallest)))
     }
+}
+
+/// What a step that turned the bar in its cuts took of a part.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TookRound {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_round: Option<CutRound>,
+    /// Its cuts were not held against the part, whose lines round the bar are not at
+    /// hand: that nothing is said here is no word that it took nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_checked_round: bool,
 }
 
 /// The worst cut into a part while the bar turned by a step tied to the model,
@@ -231,7 +243,7 @@ impl WorstRound {
     pub(super) fn of(steps: &[StepRun], model: u32) -> WorstRound {
         let worst = |tied: bool| {
             let cuts = steps.iter().filter(|went| went.cuts() && went.tied == tied).filter_map(|went| {
-                let cut = went.against.iter().find(|a| a.model == model)?.cut_round?;
+                let cut = went.against.iter().find(|a| a.model == model)?.round.cut_round?;
                 Some(RoundBy { cut, step_id: went.step_id.clone() })
             });
             cuts.reduce(|most, one| if one.cut.most > most.cut.most { one } else { most })

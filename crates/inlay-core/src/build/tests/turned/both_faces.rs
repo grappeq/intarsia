@@ -44,7 +44,7 @@ fn sized(size: Size) -> [f64; 2] {
 
 /// The part placed at `at`, `lift` off the bottom, standing on its own
 /// bottom, unturned.
-fn placed(part: &[Triangle], at: [f64; 2], lift: f64) -> PlacedModel {
+pub(in crate::build::tests) fn placed(part: &[Triangle], at: [f64; 2], lift: f64) -> PlacedModel {
     let placing = PlacedModel {
         id: 1,
         fingerprint: "2".repeat(64),
@@ -65,7 +65,7 @@ fn placed(part: &[Triangle], at: [f64; 2], lift: f64) -> PlacedModel {
 /// `placing` says, its shapes seen from the face first up and from the face
 /// first underneath in the drawing, ids from 100, and no steps; with the ids
 /// of the outline seen from each face.
-fn with_both_faces(part: &[Triangle], placing: &PlacedModel, size: Size) -> (Project, [u32; 2], Vec<(u32, Found)>) {
+pub(in crate::build::tests) fn with_both_faces(part: &[Triangle], placing: &PlacedModel, size: Size) -> (Project, [u32; 2], Vec<(u32, Found)>) {
     let mut p = crate::build::tests::project();
     p.base.thickness = T;
     let [w, h] = sized(size);
@@ -105,14 +105,14 @@ fn with_both_faces(part: &[Triangle], placing: &PlacedModel, size: Size) -> (Pro
 
 /// A pocket tied to the part on `shapes`, every level, the tool kept within
 /// the outline.
-fn tied(id: &str, shapes: Vec<u32>) -> Step {
+pub(in crate::build::tests) fn tied(id: &str, shapes: Vec<u32>) -> Step {
     let mut step = super::super::tied_pocket_contour::tied_pocket(id, shapes, &["t-endmill"]);
     step.from_model.as_mut().unwrap().margin = 0.0;
     step
 }
 
 /// The turns of `over`, ids `t` and `u`.
-fn turns(over: Over) -> Vec<Step> {
+pub(in crate::build::tests) fn turns(over: Over) -> Vec<Step> {
     let template = crate::build::tests::project().steps[0].clone();
     over.axes()
         .iter()
@@ -122,7 +122,7 @@ fn turns(over: Over) -> Vec<Step> {
 }
 
 /// The map of the part on the project's grid, and the part at hand.
-fn checked(p: &Project, part: &[Triangle]) -> (Maps, Parts) {
+pub(in crate::build::tests) fn checked(p: &Project, part: &[Triangle]) -> (Maps, Parts) {
     let placing = &p.design.as_ref().unwrap().models[0];
     let mut maps = Maps::default();
     maps.keep(ModelMap::new(part, placing, Grid::of(p).unwrap(), p.base.thickness).unwrap()).unwrap();

@@ -22,7 +22,7 @@ fn a_part_of(radius: f64, deep: Option<f64>) {
         None => assert!(cut_round(&t).is_none() && said(&t).is_empty(), "{:?}", cut_round(&t)),
     }
     // The step at a fixed angle is checked as it was, and says nothing.
-    assert!(step_of(&t, "f").against[0].cut_round.is_none());
+    assert!(step_of(&t, "f").against[0].round.cut_round.is_none());
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn the_worst_cut_while_turning_is_in_the_summary_of_the_part() {
     assert_eq!(of(&steps), WorstRound { tied_round: Some(by.clone()), ..WorstRound::default() });
     let mut deeper = steps[3].clone();
     deeper.step_id = "deeper".into();
-    deeper.against[0].cut_round = Some(CutRound { most: by.cut.most + 0.1, ..by.cut });
+    deeper.against[0].round.cut_round = Some(CutRound { most: by.cut.most + 0.1, ..by.cut });
     let same = StepRun { step_id: "same".into(), ..steps[3].clone() };
     steps.extend([deeper, same]);
     assert_eq!(of(&steps).tied_round.unwrap().step_id, "deeper");
@@ -172,7 +172,7 @@ fn a_part_with_no_lines_at_hand_is_named_as_not_checked() {
     assert!(step_of(&t, TURNED).warnings.iter().any(|w| w == not) && cut_round(&t).is_none());
     assert!(t.steps[3].against[0].held.cut_into.unwrap().most > 0.49);
     // On the step's line for the part and in the part's summary, as the page has them.
-    let marked: Vec<bool> = t.steps.iter().map(|went| went.against[0].not_checked_round).collect();
+    let marked: Vec<bool> = t.steps.iter().map(|went| went.against[0].round.not_checked_round).collect();
     assert_eq!(marked, [false, false, false, true]);
     let page = serde_json::to_value((&t.steps[3].against[0], &t.steps[1].against[0], &t.models[0])).unwrap();
     assert_eq!((&page[0]["notCheckedRound"], page[1].get("notCheckedRound")), (&true.into(), None));

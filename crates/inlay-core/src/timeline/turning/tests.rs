@@ -168,5 +168,5 @@ pub(super) fn with_part(mut p: Project, part: &[Triangle]) -> (Project, Maps) {
 }
 
 pub(super) fn cut_round(t: &Timeline) -> Option<CutRound> {
-    step_of(t, TURNED).against[0].cut_round
+    step_of(t, TURNED).against[0].round.cut_round
 }

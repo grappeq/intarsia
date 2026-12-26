@@ -384,7 +384,7 @@ fn one_list(far: Far, neck: f64) {
     let t = timeline_given(p, &mut Cache::default(), Some(&maps), &scene.parts).unwrap();
     for went in &t.steps {
         assert!(went.errors.is_empty() && went.problems.is_empty(), "{}: {:?} {:?}", went.step_id, went.errors, went.problems);
-        assert!(went.against.iter().all(|against| against.cut_round.is_none()), "{}: {:?}", went.step_id, went.against);
+        assert!(went.against.iter().all(|against| against.round.cut_round.is_none()), "{}: {:?}", went.step_id, went.against);
     }
     assert!(t.files.len() == 1 && t.files[0].complete && t.files[0].errors.is_empty(), "{:?}", t.files.iter().map(|f| &f.errors).collect::<Vec<_>>());
     let file = t.files[0].built.as_ref().unwrap();

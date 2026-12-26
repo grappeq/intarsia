@@ -126,7 +126,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `defaults_get` | The toolpath defaults a new step starts with, the app's own, and the project's setup with the steps of old files that are cut with it, to read |
 | `defaults_set` | The toolpath defaults changed, or put back to the app's own, once the user allows it |
 | `project_setup_set` | The project's setup changed: what steps with no setup of their own are cut with |
-| `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand (glue-up, sawing off, turn over); `task` and `setup` set what a step cuts and how |
+| `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations (among them finishing a 3D part's slopes and curves with a ball end mill) and steps done by hand (glue-up, sawing off, turn over); `task` and `setup` set what a step cuts and how |
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
 | `timeline_build` | The stock taken through the whole list, and the files as they are run |
 | `gcode_export` | The G-code files written to disk |

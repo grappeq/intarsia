@@ -52,7 +52,13 @@ export function BitCut({ tool }: { tool: Tool }) {
   };
 
   // A thread mill runs the row's speed and feeds only: its stepdown and stepover are not read (the pitch and the passes take their place).
-  const fields = tool.kind === "thread_mill" ? CUT_FIELDS.filter((f) => f.key === "rpm" || f.key === "feed" || f.key === "plunge") : CUT_FIELDS;
+  // Finishing works its stepover out from its ridge, and refuses one typed: the row's is not shown, unless a change to take out.
+  const fields =
+    tool.kind === "thread_mill"
+      ? CUT_FIELDS.filter((f) => f.key === "rpm" || f.key === "feed" || f.key === "plunge")
+      : step.task.type === "finish" && change?.stepover === undefined
+        ? CUT_FIELDS.filter((f) => f.key !== "stepover")
+        : CUT_FIELDS;
   const rows = materials.map((material) => ({ material, row: cutRow(tool, material, profile) }));
   const first = rows.find((r) => r.row !== undefined)?.row;
   /** A number of the rows as they are: one value, or one for each material when they differ. */

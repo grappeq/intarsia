@@ -36,7 +36,8 @@ const FOUND: f64 = 0.001;
 /// given. `parts` holds the parts as the bar first lies.
 pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: &Parts) -> Result<Built, Vec<String>> {
     let above = || project.steps[..index].iter().filter(|above| !project.is_suppressed(above));
-    if !above().any(|above| above.task.cuts_while_turning()) {
+    // On the bed the steps that turn the bar are refused (`NEEDS_THE_AXIS`), and leave no neck.
+    if !project.base.held.on_axis() || !above().any(|above| above.task.cuts_while_turning()) {
         return Ok(built);
     }
     let hand = AtHand::above(project, index, parts, None);

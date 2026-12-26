@@ -6,7 +6,7 @@
 import type { StepType } from "../core/types";
 
 /** The kinds of step that are built on a part's shapes after a turn: the core's `refusals`. */
-const BUILT_AFTER_A_TURN: readonly StepType[] = ["pocket", "contour", "drill", "thread", "chamfer"];
+const BUILT_AFTER_A_TURN: readonly StepType[] = ["pocket", "contour", "drill", "thread", "chamfer", "finish"];
 
 /** What the core says of a step of a kind not built on a part's shapes after a turn (`turn::refusals`). */
 export const NOT_BUILT_AFTER_A_TURN = "A step of this kind on the part's shapes after a turn is not built yet: draw the shapes, or move the step above the turn.";

@@ -11,7 +11,7 @@ import { downloadText } from "../util/files";
 import { saveGiven, whyNotGiven } from "./givenOut";
 import "./givenOut.css";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
-import { cardStock, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
+import { cardStock, fileChecks, fileFacts, formatMinutes, timeIsEstimate } from "./fileStatus";
 import { barOf } from "../state/axisWords";
 import { fitAloneOnly, fitInList, fitRow, fitVerdict } from "../state/fitSays";
 import { LIST_HEADING, cardSays, listSays } from "../state/listSays";
@@ -266,7 +266,7 @@ function PartCard(props: { made: Project; stepId: string; part: Part; name: stri
         </button>
       </header>
       <p className="hint file-facts">
-        {board} {fileFacts(cardStock(project, props.stepId, built.stock, sides.find((s) => s.stepId === props.stepId)), built.stats, barOf(project) === "round")}
+        {board} {fileFacts(cardStock(project, props.stepId, built.stock, sides.find((s) => s.stepId === props.stepId)), built.stats, barOf(project) === "round", timeIsEstimate(project.steps.filter((s) => s.id === props.stepId).map((s) => s.task.type)))}
       </p>
 
       {hasRapid(preview.problems) && (

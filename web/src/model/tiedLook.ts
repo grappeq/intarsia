@@ -294,7 +294,7 @@ export function stepCutsShape(type: string, feature: Pick<Feature, "kind" | "hol
 export const takesPlainEdges = (type: string): boolean => Object.hasOwn(CUT_KINDS, type) && CUT_KINDS[type].includes("edge_plain");
 
 /** What the core calls a step tied to the model in its sentences. */
-const OPERATION: Readonly<Record<string, string>> = { pocket: "pocket", contour: "contour", chamfer: "chamfer", drill: "drilling" };
+const OPERATION: Readonly<Record<string, string>> = { pocket: "pocket", contour: "contour", chamfer: "chamfer", drill: "drilling", finish: "finishing" };
 
 /**
  * Why a step tied to the model cannot hold the plain edges it does, in the core's sentence, or null: a plain edge is a chamfer's alone

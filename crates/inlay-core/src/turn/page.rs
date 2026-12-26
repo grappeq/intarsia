@@ -103,6 +103,14 @@ pub(crate) fn from_page(lie: Lie, size: [f64; 3]) -> impl Fn(Point) -> Point {
     on_page(times(lie.rotation(), transposed(page.rotation())), w, h)
 }
 
+/// Where a point of the material lying as `from`, seen from above, lies once it
+/// lies as `to`, which has the same face up: the material `size` large as it
+/// first lay.
+pub(crate) fn spun(from: Lie, to: Lie, size: [f64; 3]) -> impl Fn(Point) -> Point {
+    let [w, h, _] = from.size(size);
+    on_page(times(to.rotation(), transposed(from.rotation())), w, h)
+}
+
 /// Turns a drawing into the frame of the material lying as `lie`, a lie
 /// that does not keep the edges along X and Y as a turn over does (those
 /// are `super::lay`'s, unchanged): the material `size` large as it first

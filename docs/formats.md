@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 30 and the tool library format at version 4. They may still change until the
+is at version 31 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,11 +256,15 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 30** is the current one. A step may turn the bar while it cuts: a lathe profile
+**Version 31** is the current one. A step may turn the bar while it cuts: a lathe profile
 (`task.type` `lathe`) or a parting off (`part_off`), see their `task` below. Nothing in an older
 file changes. The version is raised so that an older app says the file is from a newer version
-("This file was written by a newer version of the app (format 30; this version reads up to
-29)."), in place of stopping on a type of step it does not know.
+("This file was written by a newer version of the app (format 31; this version reads up to
+30)."), in place of stopping on a type of step it does not know.
+
+Version 30: a step may finish a part's slopes and curves with a ball end
+mill (`task` `finish`). Nothing in an older file changes: it holds no such step. The version is
+raised so that an older app says the file is from a newer one.
 
 Version 29: what the 4th axis is taken as where its sizes are left out
 is another: `axis.jaws` left out is now the Carvera Air's own jaws and no longer a chuck with
@@ -529,9 +533,9 @@ Its length is the design's page's width.
 | `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
 | `heldOn` | Which face of the chucks' jaws holds the bar, both chucks alike, where the machine's `axis.jaws` are not `"none"`: `inner`, `outer` or `outermost`, the jaws reversed and the bar on a riser between two steps, `inner` the one nearest the jaw's short end, `outer` the next one out and `outermost` the one after that, which only a jaw of four steps has. Missing (or `tip`): the long end, the usual way in, and not written. A face the jaw does not have: the project is read and no step that cuts is built. |
 
-A file of version 28 or 29 may also have `base.jawsChecked`, a tick on a caliper's readings that no step
+A file of version 28 or later may also have `base.jawsChecked`, a tick on a caliper's readings that no step
 waits on any more. It is read and dropped without a word, and is not written back; the format
-number stays 29.
+number was not raised for it.
 
 Refused as the file is read, in words: `bar`, `inChuck`, `tailstock`, `inFarChuck` or `heldOn` on the
 bed; another word in `heldOn`; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
@@ -1083,7 +1087,7 @@ Lengths other than heights are at most 100000.
 ### Step
 
 One inlay (a pocket and its matching plug or insert), one plain operation on the stock
-(a pocket, a facing, a contour, a chamfer, a drilling or locating holes), one cut made while the bar turns
+(a pocket, a facing, a contour, a chamfer, a drilling, a thread, finishing to the model or locating holes), one cut made while the bar turns
 on the 4th axis (a lathe profile, a parting off), or one thing done by hand (a glue-up,
 a sawing, a turn). What
 it is and its numbers are its `task`. The order of the steps is the order the stock goes
@@ -1284,7 +1288,7 @@ surface. In the simulation a drill is its cylinder with a cone of its
 `tipAngle` for a point.
 
 `task` for a lathe profile: a part's outline turned with flat end mills, roughed and finished,
-while the bar turns. Since version 30. The step holds no shapes (`regionIds` is empty): it names
+while the bar turns. Since version 31. The step holds no shapes (`regionIds` is empty): it names
 its part. Lengths along the bar count from the part's low end, the one towards the chuck.
 
 | Field | Meaning |
@@ -1298,7 +1302,7 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `neck` | How thick the bar is left at the part's far end where something holds it there (`base.tailstock`), mm across, 0.5 to 50. Default 2. |
 
 `task` for a parting off: the slot that cuts a part off the bar at its low end, the bar turning.
-Since version 30. It holds no shapes either.
+Since version 31. It holds no shapes either.
 
 | Field | Meaning |
 |---|---|
@@ -1384,6 +1388,25 @@ the stock is not asked, the step is built by itself, and the file's notes say wh
 each hole that wide and at least that deep, or right through; of holes of a part of several
 widths or depths, "as wide and as deep as the part has it".
 
+`task` for finishing to the model: a part's slopes and curves gone over with a ball end mill, down
+to the part. Since version 30. Every field is written. Its path is written point by point as it
+was worked out, with no arcs, so that the file keeps off the part as the path does. The material
+standing over the path is measured on the stock as the steps above leave it, and the file says
+where more stands than the tool's `stepdown`. Of a bar on the 4th axis no file is made of it yet.
+
+| Field | Meaning |
+|---|---|
+| `type` | `finish` |
+| `along` | Which way the passes side by side run, as the material lies on the machine: `x` (default), left and right, or `y`, to and from the front. A pocket's `longer` is refused as the file is read. |
+| `ridge` | How high a ridge may stand between two passes, mm, more than 0. Default 0.01. The stepover is not kept: it follows from the ridge and the ball, and the row's own is not used. One typed for the step's tool in `cutOverrides` is refused when the step is built. |
+| `everything` | `true`: goes over everything inside its shapes. Default `false`: slopes and curves alone, with flat floors and upright walls left as they are. |
+| `toolId` | The ball end mill, or `null` (default) when not chosen yet. Any other kind of tool is refused when the step is built. |
+| `fromModel` | `{ "toModel": {} }`: such a step is always tied to the model and always goes down to the part, so one written without either is read as with both. Its shapes are the part's outline, for all its slopes, or single `surface` shapes; any other is refused. An `allowance`, a `start` or a `deepest` in `toModel` is refused when the step is built. `leave`, `margin`, `levels`, `levelCuts`, `starts` and `depths` are kept and not used, and a width typed for its shapes is refused. |
+
+It is built on the stock as it stands when the list gets to it, counts as clearing no floor for the
+steps after it, and is refused where the part's file is not read. With a bar on the 4th axis it
+waits.
+
 #### A step tied to the model
 
 A pocket, contour, chamfer, drilling or thread with `fromModel` in its `task` is tied to the model:
@@ -1406,8 +1429,8 @@ chamfer bevels from its line's height at its V-bit's angle (45° where none is c
 as wide as its width typed or else the task's own `width`, the foot as much below the top as
 that width over the tangent of the angle; a corner-rounding bit rounds it to its
 `cornerRadius`, any width typed for it unused (not refused) while that bit is chosen. The `depth`, `startDepth`, `side` and `width` typed into the task are kept and not
-used while it is tied, and are used again if `fromModel` is taken away. Any other step with
-`fromModel` is refused.
+used while it is tied, and are used again if `fromModel` is taken away. Finishing to the model is
+always tied (its `task`, above). Any other step with `fromModel` is refused.
 
 A thread tied to the model (since version 20) takes, as a drilling does, the round holes of a
 part, and areas with one: any other shape is refused ("Shape 11 is an area with no round hole,

@@ -509,6 +509,12 @@ impl Unsaid {
 /// least there. Where its thickest stands is given beside it, with the sides
 /// and the step there for the part's own figure ([`of_part`]).
 ///
+/// **A step that finishes to the model** is told of no place: it goes as deep as
+/// the part asks, has no depth to type, and is not there to free the part. Where
+/// it cut last, the last other step from that face that lowered the cell is the
+/// one told, where that too was cut after the other side; else the place is said
+/// with no step.
+///
 /// **Where a face's cut has broken into the edge's beside the place** no step
 /// is found of it, nor told: that cut has met the edge's, and what stands
 /// beside the break, a hole's own wall or a web, is said on the part. Which of
@@ -529,7 +535,8 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
     let cells: Vec<usize> = places.iter().flat_map(|p| p.cells.iter().copied()).collect();
     let grid = (map.cell, map.nx, map.ny);
     let up = lie.up();
-    let lasts = [web::last_lowered(list, &cells, lie, up, grid), web::last_lowered(list, &cells, lie, opposite(up), grid)];
+    let finishes = |index: usize| at.project.steps.get(index).is_some_and(|step| matches!(step.task, crate::project::Task::Finish(_)));
+    let lasts = [up, opposite(up)].map(|face| web::last_lowered_but(list, &cells, lie, face, grid, finishes));
     // The last side of a face, where no step of it is found.
     let last_side = |face: Face| (0..=now).rev().find(|&s| sides.lie(s).up() == face).map_or(1, |s| s + 1);
     let side_of = |index: Option<usize>, face: Face| index.and_then(|i| numbers.get(i).copied()).unwrap_or_else(|| last_side(face));
@@ -546,7 +553,7 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
         // Of each of its cells, what is left there, and the last step from
         // each face that cut it.
         let left = &place.left;
-        let last = |k: usize, face: usize| lasts[face][range.start + k];
+        let last = |k: usize, face: usize| lasts[face][0][range.start + k];
         // Whether an end of it is an edge's, and of its thickest cells, and
         // its thinnest then, by which it is said, the one nearest their middle.
         let on_edge = left.iter().any(|s| s.over != EndAt::Exact || s.beneath != EndAt::Exact);
@@ -584,10 +591,11 @@ fn left_between(sides: &Sides, at: &End, now: usize, list: &List, stands: &Stand
             between.sort_unstable();
             between
         };
-        // The step of `face` that is the later of the two that cut cell `k`:
-        // None where the other end was cut later, or by no step found.
+        // The step of `face` that is the later of the two that cut cell `k`, a
+        // finishing left out: None where the other end was cut later, or by no
+        // step found.
         let later_at = |k: usize, face: usize| {
-            let index = last(k, face).filter(|_| end(&left[k], face) == EndAt::Exact)?;
+            let index = lasts[face][1][range.start + k].filter(|_| end(&left[k], face) == EndAt::Exact)?;
             let after = match end(&left[k], 1 - face) {
                 EndAt::Exact => whole[1 - face].is_some() && last(k, 1 - face).is_none_or(|other| index > other),
                 EndAt::Cell(edge) => edges.last(edge).is_some_and(|other| index > other),

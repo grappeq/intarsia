@@ -15,7 +15,7 @@ import { changedMark, changedNotes, recordRenewed } from "../model/built";
 import { useChangedSteps } from "./ModelCuts";
 import { originOf, originShort } from "../state/origin";
 import { partName } from "./OutputPanel";
-import { aboutTime, fileChecks, formatMinutes } from "./fileStatus";
+import { aboutTime, ESTIMATE, fileChecks, formatMinutes, timeIsEstimate } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { useWorkOut } from "./Timeline";
 import { waitingOf, type Waiting } from "../model/undersideWaits";
@@ -309,7 +309,7 @@ export function ExportList() {
             {row.stats.perTool.map((t) => `T${t.number}`).join(" ")}
           </span>
         )}
-        <span className="export-time">{row.stats ? short(row.stats.minutes) : ""}</span>
+        <span className="export-time">{row.stats ? short(row.stats.minutes) + (timeIsEstimate([row.type]) ? ESTIMATE : "") : ""}</span>
         {(row.marks ?? []).map((mark) => (
           <span className="mark warn" key={mark.text} title={mark.title}>
             {mark.text}
@@ -346,7 +346,7 @@ export function ExportList() {
         ) : (
           <>
             <span className="export-file-name">{out.built ? out.built.fileName : unnamedFile(out, stale)}</span>
-            <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) : ""}</span>
+            <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) + (timeIsEstimate(out.cuts.map((c) => c.type)) ? ESTIMATE : "") : ""}</span>
             {out.built && (
               <span className="export-file-origin muted">
                 {onAxis
@@ -491,7 +491,7 @@ export function ExportList() {
                   ? "Making the files…"
                   : outOfDate !== null
                   ? outOfDate
-                  : `${capital(aboutTime(minutes))} of cutting. Tools: ${numbers.map((n) => `T${n}`).join(", ")}.`}
+                  : `${capital(aboutTime(minutes))} of cutting${timeIsEstimate(ready.flatMap((o) => o.cuts.map((c) => c.type))) ? ESTIMATE : ""}. Tools: ${numbers.map((n) => `T${n}`).join(", ")}.`}
             </span>
           </div>
           )}

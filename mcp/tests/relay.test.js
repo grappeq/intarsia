@@ -18,6 +18,21 @@ let nextPort = 20000 + (process.pid % 300) * 40;
 const open = [];
 after(() => open.forEach((link) => link.close()));
 
+// These tests share the machine with builds of the core, where a process can stand still for seconds. So none of them waits a set time
+// for something to happen, and the times after which a thing is given up are far past any such pause; a test about one of them says so.
+/** How long the page may go without asking before it is taken for gone. */
+const GONE_MS = 60_000;
+/** How long a wait for something that is bound to happen may take, so that one that does not happen fails and does not hang. */
+const GIVE_UP_MS = 60_000;
+
+async function until(holds, what) {
+  const give = Date.now() + GIVE_UP_MS;
+  while (!holds()) {
+    assert.ok(Date.now() < give, `waited for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 /** A link that holds a port no one else does: another run of these tests on this computer has the same ports and token, and a link that joined its relay would see its page. */
 async function ownLink(goneMs) {
   for (;;) {
@@ -30,7 +45,7 @@ async function ownLink(goneMs) {
 }
 
 /** A relay on a port of its own, or, given a port, beside whatever holds it. */
-async function relay({ port: given, remembered = [], out = null, goneMs = 300, config = mkdtempSync(join(tmpdir(), "intarsia-mcp-config-")) } = {}) {
+async function relay({ port: given, remembered = [], out = null, goneMs = GONE_MS, config = mkdtempSync(join(tmpdir(), "intarsia-mcp-config-")) } = {}) {
   let link, port;
   if (given === undefined) ({ link, port } = await ownLink(goneMs));
   else {
@@ -42,6 +57,8 @@ async function relay({ port: given, remembered = [], out = null, goneMs = 300, c
   const sent = [];
   const dir = mkdtempSync(join(tmpdir(), "inlay-mcp-"));
   const mcp = new Mcp({ link, options: { app: `${APP}/intarsia/`, port, out }, token: TOKEN, version: "9.9.9", send: (m) => sent.push(m), cwd: dir, remembered, config });
+  // A page that answers late is not a busy page, but for the test that is about one.
+  mcp.lookupMs = GIVE_UP_MS;
   const ask = async (method, params) => {
     const id = sent.length + 1000;
     await mcp.handle({ jsonrpc: "2.0", id, method, params });
@@ -106,13 +123,17 @@ test("who may connect", () => {
 });
 
 test("a page is turned away by a wrong token, a foreign origin, and while another is connected", async () => {
-  const { port } = await relay();
+  const { port, link } = await relay();
+  // The first page's request for the next command is held till the end, so that it is one still asking however late the second comes.
+  link.holder.pollMs = GIVE_UP_MS;
   assert.equal((await post(port, "/link/hello", { token: "wrong", pageId: "p" })).status, 401);
   assert.equal((await post(port, "/link/hello", { token: TOKEN, pageId: "p" }, { Origin: "https://evil.example" })).status, 403);
   assert.equal((await post(port, "/peer/state", { token: TOKEN })).status, 403);
   const first = await page(port, () => ({}));
+  await until(() => link.holder.session.waiting, "the first page to ask for a command");
   const second = await page(port, () => ({}), "page-2");
   assert.equal(second.status, 409);
+  link.close();
   await first.stop();
 });
 
@@ -184,9 +205,8 @@ test("a file is read here for the page, and the page's files are written here", 
 
 test("a page that stops asking is gone, and what it was running is turned down", async () => {
   const { port, link, mcp } = await relay();
-  let stop;
-  const p = await page(port, () => new Promise(() => stop()));
-  stop = () => void p.stop();
+  // The page takes the call and never answers, so it asks for no other; only then is the time it may stay silent made short.
+  await page(port, () => new Promise(() => (link.holder.goneMs = 1)));
   const answer = await mcp.call("project_get", {});
   assert.equal(answer.isError, true);
   assert.match(answer.content[0].text, /unavailable: .*stopped answering/);
@@ -197,14 +217,15 @@ test("a second copy sends its calls through the first, and takes the port over w
   const first = await relay();
   const second = await relay({ port: first.port });
   assert.equal(first.link.role, "holder");
-  assert.equal(second.link.role, "relay");
+  // A first ask of the holder that was given up is made again: waited for, not taken as the answer.
+  await until(() => second.link.role === "relay", "the second copy to find the first");
   const p = await page(first.port, () => ({ name: "Coaster" }));
-  assert.equal(await second.link.waitForPage(2000), true);
+  assert.equal(await second.link.waitForPage(GIVE_UP_MS), true);
   const got = await second.ask("tools/call", { name: "project_get", arguments: {} });
   assert.equal(JSON.parse(got.content[0].text).name, "Coaster");
   await p.stop();
   first.link.close();
-  await new Promise((r) => setTimeout(r, 600));
+  await until(() => second.link.role === "holder", "the second copy to take the port over");
   assert.equal(second.link.role, "holder");
 });
 
@@ -398,8 +419,14 @@ test("the kept folders are capped, oldest dropped", () => {
 });
 
 test("a busy page does not hold intarsia_status or output_folder_set", async () => {
-  const { port, ask, dir, mcp, config } = await relay({ goneMs: 20000 });
+  const { port, link, ask, dir, mcp, config } = await relay();
   mcp.lookupMs = 150;
+  const waits = [];
+  const run = link.run.bind(link);
+  link.run = (name, input, ms) => {
+    if (name === "projects_list") waits.push(ms);
+    return run(name, input, ms);
+  };
   let release;
   let gate = new Promise((r) => (release = r));
   let busy = false;
@@ -413,9 +440,9 @@ test("a busy page does not hold intarsia_status or output_folder_set", async () 
   });
   // Nothing seen of the project yet: the fallback, and the note.
   busy = true;
-  const began = Date.now();
+  // The page answers only once let go, further down: an answer here did not wait for it.
   const none = said(await ask("tools/call", { name: "intarsia_status", arguments: {} }));
-  assert.ok(Date.now() - began < 2000);
+  assert.deepEqual(waits.splice(0), [150]);
   assert.equal(none.outputFolder, dir);
   assert.equal(none.outputFolderFrom, "start folder");
   assert.match(none.outputFolderNote, /busy/);
@@ -424,7 +451,6 @@ test("a busy page does not hold intarsia_status or output_folder_set", async () 
   assert.match(refused.content[0].text, /busy.*Try again/);
   assert.deepEqual(readFolders(config), {});
   release();
-  await new Promise((r) => setTimeout(r, 50));
 
   // A project seen before (here in an export) is taken, and said to be.
   busy = false;
@@ -546,7 +572,7 @@ test("the probe is answered at the new path and at the old, and an old copy is r
   const get = async (path) => (await fetch(`http://127.0.0.1:${port}${path}`)).json();
   assert.deepEqual(await get("/intarsia-mcp"), { app: "intarsia-mcp", version: "9.9.9" });
   assert.deepEqual(await get("/inlay-cam-mcp"), { app: "inlay-cam-mcp", version: "9.9.9" });
-  assert.deepEqual(await probeRelay(port), { app: "intarsia-mcp", version: "9.9.9" });
+  assert.deepEqual(await probeRelay(port, GIVE_UP_MS), { app: "intarsia-mcp", version: "9.9.9" });
 
   // A copy from before the rename answers only the old path.
   const oldCopy = createServer((req, res) => {
@@ -555,13 +581,13 @@ test("the probe is answered at the new path and at the old, and an old copy is r
   });
   await new Promise((r) => oldCopy.listen(0, "127.0.0.1", r));
   after(() => oldCopy.close());
-  assert.deepEqual(await probeRelay(oldCopy.address().port), { app: "inlay-cam-mcp", version: "0.1.0" });
+  assert.deepEqual(await probeRelay(oldCopy.address().port, GIVE_UP_MS), { app: "inlay-cam-mcp", version: "0.1.0" });
 
   // Another program is not a copy.
   const other = createServer((req, res) => res.end(JSON.stringify({ app: "something" })));
   await new Promise((r) => other.listen(0, "127.0.0.1", r));
   after(() => other.close());
-  assert.equal(await probeRelay(other.address().port), null);
+  assert.equal(await probeRelay(other.address().port, GIVE_UP_MS), null);
 });
 
 /** A config home with an old folder holding a token; the names in it. */
@@ -648,6 +674,7 @@ test("a port held by an old copy, or by another program, is said so", async () =
   const oldLink = new SharedLink({ port: oldPort, token: TOKEN, retryMs: 100 });
   open.push(oldLink);
   await oldLink.start();
+  await until(() => /older copy/.test(oldLink.error), "the holder to be known for an older copy");
   assert.equal(oldLink.role, "none");
   assert.match(oldLink.error, /older copy of this server from before the rename/);
   assert.match(oldLink.error, /another --port/);

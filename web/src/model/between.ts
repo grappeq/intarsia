@@ -196,7 +196,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-sloped`,
         tone: "plain",
         text: `${label} · Material left on slopes: up to ${mmShort(sloped.most)} mm`,
-        title: `${seen}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm${placeWords(sloped.at, side.face, true, side.angle)}. A pocket down to the part cuts it, as stairs.`,
+        title: `${seen}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm${placeWords(sloped.at, side.face, true, side.angle)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.`,
         go: say.toEnd,
       });
     }

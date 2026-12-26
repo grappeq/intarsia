@@ -23,6 +23,7 @@ mod inlay_flat;
 mod chamfer;
 mod pocket;
 mod facing;
+mod finish;
 mod clearing;
 mod output;
 mod general;

@@ -54,7 +54,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the turn's panel
         expect(out[1].rotation, `${JSON.stringify(lie)} ${arrow}`).toEqual(wanted);
       }
     }
-  }, 120_000);
+  });
 
   it("reads the words of an edge side as the heading and the file's line say them: the core's lie, the core's size", () => {
     const stand = turn("t", { about: "x", angle: 270 });
@@ -88,7 +88,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the turn's panel
         expect(out[1].up, `${JSON.stringify(lie)} ${face}`).toBe(face);
       }
     }
-  }, 120_000);
+  });
 
   it("refuses a face at a slope, naming the nearest lie and how far off, from the core's own", () => {
     // A face leaning 30 degrees from the right edge toward up.

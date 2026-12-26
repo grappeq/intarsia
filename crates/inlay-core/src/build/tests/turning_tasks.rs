@@ -145,14 +145,14 @@ fn both() -> Scene {
     ])
 }
 
-/// Made by [`both`] when version 30 came, and never written again.
+/// Made by [`both`] when version 31 came, and never written again.
 #[test]
-fn a_file_of_version_30_with_both_steps_goes_round() {
-    let v30 = include_str!("../../../tests/fixtures/project-v30-turning.json");
-    let project = project_from_file_json(v30).unwrap();
+fn a_file_of_version_31_with_both_steps_goes_round() {
+    let v31 = include_str!("../../../tests/fixtures/project-v31-turning.json");
+    let project = project_from_file_json(v31).unwrap();
     assert_eq!(project, both().p);
-    assert_eq!(project_to_file_json(&project).trim(), v30.replace("\"formatVersion\": 30", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim());
-    let file: serde_json::Value = serde_json::from_str(v30).unwrap();
+    assert_eq!(project_to_file_json(&project).trim(), v31.replace("\"formatVersion\": 31", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim());
+    let file: serde_json::Value = serde_json::from_str(v31).unwrap();
     let task = |i: usize| file["project"]["steps"][i]["task"].clone();
     assert_eq!(task(0), serde_json::json!({ "type": "lathe", "model": 1, "clearingToolIds": ["t-endmill"], "allowance": 0.2, "ridge": 0.02, "neck": 2.0 }));
     assert_eq!(task(1), serde_json::json!({ "type": "lathe", "model": 1, "from": 8.0, "to": 31.5, "clearingToolIds": ["t-endmill", "t-endmill"], "allowance": 0.3, "ridge": 0.05, "neck": 4.0 }));
@@ -161,8 +161,8 @@ fn a_file_of_version_30_with_both_steps_goes_round() {
 
 #[test]
 #[ignore]
-fn write_the_fixture_of_version_30() {
-    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project-v30-turning.json"), project_to_file_json(&both().p)).unwrap();
+fn write_the_fixture_of_version_31() {
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project-v31-turning.json"), project_to_file_json(&both().p)).unwrap();
 }
 
 /// What a step leaves out is its default.
@@ -173,15 +173,34 @@ fn what_is_left_out_is_the_default() {
     assert_eq!(read(r#"{"type":"part_off","model":4}"#), Task::PartOff(PartOff { model: 4, tool_id: None, neck: 2.0 }));
 }
 
-/// A file of version 29 is read as it was, and written with the new number.
+/// A file of version 29 or 30 is read as it was, and written with the new number.
 #[test]
-fn a_file_of_version_29_reads_as_it_did() {
+fn a_file_of_an_earlier_version_reads_as_it_did() {
     let p = scene(vec![pocket("a", 0, 3.0)]).p;
     let now = project_to_file_json(&p);
-    let before = now.replace(&format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"), "\"formatVersion\": 29");
-    assert_ne!(now, before);
-    assert_eq!(project_from_file_json(&before).unwrap(), p);
-    assert_eq!(project_to_file_json(&project_from_file_json(&before).unwrap()), now);
+    for version in [29, 30] {
+        let before = now.replace(&format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"), &format!("\"formatVersion\": {version}"));
+        assert_ne!(now, before);
+        assert_eq!(project_from_file_json(&before).unwrap(), p);
+        assert_eq!(project_to_file_json(&project_from_file_json(&before).unwrap()), now);
+    }
+}
+
+/// Version 30 brought the step that finishes to the model and no step that turns the
+/// bar: its sample is read with the one and none of the other. With one that turns the
+/// bar put to it the file says 31.
+#[test]
+fn a_file_of_version_30_holds_a_finishing_step_and_none_that_turns_the_bar() {
+    let v30 = include_str!("../../../tests/fixtures/project-v30-finish.json");
+    assert!(v30.contains("\"formatVersion\": 30"));
+    let mut p = project_from_file_json(v30).unwrap();
+    assert!(p.steps.iter().any(|step| matches!(step.task, Task::Finish(_))));
+    assert!(!p.steps.iter().any(|step| step.task.cuts_while_turning()));
+    let part = p.design.as_ref().unwrap().models[0].id;
+    p.steps.push(lathe("round", |task| task.model = part));
+    let now = project_to_file_json(&p);
+    assert!(now.contains("\"formatVersion\": 31"));
+    assert_eq!(project_from_file_json(&now).unwrap(), p);
 }
 
 #[test]

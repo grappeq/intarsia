@@ -11,7 +11,7 @@ const BACK: f64 = -20.0;
 
 fn program(moves: Vec<Move>) -> Program {
     let tools = [1, 2].map(|number| ProgramTool { number, tool: end_mill() }).to_vec();
-    Program { name: "Bar".into(), origin: None, side: Vec::new(), tools, safe_z: TRAVEL, moves }
+    Program { name: "Bar".into(), origin: None, side: Vec::new(), tools, safe_z: TRAVEL, moves, as_laid: Vec::new() }
 }
 
 fn read(text: &str) -> Interpreted {

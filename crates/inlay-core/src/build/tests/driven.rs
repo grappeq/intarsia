@@ -570,7 +570,7 @@ fn what_a_cut_comes_into_is_what_its_tool_sweeps() {
         file.program.tools[0].tool = tool.clone();
         let mut cut = file.interpreted.segments.iter().find(|s| !s.rapid).unwrap().clone();
         (cut.from, cut.to, cut.tool) = (from, to, file.program.tools[0].number);
-        file.interpreted.segments = vec![cut];
+        file.interpreted.segments = vec![cut].into();
         let comes = |radius: f64| crate::build::driven::Cuts { axis: [0.0; 2], built: &file }.come_into(over, radius);
         let mut nearest = f64::INFINITY;
         for t in (0..=60).map(|i| f64::from(i) / 60.0) {

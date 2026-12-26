@@ -50,7 +50,7 @@ export function StartGuide() {
       {startFolder && <p className="start-folder">Kept in {startFolder.split("/").join(" / ")} as soon as it has a drawing or a part.</p>}
       <p className="start-lead">
         This app turns SVG or DXF drawings, and STEP parts from a CAD program, into G-code for a Carvera Air. For an inlay it writes one file for the pocket and
-        one for the piece that fills it; it also cuts plain pockets, contours and chamfers, drills holes, and faces the stock. It simulates every file before you cut.
+        one for the piece that fills it; it also cuts plain pockets, contours and chamfers, drills holes, finishes a part's slopes with a ball end mill, and faces the stock. It simulates every file before you cut.
       </p>
       <p className="hint start-caution">
         The app is new and comes with no warranty. Check every file in the simulation and run it above the stock before you cut with it.

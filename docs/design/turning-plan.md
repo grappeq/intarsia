@@ -458,7 +458,7 @@ the page.**
 
 **To 8b (a profile turned):**
 
-- The step itself, how it is said in the project file (version 30) and on the screen,
+- The step itself, how it is said in the project file (version 31) and on the screen,
   and its mockup; the round stock shown in 3D.
 - That a list is known to cut while turning before it is built, so that it is laid from
   the axis: 8a gives the stock the way to be laid so, 8b the step that says it.
@@ -789,7 +789,7 @@ part takes more than an hour and a quarter**, and nearly all of it is the axis's
 
 ## The project file
 
-**A new `formatVersion` is needed: 30.** An older app stops on a type of step it does not know,
+**A new `formatVersion` is needed: 31.** An older app stops on a type of step it does not know,
 with words of a fault in the file; the version has it say that the file is newer, as for threads
 (20) and turns (21). Both kinds of step go in at once, so that 8b takes one number. Nothing in an
 older file changes.
@@ -843,7 +843,7 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 | | What | Done when | Builder |
 |---|---|---|---|
 | 8b-1 | **The outline and what a mill can reach.** The outline from triangles, what is round, its corners; how low the tip may stand and what it leaves, for any `e`; how far a turn for a ridge. The test part. No step | Each is held against a slow reckoning in the tests; a shoulder stays a step; a flat does not show; the table of "Where the mill stands" comes out of the code | `builder-core` |
-| 8b-2 | **The two steps in the project.** Version 30, both tasks in a file of their own, their checks and refusals, `cuts_while_turning`, the list laid from the axis | A file of 29 reads as it did, one of 30 goes round. Each refusal has a test. Neither step writes a move yet, and says so | `builder-core` |
+| 8b-2 | **The two steps in the project.** Version 31, both tasks in a file of their own, their checks and refusals, `cuts_while_turning`, the list laid from the axis | A file of 30 reads as it did, one of 31 goes round. Each refusal has a test. Neither step writes a move yet, and says so | `builder-core` |
 | 8b-3 | **The profile, roughed.** Depths, passes, the way round, the speed, the calling back, several mills, both ends | On the test part no cut goes within the allowance of the outline. The turning never passes `turnRate`. The hand's test | `builder-core` |
 | 8b-4 | **The profile, finished.** Cylinders, slopes, corners squared, grooves, what is not reached | The first five of the table of wrong cuts | `builder-core` |
 | 8b-5a | **Parting off.** The low end's own finish, the slot, the neck, right through; a neck that joins nothing and another part in the slot refused | A neck of 2 stands 2 across. With 0 and the far end free it is refused. The profile, flats at a locked angle and the parting off in one list | `builder-core` |

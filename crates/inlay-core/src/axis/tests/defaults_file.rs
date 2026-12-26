@@ -36,6 +36,12 @@ fn axis_of(p: &Project) -> Value {
     file["project"]["machine"]["axis"].clone()
 }
 
+/// A file of version 29 as the app writes it now: no later version changed
+/// anything of these but the number.
+fn as_now(v29: &str) -> String {
+    v29.replace("\"formatVersion\": 29", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"))
+}
+
 /// The fixtures say no sweep and no jaws: but for the version, and the height
 /// nothing reads, each is as it was.
 #[test]
@@ -63,8 +69,7 @@ fn the_fixture_of_a_chucks_sweep_is_kept_to_its_numbers() {
     let v28 = include_str!("../../../tests/fixtures/project-v28-swept.json");
     let v29 = include_str!("../../../tests/fixtures/project-v29-swept.json");
     let project = project_from_file_json(v28).unwrap();
-    let now = v29.replace("\"formatVersion\": 29", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
-    assert_eq!(project_to_file_json(&project).trim(), without_the_height(&now).trim());
+    assert_eq!(project_to_file_json(&project).trim(), without_the_height(&as_now(v29)).trim());
     assert_eq!(project_from_file_json(v29).unwrap(), project);
     let axis: Value = serde_json::from_str::<Value>(v28).unwrap()["project"]["machine"]["axis"].clone();
     assert_eq!(axis, json!({ "axisBelowTop": 81.0, "backY": -20.0, "chuckDiameter": 66.0 }));

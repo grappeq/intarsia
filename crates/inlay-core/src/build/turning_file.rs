@@ -110,6 +110,7 @@ impl<'a> Turned<'a> {
             tools: made.tools,
             safe_z: on.travel,
             moves: made.moves,
+            as_laid: Vec::new(),
         };
         project_numbers(project, &mut program);
         let places = crate::axis::Places::of(lying, self.size).map_err(|why| vec![why])?;
@@ -150,6 +151,7 @@ impl<'a> Turned<'a> {
             stick_out,
             thick_from: Vec::new(),
             on_axis,
+            left_between: Vec::new(),
             machine: project.machine.clone(),
         })
     }

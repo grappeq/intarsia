@@ -9,6 +9,7 @@ import type { Design, DesignRegion, FlatArea, PlacedModel, Project, Ring, Step }
 import { MIXED, tieOf } from "../model/tie";
 import { newProject, newStep } from "./model";
 import { bandShapes } from "./press";
+import { counted } from "../util/counted";
 import { initial as start, reducer, type Action, type AppState } from "./store";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
@@ -203,12 +204,14 @@ describe("a box with a step open", () => {
     expect(box(state, 1, 2)).toBe(state);
   });
 
-  it("takes thousands of shapes at once without a wait", () => {
+  it("takes thousands of shapes at once, going through the drawing a few times and not once for each", () => {
     const many = Array.from({ length: 5000 }, (_, i) => drawn(i + 1, 0));
     const state = opened([step("pocket")], "s");
-    const big = { ...state, project: { ...state.project, design: design({ regions: many, models: [] }) } };
-    const began = performance.now();
+    const count = { reads: 0, most: 20 * 5000 };
+    const big = { ...state, project: { ...state.project, design: design({ regions: counted(many, count), models: [] }) } };
     expect(has(box(big, ...many.map((r) => r.id)))).toHaveLength(5000);
-    expect(performance.now() - began).toBeLessThan(2000);
+    // The drawing's shapes are gone through a few times, and not once for each shape in the box.
+    expect(count.reads).toBeGreaterThan(0);
+    expect(count.reads).toBeLessThanOrEqual(count.most);
   });
 });

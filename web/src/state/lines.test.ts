@@ -9,6 +9,7 @@ import type { Design, DesignRegion, Project, Ring, Step } from "../core/types";
 import { addLine, addShape, boxOf, duplicateShapes, linesOf, linesRefused, shapesFor, unusedLines, mirrorShapes, moveShapes, moveToLayer, partOf, removeShapes, rotateShapes, shapesInBox, withInside } from "./arrange";
 import { defaultInlay, matchingDrill, newProject, normaliseDesign } from "./model";
 import { SMALLEST_DRAWN, cameBack, closedLine, drawnLine, lineAfter, linePoint, placePoint, snapIndex, snapPoint } from "./shapes";
+import { counted } from "../util/counted";
 import { initial, reducer } from "./store";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
@@ -311,7 +312,7 @@ describe("what a point snaps to, filed in a grid", () => {
     expect(placePoint(index, [[10, 0]], [10.5, 0.02], 0.3, true)).toEqual({ point: [10 + Math.hypot(0.5, 0.02), 0], to: null });
   });
 
-  it("is quick in a drawing of many points", () => {
+  it("looks at what lies near the pointer, not at all of a drawing of many points", () => {
     // 200 000 points on 2000 outlines of 100 each.
     const shapes = Array.from({ length: 2000 }, (_, n) => {
       const [cx, cy] = [(n % 50) * 10, Math.floor(n / 50) * 10];
@@ -320,10 +321,12 @@ describe("what a point snaps to, filed in a grid", () => {
     const index = snapIndex(shapes);
     expect(index.points).toHaveLength(200_000);
     expect(index.grid).not.toBeNull();
-    const before = performance.now();
-    for (let k = 0; k < 1000; k++) placePoint(index, [], [(k * 37) % 500, (k * 53) % 400], 0.5);
-    // A thousand moves of the pointer in well under what one of them took looked through whole.
-    expect(performance.now() - before).toBeLessThan(2000);
+    const count = { reads: 0, most: 200 * 1000 };
+    const watched = { ...index, points: counted(index.points, count), stretches: counted(index.stretches, count) };
+    for (let k = 0; k < 1000; k++) placePoint(watched, [], [(k * 37) % 500, (k * 53) % 400], 0.5);
+    // A move of the pointer looks at a few dozen of the points and stretches, not at all 400 000.
+    expect(count.reads).toBeGreaterThan(0);
+    expect(count.reads).toBeLessThanOrEqual(count.most);
     expect(placePoint(index, [], [4.1, 0.05], 0.5)).toEqual({ point: [4, 0], to: "point" });
   });
 });

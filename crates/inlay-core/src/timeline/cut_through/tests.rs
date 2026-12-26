@@ -23,7 +23,7 @@ pub(crate) fn on_cells(p: &Project, parts: &Parts, cell: f64, change: &dyn Fn(&s
         }
         let built = build_listed(p, &step.id, Part::Pocket, None, None, parts).unwrap_or_else(|why| panic!("{}: {why:?}", step.id));
         let tools = built.program.tools.iter().map(|t| (t.number, t.tool.clone())).collect();
-        let mut segments = built.interpreted.segments.clone();
+        let mut segments = built.interpreted.segments.to_vec();
         change(&step.id, &mut segments);
         let before = stock.clone();
         let with = With { project: p, index, tools: &tools, thickness: built.stock.thickness, file: Some(&built.interpreted), stride: 5, own: Some(&built) };
