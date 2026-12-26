@@ -3995,6 +3995,7 @@ What a file can say is the range each of its bits must stick out of the holder.
     `holderDiameter`, `holderHeight`, `spindleDiameter` and `minGrip`, each over 0 and
     under a limit the core gives the screens (`machine.holding` in `core-values.json`).
     Optional ones are written only when set; a machine from before reads as it was.
+    Since 2026-12-26 the machine has neither `travelZ` nor `holderAboveBed`.
   - `stick_out.rs` and `sim/holder.rs`: once the holder's width or its height over the bed
     is set, each file has for each bit a least (the holder and a wider spindle kept 1 mm off
     the wood, as the simulation finds it over every move, rapids too; the tip able to reach

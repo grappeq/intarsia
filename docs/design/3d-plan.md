@@ -2194,7 +2194,7 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | A map of differences | `analysis.rs` `Fit`, `FitView.tsx` | The fit check compares two height maps and draws the gap in colours. |
 | The 3D view | `Viewer3D.tsx` | One surface from the heights, coloured by depth or by whose wood it is. |
 | A tool's length | `tools.rs` `Tool`; `sim/mod.rs` `rubbed` | Flutes, shoulder, shank and length are known; no stick-out is kept, a bit being seated anew at each tool change. Each file says the range one must stick out (`stick_out.rs`, `sim/holder.rs`). Wood is looked for above the flutes within the cutting width only; the holder is kept off the wood by the machine's `holderDiameter` and the rest. |
-| The machine's travel | `project.rs` `Machine` | X, Y and Z (`travelZ`), and the holder's size and height over the bed. Files are checked against them once the holder is set. Clamps and what is under the stock are not known. |
+| The machine's travel | `project.rs` `Machine` | X, Y and Z (`travelZ`), and the holder's size and height over the bed. Files are checked against them once the holder is set. Clamps and what is under the stock are not known. Since 2026-12-26 the machine has no `travelZ` and no height over the bed. |
 | Where a project is kept | `web/src/storage/` `db.ts`, `fs.ts`, `server.ts`, `sync.ts`; `inlay-server` `store.rs`, `api.rs` | One text per project in each of three places, compared whole to sync. Beside it, in each place, the STEP files of its models, one file to a fingerprint: `placeModels.ts` is what puts them there and fetches them back. |
 | What the core holds | `web/src/core/coreClient.ts`, `worker.ts` | Calling off work ends the worker and starts another, and what the old one held is lost. |
 

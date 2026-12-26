@@ -1476,7 +1476,7 @@ holds: build by it and say in the report which sentence was stale.
   their difference over the bed); only touching refuses, with no margin. The bed check is
   the owner's to confirm (open point 32).
   **No longer so since 2026-12-26** (`axis-height-plan.md`): neither is asked, and
-  neither bar is refused.
+  neither bar is refused. The setting `holderAboveBed` itself is gone since then.
 - A cut right through the bar says, in the place of the spoilboard line, "This cut comes
   out into air under the bar: what it frees is loose once it is through." The tape advice
   stays. It is said only where a step asked for a spoilboard.
@@ -2117,6 +2117,7 @@ habits, not slice 6's own case.
   probe on the module.
   **No longer so since 2026-12-26** (`axis-height-plan.md`): no height of the file is held
   against the travel in Z on the axis.
+  The settings `travelZ` and `holderAboveBed` are gone since 2026-12-26.
 - **A change of tool goes across at the top of Z**, in a slanting line, with whatever
   tool is in (from the reading, not looked at by the session, and the first try's to
   show). Since 2026-12-24 the file takes the tool back behind the module first ("The

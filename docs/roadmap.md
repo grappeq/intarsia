@@ -306,7 +306,8 @@ Recorded as limits, and not planned:
 
 The plan is [design/3d-plan.md](design/3d-plan.md), which says what in it is agreed and
 what is only proposed; its checklist is where its progress is kept. Stages 0 to 5 are
-built, and so is stage 8, holder and Z travel, and stage 6 for the ball end mill alone:
+built, and so is stage 8, the holder (the check of the travel in Z that came with it went on
+2026-12-26), and stage 6 for the ball end mill alone:
 in the simulation, for a contour's round-bottomed groove, with its feeds and stepover.
 In the order proposed:
 
@@ -379,15 +380,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
 - **A bar on the 4th axis with no height measured, what is left.** Built 2026-12-26
   ([design/axis-height-plan.md](design/axis-height-plan.md)): no height of the axis is
   typed or checked.
-  - The line under "Collet over the bed" in the settings still says that files are not
-    checked against the travel in Z until it is set. A file on the 4th axis is not checked
-    against it, set or not. A change of the screen, asked of the owner on 2026-12-26:
-    "Only files on the bed are checked against the travel in Z, and only once this is
-    set." was proposed. Two more texts of that page read as true of every file: its head
-    ("Every file is checked against these limits") and the line under "Travel" ("A file
-    whose moves span more is refused"), where a file on the axis is held in X and Y only.
-  - The owner has not answered the mockup of the settings card and of the line before a
-    run about Soft Limits: the wording is theirs to change.
+  - The owner has not answered the mockup of the line before a run about Soft Limits: the
+    wording is theirs to change.
   - That line says the machine "then stops before a height it cannot reach": read in the
     firmware's code, not tried.
   - Soft Limits is on in the owner's Controller (the owner, 2026-12-26). Not tried on the
@@ -976,6 +970,9 @@ Looked at, and left for the reason given. None is waiting to be built.
     shipped (read, not tried), so a file asks for Soft Limits to be switched on.
   - Nothing asks whether the bar or a chuck's jaws clear the bed as they turn, nor whether
     the bar fits under the spindle. A bar wider than the widest is still warned of.
+  - A file on the bed is not held against the machine's travel in Z either: Soft Limits alone
+    stops it, not tried on the machine. With the collet's width empty, nothing is checked of
+    the grip or of the cutting edges on the bed.
 - **A cut while the bar turns** (8a; no step makes one yet):
   - After a turning cut off the axis, or through a short part of a turn, later flat views
     read fuller than the truth, by up to 10 mm (a tool at Y 5, the view at 90 degrees):

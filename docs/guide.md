@@ -303,17 +303,13 @@ matters in one place: it says which operations start a bit on it (see
 **Machine** holds the limits files are checked against. They start as those of the
 Carvera Air; "Fill in for" sets them for the Carvera.
 
-- **Travel** in X and Y: a file whose moves span more is refused. **Z** is how far the
-  tool can move up and down, 130 mm to start with, the Carvera Air's.
-- **Collet over the bed**: from the bed up to the collet's underside with Z fully up.
-  Empty to start with. Only files on the bed are checked against the travel in Z, and only
-  once this is set.
+- **Travel** in X and Y: a file whose moves span more is refused.
 - **Collet**: its **Size** (**Collet width** and **Collet height**), the **Housing width** of
   what is above it (under **Housing above it**; it needs the collet's height; empty: as wide
   as the collet, on the bed, and the Carvera Air's housing on the 4th axis), and **Grips at least**, the least
   of a bit that must be inside the collet. All are empty to start with, and no length of a
-  machine is filled in for you: measure them on yours. Until the collet's width or its height
-  over the bed is set, files on the bed do not say how far a bit must stick out (see [How far a bit must
+  machine is filled in for you: measure them on yours. Until the collet's width is set, files
+  on the bed do not say how far a bit must stick out (see [How far a bit must
   stick out](#how-far-a-bit-must-stick-out)). Each can be emptied again.
 - **Spindle speed**, lowest and top: a tool set to turn faster than the top is refused.
   Suggested cutting settings keep within the two, and run wood and plastics at the top.
@@ -2323,23 +2319,25 @@ entry afterwards, its minutes among what it can change; where a run came from st
 On the 4th axis what bounds a bit is counted from the axis: see [On the 4th axis](#on-the-4th-axis).
 
 A bit is put in the collet anew at every tool change, so the app keeps no stick-out for a
-tool. Once the machine's collet is set (Settings, Machine: **Collet width**, or **Collet over
-the bed**), each file says instead, for each of its bits, how far it must stick out of the
-collet:
+tool. Once the collet's width is set (Settings, Machine: **Collet width**), each file says
+instead, for each of its bits, how far it must stick out of the collet:
 
 - **at least** as far as keeps the bit's cutting edges out of the collet, and the collet
   and a wider housing 1 mm off the material, as the
-  simulation finds it over every move, and as lets the tip reach the file's lowest point
-  with Z fully down;
-- **at most** as far as lets the machine lift the tip to the file's highest point with Z
-  fully up, and as the bit's length allows less what the collet grips at least.
+  simulation finds it over every move;
+- **at most** as far as the bit's length allows less what the collet grips at least.
 
 It is one line among what to do before a run for each bit, and a comment in the G-code's
 header. Seat the bit anywhere in the range. The collet is taken at least as wide as the bit's
 shank. Where no seating works (the bit would have to stick out more than it can, or
-nothing), the file says why: it is refused where its
-heights show that alone, and otherwise has a problem at the move that asks the most, and
-is not one to run. Pick a longer bit, or a collet set higher, and make it again.
+nothing), the file says why: it is refused where the
+bit's own lengths show that alone, and otherwise has a problem at the move that asks the most,
+and is not one to run. Pick a longer bit and make it again.
+
+No file is held against how far the machine goes in Z. Have **Soft Limits** on in the
+Controller: the machine then stops before a height it cannot reach, such as with a bit that
+sticks out too far to be lifted. That it does is read in the firmware's code, not tried on
+the machine. A file on the bed does not remind you of this before a run.
 
 A file exported for only some steps takes its numbers from the stock as the whole list
 leaves it before those steps, so the steps left out are taken to have been run. Where the
@@ -2354,8 +2352,8 @@ simulation's grid, for which the app keeps the collet one cell further off.
   cuts, which may not meet material. That is said once for a tool in a file, at the
   first line it meets material. It does not see a shank whose tool has neither a
   shoulder nor a flute length in the tool list, nor a rub of less than 0.05 mm. It keeps
-  the collet off the stock, and checks a file on the bed against the machine's Z travel once the collet's
-  numbers are set under Settings, Machine; it does not know clamps, or anything under
+  the collet off the stock once its width is set under Settings, Machine. It does not hold a
+  file against how far the machine goes in Z, and does not know clamps, or anything under
   the stock, such as a spoilboard.
 - It does not pack inserts to save material.
 - A file's own 3D view does not show material standing above the stock's surface, such as a

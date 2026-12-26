@@ -595,14 +595,16 @@ bed stays clean.
 | `toolChangeSeconds` | Time one tool change takes, for time estimates only. 0 to 3600. Default 0, which leaves tool changes out of the estimate; not written when it is 0. |
 | `travel` | `[x, y]`: how far the tool can move. Default `[300, 200]`. |
 | `firstTool` | Number of the first tool in a file, 1 to 99. Default 1. |
-| `travelZ` | How far the tool can move in Z, over 0 and at most 1000. Default 130, the Carvera Air's; not written when it is 130. |
-| `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. Not read for a bar on the 4th axis. Not written when unset. |
 | `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock on the bed. On the 4th axis it is then 16, as measured on one Carvera Air. Not written when unset. |
 | `holderHeight` | That cylinder's height, over 0 and at most 500: how far the collet's flat bottom stands below the underside of the spindle's housing. Until it is set it is 20 on the 4th axis, as measured on one Carvera Air, and not known on the bed. On the bed it is used only with `spindleDiameter`. Not written when unset. |
 | `spindleDiameter` | What is above the holder, the spindle's housing, taken as a cylinder this wide, twice the furthest its underside reaches sideways from the tool's middle: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
 | `spindleLeft`, `spindleRight` | How far the spindle's housing reaches from the tool's middle along X, seen from the front of the machine, mm: to the left, towards the first chuck, and to the right, towards the bar's far end. Each over 0 and at most 250, any other refused. Used on the 4th axis alone, below. Each missing is half of `spindleDiameter` where that is set, and otherwise the Carvera Air's housing as measured on one machine: 35 to the left and 45 to the right. Not written when unset. |
 | `minGrip` | The least of a bit that must be inside the collet, over 0 and at most 100. Unset, a bit may stick out its whole length. Not written when unset. |
 | `axis` | The sizes of the machine's 4th-axis module, below. Not written when unset. |
+
+An older project or stored machine may hold `travelZ` or `holderAboveBed`, which nothing reads
+any more: it opens, whatever they hold, and neither is written. No version number changed for
+that.
 
 `axis` holds the module's sizes, since version 25: `{ "jawsFace": 43.5, "backY": -25.0 }`.
 Each may be missing, is then not written, and has its default: that of the Carvera Air's
@@ -632,12 +634,11 @@ A key that is none of these is passed over and not written: an older project or 
 Each length but `backY` is over 0 and at most 1000, `jawsFrom` may be 0 and is no more than `jawsTo`, and `turnRate` over 0 and at most 100000; any other
 is refused.
 
-A bit is seated in the collet anew at every tool change, so no stick-out is kept with a
-tool. Once `holderDiameter` or `holderAboveBed` is set, each file says instead how far each
-of its bits must stick out, as a range, and is refused, or has a problem, only where no
-seating can work. Heights are as the simulation has them, from the top of the board the
-file is cut on, which lies on the bed and is that board's thickness thick, whatever the
-work origin: the stock, or a plug's or insert's own board.
+A bit is seated in the collet anew at every tool change, so no stick-out is kept with a tool.
+Once `holderDiameter` is set, each file says instead how far each of its bits must stick out,
+as a range, and is refused, or has a problem, only where no seating can work. Heights are as
+the simulation has them, from the top of the board the file is cut on, whatever the work
+origin: the stock, or a plug's or insert's own board.
 
 - **At least**, the greatest of: with `holderDiameter`, what keeps the holder 1 mm off the
   material over every move of the bit, rapids as well, before the move cuts: material within the
@@ -649,17 +650,12 @@ work origin: the stock, or a plug's or insert's own board.
   along chords up to 0.005 mm off it. The material is the stock as the
   simulation has it when the move begins, so a file of the list is worked out on the stock
   as the steps before it left it, and a step's own file on its board as it is simulated
-  alone. With `holderAboveBed`, what lets the tip reach the bit's lowest point with the
-  holder at the bottom of its Z travel: `holderAboveBed - travelZ - (thickness + lowest)`.
-  And the bit's `fluteLength`, or its `shoulderLength` where that is longer, which keeps
+  alone. And the bit's `fluteLength`, or its `shoulderLength` where that is longer, which keeps
   its cutting edges and neck out of the collet.
-- **At most**, the least of: with `holderAboveBed`, what lets the machine lift the tip to
-  the bit's highest point with Z fully up, `holderAboveBed - (thickness + highest)`; with
-  the bit's `length` known, that length less `minGrip`.
+- **At most**: with the bit's `length` known, that length less `minGrip`.
 
-On the 4th axis the two bounds of `holderAboveBed` are not asked, and no height of the file
-bounds a bit: how high the axis stands under the holder is not known, and a Z past the machine's
-travel is the machine's own limit to stop. Of the bounds above, these hold there too: what keeps
+No height of a file bounds a bit, on the bed or on the 4th axis: a Z past the machine's travel
+is the machine's own limit to stop. On the 4th axis, of the bounds above, these hold: what keeps
 the holder and the spindle off the material, the bit's flutes, and its `length` less `minGrip`.
 Beside them:
 
@@ -747,10 +743,8 @@ with one round the edge here; the step warns of how much is left. Where less tha
 for the bit's middle there is no file, and the step says how long the free stretch is and how
 long it must be. Every other step is refused where it reaches a wall.
 
-The lowest and highest are the heights the file's moves of the bit go to: the height a
-tool change parks the tool at, which the file does not name, is not one. A file says
-among what to do before a run one line for each bit it can say something of, such as
-`"Ø1 end mill" must stick out 14 to 46 mm.`, `... at least 14 mm.` or `... at most 46 mm.`
+A file says among what to do before a run one line for each bit it can say something of, such
+as `"Ø1 end mill" must stick out 14 to 46 mm.`, `... at least 14 mm.` or `... at most 46 mm.`
 (two bits of one name each have a line of their own, in the order of the file's tools):
 the least rounded up and the most down, to whole millimetres, or to tenths or hundredths
 where whole ones would cross. A least no more than the bit's `fluteLength`, which any
@@ -758,21 +752,21 @@ seating that leaves the cutting edges (and neck) out of the collet gives, is not
 one of 0 to the hundredth.
 No seating works where, to the hundredth of a millimetre, the least rounded up is over
 the most rounded down, or the most rounded down is 0 or less: the bit could stick out
-nothing. No least is said below the true one, nor a most above it. Where no seating works, nothing is said of the range there; instead, where the file's
-heights alone show it (on the bed, the reach down against the bit's length or the Z room, or a
-holder too low with Z fully up), the file is refused saying why, beside the check of the X and Y
-travel; where only the simulation shows it, the bit has a problem at the line of the move
-that asks the most of it, of the step's own preview and, in the list, of the step and of
-its file, which is then not one to run; a file of some steps of the list, whose lines are
-not those of the list's file, warns of it instead. The numbers go with the file as `stickOut`, one
-entry for each of its tools in the order of its tools, while `holderDiameter` or
-`holderAboveBed` is set: `{ "number", "toolId", "name", "least", "most", "said", "fits" }`,
-`least` and `most` in mm to a hundredth (the least rounded up, the most down) or `null`
-where nothing sets them, `said` the line among what to do before a run or `null`, `fits`
-false where no seating works. A file of some steps of the list finds what each step asked
-of a bit by the bit (its tool id, or else the tool of the same name and dimensions), not
-by the number the list's file called it. Nothing of
-this changes how a file is written or read while neither is set.
+nothing. No least is said below the true one, nor a most above it. Where no seating works,
+nothing is said of the range there; instead, where it is known before the simulation (from the
+bit's own lengths, or on the 4th axis from what holds the bar), the file is refused saying why;
+where only the simulation shows it, the bit has a problem at the line of the move that asks the
+most of it, of the step's own preview and, in the list, of the step and of its file, which is
+then not one to run; a file of some steps of the list, whose lines are not those of the list's
+file, warns of it instead. The numbers go with the file as `stickOut`, one entry for each of
+its tools in the order of its tools, while `holderDiameter` is set, and in every file of a bar
+on the 4th axis: `{ "number", "toolId", "name", "least", "most", "said", "fits" }`, `least` and
+`most` in mm to a hundredth (the least rounded up, the most down) or `null` where nothing sets
+them, `said` the line among what to do before a run or `null`, `fits` false where no seating
+works. A file of some steps of the list finds what each step asked of a bit by the bit (its
+tool id, or else the tool of the same name and dimensions), not by the number the list's file
+called it. On the bed nothing of this changes how a file is written or read while
+`holderDiameter` is not set.
 
 The G-code's header then has one more comment for each bit, after the one that says where
 the work origin is, in the order of the tool comments: `(T1 stick out 14 to 46 mm)`, `(T1
