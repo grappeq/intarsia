@@ -455,12 +455,14 @@ fn of_two_profiles_of_a_part_the_thinnest_neck_is_said() {
     assert_eq!(hole([6.0, 4.0], 41.0), [""; 0]);
 }
 
-/// A wider mill makes the slot of its own part wider.
+/// But where its slot goes further than that of the first (`driven_stems`).
 #[test]
 fn a_second_profile_of_the_part_is_told_nothing_of_its_neck() {
     for necks in [[2.0, 2.0], [2.0, 6.0], [6.0, 2.0]] {
-        let scene = with_mills(two(Far::Tailstock, vec![turned_by("turned", necks[0], "t-endmill"), turned_by("x", necks[1], "wide")]));
-        assert_eq!(of_necks(&scene), [""; 0]);
+        for mills in [["wide", "t-endmill"], ["wide", "wide"]] {
+            let scene = with_mills(two(Far::Tailstock, vec![turned_by("turned", necks[0], mills[0]), turned_by("x", necks[1], mills[1])]));
+            assert_eq!(of_necks(&scene), [""; 0]);
+        }
     }
 }
 

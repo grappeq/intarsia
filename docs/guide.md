@@ -2128,7 +2128,11 @@ only what those before it left. The finish leaves the ridge you set on cones and
 
 **The neck.** A part off leaves a neck, 2 mm across unless you set another. Stop the spindle and saw it by hand, then file
 the stub. A neck of 0 cuts the part free, and is taken only where the bar's far end is held. Where
-the far end is held, the profile leaves a neck there too.
+the far end is held, the profile leaves a neck there too. At the end by the chuck it leaves a stem,
+at least half as thick as the part there, which drives the part until it is parted off. A later step
+that cuts into that stem, or into or past the neck at the far end, says so, and how thick it was. A
+flat on the part that runs out over the stem is not said, unless it goes less than half as far
+from the axis as the part reaches there.
 
 **The order in the list.** The profile first, then flats and holes, and the part off last. With two
 parts, start with the one furthest from the chuck.

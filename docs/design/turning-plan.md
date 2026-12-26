@@ -1034,7 +1034,21 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   Only where a neck is cut: not where what holds the bar leaves no room for a mill, nor where the
   neck is as thick as the bar.
 - **Several profiles of one part** give one warning, of the thinnest neck that is there. A profile of the same part
-  is told nothing of it: it cuts its own there, and with a wider mill a wider slot.
+  is told nothing of it as long as it stays within the slot of that neck: it cuts its own there. With a
+  wider mill or more left for the finish its slot goes further, through bar as thick as it was, and it
+  is told that it cuts past the neck as any other step is.
+- **Into the stem of a profile** (`build/driven/stems.rs`), between where its mills come nearest the
+  chuck and the part's low end, a step below is warned: "This step cuts into the stem that "A" above
+  leaves, 9.6 mm thick at 20 mm from the bar's end in the chuck: only that stem drives the part. Keep this
+  step clear of it." It does not say to move the step: cut before the profile it would leave the stem as
+  thin.
+  - **How thick it is** is worked out from where the mills went. They stop beside the part's end, so before a
+    square end of 10 mm across a mill of 3.175 leaves 9.6 mm; before a dome it comes down to half the
+    part's thickness, less than which no profile leaves.
+  - **A flat on the part** that runs out over the stem says nothing: it goes as deep into the part 1 mm from
+    its end. Less than half as far from the axis as the part reaches there it is said all the same.
+  - **Nothing is said** by the part's own parting off or a second profile of it, nor by any step once the
+    part is parted off. Of several profiles of one part one stem is said, the thinnest that is cut into.
 - **It is read from the moves** of the step's own file. A tool counts as wide as it is at each height
   over its tip, a V bit, a ball and a rounding bit too, in slices of 0.02 mm, each as wide as at its
   top. Past the slot the bar is taken as wide as it was: how far it was turned down is not counted.
@@ -1110,6 +1124,8 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   (`modelMap`), and are among what `modelMapsLacking` asks for (`inlay-wasm/src/round_maps.rs`).
   Only in a list where a step that is not suppressed turns the bar in its cuts: one laid from the axis
   for its slants alone wants none. The page's own code did not change. They take eight bytes a line.
+  Where every step that turns is suppressed, the maps of the list with those steps in it are wanted
+  too, after its own: such a step shown by itself is checked against the part as any other.
 - **Not checked**: `notCheckedRound` is `true` on the step's line for the part (`against`), and the
   part's summary names such steps in `notCheckedRoundSteps`. The agent's answers do not say either yet: 8b-7.
 - **Material left, seen round**, is `leftRound` in the part's summary, once a step turned the bar and

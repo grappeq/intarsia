@@ -11,7 +11,10 @@
 //!   that several profiles of one part leave the thinnest is said, of those that are there:
 //!   not one whose profile is refused for its moves, or whose file is not to be run. Where
 //!   none is there it is said of them all the same ([`of_one_part`]). A profile of the same
-//!   part cuts its own there and is told nothing.
+//!   part cuts its own there and is told nothing, up to where the slot of that neck ends:
+//!   one that goes further turns bar that only the neck drives.
+//! - **Into the stem a lathe profile leaves** at its part's low end it is said the same way
+//!   ([`stems`]).
 //! - **Over the slot and above the neck** there is no material, and a cut there is none.
 //!
 //! What a cut takes is what the tool sweeps from its underside up, as wide as it is at
@@ -20,6 +23,8 @@
 //!
 //! Where the slot and the neck are is told from the triangles of the parts that the steps
 //! above turn, with which every step below them is built ([`crate::parts::wanted_by`]).
+
+mod stems;
 
 use super::lathe::{far_necks, hundredth, AtHand, FarNeck};
 use super::part_off::SLOT;
@@ -59,7 +64,7 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: 
         };
         return Err(vec![format!("\"{}\" above leaves only a neck to drive the bar past its slot, and this step {there}: move this step above it.", above.name)]);
     }
-    let said = past_necks(project, index, &cuts, &at_hand, not_run);
+    let said = said_of(project, index, &cuts, &at_hand, not_run);
     built.warnings.extend(said);
     Ok(built)
 }
@@ -69,7 +74,7 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: 
 /// is the same.
 pub(super) fn said_again(project: &Project, index: usize, built: &Built, parts: &Parts, not_run: &[usize]) -> Option<Built> {
     let hand = AtHand::above(project, index, parts, None);
-    let said = |not_run: &[usize]| past_necks(project, index, &Cuts::of(built), &|id| hand.get(id), not_run);
+    let said = |not_run: &[usize]| said_of(project, index, &Cuts::of(built), &|id| hand.get(id), not_run);
     let (was, now) = (said(&[]), said(not_run));
     if was == now {
         return None;
@@ -85,6 +90,13 @@ fn sweeps(project: &Project) -> f64 {
     crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps())
 }
 
+/// What is said of the `cuts` of step `index`: of necks, then of stems.
+fn said_of<'p>(project: &Project, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, not_run: &[usize]) -> Vec<String> {
+    let mut said = past_necks(project, index, cuts, at_hand, not_run);
+    said.extend(stems::into_stems(project, index, cuts, at_hand, not_run));
+    said
+}
+
 /// What is said of the `cuts` of step `index` into and past the necks that the profiles
 /// above it leave at a held far end.
 fn past_necks<'p>(project: &Project, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, not_run: &[usize]) -> Vec<String> {
@@ -93,24 +105,33 @@ fn past_necks<'p>(project: &Project, index: usize, cuts: &Cuts, at_hand: &dyn Fn
         Task::Lathe(lathe) => Some(lathe.model),
         _ => None,
     };
-    let mut necks: Vec<FarNeck> = far_necks(project, index, at_hand).into_iter().filter(|neck| Some(neck.model) != own).collect();
+    let mut necks: Vec<FarNeck> = far_necks(project, index, at_hand);
     let mut said = Vec::new();
     while let Some(first) = necks.first() {
         let model = first.model;
         let (mut of_one, others): (Vec<FarNeck>, Vec<FarNeck>) = necks.into_iter().partition(|neck| neck.model == model);
         necks = others;
         of_one.sort_by(|a, b| a.neck.across.total_cmp(&b.neck.across).then(b.neck.to.total_cmp(&a.neck.to)));
-        said.extend(of_one_part(cuts, of_one, sweeps, &|neck| neck.is_cut(project, at_hand), not_run));
+        said.extend(of_one_part(&At { cuts, sweeps, own: own == Some(model) }, of_one, &|neck| neck.is_cut(project, at_hand), not_run));
     }
     said
+}
+
+/// The cuts that the necks of one part are asked of.
+struct At<'a, 'b> {
+    cuts: &'a Cuts<'b>,
+    /// How far the bar sweeps from its axis.
+    sweeps: f64,
+    /// Whether they are a profile's of that same part, which cuts its own neck there.
+    own: bool,
 }
 
 /// What is said of the necks that profiles of one part leave, the thinnest first: of those
 /// that are there. Whether one `is_cut` is asked only where something would be said of one
 /// of several.
-fn of_one_part(cuts: &Cuts, mut necks: Vec<FarNeck>, sweeps: f64, is_cut: &dyn Fn(&FarNeck) -> bool, not_run: &[usize]) -> Option<String> {
+fn of_one_part(at: &At, mut necks: Vec<FarNeck>, is_cut: &dyn Fn(&FarNeck) -> bool, not_run: &[usize]) -> Option<String> {
     if necks.len() > 1 {
-        necks.iter().find_map(|neck| of_the_necks(cuts, std::slice::from_ref(neck), sweeps))?;
+        necks.iter().find_map(|neck| of_the_necks(at, std::slice::from_ref(neck)))?;
         // With no file for any of them, or none to be run, more is said and not less.
         let cut: Vec<bool> = necks.iter().map(is_cut).collect();
         if cut.contains(&true) {
@@ -122,15 +143,15 @@ fn of_one_part(cuts: &Cuts, mut necks: Vec<FarNeck>, sweeps: f64, is_cut: &dyn F
         } else {
             // A thicker neck may be found wrong only because the thinner was cut, and stands
             // as asked without it: the thinnest is left out first, and said if no other is.
-            return (1..necks.len()).chain([0]).find_map(|from| of_the_necks(cuts, &necks[from..], sweeps));
+            return (1..necks.len()).chain([0]).find_map(|from| of_the_necks(at, &necks[from..]));
         }
     }
-    of_the_necks(cuts, &necks, sweeps)
+    of_the_necks(at, &necks)
 }
 
-/// What is said of `cuts` that come into or past the necks that profiles of one part leave,
-/// the thinnest first, in a bar that sweeps `sweeps` from its axis.
-fn of_the_necks(cuts: &Cuts, necks: &[FarNeck], sweeps: f64) -> Option<String> {
+/// What is said of cuts that come into or past the necks that profiles of one part leave,
+/// the thinnest first.
+fn of_the_necks(&At { cuts, sweeps, own }: &At, necks: &[FarNeck]) -> Option<String> {
     let (first, others) = necks.split_first()?;
     let (name, thin) = (first.name, first.neck);
     // Past the thinnest the bar stands as thick as a wider slot left it, then whole.
@@ -143,7 +164,7 @@ fn of_the_necks(cuts: &Cuts, necks: &[FarNeck], sweeps: f64) -> Option<String> {
         }
     }
     let (across, from) = (num(thin.across), hundredth(thin.from));
-    if cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
+    if !own && cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
         Some(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar past it. Move this step above it."))
     } else if past || cuts.come_into([end, f64::INFINITY], sweeps) {
         Some(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar there. Move this step above it."))

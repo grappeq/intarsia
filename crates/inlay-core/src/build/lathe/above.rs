@@ -21,7 +21,7 @@ use super::super::driven::slot;
 use super::super::turning_file::Turned;
 use super::super::turning_tasks::{part_of, square, Lathe, OnTheAxis, SAME_PLACE};
 use super::super::Neck;
-use super::limits::{comes_to, in_the_way, Limits, Reaches};
+use super::limits::{comes_to, in_the_way, stem, Limits, Reaches};
 use super::{at_the_end, checked, file_given, stretch};
 use crate::axis::far_end_held;
 use crate::lathe::{what_is_left, FlatMill, Outline, Pass};
@@ -190,6 +190,58 @@ pub(in super::super) fn far_necks<'a, 'p>(project: &'a Project, index: usize, at
     profiles.filter_map(|profile| Some(FarNeck { name: profile.name, model: profile.task.model, neck: profile.neck(project)?, profile })).collect()
 }
 
+/// The stem that a profile leaves at the low end of the part `model`, and the name of its
+/// step.
+pub(in super::super) struct LowStem<'a> {
+    pub(in super::super) name: &'a str,
+    pub(in super::super) model: u32,
+    /// From where to where along the bar it goes, the part's low end last, and how long the
+    /// part is, mm.
+    pub(in super::super) from: f64,
+    pub(in super::super) to: f64,
+    pub(in super::super) long: f64,
+    /// How thick the profile keeps it at the least, mm across.
+    pub(in super::super) least: f64,
+    /// How far the bar sweeps from its axis.
+    pub(in super::super) sweeps: f64,
+    profile: Profile<'a>,
+}
+
+impl LowStem<'_> {
+    /// Whether its profile gives a file and is not among those `not_run`:
+    /// [`Profile::gives_a_file`].
+    pub(in super::super) fn is_cut<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, not_run: &[usize]) -> bool {
+        self.profile.gives_a_file(project, at_hand, not_run)
+    }
+
+    /// How thick it is where it is thinnest, mm across: the bar as the mills leave it. They
+    /// stop beside the part's end, so beside a square one they do not come down to
+    /// [`LowStem::least`].
+    pub(in super::super) fn across<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<f64> {
+        let left = left_of(project, &self.profile, at_hand(self.profile.placed.id)?, self.sweeps)?;
+        // Up to the part's end face, which is the part's and none of the stem.
+        let beside = self.to - 1e-6;
+        let there = left.points().iter().filter(|[x, _]| (self.from..beside).contains(x)).map(|[_, radius]| *radius);
+        Some(2.0 * there.fold(left.at(beside), f64::min))
+    }
+}
+
+/// The stems that the profiles above step `index` leave at the low ends of their parts, in
+/// the order of the list. None of a part that is not at hand: how thick it is is not known.
+pub(in super::super) fn low_stems<'a, 'p>(project: &'a Project, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<LowStem<'a>> {
+    let sweeps = crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps());
+    let of = |profile: Profile<'a>| {
+        let part = at_hand(profile.placed.id)?;
+        let [to, end] = part.ends;
+        let [_, radius] = stem(part, profile.task.neck, profile.widest());
+        let edges = profile.mills.iter().zip(&profile.reaches.middles).map(|(mill, [low, _])| low - mill.diameter / 2.0);
+        let from = edges.fold(f64::INFINITY, f64::min);
+        let cut = profile.stretch[0] - to < SAME_PLACE && from < to - SAME_PLACE && radius < sweeps;
+        cut.then_some(LowStem { name: profile.name, model: profile.task.model, from, to, long: end - to, least: 2.0 * radius, sweeps, profile })
+    };
+    standing(project, index, at_hand).into_iter().filter_map(of).collect()
+}
+
 /// What is `said` of a bar that ends where it does below the `profiles`: where one turned
 /// away all that was past its part's free end, or at `end`. Of a longer bar no less is said
 /// than of a shorter one. So where nothing is of the longest no more is asked, and else
@@ -207,16 +259,17 @@ pub(in super::super) fn sticks_out_past<'p>(project: &Project, profiles: &[Profi
 /// What each of the `profiles` whose part is at hand leaves of the bar, which sweeps
 /// `sweeps` from its axis.
 pub(super) fn left_by<'p>(project: &Project, profiles: &[Profile], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, sweeps: f64) -> Vec<Outline> {
-    let left = |profile: &Profile| {
-        let part = at_hand(profile.placed.id)?;
-        let limits = Limits::of(project, profile.task, profile.placed, part, profile.stretch, &profile.mills, sweeps).ok()?;
-        // Beside the axis, and onto it at the corners.
-        let of_each = |(mill, [from, to]): (&&Tool, &[f64; 2])| {
-            let radius = mill.diameter / 2.0;
-            [radius, 0.0].map(|off| Pass { mill: FlatMill { radius, off }, from: *from, to: *to })
-        };
-        let passes: Vec<Pass> = profile.mills.iter().zip(&limits.middles).flat_map(of_each).collect();
-        Some(what_is_left(&limits.fine, &limits.bar, &passes))
+    profiles.iter().filter_map(|profile| left_of(project, profile, at_hand(profile.placed.id)?, sweeps)).collect()
+}
+
+/// The same of one `profile`, its part at hand as `part`.
+fn left_of(project: &Project, profile: &Profile, part: &OnTheAxis, sweeps: f64) -> Option<Outline> {
+    let limits = Limits::of(project, profile.task, profile.placed, part, profile.stretch, &profile.mills, sweeps).ok()?;
+    // Beside the axis, and onto it at the corners.
+    let of_each = |(mill, [from, to]): (&&Tool, &[f64; 2])| {
+        let radius = mill.diameter / 2.0;
+        [radius, 0.0].map(|off| Pass { mill: FlatMill { radius, off }, from: *from, to: *to })
     };
-    profiles.iter().filter_map(left).collect()
+    let passes: Vec<Pass> = profile.mills.iter().zip(&limits.middles).flat_map(of_each).collect();
+    Some(what_is_left(&limits.fine, &limits.bar, &passes))
 }

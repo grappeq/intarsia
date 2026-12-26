@@ -184,10 +184,43 @@ fn a_suppressed_profile_is_shown_as_if_it_were_in_the_list() {
     let list = stock_timeline_now(&project.to_string()).ok().unwrap();
     assert_eq!((cuts(), &read(&list.info())["steps"][0]["suppressed"]), (from, &json!(true)));
 
-    // The one step of a list that turns the bar.
-    project["steps"] = json!([project["steps"][0]]);
-    let alone = previewed(&project, "round");
-    assert!(alone.round_radii().is_some() && read(&alone.info())["problems"] == json!([]));
+}
+
+/// The one step of a list that turns the bar, suppressed: the page is asked for the maps of
+/// the list with it in it, those of the list as it is kept beside them, and it is checked
+/// against the part as it is when it is not suppressed. So with a quarter turn above it, a
+/// slant, and a second suppressed one beside it.
+#[test]
+fn the_only_profile_of_a_list_is_checked_while_it_is_suppressed() {
+    let to = |angle: f64| step("t", json!({ "type": "turn", "to": angle }));
+    let flat = step("flat", json!({ "type": "facing", "depth": 3.0, "toolId": "t-endmill" }));
+    for (before, after) in [(vec![], vec![]), (vec![to(90.0), flat.clone()], vec![]), (vec![to(28.6), flat], vec![part_off()])] {
+        let within = turned([before.clone(), vec![lathe()]].concat());
+        crate::MODEL_MAPS.with(|maps| maps.replace(Default::default()));
+        hand_over(&within);
+        let is = previewed(&within, "round");
+
+        crate::MODEL_MAPS.with(|maps| maps.replace(Default::default()));
+        let mut project = turned([before, vec![lathe()], after].concat());
+        for step in project["steps"].as_array_mut().unwrap() {
+            if step["id"] == "round" || step["id"] == "off" {
+                step["suppressed"] = json!(true);
+            }
+        }
+        hand_over(&project);
+        assert_eq!(crate::model_maps_lacking_of(&project.to_string()).unwrap(), "[]");
+        let shown = previewed(&project, "round");
+        let (info, own) = (read(&shown.info()), read(&is.info()));
+        assert!(!info["checks"].to_string().contains("not checked against the part"), "{}", info["checks"]);
+        assert!(info["against"][0].is_object() && info["against"][0].get("notCheckedRound").is_none(), "{}", info["against"]);
+        assert_eq!((&info["against"], &info["checks"], &info["problems"]), (&own["against"], &own["checks"], &own["problems"]));
+        let bits = |of: &PocketPreview| of.round_against().map(|against| against.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+        assert!(bits(&shown).is_some() && bits(&shown) == bits(&is));
+        // The list as it is goes on from its own maps.
+        let list = read(&stock_timeline_now(&project.to_string()).ok().unwrap().info());
+        assert!(!list.to_string().contains("not checked against the part"), "{list}");
+        assert_eq!(crate::model_maps_lacking_of(&project.to_string()).unwrap(), "[]");
+    }
 }
 
 /// Every call of the crate that simulates, or answers from a stock that was, on a list that
