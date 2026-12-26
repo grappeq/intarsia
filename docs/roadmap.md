@@ -307,8 +307,8 @@ Recorded as limits, and not planned:
 The plan is [design/3d-plan.md](design/3d-plan.md), which says what in it is agreed and
 what is only proposed; its checklist is where its progress is kept. Stages 0 to 5 are
 built, and so is stage 8, the holder (the check of the travel in Z that came with it went on
-2026-12-26), and stage 6 for the ball end mill alone:
-in the simulation, for a contour's round-bottomed groove, with its feeds and stepover.
+2026-12-26), stage 6 for the ball end mill alone, and stage 7, finishing to the model with a
+ball end mill, for material held on the bed.
 In the order proposed:
 
 - **A pocket held to slopes whose build does not end.** The test slot turned 60°, a 6 mm
@@ -360,9 +360,27 @@ In the order proposed:
   through the list could be missed, as a facing was. Tying them is a change in the core.
   Not looked into: in a tester's fixture a pocket of what is left built the same with
   and without the part.
-- **Stage 7**, which can wait or be dropped: the stairs that clearing by levels leaves on
-  a slope are finished with a ball end mill, with a finer simulation over a model. A ball
-  end mill cuts only a contour's groove today, so the stairs stay.
+- **Finishing to the model, what is left**, from the session that built it on
+  2026-12-26:
+  - **With a bar on the 4th axis** the step waits and says why: the owner left it as
+    work to follow. Working out the passes does not depend on how the material is held.
+    To build are the passes laid for each angle the bar is turned to, and the ball and
+    the holder kept clear of the chuck and of what holds the far end.
+  - **The time of a finishing file is an estimate**, and is shown as one. How much the
+    machine slows on short moves is not measured: the plan's two lines "On the machine"
+    under stage 7 are open, and a file of short moves for the air is in the owner's
+    `machine-tries/`, not run.
+  - **A pocket down to a part whose slopes run to its edge, in stock as thick as the
+    part**, says "nothing to cut" on its row and still cuts round the part, and may miss
+    the warning that the tool is too short. Read in the code by a builder on 2026-12-26;
+    the missing warning was not checked. Older than the finishing step, which is mended
+    for such a part.
+  - The last mends (material left on a wall told at the end, the words of a part
+    finished from both sides, the advice of a smaller ball) were read by the session and
+    held by 114 files that came out the same to the byte, with no fresh tester or
+    reviewer: both rounds were used.
+  - One run of the core's tests stopped without naming a failed test. The runs after it
+    passed, and it was not explained.
 - **"Leave through holes out"**, if a part asks for it: a tick on a step that takes the
   holes right through out of its area and cuts the rim alone. Without it the step round a
   wide window is cleared across the whole window down to the step's depth, which the
@@ -829,6 +847,19 @@ An agent drives the page open in a browser through `intarsia-mcp`
 ## Known limits, left as they are
 
 Looked at, and left for the reason given. None is waiting to be built.
+
+- **Finishing to the model**, as built on 2026-12-26:
+  - A slot only just wider than the ball (3.05 mm for a ball of 3 mm) gets no pass down
+    into it, by the report of the session's tester. The step says of material left
+    where the ball does not get in only when more than three quarters of the ball's
+    radius stays (`CORNER` in `build/finish.rs`); less than that is left to the end check.
+  - A corner tighter than the ball, and the foot of an upright wall, keep their
+    material. The end check names the place where the most is left; the others show by
+    their colour in the 3D view.
+  - With "Flat floors and upright walls too" ticked the check is slow on deep walls:
+    about 14 s for a comb-shaped part of 26 by 40 mm.
+  - Where a curve of the part is made of large flat facets, more passes are laid to hold
+    the ridge: on a test hill the path grew from 27 m to 44 m.
 
 - **A part's place, as the build checks it.** A part handed to a build is turned back
   by its placing's turn, and its own box must then have the size and the place the
