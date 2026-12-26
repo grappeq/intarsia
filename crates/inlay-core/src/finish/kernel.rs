@@ -188,17 +188,19 @@ impl Kernel {
     ///
     /// Where `x` or `y` is not a number: "nothing there" would be a cut.
     pub fn lowest(&self, x: f64, y: f64) -> Option<Rest> {
-        let tip = self.tip(x, y)?;
         let axis = [x, y, 0.0];
         let mut holds: Vec<(Hold, usize)> = Vec::new();
-        let mut floor = tip - SAME;
+        let mut floor = f64::NEG_INFINITY;
         self.search(axis, [0.0; 3], &mut floor, |triangle, place, floor| {
             self.standing(triangle, axis, 0.0, &mut |hold| {
                 if hold.raise >= *floor {
                     holds.push((hold, place));
+                    *floor = floor.max(hold.raise - SAME);
                 }
             });
         });
+        let tip = holds.iter().map(|(hold, _)| hold.raise).reduce(f64::max)?;
+        holds.retain(|(hold, _)| hold.raise >= tip - SAME);
         Some(Rest { tip, touches: self.touches(axis, holds) })
     }
 
@@ -227,6 +229,38 @@ impl Kernel {
     /// Where a coordinate is not a number.
     pub fn deepest(&self, from: P3, to: P3) -> Option<Deepest> {
         self.highest(from, to).map(|hold| Deepest { into: hold.raise + ROUNDING, along: hold.along })
+    }
+
+    /// True where any of the part is no further than `by` from the side of a
+    /// ball whose tip is at `tip`, or inside it. The part above and below it
+    /// is not asked, so this says whether a ball beside a wall touches it.
+    ///
+    /// # Panics
+    ///
+    /// Where a coordinate is not a number.
+    pub fn beside(&self, tip: P3, by: f64) -> bool {
+        assert!(tip.iter().all(|v| v.is_finite()), "a ball at no place");
+        let (middle, reach) = ([tip[0], tip[1], tip[2] + self.radius], self.radius + by);
+        let out = |low: [f64; 2], high: [f64; 2], top: f64| {
+            let apart = [0, 1].map(|i| (low[i] - middle[i]).max(middle[i] - high[i]).max(0.0));
+            apart[0] * apart[0] + apart[1] * apart[1] > reach * reach || top < middle[2] - reach
+        };
+        let mut waiting = if self.nodes.is_empty() { Vec::new() } else { vec![0] };
+        while let Some(index) = waiting.pop() {
+            let node = &self.nodes[index as usize];
+            if out(node.low, node.high, node.top) {
+                continue;
+            }
+            if node.count == 0 {
+                waiting.extend([index + 1, node.first]);
+                continue;
+            }
+            let of = &self.triangles[node.first as usize..(node.first + node.count) as usize];
+            if of.iter().any(|t| apart(middle, t) <= reach) {
+                return true;
+            }
+        }
+        false
     }
 
     /// The point of the part that would raise the tip the most on its way.
@@ -465,6 +499,30 @@ impl Kernel {
 
 fn minus(a: P3, b: P3) -> P3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// How far a point is from a triangle.
+fn apart(p: P3, triangle: &Triangle) -> f64 {
+    let dot = |a: P3, b: P3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let [a, b, c] = *triangle;
+    let edge = |a: P3, b: P3| {
+        let (e, w) = (minus(b, a), minus(p, a));
+        let long = dot(e, e);
+        let t = if long > 0.0 { (dot(e, w) / long).clamp(0.0, 1.0) } else { 0.0 };
+        let off = [0, 1, 2].map(|i| w[i] - t * e[i]);
+        dot(off, off).sqrt()
+    };
+    let nearest = edge(a, b).min(edge(b, c)).min(edge(c, a));
+    let (u, v, w) = (minus(b, a), minus(c, a), minus(p, a));
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let (uu, uv, vv, uw, vw) = (dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w));
+    let whole = uu * vv - uv * uv;
+    // Over the inside of a face, and not a sliver, whose edges are as near.
+    let (s, t) = ((uw * vv - vw * uv) / whole, (vw * uu - uw * uv) / whole);
+    if whole > 1e-12 * uu * vv && s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
+        return nearest.min(dot(w, n).abs() / dot(n, n).sqrt());
+    }
+    nearest
 }
 
 /// The box round a triangle seen from above, and its highest corner.

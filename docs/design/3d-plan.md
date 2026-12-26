@@ -2694,9 +2694,9 @@ The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball 
 - [x] The kernel chosen by measurement, and kept behind one function
 - [ ] The operation, inside shapes: parallel passes along X or Y where the surface is
       shallow
-- [ ] Passes along the levels where it is steep
+- [x] Passes along the levels where it is steep
 - [ ] Stepover and scallop height, each setting the other
-- [ ] Points thinned to the tolerance
+- [x] Points thinned to the tolerance
 - [ ] Feed slowed going down; short links stay on the surface
 - [ ] A finer simulation over the model, a quarter of the stepover or less, so that the
       check sees scallops

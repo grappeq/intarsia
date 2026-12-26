@@ -391,3 +391,32 @@ fn the_same_part_gives_the_same_answers_twice_and_whichever_way_it_is_wound() {
         }
     }
 }
+
+#[test]
+fn a_ball_beside_a_wall_is_said_to_touch_it_and_not_one_over_or_under_it() {
+    // An upright wall from height 2 to 6 along y, seen from its side.
+    for put in PUTS {
+        let kernel = kernel(&put.part(&drawn_out(&[[0.0, 2.0], [0.0, 6.0]], 20.0)), 1.5);
+        let beside = |x: f64, tip: f64| kernel.beside([put.at(x, 3.0)[0], put.at(x, 3.0)[1], tip], 0.01);
+        for tip in [0.5, 3.0, 4.5] {
+            assert!(beside(1.505, tip) && beside(-1.505, tip) && beside(0.0, tip));
+            assert!(!beside(1.52, tip) && !beside(-9.0, tip));
+        }
+        // Its middle over the top, or under the foot, by some.
+        assert!(!beside(1.505, 5.5) && !beside(1.505, -0.5));
+        assert!(!beside(0.0, 6.02) && !beside(0.0, -1.02));
+    }
+    // The distances are those that share nothing with the kernel.
+    let mut chance = Chance(17);
+    for (name, part) in irregular() {
+        let [x0, y0, x1, y1] = seen(&part, 2.0);
+        let kernel = kernel(&part, 2.0);
+        for _ in 0..200 {
+            let middle = [chance.between(x0, x1), chance.between(y0, y1), chance.between(-6.0, 16.0)];
+            let off = nearest(middle, &part);
+            if (off - 2.1).abs() > 1e-5 {
+                assert_eq!(kernel.beside([middle[0], middle[1], middle[2] - 2.0], 0.1), off < 2.1, "{name}: {middle:?}");
+            }
+        }
+    }
+}
