@@ -23,7 +23,8 @@ const profilesOf = (project: Project, model: PlacedModel): string =>
  */
 export function unreachedKey(project: Project, model: PlacedModel): string {
   const design = project.design;
-  return JSON.stringify([project.id, model.id, model.fingerprint, model.body ?? null, stanceOf(model), model.at, model.turn ?? 0, model.lift ?? 0, model.size, project.base.thickness, design?.width, design?.height, design?.scale, design?.mirror, turnsOf(project), profilesOf(project, model)]);
+  const profiles = profilesOf(project, model);
+  return JSON.stringify([project.id, model.id, model.fingerprint, model.body ?? null, stanceOf(model), model.at, model.turn ?? 0, model.lift ?? 0, model.size, project.base.thickness, design?.width, design?.height, design?.scale, design?.mirror, turnsOf(project), ...(profiles ? [profiles] : [])]);
 }
 
 /** The kept answers: `null` is an answer, for a list with no turn that counts. */
