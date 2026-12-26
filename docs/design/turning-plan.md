@@ -1213,6 +1213,11 @@ objected to. The questions stay as they were asked.
 3. **How the part is held as it comes free**: **a neck of 2 mm is left and sawn by hand, and right
    through only where the far end is held (recommended)**; or cut right through always?
 
+**Decided by the owner on 2026-12-26: "A warning is enough".** Asked whether a step below a turning
+step that the lock holds back is to be held back too. It is not: its own file is given out. The
+turning step counts as cut, and the step below says that it is not given out and that the check was
+made as if its file had been cut.
+
 Decided here unless the owner objects:
 
 - The outline is the circle the part sweeps, so flats and grooves are left for other steps.
