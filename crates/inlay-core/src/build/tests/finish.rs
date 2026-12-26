@@ -14,6 +14,7 @@ use crate::timeline::{timeline_given, Cache, Timeline};
 
 mod both_sides;
 mod checked;
+mod faced;
 mod file;
 mod left;
 mod panel;
