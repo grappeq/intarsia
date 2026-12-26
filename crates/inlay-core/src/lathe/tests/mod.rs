@@ -8,4 +8,5 @@ mod outline;
 mod reach;
 mod ridge;
 mod round;
+mod stretches;
 pub(crate) mod shapes;

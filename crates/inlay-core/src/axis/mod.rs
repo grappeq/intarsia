@@ -93,7 +93,7 @@ pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep,
 pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};
 pub use lock::{cuts_while_turning, not_given_out, TURNING_CUTS_GIVEN_OUT, TURNING_CUT_NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module, HOUSING_LEFT, HOUSING_RIGHT};
-pub(crate) use near_an_end::{far_end_held, too_near_an_end};
+pub(crate) use near_an_end::{far_end_held, off_the_ends, too_near_an_end};
 pub use no_a::not_to_run;
 pub use over_the_bit::{collet, COLLET_DIAMETER, COLLET_HEIGHT};
 pub(crate) use past_machine::past_the_machine;

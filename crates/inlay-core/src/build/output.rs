@@ -407,6 +407,7 @@ pub fn join_at(
         pocket,
         // The steps before it in the file are to have cut what one needs gone.
         gone: None,
+        slowest: parts.iter().filter_map(|(_, b)| b.slowest).reduce(f64::min),
         stick_out,
         thick_from,
         on_axis,

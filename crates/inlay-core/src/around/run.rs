@@ -22,7 +22,7 @@
 //!   flank of a pointed or a rounding one there.
 //! - **The shank** meets what stands in it over [`SHANK_SLACK`].
 //! - **The tip at the axis or past it** with the tool over the axis: the bar
-//!   is cut through.
+//!   is cut through. A step that means it says where ([`run_meaning`]).
 //! - **The holder and the spindle**: how far the tool must stick out for them to
 //!   keep off the bar, from the highest it reaches under them.
 //!
@@ -195,6 +195,13 @@ fn raised([x, y, z]: P3, by: f64) -> P3 {
 /// on an axis that turns `turn_rate` degrees a minute at the most. With
 /// `holder`, how far each tool must stick out of it is worked out too.
 pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool>, turn_rate: f64, holder: Option<Holder>) -> Ran {
+    run_meaning(cutting, moves, tools, turn_rate, holder, None)
+}
+
+/// As [`run`], of a step that means to cut the bar down to its axis from
+/// `to_the_axis` along it to its end: a tip at the axis or past it is no problem
+/// where the tool's middle is that far along, and is one anywhere else.
+pub fn run_meaning(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool>, turn_rate: f64, holder: Option<Holder>, to_the_axis: Option<f64>) -> Ran {
     let mut problems: Vec<SimProblem> = Vec::new();
     let mut report = |problem: SimProblem| {
         let known = |p: &SimProblem| p.line == problem.line && p.message == problem.message;
@@ -274,7 +281,7 @@ pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool
                             *running = (least, m.line);
                         }
                     }
-                    if may_reach_axis {
+                    if may_reach_axis && to_the_axis.is_none_or(|from| tip[0] < from) {
                         to_axis = tool.past_the_axis(tip, len).map(|by| by.max(to_axis.unwrap_or(0.0))).or(to_axis);
                     }
                     for (k, found) in asked.iter().zip(&mut found).filter(|(_, found)| !**found) {

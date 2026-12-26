@@ -288,6 +288,17 @@ impl PathBuilder {
         self.angle = Some(a);
     }
 
+    /// Calls the 4th axis by its angle less the whole turns it has wound
+    /// ([`Move::Unwind`]), with the tool lifted to the safe height first. Nothing
+    /// before any angle was said.
+    pub fn unwind(&mut self) {
+        self.retract();
+        if let Some(a) = self.angle {
+            self.moves.push(Move::Unwind);
+            self.angle = Some(crate::gcode::called_back(a));
+        }
+    }
+
     /// Cuts along an arc round `center` to `to`, the height changing evenly
     /// along it: an arc known exactly, said as it is, which [`fit_arcs`]
     /// and [`thin`] pass through untouched. Nothing is said from where the
@@ -833,6 +844,21 @@ mod tests {
         let moves = path.finish();
         let at = moves.iter().position(|m| matches!(m, Move::FeedTurn { .. })).unwrap();
         assert_eq!(moves[at..at + 4], turned);
+    }
+
+    #[test]
+    fn a_path_called_back_stands_within_one_turn() {
+        let mut path = PathBuilder::new(20.0);
+        path.start_tool(1, 12000);
+        path.unwind();
+        path.turn_to(30.0);
+        path.rapid_to([5.0, 0.0], 8.0);
+        path.feed_turn_to([5.0, 0.0, 8.0], -1000.5, 200.0);
+        path.unwind();
+        assert_eq!((path.angle(), path.position()), (Some(-280.5), Some([5.0, 0.0, 20.0])));
+        let ends = path.finish();
+        assert_eq!(ends[ends.len() - 3..], [Move::Rapid { to: [5.0, 0.0, 20.0] }, Move::Unwind, Move::SpindleOff]);
+        assert_eq!(ends.iter().filter(|m| matches!(m, Move::Unwind)).count(), 1);
     }
 
     #[test]

@@ -127,6 +127,18 @@ impl Outline {
         Outline::of_lines(&lines)
     }
 
+    /// The further out of the two at each place.
+    pub fn with(&self, other: &Outline) -> Outline {
+        let lines: Vec<[At; 2]> = pieces(&self.points).chain(pieces(&other.points)).filter(|[a, b]| a[1] > 0.0 || b[1] > 0.0).collect();
+        Outline::of_lines(&lines)
+    }
+
+    /// The furthest it reaches from one place to another, 0 where it is not.
+    pub fn furthest(&self, from: f64, to: f64) -> f64 {
+        let within = self.points.iter().filter(|p| (from..=to).contains(&p[0])).map(|p| p[1]);
+        within.chain([self.at(from), self.at(to)]).fold(0.0, f64::max)
+    }
+
     /// Its corners, for the ends of a stretch to be picked from: its two ends, its
     /// shoulders, and where it bends. A rounding is made of many short pieces, and
     /// has a corner only where it begins and ends.

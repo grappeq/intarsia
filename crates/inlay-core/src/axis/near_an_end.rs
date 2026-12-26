@@ -44,6 +44,15 @@ pub(crate) fn too_near_an_end(project: &Project, tools: &[&Tool], span: [f64; 2]
     places.walls.iter().flatten().filter_map(of_wall).collect()
 }
 
+/// Where along the bar of `project` the middle of `tool` may be, by the walls of
+/// what holds it: without end where nothing does.
+pub(crate) fn off_the_ends(project: &Project, tool: &Tool) -> Result<[f64; 2], String> {
+    let all = [f64::NEG_INFINITY, f64::INFINITY];
+    let Some(places) = Places::lying(project, Lying::FIRST)? else { return Ok(all) };
+    let least = Reach::of(tool, places.holder, places.keep).least();
+    Ok(places.walls.iter().flatten().fold(all, |span, wall| wall.off_from(span, least)))
+}
+
 /// Whether something holds the far end of the bar of `project`.
 pub(crate) fn far_end_held(project: &Project) -> bool {
     project.base.held.bar().is_some_and(|bar| far_end::standing(bar, &module_of(project)).is_some())

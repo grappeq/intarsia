@@ -46,7 +46,7 @@ mod stroke;
 pub use body::Body;
 pub use cutting::Cutting;
 pub use part::{cut_into, lines_of, CutRound};
-pub use run::{rapid_slack, run, smaller, Ran, RoundMove};
+pub use run::{rapid_slack, run, run_meaning, smaller, Ran, RoundMove};
 pub use stroke::Stroke;
 
 use body::{Beside, Ray};

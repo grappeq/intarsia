@@ -18,8 +18,8 @@
 //! - In a list that is not laid from the axis there is no round stock. A cut
 //!   that turns is given to the flat stock there, which says an internal error.
 //!
-//! No step makes such a cut yet: a lathe profile and parting off, for which a list
-//! is laid from the axis ([`crate::turn::laid_from_the_axis`]), have no moves.
+//! A lathe profile makes such cuts, and a list with one is laid from the axis
+//! ([`crate::turn::laid_from_the_axis`]). Parting off, the other, has no moves yet.
 
 use std::collections::HashMap;
 
@@ -95,7 +95,7 @@ impl With<'_> {
         }
         let (moves, turn_rate) = moves_of(self.project, self.index, segments, self.file?)?;
         let mut round = stock.round_stock()?;
-        let ran = around::run(&mut round.cutting(), &moves, self.tools, turn_rate, holder);
+        let ran = around::run_meaning(&mut round.cutting(), &moves, self.tools, turn_rate, holder, crate::build::down_to_the_axis(self.project, self.index));
         stock.put_round_aside(round, self.stride);
         Some(ran)
     }

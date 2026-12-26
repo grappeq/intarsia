@@ -11,7 +11,8 @@
 //! - **The rest** is asked where the step is built ([`build`]), with the part's
 //!   triangles at hand ([`crate::parts::wanted_by`]).
 //!
-//! Neither has a move yet: a step that nothing refuses says so, and gives no
+//! A lathe profile is roughed ([`lathe`]), and says that its finish is not built.
+//! Parting off has no move yet: a step that nothing refuses says so, and gives no
 //! file. Their part is asked for as the bar first lies, at whatever angle the
 //! step begins: turned all the way round, the angle is of no account.
 
@@ -188,12 +189,14 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) 
     let placed = task.turned_part().and_then(|id| part_of(project, id)).ok_or_else(|| vec![NO_PART.to_string()])?;
     let model = parts.of(placed).ok_or_else(|| vec![parts.why_not(placed)])?;
     let part = OnTheAxis::of(project, model.triangles()).ok_or_else(|| vec![parts.why_not(placed)])?;
-    let (what, said) = match task {
-        Task::Lathe(task) => ("A lathe profile", lathe::checked(project, task, placed, &part)?),
-        Task::PartOff(task) => ("Parting off", part_off::checked(project, task, &part)?),
-        _ => return Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
-    };
-    Err([format!("{what} is not built yet: this step gives no file.")].into_iter().chain(said).collect())
+    match task {
+        Task::Lathe(task) => lathe::built(project, index, task, placed, &part),
+        Task::PartOff(task) => {
+            let said = part_off::checked(project, task, &part)?;
+            Err(["Parting off is not built yet: this step gives no file.".to_string()].into_iter().chain(said).collect())
+        }
+        _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
+    }
 }
 
 fn part_of(project: &Project, id: u32) -> Option<&PlacedModel> {

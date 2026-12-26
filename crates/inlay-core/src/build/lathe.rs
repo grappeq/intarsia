@@ -1,17 +1,28 @@
-//! A lathe profile ([`Lathe`]): what refuses it, and what is said of the part
-//! it is to turn. No move of it is written yet.
+//! A lathe profile ([`Lathe`]): what refuses it, what is said of the part it is to
+//! turn, and its file. Its roughing is built ([`rough`]), and its finish is not:
+//! the step says so.
 
+mod limits;
+mod rough;
+
+use self::limits::Limits;
+use self::rough::Rough;
+use super::turned_path::thousandth_up;
+use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, up, Lathe, OnTheAxis, SAME_PLACE};
-use super::num;
-use crate::axis::too_near_an_end;
-use crate::lathe::{beside_the_axis, round_along};
+use super::{num, Built};
+use crate::axis::{far_end_held, too_near_an_end};
+use crate::lathe::{beside_the_axis, round_along, FlatMill};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project, Task};
+use crate::toolpath::ProgramTool;
 use crate::views::Shape;
 
 /// How far a part may reach out of the bar and still be in it, mm: more than
 /// the numbers are rounded by, and no cut.
 const PAST: f64 = 0.005;
+/// How far off the axis the middle of a part may be and nothing is said, mm.
+const OFF_THE_AXIS: f64 = 0.05;
 /// A stretch no longer than this along the bar is not said by itself, mm.
 const SHORT: f64 = 0.01;
 
@@ -53,8 +64,9 @@ pub(super) fn checked(project: &Project, task: &Lathe, placed: &PlacedModel, par
         let all = round_along(&part.triangles, &part.outline).into_iter().filter(move |one| one.round == round);
         all.map(|one| [one.from.max(from), one.to.min(to)]).filter(|[a, b]| b - a > SHORT).collect::<Vec<_>>()
     };
+    let off = beside_the_axis(&part.triangles, from, to);
     if within(true).is_empty() {
-        let off = beside_the_axis(&part.triangles, from, to).filter(|off| *off > SAME_PLACE);
+        let off = off.filter(|off| *off > SAME_PLACE);
         errors.push(match off {
             Some(off) => format!("Nothing of the stretch is round about the bar's axis: the middle of \"{}\" lies {} mm off it. Place the part on the axis.", placed.name, hundredth(off)),
             None => "Nothing of the stretch is round about the bar's axis: there is nothing to turn.".to_string(),
@@ -65,7 +77,77 @@ pub(super) fn checked(project: &Project, task: &Lathe, placed: &PlacedModel, par
         return Err(errors);
     }
     let places: Vec<String> = within(false).into_iter().map(|[a, b]| format!("{} to {}", hundredth(a - part.ends[0]), hundredth(b - part.ends[0]))).collect();
-    Ok((!places.is_empty()).then(|| format!("Not round from {} mm: turned to the circle its corners sweep.", places.join(" and from "))).into_iter().collect())
+    let off = off.filter(|off| *off > OFF_THE_AXIS).map(|off| format!("The middle of \"{}\" lies {} mm off the bar's axis: it comes out that much thicker.", placed.name, hundredth(off)));
+    let not_round = (!places.is_empty()).then(|| format!("Not round from {} mm: turned to the circle its corners sweep.", places.join(" and from ")));
+    Ok(off.into_iter().chain(not_round).collect())
+}
+
+/// Whether a stretch that ends at `to` goes to the part's far `end`.
+fn at_the_end(to: f64, end: f64) -> bool {
+    end - to < SAME_PLACE
+}
+
+/// Where along the bar step `index` means to cut it down to the axis: from the
+/// far end of a lathe profile's part on, where nothing holds the bar there and
+/// the stretch goes to it. It is said without the part's triangles: of a part
+/// turned off the square from the end of the box round its box, which is
+/// further out than its own end. None for every other step.
+pub(crate) fn down_to_the_axis(project: &Project, index: usize) -> Option<f64> {
+    let Task::Lathe(task) = &project.steps.get(index)?.task else { return None };
+    let placed = project.design.as_ref()?.models.iter().find(|placed| placed.id == task.model)?;
+    let [low, _, high, _] = placed.bounds();
+    let to_the_end = task.to.is_none_or(|to| at_the_end(low + to, high));
+    (to_the_end && !far_end_held(project)).then_some(high)
+}
+
+/// Builds the step of the part `placed`, at hand as `part`: every reason it is not
+/// cut.
+pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis) -> Result<Built, Vec<String>> {
+    let mut warnings = checked(project, task, placed, part)?;
+    let stretch = stretch(task, part.ends).map_err(|why| vec![why])?;
+    let turned = Turned::of(project, index)?;
+    let (mills, said, mut notes) = turned.mills(&task.clearing_tool_ids)?;
+    warnings.extend(said);
+    let tools: Vec<&crate::tools::Tool> = mills.iter().map(|(tool, _)| *tool).collect();
+    let limits = Limits::of(project, task, placed, part, stretch, &tools, turned.sweeps())?;
+    warnings.extend(limits.said.iter().cloned());
+
+    // The bar as it was: what a step above took of it is cut again, in air. That
+    // it was made is not known here.
+    let mut left = limits.bar.clone();
+    let mut path = turned.path(limits.free.unwrap_or(f64::INFINITY))?;
+    let mut used: Vec<ProgramTool> = Vec::new();
+    for ((tool, cutting), middles) in mills.iter().zip(&limits.middles) {
+        let number = project.machine.first_tool + used.len() as u32;
+        let mill = FlatMill { radius: tool.diameter / 2.0, off: thousandth_up(tool.diameter / 2.0) };
+        let rough = Rough { mill, cutting, limits: &limits, middles: *middles, ridge: task.ridge.max(task.allowance / 2.0) };
+        if !rough.finds_any(&left) {
+            notes.push(format!("\"{}\" finds nothing left to rough.", tool.name));
+            continue;
+        }
+        path.start(number, tool, cutting, mill.off);
+        used.push(ProgramTool { number, tool: (*tool).clone() });
+        left = rough.cut(&mut path, left);
+    }
+    if used.is_empty() {
+        return Err(vec!["There is nothing to turn: the bar is no thicker than the part over the stretch.".to_string()]);
+    }
+    let (moves, slowest, past) = path.finish();
+    if let Some(slowest) = &slowest {
+        notes.push(format!(
+            "The slowest cut passes \"{}\" at {} mm/min, {} % of its feed of {}.",
+            slowest.tool,
+            num(slowest.speed.round()),
+            num((slowest.share * 1000.0).round() / 10.0),
+            num(slowest.feed)
+        ));
+    }
+    let widest = tools.iter().map(|tool| tool.diameter).fold(0.0, f64::max);
+    if let Some(waste) = limits.free.map(|end| limits.long - end).filter(|waste| *waste > 2.0 * widest) {
+        notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(past.ceil())));
+    }
+    warnings.insert(0, format!("Only the roughing of a lathe profile is built: {} mm is left on the part for a finish that is not cut yet.", num(task.allowance)));
+    turned.built(Made { tools: used, moves, slowest, warnings, notes })
 }
 
 /// Where the part reaches the furthest out of the bar over the stretch, in

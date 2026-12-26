@@ -854,7 +854,28 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 - 8b-7 and 8b-8 wait on the mockups; the core's slices do not.
 
 **Built**: 8b-1 in `6e5e03a9`, the module `lathe/`. 8b-2, the two steps in the project and what
-refuses them (`build/turning_tasks.rs`, `build/lathe.rs`, `build/part_off.rs`).
+refuses them (`build/turning_tasks.rs`, `build/lathe.rs`, `build/part_off.rs`). 8b-3, the
+profile roughed (`build/lathe/`, `build/turned_path.rs`, `build/turning_file.rs`).
+
+**The roughing as built** says these where the plan was silent or was wrong:
+
+- **It counts from the bar's circle always.** What a lathe profile above it took is cut again, in
+  air: whether that step gave a file is not known where this one is built, and material taken for
+  gone would be plunged into.
+- **At the low end** the mill's middle goes past the part's end by its radius at the most, so
+  the stem is cut for one mill's width. A stretch that begins or ends inside the part keeps
+  the mill's edges inside it, and one shorter than the mill is wide is refused.
+- **At a held far end** the neck is cut in a slot a quarter wider than the widest mill. Where what
+  holds the bar leaves no room for a mill beside the part, no neck is cut, and the step says so.
+- **A passage up a wall** is made with the bar standing, after a turn at the wall's foot.
+- **The last roughing pass** leaves ridges of half the allowance at the most, or the step's own
+  ridge where that is more.
+- **To the axis** is handed over already (`build::down_to_the_axis`): from the far end of the box
+  round the part on. A free end only, with the stretch going to it. The rest of 8b-5's checks are open.
+- **The slowest cut** is a number of the built step (`Built::slowest`) and a line in its notes.
+- **The test part**: 319 turns and 65 minutes with 12 mm of waste past its end, 21 of them there.
+  Built in 1.4 s and cut from the round stock in 8.5 s on cells of 0.1 mm, natively, on a busy
+  machine.
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.

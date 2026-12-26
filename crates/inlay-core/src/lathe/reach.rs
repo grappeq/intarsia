@@ -29,7 +29,7 @@ pub struct FlatMill {
 /// place, high, low and high.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Heights {
-    points: Vec<At>,
+    pub(super) points: Vec<At>,
 }
 
 impl Heights {

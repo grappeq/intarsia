@@ -37,8 +37,13 @@ pub(super) struct Scene {
 impl Scene {
     /// Of a round bar or a square one with no part in it.
     pub(super) fn bar(shape: BarShape, far: Far) -> Scene {
+        Scene::bar_of(shape, far, BAR)
+    }
+
+    /// The same, so long and so thick.
+    pub(super) fn bar_of(shape: BarShape, far: Far, [long, thick]: [f64; 2]) -> Scene {
         let mut p = board(Vec::new());
-        p.base.thickness = BAR[1];
+        p.base.thickness = thick;
         p.machine.axis = Some(typed(140.0));
         let mut bar = Bar { shape, in_chuck: Some(10.0), ..Bar::default() };
         match far {
@@ -53,7 +58,7 @@ impl Scene {
         p.base.held = Held::Axis(bar);
         over_the_bit(&mut p, 3.0, 40.0, 3.0);
         let design = p.design.as_mut().unwrap();
-        (design.width, design.height) = (BAR[0], BAR[1]);
+        (design.width, design.height) = (long, thick);
         design.layers = vec![Layer { id: 0, name: "Drawing".into(), hidden: false, locked: false, color: None, model: None }];
         p.validate().unwrap();
         Scene { p, parts: Parts::none() }
@@ -62,10 +67,10 @@ impl Scene {
     /// With the triangles of a part, its own axis X, set so that its axis is
     /// `off` the bar's and its low end at `low`; its id is the next from 1.
     pub(super) fn with(mut self, triangles: &[Triangle], low: f64, off: [f64; 2]) -> Scene {
+        let half = self.p.base.thickness / 2.0;
         let design = self.p.design.as_mut().unwrap();
         let id = design.models.len() as u32 + 1;
         let least = |k: usize| triangles.iter().flatten().map(|p| p[k]).fold(f64::INFINITY, f64::min);
-        let half = BAR[1] / 2.0;
         let placed = PlacedModel {
             id,
             fingerprint: format!("{id}").repeat(64),
@@ -93,9 +98,10 @@ impl Scene {
         self
     }
 
-    /// Why step `id` gives no file: the lines of it.
+    /// Why step `id` gives no file, the lines of it; of a step that gives one what
+    /// it warns of, which for a lathe profile begins with [`LATHE_ROUGHED`].
     pub(super) fn why(&self, id: &str) -> Vec<String> {
-        build_listed(&self.p, id, Part::Pocket, None, None, &self.parts).map(|_| ()).unwrap_err()
+        build_listed(&self.p, id, Part::Pocket, None, None, &self.parts).map_or_else(|why| why, |built| built.warnings)
     }
 }
 
@@ -121,7 +127,7 @@ pub(super) fn to(id: &str, degrees: f64) -> Step {
     step(id, Vec::new(), Task::Turn(Turn::to(degrees).unwrap()))
 }
 
-pub(super) const LATHE_NOT_BUILT: &str = "A lathe profile is not built yet: this step gives no file.";
+pub(super) const LATHE_ROUGHED: &str = "Only the roughing of a lathe profile is built: 0.2 mm is left on the part for a finish that is not cut yet.";
 pub(super) const PART_OFF_NOT_BUILT: &str = "Parting off is not built yet: this step gives no file.";
 
 /// Both kinds, each with every field said and with none that can be left out.
@@ -254,21 +260,22 @@ fn a_list_with_one_is_laid_from_the_axis_and_one_with_it_suppressed_is_as_it_was
     }
 }
 
-/// A step nothing refuses says it is not built, at whatever angle it begins,
-/// and gives no file by itself, in the list or joined to another's.
+/// A parting off nothing refuses says it is not built, at whatever angle it
+/// begins, and gives no file by itself, in the list or joined to another's.
 #[test]
-fn neither_gives_out_a_file_yet() {
-    for (step, says) in [(lathe("x", |_| ()), LATHE_NOT_BUILT), (part_off("x", |_| ()), PART_OFF_NOT_BUILT)] {
-        for degrees in [0.0, 37.0, 90.0, 211.5] {
-            let scene = scene(vec![to("t", degrees), step.clone()]);
-            assert_eq!(scene.why("x"), [says], "{degrees}");
-            let t = timeline_given(&scene.p, &mut Cache::default(), None, &scene.parts).unwrap();
-            assert_eq!(t.steps[1].errors, [says], "{degrees}");
-            assert!(t.files.iter().all(|file| !file.complete), "{degrees}");
-            assert!(export_given(&scene.p, &["x".to_string()], &mut Cache::default(), &scene.parts).is_err(), "{degrees}");
-            // An inlay alone has a second part.
-            assert!(build_listed(&scene.p, "x", Part::Plug, None, None, &scene.parts).is_err());
-        }
+fn parting_off_gives_out_no_file_yet() {
+    for degrees in [0.0, 37.0, 90.0, 211.5] {
+        let scene = scene(vec![to("t", degrees), part_off("x", |_| ())]);
+        assert_eq!(scene.why("x"), [PART_OFF_NOT_BUILT], "{degrees}");
+        let t = timeline_given(&scene.p, &mut Cache::default(), None, &scene.parts).unwrap();
+        assert_eq!(t.steps[1].errors, [PART_OFF_NOT_BUILT], "{degrees}");
+        assert!(t.files.iter().all(|file| !file.complete), "{degrees}");
+        assert!(export_given(&scene.p, &["x".to_string()], &mut Cache::default(), &scene.parts).is_err(), "{degrees}");
+    }
+    // An inlay alone has a second part.
+    for step in [lathe("x", |_| ()), part_off("x", |_| ())] {
+        let scene = scene(vec![step]);
+        assert!(build_listed(&scene.p, "x", Part::Plug, None, None, &scene.parts).is_err());
     }
 }
 
@@ -276,15 +283,22 @@ fn neither_gives_out_a_file_yet() {
 /// said no longer once it is.
 #[test]
 fn the_part_is_asked_for_and_its_lack_is_said() {
-    for step in [lathe("x", |_| ()), part_off("x", |_| ())] {
-        let scene = scene(vec![step]);
+    for step in [lathe("x", |task| task.to = Some(8.0)), part_off("x", |_| ())] {
+        // A thin bar: the list cuts the profile from it.
+        let scene = Scene::bar_of(BarShape::Round, Far::Tailstock, [60.0, 14.0]).with(&turned(&[[0.0, 6.0], [20.0, 6.0]], 36), 20.0, [0.0; 2]).steps(vec![step]);
         assert_eq!(crate::parts::wanted(&scene.p), [1]);
         let none = Parts::none();
         let why = build_listed(&scene.p, "x", Part::Pocket, None, None, &none).map(|_| ()).unwrap_err();
         assert_eq!(why, [none.why_not(&scene.p.design.as_ref().unwrap().models[0])]);
         let mut cache = Cache::default();
         assert_eq!(timeline_given(&scene.p, &mut cache, None, &none).unwrap().steps[0].errors, why);
-        assert!(timeline_given(&scene.p, &mut cache, None, &scene.parts).unwrap().steps[0].errors[0].contains("is not built yet"));
+        let t = timeline_given(&scene.p, &mut cache, None, &scene.parts).unwrap();
+        if matches!(scene.p.steps[0].task, Task::Lathe(_)) {
+            assert_eq!(t.steps[0].errors, [""; 0]);
+            assert!(t.files[0].built.as_ref().unwrap().warnings.iter().any(|w| w.contains(LATHE_ROUGHED)));
+        } else {
+            assert_eq!(t.steps[0].errors, [PART_OFF_NOT_BUILT]);
+        }
     }
 }
 
@@ -338,12 +352,13 @@ fn a_part_is_not_cut_after_its_parting_off() {
     // The other part is not cut free.
     assert!(!after(lathe("x", |task| task.model = 2)).contains("parted off"));
     // Above it, and with the parting off suppressed, it is cut as ever.
-    let mut above = two(vec![lathe("x", |_| ()), part_off("off", |_| ())]);
-    assert_eq!(above.why("x"), [LATHE_NOT_BUILT]);
+    // Not as far as its far end, where the neck would come too near the other part.
+    let mut above = two(vec![lathe("x", |task| task.to = Some(50.0)), part_off("off", |_| ())]);
+    assert_eq!(above.why("x"), [LATHE_ROUGHED]);
     above.p.steps.reverse();
     assert!(above.why("x").join(" ").contains(late));
     above.p.steps[0].suppressed = true;
-    assert_eq!(above.why("x"), [LATHE_NOT_BUILT]);
+    assert_eq!(above.why("x"), [LATHE_ROUGHED]);
 }
 
 /// A shape beside the part is cut after it, and one whose contour's mill
