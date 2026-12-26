@@ -253,6 +253,7 @@ pub(super) fn finish(ctx: &mut Context, cuts: &[crate::heights::ShapeCut], how: 
     let mut left: Vec<Left> = Vec::new();
     let mut without: Vec<String> = Vec::new();
     let mut area: Vec<Region> = Vec::new();
+    let mut left_between: Vec<(u32, f64)> = Vec::new();
     for faces in faces(project, ctx.step, able.iter().map(|cut| cut.shape), parts, radius) {
         let its = match lay(&faces.asked(how, [zero[0], zero[1], zero[2] + thickness])) {
             Ok(its) => its,
@@ -271,6 +272,9 @@ pub(super) fn finish(ctx: &mut Context, cuts: &[crate::heights::ShapeCut], how: 
         area.extend(faces.within);
         laid.extend(its.passes);
         for one in its.left {
+            if one.why == Why::Rough && one.most > ROUGH * how.ridge {
+                left_between.push((faces.over.model, one.most));
+            }
             match left.iter_mut().find(|l| l.why == one.why) {
                 Some(l) if l.most >= one.most => l.area += one.area,
                 Some(l) => *l = Left { area: l.area + one.area, ..one },
@@ -359,6 +363,7 @@ pub(super) fn finish(ctx: &mut Context, cuts: &[crate::heights::ShapeCut], how: 
         pocket: area,
         gone,
         as_laid: true,
+        left_between,
         ..Cut::default()
     })
 }
@@ -409,7 +414,7 @@ fn say_left(ctx: &mut Context, left: &[Left], how: &Finish, tool: &Tool) {
                 tool.name
             )),
             Why::Rough if l.most > ROUGH * how.ridge => ctx.warnings.push(format!(
-                "{stays}{BETWEEN_PASSES}, where the ridge asked for is {} mm.",
+                "{stays} between passes in places, where the ridge asked for is {} mm.",
                 num(how.ridge)
             )),
             Why::Rough => {}
@@ -421,9 +426,6 @@ fn say_left(ctx: &mut Context, left: &[Left], how: &Finish, tool: &Tool) {
         }
     }
 }
-
-/// What a warning of material the path itself leaves between passes says.
-pub(crate) const BETWEEN_PASSES: &str = " between passes in places";
 
 /// How many times the ridge asked for may stay in places without being told
 /// of.

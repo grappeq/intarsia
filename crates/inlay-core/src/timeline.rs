@@ -1814,6 +1814,7 @@ impl Pass<'_> {
                 went.problems.extend(crate::locate::at_turn(project, index, &self.stock));
                 let sides = self.sides;
                 (self.turned, self.now, self.checked) = (true, sides.stretch(index), sides.list(index));
+                self.finished_turned();
             }
             Task::Glue { inlay_id } => {
                 let later = project.steps[index..].iter().any(|j| &j.id == inlay_id);

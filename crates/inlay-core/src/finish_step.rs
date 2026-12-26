@@ -15,7 +15,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::feeds::SCALLOP_HEIGHT;
-use crate::project::{FromModel, ToModel};
+use crate::heights::ShapeCut;
+use crate::project::{FromModel, Project, Setup, Step, ToModel};
 
 /// Which way the passes side by side run, as the material lies on the machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -63,6 +64,21 @@ impl Finish {
         tie.to_model.get_or_insert_with(ToModel::default);
         tie
     }
+}
+
+/// The cut `step`, a finishing, makes on a shape of a part whose own bottom is
+/// `bottom` mm above the stock's, from `cut`, a pocket's down to the part.
+///
+/// A pocket has nothing to clear where the lowest flat area it may go down to
+/// is the stock's surface. The ball goes over slopes and needs no flat area:
+/// what of the part it comes to is for its passes to say, and never this. Its
+/// row then shows the lowest the tip may go.
+pub(crate) fn cut_of(project: &Project, step: &Step, bottom: f64, cut: ShapeCut) -> ShapeCut {
+    if cut.nothing_to_cut.is_none() {
+        return cut;
+    }
+    let lowest = bottom.max(Setup::of(project, step).tab_thickness);
+    ShapeCut { depth: Some((project.base.thickness - lowest).max(0.0)), nothing_to_cut: None, ..cut }
 }
 
 /// Version 29 to 30. A step may finish a part with a ball end mill

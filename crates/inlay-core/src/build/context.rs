@@ -109,6 +109,8 @@ pub(super) struct Cut {
     /// The moves are written point by point as they are: see
     /// [`Program::as_laid`].
     pub(super) as_laid: bool,
+    /// See [`Built::left_between`].
+    pub(super) left_between: Vec<(u32, f64)>,
 }
 
 /// The shapes of a pocket or a contour that are cut from one depth to

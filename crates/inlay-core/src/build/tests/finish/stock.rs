@@ -73,7 +73,8 @@ pub(super) fn over_the_slopes(map: &HeightMap, part: &[Triangle], thickness: f64
 /// `how` says, at `turn`: no step has an error or a problem, nothing is cut into
 /// the part by the simulation, the end check or the file, and the ridge is held
 /// where the ball reaches. The finishing run by itself finds the stock the
-/// roughing left.
+/// roughing left. That such a list comes to the same twice is held where its
+/// file is checked ([`super::checked`]).
 fn roughed_then_finished(what: &str, part: &[Triangle], turn: f64, how: Finish) {
     let (p, parts) = down_placed(part, placing(turn, [21.37, 17.803]), 12.0, &["t-endmill"], to(0.0));
     let mut p = finished(&p, false);
@@ -106,7 +107,6 @@ fn roughed_then_finished(what: &str, part: &[Triangle], turn: f64, how: Finish) 
     // between their ends than between the passes.
     assert!(tight < 5.0 * ridge, "{what}: {tight} left in a corner");
     assert!(cut < 0.002, "{what}: {cut} cut away");
-    assert!(file_of(&taken_through(&p, part, &parts), "f") == built, "{what}: not the same twice");
 }
 
 #[test]
@@ -199,30 +199,34 @@ fn short_edges_do_where_the_roughing_cleared() {
     assert_eq!(taken_through(&alone, &part, &parts).steps[0].errors.len(), 1);
 }
 
+/// Two hills side by side, `gap` mm apart, both roughed in one step and finished
+/// in one.
+pub(super) fn beside(gap: f64) -> (Project, Parts) {
+    let part = hill_block();
+    let (mut p, parts) = down_placed(&part, placing(0.0, [6.0, 17.803]), 12.0, &["t-endmill"], to(0.0));
+    // Of the outline only, as every other shape is an area of it.
+    let design = p.design.as_mut().unwrap();
+    let first = design.models[0].clone();
+    let second = crate::project::PlacedModel { id: 2, at: [first.at[0] + 24.0 + gap, first.at[1]], ..first };
+    let outline = design.regions.iter().find(|r| r.id == p.steps[0].region_ids[0]).unwrap().clone();
+    let mut other = outline.clone();
+    other.id = 900;
+    other.outer.iter_mut().for_each(|q| q[0] += 24.0 + gap);
+    let feature = other.feature.as_mut().unwrap();
+    feature.model = 2;
+    design.regions.push(other);
+    let parts = parts.with(2, std::rc::Rc::new(crate::parts::placed(&part, &second)));
+    design.models.push(second);
+    p.steps[0].region_ids.push(900);
+    (finished(&p, false), parts)
+}
+
 /// Two parts side by side, both in one step: the ball goes over neither from
 /// the other's, cuts into neither, and says what it leaves where they stand too
 /// near each other for it.
 #[test]
 fn two_parts_side_by_side_are_both_finished() {
     let part = hill_block();
-    let beside = |gap: f64| {
-        let (mut p, parts) = down_placed(&part, placing(0.0, [6.0, 17.803]), 12.0, &["t-endmill"], to(0.0));
-        // Of the outline only, as every other shape is an area of it.
-        let design = p.design.as_mut().unwrap();
-        let first = design.models[0].clone();
-        let second = crate::project::PlacedModel { id: 2, at: [first.at[0] + 24.0 + gap, first.at[1]], ..first };
-        let outline = design.regions.iter().find(|r| r.id == p.steps[0].region_ids[0]).unwrap().clone();
-        let mut other = outline.clone();
-        other.id = 900;
-        other.outer.iter_mut().for_each(|q| q[0] += 24.0 + gap);
-        let feature = other.feature.as_mut().unwrap();
-        feature.model = 2;
-        design.regions.push(other);
-        let parts = parts.with(2, std::rc::Rc::new(crate::parts::placed(&part, &second)));
-        design.models.push(second);
-        p.steps[0].region_ids.push(900);
-        (finished(&p, false), parts)
-    };
     for (gap, near) in [(8.0, false), (1.0, true)] {
         let (p, parts) = beside(gap);
         let mut maps = Maps::default();

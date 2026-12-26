@@ -86,16 +86,19 @@ fn on(part: &[Triangle], turn: f64, thickness: f64, how: Finish) -> (Project, Pa
 }
 
 fn both_ways(what: &str, part: &[Triangle], turns: &[f64]) {
-    for (i, &turn) in turns.iter().enumerate() {
-        for (along, everything) in [(Along::X, false), (Along::Y, true)] {
-            let how = Finish { along, everything, ridge: 0.02, ..Finish::default() };
-            let (mut p, parts) = on(part, turn, 12.0, how);
-            // Counted from other corners of the stock and from the bed.
-            if i % 2 == 1 {
-                p.base.origin = WorkOrigin { x: OriginX::Middle, y: OriginY::Top, z: crate::project::OriginZ::Bed };
-            }
-            holds(&format!("{what} at {turn}, along {along:?}, everything {everything}"), &p, &parts);
+    turns.iter().enumerate().for_each(|(i, &turn)| both_ways_at(what, part, i, turn));
+}
+
+/// Along X over the slopes and along Y over everything, at the `i`th turn.
+fn both_ways_at(what: &str, part: &[Triangle], i: usize, turn: f64) {
+    for (along, everything) in [(Along::X, false), (Along::Y, true)] {
+        let how = Finish { along, everything, ridge: 0.02, ..Finish::default() };
+        let (mut p, parts) = on(part, turn, 12.0, how);
+        // Counted from other corners of the stock and from the bed.
+        if i % 2 == 1 {
+            p.base.origin = WorkOrigin { x: OriginX::Middle, y: OriginY::Top, z: crate::project::OriginZ::Bed };
         }
+        holds(&format!("{what} at {turn}, along {along:?}, everything {everything}"), &p, &parts);
     }
 }
 
@@ -116,7 +119,12 @@ fn a_hill_is_never_cut_into() {
 
 #[test]
 fn a_boss_with_a_rounded_shoulder_is_never_cut_into() {
-    both_ways("boss", &boss(), &[0.0, 33.0]);
+    both_ways_at("boss", &boss(), 0, 0.0);
+}
+
+#[test]
+fn a_boss_with_a_rounded_shoulder_is_never_cut_into_when_turned() {
+    both_ways_at("boss", &boss(), 1, 33.0);
 }
 
 #[test]

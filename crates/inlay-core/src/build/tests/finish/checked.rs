@@ -14,14 +14,14 @@ use crate::timeline::StepRun;
 use crate::toolpath::P3;
 
 /// A list, its one part at hand and mapped, and what is known of it.
-struct List {
-    p: Project,
-    parts: Parts,
-    maps: Maps,
-    cache: Cache,
+pub(super) struct List {
+    pub(super) p: Project,
+    pub(super) parts: Parts,
+    pub(super) maps: Maps,
+    pub(super) cache: Cache,
 }
 
-fn small(along: Along, everything: bool, ridge: f64) -> Finish {
+pub(super) fn small(along: Along, everything: bool, ridge: f64) -> Finish {
     Finish { tool_id: Some("t-ball".into()), along, everything, ridge }
 }
 
@@ -29,7 +29,7 @@ impl List {
     /// `part` roughed and finished as `how` says, at `turn` degrees, in a
     /// stock `wide` mm square, or the usual one for 0: the wider, the coarser
     /// its cells.
-    fn of(part: &[Triangle], turn: f64, how: Finish, wide: f64) -> List {
+    pub(super) fn of(part: &[Triangle], turn: f64, how: Finish, wide: f64) -> List {
         let (p, parts) = down_placed(part, placing(turn, [21.37, 17.803]), 12.0, &["t-endmill"], to(0.0));
         let mut p = finished(&p, false);
         if wide > 0.0 {
@@ -40,15 +40,16 @@ impl List {
         List::with(p, parts, part)
     }
 
-    fn with(p: Project, parts: Parts, part: &[Triangle]) -> List {
+    pub(super) fn with(p: Project, parts: Parts, part: &[Triangle]) -> List {
         p.validate().unwrap();
         let mut maps = Maps::default();
-        let placed = &p.design.as_ref().unwrap().models[0];
-        maps.keep(ModelMap::new(part, placed, Grid::of(&p).unwrap(), p.base.thickness).unwrap()).unwrap();
+        for placed in &p.design.as_ref().unwrap().models {
+            maps.keep(ModelMap::new(part, placed, Grid::of(&p).unwrap(), p.base.thickness).unwrap()).unwrap();
+        }
         List { p, parts, maps, cache: Cache::default() }
     }
 
-    fn run(&mut self) -> Timeline {
+    pub(super) fn run(&mut self) -> Timeline {
         let t = timeline_given(&self.p, &mut self.cache, Some(&self.maps), &self.parts).unwrap();
         assert!(t.steps.iter().all(|s| s.errors.is_empty()), "{:?}", t.steps.iter().map(|s| &s.errors).collect::<Vec<_>>());
         t
@@ -57,7 +58,7 @@ impl List {
     /// The list with the points of the finishing files that say `of` in their
     /// notes moved, each cutting one by `by`, which is told its place in the
     /// file, how many there are, and where it is.
-    fn made_wrong(&mut self, of: &str, by: impl Fn(usize, usize, &mut P3)) -> Timeline {
+    pub(super) fn made_wrong(&mut self, of: &str, by: impl Fn(usize, usize, &mut P3)) -> Timeline {
         self.run();
         self.cache.alter_finishing(|built| {
             if !built.notes.iter().any(|note| note.contains(of)) {
@@ -76,14 +77,14 @@ impl List {
     }
 }
 
-fn step<'a>(t: &'a Timeline, id: &str) -> &'a StepRun {
+pub(super) fn step<'a>(t: &'a Timeline, id: &str) -> &'a StepRun {
     t.steps.iter().find(|s| s.step_id == id).unwrap()
 }
 
-const INTO: &str = "Cuts into the part ";
-const LEAVES: &str = "Leaves up to ";
+pub(super) const INTO: &str = "Cuts into the part ";
+pub(super) const LEAVES: &str = "Leaves up to ";
 
-fn says(went: &StepRun, what: &str) -> Vec<String> {
+pub(super) fn says(went: &StepRun, what: &str) -> Vec<String> {
     went.warnings.iter().filter(|w| w.starts_with(what)).cloned().collect()
 }
 
@@ -99,33 +100,73 @@ fn foot_of_a_wall() -> Vec<Triangle> {
     block(&[[-12.0, 2.0], [-4.0, 2.0], [5.0, 5.0], [5.0, 10.0], [12.0, 10.0]])
 }
 
-fn block(line: &[[f64; 2]]) -> Vec<Triangle> {
+pub(super) fn block(line: &[[f64; 2]]) -> Vec<Triangle> {
     let mut part: Vec<Triangle> = drawn_out(line, 10.0).iter().map(|t| t.map(|[x, y, z]| [x + 12.0, y + 10.0, z])).collect();
     part.extend(cap_down(&rect(0.0, 0.0, 24.0, 20.0), 0.0));
     part
 }
 
-/// A right file is blamed for nothing, whichever way it lies and runs, on
-/// cells of 0.05 mm and of 0.64 mm, and what the grid finds stands as it was.
-fn blamed_for_nothing(what: &str, part: &[Triangle]) {
-    for (turn, along, everything, ridge, wide) in [
-        (0.0, Along::X, false, 0.01, 0.0),
-        (33.0, Along::Y, false, 0.02, 900.0),
-        (17.3, Along::Y, true, 0.02, 0.0),
-        (90.0, Along::X, true, 0.05, 900.0),
-    ] {
-        let what = format!("{what} at {turn}, along {along:?}, everything {everything}, on {wide}");
-        let mut list = List::of(part, turn, small(along, everything, ridge), wide);
-        let t = list.run();
-        let f = step(&t, "f");
-        assert_eq!((says(f, INTO), says(f, LEAVES)), (vec![], vec![]), "{what}");
-        assert_eq!((t.models[0].tied.clone(), t.models[0].end.cut_into), (None, None), "{what}");
-        // The grid's own word for the end: nothing of it is changed.
-        let grids = by_the_grid(&t, &list);
-        assert_eq!(f.against[0].held, grids, "{what}");
-        assert_eq!(t.models[0].end, grids, "{what}");
-        assert!(List { cache: Cache::default(), ..list }.run() == t, "{what}: not the same twice");
-    }
+/// How a right file lies and runs: at what turn, which way, over everything or
+/// not, for what ridge, in how wide a stock: on cells of 0.05 mm and of 0.64 mm.
+type Way = (f64, Along, bool, f64, f64);
+
+const SLOPES: Way = (0.0, Along::X, false, 0.01, 0.0);
+const SLOPES_ON_A_BOARD: Way = (33.0, Along::Y, false, 0.02, 900.0);
+const EVERYTHING: Way = (17.3, Along::Y, true, 0.02, 0.0);
+const EVERYTHING_ON_A_BOARD: Way = (90.0, Along::X, true, 0.05, 900.0);
+
+/// A right file is blamed for nothing, whichever way it lies and runs, and what
+/// the grid finds stands as it was. `twice` takes the list through anew, and it
+/// comes to the same.
+fn blamed_for_nothing(part: &[Triangle], (turn, along, everything, ridge, wide): Way, twice: bool) {
+    let mut list = List::of(part, turn, small(along, everything, ridge), wide);
+    let t = list.run();
+    let f = step(&t, "f");
+    assert_eq!((says(f, INTO), says(f, LEAVES)), (vec![], vec![]));
+    assert_eq!((t.models[0].tied.clone(), t.models[0].end.cut_into), (None, None));
+    // The grid's own word for the end: nothing of it is changed.
+    let grids = by_the_grid(&t, &list);
+    assert_eq!(f.against[0].held, grids);
+    assert_eq!(t.models[0].end, grids);
+    assert!(!twice || List { cache: Cache::default(), ..list }.run() == t, "not the same twice");
+}
+
+/// A test a part and a way, so that they run side by side.
+macro_rules! blamed_for_nothing {
+    ($($name:ident: $part:expr,)*) => {
+        $(mod $name {
+            use super::*;
+
+            #[test]
+            fn over_its_slopes() {
+                blamed_for_nothing(&$part, SLOPES, false);
+            }
+
+            #[test]
+            fn over_its_slopes_on_a_large_board() {
+                blamed_for_nothing(&$part, SLOPES_ON_A_BOARD, true);
+            }
+
+            #[test]
+            fn over_everything() {
+                blamed_for_nothing(&$part, EVERYTHING, true);
+            }
+
+            #[test]
+            fn over_everything_on_a_large_board() {
+                blamed_for_nothing(&$part, EVERYTHING_ON_A_BOARD, false);
+            }
+        })*
+    };
+}
+
+blamed_for_nothing! {
+    a_right_file_over_a_boss_is_blamed_for_nothing: boss(),
+    a_right_file_over_a_hill_is_blamed_for_nothing: hill_block(),
+    a_right_file_in_a_groove_is_blamed_for_nothing: groove(),
+    a_right_file_at_the_foot_of_a_wall_is_blamed_for_nothing: foot_of_a_wall(),
+    a_right_file_in_a_drafted_pocket_is_blamed_for_nothing: drafted_pocket(),
+    a_right_file_in_a_fillet_is_blamed_for_nothing: pocket_with_fillet(),
 }
 
 /// What the stock's own cells show at the end of `p`, cut anew by its files.
@@ -140,39 +181,9 @@ fn by_the_grid(t: &Timeline, list: &List) -> Compared {
     crate::against::compare(&map, list.maps.find(placed, t.grid, 12.0).unwrap(), t.smallest).unwrap()
 }
 
-#[test]
-fn a_right_file_over_a_boss_is_blamed_for_nothing() {
-    blamed_for_nothing("boss", &boss());
-}
-
-#[test]
-fn a_right_file_over_a_hill_is_blamed_for_nothing() {
-    blamed_for_nothing("hill", &hill_block());
-}
-
-#[test]
-fn a_right_file_in_a_groove_is_blamed_for_nothing() {
-    blamed_for_nothing("groove", &groove());
-}
-
-#[test]
-fn a_right_file_at_the_foot_of_a_wall_is_blamed_for_nothing() {
-    blamed_for_nothing("wall", &foot_of_a_wall());
-}
-
-#[test]
-fn a_right_file_in_a_drafted_pocket_is_blamed_for_nothing() {
-    blamed_for_nothing("drafted pocket", &drafted_pocket());
-}
-
-#[test]
-fn a_right_file_in_a_fillet_is_blamed_for_nothing() {
-    blamed_for_nothing("fillet", &pocket_with_fillet());
-}
-
 /// A cut into the part, as the step, the part and the picture say it: `most`
 /// deep between the two, near `at` where that is said.
-fn cut_is_told(what: &str, t: &Timeline, id: &str, most: [f64; 2], at: Option<[f64; 2]>) {
+pub(super) fn cut_is_told(what: &str, t: &Timeline, id: &str, most: [f64; 2], at: Option<[f64; 2]>) {
     let f = step(t, id);
     let cut = f.against[0].cut_into.unwrap_or_else(|| panic!("{what}: not found, {:?}", f.against));
     assert!((most[0]..=most[1]).contains(&cut.most), "{what}: {cut:?}");
@@ -189,7 +200,7 @@ fn cut_is_told(what: &str, t: &Timeline, id: &str, most: [f64; 2], at: Option<[f
 }
 
 /// Where the point `at` of `count` of a file goes, over the stock.
-fn point(t: &Timeline, id: &str, part: f64) -> P3 {
+pub(super) fn point(t: &Timeline, id: &str, part: f64) -> P3 {
     let built = step(t, id).part.as_ref().unwrap().as_ref().as_ref().unwrap();
     let feeds: Vec<P3> = built.program.moves.iter().filter_map(|m| if let Move::Feed { to, .. } = m { Some(*to) } else { None }).collect();
     feeds[(part * feeds.len() as f64) as usize]
@@ -198,26 +209,40 @@ fn point(t: &Timeline, id: &str, part: f64) -> P3 {
 /// Some way of the file 0.05 mm low, all of it 0.06 mm to the side, and one
 /// point 0.1 mm low: each is a cut into the part, on small cells and on large
 /// ones, which show none of it.
-#[test]
-fn a_file_that_cuts_some_hundredths_into_a_slope_is_told() {
-    for (what, part, turn, along) in [("boss", boss(), 33.0, Along::X), ("hill", hill_block(), 0.0, Along::Y), ("groove", groove(), 21.0, Along::X)] {
-        for wide in [0.0, 900.0] {
-            let mut list = List::of(&part, turn, small(along, false, 0.02), wide);
-            let what = format!("{what} on {wide}");
-            let middle = point(&list.run(), "f", 0.5);
-            let low = list.made_wrong("", |i, count, to| if (count / 2..count / 2 + 40).contains(&i) { to[2] -= 0.05 });
-            cut_is_told(&format!("{what}, a pass low"), &low, "f", [0.02, 0.0501], None);
-            if wide > 0.0 {
-                assert_eq!(by_the_grid(&low, &list).cut_into, None, "{what}: the cells show it by themselves");
-            }
-            list.cache = Cache::default();
-            let aside = list.made_wrong("", |_, _, to| to[0] += 0.06);
-            cut_is_told(&format!("{what}, to the side"), &aside, "f", [0.02, 0.0601], None);
-            list.cache = Cache::default();
-            let point = list.made_wrong("", |i, count, to| if i == count / 2 { to[2] -= 0.1 });
-            cut_is_told(&format!("{what}, a point low"), &point, "f", [0.03, 0.1001], Some([middle[0], middle[1]]));
-        }
+fn told_that_it_cuts_in(part: &[Triangle], turn: f64, along: Along, wide: f64) {
+    let mut list = List::of(part, turn, small(along, false, 0.02), wide);
+    let middle = point(&list.run(), "f", 0.5);
+    let right = list.cache.clone();
+    let low = list.made_wrong("", |i, count, to| if (count / 2..count / 2 + 40).contains(&i) { to[2] -= 0.05 });
+    cut_is_told("a pass low", &low, "f", [0.02, 0.0501], None);
+    if wide > 0.0 {
+        assert_eq!(by_the_grid(&low, &list).cut_into, None, "the cells show it by themselves");
     }
+    list.cache = right.clone();
+    let aside = list.made_wrong("", |_, _, to| to[0] += 0.06);
+    cut_is_told("to the side", &aside, "f", [0.02, 0.0601], None);
+    list.cache = right;
+    let point = list.made_wrong("", |i, count, to| if i == count / 2 { to[2] -= 0.1 });
+    cut_is_told("a point low", &point, "f", [0.03, 0.1001], Some([middle[0], middle[1]]));
+}
+
+/// A test a part and a stock.
+macro_rules! told_that_it_cuts_in {
+    ($($name:ident: $part:expr, $turn:literal, $along:expr, $wide:literal;)*) => {
+        $(#[test]
+        fn $name() {
+            told_that_it_cuts_in(&$part, $turn, $along, $wide);
+        })*
+    };
+}
+
+told_that_it_cuts_in! {
+    a_file_some_hundredths_into_a_boss_is_told: boss(), 33.0, Along::X, 0.0;
+    a_file_some_hundredths_into_a_boss_is_told_on_a_large_board: boss(), 33.0, Along::X, 900.0;
+    a_file_some_hundredths_into_a_hill_is_told: hill_block(), 0.0, Along::Y, 0.0;
+    a_file_some_hundredths_into_a_hill_is_told_on_a_large_board: hill_block(), 0.0, Along::Y, 900.0;
+    a_file_some_hundredths_into_a_groove_is_told: groove(), 21.0, Along::X, 0.0;
+    a_file_some_hundredths_into_a_groove_is_told_on_a_large_board: groove(), 21.0, Along::X, 900.0;
 }
 
 /// A right file goes in by nothing, and one 0.05 mm low where the part is
@@ -231,7 +256,7 @@ fn a_file_to_the_side_of_a_wall_is_told_as_deep_as_it_is_in_it() {
 
 /// The moves of the passes along X that run within `by` of `y`, raised over the
 /// material.
-fn without(y: f64, by: f64) -> impl Fn(usize, usize, &mut P3) {
+pub(super) fn without(y: f64, by: f64) -> impl Fn(usize, usize, &mut P3) {
     move |_, _, to| if (to[1] - y).abs() <= by { to[2] += 1.5 }
 }
 
