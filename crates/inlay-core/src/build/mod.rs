@@ -49,6 +49,7 @@ use self::drill::*;
 pub(crate) use self::drill::drilled_holes;
 mod chamfer;
 pub use self::chamfer::*;
+mod finish;
 mod facing;
 pub use self::facing::*;
 mod reach;
@@ -108,6 +109,7 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Chamfer { .. }) => "chamfer",
         (_, Task::Drill { .. }) => "drilling",
         (_, Task::Thread { .. }) => "thread",
+        (_, Task::Finish(_)) => "finishing",
         (_, Task::Glue { .. }) => "glue-up",
         (_, Task::Saw { .. }) => "sawing",
         (_, Task::Turn(_)) => "turn",
@@ -645,7 +647,7 @@ pub(crate) fn build_lying(
     // What of a model's shapes keeps the step from being cut. A pocket, a
     // contour, a chamfer, a drilling or a thread that takes its heights from the model
     // cuts each shape from where to where the model says, and never to the
-    // depths typed into it.
+    // depths typed into it. Finishing to the model has none typed into it.
     let refused = crate::heights::refusals(project, step);
     let cuts = match (&step.from_model, &step.task) {
         (
@@ -654,7 +656,8 @@ pub(crate) fn build_lying(
             | Task::Contour { .. }
             | Task::Chamfer { .. }
             | Task::Drill { .. }
-            | Task::Thread { .. },
+            | Task::Thread { .. }
+            | Task::Finish(_),
         ) => Some(crate::heights::shape_cuts(project, step)?),
         _ => None,
     };
@@ -662,7 +665,8 @@ pub(crate) fn build_lying(
         return Err(refused);
     }
     // A pocket that clears down to the part needs each part whose outline
-    // it holds: without it, it is refused, never cut as its flat levels.
+    // it holds: without it, it is refused, never cut as its flat levels. So
+    // does a step that finishes to the model.
     let wanted = crate::parts::wanted_by(project, step);
     if !wanted.is_empty() {
         let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
@@ -690,6 +694,8 @@ pub(crate) fn build_lying(
     // Of a step tied to the model, its shapes band by band, or a drilling's
     // and a chamfer's shape by shape, and what is to be said of them.
     let shape_by_shape = matches!(step.task, Task::Chamfer { .. } | Task::Drill { .. } | Task::Thread { .. });
+    // Finishing to the model has none of either: it goes over the part itself.
+    let finishing = matches!(step.task, Task::Finish(_));
     let mut down: Vec<DownTo> = Vec::new();
     let (bands, said_of_bands) = match (&cuts, &to_model) {
         (Some(cuts), Some(to_model)) => {
@@ -697,7 +703,7 @@ pub(crate) fn build_lying(
             down = plan;
             (bands, said)
         }
-        (Some(cuts), None) if !shape_by_shape => tied_bands(project, step, cuts, through_cut)?,
+        (Some(cuts), None) if !shape_by_shape && !finishing => tied_bands(project, step, cuts, through_cut)?,
         _ => (Vec::new(), Vec::new()),
     };
     let (shapes, said_of_shapes) = match &cuts {
@@ -733,6 +739,8 @@ pub(crate) fn build_lying(
             depth.map_or(project.base.thickness + through_cut, |d| start_depth + d),
             project.base.thickness,
         ),
+        // As deep as the part, which its path says.
+        (_, Task::Finish(_)) => (0.0, project.base.thickness),
         // Worked out from the V-bit once it is known.
         (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => {
             (0.0, project.base.thickness)
@@ -822,7 +830,7 @@ pub(crate) fn build_lying(
     // A model's shapes are taken band by band, each band's joined in it.
     let regions = if tied && shape_by_shape {
         shapes.iter().map(|s| s.region.clone()).collect()
-    } else if tied {
+    } else if tied && !finishing {
         bands.iter().flat_map(|b| b.regions.iter().cloned()).collect()
     } else if matches!(&step.task, Task::Drill { .. } | Task::Thread { .. }) {
         design.placed_regions(&step.region_ids)
@@ -1067,6 +1075,7 @@ pub(crate) fn build_lying(
             };
             contour(&mut ctx, &bands, &lines, *tabs, tool_id.as_deref())
         }
+        (_, Task::Finish(how)) => finish::finish(&mut ctx, cuts.as_deref().unwrap_or_default(), how),
         (
             _,
             Task::Chamfer {

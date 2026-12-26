@@ -476,7 +476,8 @@ pub(super) fn edge_bit(bit: &Tool) -> Option<EdgeBit> {
 }
 
 /// Why a ball end mill, `tool`, will not do for `task` where it asks for
-/// `what`: of the operations only a contour cuts with one. `None` for any
+/// `what`: of the operations only a contour and finishing to the model cut
+/// with one. `None` for any
 /// other tool, and where there is nothing more to say than that it is not
 /// what is asked for.
 fn ball_refused(tool: &Tool, task: &Task, what: &str) -> Option<String> {
@@ -520,7 +521,11 @@ pub(super) fn checked_tool<'a>(
             "The chosen tool is missing from the project. Choose {what} again."
         )),
         Some(t) if t.kind != kind => errors.push(
-            ball_refused(t, task, what).unwrap_or_else(|| format!("\"{}\" is not {what}.", t.name)),
+            match task {
+                Task::Finish(_) => super::finish::not_a_ball(t),
+                _ => ball_refused(t, task, what),
+            }
+            .unwrap_or_else(|| format!("\"{}\" is not {what}.", t.name)),
         ),
         Some(_) => {}
     }

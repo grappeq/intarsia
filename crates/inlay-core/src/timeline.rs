@@ -2284,7 +2284,7 @@ pub fn starts_above_given(project: &Project, step_id: &str, cache: &mut Cache, p
         .starts_above
 }
 
-/// For a pocket that clears only what is left, or a pocket or a contour that
+/// For a pocket that clears only what is left, or another step that
 /// [`build::stands_on_the_stock`]: its file as the list makes it, on the
 /// stock as it stands when the list gets to it, which is the file its part
 /// of the stock's file is. Takes the stock through the list

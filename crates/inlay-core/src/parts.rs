@@ -1,6 +1,7 @@
 //! The placed parts at hand while a step is built.
 //!
-//! A pocket that clears down to the part works from the part's triangles,
+//! A pocket that clears down to the part, and a step that finishes to the
+//! model, work from the part's triangles,
 //! set in the stock as the project places it. The core is not given a
 //! part's file with the project: whoever builds hands over the parts it
 //! holds, each as a [`Model`] made by [`placed`], under the placed model's
@@ -209,11 +210,15 @@ pub fn part_key(placed: &PlacedModel) -> String {
 
 /// The ids of the placed models whose triangles a build of `step` needs:
 /// those whose outline or sloped or curved faces it holds, of a pocket that
-/// clears down to the part. None for any other step. Each once, in the
+/// clears down to the part, or of a step that finishes to the model, which
+/// always goes down to it. None for any other step. Each once, in the
 /// order of the step's shapes.
 pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
-    let down_to_the_part = matches!(step.task, Task::Pocket { .. })
-        && step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_some());
+    let down_to_the_part = match step.task {
+        Task::Pocket { .. } => step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_some()),
+        Task::Finish(_) => true,
+        _ => false,
+    };
     let Some(design) = project.design.as_ref().filter(|_| down_to_the_part) else {
         return Vec::new();
     };
@@ -232,8 +237,8 @@ pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
 }
 
 /// The ids of the placed models whose triangles a build of `project` needs:
-/// those of the parts whose outline a pocket that clears down to the part
-/// holds, suppressed or not, since whoever asks does not know beforehand
+/// those of the parts whose shapes a pocket that clears down to the part or a
+/// step that finishes to the model holds, suppressed or not, since whoever asks does not know beforehand
 /// which step is built. Each once, in the order of the list.
 pub fn wanted(project: &Project) -> Vec<u32> {
     let mut ids: Vec<u32> = Vec::new();
