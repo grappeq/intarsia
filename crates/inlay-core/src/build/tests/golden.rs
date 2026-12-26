@@ -544,24 +544,18 @@ fn golden_builds() -> Vec<(&'static str, Project, Golden)> {
     let mut p = pocket(pocket_task(2.0, 0.0, offset, longer, &one), &[0, 1]);
     p.machine.travel = [40.0, 300.0];
     all.push(("pocket-wider-than-the-machine-travels", p, stock_file("j")));
-    // The holder and the Z travel: how far the bit sticks out, said;
-    // a bit too short for the holder, found by the simulation; a file
-    // that spans more height than the bit can reach, refused.
+    // The holder: how far the bit sticks out, said; a bit too short for
+    // the holder, found by the simulation.
     let held = |mut p: Project| {
         p.machine.holder_diameter = Some(20.0);
-        p.machine.holder_above_bed = Some(150.0);
         p.machine.min_grip = Some(8.0);
         p
     };
     let p = held(pocket(pocket_task(2.0, 0.0, offset, longer, &one), &[0, 1]));
-    all.push(("pocket-holder-and-z-travel-set", p, stock_file("j")));
+    all.push(("pocket-holder-set", p, stock_file("j")));
     let mut p = held(pocket(pocket_task(2.0, 0.0, offset, longer, &one), &[0]));
     (p.tools[0].length, p.tools[0].flute_length) = (Some(10.5), Some(2.5));
-    p.machine.holder_above_bed = Some(140.0);
     all.push(("pocket-bit-too-short-for-the-holder", p, stock_file("j")));
-    let mut p = held(pocket(pocket_task(2.0, 0.0, offset, longer, &one), &[0]));
-    p.machine.travel_z = 5.0;
-    all.push(("pocket-holder-cannot-reach-the-floor", p, stock_file("j")));
     let mut p = pocket(pocket_task(2.0, 0.0, offset, longer, &one), &[0]);
     p.design = None;
     all.push(("pocket-without-a-drawing", p, stock_file("j")));
@@ -1832,7 +1826,6 @@ const GOLDEN_REFUSALS: &[&str] = &[
     "pocket-starts-below-the-stock",
     "pocket-has-no-second-part",
     "pocket-wider-than-the-machine-travels",
-    "pocket-holder-cannot-reach-the-floor",
     "pocket-without-a-drawing",
     "pocket-deeper-than-the-flutes",
     "pocket-row-for-adaptive-clearing",

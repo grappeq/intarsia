@@ -213,16 +213,10 @@ pub struct Built {
     pub gone: Option<Gone>,
     /// How far each bit must stick out of the holder, in the order of the
     /// file's tools: empty while the machine's holder is not known. From the
-    /// file's heights alone until it is simulated, and then with what the
-    /// simulation found as well.
+    /// bits themselves, and on the 4th axis what holds the bar, until the file
+    /// is simulated, and then with what the simulation found as well.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stick_out: Vec<crate::stick_out::StickOut>,
-    /// Of a file joined from parts: the line each part begins on, and how
-    /// thick the material is as it lies there, mm. On the 4th axis a file
-    /// holds parts of several sides, and `stock` is as the first of them
-    /// has it. Empty for a file of one part, all of it on `stock`.
-    #[serde(skip)]
-    pub thick_from: Vec<(u32, f64)>,
     /// Of a file on the 4th axis, what its stick-outs hang on there.
     #[serde(skip)]
     pub(crate) on_axis: Option<crate::stick_out::OnAxis>,
@@ -1385,7 +1379,7 @@ pub(crate) fn build_lying(
         None => Frames::one(side.offset(&project.base.origin, [width, height, thickness], blank)),
     };
     let places = crate::axis::Places::of(project, [width, height, thickness]).map_err(|why| vec![why])?;
-    let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, machine, name, &frames, thickness, blank, places.as_ref())?;
+    let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, machine, name, &frames, blank, places.as_ref())?;
     before.extend(origin_before(project, thickness, blank));
     before.extend(origin_probe_before(project, blank));
     before.extend(side.before(blank));
@@ -1450,7 +1444,6 @@ pub(crate) fn build_lying(
         pocket,
         gone,
         stick_out,
-        thick_from: Vec::new(),
         on_axis,
         machine: machine.clone(),
     };
@@ -1569,9 +1562,9 @@ fn exact_board_before(project: &Project, width: f64, height: f64, blank: bool) -
 /// frame ([`Frames`]), and what is read back is in the board's frame again,
 /// of a file with several sides in that of its first.
 ///
-/// The file is cut on a board `thickness` thick (`blank`: a board of its
-/// own, not the stock): with the machine's holder known, how far each bit
-/// must stick out is worked out from the file's heights, and the file is
+/// `blank`: the file is cut on a board of its own, not the stock. With the
+/// machine's holder known, how far each bit must stick out is worked out as
+/// far as it is known before the file is simulated, and the file is
 /// refused where no seating of a bit can work. On the 4th axis it is refused
 /// too where a tool comes too near one of `places`, and the holder is kept
 /// off them.
@@ -1580,12 +1573,11 @@ fn finish(
     machine: &Machine,
     name: &str,
     frames: &Frames,
-    thickness: f64,
     blank: bool,
     places: Option<&crate::axis::Places>,
 ) -> Result<(String, Interpreted, Stats, Vec<crate::stick_out::StickOut>, Option<crate::stick_out::OnAxis>), Vec<String>> {
     let (mut gcode, interpreted, stats) = written(program, machine, name, frames)?;
-    let (stick_out, on_axis) = kept_off(&mut gcode, &interpreted, &program.tools, machine, thickness, blank, places)?;
+    let (stick_out, on_axis) = kept_off(&mut gcode, &interpreted, &program.tools, machine, blank, places)?;
     Ok((gcode, interpreted, stats, stick_out, on_axis))
 }
 

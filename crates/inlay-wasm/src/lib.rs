@@ -1643,13 +1643,13 @@ mod tests {
                 "design": {"sourceName": "", "width": 60, "height": 40,
                     "regions": [{"id": 0, "outer": [[5, 5], [35, 5], [35, 25], [5, 25]], "holes": []}]},
                 "tools": [tool],
-                "machine": {"holderDiameter": 20, "holderAboveBed": 140, "minGrip": grip},
+                "machine": {"holderDiameter": 20, "minGrip": grip},
                 "steps": [{"id": "j", "name": "Pocket", "material": "hardwood", "regionIds": [0],
                     "task": {"type": "pocket", "depth": 2.5, "clearingToolIds": ["t"]}}],
             })
             .to_string()
         };
-        // The holder needs 3.5 mm, the reach down nothing; the bit gives 13 less 5.
+        // The holder needs 3.5 mm; the bit gives 13 less 5.
         let fits = project(5.0);
         let preview: serde_json::Value = serde_json::from_str(&preview_part_now(&fits, "j", "pocket").ok().unwrap().info()).unwrap();
         let said = "\"Ø3.175\" must stick out 4 to 8 mm.";

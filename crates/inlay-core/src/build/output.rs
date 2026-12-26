@@ -317,10 +317,7 @@ pub fn join_at(
             on_axis.get_or_insert_with(|| crate::stick_out::OnAxis::of(&places)).keep_off(&places, own, &program.tools, &project.machine)?;
         }
     }
-    // How far the bits stick out, each part on the material as it lies there.
-    let thick_from: Vec<(u32, f64)> = starts.iter().zip(places).map(|(&start, &place)| (start, size_at(place)[2])).collect();
-    let thick = crate::stick_out::Thick { whole: thickness, from: &thick_from };
-    let stick_out = crate::stick_out::of_heights(&mut gcode, &project.machine, &program.tools, &interpreted, thick, false, on_axis.as_ref())?;
+    let stick_out = crate::stick_out::before_simulated(&mut gcode, &project.machine, &program.tools, false, on_axis.as_ref())?;
     let through_of = |stretch: usize| {
         let of_side = parts.iter().enumerate().filter(|(k, _)| stretch_of(*k) == stretch);
         of_side.map(|(_, (_, b))| b.stock.through).fold(0.0, f64::max)
@@ -403,7 +400,6 @@ pub fn join_at(
         // The steps before it in the file are to have cut what one needs gone.
         gone: None,
         stick_out,
-        thick_from,
         on_axis,
         machine: project.machine.clone(),
     };

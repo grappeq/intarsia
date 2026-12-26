@@ -436,7 +436,7 @@ fn at(project: &Project, ask: &ReachAsk, spot: Spot, hole: Option<&[String]>) ->
     }
     if of_step.is_empty() {
         let tools = std::slice::from_ref(&over.tool);
-        of_step = kept_off(&mut String::new(), &read, tools, over.machine, over.size[2], false, Some(&over.places)).err().unwrap_or_default();
+        of_step = kept_off(&mut String::new(), &read, tools, over.machine, false, Some(&over.places)).err().unwrap_or_default();
     }
     if of_step.is_empty() {
         of_step.extend(over.through_the_bar(spot));
