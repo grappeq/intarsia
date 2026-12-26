@@ -2474,7 +2474,8 @@ pub fn build_parts_lacking(project_json: &str, step_id: Option<String>) -> Resul
 /// where it is not given, where it is not a step of the project, or where it
 /// is built through the list: a pocket of what is left, and a step that
 /// stands on the stock (a thread that looks for its holes there, a pocket or
-/// a contour with a start typed or a short bit), whose file is made on the
+/// a contour with a start typed or a short bit, and one that finishes to the
+/// model, always), whose file is made on the
 /// stock as the steps before it leave it, each of them built for that. So is
 /// a facing that takes the material above the surface from the list: where
 /// it starts is read off that stock, and a step before it left unbuilt for
@@ -3058,6 +3059,14 @@ mod build_parts_tests {
             *holes_there = true;
         }
         assert!(wanted_for(&threaded, Some("m-thread")).is_empty());
+        // Finishing to the model is built on the stock too: also one that holds no shape yet wants the
+        // parts of the steps before it.
+        let mut finished = project.clone();
+        let mut finish = thread.clone();
+        (finish.id, finish.region_ids) = ("m-finish".into(), Vec::new());
+        finish.task = project::Task::Finish(Default::default());
+        finished.steps.push(finish);
+        assert_eq!(wanted_for(&finished, Some("m-finish")), vec![1]);
         // A facing is built alone, but one that takes the material above the surface from the list:
         // its start is read off the stock the steps before it leave, the pocket down to the part among them.
         let facing = |above_auto: bool| {

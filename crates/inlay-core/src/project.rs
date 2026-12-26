@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 29;
+pub const PROJECT_FORMAT_VERSION: u32 = 30;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -46,6 +46,7 @@ const MIGRATIONS: &[Migration] = &[
     scaled_parts,
     chuck_jaws,
     crate::axis::measured_defaults,
+    crate::finish_step::migrate,
 ];
 
 /// Version 27 to 28. The machine may say its chucks' jaws (`axis.jaws`,
@@ -2333,7 +2334,8 @@ pub struct Step {
     /// each of its shapes, a model's, from the top to the floor the model
     /// gives it, or to a depth typed for the shape ([`FromModel::depths`]),
     /// and the depths typed into its task are kept and not used. Missing
-    /// for a step that cuts to its own numbers.
+    /// for a step that cuts to its own numbers. Finishing to the model
+    /// always has it ([`crate::finish_step`]).
     pub from_model: Option<FromModel>,
 }
 
@@ -2385,8 +2387,11 @@ impl From<StepFile> for Step {
             row_profiles: file.row_profiles,
             cut_overrides: file.cut_overrides,
             suppressed: file.suppressed,
+            from_model: match &file.task.task {
+                Task::Finish(_) => Some(crate::finish_step::Finish::tie(file.task.from_model)),
+                _ => file.task.from_model,
+            },
             task: file.task.task,
-            from_model: file.task.from_model,
         }
     }
 }
@@ -2514,7 +2519,8 @@ pub struct FromModel {
     /// clears down to the part, level by level, in place of its flat levels
     /// alone. `leave`, `levels`, `levelCuts`, `starts` and `depths` are kept
     /// and not used while it is there; `margin` is. Not for a contour, a chamfer or a drilling.
-    /// Since version 18.
+    /// Since version 18. Finishing to the model always has it, with none of
+    /// its numbers, and uses no `margin` ([`crate::finish_step`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_model: Option<ToModel>,
 }
@@ -3229,6 +3235,9 @@ pub enum Task {
     /// A plain operation: locating holes, to find the origin again after a
     /// turn, at the centre of each shape ([`crate::locate`]).
     Locate(crate::locate::Locate),
+    /// A plain operation: a part's slopes and curves gone over with a ball
+    /// end mill, down to the part ([`crate::finish_step`]).
+    Finish(crate::finish_step::Finish),
 }
 
 /// The finer points of a V-carve inlay. Each has a usual value, is left out
@@ -3730,7 +3739,8 @@ impl Task {
             | Task::Chamfer { tool_id, .. }
             | Task::Drill { tool_id, .. }
             | Task::Thread { tool_id, .. }
-            | Task::Locate(crate::locate::Locate { tool_id, .. }) => tool_id.iter().map(String::as_str).collect(),
+            | Task::Locate(crate::locate::Locate { tool_id, .. })
+            | Task::Finish(crate::finish_step::Finish { tool_id, .. }) => tool_id.iter().map(String::as_str).collect(),
             Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => Vec::new(),
         }
     }
@@ -3782,7 +3792,12 @@ impl Task {
     pub fn can_take_heights_from_the_model(&self) -> bool {
         matches!(
             self,
-            Task::Pocket { .. } | Task::Contour { .. } | Task::Chamfer { .. } | Task::Drill { .. } | Task::Thread { .. }
+            Task::Pocket { .. }
+                | Task::Contour { .. }
+                | Task::Chamfer { .. }
+                | Task::Drill { .. }
+                | Task::Thread { .. }
+                | Task::Finish(_)
         )
     }
 
@@ -3819,6 +3834,7 @@ impl Task {
             // What it refers to is checked with the rest of the project; a
             // turn's and locating holes' own numbers when they are read.
             Task::Glue { .. } | Task::Turn(_) | Task::Locate(_) => Ok(()),
+            Task::Finish(ref finish) => finish.validate(),
             Task::Saw { leave, .. } => check(
                 leave.is_finite() && leave >= 0.0,
                 "what the saw leaves standing must be 0 or more",
@@ -4264,7 +4280,7 @@ impl Project {
                         "only a pocket, a contour, a chamfer, a drilling or a thread takes its depths from the part".into(),
                     ));
                 }
-                if from_model.to_model.is_some() && !matches!(step.task, Task::Pocket { .. }) {
+                if from_model.to_model.is_some() && !matches!(step.task, Task::Pocket { .. } | Task::Finish(_)) {
                     return Err(fail("only a pocket clears down to the part".into()));
                 }
                 from_model.validate().map_err(fail)?;

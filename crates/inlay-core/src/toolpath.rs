@@ -100,6 +100,11 @@ pub struct Program {
     /// Height above the stock at which the tool may travel freely.
     pub safe_z: f64,
     pub moves: Vec<Move>,
+    /// Stretches of `moves` written point by point as they are, each its first
+    /// place and one past its last, in order: a path held against a part as
+    /// straight moves, which arcs fitted to it or points left out of it would
+    /// take into the part.
+    pub as_laid: Vec<[usize; 2]>,
 }
 
 impl Program {
@@ -362,16 +367,22 @@ const MAX_SWEEP: f64 = 4.0;
 /// with the origin at the corner, and every number of it is that one's less
 /// `origin`.
 pub fn measured_from(moves: &[Move], origin: P3) -> Vec<Move> {
+    let mut moves = moves.to_vec();
+    measure_from(&mut moves, origin);
+    moves
+}
+
+/// As [`measured_from`], of the moves where they are.
+pub(crate) fn measure_from(moves: &mut [Move], origin: P3) {
     let at = |q: &mut [f64]| {
         for (v, by) in q.iter_mut().zip(origin) {
             *v = (*v * 1000.0).round() / 1000.0 - by;
         }
     };
-    let mut moves = moves.to_vec();
     if origin == [0.0; 3] {
-        return moves;
+        return;
     }
-    for m in &mut moves {
+    for m in moves {
         match m {
             Move::RapidXy { to } => at(to),
             Move::Rapid { to } | Move::Feed { to, .. } | Move::FeedTurn { to, .. } => at(to),
@@ -389,7 +400,6 @@ pub fn measured_from(moves: &[Move], origin: P3) -> Vec<Move> {
             | Move::Comment { .. } => {}
         }
     }
-    moves
 }
 
 /// Replaces runs of short straight cuts that lie on a circle by arcs, at one

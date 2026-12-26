@@ -96,7 +96,7 @@ right.
 - A group's heading folds it away. "in use" marks the tools the open project cuts with.
 
 **Add a tool** offers an end mill, a V-bit, a corner-rounding bit, a drill and a ball end
-mill, which the app cuts with (a ball end mill for a contour's groove only), and a thread
+mill, which the app cuts with (a ball end mill for a contour's groove and to finish a part's slopes and curves only), and a thread
 mill, which it keeps and writes for other programs and cuts nothing with.
 
 **Add the starter set**, on an empty list and under "Import and export", or **Use the
@@ -886,7 +886,7 @@ defaults" returns to them. The app's own values are in brackets.
 
 ## 4. Other operations on the stock
 
-Pockets, contours, chamfers, drilled holes, threads and facing are made like inlays: click shapes,
+Pockets, contours, chamfers, drilled holes, threads, facing and *Finish to the model* are made like inlays: click shapes,
 then choose the operation. They are listed with the inlays, and each has a panel and a file of its own.
 
 A shape is cut from one material, so it belongs to one inlay at most. Operations are not bound by that:
@@ -1349,8 +1349,8 @@ It never cuts through the stock, and it has no finishing pass along the walls: a
 **Cutting a slope.** Each group of sloped or curved faces of a part that hang together and can be seen
 from above is a shape of its own, a **Slope**, drawn hatched; the part's row says how many ("Slopes: 2").
 A fillet round a pocket's floor is one, a dome is one. Pick it in the drawing or in 3D like any shape,
-and make a pocket on it with *Down to the part*: no other step, and no pocket on *Its flat levels*, takes
-a Slope, and the panel says so. The faces of a bevel or rounding are a Slope too, beside its edge: a
+and make a pocket on it with *Down to the part*, or *Finish to the model*: no other step, and no pocket on
+*Its flat levels*, takes a Slope, and the panel says so. The faces of a bevel or rounding are a Slope too, beside its edge: a
 chamfer takes the edge, a pocket down to the part the Slope. The pocket's depth table has a row for it.
 
 - It clears only over the Slope and as far beside it as the width of the widest end mill of the step: a
@@ -1366,7 +1366,7 @@ chamfer takes the edge, a pocket down to the part the Slope. The pocket's depth 
 - *Start at*, *No deeper than* and *Only what is left* hold for it as for the outline.
 - Several Slopes of one part are cleared as one.
 - With the part's outline among the shapes, the file is the outline's: a Slope adds nothing to it.
-- It leaves stairs one level high on the Slope. A ball end mill that follows is not built yet.
+- It leaves stairs one level high on the Slope. *Finish to the model*, below, goes over them.
 
 The usual way is two steps. First a pocket on the outline or on the flat levels, with a large end
 mill, that takes the material above. Then a pocket down to the part on the Slope with a smaller end mill
@@ -1396,6 +1396,26 @@ The choice is for a pocket whose shapes are all a part's outlines.
 While the paths are made, the line says "Working out the paths: level 14 of 46", with a bar. Stop ends it.
 A bit whose stepdown would take it down to a part in more than 500 levels is refused: give it a larger stepdown.
 The simulation checks the bit's shank too: a shank that meets material is reported as a problem of the file.
+
+**Finish to the model.** A ball end mill goes over a part's slopes and curves, down to the part.
+Clear the part first with a pocket down to the part, then finish. Add *Finish to the model* from the
+operations, pick the part's outline (for all its slopes) or single Slopes, and a ball end mill.
+
+- **Ridge height** is how high a ridge may stand between two passes, 0.01 mm unless you change it.
+  **Stepover** is how far apart the passes lie, seen from above. Each sets the other.
+- **Along X** or **Along Y**: which way the passes run where the part is gentle, left and right or to and
+  from the front.
+- Where a face stands steeper than 45 degrees, the passes go round the part at even heights instead. The
+  app picks for each region.
+- Flat floors and upright walls are left to the end mill. Tick *Flat floors and upright walls too* to go
+  over everything inside the shapes.
+- The ball never cuts into the part. What it cannot reach stays, and the check against the part tells of it.
+- The check looks closer at the faces this step goes over: it tells a cut into them from 0.02 mm, and
+  material left there that is more than about twice the ridge height.
+- Where more material stands over the path than the bit should take in one pass, the file warns how high
+  and what to do.
+- The time shown is an estimate: how much the machine slows on many short moves is not measured yet.
+- With the material on the 4th axis the step waits: a bar is not finished with a ball yet.
 
 A shape inside another starts on that one's floor. Cut the one round it first, in the same
 step or one before it: the file says what has to be gone before it runs. Choose the
@@ -1632,9 +1652,9 @@ the longer sentence is behind its "?", which can be tapped:
 - "Material left: up to 5.0 mm in 3 places, 8.1 mm² in all": what no step has cut yet, with the
   area of all the places, which says how little it may be: the corners a round bit leaves
   are many and small. It is no error by itself; the places are those that hang together.
-- "Material left on slopes: up to 2.0 mm": material that stands on a slope. No step cuts a slope
-  smooth yet: down to the part leaves it as stairs, and what stands above the stairs is
-  counted here.
+- "Material left on slopes: up to 2.0 mm": material that stands on a slope. A pocket down to
+  the part leaves it as stairs, and *Finish to the model* goes over those. What its ball does not
+  get into stays, as where a slope meets a floor. Its "?" says where the most stands.
 - "The stock is as the part has it", where there is nothing to say.
 
 After a turn each side says its own rows. On a side with an edge up two of them are quiet: "Side

@@ -12,7 +12,9 @@ use super::*;
 /// for that alone.
 /// A contour cut with a ball end mill is held to its flutes as one with an
 /// end mill is. A thread stands on the stock, which it asks whether its
-/// holes are there, unless the step says they are.
+/// holes are there, unless the step says they are. Finishing to the model
+/// always does: how much material earlier steps left over its path is
+/// measured on it.
 pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
     let through = project.base.thickness + Setup::of(project, step).through_cut;
     let (depth, tool_ids): (f64, &[String]) = match &step.task {
@@ -21,6 +23,7 @@ pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
         // A thread looks for its holes in the stock, but where the step
         // says they are there.
         Task::Thread { holes_there, .. } => return !holes_there,
+        Task::Finish(_) => return true,
         _ => return false,
     };
     let contour = matches!(step.task, Task::Contour { .. });

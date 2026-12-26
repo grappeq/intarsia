@@ -370,6 +370,21 @@ pub(super) fn owning_outline(design: &crate::project::Design, shape: u32, model:
         .or_else(|| outlines.first().copied())
 }
 
+/// The outer edges of the outlines of the parts beside the one of outline
+/// `owner`, or, where the drawing has none of it, beside part `model`.
+pub(super) fn others_than(design: &crate::project::Design, owner: Option<u32>, model: u32) -> Vec<Region> {
+    match owner {
+        Some(owner) => other_outlines(design, owner),
+        None => design
+            .regions
+            .iter()
+            .filter(|r| r.feature.as_ref().is_some_and(|f| f.kind == FeatureKind::Outline && !f.lost && f.model != model))
+            .flat_map(|r| design.placed_regions(&[r.id]))
+            .map(|r| Region::new(r.outer))
+            .collect(),
+    }
+}
+
 /// The sloped or curved faces `them` of part `model`, of outline `owner`,
 /// that a pocket down to the part is held to, as one [`DownTo`] and its
 /// band: the part's levels, none below the lowest of the faces less the
@@ -437,16 +452,7 @@ fn surfaces_down_to<'m>(
     let faces = union(&design.placed_regions(&ids));
     let bound = if widest > 0.0 { offset(&faces, bound_past(widest)) } else { faces.clone() };
     let slack = if widest > 0.0 { offset(&faces, widest) } else { faces };
-    let others = match owner {
-        Some(owner) => other_outlines(design, owner),
-        None => design
-            .regions
-            .iter()
-            .filter(|r| r.feature.as_ref().is_some_and(|f| f.kind == FeatureKind::Outline && !f.lost && f.model != model))
-            .flat_map(|r| design.placed_regions(&[r.id]))
-            .map(|r| Region::new(r.outer))
-            .collect(),
-    };
+    let others = others_than(design, owner, model);
     let mut down = DownTo {
         shapes: ids.clone(),
         surfaces: true,

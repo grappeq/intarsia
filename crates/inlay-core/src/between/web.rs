@@ -159,21 +159,29 @@ pub(crate) struct List<'a> {
 /// it, by its index in the list: from each step's own moves, cut over the
 /// cell as the simulation cuts them, tool by tool. None where no step did.
 pub(crate) fn last_lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize)) -> Vec<Option<usize>> {
-    lowered(list, cells, end, face, grid).1
+    lowered(list, cells, end, face, grid, |_| false).1
+}
+
+/// The same, and beside it, of each cell, the last step that lowered it of those
+/// that are not `apart`, by their indices: the same one where that is none.
+pub(super) fn last_lowered_but(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize), apart: impl Fn(usize) -> bool) -> [Vec<Option<usize>>; 2] {
+    let (_, last, but) = lowered(list, cells, end, face, grid, apart);
+    [last, but]
 }
 
 /// Of each of `cells`, as [`last_lowered`] has them, how low the steps cut
 /// with `face` up took it by their own moves, from that face: 0 where none
 /// did.
 pub(super) fn lowest(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize)) -> Vec<f32> {
-    lowered(list, cells, end, face, grid).0
+    lowered(list, cells, end, face, grid, |_| false).0
 }
 
-/// What [`lowest`] and [`last_lowered`] give.
-fn lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize)) -> (Vec<f32>, Vec<Option<usize>>) {
+/// What [`lowest`], [`last_lowered`] and [`last_lowered_but`] give.
+fn lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize, usize), apart: impl Fn(usize) -> bool) -> (Vec<f32>, Vec<Option<usize>>, Vec<Option<usize>>) {
     let (cell, nx, ny) = grid;
     let mut low = vec![0.0f32; cells.len()];
     let mut last = vec![None; cells.len()];
+    let mut but = last.clone();
     for (index, went) in list.steps.iter().enumerate() {
         let lie = list.lies.get(index).copied().unwrap_or(Lie::FIRST);
         if !went.cuts() || went.suppressed || went.segments.is_empty() || lie.up() != face {
@@ -194,10 +202,13 @@ fn lowered(list: &List, cells: &[usize], end: Lie, face: Face, grid: (f64, usize
             let depth = depths[(j - y0) * window.w + i - x0];
             if depth < low[k] - HAIR {
                 (low[k], last[k]) = (depth, Some(index));
+                if !apart(index) {
+                    but[k] = Some(index);
+                }
             }
         }
     }
-    (low, last)
+    (low, last, but)
 }
 
 /// The tools of a step's moves, by the numbers its moves call them by: its

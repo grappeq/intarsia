@@ -340,7 +340,7 @@ fn lay(design: &mut Design, (along_x, along_y): (bool, bool)) {
 /// ([`unbuilt::pins`]); drawn shapes with an edge up
 /// ([`unbuilt::step_refusal`]); after a turn, a step on
 /// the part's shapes of a kind not built there yet (all but pockets,
-/// contours, drillings, threads and chamfers), and a step on the shapes of
+/// contours, drillings, threads, chamfers and finishing to the model), and a step on the shapes of
 /// a part that cannot be placed as the material lies; anywhere, a
 /// part's shapes of a face of the material that is not up where the step
 /// stands ([`shapes::face_of`]), as a step dragged across a turn holds, and
@@ -381,7 +381,10 @@ pub(crate) fn step_refusals(project: &Project, index: usize) -> Vec<String> {
         }
     }
     let of_part = project.design.iter().flat_map(|d| &d.regions).any(|r| r.feature.is_some() && step.region_ids.contains(&r.id));
-    let built = matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. } | Task::Chamfer { .. });
+    let built = matches!(
+        step.task,
+        Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. } | Task::Chamfer { .. } | Task::Finish(_)
+    );
     if after && of_part && !built && !step.task.is_inlay() {
         out.push("A step of this kind on the part's shapes after a turn is not built yet: draw the shapes, or move the step above the turn.".to_string());
     }

@@ -94,7 +94,7 @@ describe("timeline_build tells how the stock differs from each part", () => {
     expect(said.againstMeaning).toContain("took material out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user");
     expect(said.againstMeaning).toContain("no fault");
     expect(said.againstMeaning).toContain("Material left is no error by itself");
-    expect(said.againstMeaning).toContain("not cut smooth by any step yet");
+    expect(said.againstMeaning).toContain("a finish step goes over those with a ball end mill");
     // A step's cut may have been filled again, and the cut with no step known is a fault too.
     expect(said.againstMeaning).toContain("the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now");
     expect(said.againstMeaning).toContain("(cutIntoWithNoStepKnown) is a FAULT too");
@@ -138,7 +138,7 @@ describe("timeline_build tells how the stock differs from each part", () => {
     expect(p.places.count).toBe(8);
     expect(p.places.largest).toHaveLength(5);
     expect(p.places.largest[0]).toEqual({ most: 5, at: [10, 20], area: 30, shape: 11 });
-    expect(p.says).toBe("material left up to 5 mm in 8 places, 150.5 mm² in all; material left on sloped or curved faces up to 2 mm, which no step cuts smooth yet (a pocket down to the part leaves stairs)");
+    expect(p.says).toBe("material left up to 5 mm in 8 places, 150.5 mm² in all; material left on sloped or curved faces up to 2 mm, which a finish step goes over (a pocket down to the part leaves stairs), but for corners its ball does not get into");
   });
 
   it("is a cut by a step tied to the model, a fault, with the step and where", async () => {
@@ -261,7 +261,7 @@ describe("stock_render", () => {
     expect(given.against.smallest).toBe(0.05);
     expect(said.against.colours).toEqual([
       { colour: AGAINST_COLOURS.left, means: expect.stringContaining("material left on level faces") },
-      { colour: AGAINST_COLOURS.sloped, means: expect.stringContaining("not cut smooth by any step yet") },
+      { colour: AGAINST_COLOURS.sloped, means: expect.stringContaining("a finish step goes over") },
       { colour: AGAINST_COLOURS.fault, means: expect.stringContaining("FAULT") },
       { colour: AGAINST_COLOURS.drawn, means: expect.stringContaining("no fault") },
     ]);

@@ -8,11 +8,13 @@
 use crate::toolpath::P3;
 
 mod back;
+mod segments;
 mod turning;
 
 pub(crate) use back::{machine_line, machine_lines, MachineLine};
 pub use back::{Crossing, LIFT_Z};
 use back::Stands;
+pub use segments::Segments;
 pub(crate) use turning::{call_back_line, cut_line, CALL_BACK};
 pub use turning::{called_back, TurningCut};
 
@@ -103,7 +105,7 @@ pub struct Turned {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Interpreted {
-    pub segments: Vec<Segment>,
+    pub segments: Segments,
     /// Tool numbers in the order they are loaded.
     pub tool_changes: Vec<u32>,
     /// Every wait in the file (`G4`): the tool in the spindle and how long,
@@ -276,6 +278,9 @@ pub fn interpret_on_axis(text: &str, origin: P3, travel: f64) -> Result<Interpre
 fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, GcodeError> {
     let mut out = Interpreted::default();
     let mut s = State::default();
+    // A line says one at the most, but for an arc's, which are few where a
+    // file is long.
+    let mut segments: Vec<Segment> = Vec::with_capacity(text.lines().count());
 
     for (index, raw) in text.lines().enumerate() {
         let line = index as u32 + 1;
@@ -331,7 +336,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
 
         if let Some(travel) = travel.filter(|_| call_back_line(raw)) {
             let said = turning::call_back(&mut s, travel).map_err(fail)?;
-            out.called_back.push(Turned { a: said.0, before: out.segments.len(), tool: said.1, line });
+            out.called_back.push(Turned { a: said.0, before: segments.len(), tool: said.1, line });
             continue;
         }
 
@@ -445,7 +450,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             // A rapid, whose speed does not carry over to the next cut.
             s.feed = None;
             s.angle = Some(a);
-            out.turns.push(Turned { a, before: out.segments.len(), tool, line });
+            out.turns.push(Turned { a, before: segments.len(), tool, line });
             continue;
         }
 
@@ -636,7 +641,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 }
                 let cut = turning::by_time([from, to], origin, turns, word('F')).map_err(fail)?;
                 if let Some([_, to]) = turns {
-                    out.turning.push(TurningCut { segment: out.segments.len(), line, tool, ..cut });
+                    out.turning.push(TurningCut { segment: segments.len(), line, tool, ..cut });
                     s.angle = Some(to);
                 }
                 s.feed = Some(cut.length / cut.minutes);
@@ -645,7 +650,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 .ok_or_else(|| fail("cutting move without a feed since the last rapid".into()))?
         };
         let mut push = |from: P3, to: P3| {
-            out.segments.push(Segment {
+            segments.push(Segment {
                 from,
                 to,
                 rapid,
@@ -718,6 +723,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             message: "the program does not end with M30".into(),
         });
     }
+    out.segments = segments.into();
     Ok(out)
 }
 

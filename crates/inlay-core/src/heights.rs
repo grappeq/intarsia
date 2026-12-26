@@ -413,7 +413,14 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                 }
                 // A pocket that clears down to the part: on its outline alone,
                 // its levels, starts, depths and leave kept and not used.
-                if let (Some(to_model), Task::Pocket { .. }) = (&tied.to_model, &step.task) {
+                // Finishing to the model always goes down to the part, on the
+                // same shapes, with no start, depth or allowance of its own.
+                let down = match step.task {
+                    Task::Pocket { .. } => tied.to_model.clone(),
+                    Task::Finish(_) => Some(crate::project::ToModel::default()),
+                    _ => None,
+                };
+                if let Some(to_model) = &down {
                     // A width typed for either is refused as for any shape
                     // a chamfer does not cut.
                     let refused = || tied.width_of(id).and_then(|width| width_refused(project, step, id, feature, width));
@@ -422,11 +429,16 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                     } else if feature.kind == FeatureKind::Surface {
                         refused().map_or_else(|| Ok(surface_down_to_the_part(project, step, id, feature, to_model)), Err)
                     } else {
-                        Err(format!(
-                            "Shape {id} is neither a part's outline nor a sloped or curved face of a part: a pocket clears down to the part only on those."
-                        ))
+                        let only = match step.task {
+                            Task::Finish(_) => "finishing to the model goes over those alone",
+                            _ => "a pocket clears down to the part only on those",
+                        };
+                        Err(format!("Shape {id} is neither a part's outline nor a sloped or curved face of a part: {only}."))
                     };
+                    let finishing = matches!(step.task, Task::Finish(_));
+                    let bottom = || part_bottom(project, feature.model);
                     match cut {
+                        Ok(cut) if finishing => cuts.push(crate::finish_step::cut_of(project, step, bottom(), cut)),
                         Ok(cut) => cuts.push(cut),
                         Err(problem) => problems.push(problem),
                     }
@@ -1069,6 +1081,8 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
             ..
         } => cut(start_depth, Some(start_depth + pocket_depth)),
         Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => cut(0.0, Some(0.0)),
+        // It has no numbers to cut a drawn shape to, and its build refuses one.
+        Task::Finish(_) => cut(0.0, Some(0.0)),
         Task::Locate(ref locate) => cut(0.0, locate.depth),
     }
 }
@@ -1571,13 +1585,14 @@ fn on_its_bottom(project: &Project, feature: &Feature) -> bool {
 /// the stock, and a shape whose floor is the part's own bottom, its outline
 /// or a way through it. One note for the step, naming them. None where
 /// `leave` is 0, where every shape takes it, or for a chamfer, which the
-/// agent's command refuses a `leave` for.
+/// agent's command refuses a `leave` for. Nor for finishing to the model,
+/// which keeps it and does not use it.
 pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> Option<String> {
     let tied = step
         .from_model
         .as_ref()
         .filter(|_| step.task.can_take_heights_from_the_model())?;
-    if tied.leave <= 0.0 || matches!(step.task, Task::Chamfer { .. } | Task::Thread { .. }) {
+    if tied.leave <= 0.0 || matches!(step.task, Task::Chamfer { .. } | Task::Thread { .. } | Task::Finish(_)) {
         return None;
     }
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
@@ -1709,11 +1724,12 @@ pub enum Tied {
     Chamfer,
     Drill,
     Thread,
+    Finish,
 }
 
 impl Tied {
-    /// Every kind, in the order the screens' table lists them.
-    pub const ALL: [Tied; 5] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill, Tied::Thread];
+    /// Every kind the screens have, in the order their table lists them.
+    pub const ALL: [Tied; 6] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill, Tied::Thread, Tied::Finish];
 
     /// The kind of a step's task, or None for one that is never tied.
     pub fn of(task: &Task) -> Option<Tied> {
@@ -1723,6 +1739,7 @@ impl Tied {
             Task::Chamfer { .. } => Some(Tied::Chamfer),
             Task::Drill { .. } => Some(Tied::Drill),
             Task::Thread { .. } => Some(Tied::Thread),
+            Task::Finish(_) => Some(Tied::Finish),
             _ => None,
         }
     }
@@ -1735,6 +1752,7 @@ impl Tied {
             Tied::Chamfer => "chamfer",
             Tied::Drill => "drill",
             Tied::Thread => "thread",
+            Tied::Finish => "finish",
         }
     }
 
@@ -1750,12 +1768,14 @@ impl Tied {
     /// else, and so does a thread; a chamfer has nothing to shape but an edge, plain, all round or
     /// along part of its rim. A sloped or curved face only a pocket takes, and
     /// only one that clears down to the part, which [`shape_cuts`] holds it
-    /// to. The one rule: the page reads it from the screens' values
+    /// to, and finishing to the model, which takes those and the outline
+    /// alone. The one rule: the page reads it from the screens' values
     /// ([`cut_kinds_for_screens`]).
     pub fn cuts(self, kind: FeatureKind, round: bool, plain: bool, partial: bool) -> bool {
         use FeatureKind::{Area, Edge, Hole, Outline, Surface};
         match (self, kind) {
             (Tied::Pocket, Surface) => true,
+            (Tied::Finish, kind) => matches!(kind, Outline | Surface),
             (_, Surface) => false,
             (Tied::Pocket, kind) => matches!(kind, Outline | Area | Hole),
             (Tied::Contour, kind) => !((plain || partial) && kind == Edge),
@@ -1842,6 +1862,7 @@ fn part_cut(
         Task::Chamfer { .. } => "chamfer",
         Task::Drill { .. } => "drilling",
         Task::Thread { .. } => "thread",
+        Task::Finish(_) => "finishing",
         _ => "step",
     };
     let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round, plain, partial));
@@ -2217,10 +2238,11 @@ fn left_on_the_floor(project: &Project, step: &Step, model: u32, top: f64, lies:
 }
 
 /// Whether a step leaves material on the part's floors by where its cuts
-/// end: one tied to the model that cuts to them, and no chamfer or thread.
+/// end: one tied to the model that cuts to them, and no chamfer or thread,
+/// nor one that finishes to the model.
 fn leaves_by_its_ends(s: &Step) -> bool {
     s.task.can_take_heights_from_the_model()
-        && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. })
+        && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. } | Task::Finish(_))
         && s.from_model.as_ref().is_some_and(|tie| tie.to_model.is_none())
 }
 
@@ -2277,8 +2299,13 @@ fn typed_short_of_the_floor(project: &Project, s: &Step, model: u32, floor: f64,
 /// it clears down to: with no material left on the part, below its start and
 /// no deeper than it reaches ([`reached_down_to_the_part`]). Not its part's
 /// bottom, which it never goes down to. One held to sloped or curved faces
-/// alone clears only beside and over them, and holds no floor.
+/// alone clears only beside and over them, and holds no floor. Nor does one
+/// that finishes to the model: it clears nothing, and no step after it may
+/// count on material it took.
 fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64, over: Option<&Region>) -> bool {
+    if matches!(s.task, Task::Finish(_)) {
+        return false;
+    }
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
     let pocket = matches!(s.task, Task::Pocket { .. });
     let tie = s.from_model.as_ref();
@@ -2335,7 +2362,8 @@ fn material_above_gone(project: &Project, step: &Step, model: u32, floor: f64, l
 }
 
 /// The steps before `step` in the list that clear a part's floors: tied to
-/// the model, left in the files, and no chamfer or thread.
+/// the model, left in the files, and no chamfer or thread, nor one that
+/// finishes to the model.
 fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Item = &'a Step> {
     project
         .steps
@@ -2345,7 +2373,7 @@ fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Ite
             s.from_model.is_some()
                 && !s.suppressed
                 && s.task.can_take_heights_from_the_model()
-                && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. })
+                && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. } | Task::Finish(_))
         })
 }
 
