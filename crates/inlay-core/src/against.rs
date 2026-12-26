@@ -26,6 +26,7 @@ use serde::Serialize;
 
 use crate::sim::{cells_along, HeightMap};
 
+mod crests;
 mod lyings;
 
 /// The most cells the stock is simulated on, about, and the finest cell, mm:
@@ -231,6 +232,9 @@ pub struct ModelMap {
     /// its highest.
     bottom: f32,
     peak: f32,
+    /// How high and how low it really goes between the cells' centres: not
+    /// among [`ModelMap::bytes`], a fiftieth of them or two.
+    crests: crests::Crests,
 }
 
 impl ModelMap {
@@ -321,6 +325,7 @@ impl ModelMap {
         if (0..w * h).all(|k| top[k].is_nan() || (under[k] == bottom && flags[k] & UNDER_SLOPED == 0)) {
             under = Vec::new();
         }
+        let crests = crests::Crests::of(part, grid, window, thickness, under.is_empty());
         ModelMap {
             key,
             grid,
@@ -332,6 +337,7 @@ impl ModelMap {
             under,
             bottom,
             peak: if peak.is_finite() { (peak - thickness) as f32 } else { 0.0 },
+            crests,
         }
     }
 
@@ -341,7 +347,7 @@ impl ModelMap {
     /// above it is a map of no cells.
     pub(crate) fn of_lines(lines: Vec<f32>, grid: Grid, key: String) -> ModelMap {
         let none = Window { x0: 0, y0: 0, w: 0, h: 0 };
-        ModelMap { key, grid, window: none, top: Vec::new(), highest: Vec::new(), lowest: Vec::new(), flags: Vec::new(), under: lines, bottom: 0.0, peak: 0.0 }
+        ModelMap { key, grid, window: none, top: Vec::new(), highest: Vec::new(), lowest: Vec::new(), flags: Vec::new(), under: lines, bottom: 0.0, peak: 0.0, crests: Default::default() }
     }
 
     /// The lines of a map made by [`ModelMap::of_lines`].
@@ -379,7 +385,16 @@ impl ModelMap {
         }
         let (highest, lowest) = nine(&top, w, h);
         let (bottom, peak) = if over { (-thickness - self.peak, -thickness - self.bottom) } else { (self.bottom, self.peak) };
-        ModelMap { key, grid, window, top, highest, lowest, flags, under, bottom, peak }
+        let crests = self.crests.seen(self.window, window, read, over.then_some(thickness), self.bottom);
+        ModelMap { key, grid, window, top, highest, lowest, flags, under, bottom, peak, crests }
+    }
+
+    /// The highest the part stands over the rectangle `[x0, y0, x1, y1]` of
+    /// the stock, in its Z, never less than the part's triangles do: what lies
+    /// between the centres of cells counts, and what stands a few cells beyond
+    /// the rectangle may. None where the part has nothing there.
+    pub(crate) fn highest_in(&self, rect: [f64; 4]) -> Option<f64> {
+        self.crests.highest_in(self.grid, self.window, rect)
     }
 
     /// The underside at a cell of the window, by its place there: NaN off
@@ -1163,10 +1178,12 @@ pub fn check_part(
 }
 
 /// Beside the stock, a byte a cell says which kind of step cut into a part
-/// there: none, [`CUT_BY_DRAWN`] or [`CUT_BY_TIED`]. Once a step tied to the
-/// model has cut into a cell, it stays tied while the cell is cut into; where
-/// it is no longer, its byte is cleared. Entries done by hand set neither: a
-/// cut with neither is one no cutting step is known for.
+/// there: none, [`CUT_BY_DRAWN`] or [`CUT_BY_TIED`]. The second is a cut that
+/// is a fault, by a step that warns of it: one tied to the model, or a facing,
+/// which never is. The first is a cut taken as meant, by any other step on drawn
+/// shapes. Once a step that warns has cut into a cell, it stays so while the
+/// cell is cut into; where it is no longer, its byte is cleared. Entries done by
+/// hand set neither: a cut with neither is one no cutting step is known for.
 pub const CUT_BY_DRAWN: u8 = 1;
 pub const CUT_BY_TIED: u8 = 2;
 
@@ -1174,7 +1191,8 @@ pub const CUT_BY_TIED: u8 = 2;
 /// cell of the block holds a part. [`THIN_SLOPED`]: the cell whose
 /// difference the block gives lies on a sloped or curved face of the part,
 /// else on a level one. [`THIN_DRAWN`] or [`THIN_TIED`]: that difference is a
-/// cut into the part, made by a drawn step or by one tied to the model; a cut
+/// cut into the part, made by a step the cut is taken as meant of
+/// ([`CUT_BY_DRAWN`]) or by one that warns of it ([`CUT_BY_TIED`]); a cut
 /// with neither is one no cutting step is known for.
 pub const THIN_ON_PART: u8 = 1;
 pub const THIN_SLOPED: u8 = 2;
@@ -1182,8 +1200,8 @@ pub const THIN_DRAWN: u8 = 4;
 pub const THIN_TIED: u8 = 8;
 
 /// Whether difference `a` is worse than `b`, NaN being none: a cut into a
-/// part is worse than any material left; of two cuts, one by a step tied to the
-/// model or by no step known (`a_drawn` and `b_drawn` false) is worse than
+/// part is worse than any material left; of two cuts, one by a step that warns
+/// of it ([`CUT_BY_TIED`]) or by no step known (`a_drawn` and `b_drawn` false) is worse than
 /// one by a drawn step, whatever their depths, and then the deeper; of two
 /// amounts of material left, the more.
 fn worse(a: f32, a_drawn: bool, b: f32, b_drawn: bool) -> bool {
@@ -1293,7 +1311,7 @@ pub fn rethinned(
 
 /// The difference over the parts, thinned as a snapshot's heights are: for
 /// each block of `stride` by `stride` cells, of the cells of every part in
-/// it the worst [`difference`] (see [`worse`]: a cut by a tied step or by no
+/// it the worst [`difference`] (see [`worse`]: a cut by a step that warns or by no
 /// step known before one by a drawn step, then the deeper), NaN off the parts and where
 /// nothing comes to `smallest`; and the block's byte, of the bits
 /// [`THIN_ON_PART`] and the rest. `cut_by` is the byte beside the stock, of

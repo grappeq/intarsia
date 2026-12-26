@@ -94,7 +94,7 @@ fn at_the_edge_of_the_part_as_a_slant_sees_it_a_cut_is_said_as_deep_as_the_part_
     let (step, ends) = (cut_into(&t, "b").unwrap(), ends(&t));
     assert!((step.most - 0.1).abs() < 2e-3 && (ends[1].unwrap().most - 0.1).abs() < 2e-3, "{step:?} {ends:?}");
     assert_eq!((cut_into(&t, "a"), cut_into(&t, "c")), (None, None));
-    assert!(ends[0].is_some() && t.models[0].turned.sides.iter().all(|side| side.drawn.is_some() == (side.side == 2)));
+    assert!(ends[0].is_some() && t.models[0].turned.sides.iter().all(|side| side.faced.is_some() == (side.side == 2)));
     let found = ends[2].unwrap();
     // From its corner 108 degrees off the face up down to the one underneath.
     let high = corners() * (1.0 + 108f64.to_radians().cos());
