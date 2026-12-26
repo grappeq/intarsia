@@ -117,8 +117,8 @@ an old project that lacks what the jaws hold.
 
 ## The project file
 
-It needs a new `formatVersion`. Main is at 30; 31 is slice 8b's and 32 slice 8c's. The
-number is given out by the orchestrating session and is **asked for, not taken**.
+It takes `formatVersion` **32**, given out by the orchestrating session. Main is at 31;
+slice 8c takes 33.
 
 The migration of a bar's project, by answer 1A:
 
@@ -126,8 +126,8 @@ The migration of a bar's project, by answer 1A:
 - Everything that holds an X along the bar moves by `-inChuck`: the outlines and holes of
   `design.regions`, those of `feature.areas`, and `models[].at[0]`. Outlines are in the
   drawing's units (`design.scale`, `design.mirror`), parts in mm.
-- `lathe` and tabs hold lengths, or places along an outline: nothing to do. What 8b and
-  8c add is gone through again when this is built.
+- `lathe` and tabs hold lengths, or places along an outline: nothing to do. What 8b adds
+  (`lathe`, `part_off`) counts from the part's low end: nothing to do either.
 - A part that then starts below 0 lay in the jaws. "Past the edge" says so and does not
   refuse it: that stays.
 - `inChuck` missing, or `inFarChuck` missing on a bar in two chucks, sets the mark
@@ -241,18 +241,21 @@ Three are in the core (1, 2, 5) and four in the page (3, 4, 6, 7).
 
 ## Where they meet slice 8b
 
-From its branch `claude/busy-taussig-c9f061`. Its hand-over note was not written yet: it is
-read before slice 1 starts, and this table mended by it.
+8b is on main (`1c82386f`) and this is mended by its hand-over note. The bar begins at X 0,
+its end in the chuck, in all of it; the length is `views::size_of(project)[0]`. Slice 8c
+builds beside this on 8b's functions: they are changed in place and keep their names, and
+8c takes version 33.
 
 | Slice | 8b's files |
 |---|---|
-| 1 | `build/lathe/{standing,on_the_bar,above,along,finish,limits,parting,rough}.rs`, `build/lathe.rs`, `build/part_off.rs`, `build/driven.rs`, `timeline/cut_through.rs` |
-| 2 | The above for their words "from the bar's end in the chuck"; `views/round`, `inlay-wasm/src/turned.rs`, `round_maps.rs`; tests `build/tests/{driven,lathe,part_off_cut,cut_through}.rs`, `timeline/turning/tests/parted.rs`; any place along the bar that a turning step saves, for the migration |
-| 3 | `core/turnedOutline.ts`, `TurningPictures.tsx`, `model/{turningPanel,roundBar,turnedCard}.ts`, `axisScene.ts`, `roundStock.ts`, `millStands.ts` |
+| 1 | `build/lathe/standing.rs` 97-107 and `lathe/on_the_bar.rs` 85 read `in_chuck` themselves; `axis/near_an_end.rs` asks whether the far end is held. The others have the length from `size_of` or the walls from `Places`, and need nothing |
+| 2 | The words "from the bar's end in the chuck": `build/driven.rs`, `build/driven/stems.rs`, `build/lathe.rs`, `build/part_off.rs`, `timeline/cut_through.rs`; `jaws` of `turnedOutline` (`inlay-wasm/src/turned.rs`). Places along the bar with the length and X 0 of the stock: `build/lathe/limits.rs`, `around/mod.rs::uncut`, `between/round_maps.rs`, `timeline/lying.rs`. `lathe` and `part_off` steps save no X along the bar: `from` and `to` count from the part's low end |
+| 3 | `model/axisView.ts`, `model/turningPanel.ts` and `components/TurningPictures.tsx` (the picture from `bar.jaws`), `model/roundBar.ts` and `components/roundStock.ts` (the bar cut at 0 and `length`), `components/TurningFields.tsx` |
 | 4 | What its commands say of places along the bar |
 | 5 | None |
-| 6 | `axisScene.ts`, `roundStock.ts` |
+| 6 | `components/axisScene.ts`, `components/roundStock.ts` |
 | 7 | `Viewer3D.tsx`: its switches (Tool, Compare with the part) and its legend |
 
-What the layer shows is for a bit. A turning tool stands to the jaws in another way; whether
-the layer shows it as well is for when 8b's own limits are on main.
+What the layer shows is for a bit that mills. A lathe profile's own limits (how near a mill
+comes to either end, `axis/near_an_end.rs`) are read before slice 7, and the layer must not
+say that a part fits where that step then refuses it.
