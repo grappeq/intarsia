@@ -819,17 +819,11 @@ An agent drives the page open in a browser through `intarsia-mcp`
     the page by CI, by the pages workflow and by the image on a push to main.
   - A guard that fails on CI skips the other jobs, so their failures are not listed on
     that run.
-- **A page test that asserts a time fails on a busy machine.** "is quick to make the
-  table of" in `web/src/model/pickFace.test.ts` allows 3 s and took 3.5 s on 2026-12-22
-  in a full check run while other sessions built; alone it passes.
-- **Tests that fail on a busy machine.** Each passes alone. Seen on 2026-12-23:
-  - Three in `mcp/tests/relay.test.js`, the test server answering "unavailable": "a record
-    that cannot be read is set aside, not written over", "a folder of only spaces is none
-    given, ..." and "a project with an empty name, a folder with .., ...".
-  - The page's tests, once inside a full check, taking 73 s where they take about 10.
-    Which test is not known.
-  - `relay.test.js` also has a 300 ms and a 600 ms wait that look timing-sensitive; one of
-    its tests, not noted which, failed once under load in a tester's run.
+- **Page tests near their limit on a busy machine.** With the processor at 100% from other
+  sessions' builds (2026-12-26) the page's tests all passed and took 216 s where they take about
+  10, the slowest, a case of `web/src/model/scaledCutsCore.test.ts`, 23 s of its 30. A busier
+  moment could pass the limit; the check then says that a test ran out of time. Not looked into:
+  fewer test workers inside a full check, or cases cut smaller.
 - **CI's image job on main was red on 2026-12-18** at `8d9e9c0`: it could not download
   binaryen. Not a test, and not looked into.
 

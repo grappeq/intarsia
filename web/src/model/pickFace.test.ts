@@ -7,6 +7,7 @@ import type { DesignRegion, FlatArea, PlacedModel, Ring } from "../core/types";
 import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, RIM_CLICK, RIM_MOST, RIM_PIXELS, rimReach, rimReachAt, rimGrid, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
 import { givingWay } from "./tiedLook";
 import { pickAction } from "./turnRings";
+import { counted } from "../util/counted";
 import { keptPickView, pickIn3d, solidShown } from "../state/solidView";
 import type { PartFace } from "./reader";
 import { TURN } from "./turn";
@@ -943,19 +944,24 @@ describe("a part with many plain edges", () => {
     expect(grid.measured).toBe(before);
   });
 
-  it("is quick to make the table of", () => {
+  it("makes the table without measuring every triangle against every ring", () => {
     const up: P3 = [0, 0, 1];
     const mesh: number[] = [];
     for (let x = 0; x < 200; x++) for (let y = 0; y < 100; y++) for (const t of flat(x, 2 * y, x + 1, 2 * y + 2, 10, up)) for (const p of t) mesh.push(...p);
     const count = mesh.length / 9;
     const outline: DesignRegion = { id: 1, layer: 1, outer: square(0, 0, 200, 200), holes: [], feature: { model: 1, key: "outline@0", kind: "outline", floor: 0, areas: [{ key: "area@top", outer: square(0, 0, 200, 200), floor: 10 }] } };
-    const start = performance.now();
-    const table = faceTable({ mesh: new Float32Array(mesh), at: [0, 0, 0], faces: [{ kind: "plane", first: 0, count, reversed: false, area: 1, meets: [], normal: up }], file: new Float32Array(mesh), regions: [outline, ...rims], thickness: 12 });
-    const took = performance.now() - start;
+    const rings = { reads: 0, most: 5 * 400 * 48 };
+    // The part's own triangles: gone through a few times each, not once for each other.
+    const corners = { reads: 0, most: 20 * 40000 * 9 };
+    const watched = rims.map((rim) => ({ ...rim, outer: counted(rim.outer, rings) }));
+    const table = faceTable({ mesh: counted(new Float32Array(mesh), corners), at: [0, 0, 0], faces: [{ kind: "plane", first: 0, count, reversed: false, area: 1, meets: [], normal: up }], file: new Float32Array(mesh), regions: [outline, ...watched], thickness: 12 });
     expect(count).toBe(40000);
     expect(table.rimFlat?.some((v) => v === 1)).toBe(true);
-    // Generous: the first way took many seconds.
-    expect(took).toBeLessThan(3000);
+    // A ring's points are read a few times each to file its segments; the first way read every ring for every corner.
+    expect(rings.reads).toBeGreaterThan(0);
+    expect(rings.reads).toBeLessThanOrEqual(rings.most);
+    expect(corners.reads).toBeGreaterThan(0);
+    expect(corners.reads).toBeLessThanOrEqual(corners.most);
   });
 });
 

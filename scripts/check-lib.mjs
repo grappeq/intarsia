@@ -109,6 +109,12 @@ export function wasmUpToDate(stamp, now) {
   return stamp.inputs === now.inputs && stamp.wasm === now.wasm;
 }
 
+// What to say of a failed step whose output says a test or a hook ran out of its time: on a busy machine a sound one can, so
+// it is told apart from a test that found something wrong. Null when none did. The words are vitest's own.
+export function timedOutNote(output) {
+  return /\b(Test|Hook) timed out in \d+ms/.test(output) ? "a test ran out of time (see above): a busy machine, or a test that is stuck" : null;
+}
+
 // Runs the lanes at the same time, each lane's steps one after another, and returns the
 // results in the order of the lanes. A step that fails or is skipped does not stop its
 // lane or the others. `deps`:
@@ -138,6 +144,8 @@ export async function runLanes(lanes, deps) {
       }
       // Only a plain yes passes: a runner that answers nothing has not shown the step sound.
       result = { name: step.name, status: res?.ok === true ? "passed" : "failed", seconds: (Date.now() - start) / 1000, output: res?.output ?? "" };
+      const late = result.status === "failed" ? timedOutNote(result.output) : null;
+      if (late) result.note = late;
     }
     deps.onEnd?.(step, result);
     return result;
