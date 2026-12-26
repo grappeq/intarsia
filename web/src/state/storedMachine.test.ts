@@ -45,6 +45,23 @@ describe("a machine stored with the axis's height, which is asked no more", () =
   });
 });
 
+describe("a machine stored with the travel in Z or the collet over the bed, which are asked no more", () => {
+  const without = { ...DEFAULT_MACHINE, holderDiameter: 19 };
+
+  it.each<object>([
+    { travelZ: 130 },
+    { holderAboveBed: 160 },
+    { travelZ: 100, holderAboveBed: 160 },
+    { travelZ: -1, holderAboveBed: 1e9 },
+    { travelZ: "tall", holderAboveBed: null },
+    { travelZ: {}, holderAboveBed: [] },
+  ])("is read as the machine without them, and is not stored with them: %j", (gone) => {
+    const read = readMachine(JSON.stringify({ ...without, ...gone }));
+    expect(read).toEqual(readMachine(JSON.stringify(without)));
+    expect(storedMachine(read)).not.toMatch(/travelZ|holderAboveBed/);
+  });
+});
+
 describe("a machine stored now", () => {
   it("is read as it is, however often it goes round", () => {
     const axis: MachineAxis = { chuckDiameter: 66, clearance: 3 };
@@ -89,6 +106,14 @@ describe.skipIf(!existsSync(wasmFile))("the page's rule beside the core's for a 
     file.project.machine.axis = axis;
     return (JSON.parse(wasm.projectFromFile(JSON.stringify(file))) as Project).machine.axis;
   };
+
+  it.each<object>([{ travelZ: 100, holderAboveBed: 160 }, { travelZ: "tall", holderAboveBed: -1 }])("opens a file that holds %j without them, and saves none", (gone) => {
+    const file = JSON.parse(wasm.projectToFile(JSON.stringify(newProject())));
+    Object.assign(file.project.machine, gone);
+    const opened = JSON.parse(wasm.projectFromFile(JSON.stringify(file))) as Project;
+    expect(JSON.stringify(opened.machine)).not.toMatch(/travelZ|holderAboveBed/);
+    expect(wasm.projectToFile(JSON.stringify(opened))).not.toMatch(/travelZ|holderAboveBed/);
+  });
 
   const jaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }], thick: 10 };
   const was = { jawsFace: 44, tailstockDiameter: 70 };

@@ -212,11 +212,7 @@ function MachinePage() {
           <span className="pair">
             <Num label="Travel in X" unit="mm X" min={1} value={machine.travel[0]} onChange={(v) => v !== undefined && set({ travel: [v, machine.travel[1]] })} />
             <Num label="Travel in Y" unit="mm Y" min={1} value={machine.travel[1]} onChange={(v) => v !== undefined && set({ travel: [machine.travel[0], v] })} />
-            <Num label="Travel in Z" unit="mm Z" min={SMALL} max={hold.travelZ.max} value={machine.travelZ ?? hold.travelZ.default} onChange={(v) => v !== undefined && set({ travelZ: v })} />
           </span>
-        </Row>
-        <Row label="Collet over the bed" what="From the bed up to the collet's underside with Z fully up. Until it is set, files are not checked against the travel in Z.">
-          <Num label="Collet over the bed" unit="mm" optional min={SMALL} max={hold.holderAboveBed.max} value={machine.holderAboveBed} onChange={(v) => set({ holderAboveBed: v })} />
         </Row>
         <Row label="Spindle speed" what="Lowest and top. A tool set to turn faster than the top is refused. Suggested cutting settings keep within the two, and run wood and plastics at the top.">
           <span className="pair">

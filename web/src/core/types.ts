@@ -1117,10 +1117,6 @@ export interface Machine {
   firstTool: number;
   /** Time one tool change takes, seconds, for the time estimates. 0 or absent leaves tool changes out of them. */
   toolChangeSeconds?: number;
-  /** How far the tool can move in Z, mm. Absent: the Carvera Air's. */
-  travelZ?: number;
-  /** From the bed up to the underside of the holder with Z fully up, mm. Until it is set, files are not checked against the Z travel. */
-  holderAboveBed?: number;
   /** The collet and what is round it, as wide as this, mm. Until it is set, files do not say how far a bit must stick out on the bed; on the 4th axis 16 is read. */
   holderDiameter?: number;
   /** How tall the holder is, mm. Absent: 20 on the 4th axis. */
@@ -1520,7 +1516,7 @@ export type Part = "pocket" | "plug";
 
 export interface Built {
   part: Part;
-  /** How far each bit must stick out of the holder. Present only once the machine's holder diameter or its height over the bed is set. */
+  /** How far each bit must stick out of the holder. Present only once the machine's holder diameter is set. */
   stickOut?: StickOut[];
   /** The board the part is cut from, mm. */
   stock: { width: number; height: number; thickness: number; through: number };
