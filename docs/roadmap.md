@@ -819,11 +819,11 @@ An agent drives the page open in a browser through `intarsia-mcp`
     the page by CI, by the pages workflow and by the image on a push to main.
   - A guard that fails on CI skips the other jobs, so their failures are not listed on
     that run.
-- **Page tests near their limit on a busy machine.** With the processor at 100% from other
-  sessions' builds (2026-12-26) the page's tests all passed and took 216 s where they take about
-  10, the slowest, a case of `web/src/model/scaledCutsCore.test.ts`, 23 s of its 30. A busier
-  moment could pass the limit; the check then says that a test ran out of time. Not looked into:
-  fewer test workers inside a full check, or cases cut smaller.
+- **Page tests on a busy machine.** Beside a release build (2026-12-26) all passed in 59 s,
+  the slowest in 10 s of its 30: the tests that load the core, such as
+  `web/src/model/slantMarksCore.test.ts`, are the ones that come nearest. With the processor
+  full of several sessions' builds they have taken three to four times as long. Not looked
+  into: fewer test workers inside a full check.
 - **CI's image job on main was red on 2026-12-18** at `8d9e9c0`: it could not download
   binaryen. Not a test, and not looked into.
 
