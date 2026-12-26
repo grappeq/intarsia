@@ -1274,7 +1274,7 @@ export interface ReachStretch {
   /** How deep the tool cuts there: `deepest`, or no more than its cutting edges are long, where that is known. */
   cuts: number | null;
   /** What `cuts` ends at. */
-  boundBy: "axis" | "collet" | "housing" | "zTravel" | "cuttingLength" | "shank" | null;
+  boundBy: "axis" | "collet" | "housing" | "cuttingLength" | "shank" | null;
   /** How far the bit must stick out to reach the axis here; null where no tool goes. */
   toTheAxis: number | null;
   /** The line where no tool goes. */
@@ -1308,7 +1308,7 @@ export interface BarReach {
   refused: string | null;
   /** How deep the axis is below the top of the bar as it lies. */
   axisDepth: number;
-  /** How far the bit sticks out here (as near to what was asked as it can), and the least and the most any file on this bar lets it. */
+  /** How far the bit sticks out here (as near to what was asked as it can), and the least and the most any file on this bar lets it; each null where nothing says it. */
   stickOut: number | null;
   least: number | null;
   most: number | null;
@@ -1358,11 +1358,6 @@ export interface MachineAxis {
   aSign?: 1 | -1;
   /** How fast A turns, degrees a minute. */
   turnRate?: number;
-  /**
-   * How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up. It has no
-   * default: no step is cut on the axis without it.
-   */
-  axisBelowTop?: number;
   /** The machine's own Y behind the module, -1000 to 0, mm. */
   backY?: number;
 }
@@ -1404,7 +1399,7 @@ export interface MaterialHeld {
     secondChuck: { diameter: number; beginsAt: number | null; holds: number | null } | null;
     clearance: number;
   };
-  /** The module's sizes, on the bed too, being the machine's. `axisBelowTop.value` is null until typed, and `jaws.value` only where the machine says "none", `typed` then true. */
+  /** The module's sizes, on the bed too, being the machine's. `jaws.value` is null only where the machine says "none", `typed` then true. */
   module: {
     jawsFace: ModuleSize;
     chuckDiameter: ModuleSize;
@@ -1419,7 +1414,6 @@ export interface MaterialHeld {
     clearance: ModuleSize;
     aSign: ModuleSize<1 | -1>;
     turnRate: ModuleSize;
-    axisBelowTop: ModuleSize<number | null>;
     backY: ModuleSize;
   };
   /** The collet as a bar on the axis is held against it (`holderDiameter`, `holderHeight`), or its default: on the bed those not typed are not known. */

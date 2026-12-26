@@ -128,7 +128,6 @@ describe("reachLine", () => {
     ["axis", "the axis"],
     ["collet", "the collet"],
     ["housing", "the spindle's housing"],
-    ["zTravel", "how low Z goes"],
     ["cuttingLength", "the cutting edges"],
     ["shank", "the shank"],
   ] as const)("names what ends the depth: %s", (by, words) => {

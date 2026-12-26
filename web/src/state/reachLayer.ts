@@ -115,7 +115,6 @@ const ENDS: Record<Bound, string> = {
   axis: "the axis",
   collet: "the collet",
   housing: "the spindle's housing",
-  zTravel: "how low Z goes",
   cuttingLength: "the cutting edges",
   shank: "the shank",
 };
