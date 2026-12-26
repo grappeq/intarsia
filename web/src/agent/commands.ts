@@ -179,6 +179,7 @@ import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/sm
 import { snapshotGrid } from "../model/snapshotGrid";
 import { object, problemWith, type Schema } from "./schema";
 import { SEEN_FROM_FACES, seenFromSaid } from "./seenFrom";
+import { STEP_TYPES, TURNING_KEYS, TURNING_SETUP } from "./turningSteps";
 import { TURN_NOTES, TURN_WHAT, belowSaid, builtTab, tabsOfBuilt, fileSide, newTurn, sidesError, sidesFor, sidesOfList, stockSizeOf, tabsAsDrawn, turnAddRefused, turnUpdateRefused, turnsBetween, updatedTurn, withSide, sideSaid, type SidesSaid, UNASKED } from "./turn";
 
 /**
@@ -239,7 +240,6 @@ const ids = (description: string): Schema => ({
   minItems: 1,
   description,
 });
-const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
 
 function designOf(state: AppState) {
   const design = state.project.design;
@@ -789,7 +789,7 @@ const OPTIONAL_KEYS: Record<StepType, string[]> = {
   thread: ["fromModel"],
   glue: [],
   saw: [],
-  turn: ["moves", "up", "front", "to"],
+  turn: ["moves", "up", "front", "to"], ...TURNING_KEYS,
 };
 
 /** What each setting of a step means, for step_settings. From the data model (core/types.ts). */
@@ -902,7 +902,7 @@ const SETUP_USES: Record<StepType, string> = {
   thread: "safeHeight, plungeClearance and throughCut (a thread right through). rampAngle, helix and finishAllowance do not touch it.",
   glue: "Nothing: it is done by hand.",
   saw: "Nothing: it is done by hand.",
-  turn: "Nothing: a turn has no setup.",
+  turn: "Nothing: a turn has no setup.", ...TURNING_SETUP,
 };
 
 /** What `helix` does, for the schema and step_settings. */

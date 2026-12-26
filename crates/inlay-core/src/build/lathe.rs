@@ -1,0 +1,108 @@
+//! A lathe profile ([`Lathe`]): what refuses it, and what is said of the part
+//! it is to turn. No move of it is written yet.
+
+use super::turning_tasks::{flat_mills, up, Lathe, OnTheAxis, SAME_PLACE};
+use super::num;
+use crate::axis::too_near_an_end;
+use crate::lathe::{beside_the_axis, round_along};
+use crate::model::Triangle;
+use crate::project::{PlacedModel, Project, Task};
+use crate::views::Shape;
+
+/// How far a part may reach out of the bar and still be in it, mm: more than
+/// the numbers are rounded by, and no cut.
+const PAST: f64 = 0.005;
+/// A stretch no longer than this along the bar is not said by itself, mm.
+const SHORT: f64 = 0.01;
+
+/// What refuses the step that can be said without the part's triangles: its
+/// mills, and where the part's `ends` along the bar are known its stretch.
+pub(super) fn refusals(project: &Project, task: &Lathe, ends: Option<[f64; 2]>) -> Vec<String> {
+    let mills = match flat_mills(project, &Task::Lathe(task.clone()), &task.clearing_tool_ids) {
+        Ok(mills) => mills,
+        Err(why) => return why,
+    };
+    let Some(ends) = ends else { return Vec::new() };
+    match stretch(task, ends) {
+        Ok(stretch) => too_near_an_end(project, &mills, stretch, "The stretch"),
+        Err(why) => vec![why],
+    }
+}
+
+/// From where to where along the bar the step turns the part that reaches from
+/// `ends[0]` to `ends[1]`, or why it cannot, in words.
+fn stretch(task: &Lathe, ends: [f64; 2]) -> Result<[f64; 2], String> {
+    let long = ends[1] - ends[0];
+    let (from, to) = (task.from.unwrap_or(0.0), task.to.unwrap_or(long));
+    if from >= long || to > long + SAME_PLACE {
+        return Err(format!("The stretch goes from {} to {} mm, and the part is {} mm long.", num(from), num(to), hundredth(long)));
+    }
+    if to - from < SAME_PLACE {
+        return Err(format!("The stretch begins at {} mm and ends at {} mm: it has to end further from the part's low end than it begins.", num(from), num(to)));
+    }
+    Ok([ends[0] + from, ends[0] + to.min(long)])
+}
+
+/// What refuses the step once the part `placed` is at hand as `part`, all of
+/// it, or what is to be said of the stretch all the same.
+pub(super) fn checked(project: &Project, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis) -> Result<Vec<String>, Vec<String>> {
+    let mut errors = refusals(project, task, Some(part.ends));
+    let Ok([from, to]) = stretch(task, part.ends) else { return Err(errors) };
+    // The stretches of it that are round and those that are not.
+    let within = |round: bool| {
+        let all = round_along(&part.triangles, &part.outline).into_iter().filter(move |one| one.round == round);
+        all.map(|one| [one.from.max(from), one.to.min(to)]).filter(|[a, b]| b - a > SHORT).collect::<Vec<_>>()
+    };
+    if within(true).is_empty() {
+        let off = beside_the_axis(&part.triangles, from, to).filter(|off| *off > SAME_PLACE);
+        errors.push(match off {
+            Some(off) => format!("Nothing of the stretch is round about the bar's axis: the middle of \"{}\" lies {} mm off it. Place the part on the axis.", placed.name, hundredth(off)),
+            None => "Nothing of the stretch is round about the bar's axis: there is nothing to turn.".to_string(),
+        });
+    }
+    errors.extend(out_of_the_bar(project, placed, &part.triangles, [from, to]));
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let places: Vec<String> = within(false).into_iter().map(|[a, b]| format!("{} to {}", hundredth(a - part.ends[0]), hundredth(b - part.ends[0]))).collect();
+    Ok((!places.is_empty()).then(|| format!("Not round from {} mm: turned to the circle its corners sweep.", places.join(" and from "))).into_iter().collect())
+}
+
+/// Where the part reaches the furthest out of the bar over the stretch, in
+/// words. None where it is within it.
+fn out_of_the_bar(project: &Project, placed: &PlacedModel, triangles: &[Triangle], [from, to]: [f64; 2]) -> Option<String> {
+    let bar = Shape::of(project)?;
+    let [long, ..] = crate::views::size_of(project);
+    let past = |[x, y, z]: [f64; 3]| {
+        let across = match bar {
+            Shape::Round { diameter } => y.hypot(z) - diameter / 2.0,
+            Shape::Rectangular { deep, thick } => (y.abs() - deep / 2.0).max(z.abs() - thick / 2.0),
+        };
+        across.max(-x).max(x - long)
+    };
+    // How far out is greatest at a corner of what of a triangle is in the
+    // stretch: each way out grows evenly or faster.
+    let out: Vec<[f64; 2]> = triangles.iter().flat_map(|t| cut_to(t, from, to)).map(|p| [past(p), p[0]]).filter(|[by, _]| *by > PAST).collect();
+    let most = out.iter().map(|[by, _]| *by).reduce(f64::max)?;
+    // The first place it is that far out, whatever the numbers are rounded by.
+    let at = out.iter().filter(|[by, _]| *by > most - 1e-6).map(|[_, x]| *x).fold(f64::INFINITY, f64::min);
+    Some(format!("\"{}\" reaches {} mm out of the bar, {} mm from the bar's end in the chuck. Place the part inside the bar, or take a thicker one.", placed.name, up(most), hundredth(at)))
+}
+
+/// The corners of what of a triangle lies from `from` to `to` along the bar.
+fn cut_to(t: &Triangle, from: f64, to: f64) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = t.iter().filter(|p| (from..=to).contains(&p[0])).copied().collect();
+    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+        for x in [from, to] {
+            if (a[0] < x) != (b[0] < x) {
+                let share = (x - a[0]) / (b[0] - a[0]);
+                out.push([x, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share]);
+            }
+        }
+    }
+    out
+}
+
+fn hundredth(value: f64) -> String {
+    num((value * 100.0).round() / 100.0 + 0.0)
+}

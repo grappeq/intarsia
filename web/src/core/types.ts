@@ -944,6 +944,35 @@ export interface TurnStep {
   to?: number;
 }
 
+/** A part's outline turned with flat end mills, the bar turning as they cut (version 30). Not built yet. Lengths mm. */
+export interface LatheStep {
+  type: "lathe";
+  /** The placed part's id among the drawing's models. */
+  model: number;
+  /** Where the stretch begins and ends, from the part's low end, the one towards the chuck. Absent for the part's own end. */
+  from?: number;
+  to?: number;
+  /** Flat end mills, in the order they are used. */
+  clearingToolIds: string[];
+  /** Left for the finish, on radii and on shoulders. */
+  allowance: number;
+  /** The most the finish leaves standing on a cone or a dome. */
+  ridge: number;
+  /** How thick the bar is left at the part's far end where something holds it there. */
+  neck: number;
+}
+
+/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 30). Not built yet. */
+export interface PartOffStep {
+  type: "part_off";
+  /** The placed part's id among the drawing's models. */
+  model: number;
+  /** A flat end mill. */
+  toolId: string | null;
+  /** How thick the bar is left at the part's end face, mm. 0 is right through. */
+  neck: number;
+}
+
 /** The face of the material, as it first lay, that is up as a step is cut, or that a shape is of: the six faces. */
 export type Face = "top" | "bottom" | "front" | "back" | "left" | "right";
 
@@ -1069,7 +1098,7 @@ export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
 export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
-export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep;
+export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep | LatheStep | PartOffStep;
 export type StepType = Task["type"];
 
 /** The numbers of a tool's cutting row that one step changes. A number left out is the row's own. Lengths mm, feeds mm/min. */

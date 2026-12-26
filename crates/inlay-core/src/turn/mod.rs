@@ -138,10 +138,20 @@ pub fn has_slant(project: &Project) -> bool {
     lyings(project).iter().any(|lying| lying.slant().is_some())
 }
 
-/// What tells a list whose stock is laid from the axis, one with a slant,
-/// from one laid on the one sheet: nothing for the latter.
+/// Whether the stock of the list is laid from the axis, whatever its angles:
+/// that of one with a slant ([`has_slant`]), and of one on the axis with a step
+/// that turns the bar in its cuts and is not suppressed. Asked of the list, not
+/// of the project as the material lies at a step ([`as_it_lies`]).
+pub fn laid_from_the_axis(project: &Project) -> bool {
+    let turns = || project.steps.iter().any(|step| step.task.cuts_while_turning() && !project.is_suppressed(step));
+    has_slant(project) || (project.base.held.on_axis() && turns())
+}
+
+/// What tells a list whose stock is laid from the axis
+/// ([`laid_from_the_axis`]) from one laid on the one sheet: nothing for the
+/// latter.
 pub(crate) fn laying_key(project: &Project) -> &'static str {
-    if has_slant(project) { "|laid from the axis" } else { "" }
+    if laid_from_the_axis(project) { "|laid from the axis" } else { "" }
 }
 
 /// For each step of the list, how the material lies as it is cut, one of the

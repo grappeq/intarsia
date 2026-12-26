@@ -32,23 +32,26 @@ fn left_out(axis: &mut Value, keys: &[&str]) {
 
 fn axis_of(p: &Project) -> Value {
     let file: Value = serde_json::from_str(&project_to_file_json(p)).unwrap();
-    assert_eq!(file["formatVersion"], json!(29));
+    assert_eq!(file["formatVersion"], json!(PROJECT_FORMAT_VERSION));
     file["project"]["machine"]["axis"].clone()
 }
 
 /// The fixtures say no sweep and no jaws: but for the version each is as it was.
 #[test]
 fn version_28_fixtures_become_the_same_but_for_the_version() {
-    assert_eq!(PROJECT_FORMAT_VERSION, 29);
     macro_rules! all {
         ($($name:literal)*) => { [$(include_str!(concat!("../../../tests/fixtures/project-v28", $name, ".json"))),*] };
     }
     for v28 in all!("" "-axis" "-bottom-shapes" "-depths" "-hole-tabs" "-levels" "-locate" "-model" "-model-shapes" "-partial-edges" "-plain-edges" "-quarter-turns" "-scale" "-tabs" "-threads" "-tilt" "-to-model" "-turns" "-typed-ends" "-widths") {
-        let v29 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 29");
-        assert_ne!(v28, v29);
         let project = project_from_file_json(v28).unwrap();
-        assert_eq!(project_to_file_json(&project).trim(), v29.trim());
-        assert_eq!(project_from_file_json(&v29).unwrap(), project);
+        for version in [29, PROJECT_FORMAT_VERSION] {
+            let later = v28.replace("\"formatVersion\": 28", &format!("\"formatVersion\": {version}"));
+            assert_ne!(v28, later);
+            assert_eq!(project_from_file_json(&later).unwrap(), project);
+            if version == PROJECT_FORMAT_VERSION {
+                assert_eq!(project_to_file_json(&project).trim(), later.trim());
+            }
+        }
     }
 }
 
@@ -59,7 +62,8 @@ fn the_fixture_of_a_chucks_sweep_is_kept_to_its_numbers() {
     let v28 = include_str!("../../../tests/fixtures/project-v28-swept.json");
     let v29 = include_str!("../../../tests/fixtures/project-v29-swept.json");
     let project = project_from_file_json(v28).unwrap();
-    assert_eq!(project_to_file_json(&project).trim(), v29.trim());
+    let now = v29.replace("\"formatVersion\": 29", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+    assert_eq!(project_to_file_json(&project).trim(), now.trim());
     assert_eq!(project_from_file_json(v29).unwrap(), project);
     let axis: Value = serde_json::from_str::<Value>(v28).unwrap()["project"]["machine"]["axis"].clone();
     assert_eq!(axis, json!({ "axisBelowTop": 81.0, "backY": -20.0, "chuckDiameter": 66.0 }));

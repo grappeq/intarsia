@@ -1,0 +1,293 @@
+//! The two kinds of step that turn the bar in their cuts (8b of
+//! `docs/design/turning-plan.md`): what the project file holds of a lathe
+//! profile ([`Lathe`]) and of parting off ([`PartOff`]), and what refuses a
+//! step for one of them.
+//!
+//! - **What a file may not hold** is refused as it is read: a number that is
+//!   none or out of its range ([`Lathe::validate`], [`PartOff::validate`]).
+//! - **What can be said without the part's triangles** is asked where every
+//!   step of a bar is ([`crate::axis::refusal`]): [`refusal`], which also says
+//!   it of a step that cuts a part after its parting off.
+//! - **The rest** is asked where the step is built ([`build`]), with the part's
+//!   triangles at hand ([`crate::parts::wanted_by`]).
+//!
+//! Neither has a move yet: a step that nothing refuses says so, and gives no
+//! file. Their part is asked for as the bar first lies, at whatever angle the
+//! step begins: turned all the way round, the angle is of no account.
+
+use serde::{Deserialize, Serialize};
+
+use super::{checked_tool, lathe, num, part_off, Built, Part};
+use crate::lathe::Outline;
+use crate::model::Triangle;
+use crate::parts::Parts;
+use crate::project::{PlacedModel, Project, Step, Task};
+use crate::tools::{Tool, ToolKind};
+
+/// A part's outline turned with flat end mills, roughed and finished.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lathe {
+    /// The placed part's id among the drawing's models.
+    pub model: u32,
+    /// Where the stretch begins and ends, mm from the part's low end, the one
+    /// towards the chuck. None for the part's own end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<f64>,
+    /// Flat end mills, in the order they are used. Each cuts only what those
+    /// before it left.
+    #[serde(default)]
+    pub clearing_tool_ids: Vec<String>,
+    /// Left for the finish, on radii and on shoulders, mm.
+    #[serde(default = "default_allowance")]
+    pub allowance: f64,
+    /// The most the finish leaves standing on a cone or a dome, mm.
+    #[serde(default = "default_ridge")]
+    pub ridge: f64,
+    /// How thick the bar is left at the part's far end where something holds
+    /// it there, mm across.
+    #[serde(default = "default_neck")]
+    pub neck: f64,
+}
+
+/// The slot at a part's low end that cuts it off the bar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartOff {
+    /// The placed part's id among the drawing's models.
+    pub model: u32,
+    /// A flat end mill.
+    #[serde(default)]
+    pub tool_id: Option<String>,
+    /// How thick the bar is left at the part's end face, mm across. 0 is right
+    /// through.
+    #[serde(default = "default_neck")]
+    pub neck: f64,
+}
+
+fn default_allowance() -> f64 {
+    0.2
+}
+
+fn default_ridge() -> f64 {
+    0.02
+}
+
+fn default_neck() -> f64 {
+    2.0
+}
+
+/// The least and the most a neck may be, mm across.
+const NECK: [f64; 2] = [0.5, 50.0];
+
+fn within(value: f64, [low, high]: [f64; 2]) -> bool {
+    value.is_finite() && (low..=high).contains(&value)
+}
+
+impl Lathe {
+    /// Of the part `model`, from end to end, with no mill chosen.
+    pub fn new(model: u32) -> Lathe {
+        Lathe { model, from: None, to: None, clearing_tool_ids: Vec::new(), allowance: default_allowance(), ridge: default_ridge(), neck: default_neck() }
+    }
+
+    /// Its numbers alone. A stretch that ends before it begins or goes past the
+    /// part is refused where the step is ([`refusal`]): a project being changed
+    /// passes through it, and has to be kept all the same.
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let places = [self.from, self.to].into_iter().flatten();
+        if !places.into_iter().all(|at| within(at, [0.0, PlacedModel::MOST_LENGTH])) {
+            return Err("where a lathe profile begins and ends must be from 0 to 100000 mm from the part's low end".into());
+        }
+        if !within(self.allowance, [0.0, 2.0]) {
+            return Err("what a lathe profile leaves for the finish must be from 0 to 2 mm".into());
+        }
+        if !within(self.ridge, [0.005, 0.5]) {
+            return Err("the ridge a lathe profile leaves on slopes must be from 0.005 to 0.5 mm".into());
+        }
+        if !within(self.neck, NECK) {
+            return Err("the neck a lathe profile leaves at a held end must be from 0.5 to 50 mm".into());
+        }
+        Ok(())
+    }
+}
+
+impl PartOff {
+    /// Of the part `model`, with no mill chosen.
+    pub fn new(model: u32) -> PartOff {
+        PartOff { model, tool_id: None, neck: default_neck() }
+    }
+
+    /// Its numbers alone, as [`Lathe::validate`].
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.neck != 0.0 && !within(self.neck, NECK) {
+            return Err("the neck left by parting off must be 0, or from 0.5 to 50 mm".into());
+        }
+        Ok(())
+    }
+}
+
+impl Task {
+    /// Whether the step turns the bar in its cuts. A list that holds one not
+    /// suppressed is laid from the axis ([`crate::turn::laid_from_the_axis`]).
+    pub fn cuts_while_turning(&self) -> bool {
+        self.turned_part().is_some()
+    }
+
+    /// The part a step that turns the bar in its cuts is of, by its id.
+    pub fn turned_part(&self) -> Option<u32> {
+        match self {
+            Task::Lathe(lathe) => Some(lathe.model),
+            Task::PartOff(part_off) => Some(part_off.model),
+            _ => None,
+        }
+    }
+}
+
+/// What refuses either kind of step with the stock on the bed.
+pub const NEEDS_THE_AXIS: &str = "This step turns the bar as it cuts, and the stock is held on the bed: hold it on the 4th axis.";
+/// What refuses either kind whose part is not in the drawing.
+pub const NO_PART: &str = "The part of this step is not in the drawing: choose one that is.";
+
+/// How far two places along the bar may be apart and still be one, mm: more
+/// than a part's size is rounded by, and as far as a part handed over may lie
+/// from its place.
+pub(super) const SAME_PLACE: f64 = 0.01;
+
+/// What keeps step `index` of a bar on the axis from being cut that can be said
+/// without the part's triangles, in words, one after the other: of a lathe
+/// profile and of parting off what each needs, and of any step that it cuts a
+/// part after its parting off. None for every other step.
+pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
+    let step = project.steps.get(index).filter(|step| step.task.cuts())?;
+    let mut all: Vec<String> = parted_off(project, index).into_iter().collect();
+    if let Some(id) = step.task.turned_part() {
+        let Some(placed) = part_of(project, id) else { return Some(NO_PART.to_string()) };
+        // Turned off the square, the box round its box is not where the part
+        // ends: that is asked with its triangles alone.
+        let quarters = placed.turn / 90.0;
+        let [x0, _, x1, _] = placed.bounds();
+        let ends = ((quarters - quarters.round()).abs() < 1e-9).then_some([x0, x1]);
+        all.extend(match &step.task {
+            Task::Lathe(task) => lathe::refusals(project, task, ends),
+            Task::PartOff(task) => part_off::refusals(project, task, ends),
+            _ => Vec::new(),
+        });
+    }
+    (!all.is_empty()).then(|| all.join(" "))
+}
+
+/// Builds a step of either kind: every reason it is not cut. `parts` holds the
+/// parts as the bar first lies.
+pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) -> Result<Built, Vec<String>> {
+    if part == Part::Plug {
+        return Err(vec!["Only an inlay has a second part. This operation has one file.".to_string()]);
+    }
+    let task = &project.steps[index].task;
+    let placed = task.turned_part().and_then(|id| part_of(project, id)).ok_or_else(|| vec![NO_PART.to_string()])?;
+    let model = parts.of(placed).ok_or_else(|| vec![parts.why_not(placed)])?;
+    let part = OnTheAxis::of(project, model.triangles()).ok_or_else(|| vec![parts.why_not(placed)])?;
+    let (what, said) = match task {
+        Task::Lathe(task) => ("A lathe profile", lathe::checked(project, task, placed, &part)?),
+        Task::PartOff(task) => ("Parting off", part_off::checked(project, task, &part)?),
+        _ => return Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
+    };
+    Err([format!("{what} is not built yet: this step gives no file.")].into_iter().chain(said).collect())
+}
+
+fn part_of(project: &Project, id: u32) -> Option<&PlacedModel> {
+    project.design.as_ref()?.models.iter().find(|placed| placed.id == id)
+}
+
+/// A part as the bar's axis sees it.
+pub(super) struct OnTheAxis {
+    /// X from the bar's low end, Y and Z from its axis.
+    pub(super) triangles: Vec<Triangle>,
+    pub(super) outline: Outline,
+    /// Where the part itself begins and ends along the bar.
+    pub(super) ends: [f64; 2],
+}
+
+impl OnTheAxis {
+    /// Of `triangles` as the part is set in the stock, which lies as it first
+    /// does. None of a part that is nowhere.
+    fn of(project: &Project, triangles: &[Triangle]) -> Option<OnTheAxis> {
+        let [_, deep, thick] = crate::views::size_of(project);
+        let triangles: Vec<Triangle> = triangles.iter().map(|t| t.map(|[x, y, z]| [x, y - deep / 2.0, z - thick / 2.0])).collect();
+        let outline = Outline::of(&triangles);
+        let ends = outline.ends()?.into();
+        Some(OnTheAxis { triangles, outline, ends })
+    }
+}
+
+/// The flat end mills `ids` name, or why there is none, in words.
+pub(super) fn flat_mills<'a>(project: &'a Project, task: &Task, ids: &[String]) -> Result<Vec<&'a Tool>, Vec<String>> {
+    let mut errors = Vec::new();
+    let mut mill = |id: Option<&str>| checked_tool(project, task, id, ToolKind::FlatEnd, "a flat end mill", &mut errors);
+    let mills: Vec<&Tool> = if ids.is_empty() { mill(None).into_iter().collect() } else { ids.iter().filter_map(|id| mill(Some(id))).collect() };
+    if errors.is_empty() { Ok(mills) } else { Err(errors) }
+}
+
+/// Of step `index`, where it cuts a part that a step above it parted off: that
+/// it does, in words.
+fn parted_off(project: &Project, index: usize) -> Option<String> {
+    let step = &project.steps[index];
+    project.steps[..index].iter().filter(|above| !project.is_suppressed(above)).find_map(|above| {
+        let Task::PartOff(off) = &above.task else { return None };
+        let placed = part_of(project, off.model)?;
+        if !cuts_part(project, step, placed) {
+            return None;
+        }
+        Some(if matches!(step.task, Task::PartOff(_)) {
+            format!("\"{}\" is parted off already, by \"{}\" above.", placed.name, above.name)
+        } else {
+            format!("\"{}\" is parted off by \"{}\" above, and nothing of it is cut after that: move this step above it.", placed.name, above.name)
+        })
+    })
+}
+
+/// Whether `step` cuts the part `placed`: it is of that part or holds a shape of
+/// it, or what it cuts of drawn shapes, or of all the bar, lies over a place
+/// along the bar where the part is.
+fn cuts_part(project: &Project, step: &Step, placed: &PlacedModel) -> bool {
+    if let Some(id) = step.task.turned_part() {
+        return id == placed.id;
+    }
+    let Some(design) = &project.design else { return false };
+    if step.region_ids.is_empty() {
+        return matches!(step.task, Task::Facing { .. });
+    }
+    let held = || design.regions.iter().filter(|region| step.region_ids.contains(&region.id));
+    if held().any(|region| region.feature.as_ref().is_some_and(|feature| feature.model == placed.id)) {
+        return true;
+    }
+    // A contour and a chamfer run beside their shapes, and a facing covers the
+    // rectangle round all of its shapes and goes past it.
+    let wide = step.tool_ids().iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == **id)).map(|tool| tool.diameter).fold(0.0, f64::max);
+    let (past, as_one) = match step.task {
+        Task::Facing { .. } => (super::facing_margin(project, step) + super::facing::facing_past(&step.task) + wide, true),
+        Task::Contour { .. } | Task::Chamfer { .. } => (wide, false),
+        _ => (0.0, false),
+    };
+    let along = |id: u32| {
+        let rings = design.placed_regions(&[id]).into_iter().map(|region| region.outer).chain(design.placed_lines(&[id]));
+        span(rings.flatten().map(|p| p[0]))
+    };
+    let mut spans: Vec<[f64; 2]> = held().filter(|region| as_one || region.feature.is_none()).filter_map(|region| along(region.id)).collect();
+    if as_one {
+        spans = span(spans.into_iter().flatten()).into_iter().collect();
+    }
+    let [x0, _, x1, _] = placed.bounds();
+    spans.into_iter().any(|[low, high]| low - past < x1 - SAME_PLACE && high + past > x0 + SAME_PLACE)
+}
+
+/// The least and the greatest of some places; None of none.
+fn span(places: impl Iterator<Item = f64>) -> Option<[f64; 2]> {
+    places.fold(None, |all: Option<[f64; 2]>, x| Some(all.map_or([x; 2], |[low, high]| [low.min(x), high.max(x)])))
+}
+
+/// A length as it is said here: to a hundredth, up.
+pub(super) fn up(value: f64) -> String {
+    num((value * 100.0 - 1e-6).ceil() / 100.0)
+}

@@ -787,7 +787,7 @@ fn keys_of(project: &Project, parts: &Parts) -> Keys {
     };
     // Nothing of the check: what the stock and the files are hangs on
     // nothing of it. And the grid, which the lies of the list choose, and
-    // whether a slant among them has it laid from the axis.
+    // whether it is laid from the axis.
     let base = {
         let mut bare = project.clone();
         bare.steps.clear();

@@ -845,7 +845,8 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
   merged in before it, with the new order after a change of tool.
 - 8b-7 and 8b-8 wait on the mockups; the core's slices do not.
 
-**Built**: 8b-1 in `6e5e03a9`, the module `lathe/`.
+**Built**: 8b-1 in `6e5e03a9`, the module `lathe/`. 8b-2, the two steps in the project and what
+refuses them (`build/turning_tasks.rs`, `build/lathe.rs`, `build/part_off.rs`).
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.

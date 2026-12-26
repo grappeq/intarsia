@@ -386,6 +386,8 @@ const OPERATION_HINTS: Record<StepType, string> = {
   thread: "Mills a screw thread in the hole at the centre of each shape, with a thread mill: to a length or right through.",
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
   turn: "Done by hand, with no file: the material is turned to lie another way, by quarter turns. The steps below it are cut from the side that is then up.",
+  lathe: "Turns a part's outline with a flat end mill, the bar turning as it cuts.",
+  part_off: "Cuts a part off the bar at its end by the chuck, the bar turning as the mill cuts.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
 

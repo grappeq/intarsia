@@ -136,7 +136,8 @@ pub struct TurnedCheck {
 pub enum Unsaid {
     /// The material ends standing on an edge.
     EndsOnEdge,
-    /// The list turns the bar to a slant, wherever in it.
+    /// The list turns the bar to a slant, wherever in it, or as a step cuts:
+    /// its stock is laid from the axis.
     HasSlant,
 }
 
@@ -376,8 +377,8 @@ impl Seen {
 pub(crate) struct Kept<'m> {
     size: [f64; 3],
     grid: Option<Grid>,
-    /// The list has a slant, and its stock is laid from the axis.
-    has_slant: bool,
+    /// The list's stock is laid from the axis ([`crate::turn::laid_from_the_axis`]).
+    from_the_axis: bool,
     /// The stock is a bar on the 4th axis: its sides are faces in words.
     on_axis: bool,
     /// Of each stretch, how the material lies; of each step, its stretch.
@@ -456,7 +457,7 @@ pub(crate) fn seen<'m>(cache: &mut Seen, project: &Project, checked: &[(u32, &st
     cache.maps = used;
     let grid = checked.first().map(|(_, _, map)| map.grid());
     let on_axis = project.base.held.on_axis();
-    Kept { size, grid, has_slant: crate::turn::has_slant(project), on_axis, lyings, stretches, up, below, round: edges.round().to_vec() }
+    Kept { size, grid, from_the_axis: crate::turn::laid_from_the_axis(project), on_axis, lyings, stretches, up, below, round: edges.round().to_vec() }
 }
 
 impl<'m> Kept<'m> {
@@ -552,16 +553,23 @@ impl<'a> Sides<'a> {
     /// stretch of it, and with an edge up from
     /// [`edge_maps::least_said_on_edge`].
     fn least_there(&self, now: usize, smallest: f64, cell: f64) -> Option<f64> {
-        if self.kept.has_slant {
+        if self.kept.from_the_axis {
             return Some(edge_maps::least_said_with_a_slant(smallest, cell));
         }
         crate::turn::unbuilt::on_edge(self.lie(now)).then(|| edge_maps::least_said_on_edge(smallest, cell))
     }
 
-    /// Whether the list has a slant, and says nothing of what is left between
-    /// its sides, of what still joins and of the tabs held.
-    pub(crate) fn has_slant(&self) -> bool {
-        self.kept.has_slant
+    /// Whether the list is laid from the axis, and says nothing of what is left
+    /// between its sides, of what still joins and of the tabs held.
+    pub(crate) fn laid_from_the_axis(&self) -> bool {
+        self.kept.from_the_axis
+    }
+
+    /// What such a list says of that, and what it tells a step with tabs: by
+    /// its slant, or without one by its cuts that turn the bar.
+    fn unsaid_words(&self) -> (&'static str, &'static str) {
+        let slanted = self.kept.lyings.iter().any(|lying| lying.slant().is_some());
+        if slanted { (slant::NOT_SAID, slant::OWN_TABS) } else { (slant::NOT_SAID_TURNING, slant::OWN_TABS_TURNING) }
     }
 
     /// The difference over `parts` thinned for the picture of the stock
@@ -608,9 +616,9 @@ impl<'a> Sides<'a> {
         self.kept.lyings[now].slant()
     }
 
-    /// The angle the bar is at in stretch `now` of a list with a slant.
+    /// The angle the bar is at in stretch `now` of a list laid from the axis.
     fn angle(&self, now: usize) -> Option<crate::axis::Angle> {
-        self.kept.lyings[now].angle().filter(|_| self.kept.has_slant)
+        self.kept.lyings[now].angle().filter(|_| self.kept.from_the_axis)
     }
 
     /// A place of the material as it lies in stretch `now`, in the drawing's

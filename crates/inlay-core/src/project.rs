@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 29;
+pub const PROJECT_FORMAT_VERSION: u32 = 30;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -46,7 +46,18 @@ const MIGRATIONS: &[Migration] = &[
     scaled_parts,
     chuck_jaws,
     crate::axis::measured_defaults,
+    turning_steps,
 ];
+
+/// Version 29 to 30. A step may turn the bar in its cuts: a lathe profile
+/// (`task.type` `lathe`) and parting off (`part_off`), see [`crate::build::Lathe`]
+/// and [`crate::build::PartOff`]. Nothing in an older file changes: it has no such
+/// step. The version is raised so that an older app says the file is from a newer
+/// version, in place of a fault in it.
+fn turning_steps(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 30.into();
+    Ok(file)
+}
 
 /// Version 27 to 28. The machine may say its chucks' jaws (`axis.jaws`,
 /// `jawsFrom`, `jawsTo`), and a bar which face of them holds it
@@ -3229,6 +3240,10 @@ pub enum Task {
     /// A plain operation: locating holes, to find the origin again after a
     /// turn, at the centre of each shape ([`crate::locate`]).
     Locate(crate::locate::Locate),
+    /// A part's outline turned with flat end mills, the bar turning as they cut.
+    Lathe(crate::build::Lathe),
+    /// A part cut off the bar at its low end, the bar turning as the mill cuts.
+    PartOff(crate::build::PartOff),
 }
 
 /// The finer points of a V-carve inlay. Each has a usual value, is left out
@@ -3731,6 +3746,8 @@ impl Task {
             | Task::Drill { tool_id, .. }
             | Task::Thread { tool_id, .. }
             | Task::Locate(crate::locate::Locate { tool_id, .. }) => tool_id.iter().map(String::as_str).collect(),
+            Task::Lathe(lathe) => lathe.clearing_tool_ids.iter().map(String::as_str).collect(),
+            Task::PartOff(part_off) => part_off.tool_id.iter().map(String::as_str).collect(),
             Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => Vec::new(),
         }
     }
@@ -3819,6 +3836,8 @@ impl Task {
             // What it refers to is checked with the rest of the project; a
             // turn's and locating holes' own numbers when they are read.
             Task::Glue { .. } | Task::Turn(_) | Task::Locate(_) => Ok(()),
+            Task::Lathe(ref lathe) => lathe.validate(),
+            Task::PartOff(ref part_off) => part_off.validate(),
             Task::Saw { leave, .. } => check(
                 leave.is_finite() && leave >= 0.0,
                 "what the saw leaves standing must be 0 or more",

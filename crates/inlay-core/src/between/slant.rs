@@ -14,6 +14,11 @@ pub const NOT_SAID: &str = "What is left between the sides, what still joins and
 /// What a step with tabs in such a list is told, wherever in it.
 pub const OWN_TABS: &str = "Its tabs are not checked: the list turns the bar to a slant.";
 
+/// The same two of a list that is laid from the axis for a step that turns the
+/// bar in its cuts, and has no slant.
+pub const NOT_SAID_TURNING: &str = "What is left between the sides, what still joins and the tabs held are not said: the list cuts while the bar turns.";
+pub const OWN_TABS_TURNING: &str = "Its tabs are not checked: the list cuts while the bar turns.";
+
 /// What a part says of the sides at a slant it was not checked on.
 pub const NOT_CHECKED: &str = "What was cut with the bar at a slant is not checked against the part where the part or the bar as seen from there was not at hand or no step there could be made";
 

@@ -1,0 +1,149 @@
+//! What refuses a lathe profile, and what is said of what it turns.
+
+use super::turning_tasks::{lathe, scene, to, Far, Scene, BAR, LATHE_NOT_BUILT, LOW};
+use super::*;
+use crate::axis::BarShape;
+use crate::lathe::tests::shapes::{about_the_axis, ring, skin, test_part, turned};
+use crate::model::Triangle;
+
+/// The part turned to `profile` in 36, `low` along a round bar on the tailstock.
+fn of(triangles: &[Triangle], low: f64, off: [f64; 2]) -> Scene {
+    Scene::bar(BarShape::Round, Far::Tailstock).with(triangles, low, off).steps(vec![lathe("x", |_| ())])
+}
+
+#[test]
+fn a_stretch_begins_before_it_ends_and_within_the_part() {
+    let why = |from: Option<f64>, to: Option<f64>| scene(vec![lathe("x", |task| (task.from, task.to) = (from, to))]).why("x");
+    for (from, to) in [(None, None), (Some(0.0), Some(58.0)), (Some(20.0), None), (None, Some(20.0)), (Some(12.3), Some(12.4))] {
+        assert_eq!(why(from, to), [LATHE_NOT_BUILT], "{from:?} {to:?}");
+    }
+    let backwards = |from: &str, to: &str| format!("The stretch begins at {from} mm and ends at {to} mm: it has to end further from the part's low end than it begins.");
+    assert_eq!(why(Some(20.0), Some(12.5)), [backwards("20", "12.5")]);
+    assert_eq!(why(Some(20.0), Some(20.0)), [backwards("20", "20")]);
+    assert_eq!(why(None, Some(0.0)), [backwards("0", "0")]);
+    let outside = |from: &str, to: &str| format!("The stretch goes from {from} to {to} mm, and the part is 58 mm long.");
+    assert_eq!(why(Some(10.0), Some(58.5)), [outside("10", "58.5")]);
+    assert_eq!(why(Some(58.0), None), [outside("58", "58")]);
+    assert_eq!(why(Some(70.0), Some(80.0)), [outside("70", "80")]);
+}
+
+/// Turned about the upright axis off the square, the box round the part's box
+/// is longer than the part: its own ends count, once its triangles are there.
+#[test]
+fn the_parts_own_ends_count_where_it_is_turned_off_the_square() {
+    let cone = turned(&[[0.0, 5.0], [24.0, 1.0]], 72);
+    let mut scene = of(&cone, LOW, [0.0; 2]).steps(vec![lathe("x", |task| task.to = Some(24.5))]);
+    let placed = &mut scene.p.design.as_mut().unwrap().models[0];
+    placed.turn = 31.0;
+    let [x0, y0, x1, y1] = placed.bounds();
+    placed.at[1] = (BAR[1] - (y1 - y0)) / 2.0;
+    // 24 cos 31 and the two radii by sin 31, where the box takes the wide one twice.
+    assert!((x1 - x0 - 25.72).abs() < 0.01, "{}", x1 - x0);
+    let model = crate::parts::placed(&cone, placed);
+    scene.parts.insert(1, std::rc::Rc::new(model));
+    assert_eq!(scene.why("x")[0], "The stretch goes from 0 to 24.5 mm, and the part is 23.66 mm long.");
+}
+
+/// Held against each thing that holds the bar, with what is missing.
+#[test]
+fn a_stretch_too_near_what_holds_the_bar_is_refused_with_what_is_missing() {
+    let part = turned(&[[0.0, 6.0], [20.0, 5.0], [40.0, 6.0]], 36);
+    let at = |far: Far, low: f64| Scene::bar(BarShape::Round, far).with(&part, low, [0.0; 2]).steps(vec![lathe("x", |_| ())]).why("x").join(" ");
+    // Bisected: where it is refused no longer, and there by how much less.
+    let missing = |why: &str| why.split("The stretch is ").nth(1).map(|rest| rest.split(' ').next().unwrap().parse::<f64>().unwrap());
+    for (far, inwards, start, what) in [
+        (Far::Free, 1.0, 10.0, "the chuck's jaws"),
+        (Far::Tailstock, -1.0, BAR[0] - 40.0, "the tailstock"),
+        (Far::Chuck(8.0), -1.0, BAR[0] - 48.0, "the second chuck's jaws"),
+    ] {
+        let first = at(far, start);
+        let short = missing(&first).unwrap_or_else(|| panic!("{what}: {first}"));
+        assert!(first.contains(what) && first.contains("t-endmill") | first.contains("Downcut"), "{first}");
+        assert!(short > 0.0 && short < 5.0, "{first}");
+        let near = at(far, start + inwards * (short - 0.5));
+        assert!((missing(&near).unwrap() - 0.5).abs() < 0.0101, "{near}");
+        assert_eq!(at(far, start + inwards * (short + 0.001)), LATHE_NOT_BUILT, "{what}");
+    }
+}
+
+/// The collet is named where it is what comes too near, and a stretch of the
+/// part further off is turned all the same.
+#[test]
+fn a_wide_collet_is_what_is_named() {
+    let mut scene = scene(vec![lathe("x", |_| ())]);
+    crate::axis::tests::over_the_bit(&mut scene.p, 44.0, 40.0, 44.0);
+    let why = scene.why("x").join(" ");
+    assert!(why.contains("too near the chuck's jaws for the collet of \""), "{why}");
+    let Task::Lathe(task) = &mut scene.p.steps[0].task else { unreachable!() };
+    (task.from, task.to) = (Some(15.0), Some(40.0));
+    assert_eq!(scene.why("x"), [LATHE_NOT_BUILT]);
+}
+
+/// Off the axis nothing is round about it, and how far off is said.
+#[test]
+fn a_part_beside_the_axis_is_refused_with_how_far_off_it_lies() {
+    let part = turned(&[[0.0, 6.0], [20.0, 6.0], [20.0, 4.0], [40.0, 4.0]], 36);
+    let says = |off: &str| format!("Nothing of the stretch is round about the bar's axis: the middle of \"part1.step\" lies {off} mm off it. Place the part on the axis.");
+    assert_eq!(of(&part, LOW, [3.0, -4.0]).why("x"), [says("5")]);
+    assert_eq!(of(&part, LOW, [0.0, 2.5]).why("x"), [says("2.5")]);
+    // Turned about its own axis by no part of a turn it is the same.
+    assert_eq!(of(&about_the_axis(&part, 23.7), LOW, [3.0, -4.0]).why("x"), [says("5")]);
+    // A box has no such cylinder.
+    let square = about_the_axis(&turned(&[[0.0, 6.0], [40.0, 6.0]], 4), 17.0);
+    assert_eq!(of(&square, LOW, [0.0; 2]).why("x"), ["Nothing of the stretch is round about the bar's axis: there is nothing to turn."]);
+}
+
+/// Out of a round bar and out of a square one, and only where the stretch is.
+#[test]
+fn a_part_that_reaches_out_of_the_bar_is_refused() {
+    // From 20 to 24 a flange 0.4 thicker than the bar, but for its underside: no
+    // part is placed below the stock's bottom.
+    let flange = |turn: f64| if turn.sin() > -0.5 { 15.4 } else { 14.0 };
+    let part = skin(&[ring(0.0, 6.0), ring(20.0, 6.0), (20.0, Box::new(flange)), (24.0, Box::new(flange)), ring(24.0, 6.0), ring(40.0, 6.0)], 72);
+    for shape in [BarShape::Round, BarShape::Rectangular] {
+        let why = |from: Option<f64>, to: Option<f64>| {
+            let steps = vec![lathe("x", |task| (task.from, task.to) = (from, to))];
+            Scene::bar(shape, Far::Tailstock).with(&part, LOW, [0.0; 2]).steps(steps).why("x")
+        };
+        let out = why(None, None);
+        assert!(out.len() == 1 && out[0].starts_with("\"part1.step\" reaches 0.4 mm out of the bar, 50 mm from the bar's end in the chuck."), "{out:?}");
+        assert_eq!(why(Some(24.5), None), [LATHE_NOT_BUILT]);
+        assert_eq!(why(None, Some(19.5)), [LATHE_NOT_BUILT]);
+    }
+    // In the corner of a square bar and out of a round one as wide.
+    let mut square = turned(&[[0.0, 6.0], [10.0, 6.0]], 36);
+    square.extend(about_the_axis(&skin(&[ring(10.0, 17.0), ring(20.0, 17.0)], 4), 45.0));
+    let why = |shape| Scene::bar(shape, Far::Tailstock).with(&square, LOW, [0.0; 2]).steps(vec![lathe("x", |_| ())]).why("x");
+    assert!(why(BarShape::Round).join(" ").contains("reaches 2 mm out of the bar"), "{:?}", why(BarShape::Round));
+    assert_eq!(why(BarShape::Rectangular), [LATHE_NOT_BUILT, "Not round from 10 to 20 mm: turned to the circle its corners sweep."]);
+}
+
+/// Not round on part of its length is said and refuses nothing, for what of it
+/// the stretch has, at a slant as well.
+#[test]
+fn what_is_not_round_is_said_with_where_it_is() {
+    let hex = |turn: f64| 5.0 * (std::f64::consts::PI / 6.0).cos() / ((turn.rem_euclid(std::f64::consts::PI / 3.0)) - std::f64::consts::PI / 6.0).cos();
+    let part = skin(
+        &[ring(0.0, 6.0), ring(12.0, 6.0), (12.0, Box::new(hex)), (20.0, Box::new(hex)), ring(20.0, 6.0), ring(30.0, 6.0), (30.0, Box::new(hex)), (33.5, Box::new(hex)), ring(33.5, 4.0), ring(40.0, 4.0)],
+        72,
+    );
+    let part = about_the_axis(&part, 11.3);
+    let why = |from: Option<f64>, end: Option<f64>, degrees: f64| {
+        let steps = vec![to("t", degrees), lathe("x", |task| (task.from, task.to) = (from, end))];
+        Scene::bar(BarShape::Round, Far::Tailstock).with(&part, LOW, [0.0; 2]).steps(steps).why("x")
+    };
+    for degrees in [0.0, 37.0] {
+        assert_eq!(why(None, Some(25.0), degrees), [LATHE_NOT_BUILT, "Not round from 12 to 20 mm: turned to the circle its corners sweep."]);
+        assert_eq!(why(Some(15.0), None, degrees), [LATHE_NOT_BUILT, "Not round from 15 to 20 and from 30 to 33.5 mm: turned to the circle its corners sweep."]);
+        assert_eq!(why(Some(20.0), Some(30.0), degrees), [LATHE_NOT_BUILT]);
+        assert_eq!(why(Some(13.0), Some(19.0), degrees)[0], "Nothing of the stretch is round about the bar's axis: there is nothing to turn.");
+    }
+}
+
+/// The turned part of the geometry's tests, however it stands about the axis.
+#[test]
+fn a_turned_part_is_refused_nothing() {
+    for (round, degrees) in [(24, 0.0), (36, 14.0), (90, 71.3)] {
+        assert_eq!(of(&about_the_axis(&turned(&test_part(), round), degrees), LOW, [0.0; 2]).why("x"), [LATHE_NOT_BUILT], "{round} {degrees}");
+    }
+}

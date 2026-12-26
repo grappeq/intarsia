@@ -209,9 +209,13 @@ pub fn part_key(placed: &PlacedModel) -> String {
 
 /// The ids of the placed models whose triangles a build of `step` needs:
 /// those whose outline or sloped or curved faces it holds, of a pocket that
-/// clears down to the part. None for any other step. Each once, in the
-/// order of the step's shapes.
+/// clears down to the part, and the part of a step that turns the bar in its
+/// cuts. None for any other step. Each once, in the order of the step's shapes.
 pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
+    if let Some(id) = step.task.turned_part() {
+        let known = project.design.iter().flat_map(|d| &d.models).any(|m| m.id == id);
+        return known.then_some(id).into_iter().collect();
+    }
     let down_to_the_part = matches!(step.task, Task::Pocket { .. })
         && step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_some());
     let Some(design) = project.design.as_ref().filter(|_| down_to_the_part) else {
@@ -233,7 +237,7 @@ pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
 
 /// The ids of the placed models whose triangles a build of `project` needs:
 /// those of the parts whose outline a pocket that clears down to the part
-/// holds, suppressed or not, since whoever asks does not know beforehand
+/// holds, and those a step turns, suppressed or not, since whoever asks does not know beforehand
 /// which step is built. Each once, in the order of the list.
 pub fn wanted(project: &Project) -> Vec<u32> {
     let mut ids: Vec<u32> = Vec::new();

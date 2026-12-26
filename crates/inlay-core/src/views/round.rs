@@ -180,10 +180,10 @@ impl Workpiece {
     /// The first stock of a project's list on its grid, before any step, with
     /// the byte of who cut into a part where `parts` are checked: a block, or
     /// a round bar, with its underside from the start, thinned by `stride`
-    /// for drawing. Of a list with a slant the bar laid from the axis, the
+    /// for drawing. Of a list laid from the axis ([`crate::turn::laid_from_the_axis`]) the bar laid so, the
     /// whole list through ([`super::by_angle`]), on the cell of `grid` alone.
     pub(crate) fn first(project: &Project, grid: Grid, parts: bool, stride: usize) -> Workpiece {
-        if let Some(section) = Shape::of(project).filter(|_| crate::turn::has_slant(project)) {
+        if let Some(section) = Shape::of(project).filter(|_| crate::turn::laid_from_the_axis(project)) {
             return Workpiece::first_by_angle(section, super::size_of(project), grid.cell, parts, stride);
         }
         let map = grid.block();

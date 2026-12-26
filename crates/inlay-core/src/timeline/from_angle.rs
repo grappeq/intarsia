@@ -41,7 +41,7 @@ pub struct SeenAtAngle {
 
 /// The stock at point `at` of the list of `project` (0 the fresh stock, `n`
 /// after step `n`) seen with the bar turned to `angle`, whatever angle it is
-/// at there. None for a list of quarter angles alone, whose faces the list's
+/// at there. None for a list not laid from the axis, whose faces the list's
 /// pictures show, and for a point the list does not have.
 ///
 /// At the angle the bar is at, the stock's own heights; at any other what a
@@ -52,7 +52,7 @@ pub struct SeenAtAngle {
 /// point, as it does of the last steps of a list that was taken through and of
 /// the point asked of last, nothing is built or cut.
 pub fn seen_at_angle(project: &Project, at: usize, angle: Angle, cache: &mut Cache, parts: &Parts) -> Option<SeenAtAngle> {
-    if at > project.steps.len() || !crate::turn::has_slant(project) {
+    if at > project.steps.len() || !crate::turn::laid_from_the_axis(project) {
         return None;
     }
     let seen = stock_at(project, at, cache, parts)?.seen_at(angle)?;

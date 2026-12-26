@@ -176,8 +176,8 @@ fn made(sides: &Sides, at: &End) -> Ends {
     let tabs = if quiet { Vec::new() } else { tabs::tabs(&list, &stands, sides.lie(now)) };
     let held = tabs::of_steps(&tabs, project, at.steps);
     // In a list with a slant no step's are: each says so once.
-    let tabbed = if sides.has_slant() { slant::tabbed(at.steps) } else { tabs_on_edge(&list) };
-    let own_tabs = if sides.has_slant() { slant::OWN_TABS } else { OWN_TABS_ON_EDGE };
+    let tabbed = if sides.laid_from_the_axis() { slant::tabbed(at.steps) } else { tabs_on_edge(&list) };
+    let own_tabs = if sides.laid_from_the_axis() { sides.unsaid_words().1 } else { OWN_TABS_ON_EDGE };
     let mut warned: Vec<(usize, String)> = tabbed.iter().map(|&index| (index, own_tabs.to_string())).collect();
     if sides.lists[0].is_empty() {
         return Ends { tabs: held, warned, ..Ends::default() };
@@ -437,7 +437,7 @@ fn not_said(sides: &Sides, at: &End, now: usize) -> Unsaid {
     };
     let stood: Vec<usize> = (0..=now).filter(|&s| sides.up(s).is_none_or(crate::turn::shapes::is_edge) && cut_on(s)).map(|s| s + 1).collect();
     let ends_on_edge = || on_edge(sides.lie(now)).then_some(super::Unsaid::EndsOnEdge);
-    Unsaid { stood, why: sides.has_slant().then_some(super::Unsaid::HasSlant).or_else(ends_on_edge) }
+    Unsaid { stood, why: sides.laid_from_the_axis().then_some(super::Unsaid::HasSlant).or_else(ends_on_edge) }
 }
 
 /// The steps that cut tabs standing on an edge, by their places in the list.
@@ -469,7 +469,7 @@ impl Unsaid {
         lines.extend(slant::not_checked(&at_a_slant));
         match self.why {
             Some(super::Unsaid::EndsOnEdge) => lines.push(NOT_SAID_ON_EDGE.to_string()),
-            Some(super::Unsaid::HasSlant) => lines.push(slant::NOT_SAID.to_string()),
+            Some(super::Unsaid::HasSlant) => lines.push(sides.unsaid_words().0.to_string()),
             None => {}
         }
         if !tabs_on_edge.is_empty() {

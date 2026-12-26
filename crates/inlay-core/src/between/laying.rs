@@ -2,10 +2,11 @@
 //! lies.
 //!
 //! In a list of the 24 lies alone they are the one sheet's
-//! ([`Grid::as_lying`]). A list with a slant is laid from the axis, its
-//! quarter angles too (`crate::views::by_angle`): its stock has other rows
-//! there, begun at another place across, so its parts' maps are made on those
-//! and kept by keys of their own.
+//! ([`Grid::as_lying`]). A list with a slant, or with a step that
+//! turns the bar in its cuts, is laid from the axis, its quarter angles too
+//! (`crate::views::by_angle`): its stock has other rows there, begun at another
+//! place across, so its parts' maps are made on those and kept by keys of their
+//! own.
 
 use crate::against::Grid;
 use crate::axis::BarShape;
@@ -20,7 +21,7 @@ pub struct Laying {
     first: Grid,
     /// The material's size as it first lay.
     size: [f64; 3],
-    /// The bar, in a list with a slant alone.
+    /// The bar, in a list laid from the axis alone.
     bar: Option<Shape>,
 }
 
@@ -28,7 +29,7 @@ impl Laying {
     /// Of the list of `project`: None for one with no drawing.
     pub fn of(project: &Project) -> Option<Laying> {
         let (grid, size) = (Grid::of(project)?, crate::views::size_of(project));
-        let bar = Shape::of(project).filter(|_| crate::turn::has_slant(project));
+        let bar = Shape::of(project).filter(|_| crate::turn::laid_from_the_axis(project));
         let first = bar.map_or(grid, |bar| bar.grid(size, grid.cell, Lying::FIRST));
         Some(Laying { first, size, bar })
     }
@@ -73,7 +74,7 @@ impl Laying {
         lying.size(self.size, self.shape())
     }
 
-    /// Whether the list is laid from the axis: one with a slant.
+    /// Whether the list is laid from the axis ([`crate::turn::laid_from_the_axis`]).
     pub(super) fn from_the_axis(&self) -> bool {
         self.bar.is_some()
     }

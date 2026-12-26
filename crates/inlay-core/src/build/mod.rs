@@ -73,6 +73,12 @@ pub use self::pocket::*;
 mod tied;
 use self::tied::*;
 mod mouths;
+mod turning_tasks;
+pub use self::turning_tasks::{Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
+pub(crate) use self::turning_tasks::refusal as turning_refusal;
+mod lathe;
+mod part_off;
+pub use self::part_off::NOTHING_HOLDS;
 mod other_sides;
 mod clearing;
 pub use self::clearing::*;
@@ -111,6 +117,8 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Glue { .. }) => "glue-up",
         (_, Task::Saw { .. }) => "sawing",
         (_, Task::Turn(_)) => "turn",
+        (_, Task::Lathe(_)) => "lathe profile",
+        (_, Task::PartOff(_)) => "parting off",
         (Part::Plug, Task::Locate(_)) => "board",
     }
 }
@@ -579,6 +587,11 @@ pub fn build_listed(
             return Err(refused);
         }
     }
+    // A step that turns the bar in its cuts is built from the bar as it first
+    // lies, whatever angle it begins at.
+    if project.steps[index].task.cuts_while_turning() {
+        return turning_tasks::build(project, index, part, parts);
+    }
     // Locating holes are built by the builders there are: see `crate::locate`.
     if let Task::Locate(locate) = &project.steps[index].task {
         return crate::locate::build(project, index, locate, part, stock, parts);
@@ -734,7 +747,7 @@ pub(crate) fn build_lying(
             project.base.thickness,
         ),
         // Worked out from the V-bit once it is known.
-        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => {
+        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_) | Task::Lathe(_) | Task::PartOff(_)) => {
             (0.0, project.base.thickness)
         }
         (Part::Pocket, Task::Flat { pocket_depth, .. }) => (*pocket_depth, project.base.thickness),
@@ -996,6 +1009,11 @@ pub(crate) fn build_lying(
     let cut = match (part, &step.task) {
         // Turned away above.
         (_, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => None,
+        // Built by [`build_listed`] alone.
+        (_, Task::Lathe(_) | Task::PartOff(_)) => {
+            ctx.errors.push("Internal error: a step that turns the bar is not built here.".into());
+            None
+        }
         (
             _,
             Task::Pocket {

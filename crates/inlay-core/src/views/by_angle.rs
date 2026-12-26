@@ -5,7 +5,7 @@
 //!
 //! - **The whole list is laid so, from its first stock**
 //!   ([`ByAngle::first`]), so that no stock is ever read by both readers.
-//!   `turn::has_slant` says which list it is.
+//!   `turn::laid_from_the_axis` says which list it is.
 //! - **Two frames.** Kept aside, a view counts its cells across from the axis
 //!   ([`walk::View`]). The view up is a stock's own map and lies on the page
 //!   the step is cut on, which counts from the bar's edge as it is seen:
