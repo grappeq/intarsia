@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use super::lathe::{AtHand, bar_ends, hundredth, parting, slowest_said, standing, standing_said, sticks_out, Profile};
+use super::lathe::{AtHand, hundredth, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, Profile};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
@@ -40,11 +40,10 @@ pub struct Parted {
 impl Parted {
     /// What the operator is to know before the file is run.
     fn said(&self, name: &str) -> String {
-        let at = hundredth(self.at);
         if self.neck > 0.0 {
-            format!("\"{name}\" stays on the bar by a neck {} mm across, {at} mm from the bar's end in the chuck. Saw it through with the spindle off.", num(self.neck))
+            format!("The part hangs on a neck of {} mm. Stop the spindle, then saw it.", num(self.neck))
         } else {
-            format!("\"{name}\" is cut free, {at} mm from the bar's end in the chuck: only the bar's far end holds it then.")
+            format!("\"{name}\" is cut free, {} mm from the bar's end in the chuck: only the bar's far end holds it then.", hundredth(self.at))
         }
     }
 }
@@ -98,7 +97,8 @@ fn checked(project: &Project, profiles: &[Profile], task: &PartOff, placed: &Pla
 /// cut. `parts` holds those of the steps above it.
 pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
     let others = AtHand::above(project, index, parts, Some(placed.id));
-    let profiles = standing(project, index, &|id| if id == placed.id { Some(part) } else { others.get(id) });
+    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
+    let profiles = standing(project, index, &at_hand);
     let mut warnings = checked(project, &profiles, task, placed, part)?;
     let turned = Turned::of(project, index)?;
     let (mills, said, mut notes) = turned.mills(task.tool_id.as_slice())?;
@@ -118,9 +118,10 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     notes.extend(slowest.as_ref().map(slowest_said));
     warnings.extend(standing_said(&left_standing, 1, task.neck));
     // The part alone on its neck is what a neck is for. Bar past it is not.
-    let ends = bar_ends(project, &profiles);
-    if task.neck > 0.0 && ends > part.ends[1] + SAME_PLACE {
-        warnings.extend(sticks_out(project, None, &[parting::necked(part.ends[0], mill, task.neck)], ends));
+    if task.neck > 0.0 {
+        let necked = [parting::necked(part.ends[0], mill, task.neck)];
+        let past = |ends: f64| if ends > part.ends[1] + SAME_PLACE { sticks_out(project, None, &necked, ends) } else { None };
+        warnings.extend(sticks_out_past(project, &profiles, &at_hand, long, past));
     }
     let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
     let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };

@@ -3,7 +3,12 @@
 //! as it was, and does not see them.
 //!
 //! Whether one above gives a file is asked in one place, [`standing`], without making its
-//! moves: a refused one leaves nothing. Where it cut the bar to is told from its part's
+//! moves: a refused one leaves nothing. What refuses it only once its moves are made (a bit
+//! too short, a holder that would hit, more travel than there is) is not seen there, and
+//! such a one counts as cut. That makes the steps below say more and never less but in two
+//! places, and there its file is asked for ([`Profile::gives_a_file`]), where the answer
+//! changes what is said: where the bar ends ([`sticks_out_past`]), and which of the necks
+//! of one part is left ([`FarNeck`]). Where it cut the bar to is told from its part's
 //! triangles: every step below one that turns the bar is given those parts
 //! ([`crate::parts::wanted_by`], [`AtHand`]). One that is not at hand all the same is taken
 //! as in order, and by the box round it: its neck then begins at the first place where
@@ -14,7 +19,7 @@ use super::super::turning_file::Turned;
 use super::super::turning_tasks::{part_of, square, Lathe, OnTheAxis, SAME_PLACE};
 use super::super::Neck;
 use super::limits::{comes_to, in_the_way, Limits, Reaches};
-use super::{at_the_end, checked, stretch};
+use super::{at_the_end, checked, file_given, stretch};
 use crate::axis::far_end_held;
 use crate::lathe::{what_is_left, FlatMill, Outline, Pass};
 use crate::parts::Parts;
@@ -48,6 +53,8 @@ pub(in super::super) struct Profile<'a> {
     /// The name of its step.
     pub(in super::super) name: &'a str,
     pub(in super::super) task: &'a Lathe,
+    /// Its step's place in the list.
+    at: usize,
     placed: &'a PlacedModel,
     mills: Vec<&'a Tool>,
     /// Its stretch along the bar. Of a part that is not at hand, to the first place where
@@ -94,7 +101,7 @@ fn of<'a, 'p>(project: &'a Project, at: usize, at_hand: &dyn Fn(u32) -> Option<&
     let refused = known && !(reaches.errors.is_empty() && in_the_way(project, placed, &reaches.middles, &mills, reaches.free).is_empty());
     let neck_from = part.and_then(|part| comes_to(&part.outline, task.neck / 2.0, true)).unwrap_or(least);
     let bar_to = (reaches.free && to_the_end).then_some(most);
-    let profile = Profile { name: &step.name, task, placed, mills, stretch, reaches, neck_from, bar_to };
+    let profile = Profile { name: &step.name, task, at, placed, mills, stretch, reaches, neck_from, bar_to };
     (!refused && !profile.past_a_parting_off(project, at, at_hand)).then_some(profile)
 }
 
@@ -136,6 +143,12 @@ impl Profile<'_> {
         })
     }
 
+    /// Whether its step gives a file, all that is asked of the moves with it
+    /// ([`file_given`]). None is given of a part that is not at hand.
+    fn gives_a_file<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
+        at_hand(self.placed.id).is_some_and(|part| file_given::given(project, self.at, self.task, self.placed, part))
+    }
+
     /// The neck it leaves at a held far end, up to where the slot it is cut in ends;
     /// None where it cuts none there.
     fn neck(&self, project: &Project) -> Option<Neck> {
@@ -151,20 +164,35 @@ pub(in super::super) struct FarNeck<'a> {
     pub(in super::super) name: &'a str,
     pub(in super::super) model: u32,
     pub(in super::super) neck: Neck,
+    profile: Profile<'a>,
+}
+
+impl FarNeck<'_> {
+    /// Whether it is cut: [`Profile::gives_a_file`].
+    pub(in super::super) fn is_cut<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
+        self.profile.gives_a_file(project, at_hand)
+    }
 }
 
 /// The necks that the profiles above step `index` leave at held far ends, in the order
-/// of the list.
+/// of the list. Whether each is cut is asked with [`FarNeck::is_cut`].
 pub(in super::super) fn far_necks<'a, 'p>(project: &'a Project, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<FarNeck<'a>> {
     let profiles = standing(project, index, at_hand).into_iter();
-    profiles.filter_map(|profile| Some(FarNeck { name: profile.name, model: profile.task.model, neck: profile.neck(project)? })).collect()
+    profiles.filter_map(|profile| Some(FarNeck { name: profile.name, model: profile.task.model, neck: profile.neck(project)?, profile })).collect()
 }
 
-/// Where along the bar it ends below the `profiles`: where one turned away all that was
-/// past its part's free end, or as long as it is.
-pub(in super::super) fn bar_ends(project: &Project, profiles: &[Profile]) -> f64 {
-    let [long, ..] = crate::views::size_of(project);
-    profiles.iter().filter_map(|profile| profile.bar_to).fold(long, f64::min)
+/// What is `said` of a bar that ends where it does below the `profiles`: where one turned
+/// away all that was past its part's free end, or at `end`. Of a longer bar no less is said
+/// than of a shorter one. So where nothing is of the longest no more is asked, and else
+/// whether a profile gives a file is, the one that leaves the shortest bar first.
+pub(in super::super) fn sticks_out_past<'p>(project: &Project, profiles: &[Profile], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, end: f64, said: impl Fn(f64) -> Option<String>) -> Option<String> {
+    let of_the_longest = said(end)?;
+    let mut shorter: Vec<(f64, &Profile)> = profiles.iter().filter_map(|profile| Some((profile.bar_to.filter(|to| *to < end)?, profile))).collect();
+    shorter.sort_by(|a, b| a.0.total_cmp(&b.0));
+    match shorter.into_iter().find(|(_, profile)| profile.gives_a_file(project, at_hand)) {
+        Some((to, _)) => said(to),
+        None => Some(of_the_longest),
+    }
 }
 
 /// What each of the `profiles` whose part is at hand leaves of the bar, which sweeps

@@ -950,7 +950,8 @@ sticks out (`build/lathe/above.rs`).
   asked of the mill's middle: from its place at the far side of the slot to that beside the part.
 - **How the part hangs** is `Built::parted` (`parted` for the page): the part, how thick its neck
   is, 0 where it is free, and where along the bar from its end in the chuck. In words it is among
-  the lines before a run.
+  the lines before a run: "The part hangs on a neck of 2 mm. Stop the spindle, then saw it." In a
+  joined file the name of its step stands before it.
 - **A neck that joins nothing** is asked just inside the part, where the neck meets it: refused where
   under a hundredth of its section is the part's. Under nine tenths it is built, and says over how
   many mm² it joins: a bore a little narrower than the neck, or an end thinner than it.
@@ -1012,6 +1013,21 @@ sticks out (`build/lathe/above.rs`).
 - **A refused profile turned nothing**: no neck, no stem, and the bar past its part still stands.
   Whether one gives a file is asked in one place (`build/lathe/above.rs`), without making its moves.
   What only a part's triangles say, as that nothing of it is round, refuses it here too.
+- **What refuses a profile once its moves are made** is not asked there: a bit too short to be held,
+  a collet or a housing that would come too near what holds the bar, more travel than there is. Such a
+  profile counts as cut for the steps below, which makes them say or refuse more: its neck alone, its
+  stem, how far a parting off finishes the low end, how thin the bar is. Two things it would make
+  quieter, and there its moves are made and asked, where the answer changes what is said:
+  - **Where the bar ends.** With no file for it the bar past the part still stands, and a parting off
+    or a profile below says how far that sticks out. Asked only where it would stick out too far whole.
+  - **Which neck of one part is there**, where two profiles leave one each. A cut clear of the thinner
+    and into the thicker is told of the thicker where the thinner has no file. Asked only where nothing
+    is said of the two together and something would be of one alone.
+  - **It costs** as much as building the profile, 0.3 s for a plain cylinder of 30 mm and 2.5 s for the
+    test part. In a list that was just done: whether a profile gave a file is kept as it is built
+    (`build/lathe/file_given.rs`), and the parting off takes it from there.
+- **Not seen**: a holder that only the simulation finds to hit the bar. The profile then has a file
+  with an error, and the stock is cut with it; the steps below take it as cut.
 - **Where the bar was cut to is told from the triangles of the parts.** Every step that cuts is
   built with the parts of the steps above it that turn the bar, whatever it does itself: a hole and
   a facing too (`parts::wanted_by`). A part drawn off the square and set straight again ends short of
@@ -1024,7 +1040,7 @@ sticks out (`build/lathe/above.rs`).
   step, and a file kept is kept by which of them were at hand and by where they lie.
 - **With a part truly not at hand** (its file is not brought, or there is no room for it) the step
   below is built all the same, and more is said: the neck is taken to begin at the first place where
-  the part may end, and the bar to end at the last. The step that turns the part is refused then.
+  the part may end, and the bar past it still stands. The step that turns the part is refused then.
   How thin such a profile left the bar is not known, and is not said.
 - **Still by the box**: whether a drawn shape lies over a part that was parted off, and whether
   another part is in the way of a mill. The box is never shorter than the part, so that refuses more

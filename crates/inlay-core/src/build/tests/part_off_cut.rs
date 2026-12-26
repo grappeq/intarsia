@@ -70,7 +70,7 @@ fn a_neck_stands_at_the_square_end_face() {
         assert_eq!(file.parted, [Parted { model: 1, neck, at: LOW }]);
         // The bar past the part stands: how far it sticks out is said, and nothing else.
         assert!(file.warnings.iter().all(|line| line.starts_with("The bar sticks out ")) && file.left_standing.is_empty(), "{:?}", file.warnings);
-        assert!(file.before.contains(&format!("\"part1.step\" stays on the bar by a neck {} mm across, 16 mm from the bar's end in the chuck. Saw it through with the spindle off.", num(neck))), "{:?}", file.before);
+        assert!(file.before.contains(&format!("The part hangs on a neck of {} mm. Stop the spindle, then saw it.", num(neck))), "{:?}", file.before);
         assert_eq!(serde_json::to_value(&file).unwrap()["parted"], serde_json::json!([{ "model": 1, "neck": neck, "at": 16.0 }]));
     }
 }
@@ -389,7 +389,7 @@ fn one_list(far: Far, neck: f64) {
     assert!(t.files.len() == 1 && t.files[0].complete && t.files[0].errors.is_empty(), "{:?}", t.files.iter().map(|f| &f.errors).collect::<Vec<_>>());
     let file = t.files[0].built.as_ref().unwrap();
     assert_eq!(file.parted, [Parted { model: 1, neck, at: LOW }]);
-    assert!(file.before.iter().any(|line| line.starts_with("x: \"part1.step\" ")), "{:?}", file.before);
+    assert!(file.before.iter().any(|line| line.starts_with(if neck > 0.0 { "x: The part hangs on a neck of " } else { "x: \"part1.step\" is cut free" })), "{:?}", file.before);
 
     let bar = Around::uncut(Shape::Round { diameter: BAR[1] }, 48.0, CELL);
     let moves: Vec<RoundMove> = moves_of(p, file, 1);

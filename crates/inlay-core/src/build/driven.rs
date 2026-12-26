@@ -8,7 +8,9 @@
 //!   before there is a file (`turning_tasks::parted_off`).
 //! - **Past the neck a lathe profile leaves** at a held far end, and into it, it is said
 //!   how thick that is, and no more: it may have been set thick for this. Of the necks
-//!   that several profiles of one part leave the thinnest is said. A profile of the same
+//!   that several profiles of one part leave the thinnest is said. Where nothing is said of
+//!   them together and something would be of one alone, those of profiles that are refused
+//!   for their moves are left out: one thinner than is there would hide it. A profile of the same
 //!   part cuts its own there and is told nothing.
 //! - **Over the slot and above the neck** there is no material, and a cut there is none.
 //!
@@ -68,25 +70,39 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: 
         let (mut of_one, others): (Vec<FarNeck>, Vec<FarNeck>) = necks.into_iter().partition(|neck| neck.model == model);
         necks = others;
         of_one.sort_by(|a, b| a.neck.across.total_cmp(&b.neck.across).then(b.neck.to.total_cmp(&a.neck.to)));
-        let (name, thin) = (of_one[0].name, of_one[0].neck);
-        // Past the thinnest the bar stands as thick as a wider slot left it, then whole.
-        let mut end = thin.to;
-        let mut past = false;
-        for FarNeck { neck, .. } in &of_one[1..] {
-            if neck.to > end {
-                past |= cuts.come_into([end, neck.to], neck.across / 2.0);
-                end = neck.to;
-            }
+        let mut line = of_the_necks(&cuts, &of_one, sweeps);
+        if line.is_none() && of_one.len() > 1 && of_one.iter().any(|neck| of_the_necks(&cuts, std::slice::from_ref(neck), sweeps).is_some()) {
+            of_one.retain(|neck| neck.is_cut(project, &at_hand));
+            line = of_the_necks(&cuts, &of_one, sweeps);
         }
-        let (across, from) = (num(thin.across), hundredth(thin.from));
-        if cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
-            said.push(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar past it. Move this step above it."));
-        } else if past || cuts.come_into([end, f64::INFINITY], sweeps) {
-            said.push(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar there. Move this step above it."));
-        }
+        said.extend(line);
     }
     built.warnings.extend(said);
     Ok(built)
+}
+
+/// What is said of `cuts` that come into or past the necks that profiles of one part leave,
+/// the thinnest first, in a bar that sweeps `sweeps` from its axis.
+fn of_the_necks(cuts: &Cuts, necks: &[FarNeck], sweeps: f64) -> Option<String> {
+    let (first, others) = necks.split_first()?;
+    let (name, thin) = (first.name, first.neck);
+    // Past the thinnest the bar stands as thick as a wider slot left it, then whole.
+    let mut end = thin.to;
+    let mut past = false;
+    for FarNeck { neck, .. } in others {
+        if neck.to > end {
+            past |= cuts.come_into([end, neck.to], neck.across / 2.0);
+            end = neck.to;
+        }
+    }
+    let (across, from) = (num(thin.across), hundredth(thin.from));
+    if cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
+        Some(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar past it. Move this step above it."))
+    } else if past || cuts.come_into([end, f64::INFINITY], sweeps) {
+        Some(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar there. Move this step above it."))
+    } else {
+        None
+    }
 }
 
 /// From where to where along the bar the slot of a parting off is; None of one whose

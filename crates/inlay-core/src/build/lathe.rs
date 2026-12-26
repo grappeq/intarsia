@@ -4,6 +4,7 @@
 
 mod above;
 mod along;
+pub(super) mod file_given;
 mod finish;
 mod limits;
 pub(super) mod parting;
@@ -11,7 +12,7 @@ mod rough;
 mod standing;
 
 pub use self::standing::LeftStanding;
-pub(super) use self::above::{bar_ends, far_necks, standing, AtHand, FarNeck, Profile};
+pub(super) use self::above::{far_necks, standing, sticks_out_past, AtHand, FarNeck, Profile};
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;
@@ -22,7 +23,7 @@ use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, parted_below, up, Lathe, OnTheAxis, SAME_PLACE};
 use super::{num, Built, Means};
 use crate::axis::{far_end_held, too_near_an_end};
-use crate::lathe::{beside_the_axis, round_along, FlatMill};
+use crate::lathe::{beside_the_axis, round_along, FlatMill, Outline};
 use crate::model::Triangle;
 use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
@@ -107,6 +108,38 @@ fn at_the_end(to: f64, end: f64) -> bool {
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
 /// cut. `parts` holds those of the steps above it.
 pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
+    let built = with_those_above(project, index, task, placed, part, parts);
+    file_given::keep(project, index, part, built.is_ok());
+    built
+}
+
+/// The same, with what the steps above it make of it said.
+fn with_those_above(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
+    let MadeAlone { turned, mut of_it, left, free } = made(project, index, task, placed, part)?;
+    let others = AtHand::above(project, index, parts, Some(placed.id));
+    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
+    let profiles = standing(project, index, &at_hand);
+    let mut lefts = above::left_by(project, &profiles, &at_hand, turned.sweeps());
+    lefts.push(left);
+    let [long, ..] = crate::views::size_of(project);
+    let name = free.map(|_| placed.name.as_str());
+    of_it.warnings.extend(sticks_out_past(project, &profiles, &at_hand, long.min(free.unwrap_or(f64::INFINITY)), |ends| sticks_out(project, name, &lefts, ends)));
+    turned.built(of_it)
+}
+
+/// What a profile comes to by itself, before what the steps above it make of it is said:
+/// they change nothing of its moves.
+struct MadeAlone<'a> {
+    turned: Turned<'a>,
+    of_it: Made,
+    /// The bar as it leaves it, and where the bar then ends, where it turns away all past
+    /// a free end.
+    left: Outline,
+    free: Option<f64>,
+}
+
+/// Makes the moves of the step: see [`MadeAlone`].
+fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis) -> Result<MadeAlone<'a>, Vec<String>> {
     let mut warnings = checked(project, task, placed, part)?;
     let stretch = stretch(task, part.ends).map_err(|why| vec![why])?;
     let turned = Turned::of(project, index)?;
@@ -165,14 +198,8 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     left_standing.extend(covered(project, index, task, part).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
     left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
     warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
-    let others = AtHand::above(project, index, parts, Some(placed.id));
-    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
-    let profiles = standing(project, index, &at_hand);
-    let mut lefts = above::left_by(project, &profiles, &at_hand, turned.sweeps());
-    lefts.push(left);
-    let ends = bar_ends(project, &profiles).min(limits.free.unwrap_or(f64::INFINITY));
-    warnings.extend(sticks_out(project, limits.free.map(|_| placed.name.as_str()), &lefts, ends));
-    turned.built(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means })
+    let of_it = Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means };
+    Ok(MadeAlone { turned, of_it, left, free: limits.free })
 }
 
 /// Where along the bar the part lies inside a neck of the step: at a held far end, and

@@ -23,7 +23,7 @@ fn off_the_square(triangles: &[Triangle], turn: f64) -> Vec<Triangle> {
 
 /// `scene` with a part drawn off the square and set straight again by `turn` degrees, its
 /// real low end at `low`.
-fn with_askew(scene: Scene, part: &[Triangle], turn: f64, low: f64) -> Scene {
+pub(super) fn with_askew(scene: Scene, part: &[Triangle], turn: f64, low: f64) -> Scene {
     let drawn = off_the_square(part, turn);
     let mut scene = scene.with(&drawn, low, [0.0; 2]);
     let half = scene.p.base.thickness / 2.0;
