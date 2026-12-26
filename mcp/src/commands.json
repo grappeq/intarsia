@@ -582,7 +582,7 @@
  {
   "name": "model_remove",
   "title": "Take a model's part away",
-  "description": "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
+  "description": "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed, as is a lathe or part_off step of the part: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
   "inputSchema": {
    "type": "object",
    "properties": {

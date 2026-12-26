@@ -50,9 +50,9 @@ function shapesFor(model: PlacedModel): FoundShape[] {
 }
 
 import type { Bringing } from "../model/bring";
-import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
+import type { Design, FoundShape, PlacedModel, Project, Step } from "../core/types";
 import { withFeatures } from "../model/features";
-import { newStep } from "../state/model";
+import { defaultInlay, newStep } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { listCommands, runCommand } from "./commands";
 import type { Host } from "./host";
@@ -194,6 +194,19 @@ describe("an agent taking a model's part away", () => {
     await run(host, "history_undo", {});
     expect(host.now().project.design?.models?.map((m) => m.id)).toEqual([2]);
     expect((await run(host, "model_remove", { id: 9 })).refused).toContain("There is no model 9");
+  });
+});
+
+describe("an agent taking away a part that a step turns", () => {
+  it("has the step go with it, of a part with no shapes too, and is told of it", async () => {
+    const host = app([part(), part({ id: 2, at: [100, 10] })]);
+    const lathe = { id: "l", name: "Profile", material: "hardwood", regionIds: [], task: { ...defaultInlay("lathe"), model: 2 } };
+    host.now().project.steps = [lathe as Step];
+    expect(await run(host, "model_remove", { id: 1 })).toMatchObject({ removedSteps: [] });
+    expect((await run(host, "model_remove", { id: 2 })).removedSteps).toEqual(["l"]);
+    expect(host.now().project.steps).toEqual([]);
+    await run(host, "history_undo", {});
+    expect(host.now().project.steps.map((s) => s.id)).toEqual(["l"]);
   });
 });
 

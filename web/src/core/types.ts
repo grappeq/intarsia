@@ -944,7 +944,7 @@ export interface TurnStep {
   to?: number;
 }
 
-/** A part's outline turned with flat end mills, the bar turning as they cut (version 30). Not built yet. Lengths mm. */
+/** A part's outline turned with flat end mills, the bar turning as they cut (version 30). No panel adds it and its file is not given out. Lengths mm. */
 export interface LatheStep {
   type: "lathe";
   /** The placed part's id among the drawing's models. */
@@ -962,7 +962,7 @@ export interface LatheStep {
   neck: number;
 }
 
-/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 30). Not built yet. */
+/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 30). No panel adds it and its file is not given out. */
 export interface PartOffStep {
   type: "part_off";
   /** The placed part's id among the drawing's models. */
@@ -1598,6 +1598,20 @@ export interface Built {
   warnings: string[];
   /** What the file does as it was asked to, worth knowing but asking for nothing. */
   notes: string[];
+  /** Of a lathe profile or a parting off: where more than the part is left on it, in order along the part. Missing where there is none. */
+  leftStanding?: LeftStanding[];
+}
+
+/** A place of a turned part where material is left on it. Lengths mm, `from` and `to` from the part's low end. */
+export interface LeftStanding {
+  from: number;
+  to: number;
+  /** The most left there, out from the axis. */
+  deep: number;
+  /** It lies between two walls: a groove too narrow for the mills. */
+  groove: boolean;
+  /** The neck covers the part there. Missing where it does not. */
+  neck?: boolean;
 }
 
 /** How a simulated plug sits in its simulated pocket. Lengths in mm. */
@@ -1836,7 +1850,7 @@ export interface PartChecked {
   notSaid?: string[];
   /** The sides, by number, whose cuts were not checked against the part: those the material stood on an edge on and a step cut on, where the part as that edge sees it was not at hand, to the end of the list. A fact, not a warning. */
   notCheckedOn?: number[];
-  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or the list turns the bar to a slant. A fact, not a warning. */
+  /** Why what is left between the sides, what still joins and the tabs held are not said: the material ends on an edge, or ("hasSlant") the list turns the bar to a slant or cuts while it turns, as its line in `notSaid` says. A fact, not a warning. */
   betweenUnsaid?: "endsOnEdge" | "hasSlant";
 }
 

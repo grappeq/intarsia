@@ -1,10 +1,15 @@
 // A selection in Edit that holds parts beside drawn shapes: its box, moving it, the parts' height in the stock, centring, aligning,
 // and what of the bar a part greys.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
+
+import { defaultInlay } from "./model";
 import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
 import { moveOnBoard, placedBox, centreOnBoard, duplicateShapes, rotateOnBoard, removeShapes } from "./arrange";
 import { MOST_AWAY, removeModel } from "../model/place";
+import { initial, reducer, type AppState } from "./store";
 import {
   ALREADY,
   NOTHING_LEFT,
@@ -536,6 +541,51 @@ describe("deleting a selection", () => {
   it("asks once of drawn shapes and parts together", () => {
     expect(deleteQuestion(project(), [1], [1])).toBe('3 of the shapes are used by an inlay or operation. "Both" and "Hole" will have no shapes left and will be removed too. Delete bracket.step and 1 shape?');
     expect(deleteQuestion(project({ ...design(), regions: [...design().regions, { id: 4, outer: square(150, 50, 160, 60), holes: [] }] }), [4], [2])).toBeNull();
+  });
+});
+
+describe("taking away a part that a step turns", () => {
+  const turned = (): Project => {
+    const p = project();
+    return {
+      ...p,
+      steps: [
+        ...p.steps.map((s) => ({ ...s, task: defaultInlay("pocket") })),
+        { id: "l", name: "Profile", material: "hardwood", regionIds: [], task: { ...defaultInlay("lathe"), model: 2 } as never },
+        { id: "o", name: "Off", material: "hardwood", regionIds: [], task: { ...defaultInlay("part_off"), model: 2 } as never },
+      ],
+    };
+  };
+  const ids = (p: Project) => p.steps.map((s) => s.id);
+
+  it("takes the steps too, of a part with no shapes, and leaves another part's", () => {
+    expect(ids(removeModel(turned(), 2))).toEqual(["a", "b"]);
+    expect(deleteSelection(turned(), [], [2])).toEqual(removeModel(turned(), 2));
+    expect(ids(removeModel(turned(), 1))).toEqual(["a", "l", "o"]);
+    expect(ids(deleteSelection(turned(), [1], [1, 2]))).toEqual([]);
+  });
+
+  it("says so before", () => {
+    expect(deleteQuestion(turned(), [], [2])).toBe('"Profile" and "Off" turn it and will be removed too. Remove "plate.step"?');
+    expect(deleteQuestion(turned(), [], [1, 2])).toBe('2 of the shapes are used by an inlay or operation. "Hole" will have no shapes left and will be removed too. "Profile" and "Off" turn a part deleted here and will be removed too. Delete 2 parts?');
+    const drawnFree = { ...turned(), steps: turned().steps.slice(2, 3) };
+    expect(deleteQuestion(drawnFree, [1], [2])).toBe('"Profile" turns a part deleted here and will be removed too. Delete plate.step and 1 shape?');
+  });
+
+  it("is one step to undo, and a part brought in next gets no step of the one that went", () => {
+    const start: AppState = { ...initial, project: turned() };
+    const gone = reducer(start, { type: "editDrawing", update: (p) => removeModel(p, 2) });
+    expect(ids(gone.project)).toEqual(["a", "b"]);
+    expect(ids(reducer(gone, { type: "undoDrawing" }).project)).toEqual(["a", "b", "l", "o"]);
+  });
+
+  it("takes a step made since the part was placed when the placing is taken back, and redo brings both", () => {
+    const without = { ...turned(), steps: turned().steps.slice(0, 2), design: design({ models: [bracket] }) };
+    const placed = reducer({ ...initial, project: without }, { type: "editDrawing", update: (p) => ({ ...p, design: design() }) });
+    const since: AppState = { ...placed, project: { ...placed.project, steps: turned().steps } };
+    const back = reducer(since, { type: "undoDrawing" });
+    expect(ids(back.project)).toEqual(["a", "b"]);
+    expect(ids(reducer(back, { type: "redoDrawing" }).project)).toEqual(["a", "b", "l", "o"]);
   });
 });
 

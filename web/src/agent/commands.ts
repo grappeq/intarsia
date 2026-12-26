@@ -133,7 +133,7 @@ import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
 import { bodyCount } from "../model/bodies";
 import { alongOf, stretchLength } from "../model/stretch";
-import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes } from "../model/features";
+import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes, turningSteps } from "../model/features";
 import { bringingTo, featureNotes, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
 import { insertAt } from "../model/newStepPlace";
 import { errorsOf, faceSaid, noSideReaches, noSideReachesOfParts, partOtherSide, placeNewStep, updateRefused, waitingFor, waitingSteps, waitsSaid } from "./otherSide";
@@ -2300,7 +2300,7 @@ export const COMMANDS: Command[] = [
     name: "model_remove",
     title: "Take a model's part away",
     description:
-      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
+      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed, as is a lathe or part_off step of the part: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
     inputSchema: object(
       { id: { type: "integer", description: "The model's id, from project_get." } },
       ["id"],
@@ -2316,6 +2316,7 @@ export const COMMANDS: Command[] = [
           `There is no model ${input.id}. project_get lists the models.`,
         );
       const losing = shapesLost(host.state().project, input.id);
+      const turning = turningSteps(host.state().project.steps, input.id);
       const state = await change(
         host,
         editDrawing((p) => removeModel(p, input.id)),
@@ -2323,7 +2324,7 @@ export const COMMANDS: Command[] = [
       return {
         models: (state.project.design?.models ?? []).map(describeModel),
         stepsLosingShapes: losing.map((step) => ({ step: step.id, name: step.name, shapes: step.shapes })),
-        removedSteps: losing.filter((step) => step.emptied).map((step) => step.id),
+        removedSteps: [...losing.filter((step) => step.emptied), ...turning].map((step) => step.id),
       };
     },
   },

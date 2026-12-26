@@ -304,13 +304,25 @@ export function withoutFeatures(design: Design, modelId: number): Design {
 
 /**
  * What is added to the question asked before the drawing is replaced, which takes every step away: that those on the parts' shapes
- * go too, though the parts stay. Empty when no step is on a part's shape.
+ * go too, though the parts stay, and so do those that turn a part. Empty when no step is on a part or its shapes.
  */
 export function replaceWords(project: Pick<Project, "design" | "steps">): string {
   if (!project.design) return "";
   const held = heldByPart(project.design);
   const theirs = new Set(project.design.regions.filter(held).map((region) => region.id));
+  if (project.steps.some((step) => turnedPart(step) !== null)) return " Those on the parts too.";
   return project.steps.some((step) => step.regionIds.some((id) => theirs.has(id))) ? " Those on the parts' shapes too." : "";
+}
+
+/** The part a step turns as it cuts (a lathe profile, a parting off), or null. Such a step names the part and holds no shapes of it. */
+export function turnedPart(step: Pick<Project["steps"][number], "task">): number | null {
+  const task = step.task;
+  return task?.type === "lathe" || task?.type === "part_off" ? task.model : null;
+}
+
+/** The steps that turn a part, which go when it does: its id would be given to the next part placed. */
+export function turningSteps(steps: Project["steps"], modelId: number): Project["steps"] {
+  return steps.filter((step) => turnedPart(step) === modelId);
 }
 
 /** What taking a part away does to the steps: each step that loses shapes of it, with those shapes, and whether it is left with none, when it goes too. */

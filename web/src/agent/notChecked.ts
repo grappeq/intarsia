@@ -3,7 +3,7 @@
 // what still joins the part and the tabs held are not said; nor are tabs cut standing on an edge held against the stock. None of it is "nothing found": an agent is told it as what the check cannot say. Free of the window and of the core.
 
 import type { PartChecked } from "../core/types";
-import { notCheckedSides } from "../model/notChecked";
+import { cutsTurning, notCheckedSides } from "../model/notChecked";
 import { NONE_NOT_MADE, type NotMade } from "../model/sidesNotMade";
 import { sideName } from "./turn";
 
@@ -14,6 +14,7 @@ export const NOT_CHECKED_MEANING =
 const REASONS = {
   endsOnEdge: "The material ends the list standing on an edge, so what is left between the sides, what still joins the part and the tabs held are not said.",
   hasSlant: "What is left between the sides, what still joins and the tabs held are not said: the list turns the bar to a slant.",
+  cutsTurning: "What is left between the sides, what still joins and the tabs held are not said: the list cuts while the bar turns.",
 } as const;
 
 /** How the core's own line of the sides at a slant begins (`slant::NOT_CHECKED`), which gives one reason for all of them. */
@@ -58,7 +59,7 @@ export function notCheckedAs(part: Pick<PartChecked, "notCheckedOn" | "betweenUn
             says,
           }
         : {}),
-      ...(unsaid ? { betweenSidesUnsaid: unsaid, betweenSidesSays: REASONS[unsaid] } : {}),
+      ...(unsaid ? { betweenSidesUnsaid: unsaid, betweenSidesSays: REASONS[unsaid === "hasSlant" && cutsTurning(part) ? "cutsTurning" : unsaid] } : {}),
       ...(notSaid.length > 0 ? { notSaid } : {}),
     },
   };
@@ -77,7 +78,7 @@ export function notCheckedLine(part: Pick<PartChecked, "notCheckedOn" | "between
   ].filter(Boolean).join("; ");
   const between =
     said.betweenSidesUnsaid === "hasSlant"
-      ? "what is left between the sides, what still joins the part and the tabs held are not said: the list turns the bar to a slant"
+      ? `what is left between the sides, what still joins the part and the tabs held are not said: the list ${cutsTurning(part) ? "cuts while the bar turns" : "turns the bar to a slant"}`
       : said.betweenSidesUnsaid
         ? "what is left between the sides and what still joins the part are not said"
         : null;
