@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use super::furthest::{Furthest, Under};
 use super::{most, out, Around, Body, Held, Stroke};
 use crate::sim::ToolProfile;
 use crate::toolpath::P3;
@@ -24,8 +25,14 @@ use crate::views::walk::SLIVER;
 pub struct Cutting<'a> {
     stock: &'a mut Around,
     gaps: Gaps,
+    /// What the lines stand to, by sixteens, so that most are passed by unseen.
+    furthest: Furthest,
+    /// What of the bar is under the tool, kept from one place to the next.
+    under: Under,
     /// The same bar by the cuts of stretches like this alone, where it is
-    /// kept: it takes every cut too.
+    /// kept. It takes every cut too, on the lines that differ from the first
+    /// as the stretch begins. On any other line both do the same from there on,
+    /// and it is left as it was. None where no line differs.
     own: Option<Box<Cutting<'a>>>,
 }
 
@@ -43,7 +50,7 @@ pub(super) struct Gaps {
 }
 
 impl Gaps {
-    fn none(lines: usize) -> Gaps {
+    pub(super) fn none(lines: usize) -> Gaps {
         Gaps { outer: vec![[0.0; 2]; lines], several: vec![false; lines], inner: HashMap::new() }
     }
 
@@ -54,7 +61,7 @@ impl Gaps {
     }
 
     /// The gaps of a line, from the outside in.
-    fn of(&self, line: usize) -> impl Iterator<Item = [f64; 2]> + '_ {
+    pub(super) fn of(&self, line: usize) -> impl Iterator<Item = [f64; 2]> + '_ {
         let inner = if self.several[line] { self.inner.get(&line) } else { None };
         let all = std::iter::once(&self.outer[line]).chain(inner.into_iter().flatten());
         all.filter(|[near, far]| far > near).map(|gap| gap.map(f64::from))
@@ -74,7 +81,7 @@ impl Gaps {
     /// Takes the stretch from `lo` to `hi` out of a line that stands to
     /// `stands`, which is drawn in where its end goes. Says whether it held
     /// more than a sliver of material.
-    fn take(&mut self, line: usize, stands: &mut f64, lo: f64, hi: f64) -> bool {
+    pub(super) fn take(&mut self, line: usize, stands: &mut f64, lo: f64, hi: f64) -> bool {
         let [near, far] = self.outer[line].map(f64::from);
         let some = far > near;
         if hi >= *stands - SLIVER {
@@ -148,19 +155,48 @@ impl Gaps {
 
 impl<'a> Cutting<'a> {
     pub(super) fn new(stock: &'a mut Around) -> Cutting<'a> {
+        let furthest = Furthest::of(stock, None);
+        Cutting::with(stock, furthest)
+    }
+
+    fn with(stock: &'a mut Around, furthest: Furthest) -> Cutting<'a> {
         let gaps = Gaps::none(stock.map.z.len() + stock.corners.len());
-        Cutting { stock, gaps, own: None }
+        Cutting { stock, gaps, furthest, under: Under::default(), own: None }
     }
 
     /// Of a stock that other cuts have lowered, with `own` beside it, which
-    /// has none of theirs in it and takes each cut as well.
+    /// has none of theirs in it and takes each cut as well. Only the lines on
+    /// which the two differ now are cut in `own`: what is to be read of any
+    /// other after the stretch is in `stock`.
     pub(crate) fn beside(stock: &'a mut Around, own: &'a mut Around) -> Cutting<'a> {
-        Cutting { own: Some(Box::new(Cutting::new(own))), ..Cutting::new(stock) }
+        let numbers = |of: &Around| of.map.z.iter().chain(&of.corners).copied().collect::<Vec<f32>>();
+        let differ: Vec<bool> = numbers(stock).iter().zip(numbers(own)).map(|(a, b)| *a != b).collect();
+        let own = differ.contains(&true).then(|| {
+            let furthest = Furthest::of(own, Some(differ));
+            Box::new(Cutting::with(own, furthest))
+        });
+        Cutting { own, ..Cutting::new(stock) }
     }
 
     /// The stock as it stands.
     pub fn stock(&self) -> &Around {
         self.stock
+    }
+
+    #[cfg(test)]
+    pub(super) fn gaps(&self) -> &Gaps {
+        &self.gaps
+    }
+
+    #[cfg(test)]
+    pub(super) fn own(&self) -> Option<&Cutting<'a>> {
+        self.own.as_deref()
+    }
+
+    /// Whether what is kept of the lines by sixteens is as they stand.
+    #[cfg(test)]
+    pub(super) fn furthest_is_right(&self) {
+        assert!(self.furthest.is_right(self.stock));
     }
 
     /// Takes a move of `tool` from the stock. Says whether any material was
@@ -193,16 +229,38 @@ impl<'a> Cutting<'a> {
     /// degrees.
     fn stamp(&mut self, body: &Body, tip: P3, turned: f64) -> bool {
         let Around { map, sweeps, directions, corners, .. } = &mut *self.stock;
-        let (sweeps, z, gaps, of_map) = (*sweeps, &mut map.z, &mut self.gaps, map.nx * map.ny);
+        let (sweeps, z, of_map) = (*sweeps, &mut map.z, map.nx * map.ny);
+        let (gaps, furthest) = (&mut self.gaps, &mut self.furthest);
         let lines = super::Lines { nx: map.nx, rows: map.ny, cell: map.cell, start: map.start[0], sweeps, directions };
         let mut taken = false;
-        lines.under(body, tip, turned, |index, ray, beside| {
-            let z = if index < of_map { &mut z[index] } else { &mut corners[index - of_map] };
-            let stood = out(sweeps, *z);
-            let mut stands = stood;
-            body.held(ray, beside, tip, stood, |lo, hi| taken |= gaps.take(index, &mut stands, lo, hi));
-            if stands < stood {
-                *z = z.min((stands - sweeps) as f32);
+        let under = self.under.at(&lines, body.radius(), tip[0]);
+        if under.columns.is_empty() {
+            return false;
+        }
+        lines.rows_under(body, tip, turned, |row, ray| {
+            let first = row * lines.nx;
+            let row_z = if first < of_map { &mut z[first..first + lines.nx] } else { &mut corners[first - of_map..first - of_map + lines.nx] };
+            for some in &under.blocks {
+                if ray.passes(tip[1], some.half, out(sweeps, furthest.of_block(row, some.block))) {
+                    continue;
+                }
+                let mut drawn_in = false;
+                for (i, beside) in &under.columns[some.columns.clone()] {
+                    if !furthest.counts(first + i) {
+                        continue;
+                    }
+                    let z = &mut row_z[*i];
+                    let stood = out(sweeps, *z);
+                    let mut stands = stood;
+                    body.held(ray, beside, tip, stood, |lo, hi| taken |= gaps.take(first + i, &mut stands, lo, hi));
+                    if stands < stood {
+                        *z = z.min((stands - sweeps) as f32);
+                        drawn_in = true;
+                    }
+                }
+                if drawn_in {
+                    furthest.count(row, some.block, row_z);
+                }
             }
         });
         taken

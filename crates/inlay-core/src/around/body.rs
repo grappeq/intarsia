@@ -265,6 +265,19 @@ impl Ray {
         self.lo >= self.hi
     }
 
+    /// Whether no line like it that stands no further than `most`, beside the tool's
+    /// middle where that is no wider than `half` to either side of `y`, can be in the
+    /// body: the first thing [`Body::held`] asks of each line, and a line nearer in or
+    /// a tool narrower there only draws its two ends together.
+    #[inline]
+    pub(super) fn passes(&self, y: f64, half: f64, most: f64) -> bool {
+        if most <= self.lo {
+            return true;
+        }
+        let [near, far] = self.across(y, half);
+        self.lo.max(near) >= self.hi.min(far).min(most)
+    }
+
     /// Between how far out it is within `half` to either side of `y`.
     #[inline]
     fn across(&self, y: f64, half: f64) -> [f64; 2] {
@@ -281,7 +294,7 @@ pub(super) struct Beside {
     /// How far off along X.
     off: f64,
     /// Half as wide as the tool is there, across.
-    half: f64,
+    pub(super) half: f64,
 }
 
 impl Beside {

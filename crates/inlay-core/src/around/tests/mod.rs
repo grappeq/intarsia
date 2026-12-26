@@ -5,6 +5,7 @@ use super::*;
 use crate::sim::ToolProfile;
 
 mod agree;
+mod as_it_was;
 mod corners;
 mod held;
 mod laid;

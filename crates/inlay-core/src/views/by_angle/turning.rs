@@ -37,7 +37,8 @@ pub(super) struct Kept {
 #[derive(Debug, Clone)]
 pub struct RoundUp {
     stock: Around,
-    /// The bar by the cuts that turned alone, with those of this stretch.
+    /// The bar by the cuts that turned alone, with those of this stretch on the lines
+    /// the views had lowered. The others are in `stock` ([`Cutting::beside`]).
     own: Around,
     /// The lines the views had lowered as it came up, and those of the corners.
     lowered: [Lowered; 2],

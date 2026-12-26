@@ -18,6 +18,10 @@
 use super::chain::{along, pieces, At};
 use super::reach::FlatMill;
 
+/// How much less than the highest a piece must be worth to be passed by, mm²: far more
+/// than the last digits of a worth, and next to nothing.
+const UNDER: f64 = 1e-9;
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Want {
     /// The tip height an outline asks for.
@@ -83,9 +87,15 @@ impl Search<'_> {
         }
         let first = self.chain.partition_point(|p| p[0] <= self.from).saturating_sub(1);
         let past = self.chain.partition_point(|p| p[0] < self.to);
-        for piece in pieces(&self.chain[first..(past + 1).min(self.chain.len()).max(first)]) {
-            let (from, to) = (piece[0][0].max(self.from), piece[1][0].min(self.to));
-            if to <= from {
+        // The stretch of each piece that counts.
+        let near = || {
+            let all = pieces(&self.chain[first..(past + 1).min(self.chain.len()).max(first)]);
+            all.map(|piece| (piece, piece[0][0].max(self.from), piece[1][0].min(self.to))).filter(|(_, from, to)| to > from)
+        };
+        // One place of each: the highest is no lower than any of them.
+        let least = near().map(|(piece, from, _)| self.worth_at(from, along(&piece, from))).fold(f64::NEG_INFINITY, f64::max) - UNDER;
+        for (piece, from, to) in near() {
+            if self.no_higher_than(least, &piece, [from, to]) {
                 continue;
             }
             let mut last = self.end(from, along(&piece, from));
@@ -116,6 +126,21 @@ impl Search<'_> {
         Some(Found { value, at: best.1 })
     }
 
+    /// What a place with the value `v` is worth, as [`Search::worth`] says it of its end.
+    fn worth_at(&self, x: f64, v: f64) -> f64 {
+        let gap = self.mill.gap(self.off(x));
+        (if self.want == Want::Height { v * v } else { -v * v }) - gap * gap
+    }
+
+    /// Whether nothing on a piece between two places is worth as much as `least`:
+    /// even the best value on it does not come to it at the place nearest to the mill.
+    /// Such a piece settles nothing, and its angles are not worked out.
+    fn no_higher_than(&self, least: f64, piece: &[At; 2], [from, to]: [f64; 2]) -> bool {
+        let (a, b) = (along(piece, from), along(piece, to));
+        let v = if self.want == Want::Height { a.max(b) } else { a.min(b) };
+        self.worth_at(self.middle.clamp(from, to), v) < least
+    }
+
     /// The ends of a stretch, in order, at which the distance from the mill stops
     /// going evenly, and where the mill's rim leaves the axis.
     fn breaks(&self) -> [f64; 5] {
@@ -125,10 +150,15 @@ impl Search<'_> {
         [self.middle - rim, self.middle - near, self.middle, self.middle + near, self.middle + rim]
     }
 
-    fn end(&self, x: f64, v: f64) -> End {
+    /// How far a place counts as being from the mill's middle.
+    fn off(&self, x: f64) -> f64 {
         let off = (x - self.middle).abs();
         let d = if self.want == Want::Height { off - self.half } else { off + self.half };
-        let d = d.clamp(0.0, self.mill.radius);
+        d.clamp(0.0, self.mill.radius)
+    }
+
+    fn end(&self, x: f64, v: f64) -> End {
+        let d = self.off(x);
         End { x, v, d, turn: (d / self.mill.radius).asin() }
     }
 
@@ -196,3 +226,6 @@ impl Search<'_> {
         first.min(second).max(ends)
     }
 }
+
+#[cfg(test)]
+mod tests;
