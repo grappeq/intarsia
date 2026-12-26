@@ -182,8 +182,15 @@ fn the_mill_stands_on_the_side_the_top_moves_to() {
                 assert!(back.to[1] >= R && back.turned[0] == back.turned[1] && back.to[2] == to[2], "{back:?}");
             }
         }
-        // The walls at 18 and 23, both of the wide groove at once, and 38.
-        assert!(slides >= 3, "{slides}");
+        // The walls at 18 and 23, both of the wide groove at once.
+        assert!(slides >= 2, "{slides}");
+        // That at 38 has the cone beside it: the middle comes down the cone to it and
+        // stands there for one turn more.
+        let there = |m: &&RoundMove| {
+            let Stroke { from, to, turned } = m.stroke;
+            from == to && to[1] == 0.0 && (to[0] - (LOW + 38.0 + R)).abs() < 0.01 && turned[0] - turned[1] >= 360.0 - 0.002
+        };
+        assert!(cuts.iter().any(|m| there(&m)), "{:?}", cuts.iter().filter(|m| m.stroke.to[1] == 0.0 && m.stroke.from == m.stroke.to).map(|m| m.stroke).collect::<Vec<_>>());
         files.push(file);
     }
     let mirrored = |file: &Built| file.gcode.lines().filter(|line| !line.starts_with('(')).map(|line| line.replace(" A-", " A")).collect::<Vec<_>>();
@@ -378,4 +385,23 @@ by_chance! {
     a_part_by_chance_4: 83, ["narrow"], Far::Free;
     a_part_by_chance_5: 131, ["t-endmill"], Far::Free;
     a_part_by_chance_6: 197, ["narrow", "t-endmill"], Far::Tailstock;
+}
+
+/// At the foot of a slope nothing stands on part of the way round either, whichever way
+/// the slope rises: once the rim alone left a strip of 0.1 mm there.
+#[test]
+fn the_foot_of_a_slope_is_finished_all_the_way_round() {
+    // Slopes of 34 and 45 degrees, down to a neck of 3.
+    let part = about_the_axis(&turned(&[[0.0, 5.0], [3.0, 5.0], [6.0, 3.0], [12.0, 3.0], [14.0, 5.0], [18.0, 5.0]], 90), 11.0);
+    let scene = scene_of(&part, Far::Free, lathe("x", |_| ()));
+    let (stock, problems) = cut_as_built(&scene, &whole(&scene, "x"), 0.05);
+    assert_eq!(problems, []);
+    let is = outline(&part);
+    assert!(furthest_under(&stock, &is).0 < 0.003, "{:?}", furthest_under(&stock, &is));
+    let map = stock.map();
+    for column in ((LOW + 5.0) / map.cell) as usize..((LOW + 13.0) / map.cell) as usize {
+        let x = (column as f64 + 0.5) * map.cell;
+        let most = (0..map.ny).map(|row| stock.at(column, row)).fold(0.0, f64::max);
+        assert!(most - is.at(x) < 0.04, "{}: {most} on {}", x - LOW, is.at(x));
+    }
 }

@@ -33,6 +33,9 @@ pub(super) struct Slowest {
     /// The feed's own, and the mill's name.
     pub(super) feed: f64,
     pub(super) tool: String,
+    /// Whether a cut nearer the axis than the mill's radius went slower, which is not
+    /// counted: the axis turns no faster there, and the cut takes next to nothing.
+    pub(super) but_the_axis: bool,
 }
 
 /// The mill in the spindle.
@@ -40,6 +43,7 @@ struct Mill {
     name: String,
     /// How far beside the axis its middle stands, as the file says it.
     off: f64,
+    radius: f64,
     feed: f64,
     plunge: f64,
 }
@@ -61,7 +65,9 @@ pub(super) struct TurnedPath {
     beside: f64,
     /// Where the tip is: along the bar, and over the axis.
     at: [f64; 2],
-    slowest: Option<Slowest>,
+    /// Of the cuts whose material reaches as far from the axis as the mill's radius,
+    /// and of the others.
+    slowest: [Option<Slowest>; 2],
     /// The minutes of the cuts made past this place along the bar.
     past: (f64, f64),
 }
@@ -91,7 +97,7 @@ impl TurnedPath {
             mill: None,
             beside: 0.0,
             at: [0.0, travel],
-            slowest: None,
+            slowest: [None, None],
             past: (past, 0.0),
         }
     }
@@ -102,7 +108,7 @@ impl TurnedPath {
         let off = thousandth_up(off);
         self.path.start_tool(number, cutting.rpm);
         self.path.turn_to(self.start);
-        self.mill = Some(Mill { name: tool.name.clone(), off, feed: cutting.feed, plunge: cutting.plunge });
+        self.mill = Some(Mill { name: tool.name.clone(), off, radius: tool.diameter / 2.0, feed: cutting.feed, plunge: cutting.plunge });
         self.beside = off;
     }
 
@@ -180,10 +186,11 @@ impl TurnedPath {
         if minutes <= 0.0 {
             return;
         }
-        if furthest.is_some() {
+        if let Some(furthest) = furthest {
             let speed = degrees / 360.0 * round / minutes;
-            if self.slowest.as_ref().is_none_or(|slowest| speed / feed < slowest.share) {
-                self.slowest = Some(Slowest { share: speed / feed, speed, feed, tool: self.mill().name.clone() });
+            let kept = usize::from(furthest < self.mill().radius);
+            if self.slowest[kept].as_ref().is_none_or(|slowest| speed / feed < slowest.share) {
+                self.slowest[kept] = Some(Slowest { share: speed / feed, speed, feed, tool: self.mill().name.clone(), but_the_axis: false });
             }
         }
         self.count(to, minutes);
@@ -210,8 +217,12 @@ impl TurnedPath {
         self.past.1
     }
 
-    /// The moves, and the cut that went the slowest against its feed.
+    /// The moves, and the cut that went the slowest against its feed: of those next to
+    /// the axis only where there is no other.
     pub(super) fn finish(self) -> (Vec<Move>, Option<Slowest>) {
-        (self.path.finish(), self.slowest)
+        let [counted, near] = self.slowest;
+        let slower = counted.as_ref().zip(near.as_ref()).is_some_and(|(counted, near)| near.share < counted.share);
+        let slowest = counted.map(|counted| Slowest { but_the_axis: slower, ..counted }).or(near);
+        (self.path.finish(), slowest)
     }
 }

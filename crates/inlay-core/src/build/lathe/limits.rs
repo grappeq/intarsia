@@ -4,7 +4,7 @@
 
 use super::super::part_off::SLOT;
 use super::super::turning_tasks::{up, OnTheAxis, SAME_PLACE};
-use super::super::num;
+use super::super::{num, Neck};
 use super::{at_the_end, Lathe};
 use crate::axis::{far_end_held, off_the_ends};
 use crate::lathe::Outline;
@@ -35,6 +35,8 @@ pub(in super::super) struct Limits {
     /// The part's end where all the bar past it is turned away: it is free, and
     /// the stretch goes to it.
     pub(in super::super) free: Option<f64>,
+    /// The neck that is to stay at a held far end.
+    pub(in super::super) neck: Option<Neck>,
     /// What is to be said of a neck that cannot be cut.
     pub(in super::super) said: Vec<String>,
 }
@@ -85,9 +87,11 @@ impl Limits {
         let [end, stem] = stem(part, task.neck, widest);
         holds.push(Outline::bar(-FAR, end, stem));
         let neck = task.neck / 2.0;
+        let mut stays = None;
         if held {
             if let Some(end) = comes_to(&part.outline, neck, true) {
                 holds.push(Outline::bar(end, long + FAR, neck));
+                stays = Some(end).filter(|_| at_the_high);
             }
         }
 
@@ -131,7 +135,7 @@ impl Limits {
         if at_the_high && held && !neck_cut {
             said.push(format!("No neck is cut at the far end of \"{}\": what holds the bar there is {} mm too near for a mill beside the part. The bar stays as thick there as it is.", placed.name, up(short)));
         }
-        Ok(Limits { skin, fine, finished, bar: Outline::bar(0.0, long, sweeps), long, middles, free, said })
+        Ok(Limits { skin, fine, finished, bar: Outline::bar(0.0, long, sweeps), long, middles, free, neck: stays.map(|from| Neck { from, to: slot, across: task.neck }), said })
     }
 }
 

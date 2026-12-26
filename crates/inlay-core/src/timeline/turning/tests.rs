@@ -26,6 +26,7 @@ use crate::views::tests::round::to;
 
 mod checked;
 mod listed;
+mod parted;
 mod said;
 
 pub(super) const DEEP: f64 = 44.03;

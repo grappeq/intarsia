@@ -42,6 +42,7 @@ mod part;
 mod reach;
 mod run;
 mod stroke;
+mod thin;
 
 pub use body::Body;
 pub use cutting::Cutting;

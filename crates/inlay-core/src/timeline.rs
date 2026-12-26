@@ -28,6 +28,7 @@ use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
+pub(crate) mod cut_through;
 mod from_angle;
 mod in_a_run;
 mod lying;
@@ -2026,7 +2027,7 @@ impl Pass<'_> {
                 // What it can have met of the other side's cuts: after a turn only.
                 let touched = copy.aside.as_ref().and_then(|_| turning::swept(copy, segments, &tools));
                 let thickness = built.stock.thickness + built.stock.through;
-                turning::With { project, index, tools: &tools, thickness, file: Some(&built.interpreted), stride: self.stride }.cut_ahead(copy, segments);
+                turning::With { project, index, tools: &tools, thickness, file: Some(&built.interpreted), stride: self.stride, own: Some(built) }.cut_ahead(copy, segments);
                 copy.after_cut(touched);
                 shots.push((index, Rc::new(copy.snapshot(self.stride, project.base.thickness))));
             }
@@ -2176,7 +2177,7 @@ impl Pass<'_> {
                         None => {
                             let (feeding, leasts);
                             let glued = self.stock.before_cut(touched);
-                            (went.problems, feeding, leasts) = self.cut_with(index, &segments, &tools, thickness, file_of);
+                            (went.problems, feeding, leasts) = self.cut_with(index, &segments, &tools, thickness, [file_of, parts[k].as_ref().as_ref().ok()]);
                             went.leasts = crate::stick_out::held(&leasts, &tools);
                             self.stock.after_cut(touched);
                             went.problems.extend(self.stock.glued_reached(&segments, &tools, glued));

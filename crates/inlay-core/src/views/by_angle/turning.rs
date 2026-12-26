@@ -21,6 +21,7 @@ use std::rc::Rc;
 use super::{own, ByAngle, Lowered, Workpiece};
 use crate::around::{Around, Cutting};
 use crate::views::walk::sectors::Sectors;
+use crate::views::THROUGH;
 
 /// What was cut from the bar while it turned.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +91,37 @@ impl Workpiece {
         stock.lower_by(by.bar.section, &kept.iter().map(|view| &*view.own).collect::<Vec<_>>());
         let lowered = [Lowered::of(&own.map().z, &stock.map().z), Lowered::of(own.corners(), stock.corners())];
         Some(RoundUp { stock, own, lowered })
+    }
+
+    /// Of each place of `asked`, a cell along the bar and a thickness in mm: how thick
+    /// the bar is across its thinnest there, where that is under the thickness: by the
+    /// lines from the axis ([`Around::thinner`]), and as high as it stands from its
+    /// underside to its top as it lies, which knows of what a cut from there left beside
+    /// the axis. Never less than it is. None for a stock not laid from the axis.
+    pub(crate) fn thinner(&self, asked: &[(usize, f64)]) -> Option<Vec<Option<f64>>> {
+        let (aside, by) = self.by_angle()?;
+        let kept = by.put_aside(&self.map.z, &self.cut_by, &aside.lowered, aside.side);
+        let lines = by.own_round().thinner(by.bar.section, &kept.iter().map(|view| &*view.own).collect::<Vec<_>>(), asked);
+        let high = self.as_high(&aside.under);
+        let both = |(&(column, least), lines): (&(usize, f64), Option<f64>)| {
+            let high = Some(high[column]).filter(|high| *high < least);
+            lines.into_iter().chain(high).reduce(f64::min)
+        };
+        Some(asked.iter().zip(lines).map(both).collect())
+    }
+
+    /// How high the bar stands at each place along it from the lowest of its underside
+    /// to its top, mm, as it lies: 0 where nothing is left.
+    fn as_high(&self, under: &[f32]) -> Vec<f64> {
+        let mut ends = vec![[f32::INFINITY, f32::NEG_INFINITY]; self.map.nx];
+        for (tops, under) in self.map.z.chunks(self.map.nx).zip(under.chunks(self.map.nx)) {
+            for (([low, high], top), under) in ends.iter_mut().zip(tops).zip(under) {
+                if f64::from(top - under) > THROUGH {
+                    (*low, *high) = (low.min(*under), high.max(*top));
+                }
+            }
+        }
+        ends.into_iter().map(|[low, high]| f64::from(high - low).max(0.0)).collect()
     }
 
     /// Takes back the round stock [`Workpiece::round_stock`] gave, once a

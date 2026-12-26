@@ -57,6 +57,8 @@ mod too_deep;
 pub(crate) use self::too_deep::{cutting_length, of_a_cut, of_a_hole};
 mod down_to_part;
 mod in_the_bar;
+mod means;
+pub use self::means::{Means, Neck};
 pub(crate) use self::in_the_bar::{goes_through, right_through};
 mod kept_off;
 pub(crate) use self::kept_off::kept_off;
@@ -75,9 +77,9 @@ use self::tied::*;
 mod mouths;
 mod turning_tasks;
 pub use self::turning_tasks::{Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
-pub(crate) use self::turning_tasks::refusal as turning_refusal;
+pub(crate) use self::turning_tasks::{key as turning_key, refusal as turning_refusal};
 mod lathe;
-pub(crate) use self::lathe::down_to_the_axis;
+pub(crate) use self::lathe::parting::THROUGH;
 pub use self::lathe::LeftStanding;
 mod part_off;
 mod turned_path;
@@ -234,8 +236,13 @@ pub struct Built {
     /// Of a step that turns the bar in its cuts: how fast the material goes
     /// that is furthest out in its slowest cut, as a share of its row's feed. The
     /// 4th axis turns so fast and no faster, and it goes down no faster than the
-    /// row's plunge. Of a joined file, the least of its parts'.
+    /// row's plunge. Cuts of material nearer the axis than the mill's radius are left
+    /// out, where there are others. Of a joined file, the least of its parts'.
     pub slowest: Option<f64>,
+    /// What it means to do to the bar that would else be a fault. Of a joined file
+    /// nothing: it is asked step by step.
+    #[serde(skip)]
+    pub means: Means,
     /// How far each bit must stick out of the holder, in the order of the
     /// file's tools: empty while the machine's holder is not known. From the
     /// file's heights alone until it is simulated, and then with what the
@@ -1487,6 +1494,7 @@ pub(crate) fn build_lying(
         left_standing: Vec::new(),
         parted: Vec::new(),
         slowest: None,
+        means: Means::default(),
         stick_out,
         thick_from: Vec::new(),
         on_axis,

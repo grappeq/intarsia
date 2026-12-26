@@ -84,6 +84,8 @@ pub(super) struct With<'a> {
     /// The file the moves are of, as it reads back.
     pub(super) file: Option<&'a Interpreted>,
     pub(super) stride: usize,
+    /// The step's own file, which says how far down it means to go.
+    pub(super) own: Option<&'a Built>,
 }
 
 impl With<'_> {
@@ -95,7 +97,7 @@ impl With<'_> {
         }
         let (moves, turn_rate) = moves_of(self.project, self.index, segments, self.file?)?;
         let mut round = stock.round_stock()?;
-        let ran = around::run_meaning(&mut round.cutting(), &moves, self.tools, turn_rate, holder, crate::build::down_to_the_axis(self.project, self.index));
+        let ran = around::run_meaning(&mut round.cutting(), &moves, self.tools, turn_rate, holder, self.own.and_then(|own| own.means.to_the_axis));
         stock.put_round_aside(round, self.stride);
         Some(ran)
     }
@@ -120,10 +122,17 @@ impl With<'_> {
 
 impl Pass<'_> {
     /// Cuts the stock with the stretch of step `index`: see [`With::cut`].
-    /// `file` is the file it is of.
-    pub(super) fn cut_with(&mut self, index: usize, segments: &[Segment], tools: &HashMap<u32, Tool>, thickness: f64, file: Option<&Built>) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
-        let with = With { project: self.project, index, tools, thickness, file: file.map(|file| &file.interpreted), stride: self.stride };
-        with.cut(&mut self.stock, segments, crate::stick_out::holder_in(self.project))
+    /// `file` is the file it is of, and `own` that of the step alone. What it cuts
+    /// through of a bar laid from the axis is said with the rest
+    /// ([`super::cut_through`]).
+    pub(super) fn cut_with(&mut self, index: usize, segments: &[Segment], tools: &HashMap<u32, Tool>, thickness: f64, [file, own]: [Option<&Built>; 2]) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+        let before = self.stock.laid_from_the_axis().then(|| self.stock.clone());
+        let with = With { project: self.project, index, tools, thickness, file: file.map(|file| &file.interpreted), stride: self.stride, own };
+        let mut cut = with.cut(&mut self.stock, segments, crate::stick_out::holder_in(self.project));
+        if let Some(before) = before {
+            self.cut_through(index, &before, (segments, tools), own, &mut cut.0);
+        }
+        cut
     }
 
     /// How the bar stands before a stretch that turns it, line by line round

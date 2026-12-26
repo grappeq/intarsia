@@ -177,6 +177,16 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
     (!all.is_empty()).then(|| all.join(" "))
 }
 
+/// What the file of a parting off hangs on besides its own step: the lathe profiles of
+/// its part above it, whose stem it finishes and whose thickness its neck is held
+/// against. Nothing for every other step.
+pub(crate) fn key(project: &Project, index: usize) -> String {
+    let Task::PartOff(off) = &project.steps[index].task else { return String::new() };
+    let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above));
+    let own = above.filter(|above| matches!(&above.task, Task::Lathe(lathe) if lathe.model == off.model));
+    own.map(|above| format!("|after {:?} {}", above.name, serde_json::to_string(&above.task).unwrap_or_default())).collect()
+}
+
 /// Builds a step of either kind: every reason it is not cut. `parts` holds the
 /// parts as the bar first lies.
 pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) -> Result<Built, Vec<String>> {

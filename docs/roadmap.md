@@ -627,8 +627,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
       and a mark in the data on a turning step whose part lines are not at hand. Until
       then such a step warns "not checked against the part", and an agent's answers can
       still say it took nothing.
-    - A file's stick-out and the check of what stands in the bar do not know turning
-      cuts (a tester's inference, not tested).
+    - A hole or a pocket at a slant that goes through a bar already turned thinner is
+      not said, where material stays beside it: `in_the_bar` asks the bar uncut.
   - **For 8b to mind**: a step that turns passes no angle to `misturned`;
     `build/pocket.rs` lowers Feed and Arc by the start depth, not `FeedTurn`; an arc or a
     helix inside a turning stretch is written as G2 under G93, which only the lint
@@ -980,7 +980,7 @@ Looked at, and left for the reason given. None is waiting to be built.
   - The length a feed is counted over leaves out the hand of turning where the tool moves
     in Y while the bar turns.
   - A tip exactly on the axis with A alone turning is refused. A tip at or past the axis
-    is the problem `to-axis`.
+    is the problem `to-axis`, unless the step means it.
   - A turned cut in a list with quarter angles only, not laid from the axis, says an
     internal error.
   - Each turning cut is taken twice: from the stock and from the round stock's own copy.

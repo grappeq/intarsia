@@ -81,6 +81,7 @@ fn checked(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel
     errors.extend(others.map(|other| format!("\"{}\" is in the way: the slot at the low end of \"{}\" would cut it. Move one of them along the bar.", other.name, placed.name)));
     let mut said = Vec::new();
     if task.neck > 0.0 {
+        errors.extend(parting::thinner_already(project, index, task, part));
         let joins = parting::joined_share(part, task.neck);
         let all = std::f64::consts::PI * (task.neck / 2.0).powi(2);
         if joins < NONE {
@@ -116,5 +117,5 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
     let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };
     let tools = vec![ProgramTool { number, tool: (*mill).clone() }];
-    turned.built(Made { tools, moves, slowest, before: vec![parted.said(&placed.name)], warnings, notes, left_standing, parted: Some(parted) })
+    turned.built(Made { tools, moves, slowest, before: vec![parted.said(&placed.name)], warnings, notes, left_standing, parted: Some(parted), means: parting::means(task, part, mill) })
 }

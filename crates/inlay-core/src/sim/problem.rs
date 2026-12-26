@@ -47,8 +47,12 @@ pub enum ProblemKind {
     Turning,
     /// A cut made while the 4th axis turns the bar, or in the same step, goes
     /// down to the axis or past it with the tool over it: the bar is cut
-    /// through.
+    /// through. Or a step of such a list left the bar cut through at a place, with
+    /// material on both sides of it along the bar.
     ToAxis,
+    /// A neck that a step was to leave between a part and the rest of a bar that
+    /// turns stands thinner than it was asked for.
+    ThinNeck,
 }
 
 impl ProblemKind {
@@ -66,6 +70,7 @@ impl ProblemKind {
             ProblemKind::Locator => "locator",
             ProblemKind::Turning => "turning",
             ProblemKind::ToAxis => "to-axis",
+            ProblemKind::ThinNeck => "thin-neck",
         }
     }
 }

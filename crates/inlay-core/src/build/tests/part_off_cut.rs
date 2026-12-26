@@ -100,10 +100,9 @@ fn a_rounded_low_end_is_finished_down_to_the_neck() {
                 }
                 let most = (0..map.ny).map(|row| stock.at(column, row)).fold(0.0, f64::max);
                 let square = ((is.at(x + 0.02) - is.at(x - 0.02)) / 0.04).atan().cos();
-                // Beside the neck, or the core that is cut last, the slope has a foot, where
-                // the mill's turns leave more than on the slope.
+                // Beside the neck, or the core that is cut last, the slope has a foot.
                 let foot = comes_to(&is, if neck > 0.0 { neck } else { 1.0 });
-                let ridge = if x < foot && neck > 0.0 { 0.0 } else if x < foot { 0.03 } else if x < foot + 0.4 { 0.1 } else { 0.03 };
+                let ridge = if x < foot && neck > 0.0 { 0.0 } else { 0.03 };
                 let fine = if x < foot { fine.max(neck / 2.0) } else { fine };
                 assert!((most - fine) * square < ridge + 0.011, "{neck} at {}: {most} on {fine}", x - LOW);
                 asked += 1;
@@ -149,9 +148,9 @@ fn right_through_the_bar_is_through() {
 fn the_axis_is_reached_in_the_slot_alone() {
     let part = turned(&test_part(), 36);
     let scene = scene_of(&part, Far::Tailstock, off(0.0));
-    let meant = down_to_the_axis(&scene.p, 0).unwrap();
-    assert!((meant[0] - (LOW - WIDE + R)).abs() < 0.012 && (meant[1] - (LOW - R)).abs() < 0.012, "{meant:?}");
     let file = whole(&scene, "x");
+    let meant = file.means.to_the_axis.unwrap();
+    assert!((meant[0] - (LOW - WIDE + R)).abs() < 0.012 && (meant[1] - (LOW - R)).abs() < 0.012, "{meant:?}");
     let mut moves = moves_of(&scene.p, &file, 1);
     for m in &mut moves {
         for z in [&mut m.stroke.from[2], &mut m.stroke.to[2]] {
@@ -164,9 +163,7 @@ fn the_axis_is_reached_in_the_slot_alone() {
         cut(&scene.p, &file, &moves, round_bar(0.2)).1.iter().filter(|p| p.kind == ProblemKind::ToAxis).count()
     };
     assert_eq!((faults(-0.9), faults(0.0), faults(0.05)), (1, 0, 1));
-    for (far, neck) in [(Far::Tailstock, 2.0), (Far::Free, 0.0)] {
-        assert_eq!(down_to_the_axis(&scene_of(&part, far, off(neck)).p, 0), None);
-    }
+    assert_eq!(whole(&scene_of(&part, Far::Tailstock, off(2.0)), "x").means, Means { neck: Some(Neck { from: LOW - WIDE, to: LOW, across: 2.0 }), ..Means::default() });
 }
 
 /// The measures the tests above stand on find each of these: the slot half a mill
@@ -339,13 +336,13 @@ fn another_part_in_the_slot_refuses_the_step() {
     }
 }
 
-/// The profile, a flat with the bar locked at a slant and the parting off in one
-/// list: each on what the one before left, with nothing wrong. The joined file, read
-/// back and cut from a fresh bar, leaves the part all round, the flat too.
-fn one_list(far: Far, neck: f64) {
-    const FLAT: f64 = 3.5;
-    const DEGREES: f64 = 28.6;
-    let radius = |x: f64| if x < 6.0 { 5.0 } else if x < 20.0 { 5.5 } else { 4.0 };
+const FLAT: f64 = 3.5;
+const DEGREES: f64 = 28.6;
+
+/// A part 24 long in a bar of 48, with a flat at a slant, and its list: the profile
+/// "turned", the flat and the parting off "x". With the radius of its cylinders.
+pub(super) fn list(far: Far, neck: f64) -> (Scene, Vec<Triangle>, fn(f64) -> f64) {
+    let radius: fn(f64) -> f64 = |x| if x < 6.0 { 5.0 } else if x < 20.0 { 5.5 } else { 4.0 };
     // The side that is up at an angle has its back up at 90.
     let up = (90.0 - DEGREES).to_radians();
     let within = move |x: f64, turn: f64, flat: bool| {
@@ -369,6 +366,14 @@ fn one_list(far: Far, neck: f64) {
     design.regions.push(DesignRegion { id: 100, color: None, layer: 11, outer: outline.region.outer, holes: outline.region.holes, open: false, feature: Some(outline.feature) });
     let flat = Step { from_model: Some(crate::project::FromModel { margin: 0.0, ..Default::default() }), ..crate::turn::tests::pocket("flat", 100, 1.0) };
     let scene = scene.steps(vec![lathe("turned", |_| ()), to("t", DEGREES), flat, off]);
+    (scene, part, radius)
+}
+
+/// The profile, a flat with the bar locked at a slant and the parting off in one
+/// list: each on what the one before left, with nothing wrong. The joined file, read
+/// back and cut from a fresh bar, leaves the part all round, the flat too.
+fn one_list(far: Far, neck: f64) {
+    let (scene, part, radius) = list(far, neck);
     let p = &scene.p;
     let placed = p.design.as_ref().unwrap().models[0].clone();
     let own: Vec<Triangle> = scene.parts.of(&placed).unwrap().triangles().to_vec();

@@ -36,6 +36,7 @@ mod lathe_finished;
 mod lathe_roughed;
 mod part_off;
 mod part_off_cut;
+mod cut_through;
 mod sheet;
 mod from_version_24;
 mod bar;

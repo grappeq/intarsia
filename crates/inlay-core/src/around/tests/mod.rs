@@ -15,6 +15,7 @@ mod order;
 pub(crate) mod part;
 mod run;
 pub(crate) mod slow;
+mod thin;
 mod wrong_hand;
 mod wrong_place;
 mod wrong_radius;

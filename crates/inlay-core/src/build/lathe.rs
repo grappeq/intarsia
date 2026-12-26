@@ -18,8 +18,8 @@ use self::rough::Rough;
 use super::turned_path::{thousandth_up, Slowest};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, up, Lathe, OnTheAxis, SAME_PLACE};
-use super::{num, Built};
-use crate::axis::{far_end_held, too_near_an_end};
+use super::{num, Built, Means};
+use crate::axis::too_near_an_end;
 use crate::lathe::{beside_the_axis, round_along, FlatMill};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project, Task};
@@ -101,27 +101,6 @@ fn at_the_end(to: f64, end: f64) -> bool {
     end - to < SAME_PLACE
 }
 
-/// Where along the bar step `index` means to cut it down to the axis: from the
-/// far end of a lathe profile's part on, where nothing holds the bar there and
-/// the stretch goes to it. It is said without the part's triangles: of a part
-/// turned off the square from the end of the box round its box, which is
-/// further out than its own end. And in the slot of a parting off right through
-/// ([`parting::down_to_the_axis`]). The stretch is of the mill's middle, from one
-/// place to another. None for every other step.
-pub(crate) fn down_to_the_axis(project: &Project, index: usize) -> Option<[f64; 2]> {
-    let task = &project.steps.get(index)?.task;
-    let id = task.turned_part()?;
-    let placed = project.design.as_ref()?.models.iter().find(|placed| placed.id == id)?;
-    let [low, _, high, _] = placed.bounds();
-    let task = match task {
-        Task::Lathe(task) => task,
-        Task::PartOff(task) => return parting::down_to_the_axis(project, task, low),
-        _ => return None,
-    };
-    let to_the_end = task.to.is_none_or(|to| at_the_end(low + to, high));
-    (to_the_end && !far_end_held(project)).then_some([high, f64::INFINITY])
-}
-
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
 /// cut.
 pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis) -> Result<Built, Vec<String>> {
@@ -171,6 +150,8 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     if used.is_empty() {
         return Err(vec!["There is nothing to turn: the bar is no thicker than the part over the stretch.".to_string()]);
     }
+    // Past the part's own end at a free one, not that of the box round its box.
+    let means = Means { to_the_axis: limits.free.map(|end| [end, f64::INFINITY]), through: None, neck: limits.neck };
     let (moves, slowest) = path.finish();
     notes.extend(slowest.as_ref().map(slowest_said));
     let widest = tools.iter().map(|tool| tool.diameter).fold(0.0, f64::max);
@@ -180,13 +161,14 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     let left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
     warnings.extend(standing::said(&left_standing, tools.len()));
     warnings.extend(standing::sticks_out(project, &placed.name, &left, stretch[1]));
-    turned.built(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None })
+    turned.built(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means })
 }
 
 /// The slowest cut in words.
 pub(super) fn slowest_said(slowest: &Slowest) -> String {
     let share = num((slowest.share * 1000.0).round() / 10.0);
-    format!("The slowest cut passes \"{}\" at {} mm/min, {share} % of its feed of {}.", slowest.tool, num(slowest.speed.round()), num(slowest.feed))
+    let but = if slowest.but_the_axis { "But for those next to the axis, the" } else { "The" };
+    format!("{but} slowest cut passes \"{}\" at {} mm/min, {share} % of its feed of {}.", slowest.tool, num(slowest.speed.round()), num(slowest.feed))
 }
 
 /// Where the part reaches the furthest out of the bar over the stretch, in

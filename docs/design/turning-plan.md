@@ -764,7 +764,8 @@ part takes more than an hour and a quarter**, and nearly all of it is the axis's
 - **8a asks it of the tip, and only with the tool over the axis.** With the rim over the axis a
   rounding to a thousandth puts the mill just off it, and the question would be missed. So it is
   asked of the stock too: a place along the bar with material on both sides of it, left
-  thinner than 0.1 mm across, is cut through.
+  thinner than 0.1 mm across, is cut through. How that is taken from the lines from the axis,
+  and what it misses, is under "The checks of a bar cut through as built".
 - **A neck thinner than was asked** is the same question with the neck's size.
 - **The piece cut free** is not followed: the round stock keeps it where it was. The step says
   that it is free.
@@ -779,7 +780,7 @@ part takes more than an hour and a quarter**, and nearly all of it is the axis's
 | The firmware line | **Taken**: a file with `G92.4 A0 S0` in it says in its header and before a run that it needs the community firmware 2.2.0c or later. Read from the file's text. The owner's 2.3.1c is later |
 | The round stock in 3D | **Taken, after its mockup** |
 | Material left over the part, seen round | **Taken**: beside what the mills cannot reach, by the round stock less the part's lines. Under a flat of the part it is not a fault, and is said as left for other steps |
-| Stick-out and `in_the_bar` | **Taken**: looked at in 8b-5. A tester's inference, and first a test |
+| Stick-out and `in_the_bar` | **Done in 8b-5b**: tested, and nothing was wrong with either. See "The checks of a bar cut through as built" |
 | How long the simulation takes | **Taken**: 390 turns is eight times what 8a timed. By 8a's 68 ms a turn, on a 20 mm bar with a 6 mm mill, that is about 27 s natively. Measured first, in the page too |
 | `misturned` with no angle; `build/pocket.rs`; arcs in a stretch that turns; `InFile::zero` | **Minded**: both steps are laid with Y and Z on the axis (0 across, 0 high), hold no arc, and go through none of the pocket's code |
 | The feed's length leaves out the hand of turning | **Left**: only the slide onto the axis moves in Y while the bar turns, 1.6 mm on a way of 25 |
@@ -859,7 +860,8 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 refuses them (`build/turning_tasks.rs`, `build/lathe.rs`, `build/part_off.rs`). 8b-3, the
 profile roughed (`build/lathe/`, `build/turned_path.rs`, `build/turning_file.rs`). 8b-4, the
 profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, parting off
-(`build/lathe/parting.rs`, `build/part_off.rs`).
+(`build/lathe/parting.rs`, `build/part_off.rs`). 8b-5b, the checks of a bar cut through
+(`build/means.rs`, `around/thin.rs`, `timeline/cut_through.rs`).
 
 **The roughing as built** says these where the plan was silent or was wrong:
 
@@ -874,8 +876,8 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
 - **A passage up a wall** is made with the bar standing, after a turn at the wall's foot.
 - **The last roughing pass** leaves ridges of half the allowance at the most, or the step's own
   ridge where that is more.
-- **To the axis** is handed over already (`build::down_to_the_axis`): from the far end of the box
-  round the part on. A free end only, with the stretch going to it. The rest of 8b-5's checks are open.
+- **To the axis** is handed over (`Built::means`): from the part's own far end on, also where the
+  part is turned off the square. A free end only, with the stretch going to it.
 - **The slowest cut** is a number of the built step (`Built::slowest`) and a line in its notes.
 - **The test part**: 319 turns and 65 minutes with 12 mm of waste past its end, 21 of them there.
   Built in 1.4 s and cut from the round stock in 8.5 s on cells of 0.1 mm, natively, on a busy
@@ -891,6 +893,9 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
   nothing stands under the middle: its edge cuts, on the slide and along a slope.
 - **The middle goes along a slope** where the rim cannot hold the ridge or would need a shorter way a
   turn than the middle does. At the tip of a dome of 5.5 with a mill of 3.175 that is the last 0.2 mm.
+- **From the foot of a slope the middle goes 0.35 mm up it.** The rim comes to the foot in less than
+  a turn and left a strip of up to 0.1 mm on part of the way round. A slope steeper than 5 in 1 beside
+  the foot counts as a wall.
 - **The slide**: one turn onto the axis, one there, and back with the bar standing, as nothing is cut
   on the way back. It is made at the foot of a wall and of a slope that rises from a level stretch, on
   the face of a flat free end, where a button would stay, and at the ends of a stretch inside the part.
@@ -906,11 +911,11 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
 - **A bar that sticks out**: from each place past the jaws to the end of the stretch, against how
   thick the bar is there once the step is done. Over five times is said, at the worst place, for a
   free end alone.
-- **The test part**: 466 turns and 95 minutes, 147 of the turns the finish's. Built in 2.5 s and cut
+- **The test part**: 466 turns and 95 minutes, 147 of the turns the finish's; four turns more since 8b-5b. Built in 2.5 s and cut
   from the round stock in 7.4 s, unoptimised, on a busy machine.
-- **The slowest cut** is now nearly always that at a dome's tip or an end face, next to the axis: its
-  line says 1 mm/min and little that is of use. **To change in 8b-5b**: cuts of material nearer the
-  axis than the mill's radius are left out of it.
+- **The slowest cut** leaves out cuts whose furthest material is nearer the axis than the mill's
+  radius, unless there is no other: those at a dome's tip or an end face passed 1 mm/min, which is of
+  no use. Where a slower one was left out the line says "But for those next to the axis".
 
 **Parting off as built** says these:
 
@@ -924,25 +929,52 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
   turn, and the slide onto the axis. The face stands at its X or up to 0.001 mm short of it.
 - **The neck** is as low as the mill goes. Where a rounded end comes to the neck's radius the neck
   begins, so the point of the end stays inside the neck and is freed when it is sawn: the part is
-  cut nowhere. Beside the neck, over 0.4 mm of a slope, up to 0.1 mm may stand.
+  cut nowhere. A slope beside the neck is finished as any other, within 0.03 mm.
 - **Right through** the same is done with 1 mm across left round the axis. Then the mill goes to the
   axis with its middle over it, a turn or more for each depth of the row, along the point of a
   rounded end where there is one. It ends beside the end face, at 0.001 mm of the axis: 0.002 mm
   across is through. In this last depth the mill's middle does cut: with the rim, a needle would
   stay on the part that is free already.
-- **To the axis** is a stretch with two ends (`build::down_to_the_axis`, `around::run_meaning`),
+- **To the axis** is a stretch with two ends (`Built::means`, `around::run_meaning`),
   asked of the mill's middle: from its place at the far side of the slot to that beside the part.
-  8b-5b still has it from the part's own end where the part is turned off the square.
 - **How the part hangs** is `Built::parted` (`parted` for the page): the part, how thick its neck
   is, 0 where it is free, and where along the bar from its end in the chuck. In words it is among
   the lines before a run.
 - **A neck that joins nothing** is asked just inside the part, where the neck meets it: refused where
   under a hundredth of its section is the part's. Under nine tenths it is built, and says over how
   many mm² it joins: a bore a little narrower than the neck, or an end thinner than it.
-- **A neck thicker than the stem** a profile above it left does not come out as thick as it was asked. That
-  is for 8b-5b, by the stock.
+- **A neck thicker than the stem** a profile above it left is refused, with how thick it can be. So the
+  file of a parting off hangs on the profiles of its part above it, and they are in the key it is kept
+  by: before 8b-5b an old file could be given after such a profile was changed.
 - **The test part**, in a bar of 14 mm with a mill of 3.175: 59 turns and 13 minutes with a neck of 2, 67
   turns and 15 minutes right through.
+
+**The checks of a bar cut through as built** say these:
+
+- **When it is asked**: after every step of a list laid from the axis, flats too, of the places along
+  the bar that the step's tools came over. A place that was cut through before the step is not said again.
+- **How thick the bar is across its thinnest** at a place along it: the ends of the lines from the axis
+  are taken as points, and the least distance between two parallel jaws that hold them all is the
+  thickness. Where a flat view of the bar at an angle has been cut, how high the bar stands as it lies
+  there counts too: it finds a leaf left beside the axis, which the lines hold as full to the axis.
+- **What it misses**: a thin place beside the axis that no one view shows whole; two thick
+  sides joined by a thin web, which the jaws hold as thick; a thin place shorter along the bar than a
+  cell. **What is said thin is thin**: a line never stands lower than the bar. Only a sharp edge between
+  two lines is lost, a hundredth or two on cells of 0.1 mm.
+- **Where it is meant**: in the slot of a parting off right through. Past a free end nothing needs to be
+  meant: what is turned away to the bar's end has nothing past it, and a rest left there is an error.
+- **A neck** is asked of the step that leaves it, over all of its length, and after each step below that
+  comes over it: thinner than asked by more than 0.01 mm is an error, `thin-neck`, with both numbers.
+  The stock stands no thinner than the bar on any cells, so its cells are no part of the 0.01.
+- **It costs** mostly 10 to 200 ms a step, 0.6 s at the most seen, natively with other tests running, where the
+  cut itself takes seconds.
+- **The least a tool sticks out** was right already: a cut that turns asks it of the round stock, the
+  corners of a square bar with it, and a flat after a profile asks it of the bar as turned. The joined
+  file takes the most of them.
+- **`in_the_bar` asks a flat at a slant of the bar uncut.** Its underside is lower than what a profile
+  leaves, so it can miss a cut through the turned bar, which the check above then says where nothing
+  thicker than 0.1 mm stays across. A hole or a pocket through a turned bar that leaves material beside
+  it is not said by either. That is read from the code, not tested.
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.

@@ -196,7 +196,7 @@ pub fn key(project: &Project, index: usize) -> String {
     if unbuilt::refusal(project, index).is_some() {
         return turned;
     }
-    turned + &at_slant::key(project, index) + &crate::locate::key(project, index)
+    turned + &at_slant::key(project, index) + &crate::locate::key(project, index) + &crate::build::turning_key(project, index)
 }
 
 /// The word the file of step `index` is kept by in the timeline's cache,

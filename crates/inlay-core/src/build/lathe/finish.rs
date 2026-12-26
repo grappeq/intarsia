@@ -34,6 +34,10 @@ const SLOPE: f64 = 0.5;
 /// much it is to.
 const BESIDE: f64 = 0.1;
 const RISES: f64 = 0.004;
+/// How far up a slope from its foot the middle goes over it, mm, and how much a wall
+/// rises at the least for its way.
+const FOOT: f64 = 0.35;
+const STEEP: f64 = 5.0;
 /// Stretches nearer than this are gone over as one, mm.
 const NEAR: f64 = 0.3;
 /// A slope is cut in two until its ends are no further apart in height, mm, where
@@ -118,6 +122,9 @@ impl Finish<'_> {
             over.into_iter().filter(|a| mine.iter().any(|b| a[0] <= b[1] && b[0] <= a[1])).collect()
         };
         let mut feet: Vec<[f64; 2]> = still(&then, SKIN).iter().flat_map(|stretch| self.feet(&on_axis, *stretch)).collect();
+        // Up a slope from its foot the middle goes on: the rim comes to the foot in less
+        // than a turn, and leaves a strip on the slope that is not in `then`.
+        middle.extend(feet.iter().flat_map(|foot| self.up_the_slopes(&on_axis, *foot)));
         feet.retain(|[x, _]| !middle.iter().any(|[a, b]| (*a..=*b).contains(x)));
         for [x, height] in &feet {
             then = axis.left_along(&Heights::level(*x, *x, *height), &then);
@@ -202,6 +209,16 @@ impl Finish<'_> {
             }
         }
         found.into_iter().map(|(at, _)| at).collect()
+    }
+
+    /// The first of each slope that rises beside a foot, no wall, along `way`.
+    fn up_the_slopes(&self, way: &Heights, [x, height]: [f64; 2]) -> Vec<[f64; 2]> {
+        let to = [x - FOOT, x + FOOT].map(|to| to.clamp(self.middles[0], self.middles[1]));
+        let slopes = to.into_iter().filter(|to| {
+            let rise = way.at(x + (to - x).signum() * BESIDE).map_or(0.0, |high| high - height);
+            (to - x).abs() > BESIDE && rise > BESIDE * SLOPE.to_radians() && rise < BESIDE * STEEP
+        });
+        slopes.map(|to| [x.min(to), x.max(to)]).collect()
     }
 
     /// Where along `way`, that of the middle over the axis, the slope is one that

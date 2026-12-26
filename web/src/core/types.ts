@@ -1681,8 +1681,8 @@ export interface EdgePlan {
 }
 
 /** What the simulation found wrong in a file: the line it is at, what it says, and of what kind. */
-/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. `turning`: a cut made while the 4th axis turns was given to a flat stock, a fault of the app's own. `to-axis`: a tool goes to the axis or past it, the bar cut through. */
-export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in" | "locator" | "turning" | "to-axis";
+/** `not-flat`: material stands above the face a turn puts down, said on the turn (line 0). `glued-in`: a cut from one side reaches a piece glued in from another. `turning`: a cut made while the 4th axis turns was given to a flat stock, a fault of the app's own. `to-axis`: a tool goes to the axis or past it, or a step leaves the bar cut through. `thin-neck`: a neck on a bar that turns stands thinner than it was asked for. */
+export type ProblemKind = "rapid" | "bottom" | "flutes" | "shank" | "no-tool" | "stick-out" | "not-flat" | "glued-in" | "locator" | "turning" | "to-axis" | "thin-neck";
 
 /** Where a rapid move went through material: its two ends, mm from the board's lower-left corner and below its top face (z up, 0 at the top). */
 export interface RapidAt {

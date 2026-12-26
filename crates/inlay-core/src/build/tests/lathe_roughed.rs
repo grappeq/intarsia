@@ -71,8 +71,7 @@ pub(super) fn round_bar(cell: f64) -> Around {
 /// The bar cut with `moves`, on cells of `cell` mm.
 pub(super) fn cut(p: &Project, built: &Built, moves: &[RoundMove], mut stock: Around) -> (Around, Vec<SimProblem>) {
     let tools: HashMap<u32, Tool> = built.program.tools.iter().map(|t| (t.number, t.tool.clone())).collect();
-    let index = p.steps.iter().position(|step| step.task.cuts_while_turning()).unwrap();
-    let ran = crate::around::run_meaning(&mut stock.cutting(), moves, &tools, module_of(p).turn_rate, None, down_to_the_axis(p, index));
+    let ran = crate::around::run_meaning(&mut stock.cutting(), moves, &tools, module_of(p).turn_rate, None, built.means.to_the_axis);
     (stock, ran.problems)
 }
 
@@ -293,7 +292,7 @@ fn the_bar_turns_within_the_axis_and_the_row() {
         }
         let slowest = file.slowest.unwrap();
         assert!(slowest > 0.0 && slowest <= 1.0 + 1e-9, "{slowest}");
-        let said = file.notes.iter().find(|note| note.starts_with("The slowest cut passes")).unwrap();
+        let said = file.notes.iter().find(|note| note.contains(" slowest cut passes ")).unwrap();
         assert!(said.contains(&format!("{} % of its feed of {feed}.", num((slowest * 1000.0).round() / 10.0))), "{said}");
     }
 }
@@ -353,7 +352,7 @@ fn a_held_far_end_keeps_its_neck() {
         let moves = moves_of(&scene.p, &file, 1);
         let lowest = moves.iter().map(|m| m.stroke.to[2]).fold(f64::INFINITY, f64::min);
         assert!((lowest - neck / 2.0).abs() < 0.0011, "{lowest}");
-        assert_eq!(down_to_the_axis(&scene.p, 0), None);
+        assert_eq!(file.means.to_the_axis, None);
         let (stock, problems) = cut_as_built(&scene, &file, CELL);
         assert_eq!(problems, []);
         let [most, least] = stands(&stock, LOW + 60.0, LOW + 60.7);
@@ -398,8 +397,8 @@ fn another_part_in_the_way_refuses_the_step() {
 #[test]
 fn the_axis_is_reached_past_the_free_end_alone() {
     let scene = test_scene(Far::Free, |_| ());
-    assert_eq!(down_to_the_axis(&scene.p, 0), Some([LOW + 58.0, f64::INFINITY]));
     let file = built(&scene, "x");
+    assert_eq!(file.means, Means { to_the_axis: Some([LOW + 58.0, f64::INFINITY]), ..Means::default() });
     let mut moves = moves_of(&scene.p, &file, 1);
     assert!(moves.iter().filter(|m| m.stroke.to[2] < 1e-9).all(|m| m.stroke.to[0].min(m.stroke.from[0]) > LOW + 58.0));
     assert!(moves.iter().any(|m| m.stroke.to[2] < 1e-9));
@@ -412,9 +411,8 @@ fn the_axis_is_reached_past_the_free_end_alone() {
     };
     assert_eq!((found(None), found(Some([LOW + 58.0, f64::INFINITY])), found(Some([BAR[0] + 0.1, f64::INFINITY]))), (1, 0, 1));
     for (step, far) in [(lathe("x", |task| task.to = Some(57.0)), Far::Free), (lathe("x", |_| ()), Far::Tailstock), (part_off("x", |_| ()), Far::Free)] {
-        assert_eq!(down_to_the_axis(&scene_of(&turned(&test_part(), 36), far, step).p, 0), None);
+        assert_eq!(whole(&scene_of(&turned(&test_part(), 36), far, step), "x").means.to_the_axis, None);
     }
-    assert_eq!(down_to_the_axis(&scene.p, 1), None);
 }
 
 /// From one place to another of the part, and no edge past either.

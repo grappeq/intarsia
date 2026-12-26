@@ -257,7 +257,7 @@ impl Workpiece {
     /// The first stock of a list with a slant, of the bar `section`, `size`
     /// large as it first lies: laid from the axis, with its underside from the
     /// start.
-    pub(super) fn first_by_angle(section: Shape, size: [f64; 3], cell: f64, parts: bool, stride: usize) -> Workpiece {
+    pub(crate) fn first_by_angle(section: Shape, size: [f64; 3], cell: f64, parts: bool, stride: usize) -> Workpiece {
         let by = ByAngle::first(section, size, cell);
         let empty = HeightMap::on(cell, 0, 0);
         let mut stock = Workpiece { map: empty, owner: Vec::new(), cut_by: Vec::new(), bodies: Vec::new(), aside: None };

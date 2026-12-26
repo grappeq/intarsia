@@ -31,6 +31,7 @@ pub(super) struct Made {
     pub(super) notes: Vec<String>,
     pub(super) left_standing: Vec<LeftStanding>,
     pub(super) parted: Option<Parted>,
+    pub(super) means: Means,
 }
 
 impl<'a> Turned<'a> {
@@ -145,6 +146,7 @@ impl<'a> Turned<'a> {
             left_standing: made.left_standing,
             parted: made.parted.into_iter().collect(),
             slowest: made.slowest.map(|slowest| slowest.share),
+            means: made.means,
             stick_out,
             thick_from: Vec::new(),
             on_axis,

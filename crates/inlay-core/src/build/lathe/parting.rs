@@ -21,12 +21,12 @@
 use super::super::part_off::SLOT;
 use super::super::turned_path::{thousandth_up, TurnedPath};
 use super::super::turning_tasks::{OnTheAxis, PartOff, SAME_PLACE};
+use super::super::{num, Means, Neck};
 use super::along::Along;
 use super::finish::Finish;
 use super::limits::{comes_to, stem, Limits, FAR};
 use super::rough::{joined, Rough, BEFORE, SKIN};
 use super::standing::{left_standing, LeftStanding};
-use crate::axis::far_end_held;
 use crate::lathe::{FlatMill, Heights, Outline};
 use crate::project::{PlacedModel, Project, Task};
 use crate::tools::{CuttingSettings, Tool};
@@ -40,6 +40,8 @@ const RIDGE: f64 = 0.02;
 /// How far round the axis the bar is left for the last depth of a cut right through,
 /// mm: as little as still turns the part, as the mill's middle cuts there.
 const LAST: f64 = 0.5;
+/// Thinner across than this the bar is cut through, mm.
+pub(crate) const THROUGH: f64 = 0.1;
 
 /// The slot of a part whose low end is at `low`: where the mill's middle stands at
 /// its two places, the further one first. No edge is past the slot or in the part by
@@ -49,24 +51,49 @@ fn places(low: f64, diameter: f64) -> [f64; 2] {
     [thousandth_up(low - SLOT * diameter + radius), -thousandth_up(radius - low)]
 }
 
-/// Where along the bar a cut right through means to go to the axis: with the
-/// mill's middle in the slot. None with a neck, or with nothing to hold the part.
-pub(super) fn down_to_the_axis(project: &Project, task: &PartOff, low: f64) -> Option<[f64; 2]> {
-    let mill = project.tools.iter().find(|tool| Some(&tool.id) == task.tool_id.as_ref())?;
+/// What the step means to do to the bar: a cut right through goes to the axis with the
+/// mill's middle in the slot, and cuts the bar in two there and over what of the part's
+/// own point is as thin as nothing; every other leaves the neck.
+pub(in super::super) fn means(task: &PartOff, part: &OnTheAxis, mill: &Tool) -> Means {
+    let low = part.ends[0];
     let [far, near] = places(low, mill.diameter);
-    (task.neck == 0.0 && far_end_held(project)).then_some([far - SAME_PLACE, near + SAME_PLACE])
+    let slot = low - SLOT * mill.diameter;
+    if task.neck > 0.0 {
+        return Means { neck: Some(Neck { from: slot, to: meets(part, task.neck), across: task.neck }), ..Means::default() };
+    }
+    Means { to_the_axis: Some([far - SAME_PLACE, near + SAME_PLACE]), through: Some([slot, meets(part, THROUGH)]), neck: None }
+}
+
+/// The stems that the lathe profiles above step `index` leave at the low end of `part`,
+/// each by the name of its step: [`stem`], and how thick it is across.
+fn stems<'a>(project: &'a Project, index: usize, task: &'a PartOff, part: &'a OnTheAxis) -> impl Iterator<Item = (&'a str, [f64; 2])> {
+    let width = |id: &String| project.tools.iter().find(|tool| tool.id == *id).map_or(0.0, |tool| tool.diameter);
+    project.steps[..index].iter().filter(|above| !project.is_suppressed(above)).filter_map(move |above| match &above.task {
+        Task::Lathe(lathe) if lathe.model == task.model && lathe.from.unwrap_or(0.0) < SAME_PLACE => {
+            let [to, radius] = stem(part, lathe.neck, lathe.clearing_tool_ids.iter().map(width).fold(0.0, f64::max));
+            Some((above.name.as_str(), [to, 2.0 * radius]))
+        }
+        _ => None,
+    })
+}
+
+/// Why the neck cannot be as thick as asked: a lathe profile above leaves the bar
+/// thinner there. In words.
+pub(in super::super) fn thinner_already(project: &Project, index: usize, task: &PartOff, part: &OnTheAxis) -> Option<String> {
+    let (name, [_, thick]) = stems(project, index, task, part).reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
+    (task.neck > thick + SAME_PLACE).then(|| {
+        // To a hundredth, down: as thick can be left.
+        let most = num((thick * 100.0 + 1e-6).floor() / 100.0);
+        format!("A neck of {} mm cannot be left: \"{name}\" above turns the bar down to {most} mm beside the part's low end. Leave a neck of {most} mm or less.", num(task.neck))
+    })
 }
 
 /// How far along the bar step `index` finishes the low end of `part` with `mill`: as
 /// far as the stem reaches that a profile above it left there, or one with this mill
 /// would. The part's end itself where no stem reaches over it.
 pub(in super::super) fn finishes_to(project: &Project, index: usize, task: &PartOff, part: &OnTheAxis, mill: &Tool) -> f64 {
-    let width = |id: &String| project.tools.iter().find(|tool| tool.id == *id).map_or(0.0, |tool| tool.diameter);
-    let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above)).filter_map(|above| match &above.task {
-        Task::Lathe(lathe) if lathe.model == task.model && lathe.from.unwrap_or(0.0) < SAME_PLACE => Some([lathe.neck, lathe.clearing_tool_ids.iter().map(width).fold(0.0, f64::max)]),
-        _ => None,
-    });
-    above.chain([[task.neck, mill.diameter]]).map(|[neck, widest]| stem(part, neck, widest)[0]).fold(part.ends[0], f64::max)
+    let own = stem(part, task.neck, mill.diameter)[0];
+    stems(project, index, task, part).map(|(_, [to, _])| to).chain([own]).fold(part.ends[0], f64::max)
 }
 
 /// Where along the bar a neck `across` wide meets the part.
@@ -121,6 +148,7 @@ impl Parting<'_> {
             long: self.long,
             middles: vec![[near, top]],
             free: None,
+            neck: None,
             said: Vec::new(),
         };
         let ridge = RIDGE.max(kept / 2.0);
