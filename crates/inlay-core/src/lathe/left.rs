@@ -107,7 +107,9 @@ pub fn left_over(part: &Outline, left: &Outline) -> Vec<LeftOver> {
     places.sort_by(f64::total_cmp);
     places.dedup();
     let mut found: Vec<LeftOver> = Vec::new();
-    for w in places.windows(2) {
+    // The ends of a wall and of a cut beside it may differ by the last digit. What
+    // lies between them is no place, and says nothing of how much is left.
+    for w in places.windows(2).filter(|w| w[1] - w[0] > TOUCH) {
         let over = |x: f64, after: bool| {
             let [a, b] = [left, part].map(|o| super::chain::beside(o.points(), x).map_or(0.0, |(p, q)| if after { q } else { p }));
             a - b - OVER

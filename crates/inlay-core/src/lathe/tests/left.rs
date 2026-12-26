@@ -93,3 +93,12 @@ fn past_a_free_end_nothing_is_left() {
     let left = what_is_left(&part, &Outline::bar(0.0, 70.0, 7.0), &[pass(R, R, 40.0, 72.0)]);
     assert!(left.at(65.0) < 1e-3, "{}", left.at(65.0));
 }
+
+/// A cut ends at a wall but for the last digit: what lies between them is not left.
+#[test]
+fn a_wall_the_last_digit_beside_a_cut_leaves_nothing() {
+    let part = Outline::bar(0.0, 10.0, 6.0).with(&Outline::bar(10.0, 20.0, 4.0));
+    let left = Outline::bar(0.0, 10.0 + 4e-15, 6.0).with(&Outline::bar(10.0, 12.0, 4.06)).with(&Outline::bar(12.0, 20.0, 4.0));
+    let over = left_over(&part, &left);
+    assert!(over.len() == 1 && (over[0].deep - 0.06).abs() < 1e-9 && (over[0].wide() - 2.0).abs() < 1e-6, "{over:?}");
+}

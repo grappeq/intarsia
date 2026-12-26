@@ -171,3 +171,12 @@ fn a_shoulder_grown_is_a_shoulder_further_out() {
         assert!((p[0] - q[0]).abs() < 1e-9 && (p[1] - q[1]).abs() < 1e-9, "{p:?} is not {q:?}");
     }
 }
+
+#[test]
+fn an_outline_between_two_places_is_another_outside_them() {
+    let [part, other] = [[[0.0, 2.0], [20.0, 6.0]], [[-3.0, 1.0], [30.0, 1.0]]].map(|profile| Outline::of(&turned(&profile, 32)));
+    let mixed = part.between(5.0, 12.5, &other);
+    for (x, radius) in [(-2.0, 1.0), (4.9, 1.0), (5.0, 3.0), (10.0, 4.0), (12.5, 4.5), (12.6, 1.0), (29.0, 1.0), (31.0, 0.0)] {
+        assert!((mixed.at(x) - radius).abs() < 1e-6, "{x}: {}", mixed.at(x));
+    }
+}

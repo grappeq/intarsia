@@ -855,7 +855,8 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 
 **Built**: 8b-1 in `6e5e03a9`, the module `lathe/`. 8b-2, the two steps in the project and what
 refuses them (`build/turning_tasks.rs`, `build/lathe.rs`, `build/part_off.rs`). 8b-3, the
-profile roughed (`build/lathe/`, `build/turned_path.rs`, `build/turning_file.rs`).
+profile roughed (`build/lathe/`, `build/turned_path.rs`, `build/turning_file.rs`). 8b-4, the
+profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`).
 
 **The roughing as built** says these where the plan was silent or was wrong:
 
@@ -876,6 +877,36 @@ profile roughed (`build/lathe/`, `build/turned_path.rs`, `build/turning_file.rs`
 - **The test part**: 319 turns and 65 minutes with 12 mm of waste past its end, 21 of them there.
   Built in 1.4 s and cut from the round stock in 8.5 s on cells of 0.1 mm, natively, on a busy
   machine.
+
+**The finish as built** says these:
+
+- **Which mill finishes what**: each mill roughs and finishes before the next is put in, so none is
+  put in twice. The first finishes the whole outline. A later one goes only where over 0.05 mm
+  is left, and there it leaves no more than the first does elsewhere.
+- **The rim over the axis goes over all of it first**, also where the middle is to come after it. With
+  its middle over the axis a mill may never go lower than with its rim, so where the rim has been
+  nothing stands under the middle: its edge cuts, on the slide and along a slope.
+- **The middle goes along a slope** where the rim cannot hold the ridge or would need a shorter way a
+  turn than the middle does. At the tip of a dome of 5.5 with a mill of 3.175 that is the last 0.2 mm.
+- **The slide**: one turn onto the axis, one there, and back with the bar standing, as nothing is cut
+  on the way back. It is made at the foot of a wall and of a slope that rises from a level stretch, on
+  the face of a flat free end, where a button would stay, and at the ends of a stretch inside the part.
+- **On a cylinder** the way a turn is the row's stepover, or as much less as keeps the ridge under
+  0.01 mm.
+- **With its middle over the axis the tip goes to 0.001 mm of it**, not to 0: at the axis itself a turn
+  is no way at all, and the file could say no speed for it.
+- **At the part's low end** nothing is squared: a flat face there is not reached at all, as the mill
+  goes past it by its radius at the most. Parting off cuts it.
+- **What stays** is `Built::left_standing` (`leftStanding` for the page): from, to and how deep, in mm
+  from the part's low end, and whether it is a groove. In words the four deepest, and the rest
+  counted. A foot of a wall that a slope rises away from is a "Corner".
+- **A bar that sticks out**: from each place past the jaws to the end of the stretch, against how
+  thick the bar is there once the step is done. Over five times is said, at the worst place, for a
+  free end alone.
+- **The test part**: 466 turns and 95 minutes, 147 of the turns the finish's. Built in 2.5 s and cut
+  from the round stock in 7.4 s, unoptimised, on a busy machine.
+- **The slowest cut** is now nearly always that at a dome's tip or an end face, next to the axis: its
+  line says 1 mm/min and little that is of use.
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.

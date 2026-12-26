@@ -99,9 +99,11 @@ impl Scene {
     }
 
     /// Why step `id` gives no file, the lines of it; of a step that gives one what
-    /// it warns of, which for a lathe profile begins with [`LATHE_ROUGHED`].
+    /// it warns of, but for what the mills leave on the part and how far the bar
+    /// sticks out: `lathe_finished` asks after those.
     pub(super) fn why(&self, id: &str) -> Vec<String> {
-        build_listed(&self.p, id, Part::Pocket, None, None, &self.parts).map_or_else(|why| why, |built| built.warnings)
+        let of_the_finish = |line: &String| ["Groove at ", "Corner at ", "One more place "].iter().any(|start| line.starts_with(start)) || line.contains(" sticks out ");
+        build_listed(&self.p, id, Part::Pocket, None, None, &self.parts).map_or_else(|why| why, |built| built.warnings.into_iter().filter(|line| !of_the_finish(line)).collect())
     }
 }
 
@@ -127,7 +129,8 @@ pub(super) fn to(id: &str, degrees: f64) -> Step {
     step(id, Vec::new(), Task::Turn(Turn::to(degrees).unwrap()))
 }
 
-pub(super) const LATHE_ROUGHED: &str = "Only the roughing of a lathe profile is built: 0.2 mm is left on the part for a finish that is not cut yet.";
+/// What is said of a step that is refused nothing.
+pub(super) const NOTHING: [&str; 0] = [];
 pub(super) const PART_OFF_NOT_BUILT: &str = "Parting off is not built yet: this step gives no file.";
 
 /// Both kinds, each with every field said and with none that can be left out.
@@ -295,7 +298,7 @@ fn the_part_is_asked_for_and_its_lack_is_said() {
         let t = timeline_given(&scene.p, &mut cache, None, &scene.parts).unwrap();
         if matches!(scene.p.steps[0].task, Task::Lathe(_)) {
             assert_eq!(t.steps[0].errors, [""; 0]);
-            assert!(t.files[0].built.as_ref().unwrap().warnings.iter().any(|w| w.contains(LATHE_ROUGHED)));
+            assert!(t.files[0].built.is_some());
         } else {
             assert_eq!(t.steps[0].errors, [PART_OFF_NOT_BUILT]);
         }
@@ -354,11 +357,11 @@ fn a_part_is_not_cut_after_its_parting_off() {
     // Above it, and with the parting off suppressed, it is cut as ever.
     // Not as far as its far end, where the neck would come too near the other part.
     let mut above = two(vec![lathe("x", |task| task.to = Some(50.0)), part_off("off", |_| ())]);
-    assert_eq!(above.why("x"), [LATHE_ROUGHED]);
+    assert_eq!(above.why("x"), NOTHING);
     above.p.steps.reverse();
     assert!(above.why("x").join(" ").contains(late));
     above.p.steps[0].suppressed = true;
-    assert_eq!(above.why("x"), [LATHE_ROUGHED]);
+    assert_eq!(above.why("x"), NOTHING);
 }
 
 /// A shape beside the part is cut after it, and one whose contour's mill

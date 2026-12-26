@@ -15,7 +15,7 @@
 
 use std::collections::HashSet;
 
-use super::chain::{envelope, joined, pieces, steps, values, At, Which};
+use super::chain::{along, envelope, joined, pieces, steps, values, At, Which};
 use crate::model::Triangle;
 use crate::toolpath::P3;
 
@@ -130,6 +130,18 @@ impl Outline {
     /// The further out of the two at each place.
     pub fn with(&self, other: &Outline) -> Outline {
         let lines: Vec<[At; 2]> = pieces(&self.points).chain(pieces(&other.points)).filter(|[a, b]| a[1] > 0.0 || b[1] > 0.0).collect();
+        Outline::of_lines(&lines)
+    }
+
+    /// Itself from one place to another, and `other` before and after that.
+    pub fn between(&self, from: f64, to: f64, other: &Outline) -> Outline {
+        let cut = |outline: &Outline, from: f64, to: f64| -> Vec<[At; 2]> {
+            let within = pieces(&outline.points).map(|line| [line[0][0].max(from), line[1][0].min(to)].map(|x| [x, along(&line, x)]));
+            within.filter(|[a, b]| b[0] > a[0] && (a[1] > 0.0 || b[1] > 0.0)).collect()
+        };
+        let mut lines = cut(other, f64::NEG_INFINITY, from);
+        lines.extend(cut(self, from, to));
+        lines.extend(cut(other, to, f64::INFINITY));
         Outline::of_lines(&lines)
     }
 

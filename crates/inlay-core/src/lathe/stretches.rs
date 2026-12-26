@@ -21,6 +21,11 @@ impl Heights {
         Heights { points }
     }
 
+    /// Through points in order along the bar.
+    pub fn along(points: Vec<[f64; 2]>) -> Heights {
+        Heights { points }
+    }
+
     /// The part of the way from one place to another, both on it. At an upright
     /// step at either end it begins at the lower height.
     pub fn between(&self, from: f64, to: f64) -> Heights {

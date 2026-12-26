@@ -78,6 +78,7 @@ pub use self::turning_tasks::{Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
 pub(crate) use self::turning_tasks::refusal as turning_refusal;
 mod lathe;
 pub(crate) use self::lathe::down_to_the_axis;
+pub use self::lathe::LeftStanding;
 mod part_off;
 mod turned_path;
 mod turning_file;
@@ -222,6 +223,10 @@ pub struct Built {
     /// Material the file expects to be gone before it runs.
     #[serde(skip)]
     pub gone: Option<Gone>,
+    /// Of a lathe profile: the places of the part's outline that no mill of the step
+    /// cuts down to it, in order along the part. Of a joined file, all its parts'.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_standing: Vec<LeftStanding>,
     /// Of a step that turns the bar in its cuts: how fast the material goes
     /// that is furthest out in its slowest cut, as a share of its row's feed. The
     /// 4th axis turns so fast and no faster, and it goes down no faster than the
@@ -1475,6 +1480,7 @@ pub(crate) fn build_lying(
         interpreted,
         pocket,
         gone,
+        left_standing: Vec::new(),
         slowest: None,
         stick_out,
         thick_from: Vec::new(),

@@ -7,7 +7,8 @@
 //!   thousandth, a height never under the one asked for.
 //! - **The mill stands beside the axis towards the back**, at plus Y, and the
 //!   bar's angle counts down: its top goes to the back, to the mill. Going along
-//!   the bar towards the chuck the mill then climbs.
+//!   the bar towards the chuck the mill then climbs. Onto the axis it goes to
+//!   square up a corner, and from there it comes back to the same side.
 //! - **The bar turns so fast** that the material furthest out in a cut goes at the
 //!   row's feed, and never faster than the axis can.
 //! - **A rapid is made over the bar alone**, clear of the circle it sweeps. All that
@@ -55,6 +56,9 @@ pub(super) struct TurnedPath {
     /// As low as a rapid comes over the bar.
     clear: f64,
     mill: Option<Mill>,
+    /// How far beside the axis the mill's middle is, or is to be when it next goes
+    /// over the bar.
+    beside: f64,
     /// Where the tip is: along the bar, and over the axis.
     at: [f64; 2],
     slowest: Option<Slowest>,
@@ -85,6 +89,7 @@ impl TurnedPath {
             rate: file.turn_rate() * OF_THE_RATE,
             clear: thousandth_up(file.sweeps() + setup.plunge_clearance.max(0.0)).min(travel),
             mill: None,
+            beside: 0.0,
             at: [0.0, travel],
             slowest: None,
             past: (past, 0.0),
@@ -98,6 +103,13 @@ impl TurnedPath {
         self.path.start_tool(number, cutting.rpm);
         self.path.turn_to(self.start);
         self.mill = Some(Mill { name: tool.name.clone(), off, feed: cutting.feed, plunge: cutting.plunge });
+        self.beside = off;
+    }
+
+    /// Has the mill stand with its middle over the axis from the next
+    /// [`TurnedPath::over`] on, or beside it again.
+    pub(super) fn onto_the_axis(&mut self, onto: bool) {
+        self.beside = if onto { 0.0 } else { self.mill().off };
     }
 
     fn mill(&self) -> &Mill {
@@ -106,7 +118,7 @@ impl TurnedPath {
 
     /// The tip's place in the numbers of the step's frame.
     fn place(&self, [x, z]: [f64; 2]) -> P3 {
-        [x, self.mill().off + self.zero[1], z + self.zero[2]]
+        [x, self.beside + self.zero[1], z + self.zero[2]]
     }
 
     /// How high over the axis the tip is.
@@ -137,6 +149,24 @@ impl TurnedPath {
     /// from the axis the material reaches that is cut on the way; None where none
     /// is.
     pub(super) fn turn(&mut self, x: f64, height: f64, turns: f64, furthest: Option<f64>) {
+        self.turn_across(x, height, self.beside, turns, furthest);
+    }
+
+    /// Onto the axis where the mill stands beside it, over one turn of the bar; one
+    /// turn more there; and back beside it with the bar standing, over what is cut.
+    /// The material it cuts reaches `furthest` from the axis.
+    pub(super) fn slide(&mut self, furthest: Option<f64>) {
+        let [x, height] = self.at;
+        self.turn_across(x, height, 0.0, 1.0, furthest);
+        self.turn(x, height, 1.0, furthest);
+        let (off, feed) = (self.mill().off, self.mill().feed);
+        self.count(self.at, off / feed);
+        self.beside = off;
+        self.path.feed_to(self.place(self.at), feed);
+    }
+
+    /// As [`TurnedPath::turn`], the mill's middle going to `beside` the axis.
+    fn turn_across(&mut self, x: f64, height: f64, beside: f64, turns: f64, furthest: Option<f64>) {
         let to = [thousandth(x), thousandth_up(height)];
         let Some(from) = self.path.angle() else { return };
         let a = thousandth(from + self.turn * turns);
@@ -145,7 +175,7 @@ impl TurnedPath {
         let round = furthest.unwrap_or(to[1].max(self.at[1])).max(1e-3) * std::f64::consts::TAU;
         let rate = self.rate.min(feed / round * 360.0);
         let down = (self.at[1] - to[1]).max(0.0);
-        let way = (to[0] - self.at[0]).hypot(to[1] - self.at[1]);
+        let way = (to[0] - self.at[0]).hypot(to[1] - self.at[1]).hypot(beside - self.beside);
         let minutes = (degrees / rate).max(down / plunge).max(way / feed);
         if minutes <= 0.0 {
             return;
@@ -157,8 +187,8 @@ impl TurnedPath {
             }
         }
         self.count(to, minutes);
-        let off = self.mill().off;
-        let long = against_material([self.at[0], off, self.at[1]], [to[0], off, to[1]], [from, a]);
+        let long = against_material([self.at[0], self.beside, self.at[1]], [to[0], beside, to[1]], [from, a]);
+        self.beside = beside;
         self.path.feed_turn_to(self.place(to), a, long / minutes);
         self.at = to;
     }
@@ -175,9 +205,13 @@ impl TurnedPath {
         self.at[1] = self.clear;
     }
 
-    /// The moves; the cut that went the slowest against its feed; and the minutes
-    /// past the place asked.
-    pub(super) fn finish(self) -> (Vec<Move>, Option<Slowest>, f64) {
-        (self.path.finish(), self.slowest, self.past.1)
+    /// The minutes so far of the cuts past the place asked.
+    pub(super) fn past(&self) -> f64 {
+        self.past.1
+    }
+
+    /// The moves, and the cut that went the slowest against its feed.
+    pub(super) fn finish(self) -> (Vec<Move>, Option<Slowest>) {
+        (self.path.finish(), self.slowest)
     }
 }

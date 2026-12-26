@@ -27,6 +27,7 @@ pub(super) struct Made {
     pub(super) slowest: Option<Slowest>,
     pub(super) warnings: Vec<String>,
     pub(super) notes: Vec<String>,
+    pub(super) left_standing: Vec<LeftStanding>,
 }
 
 impl<'a> Turned<'a> {
@@ -137,6 +138,7 @@ impl<'a> Turned<'a> {
             interpreted,
             pocket: Vec::new(),
             gone: None,
+            left_standing: made.left_standing,
             slowest: made.slowest.map(|slowest| slowest.share),
             stick_out,
             thick_from: Vec::new(),

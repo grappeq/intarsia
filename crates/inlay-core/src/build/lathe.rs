@@ -1,10 +1,16 @@
 //! A lathe profile ([`Lathe`]): what refuses it, what is said of the part it is to
-//! turn, and its file. Its roughing is built ([`rough`]), and its finish is not:
-//! the step says so.
+//! turn, and its file: its roughing ([`rough`]) and its finish ([`finish`]), and
+//! what is said of the bar as they leave it ([`standing`]).
 
+mod along;
+mod finish;
 mod limits;
 mod rough;
+mod standing;
 
+pub use self::standing::LeftStanding;
+
+use self::finish::Finish;
 use self::limits::Limits;
 use self::rough::Rough;
 use super::turned_path::thousandth_up;
@@ -82,6 +88,12 @@ pub(super) fn checked(project: &Project, task: &Lathe, placed: &PlacedModel, par
     Ok(off.into_iter().chain(not_round).collect())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Whether the tests of the roughing build it without the finish.
+    pub(super) static ROUGH_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Whether a stretch that ends at `to` goes to the part's far `end`.
 fn at_the_end(to: f64, end: f64) -> bool {
     end - to < SAME_PLACE
@@ -117,22 +129,39 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     let mut left = limits.bar.clone();
     let mut path = turned.path(limits.free.unwrap_or(f64::INFINITY))?;
     let mut used: Vec<ProgramTool> = Vec::new();
+    let mut waste_takes = 0.0;
     for ((tool, cutting), middles) in mills.iter().zip(&limits.middles) {
         let number = project.machine.first_tool + used.len() as u32;
         let mill = FlatMill { radius: tool.diameter / 2.0, off: thousandth_up(tool.diameter / 2.0) };
-        let rough = Rough { mill, cutting, limits: &limits, middles: *middles, ridge: task.ridge.max(task.allowance / 2.0) };
-        if !rough.finds_any(&left) {
-            notes.push(format!("\"{}\" finds nothing left to rough.", tool.name));
+        let ridge = task.ridge.max(task.allowance / 2.0);
+        let rough = Rough { mill, cutting, limits: &limits, middles: *middles, ridge };
+        let finish = Finish { mill, cutting, limits: &limits, middles: *middles, ridge: task.ridge, rough: ridge, first: used.is_empty(), advances: Default::default() };
+        // Roughing and finish one after the other, so that no mill is put in twice.
+        let roughs = rough.finds_any(&left);
+        if !roughs && finish.planned(&left).is_none() {
+            notes.push(format!("\"{}\" finds nothing left to cut.", tool.name));
             continue;
         }
         path.start(number, tool, cutting, mill.off);
         used.push(ProgramTool { number, tool: (*tool).clone() });
-        left = rough.cut(&mut path, left);
+        if roughs {
+            let before = path.past();
+            left = rough.cut(&mut path, left);
+            waste_takes += path.past() - before;
+        }
+        #[cfg(test)]
+        if ROUGH_ALONE.get() {
+            continue;
+        }
+        if let Some(planned) = finish.planned(&left) {
+            finish.cut(&mut path, &planned, &left);
+            left = planned.left;
+        }
     }
     if used.is_empty() {
         return Err(vec!["There is nothing to turn: the bar is no thicker than the part over the stretch.".to_string()]);
     }
-    let (moves, slowest, past) = path.finish();
+    let (moves, slowest) = path.finish();
     if let Some(slowest) = &slowest {
         notes.push(format!(
             "The slowest cut passes \"{}\" at {} mm/min, {} % of its feed of {}.",
@@ -144,10 +173,12 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     }
     let widest = tools.iter().map(|tool| tool.diameter).fold(0.0, f64::max);
     if let Some(waste) = limits.free.map(|end| limits.long - end).filter(|waste| *waste > 2.0 * widest) {
-        notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(past.ceil())));
+        notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(waste_takes.ceil())));
     }
-    warnings.insert(0, format!("Only the roughing of a lathe profile is built: {} mm is left on the part for a finish that is not cut yet.", num(task.allowance)));
-    turned.built(Made { tools: used, moves, slowest, warnings, notes })
+    let left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
+    warnings.extend(standing::said(&left_standing, tools.len()));
+    warnings.extend(standing::sticks_out(project, &placed.name, &left, stretch[1]));
+    turned.built(Made { tools: used, moves, slowest, warnings, notes, left_standing })
 }
 
 /// Where the part reaches the furthest out of the bar over the stretch, in

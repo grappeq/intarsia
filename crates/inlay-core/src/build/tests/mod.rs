@@ -32,6 +32,7 @@ mod open_ring;
 mod turned;
 mod turning_tasks;
 mod lathe;
+mod lathe_finished;
 mod lathe_roughed;
 mod part_off;
 mod sheet;

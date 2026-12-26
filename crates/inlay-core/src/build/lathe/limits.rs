@@ -20,6 +20,12 @@ const FAR: f64 = 1000.0;
 pub(in super::super) struct Limits {
     /// How low the path may leave the bar, in no place lower.
     pub(in super::super) skin: Outline,
+    /// The same of the finish: the part's own outline, with what holds the bar
+    /// together at its ends.
+    pub(in super::super) fine: Outline,
+    /// From where to where along the bar what is left on the part is the finish's
+    /// to take: the stretch, and past a far end the foot of its face.
+    pub(in super::super) finished: [f64; 2],
     /// The bar before the step: the circle it sweeps, from end to end.
     pub(in super::super) bar: Outline,
     /// How long the bar is.
@@ -65,19 +71,23 @@ impl Limits {
         let at_the_high = at_the_end(to, high_end);
         let held = far_end_held(project);
 
-        let mut skin = part.outline.grown(task.allowance);
+        let mut holds = Vec::new();
         // The stem the part is driven by, until it is parted off.
         let beside = part.outline.furthest(low_end, low_end + widest);
         let stem = task.neck.max(beside) / 2.0;
         if let Some(end) = comes_to(&part.outline, stem, false) {
-            skin = skin.with(&Outline::bar(-FAR, end, stem));
+            holds.push(Outline::bar(-FAR, end, stem));
         }
         let neck = task.neck / 2.0;
         if held {
             if let Some(end) = comes_to(&part.outline, neck, true) {
-                skin = skin.with(&Outline::bar(end, long + FAR, neck));
+                holds.push(Outline::bar(end, long + FAR, neck));
             }
         }
+
+        let [skin, fine] = [task.allowance, 0.0].map(|by| holds.iter().fold(if by > 0.0 { part.outline.grown(by) } else { part.outline.clone() }, |outline, held| outline.with(held)));
+        let narrowest = mills.iter().map(|mill| mill.diameter).fold(f64::INFINITY, f64::min);
+        let finished = [from.max(low_end), if at_the_high { high_end + narrowest / 2.0 } else { to }];
 
         let mut errors = Vec::new();
         let mut middles = Vec::new();
@@ -115,7 +125,7 @@ impl Limits {
         if at_the_high && held && !neck_cut {
             said.push(format!("No neck is cut at the far end of \"{}\": what holds the bar there is {} mm too near for a mill beside the part. The bar stays as thick there as it is.", placed.name, up(short)));
         }
-        Ok(Limits { skin, bar: Outline::bar(0.0, long, sweeps), long, middles, free, said })
+        Ok(Limits { skin, fine, finished, bar: Outline::bar(0.0, long, sweeps), long, middles, free, said })
     }
 }
 

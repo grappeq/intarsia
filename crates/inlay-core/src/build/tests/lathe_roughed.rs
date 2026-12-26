@@ -1,4 +1,4 @@
-//! What a lathe profile roughs, held against the part: its file as it reads back,
+//! What the roughing of a lathe profile leaves, the finish left out, held against the part: its file as it reads back,
 //! cut from the round stock, on a bar 14 across.
 //!
 //! **The error of the stock.** A number of it is of a cell, as far out as anything
@@ -21,29 +21,38 @@ use crate::timeline::{timeline_given, Cache};
 use crate::views::Shape;
 
 /// The bar of these tests, and where the part's low end lies.
-const BAR: [f64; 2] = [86.0, 14.0];
-const LOW: f64 = 16.0;
-const R: f64 = 1.5875;
+pub(super) const BAR: [f64; 2] = [86.0, 14.0];
+pub(super) const LOW: f64 = 16.0;
+pub(super) const R: f64 = 1.5875;
 
-fn mill_of(id: &str, diameter: f64) -> Tool {
+pub(super) fn mill_of(id: &str, diameter: f64) -> Tool {
     let mut tool = end_mill();
     (tool.id, tool.name, tool.diameter) = (id.into(), format!("flat {diameter}"), diameter);
     tool.cutting[0].stepover = diameter * 0.4;
     tool
 }
 
-fn scene_of(triangles: &[Triangle], far: Far, step: Step) -> Scene {
+pub(super) fn scene_of(triangles: &[Triangle], far: Far, step: Step) -> Scene {
     let mut scene = Scene::bar_of(BarShape::Round, far, BAR).with(triangles, LOW, [0.0; 2]).steps(vec![step]);
     scene.p.tools.push(mill_of("narrow", 2.0));
     scene
 }
 
+/// The file of the roughing alone, the finish left out.
 fn built(scene: &Scene, id: &str) -> Built {
+    crate::build::lathe::ROUGH_ALONE.set(true);
+    let file = whole(scene, id);
+    crate::build::lathe::ROUGH_ALONE.set(false);
+    file
+}
+
+/// The step's file.
+pub(super) fn whole(scene: &Scene, id: &str) -> Built {
     build_listed(&scene.p, id, Part::Pocket, None, None, &scene.parts).unwrap_or_else(|why| panic!("{why:?}"))
 }
 
 /// The file's moves as the round stock takes them, `a_sign` the machine's.
-fn moves_of(p: &Project, built: &Built, a_sign: i8) -> Vec<RoundMove> {
+pub(super) fn moves_of(p: &Project, built: &Built, a_sign: i8) -> Vec<RoundMove> {
     let index = p.steps.iter().position(|step| step.task.cuts_while_turning()).unwrap();
     let zero = InFile::of(p).unwrap().unwrap().zero(crate::turn::lyings(p)[index].size_in(p));
     let read = &built.interpreted;
@@ -55,26 +64,26 @@ fn moves_of(p: &Project, built: &Built, a_sign: i8) -> Vec<RoundMove> {
     read.segments.iter().map(of).collect()
 }
 
-fn round_bar(cell: f64) -> Around {
+pub(super) fn round_bar(cell: f64) -> Around {
     Around::uncut(Shape::Round { diameter: BAR[1] }, BAR[0], cell)
 }
 
 /// The bar cut with `moves`, on cells of `cell` mm.
-fn cut(p: &Project, built: &Built, moves: &[RoundMove], mut stock: Around) -> (Around, Vec<SimProblem>) {
+pub(super) fn cut(p: &Project, built: &Built, moves: &[RoundMove], mut stock: Around) -> (Around, Vec<SimProblem>) {
     let tools: HashMap<u32, Tool> = built.program.tools.iter().map(|t| (t.number, t.tool.clone())).collect();
     let index = p.steps.iter().position(|step| step.task.cuts_while_turning()).unwrap();
     let ran = crate::around::run_meaning(&mut stock.cutting(), moves, &tools, module_of(p).turn_rate, None, down_to_the_axis(p, index));
     (stock, ran.problems)
 }
 
-fn cut_as_built(scene: &Scene, built: &Built, cell: f64) -> (Around, Vec<SimProblem>) {
+pub(super) fn cut_as_built(scene: &Scene, built: &Built, cell: f64) -> (Around, Vec<SimProblem>) {
     let moves = moves_of(&scene.p, built, module_of(&scene.p).a_sign);
     cut(&scene.p, built, &moves, round_bar(cell))
 }
 
 /// How far under `outline` the stock stands at the most, and where: each cell
 /// against the least the outline reaches within it and half a cell either way.
-fn furthest_under(stock: &Around, outline: &Outline) -> (f64, f64) {
+pub(super) fn furthest_under(stock: &Around, outline: &Outline) -> (f64, f64) {
     let map = stock.map();
     let mut worst = (f64::NEG_INFINITY, 0.0);
     for column in 0..map.nx {
@@ -91,24 +100,24 @@ fn furthest_under(stock: &Around, outline: &Outline) -> (f64, f64) {
 }
 
 /// The most and the least the stock stands at over a stretch, all the way round.
-fn stands(stock: &Around, from: f64, to: f64) -> [f64; 2] {
+pub(super) fn stands(stock: &Around, from: f64, to: f64) -> [f64; 2] {
     let map = stock.map();
     let columns = (from / map.cell).ceil() as usize..(to / map.cell).floor() as usize;
     let all = columns.flat_map(|column| (0..map.ny).map(move |row| stock.at(column, row)));
     all.fold([f64::NEG_INFINITY, f64::INFINITY], |[most, least], r| [most.max(r), least.min(r)])
 }
 
-fn outline(triangles: &[Triangle]) -> Outline {
+pub(super) fn outline(triangles: &[Triangle]) -> Outline {
     Outline::of(&triangles.iter().map(|t| t.map(|[x, y, z]| [x + LOW, y, z])).collect::<Vec<_>>())
 }
 
-fn test_scene(far: Far, change: impl Fn(&mut Lathe)) -> Scene {
+pub(super) fn test_scene(far: Far, change: impl Fn(&mut Lathe)) -> Scene {
     scene_of(&turned(&test_part(), 90), far, lathe("x", change))
 }
 
 /// How far the stock may be off by its cells: see the module.
-const CELL: f64 = 0.1;
-const OFF: f64 = 0.012;
+pub(super) const CELL: f64 = 0.1;
+pub(super) const OFF: f64 = 0.012;
 
 #[test]
 fn the_test_part_is_roughed_to_its_outline_grown_by_the_allowance() {
@@ -122,7 +131,7 @@ fn the_test_part_is_roughed_to_its_outline_grown_by_the_allowance() {
 }
 
 /// Where the first cell stands under `radius` past `from`: a shoulder's place.
-fn falls_under(stock: &Around, radius: f64, from: f64) -> f64 {
+pub(super) fn falls_under(stock: &Around, radius: f64, from: f64) -> f64 {
     let map = stock.map();
     let first = (from / map.cell) as usize;
     let column = (first..map.nx).find(|column| stock.at(*column, 0) < radius).unwrap();
@@ -448,7 +457,6 @@ fn a_file_is_the_same_twice() {
     let [first, second] = [0, 1].map(|_| built(&scene, "x"));
     assert_eq!(first.gcode, second.gcode);
     assert_eq!(first, second);
-    assert_eq!(first.warnings[0], "Only the roughing of a lathe profile is built: 0.2 mm is left on the part for a finish that is not cut yet.");
     assert_eq!(crate::axis::not_given_out(&first.gcode), Some(crate::axis::TURNING_CUT_NOT_GIVEN_OUT));
 }
 
@@ -456,9 +464,12 @@ fn a_file_is_the_same_twice() {
 /// place it says, and turns as they turn.
 #[test]
 fn the_file_read_back_goes_where_the_moves_go() {
-    use crate::toolpath::Move;
     let scene = test_scene(Far::Tailstock, |_| ());
-    let file = built(&scene, "x");
+    reads_back(&built(&scene, "x"));
+}
+
+pub(super) fn reads_back(file: &Built) {
+    use crate::toolpath::Move;
     let mut planned = Vec::new();
     let mut stands = 0.0;
     for m in &file.program.moves {

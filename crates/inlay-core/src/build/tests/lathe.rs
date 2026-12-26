@@ -1,6 +1,6 @@
 //! What refuses a lathe profile, and what is said of what it turns.
 
-use super::turning_tasks::{lathe, scene, to, Far, Scene, BAR, LATHE_ROUGHED, LOW};
+use super::turning_tasks::{lathe, scene, to, Far, Scene, BAR, LOW, NOTHING};
 use super::*;
 use crate::axis::BarShape;
 use crate::lathe::tests::shapes::{about_the_axis, ring, skin, test_part, turned};
@@ -15,7 +15,7 @@ fn of(triangles: &[Triangle], low: f64, off: [f64; 2]) -> Scene {
 fn a_stretch_begins_before_it_ends_and_within_the_part() {
     let why = |from: Option<f64>, to: Option<f64>| scene(vec![lathe("x", |task| (task.from, task.to) = (from, to))]).why("x");
     for (from, to) in [(None, None), (Some(0.0), Some(58.0)), (Some(20.0), None), (None, Some(20.0)), (Some(8.0), Some(18.0))] {
-        assert_eq!(why(from, to), [LATHE_ROUGHED], "{from:?} {to:?}");
+        assert_eq!(why(from, to), NOTHING, "{from:?} {to:?}");
     }
     let backwards = |from: &str, to: &str| format!("The stretch begins at {from} mm and ends at {to} mm: it has to end further from the part's low end than it begins.");
     assert_eq!(why(Some(20.0), Some(12.5)), [backwards("20", "12.5")]);
@@ -64,8 +64,7 @@ fn a_stretch_too_near_what_holds_the_bar_is_refused_with_what_is_missing() {
         assert!((missing(&near).unwrap() - 0.5).abs() < 0.0101, "{near}");
         // Beside what holds the far end there is no room for a neck, and that is said.
         let turned = at(far, start + inwards * (short + 0.001));
-        let neck = turned.strip_prefix(LATHE_ROUGHED).unwrap_or_else(|| panic!("{what}: {turned}"));
-        assert_eq!((neck.is_empty(), neck.starts_with(" No neck is cut at the far end")), if matches!(far, Far::Free) { (true, false) } else { (false, true) }, "{what}: {turned}");
+        assert_eq!((turned.is_empty(), turned.starts_with("No neck is cut at the far end")), if matches!(far, Far::Free) { (true, false) } else { (false, true) }, "{what}: {turned}");
     }
 }
 
@@ -79,7 +78,7 @@ fn a_wide_collet_is_what_is_named() {
     assert!(why.contains("too near the chuck's jaws for the collet of \""), "{why}");
     let Task::Lathe(task) = &mut scene.p.steps[0].task else { unreachable!() };
     (task.from, task.to) = (Some(15.0), Some(40.0));
-    assert_eq!(scene.why("x"), [LATHE_ROUGHED]);
+    assert_eq!(scene.why("x"), NOTHING);
 }
 
 /// Off the axis nothing is round about it, and how far off is said.
@@ -110,15 +109,15 @@ fn a_part_that_reaches_out_of_the_bar_is_refused() {
         };
         let out = why(None, None);
         assert!(out.len() == 1 && out[0].starts_with("\"part1.step\" reaches 0.4 mm out of the bar, 50 mm from the bar's end in the chuck."), "{out:?}");
-        assert_eq!(why(Some(24.5), None), [LATHE_ROUGHED]);
-        assert_eq!(why(None, Some(19.5)), [LATHE_ROUGHED]);
+        assert_eq!(why(Some(24.5), None), NOTHING);
+        assert_eq!(why(None, Some(19.5)), NOTHING);
     }
     // In the corner of a square bar and out of a round one as wide.
     let mut square = turned(&[[0.0, 6.0], [10.0, 6.0]], 36);
     square.extend(about_the_axis(&skin(&[ring(10.0, 17.0), ring(20.0, 17.0)], 4), 45.0));
     let why = |shape| Scene::bar(shape, Far::Tailstock).with(&square, LOW, [0.0; 2]).steps(vec![lathe("x", |_| ())]).why("x");
     assert!(why(BarShape::Round).join(" ").contains("reaches 2 mm out of the bar"), "{:?}", why(BarShape::Round));
-    assert_eq!(why(BarShape::Rectangular), [LATHE_ROUGHED, "Not round from 10 to 20 mm: turned to the circle its corners sweep."]);
+    assert_eq!(why(BarShape::Rectangular), ["Not round from 10 to 20 mm: turned to the circle its corners sweep."]);
 }
 
 /// Not round on part of its length is said and refuses nothing, for what of it
@@ -136,9 +135,9 @@ fn what_is_not_round_is_said_with_where_it_is() {
         Scene::bar(BarShape::Round, Far::Tailstock).with(&part, LOW, [0.0; 2]).steps(steps).why("x")
     };
     for degrees in [0.0, 37.0] {
-        assert_eq!(why(None, Some(25.0), degrees), [LATHE_ROUGHED, "Not round from 12 to 20 mm: turned to the circle its corners sweep."]);
-        assert_eq!(why(Some(15.0), None, degrees), [LATHE_ROUGHED, "Not round from 15 to 20 and from 30 to 33.5 mm: turned to the circle its corners sweep."]);
-        assert_eq!(why(Some(20.0), Some(30.0), degrees), [LATHE_ROUGHED]);
+        assert_eq!(why(None, Some(25.0), degrees), ["Not round from 12 to 20 mm: turned to the circle its corners sweep."]);
+        assert_eq!(why(Some(15.0), None, degrees), ["Not round from 15 to 20 and from 30 to 33.5 mm: turned to the circle its corners sweep."]);
+        assert_eq!(why(Some(20.0), Some(30.0), degrees), NOTHING);
         assert_eq!(why(Some(13.0), Some(19.0), degrees)[0], "Nothing of the stretch is round about the bar's axis: there is nothing to turn.");
     }
 }
@@ -147,7 +146,7 @@ fn what_is_not_round_is_said_with_where_it_is() {
 #[test]
 fn a_turned_part_is_refused_nothing() {
     for (round, degrees) in [(24, 0.0), (36, 14.0), (90, 71.3)] {
-        assert_eq!(of(&about_the_axis(&turned(&test_part(), round), degrees), LOW, [0.0; 2]).why("x"), [LATHE_ROUGHED], "{round} {degrees}");
+        assert_eq!(of(&about_the_axis(&turned(&test_part(), round), degrees), LOW, [0.0; 2]).why("x"), NOTHING, "{round} {degrees}");
     }
 }
 
@@ -157,7 +156,7 @@ fn a_turned_part_is_refused_nothing() {
 fn a_part_a_little_off_the_axis_is_turned_and_said() {
     let part = turned(&[[0.0, 6.0], [20.0, 6.0], [20.0, 4.0], [40.0, 4.0]], 72);
     let says = |off: &str| format!("The middle of \"part1.step\" lies {off} mm off the bar's axis: it comes out that much thicker.");
-    assert_eq!(of(&part, LOW, [0.24, -0.32]).why("x"), [LATHE_ROUGHED.to_string(), says("0.4")]);
-    assert_eq!(of(&about_the_axis(&part, 23.7), LOW, [0.0, 0.1]).why("x"), [LATHE_ROUGHED.to_string(), says("0.1")]);
-    assert_eq!(of(&part, LOW, [0.03, 0.03]).why("x"), [LATHE_ROUGHED]);
+    assert_eq!(of(&part, LOW, [0.24, -0.32]).why("x"), [says("0.4")]);
+    assert_eq!(of(&about_the_axis(&part, 23.7), LOW, [0.0, 0.1]).why("x"), [says("0.1")]);
+    assert_eq!(of(&part, LOW, [0.03, 0.03]).why("x"), NOTHING);
 }
