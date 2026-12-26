@@ -38,6 +38,10 @@
         "area_with_hole",
         "hole"
       ],
+      "finish": [
+        "outline",
+        "surface"
+      ],
       "pocket": [
         "outline",
         "area",

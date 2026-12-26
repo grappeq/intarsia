@@ -234,6 +234,9 @@ export function defaultInlay(type: StepType): Task {
       return { type, side: "outside", width: 1, toolId: null };
     case "drill":
       return { type, depth: null, toolId: null };
+    case "finish":
+      // The core's default step (`Finish::default`): a ridge of 0.01 mm, along X, slopes and curves only. Tied and down to the part, always.
+      return { type, along: "x", ridge: 0.01, everything: false, toolId: null, fromModel: { toModel: {} } };
     case "thread":
       // A 3 mm thread, as the core's default step (`Task::default_thread`).
       return { ...(coreValues.thread.defaults as ThreadOp) };
@@ -265,6 +268,7 @@ export const STEP_LABELS: Record<StepType, string> = {
   chamfer: "Chamfer",
   drill: "Drilling",
   thread: "Thread",
+  finish: "Finish to the model",
   glue: "Glue-up",
   saw: "Sawing off",
   turn: "Turn over",
@@ -449,7 +453,8 @@ export function pickedStockColor(material: Material, lists: ToolLists, color: st
 
 /** A new step; an inlay is given a colour that stands out from the stock's, `stock`, and that no other inlay has. */
 export function newStep(type: StepType, regionIds: number[], existing: Step[], setup: Setup, stock: string = DEFAULT_STOCK_COLOR): Step {
-  const label = STEP_LABELS[type];
+  // A finishing step's name is short, as its label is long.
+  const label = type === "finish" ? "Finish" : STEP_LABELS[type];
   let n = existing.filter((j) => j.task.type === type).length + 1;
   while (existing.some((j) => j.name === `${label} ${n}`)) n++;
   const step: Step = { id: newId(), name: `${label} ${n}`, material: "hardwood", regionIds, setup, task: defaultInlay(type) };
@@ -667,6 +672,8 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
       return inlay.toolId === null ? "Choose a drill or an end mill first." : null;
     case "thread":
       return inlay.toolId === null ? "Choose a thread mill first." : null;
+    case "finish":
+      return inlay.toolId === null ? "Choose a ball end mill first." : null;
     case "glue":
     case "saw":
     case "turn":
@@ -731,7 +738,7 @@ export function changedCount(change: CutOverride | undefined): number {
 }
 
 /** What a tool is chosen for in a step, which says which of its profiles to start on. */
-export type CutUse = "clearing" | "facing" | "contour" | "chamfer" | "vcarve" | "drill" | "thread";
+export type CutUse = "clearing" | "facing" | "contour" | "chamfer" | "vcarve" | "drill" | "thread" | "finish";
 
 /** Words in a profile's key or name that say what it is for. */
 const USE_WORDS: Record<CutUse, RegExp> = {
@@ -742,6 +749,7 @@ const USE_WORDS: Record<CutUse, RegExp> = {
   vcarve: /carv|engrav|inlay/,
   drill: /drill|peck|hole/,
   thread: /thread/,
+  finish: /finish|ball|surfac/,
 };
 
 /** The kinds of tool a contour runs as a groove along its line, to a depth: as wide as that depth makes it (`groove_kind` in the core). */
@@ -1879,6 +1887,8 @@ const REST_SUFFIX = " · only what is left";
 export function stepSummary(step: Step, design: Design | null = null, side?: Pick<StepSide, "up" | "face"> & Partial<Pick<StepSide, "rotation" | "moves">>): string {
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
   const inlay = step.task;
+  // Finishing is always tied to the model, and has numbers of its own.
+  if (inlay.type === "finish") return `${STEP_LABELS.finish}, ridges ${fmt(inlay.ridge)} mm, along ${inlay.along.toUpperCase()}${inlay.everything ? ", flats and walls too" : ""}, ${shapes}`;
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
   if (tieOf(step)) {
     const what = inlay.type === "drill" || inlay.type === "thread" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;

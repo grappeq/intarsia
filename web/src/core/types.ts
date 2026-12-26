@@ -792,6 +792,21 @@ export interface DrillOp {
   fromModel?: FromModel;
 }
 
+/** A part's slopes and curves gone over with a ball end mill, down to the part. The stepover is not kept: it follows from the ridge and the ball. */
+export interface FinishOp {
+  type: "finish";
+  /** Which way the passes side by side run, where a face is gentle. */
+  along: "x" | "y";
+  /** How high a ridge may stand between two passes, mm, more than 0. */
+  ridge: number;
+  /** Goes over everything inside its shapes, flat floors and upright walls too. */
+  everything: boolean;
+  /** The ball end mill. */
+  toolId: string | null;
+  /** Always `{ toModel: {} }` in a step the page writes: such a step is always tied to the model and goes down to the part. */
+  fromModel?: FromModel;
+}
+
 /** A line of a table of threads: the name it is known by, the major diameter, the pitch and the usual drill for its hole, mm. */
 export interface ThreadLine {
   name: string;
@@ -1067,7 +1082,7 @@ export type BroughtUp = { angle: number; there: boolean } | { refused: string; n
 /** An inlay proper: a pocket in the stock and the plug or insert that fills it. */
 export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
-export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp;
+export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp | FinishOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
 export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep;
 export type StepType = Task["type"];

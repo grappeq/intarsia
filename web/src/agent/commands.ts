@@ -239,7 +239,7 @@ const ids = (description: string): Schema => ({
   minItems: 1,
   description,
 });
-const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
+const STEP_TYPES = (Object.keys(STEP_LABELS) as StepType[]).filter((type) => type !== "finish"); // Not an agent's to add yet.
 
 function designOf(state: AppState) {
   const design = state.project.design;
@@ -786,7 +786,7 @@ const OPTIONAL_KEYS: Record<StepType, string[]> = {
   contour: ["startDepth", "fromModel", "tabsBy", "tabsAt", "tabsFree"],
   chamfer: ["startDepth", "tipClearance", "fromModel"],
   drill: ["startDepth", "depthOf", "pause", "fromModel"],
-  thread: ["fromModel"],
+  thread: ["fromModel"], finish: [],
   glue: [],
   saw: [],
   turn: ["moves", "up", "front", "to"],
@@ -900,6 +900,7 @@ const SETUP_USES: Record<StepType, string> = {
   chamfer: "safeHeight and plungeClearance. A chamfer goes straight down: rampAngle, helix and finishAllowance do not touch it, and its tip clearance is task.tipClearance.",
   drill: "safeHeight, plungeClearance and throughCut (a hole right through). rampAngle and helix do not touch it.",
   thread: "safeHeight, plungeClearance and throughCut (a thread right through). rampAngle, helix and finishAllowance do not touch it.",
+  finish: "safeHeight and plungeClearance.",
   glue: "Nothing: it is done by hand.",
   saw: "Nothing: it is done by hand.",
   turn: "Nothing: a turn has no setup.",

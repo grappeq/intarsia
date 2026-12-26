@@ -1725,10 +1725,8 @@ pub enum Tied {
 }
 
 impl Tied {
-    /// Every kind the screens have, in the order their table lists them. Not
-    /// finishing to the model, which no screen has yet: it joins the table,
-    /// and `core-values.json` with it, with its panel.
-    pub const ALL: [Tied; 5] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill, Tied::Thread];
+    /// Every kind the screens have, in the order their table lists them.
+    pub const ALL: [Tied; 6] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill, Tied::Thread, Tied::Finish];
 
     /// The kind of a step's task, or None for one that is never tied.
     pub fn of(task: &Task) -> Option<Tied> {
