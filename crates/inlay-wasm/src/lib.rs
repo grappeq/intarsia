@@ -21,6 +21,7 @@ mod seen;
 mod sides;
 mod thread_numbers;
 mod tilt;
+mod turned;
 mod views;
 
 use gate::Gate;

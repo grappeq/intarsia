@@ -22,11 +22,12 @@
 //! from the axis ([`crate::turn::laid_from_the_axis`]).
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use serde::Serialize;
 
-use super::{Pass, StepRun, Stretch, Window, Workpiece};
-use crate::around::{self, CutRound, RoundLeft, RoundMove, Stroke};
+use super::{Pass, Snapshot, StepRun, Stretch, Window, Workpiece};
+use crate::around::{self, CutRound, RoundLeft, RoundMove, Shown, Stroke};
 use crate::axis::{module_of, InFile};
 use crate::build::Built;
 use crate::gcode::{Interpreted, Segment};
@@ -171,6 +172,27 @@ impl Pass<'_> {
                 against.cut_round = Some(cut);
             }
         }
+    }
+
+    /// `snapshot`, of the stock after step `index`, with the bar seen round.
+    pub(super) fn seen_round(&self, index: usize, snapshot: Snapshot) -> Rc<Snapshot> {
+        Rc::new(Snapshot { round: self.shown_round(index), ..snapshot })
+    }
+
+    /// The bar seen round after step `index`, to be drawn, once a step turned it in its
+    /// cuts. An entry that cut nothing leaves it as it was drawn before: a turn takes
+    /// no material.
+    fn shown_round(&self, index: usize) -> Option<Rc<Shown>> {
+        if !self.stock.was_turned() {
+            return None;
+        }
+        let cut = self.project.steps[index].task.cuts() && self.touched.is_some();
+        if let Some(last) = self.last_snapshot.round.as_ref().filter(|_| !cut) {
+            return Some(last.clone());
+        }
+        let parts: Vec<_> = self.checked.iter().filter_map(|(id, ..)| self.sides.round(*id)).map(|part| [part.lines(), part.most_lines()]).collect();
+        let parts = (!self.checked.is_empty()).then_some(&parts[..]);
+        Some(Rc::new(Shown::of(self.stock.round_stock()?.stock(), parts, self.smallest)))
     }
 }
 

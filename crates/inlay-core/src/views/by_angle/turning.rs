@@ -79,6 +79,11 @@ impl ByAngle {
 }
 
 impl Workpiece {
+    /// Whether anything was cut from the bar while it turned.
+    pub(crate) fn was_turned(&self) -> bool {
+        self.by_angle().is_some_and(|(_, by)| by.round.is_some())
+    }
+
     /// The round stock of a bar laid from the axis, lowered by every cut made
     /// at a fixed angle, those from the angle it is at now with them. None for
     /// a stock that is not laid so. Nothing of this stock changes until

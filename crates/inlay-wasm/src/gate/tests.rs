@@ -26,6 +26,10 @@ const OF_TEXT: [&str; 3] = ["PocketPreview::info", "StockTimeline::info", "expor
 /// anything a file could be made from as text, in its answer.
 const OF_NO_TEXT: &[&str] = &[
     "core_version",
+    "turned_outline",
+    "StockTimeline::round_grid",
+    "StockTimeline::round_radii",
+    "StockTimeline::round_against",
     "import_svg",
     "import_dxf",
     "project_from_file",

@@ -83,6 +83,26 @@ impl Gather {
     }
 }
 
+/// How far out a part whose lines reach to `most` does at each of the `nx` places along
+/// the bar, all round it.
+pub(super) fn outline_of(most: &[f32], nx: usize) -> Vec<f32> {
+    let mut outline = vec![f32::NAN; nx];
+    for row in most.chunks(nx) {
+        for (reach, z) in outline.iter_mut().zip(row) {
+            *reach = reach.max(*z);
+        }
+    }
+    outline
+}
+
+/// Whether what stands on a line comes to `smallest` over the part's outline there, and
+/// whether it does under that: how far the part reaches along the line, its outline and
+/// where the stock stands, mm from the axis.
+pub(super) fn says_left([part, outline, stands]: [f64; 3], smallest: f64) -> [bool; 2] {
+    let said = f64::from(smallest as f32 - HAIR);
+    [stands - outline >= said, stands.min(outline) - part >= said]
+}
+
 /// What the bar `now` holds on a part whose lines are `least` and `most`
 /// ([`super::both_lines_of`]), of either kind where it comes to `smallest` or more.
 /// None where neither does.
@@ -92,14 +112,7 @@ pub fn left_on([least, most]: [&[f32]; 2], now: &Around, smallest: f64) -> Optio
     if least.len() != map.z.len() || most.len() != map.z.len() {
         return None;
     }
-    // How far out the part reaches at each place along the bar, all round it.
-    let mut outline = vec![f32::NAN; nx];
-    for row in most.chunks(nx) {
-        for (reach, z) in outline.iter_mut().zip(row) {
-            *reach = reach.max(*z);
-        }
-    }
-    let said = f64::from(smallest as f32 - HAIR);
+    let outline = outline_of(most, nx);
     let wedge = std::f64::consts::TAU / map.ny as f64 * map.cell;
     let from_the_axis = |z: f32| (now.sweeps() + f64::from(z)).max(0.0);
     let (mut over, mut under) = (Gather::default(), Gather::default());
@@ -108,10 +121,11 @@ pub fn left_on([least, most]: [&[f32]; 2], now: &Around, smallest: f64) -> Optio
             continue;
         }
         let [part, outline, stands] = [*most, outline[index % nx], *z].map(from_the_axis);
-        if stands - outline >= said {
+        let [is_over, is_under] = says_left([part, outline, stands], smallest);
+        if is_over {
             over.add(index, [outline, stands], wedge);
         }
-        if stands.min(outline) - part >= said {
+        if is_under {
             under.add(index, [part, stands.min(outline)], wedge);
         }
     }

@@ -15,6 +15,7 @@ mod measure_checked;
 mod order;
 pub(crate) mod part;
 mod run;
+mod shown;
 pub(crate) mod slow;
 mod thin;
 mod wrong_hand;

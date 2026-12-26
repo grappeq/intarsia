@@ -232,15 +232,13 @@ impl Workpiece {
             owners,
             unders,
             floors,
-            against: Vec::new(),
-            against_kinds: Vec::new(),
             underside: self.aside.as_ref().map(|aside| aside.shown()),
             sides: self.aside.as_ref().and_then(|aside| aside.sides()),
-            below: None,
             start: self.map.start,
             nx: dx,
             ny: dy,
             thickness: self.thickness(thickness),
+            ..Snapshot::default()
         }
     }
 }
@@ -526,7 +524,7 @@ pub struct PartFile {
 }
 
 /// The stock at one point of the list, thinned for drawing.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     /// Height per cell, row by row from Y = 0.
     pub heights: Vec<f32>,
@@ -554,6 +552,8 @@ pub struct Snapshot {
     pub sides: Option<Rc<Vec<crate::views::Side>>>,
     /// After a turn, the difference of the face underneath: see [`crate::between::Below`].
     pub below: Option<Rc<crate::between::Below>>,
+    /// The bar seen round, from the first step on that turned it in its cuts.
+    pub round: Option<Rc<crate::around::Shown>>,
     /// Where the grid's first cell begins, mm, as the material lies: see [`crate::sheet`].
     pub start: [f64; 2],
     /// The cells along X and Y as handed out, and how thick the material is,
@@ -576,6 +576,7 @@ impl PartialEq for Snapshot {
             && same(&self.against, &other.against)
             && self.against_kinds == other.against_kinds
             && self.below == other.below
+            && self.round == other.round
             && self.sides == other.sides
             && self.start == other.start
             && (self.nx, self.ny, self.thickness.to_bits()) == (other.nx, other.ny, other.thickness.to_bits())
@@ -1557,7 +1558,7 @@ impl Pass<'_> {
                 snapshot.below = self.last_snapshot.below.clone();
             }
         }
-        let snapshot = Rc::new(snapshot);
+        let snapshot = self.seen_round(index, snapshot);
         self.last_snapshot = snapshot.clone();
         let after = (self.keeps)(index).then(|| Rc::new(self.stock.clone()));
         // What is known of it with a check is not given up for this, which

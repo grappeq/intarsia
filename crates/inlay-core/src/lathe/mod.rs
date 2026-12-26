@@ -8,6 +8,7 @@
 //!   worked out from its triangles, with its corners and grown by what is left
 //!   for the finish.
 //! - [`round_along`]: over which stretches the part is round.
+//! - [`turned_outline`]: a placed part's outline on its bar, for the panel's picture.
 //! - [`beside_the_axis`]: how far off the axis a cylinder of the part lies.
 //! - [`FlatMill`]: a flat mill standing over the turning bar. How low its tip may
 //!   go ([`Heights`]), what it leaves, and how far it may go on a turn; and where
@@ -24,6 +25,7 @@ mod beside;
 mod chain;
 mod groove;
 mod left;
+mod on_the_bar;
 mod outline;
 mod reach;
 mod ridge;
@@ -34,6 +36,7 @@ mod stretches;
 
 pub use beside::beside_the_axis;
 pub use left::{left_over, what_is_left, LeftOver, Pass};
+pub use on_the_bar::{turned_outline, TurnedOutline};
 pub use outline::{Corner, Outline};
 pub use reach::{FlatMill, Heights};
 pub use round::{round_along, RoundStretch};

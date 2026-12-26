@@ -42,6 +42,7 @@ mod left;
 mod part;
 mod reach;
 mod run;
+mod shown;
 mod stroke;
 mod thin;
 
@@ -50,6 +51,7 @@ pub use cutting::Cutting;
 pub use left::{left_on, LeftRound, RoundLeft};
 pub use part::{both_lines_of, cut_into, lines_of, CutRound};
 pub use run::{rapid_slack, run, run_meaning, smaller, Ran, RoundMove};
+pub use shown::{Shown, MOST_SHOWN};
 pub use stroke::Stroke;
 
 use body::{Beside, Ray};
