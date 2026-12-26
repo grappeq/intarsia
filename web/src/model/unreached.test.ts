@@ -48,6 +48,16 @@ describe("what no side reaches, kept for the visit", () => {
     expect(new Set([unreachedKey(p, model), unreachedKey(p, plate({ id: 2 }))]).size).toBe(2);
   });
 
+  it("is asked again when the part's lathe profile comes, goes or takes another stretch, and not for another part's", () => {
+    const with_ = (task: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+      ({ ...p, base: { ...p.base, held: "axis" }, steps: [...p.steps, { ...p.steps[0], id: "l", task: { type: "lathe", model: model.id, clearingToolIds: [], ...task }, ...more }] }) as unknown as typeof p;
+    const none = unreachedKey({ ...p, base: { ...p.base, held: "axis" } } as typeof p, model);
+    expect(new Set([none, unreachedKey(with_({}), model), unreachedKey(with_({ to: 10 }), model), unreachedKey(with_({ from: 10 }), model)]).size).toBe(4);
+    expect(unreachedKey(with_({}, { suppressed: true }), model)).toBe(none);
+    expect(unreachedKey(with_({ model: 2 }), model)).toBe(none);
+    expect(unreachedKey(with_({ neck: 3 }), model)).toBe(unreachedKey(with_({}), model));
+  });
+
   it("keeps a failure as unknown, says why, and asks again when told a file was brought", async () => {
     let fail = true;
     const notes = createUnreachedNotes(async () => {

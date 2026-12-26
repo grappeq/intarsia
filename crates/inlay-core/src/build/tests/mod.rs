@@ -33,6 +33,7 @@ mod mouths;
 mod open_ring;
 mod turned;
 mod turning_tasks;
+mod turned_sides;
 mod turning_placed;
 mod lathe;
 mod lathe_finished;

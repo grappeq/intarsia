@@ -8,10 +8,12 @@ mod finish;
 mod limits;
 pub(super) mod parting;
 mod rough;
+pub(crate) mod sides;
 mod standing;
 
 pub use self::standing::LeftStanding;
 pub(super) use self::above::{far_necks, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
+pub(super) use self::limits::told_apart;
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;
@@ -222,7 +224,7 @@ pub(super) fn slowest_said(slowest: &Slowest) -> String {
 
 /// Where the part reaches the furthest out of the bar over the stretch, in
 /// words. None where it is within it.
-fn out_of_the_bar(project: &Project, placed: &PlacedModel, triangles: &[Triangle], [from, to]: [f64; 2]) -> Option<String> {
+pub(super) fn out_of_the_bar(project: &Project, placed: &PlacedModel, triangles: &[Triangle], [from, to]: [f64; 2]) -> Option<String> {
     let bar = Shape::of(project)?;
     let [long, ..] = crate::views::size_of(project);
     let past = |[x, y, z]: [f64; 3]| {

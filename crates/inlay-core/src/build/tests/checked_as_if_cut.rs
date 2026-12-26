@@ -328,3 +328,34 @@ fn of_three_necks_the_next_is_named() {
     let lines = warned(&list(&scene, &mut cache), 3);
     assert!(lines.contains(&cuts("into", "two", "3")), "{lines:?}");
 }
+
+/// Whatever is found of a step, the steps below it are the same files, move for move: also
+/// a parting off below a profile that was refused for the slot of the step found faulty, which
+/// would finish the part's end as far as that profile's stem reached if it asked again.
+#[test]
+fn no_step_told_again_has_other_moves() {
+    let bar = Scene::bar_of(BarShape::Round, Far::Tailstock, [66.0, 14.0]);
+    let two_parts = bar.with(&turned(&[[0.0, 2.0], [6.0, 5.0], [10.0, 5.0]], 48), 20.0, [0.0; 2]).with(&turned(&[[0.0, 5.0], [10.0, 5.0]], 48), 38.0, [0.0; 2]);
+    let refused_for_the_slot = refused_by_moves::with_mills(two_parts).steps(vec![
+        part_off("far off", |task| (task.model, task.neck) = (2, 6.0)),
+        refused_by_moves::with("past", "wide", |task| (task.model, task.neck) = (1, 2.0)),
+        part_off("near off", |task| (task.model, task.neck) = (1, 1.0)),
+    ]);
+    let ordinary = two(Far::Tailstock, vec![lathe("one", |task| task.neck = 4.0), lathe("two", |_| ()), hole_of(3.0), part_off("off", |_| ())]);
+    for (scene, refused) in [(refused_for_the_slot, Some(1)), (ordinary, None)] {
+        let mut cache = Cache::default();
+        let files = |t: &Timeline| -> Vec<Option<(Vec<_>, String)>> {
+            t.steps.iter().map(|went| went.part.as_deref()?.as_ref().ok().map(|built| (built.program.moves.clone(), built.gcode.clone()))).collect()
+        };
+        let first = list(&scene, &mut cache);
+        let was = files(&first);
+        assert_eq!(was.iter().position(Option::is_none), refused, "{:?}", first.steps.iter().map(|went| &went.errors).collect::<Vec<_>>());
+        for index in (0..was.len()).filter(|index| Some(*index) != refused) {
+            let mut found = cache.clone();
+            plant(&scene, &mut found, index);
+            let t = list(&scene, &mut found);
+            assert!(files(&t) == was, "other moves with step {index} not to be run");
+            assert_eq!(file(&t).gcode, file(&first).gcode);
+        }
+    }
+}

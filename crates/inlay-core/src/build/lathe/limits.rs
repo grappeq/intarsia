@@ -5,7 +5,7 @@
 use super::super::part_off::SLOT;
 use super::super::turning_tasks::{up, OnTheAxis, SAME_PLACE};
 use super::super::{num, Neck};
-use super::{at_the_end, Lathe};
+use super::{at_the_end, hundredth, Lathe};
 use crate::axis::{far_end_held, off_the_ends};
 use crate::lathe::Outline;
 use crate::project::{PlacedModel, Project};
@@ -175,7 +175,17 @@ pub(super) fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f6
         [low.min(from - radius), if free { f64::INFINITY } else { high.max(to + radius) }]
     });
     let there = others_within(project, placed, reach).into_iter();
-    there.map(|other| format!("\"{}\" is in the way: this step would cut it as it turns \"{}\". Move one of them along the bar, or turn a shorter stretch.", other.name, placed.name)).collect()
+    let said = |other: &PlacedModel| {
+        let [other, own] = told_apart(other, placed);
+        format!("{other} is in the way: this step would cut it as it turns {own}. Move one of them along the bar, or turn a shorter stretch.")
+    };
+    there.map(said).collect()
+}
+
+/// Two parts by their names in quotes. With the place along the bar where each begins where
+/// they have the same name, as two of one file have.
+pub(in super::super) fn told_apart(one: &PlacedModel, other: &PlacedModel) -> [String; 2] {
+    [one, other].map(|part| if one.name == other.name { format!("\"{}\" at {} mm", part.name, hundredth(part.bounds()[0])) } else { format!("\"{}\"", part.name) })
 }
 
 /// The parts in the bar but for `placed` that are anywhere from one place along it to

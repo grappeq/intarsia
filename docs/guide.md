@@ -2106,7 +2106,7 @@ of one part of a 3D model.
 
 **What you set.** In a lathe profile: the part, the stretch (**From**, **To**, counted from the
 part's end by the chuck, or all of it), **Left for the finish** (0.2 mm), **Ridge on slopes**
-(0.02 mm), the neck and the tools. The panel draws the outline, and what the tools cannot reach in
+(0.02 mm) and the tools, and where the bar's far end is held the neck there. The panel draws the outline, and what the tools cannot reach in
 orange. In a part off: the part, one tool and the neck. Speeds and depths come from each tool's
 cutting row.
 
@@ -2124,6 +2124,7 @@ only what those before it left. The finish leaves the ridge you set on cones and
 - A groove narrower than every mill stays, and the step says it, named by where it begins: "Groove at 18 mm, 2 wide and
   1.5 deep: too narrow for these mills." A narrower mill added after clears it.
 - A corner no flat mill reaches is said the same way, with its place and depth.
+- A part that is not all in the bar is refused by its profile, and its part off warns of it.
 - A flat, a hole or a slot is not turned. It is left for other steps.
 - A stretch that is not round is turned to the circle its corners sweep, and the step says where.
 

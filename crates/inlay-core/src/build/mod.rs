@@ -80,7 +80,7 @@ mod mouths;
 mod turning_tasks;
 pub use self::turning_tasks::{Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
 pub(crate) use self::turning_tasks::{key as turning_key, refusal as turning_refusal};
-mod lathe;
+pub(crate) mod lathe;
 pub(crate) use self::lathe::parting::THROUGH;
 pub use self::lathe::LeftStanding;
 mod driven;
@@ -666,8 +666,9 @@ fn turning(project: &Project, index: usize, part: Part, parts: &Parts, not_run: 
 
 /// The file `built` of step `index`, as it is where those of the steps `not_run` are not to
 /// be run ([`turning`]): it warns of the bar that then still stands, and of what a neck
-/// covers of the part. Its moves are the same.
-/// None where nothing else is said.
+/// covers of the part. Its moves and its G-code stay those the stock was cut with, whatever
+/// it is told: only what is said is taken from the file made again. None where nothing else
+/// is said.
 pub(crate) fn below_not_run(project: &Project, index: usize, built: &Built, parts: &Parts, not_run: &[usize]) -> Option<Built> {
     let again = if project.steps[index].task.cuts_while_turning() {
         turning(project, index, Part::Pocket, parts, not_run).ok()
@@ -675,7 +676,8 @@ pub(crate) fn below_not_run(project: &Project, index: usize, built: &Built, part
         driven::said_again(project, index, built, parts, not_run)
     };
     debug_assert!(again.as_ref().is_none_or(|again| again.gcode.lines().count() == built.gcode.lines().count()), "other moves below a file not to run");
-    again.filter(|again| again.warnings != built.warnings)
+    let again = again.filter(|again| again.warnings != built.warnings)?;
+    Some(Built { warnings: again.warnings, left_standing: again.left_standing, ..built.clone() })
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the

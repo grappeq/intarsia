@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use super::counts::Counted;
-use super::lathe::{AtHand, hundredth, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, Profile};
+use super::lathe::{AtHand, hundredth, out_of_the_bar, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, told_apart, Profile};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
@@ -80,8 +80,12 @@ fn checked(counted: &Counted, profiles: &[Profile], task: &PartOff, placed: &Pla
         errors.extend(too_near_an_end(project, &mills, [low - SLOT * mill.diameter, parting::reaches(low, mill, to)], "The part's low end"));
     }
     let others = parting::in_the_slot(project, placed, low, mill, to).into_iter();
-    errors.extend(others.map(|other| format!("\"{}\" is in the way: the slot at the low end of \"{}\" would cut it. Move one of them along the bar.", other.name, placed.name)));
-    let mut said = Vec::new();
+    errors.extend(others.map(|other| {
+        let [other, own] = told_apart(other, placed);
+        format!("{other} is in the way: the slot at the low end of {own} would cut it. Move one of them along the bar.")
+    }));
+    // It cuts the bar right for a part that is not all in it, and the part comes out short.
+    let mut said: Vec<String> = out_of_the_bar(project, placed, &part.triangles, part.ends).into_iter().collect();
     if task.neck > 0.0 {
         // Asked again of those that count as cut, only where one of them all would refuse it.
         let mut above: Vec<&Profile> = profiles.iter().collect();
@@ -106,9 +110,11 @@ fn checked(counted: &Counted, profiles: &[Profile], task: &PartOff, placed: &Pla
 pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
-    let counted = Counted { project, parts, not_cut: not_run };
-    let profiles = standing(&counted, index, &at_hand);
-    let mut warnings = checked(&counted, &profiles, task, placed, part)?;
+    // What refuses it, and its moves, go by what is known before the stock is cut alone: told
+    // again of what the list then found, it is the same step (`build/counts.rs`).
+    let known_first = Counted { project, parts, not_cut: &[] };
+    let profiles = standing(&known_first, index, &at_hand);
+    let mut warnings = checked(&known_first, &profiles, task, placed, part)?;
     let turned = Turned::of(project, index)?;
     let (mills, said, mut notes) = turned.mills(task.tool_id.as_slice())?;
     warnings.extend(said);
@@ -130,7 +136,8 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     if task.neck > 0.0 {
         let necked = [parting::necked(part.ends[0], mill, task.neck)];
         let past = |ends: f64| if ends > part.ends[1] + SAME_PLACE { sticks_out(project, None, &necked, ends) } else { None };
-        warnings.extend(sticks_out_past(&profiles, &counted, long, |_, ends| past(ends)));
+        let counted = Counted { project, parts, not_cut: not_run };
+        warnings.extend(sticks_out_past(&standing(&counted, index, &at_hand), &counted, long, |_, ends| past(ends)));
     }
     let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
     let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };
