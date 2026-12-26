@@ -2238,6 +2238,27 @@ with a bar on the 4th axis it waits, with a line that says so.
 | 7.7 | The panel, as on the mockup the owner agreed | `web/` | 7.5, the owner's word |
 | 7.8 | The agents' commands, the guide, the formats | `web/src/agent`, `mcp/`, `docs/` | 7.7 |
 
+**7.6 as built: no finer map.** A map a quarter of the stepover a cell asks some 10 million
+cells of a part of 100 by 100 mm, and still sees a steep face badly: there the height
+jumps from cell to cell. The part itself is asked instead, of the file as it reads back:
+
+- **A cut into the part** (`finish/into.rs`): every move of the step is asked of the kernel,
+  which answers outright. Where a move goes in, its depth is measured the nearest way out,
+  so that a hundredth in a wall's side is not told as the wall's height. Told from 0.02 mm,
+  or the smallest difference where that is finer.
+- **Material left** (`finish/looked.rs`): places on the faces, a quarter of a pass apart, are
+  asked how near the ball came. Told above twice the ridge and 0.005 mm: a pass left out
+  leaves four times the ridge. What the ball cannot reach is passed over here, and told by
+  the stock's cells as before.
+- What is found is kept as marks, the worst of each half millimetre
+  (`timeline/finished.rs`). A later step's moves lower them, and they join what the cells
+  find: the worse of the two is told, never both.
+- The moves are taken by strips of 200,000 and the places are at most 1.5 million, so that
+  memory has a bound.
+- Measured on a hill of 100 by 100 mm, ridge 0.01 mm, 225,000 moves: about 1 s more in the
+  page's core, where building and simulating the step took 12 s, and 150 MB at the most
+  before and after.
+
 The try file of short moves in the air is made beside these, for `machine-tries/`.
 
 ## In every stage
@@ -2695,11 +2716,11 @@ The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball 
 - [x] The operation, inside shapes: parallel passes along X or Y where the surface is
       shallow
 - [x] Passes along the levels where it is steep
-- [ ] Stepover and scallop height, each setting the other
+- [x] Stepover and scallop height, each setting the other
 - [x] Points thinned to the tolerance
 - [x] Feed slowed going down; short links stay on the surface
-- [ ] A finer simulation over the model, a quarter of the stepover or less, so that the
-      check sees scallops
+- [x] The check sees scallops, and a cut of some hundredths into a slope: by the part
+      itself and not by a finer simulation, see "7.6 as built"
 - [ ] Tests, agents, undo and docs, as under "In every stage"
 
 ### 8. Holder and Z travel

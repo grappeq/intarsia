@@ -119,6 +119,67 @@ impl Over {
     }
 }
 
+/// The shapes a step holds of one part, with all the passes over them are
+/// worked out from: for the step's file, and for the check on it
+/// (`crate::timeline`), which asks the same of the file as it is written.
+pub(crate) struct Faces {
+    over: Over,
+    /// The part as it lies, all its triangles.
+    part: Vec<Triangle>,
+    /// Which of them are the shapes'.
+    shapes: Vec<usize>,
+    within: Vec<Region>,
+    keep_out: Vec<Region>,
+    radius: f64,
+    lowest: f64,
+}
+
+/// What `step`, a finishing with a ball of `radius`, holds of each part by its
+/// shapes `ids`, in the order of its shapes. A part not at hand is left out.
+pub(crate) fn faces(project: &crate::project::Project, step: &crate::project::Step, ids: impl Iterator<Item = u32>, parts: &Parts, radius: f64) -> Vec<Faces> {
+    let Some(design) = project.design.as_ref() else { return Vec::new() };
+    let thickness = project.base.thickness;
+    let its = by_part(design, ids).into_iter().filter_map(|over| {
+        let model = design.models.iter().find(|m| m.id == over.model).and_then(|m| parts.of(m))?;
+        let part: Vec<Triangle> = [Model::triangles(model), model.standing()].concat();
+        let shapes = over.triangles(design, &part, thickness);
+        let within = over.area(design);
+        let others = others_than(design, over.outline, over.model);
+        let keep_out = if others.is_empty() { others } else { offset(&others, radius) };
+        // As low as a pocket down to the part goes.
+        let lowest = Setup::of(project, step).tab_thickness.max(2.0 * crate::levels::SAME);
+        Some(Faces { over, part, shapes, within, keep_out, radius, lowest })
+    });
+    its.collect()
+}
+
+impl Faces {
+    /// The placed model they are of, by its id.
+    pub(crate) fn model(&self) -> u32 {
+        self.over.model
+    }
+
+    /// The passes to lay over them, or to look for, as `how` says. `zero` is
+    /// where the file counts from, heights above the stock's bottom.
+    pub(crate) fn asked(&self, how: &Finish, zero: P3) -> Asked<'_> {
+        Asked {
+            part: &self.part,
+            shapes: &self.shapes,
+            everything: how.everything.then_some(&self.within),
+            along: match how.along {
+                Along::X => passes::Along::X,
+                Along::Y => passes::Along::Y,
+            },
+            ridge: how.ridge,
+            radius: self.radius,
+            lowest: self.lowest,
+            keep_out: &self.keep_out,
+            tolerance: passes::TOLERANCE,
+            zero,
+        }
+    }
+}
+
 /// What refuses a part the passes cannot be worked out over.
 fn refused(why: Refused, how: &Finish, tool: &Tool) -> String {
     match why {
@@ -186,37 +247,14 @@ pub(super) fn finish(ctx: &mut Context, cuts: &[crate::heights::ShapeCut], how: 
     let design = project.design.as_ref()?;
     let thickness = project.base.thickness;
     let radius = tool.diameter / 2.0;
-    let setup = ctx.setup();
 
     // The passes over each part, from the stock's bottom up.
     let mut laid: Vec<Pass> = Vec::new();
     let mut left: Vec<Left> = Vec::new();
     let mut without: Vec<String> = Vec::new();
     let mut area: Vec<Region> = Vec::new();
-    for over in by_part(design, able.iter().map(|cut| cut.shape)) {
-        let Some(model) = design.models.iter().find(|m| m.id == over.model).and_then(|m| parts.of(m)) else { continue };
-        let part: Vec<Triangle> = [Model::triangles(model), model.standing()].concat();
-        let shapes = over.triangles(design, &part, thickness);
-        let within = over.area(design);
-        let others = others_than(design, over.outline, over.model);
-        let keep_out = if others.is_empty() { others } else { offset(&others, radius) };
-        let asked = Asked {
-            part: &part,
-            shapes: &shapes,
-            everything: how.everything.then_some(&within),
-            along: match how.along {
-                Along::X => passes::Along::X,
-                Along::Y => passes::Along::Y,
-            },
-            ridge: how.ridge,
-            radius,
-            // As low as a pocket down to the part goes.
-            lowest: setup.tab_thickness.max(2.0 * crate::levels::SAME),
-            keep_out: &keep_out,
-            tolerance: passes::TOLERANCE,
-            zero: [zero[0], zero[1], zero[2] + thickness],
-        };
-        let its = match lay(&asked) {
+    for faces in faces(project, ctx.step, able.iter().map(|cut| cut.shape), parts, radius) {
+        let its = match lay(&faces.asked(how, [zero[0], zero[1], zero[2] + thickness])) {
             Ok(its) => its,
             Err(why) => {
                 let why = refused(why, how, tool);
@@ -227,10 +265,10 @@ pub(super) fn finish(ctx: &mut Context, cuts: &[crate::heights::ShapeCut], how: 
             }
         };
         if its.passes.is_empty() {
-            without.push(nothing_over(&over, how, tool, &its.left));
+            without.push(nothing_over(&faces.over, how, tool, &its.left));
             continue;
         }
-        area.extend(within);
+        area.extend(faces.within);
         laid.extend(its.passes);
         for one in its.left {
             match left.iter_mut().find(|l| l.why == one.why) {
@@ -371,7 +409,7 @@ fn say_left(ctx: &mut Context, left: &[Left], how: &Finish, tool: &Tool) {
                 tool.name
             )),
             Why::Rough if l.most > ROUGH * how.ridge => ctx.warnings.push(format!(
-                "{stays} between passes in places, where the ridge asked for is {} mm.",
+                "{stays}{BETWEEN_PASSES}, where the ridge asked for is {} mm.",
                 num(how.ridge)
             )),
             Why::Rough => {}
@@ -384,9 +422,12 @@ fn say_left(ctx: &mut Context, left: &[Left], how: &Finish, tool: &Tool) {
     }
 }
 
+/// What a warning of material the path itself leaves between passes says.
+pub(crate) const BETWEEN_PASSES: &str = " between passes in places";
+
 /// How many times the ridge asked for may stay in places without being told
 /// of.
-const ROUGH: f64 = 2.0;
+pub(crate) const ROUGH: f64 = 2.0;
 
 /// How the step went over its shapes, as a note.
 fn gone_over(laid: &[Pass], how: &Finish) -> String {
