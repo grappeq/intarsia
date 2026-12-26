@@ -195,11 +195,12 @@ pub(in super::super) fn far_necks<'a, 'p>(project: &'a Project, index: usize, at
 pub(in super::super) struct LowStem<'a> {
     pub(in super::super) name: &'a str,
     pub(in super::super) model: u32,
-    /// From where to where along the bar it goes, the part's low end last, and how long the
-    /// part is, mm.
+    /// From where to where along the bar it goes, the part's low end last, mm.
     pub(in super::super) from: f64,
     pub(in super::super) to: f64,
-    pub(in super::super) long: f64,
+    /// How far the bar stands as thick as the profile keeps it at the least: into the part
+    /// where a dome or a cone's tip comes out of it, else to its low end.
+    pub(in super::super) held: f64,
     /// How thick the profile keeps it at the least, mm across.
     pub(in super::super) least: f64,
     /// How far the bar sweeps from its axis.
@@ -232,12 +233,12 @@ pub(in super::super) fn low_stems<'a, 'p>(project: &'a Project, index: usize, at
     let sweeps = crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps());
     let of = |profile: Profile<'a>| {
         let part = at_hand(profile.placed.id)?;
-        let [to, end] = part.ends;
-        let [_, radius] = stem(part, profile.task.neck, profile.widest());
+        let to = part.ends[0];
+        let [held, radius] = stem(part, profile.task.neck, profile.widest());
         let edges = profile.mills.iter().zip(&profile.reaches.middles).map(|(mill, [low, _])| low - mill.diameter / 2.0);
         let from = edges.fold(f64::INFINITY, f64::min);
         let cut = profile.stretch[0] - to < SAME_PLACE && from < to - SAME_PLACE && radius < sweeps;
-        cut.then_some(LowStem { name: profile.name, model: profile.task.model, from, to, long: end - to, least: 2.0 * radius, sweeps, profile })
+        cut.then_some(LowStem { name: profile.name, model: profile.task.model, from, to, held, least: 2.0 * radius, sweeps, profile })
     };
     standing(project, index, at_hand).into_iter().filter_map(of).collect()
 }

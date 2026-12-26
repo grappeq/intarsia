@@ -11,14 +11,14 @@ use crate::lathe::tests::shapes::turned;
 use crate::timeline::{timeline_given, Cache};
 use crate::turn::tests::{contour, pocket};
 
-fn stems(scene: &Scene) -> Vec<String> {
+pub(super) fn stems(scene: &Scene) -> Vec<String> {
     of(scene, "x").unwrap().into_iter().filter(|line| line.contains("the stem")).collect()
 }
 
 /// What stands before a square end of a radius of 5 with a mill of 3.175.
-const THICK: &str = "9.6";
+pub(super) const THICK: &str = "9.6";
 
-fn into(name: &str, thick: &str) -> String {
+pub(super) fn into(name: &str, thick: &str) -> String {
     format!("This step cuts into the stem that \"{name}\" above leaves, {thick} mm thick at 20 mm from the bar's end in the chuck: only that stem drives the part. Keep this step clear of it.")
 }
 

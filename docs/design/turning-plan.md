@@ -1045,8 +1045,13 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   - **How thick it is** is worked out from where the mills went. They stop beside the part's end, so before a
     square end of 10 mm across a mill of 3.175 leaves 9.6 mm; before a dome it comes down to half the
     part's thickness, less than which no profile leaves.
-  - **A flat on the part** that runs out over the stem says nothing: it goes as deep into the part 1 mm from
-    its end. Less than half as far from the axis as the part reaches there it is said all the same.
+  - **A flat on the part** that runs out over the stem says nothing: one cut that goes on from 1 mm inside
+    the part without a break, no deeper over the stem than there (`build/driven/goes_on.rs`). Asked place by
+    place, 0.1 mm wide; its side may lie askew by 1 in 8. A second cut in the same step is asked by itself.
+    Less than half as far from the axis as the part reaches it is said all the same. Said needlessly: of a
+    flat whose sides spread faster than that, or whose floor falls towards the chuck or has ridges.
+  - **Over a dome or a cone's tip** the stem goes on into the part to where that is as thick. A cut wholly
+    there is said, one that goes on into the part is not.
   - **Nothing is said** by the part's own parting off or a second profile of it, nor by any step once the
     part is parted off. Of several profiles of one part one stem is said, the thinnest that is cut into.
 - **It is read from the moves** of the step's own file. A tool counts as wide as it is at each height

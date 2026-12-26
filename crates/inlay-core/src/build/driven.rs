@@ -24,6 +24,7 @@
 //! Where the slot and the neck are is told from the triangles of the parts that the steps
 //! above turn, with which every step below them is built ([`crate::parts::wanted_by`]).
 
+mod goes_on;
 mod stems;
 
 use super::lathe::{far_necks, hundredth, AtHand, FarNeck};

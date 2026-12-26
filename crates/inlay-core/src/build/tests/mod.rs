@@ -42,6 +42,7 @@ mod part_off_cut;
 mod cut_through;
 mod driven;
 mod driven_stems;
+mod driven_stems_joined;
 mod faced_bar;
 mod held_back;
 mod parts_above;
