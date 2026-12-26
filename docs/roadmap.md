@@ -122,9 +122,9 @@ Within a section the order is the order to take things in, where there is one.
   - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 37, 39 and 41 to 44 of
     the plan:
     - A bar or a chuck that would hit the bed as it turns is refused, with no margin.
-      Built on the careful side: confirm?
+      Built on the careful side: confirm? Dropped 2026-12-26: it is no longer asked.
     - May a step be built without the height of the axis, with a warning? Built: no step
-      is cut on the axis without it.
+      is cut on the axis without it. No longer so since 2026-12-26: the number is gone.
     - May that height be taken from a touch of the tool on a bar? Built: it is typed.
     - What each chuck sweeps with its jaws set on the bar is not measured: where the jaws
       are said to be none, it is to be measured and typed before any try with a bar.
@@ -388,7 +388,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     cut with the bar held still is given out, one that cuts while the bar turns is not.
   - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar or a chuck
     that would hit the bed is refused (the widest of the bar's circle and each chuck's
-    sweep), a step is refused where what is said of a second chuck contradicts itself or
+    sweep; the bed is no longer asked since 2026-12-26), a step is refused where what is
+    said of a second chuck contradicts itself or
     the machine, or the machine has one and the bar is not said to be held in it, a cut
     right through says it comes out into air, the height of the axis is said
     to the flat bottom of what grips the tool, and the core knows a second chuck.
@@ -401,7 +402,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     how far it sticks out of the jaws. The cutter try files drafted for it are older
     than the stepped jaws, the reach and the defaults of 2026-12-25, and are to be made
     again from main. No cutting try file can be made before the owner measures and types
-    how far the axis lies below the collet: it has no default.
+    how far the axis lies below the collet: it has no default. Since 2026-12-26 that number
+    is gone and holds no try file back.
   - **6k, the lock turned** on the owner's word of 2026-12-25, after two files ran on the
     machine as expected (firmware 2.3.1c, Controller 2.3.0; the plan's "What stays locked
     until the tries"). The 39.4 mm for the jaws' tips counts as checked by the second.
@@ -435,7 +437,8 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
     width, the back, the collet and the housing's reach to each side, which are as measured
     on one machine. How far the axis
     lies below the flat bottom of the collet with Z fully up has no default, and a step on
-    the axis is refused until it is typed; the owner measures it.
+    the axis is refused until it is typed; the owner measures it. No longer so since
+    2026-12-26: the number is gone (`design/axis-height-plan.md`); a try in air is owed.
   - Taken by the design's session while mending, for the owner to overrule: the try
     files are a piece of work of their own, never committed; the tailstock is one
     cylinder from the bar's free end.

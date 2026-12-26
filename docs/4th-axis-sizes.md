@@ -4,9 +4,10 @@ The 4th axis holds a bar in a chuck and turns it under the tool. To keep the too
 collet and the spindle's housing clear of what holds the bar, the app needs the sizes on
 this page. They are typed in **Settings, Machine, 4th axis**.
 
-Every size a cut needs has a default but one. The defaults are the Carvera Air's with its
-K02-50 chuck. Most were measured on one machine, so **confirm the exact sizes on your own
-machine**. A caliper and a rule do for all but the jaws' tips from X0 and how far each step
+Every size has a default, though with the jaws removed what each chuck sweeps is to be
+typed. The defaults are the Carvera Air's with its K02-50 chuck. Most were measured on one
+machine, so **confirm the exact sizes on your own machine**. A caliper and a rule do for all
+but the jaws' tips from X0 and how far each step
 stands out: take those with the machine's probe or a rule. A size you type replaces the
 default, and **Put back** beside it brings the default again. For the collet's two sizes this
 empties the field on the bed too.
@@ -89,12 +90,13 @@ the sweeps. They come back if you remove the jaws again before leaving Settings.
 
 ## Heights and the back
 
-![From the collet's bottom down to the axis](pictures/axis-height.svg)
 ![The back, seen from above](pictures/axis-back.svg)
+
+No height of the axis is typed. Z0 of a file is the axis, put there by the Controller's Z probe on
+the module, and the machine measures each tool.
 
 | Setting | Default | What it measures | From |
 |---|---|---|---|
-| Axis below the collet, Z fully up | none | With Z at its top, from the flat bottom of the collet straight down to the axis the bar turns about. Measure it with a rule. **It sets every depth**: an error here is the same error in every cut | Yours |
 | The back: Y behind the module | -21 | The machine's own Y of a place behind the module, as the Controller shows it, 0 or less. The tool goes straight there before each change of tool and at a file's end. -21 is where the machine parks itself | Measured: it is also what the maker's firmware says |
 
 ## Limits and the A axis
@@ -110,7 +112,6 @@ the sweeps. They come back if you remove the jaws again before leaving Settings.
 
 ## What happens while a number is missing
 
-- **Axis below the collet not typed**: no step is cut on the 4th axis.
 - **The jaws removed and no sweep typed** (the second chuck's too, where there is one): no
   step is cut on the 4th axis.
 - **A bar that does not say how far it sticks out**: no step is cut for that bar.

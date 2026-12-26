@@ -1388,6 +1388,8 @@ holds: build by it and say in the report which sentence was stale.
   refused in a line that names it. Since version 29 of the project file the jaws' face is
   39.4, the tailstock 47, and the jaws, `backY` and the collet on the axis have defaults
   too, all as measured on one machine (`docs/formats.md`).
+  **No longer so since 2026-12-26** (`axis-height-plan.md`): there is no `axisBelowTop`, and
+  steps are built without it.
 - `chuckDiameter` is what the chuck sweeps as it turns with its jaws set on the bar: a
   cylinder that wide from the jaws' tips outward. Its default 50 is the body alone and
   does not cover jaws that stand out past it. `farChuckDiameter` is the second chuck's;
@@ -1468,6 +1470,7 @@ holds: build by it and say in the report which sentence was stale.
   as it turns, where `holderAboveBed` and `axisBelowTop` are both typed (the axis stands
   their difference over the bed); only touching refuses, with no margin. The bed check is
   the owner's to confirm (open point 32).
+  **No longer so since 2026-12-26** (`axis-height-plan.md`): neither is asked.
 - A cut right through the bar says, in the place of the spoilboard line, "This cut comes
   out into air under the bar: what it frees is loose once it is through." The tape advice
   stays. It is said only where a step asked for a spoilboard.
@@ -1554,6 +1557,7 @@ Where a line here differs from an older one, this one holds.
    lines of a lift too high) or "holder" (the line of the missing diameter, the stick-out's
    lines). The owner also chose a small picture by the field: a mockup is with the owner,
    and the picture is not built.
+   **No longer so since 2026-12-26** (`axis-height-plan.md`): the number and its field are gone.
 4. **Tabs on a round bar are left as they are for now.** The point stays open.
 5. **A cut right through the bar says** "This cut comes out into air under the bar: what it
    frees is loose once it is through." in the place of the spoilboard line, among the lines
@@ -2086,6 +2090,7 @@ habits, not slice 6's own case.
 - **Nothing on the axis is built with `axisBelowTop` missing**, which has no default: the
   step says so in one line (`axis/refused.rs`). `backY` and the collet's width and height
   have the Carvera Air's, as measured on one machine (`axis/over_the_bit.rs`).
+  **No longer so since 2026-12-26** (`axis-height-plan.md`): steps are built without it.
 - **The housing's two sides** (`stick_out/housing_side.rs`): `spindleLeft` towards the
   first chuck, `spindleRight` towards the far end, seen from the front. One not typed is
   half of `spindleDiameter`, and where that is not typed the Carvera Air's housing as
@@ -2102,11 +2107,15 @@ habits, not slice 6's own case.
   height is wanted for the reach alone. What the reach needs is how far the axis lies
   below the top of Z's travel, which the fourth try reads off the machine after a Z
   probe on the module.
+  **No longer so since 2026-12-26** (`axis-height-plan.md`): no height of the file is held
+  against the travel in Z on the axis.
 - **A change of tool goes across at the top of Z**, in a slanting line, with whatever
   tool is in (from the reading, not looked at by the session, and the first try's to
   show). Since 2026-12-24 the file takes the tool back behind the module first ("The
   wall"). What bounds a bit put in is the circle the bar sweeps alone: it passes over it
   by what is kept, 3 mm under the top of Z, where the file lifts it to.
+  **No longer so since 2026-12-26** (`axis-height-plan.md`): a tool crosses over the bar at
+  the height of travel.
 - **The firmware checks none of this** ("The machine"), so the check is the only guard.
   The sizes it reads are the owner's measuring, kept with the machine in the settings,
   not in a committed file.
@@ -2189,6 +2198,10 @@ straight back behind the module, then along the back.**
   sweeps. No move of a file is over a chuck or a tailstock, so they no longer raise it.
   The bound on a tool put in is likewise against the bar alone: with Z fully up it
   passes over the bar as it turns by what is kept, 3 mm under the top of Z.
+  **No longer so since 2026-12-26** (`axis-height-plan.md`): the tool goes back at the
+  height of travel and is lifted behind the module;
+  after a change it goes down to that height at the back, then out. Before the first tool the old
+  order holds.
 - **What no file can steer is said before a run**, with the lines of the Z probe: have
   the spindle at the back before the run starts and before the machine is homed or
   reset, since the start of a job and a homing go in a slant from wherever it stands.
@@ -2654,7 +2667,7 @@ jaws are said to be none: the 50 mm is the body alone.
 | 1. A tool change with the module on | The module mounted, no bar in it, the spindle well clear. Ask for a change between two tools from the console, a hand on the stop. On the Air the change is by hand: the machine goes to its place of change and waits | The way the spindle goes to the place of change and to the tool setter: over the module or past it, and how near. Whether the collet can be reached with the module on. Where it stands, and how high, when the change is done | The owner knows a tool is changed by hand with the module on. What is left: whether the longest tool clears the module on the way, which bounds the longest tool of a list, and where the spindle stands after a change, which sets whether the file may go to the height of travel from there |
 | 2. The Controller and a file with an A | Mount the module, with no bar for the run and a scrap bar in it for the looks after. Note the work origin shown. Load a file that cuts nothing: the tool high, the spindle off, one turn of A to 90 and back, nothing else. Start it | Before it moves: is levelling switched off, is the work origin changed and to what, is Z probed and where. At its end: where `G28` takes the spindle, and whether that way is clear of the module. After it: jog to X0 Y0 and look where the tool stands along the bar and across it. With a round bar of known diameter, lower the tool to the bar and read Z | Whether the reading holds: X0 at the Controller's own point with 0 and 0 typed, Y0 and Z0 on the axis. If any does not, stop: the offset of every file changes. How far the jaws' tips stand from X0, for the machine's settings. If levelling stays on, the header and the page warn of it |
 | 3. Which way A turns | A felt pen's mark, or a shallow scratch, on the top of a scrap bar at A0. Turn to A90 from the console | Whether the mark went to the back or to the front. Whether a cut typed without an A after the turn runs at the feed typed | The sign of A in the machine's settings. If the feed is not the feed typed, the post says the feed another way on the axis |
-| 4. How far the axis lies below the flat bottom of the collet, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the collet noted: the two together are the number to type | The room above the axis for that tool | `axisBelowTop`, which has no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over is refused |
+| 4. How far the axis lies below the flat bottom of the collet, with Z fully up | After a Z probe on the module, raise Z to its end and read it, with the tool that is in and how far it sticks out of the collet noted: the two together are the number to type | The room above the axis for that tool | `axisBelowTop`, which has no default. The largest bar and the longest tool the reach check lets through: a bar the height of travel does not fit over is refused. Not tried, and not needed since 2026-12-26 |
 | 5. Runout | A ground rod or a drill's shank in the chuck, a dial gauge on it near the chuck and near the free end, then with the tailstock on. Turn A through a full turn | The gauge's swing at each place | A number the app says, not a change of design: how far two sides may be off where they meet. Past about 0.1 mm the page says to turn the bar round before cutting faces on it, or to use the tailstock |
 
 - **What the reading says each will show**, to hold the machine against, not in place
@@ -2703,6 +2716,9 @@ jaws are said to be none: the 50 mm is the body alone.
   7. With Z at the top of its travel, read Z, and note which tool is in and how far it
      sticks out of the collet. Z plus that length is how far the flat bottom of the
      collet is over the axis: `axisBelowTop`, which has no default.
+     **No longer so since 2026-12-26** (`axis-height-plan.md`): the height is not measured.
+     A new try in air is owed instead, for the new
+     order and for the Z limit ("What the owner's try must show" there).
   8. The second try file, the scratch at A0 and at A90. First with no bar, watching
      that the tool stays clear of the jaws. Then with the scrap bar the file was
      written for, A0 set. Expected: at A90 the first scratch, cut on top, has gone to
@@ -2847,11 +2863,13 @@ meanwhile.
 32. A bar or a chuck that would hit the bed as it turns (the widest of the bar's circle and
     each chuck's sweep) is refused where both heights are typed, with
     no margin: only touching refuses. Built so, on the careful side: confirm?
+    Dropped by the owner 2026-12-25, gone since 2026-12-26.
 33. May a step be built without `axisBelowTop`, with a warning? Asked of the owner; no
     step is cut on the axis without it, as built. Decided against the number by the
     owner on 2026-12-25; how, and what takes the place of its checks, is designed in
-    `axis-height-plan.md`, not built.
+    `axis-height-plan.md`. Built 2026-12-26.
 34. May `axisBelowTop` be taken from a touch of the tool on a bar? Asked of the owner.
+    No longer asked since 2026-12-26: the number is gone.
 35. Should the bar's place with two chucks be asked as one number, the free length between
     their jaws? If so, the core is to refuse any cut below the bar's surface past either
     end. With `inChuck` 0 and `inFarChuck` 0 it knows of no material in the jaws: on a

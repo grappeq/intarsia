@@ -1,7 +1,9 @@
 # A bar on the 4th axis with no height measured: the plan
 
-Status: **designed 2026-12-25, nothing built.** The owner's word is asked on the two
-choices at the end. This is open point 33 of `setups-plan.md` ("Open, for the owner"),
+Status: **built 2026-12-26**, but for the try at the machine. Slice 1, the file's order, is
+commit `1783a7ba`. Slice 2, the number gone, is `bf1905e8`. Slice 3, the page, an agent's texts
+and the docs, follows them. See "As built". Designed 2026-12-25. This is open point 33 of
+`setups-plan.md` ("Open, for the owner"),
 which the owner decided against the number on 2026-12-25: "we should start work on
 eliminating requirement for this number."
 
@@ -114,6 +116,8 @@ owner's machine does. With the file's order changed, either stop is behind the m
 
 ## The number afterwards
 
+Written before the owner decided: "Decided by the owner on 2026-12-25" stands in its place.
+
 Proposed, and the second choice: **kept, and optional**, as "Collet over the bed" is for
 the bed today ("Until it is set, files are not checked against the travel in Z").
 
@@ -159,6 +163,8 @@ guard.
 
 ## The slices
 
+Written before the owner decided: "Decided by the owner on 2026-12-25" stands in its place.
+
 1. **The file's order** (core, `builder-core`). The post writes the order above; the
    reader holds it and gives the two moves over the bar as moves at the height of
    travel; `AtTop`, `too_near_at_top` and `Cap::Change` go. Tests: the order is refused
@@ -172,3 +178,16 @@ guard.
    bring the housing over a chuck is still refused.
 3. **The page, an agent's texts and the docs** (`builder`), after 2.
 4. **The try file**, by the session that makes the try files.
+
+## As built
+
+Where it differs from the plan above:
+
+- A move over the bar is a record of its own, `Crossing { x, z, tool, line }`, not a segment. It
+  is asked over the axis by the walls and by the housing's keep-off (`axis/crossings.rs`).
+- The tip crosses the bar clear by the safe height.
+- Before the first tool of a file, and with a tool that has moved nowhere, the old order holds:
+  lifted, then taken back.
+- No line before a run says to switch the machine's soft limit on. The guide says it.
+- The 4th axis's lock has since been opened for cuts at locked angles, so files with the new
+  order are given out before the try in air, where the plan counted on the lock.
