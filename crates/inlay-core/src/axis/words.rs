@@ -17,6 +17,9 @@ use crate::project::Project;
 
 /// Before a run: the Controller's Z probe, which is off until it is ticked.
 pub const TICK_Z_PROBE: &str = "Tick the Z probe in the Controller: it touches the module and puts Z0 on the axis.";
+/// Before a run: the Controller's soft limits, which are off as the machine is
+/// shipped: a bit that sticks out too far or too little is the machine's to stop.
+pub const SOFT_LIMITS: &str = "Switch on Soft Limits in the Controller: the machine then stops before a height it cannot reach.";
 /// Before a run: the Controller's origin, which puts X0 by the headstock and
 /// Y0 on the axis.
 pub const TYPE_ORIGIN: &str = "Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.";
@@ -39,7 +42,7 @@ pub const STRAIGHT_BACK: &str = "From elsewhere those go in a slant, and the fil
 /// What is to be done before any file on the axis is run, in its order: where
 /// the spindle is to be comes last, since all of the others may move it. Of a
 /// round bar [`SET_A0_ROUND`] stands for [`SET_A0`].
-pub const BEFORE_RUN: [&str; 6] = [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK];
+pub const BEFORE_RUN: [&str; 7] = [TICK_Z_PROBE, SOFT_LIMITS, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK];
 
 /// Why there is no file of steps that find nothing to cut: it would hold no
 /// A, and the Controller would run it as a flat job and probe Z on the bar.

@@ -113,7 +113,7 @@ fn bar_of(part: &(Vec<Triangle>, Vec<PartFace>), at: P3, shape: BarShape, faces:
     let at_hand = Parts::none().with(1, Rc::new(crate::parts::placed(&part.0, &placed)));
     let mut p = bar_with(part, placed, SIZE, shape, faces, angles, Vec::new());
     p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock: true, ..Bar::default() });
-    p.machine.axis = Some(typed(140.0));
+    p.machine.axis = Some(typed());
     p.tools.push(mill());
     p.validate().unwrap();
     (p, at_hand)
@@ -323,8 +323,8 @@ fn refused(p: &Project, parts: &Parts, change: &dyn Fn(&mut Project)) -> String 
     why.clone()
 }
 
-/// Nearer the chuck or the tailstock, with a bit too short, and with the axis
-/// too near the top of Z, the same pocket says which it is. The collet over a
+/// Nearer the chuck or the tailstock, and with a bit too short, the same pocket
+/// says which it is. The collet over a
 /// bit too short is found by the simulation, as on the bed.
 fn refused_for_what_is_in_its_way(shape: BarShape) {
     let (p, parts) = logged(shape, &[Face::Top], &[]);
@@ -344,20 +344,6 @@ fn refused_for_what_is_in_its_way(shape: BarShape) {
     let said: Vec<&str> = seen.problems.iter().map(|p| p.message.as_str()).collect();
     assert_eq!(said, ["\"6 mm long end mill\" must stick out 47 mm to keep the collet off the bar, but it is 46.5 mm long."], "{shape:?}");
     assert!(!seen.built.stick_out[0].fits);
-    // The tip is lifted 5 mm over the furthest of the bar as it turns, and its
-    // 50 mm of cutting edges stay out of the collet.
-    let furthest = if shape == BarShape::Round { 46.0 } else { 46f64.hypot(46.0) };
-    let low = |mm: f64| move |p: &mut Project| p.machine.axis.as_mut().unwrap().axis_below_top = Some(mm);
-    let mut enough = p.clone();
-    low(furthest + 5.0 + 50.1)(&mut enough);
-    assert!(made(&enough, "down", &parts).is_ok(), "{shape:?}");
-    let why = refused(&p, &parts, &low(furthest + 5.0 + 49.5));
-    assert!(why.starts_with("\"6 mm long end mill\" must stick out at least 50 mm to keep its cutting edges out of the collet, and at most 49."), "{why}");
-    assert!(why.ends_with("over the 4th axis, clear of the bar as it turns, with Z fully up."), "{why}");
-    let why = refused(&p, &parts, &low(furthest + 4.0));
-    assert!(why.starts_with("With Z fully up the flat bottom of the collet is ") && why.ends_with(" mm over it, clear of the bar as it turns."), "{why}");
-    let why = refused(&p, &parts, &low(furthest - 0.5));
-    assert!(why.starts_with("The bar is too tall for the Carvera Air: as it turns it reaches "), "{why}");
 }
 
 /// The pocket brought to what holds the bar, by the checks that stand behind

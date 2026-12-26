@@ -26,11 +26,11 @@
 //! nothing goes at any height ([`super::wall`]). What a file is refused for is
 //! said of the wall where it is passed: that line says how far off it the
 //! tool's middle is to stay, which mends whatever else brings it too near
-//! the same chuck. The moves a file makes at the top of Z are asked beside
-//! these ([`Places::too_near_at_top`]).
+//! the same chuck. The moves a file makes over the bar to the back and out from
+//! it are asked as every other ([`Places::crossed`]).
 
 use super::wall::{Reach, Wall};
-use super::{far_end, said, said_kept, BarShape, FreeStretch, HousingOver, InFile, Slanted, Widest};
+use super::{far_end, said, said_kept, BarShape, FarEnd, FreeStretch, HousingOver, InFile, Slanted};
 use crate::gcode::Segment;
 use crate::project::Project;
 use crate::stick_out::Side;
@@ -58,10 +58,6 @@ pub(crate) struct Places {
     pub(crate) second_chuck: Option<Place>,
     /// How much is kept off each, mm.
     pub(crate) keep: f64,
-    /// How far from the axis the bar reaches as it turns, mm.
-    pub(crate) sweeps: f64,
-    /// How far over the axis the holder's underside is with Z fully up, mm.
-    pub(crate) top: f64,
     /// The walls of the chuck, the tailstock and the second chuck, and the
     /// collet that is kept off them beside the tool, with the housing over it,
     /// which is not: round, and as wide as its wider side.
@@ -151,7 +147,7 @@ impl Places {
         let (mut tailstock, mut second_chuck, mut in_second, mut over_second) = (None, None, None, None);
         let mut walls = [Some(Wall::chuck(in_chuck)), None, None];
         match far_end::standing(bar, &module) {
-            Some((Widest::SecondChuck, wide)) => {
+            Some((FarEnd::Chuck, wide)) => {
                 let holds = bar.in_far_chuck.ok_or(super::IN_FAR_CHUCK)?;
                 second_chuck = Some(place(long - holds, f64::INFINITY, whole(wide)));
                 over_second = over(Side::Right, long - holds, wide);
@@ -169,8 +165,6 @@ impl Places {
             tailstock,
             second_chuck,
             keep: module.clearance,
-            sweeps: file.sweeps(),
-            top: module.axis_below_top.ok_or(super::AXIS_BELOW_TOP)?,
             #[cfg(test)]
             walls: if super::tests::no_walls::left_out() { [None; 3] } else { walls },
             #[cfg(not(test))]

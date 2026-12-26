@@ -80,7 +80,8 @@ move to the back are in `setups-plan.md`.
   housing's two sides; heights and the back. Limits and the A axis are folded away. The
   bar's panel: with two chucks one number, the material between the jaws' tips; the
   jaws' faces as pictures to tap; the caliper's readings (their tick later removed, rule 4);
-  the picture with what is kept off the chucks. The axis's height below the collet is typed, with a
+  the picture with what is kept off the chucks. The axis's height below the collet is typed
+  (no longer so since 2026-12-26: the number is gone), with a
   picture of what to measure.
 - **J4.** In the bar's side picture, for one bit: the depth it reaches along the bar,
   shaded, a number on each stretch, no cut at the tips. One line says how far to stick

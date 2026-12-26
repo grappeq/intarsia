@@ -84,7 +84,7 @@ fn a_cut_into_the_stretch_of_a_round_bar_in_the_jaws_is_refused() {
 }
 
 fn least(p: Project) -> Option<f64> {
-    let built = build(&bit(p, 60.0, 120.0), "cut", Part::Pocket).unwrap();
+    let built = build(&bit(p, 60.0), "cut", Part::Pocket).unwrap();
     let (least, most, fits) = one(&built.stick_out);
     assert_eq!((most, fits), (Some(50.0), true));
     least
@@ -100,7 +100,7 @@ fn the_least_stick_out_beside_a_place_is_from_the_axis() {
         assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(57.0)), true)), Some(19.0));
         assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, from_x(HELD + 3.0)), false)), Some(9.0));
         // Out of the housing's reach nothing is asked.
-        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(47.0)), true)), Some(0.0));
+        assert_eq!(least(round(40.0, degrees, 4.0, middle(40.0, up_to_x(47.0)), true)), None);
     }
 }
 
@@ -115,20 +115,4 @@ fn the_least_stick_out_beside_a_place_is_from_the_axis() {
 fn the_least_stick_out_off_the_middle_is_less() {
     let outer = vec![[43.0, 32.4125], [57.0, 32.4125], [57.0, 38.0], [45.0, 37.0]];
     assert_eq!(least(round(40.0, 0.0, 8.0, outer, true)), Some(22.65));
-}
-
-/// The reach is from the axis: with the holder 180 over it with Z fully up
-/// and 130 of travel, it is 50 over it at its lowest, and a tip 16 over it
-/// asks 34. Lifted 5 over the bar, 25 over the axis, 155 is left. A bar 60
-/// across: 30 - 4 = 26 asks 24, and lifted to 35, 145 is left.
-#[test]
-fn the_reach_of_a_round_bar_is_reckoned_from_the_axis() {
-    for (across, asked) in [(40.0, (34.0, 155.0)), (60.0, (24.0, 145.0))] {
-        let mut p = round(across, 0.0, 4.0, middle(across, from_x(HELD + 20.0)), false);
-        (p.tools[0].flute_length, p.tools[0].length) = (None, None);
-        p.machine.travel_z = 130.0;
-        p.machine.holder_above_bed = Some(900.0);
-        p.machine.axis.as_mut().unwrap().axis_below_top = Some(180.0);
-        assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(asked.0), Some(asked.1), true), "{across}");
-    }
 }

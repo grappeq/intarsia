@@ -44,7 +44,7 @@ fn version_28_fixtures_load_and_are_what_version_27_becomes() {
         let project = project_from_file_json(v28).unwrap();
         assert_eq!(project_from_file_json(v27).unwrap(), project);
         let now = v28.replace("\"formatVersion\": 28", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
-        assert_eq!(project_to_file_json(&project).trim(), now.trim());
+        assert_eq!(project_to_file_json(&project).trim(), without_the_height(&now).trim());
         for word in ["jaws\"", "\"jawsFrom\"", "\"jawsTo\"", "\"heldOn\"", "\"jawsChecked\""] {
             assert!(!v28.contains(word), "{word}");
         }

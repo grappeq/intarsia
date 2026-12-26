@@ -111,7 +111,7 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
     const host = app();
     bindHost(host);
     await ok(host, "project_new");
-    await ok(host, "machine_set", { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44, backY: -20 } });
+    await ok(host, "machine_set", { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44, backY: -20 } });
     await ok(host, "stock_set", { width: 185, height: 44, thickness: 40, material: "hardwood" });
     await ok(host, "stock_set", { held: "axis", sticksOut: 170, tailstock: false });
     const imported = await ok(host, "model_import", { file: { name: "flat.step", text: "flat" } });

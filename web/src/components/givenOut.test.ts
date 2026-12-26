@@ -103,6 +103,7 @@ describe("the lines before a run on the axis, as the core words them", () => {
   // A change of the core's words fails here, so that no mark is dropped, nor a short name left to say what is no longer so.
   const CORE: [string, string, string][] = [
     ["TICK_Z_PROBE", "Tick the Z probe in the Controller: it touches the module and puts Z0 on the axis.", "Z probe ticked: it touches the module"],
+    ["SOFT_LIMITS", "Switch on Soft Limits in the Controller: the machine then stops before a height it cannot reach.", "Soft Limits on: a height out of reach stops it"],
     ["TYPE_ORIGIN", "Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.", "Origin: 4th axis, 0 and 0 typed"],
     ["CLEAR_LEVELLING", "Clear any levelling kept in the machine.", "Levelling cleared"],
     ["SET_A0", "Have A0 set with the bar as it first lay, the face first up level.", "A0 set. A rectangular bar: the face first up level"],
@@ -116,8 +117,8 @@ describe("the lines before a run on the axis, as the core words them", () => {
     expect(byKind([sentence], KINDS, OTHER).map((g) => g.kind.title)).toEqual([title]);
   });
 
-  it("are the six of BEFORE_RUN and KEEP_A0, and come first in the core's order", () => {
-    expect(/pub const BEFORE_RUN: \[&str; 6\] = \[([^\]]*)\];/.exec(words)![1]).toBe(CORE.slice(0, 6).map((c) => c[0]).join(", "));
+  it("are the seven of BEFORE_RUN and KEEP_A0, and come first in the core's order", () => {
+    expect(/pub const BEFORE_RUN: \[&str; 7\] = \[([^\]]*)\];/.exec(words)![1]).toBe(CORE.slice(0, 7).map((c) => c[0]).join(", "));
     expect(BEFORE_AXIS).toHaveLength(CORE.length);
     const stick = "\"Ø6\" must stick out 14 to 46 mm.";
     const texts = [...CORE.map((c) => c[1]), stick, "Something new."];

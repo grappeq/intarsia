@@ -1,5 +1,5 @@
 //! A bar that sweeps more than the 4th axis is said to take: read, built and
-//! warned of, and still refused where the machine has no room for it.
+//! warned of.
 
 use super::round::round_bar;
 use super::slant::facing;
@@ -107,26 +107,5 @@ fn no_old_word_of_the_swing_is_kept() {
     for p in [&on, &off, &on] {
         let kept = crate::timeline::timeline_with(p, &mut cache, None).unwrap();
         assert_eq!(kept.steps, timeline(p).unwrap().steps);
-    }
-}
-
-/// What keeps the holder over the bar as it turns holds as it did: a bar over
-/// the limit whose circle is past how far the holder goes up over the axis,
-/// less what is kept off, gives no file, of any step.
-#[test]
-fn a_bar_too_tall_for_the_machine_is_still_refused() {
-    // The bar's corner is 65.76 or its crown 60 over the axis.
-    for (shape, across, reaches) in [(BarShape::Rectangular, 93.0, 93.0 / 2f64.sqrt()), (BarShape::Round, 120.0, 60.0)] {
-        let p = wide(shape, across, across, 30.0);
-        assert!(swing_warning(&p).is_some());
-        for under in [-20.0, 0.0, 1.9] {
-            let mut low = p.clone();
-            low.machine.axis.as_mut().unwrap().axis_below_top = Some(reaches + under);
-            for id in ["top", "under", "face"] {
-                let why = build(&low, id, Part::Pocket).unwrap_err();
-                assert!(why.len() == 1 && why[0].starts_with("The bar is too tall for the Carvera Air: as it turns it reaches "), "{id} {under}: {why:?}");
-            }
-            assert!(timeline(&low).unwrap().files.iter().all(|file| file.built.is_none()));
-        }
     }
 }

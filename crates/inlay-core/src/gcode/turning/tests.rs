@@ -6,8 +6,8 @@ use crate::gcode::{interpret, interpret_on_axis};
 const TRAVEL: f64 = 38.5;
 const HEAD: &str = "G90 G94\nG17\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nS12000 M3\n";
 /// The bar turned, and the way out to the height of travel.
-const OUT: &str = "G0 A0.000\nG0 X50.000\nG0 Y0.000\nG0 Z38.500\n";
-const TAIL: &str = "G0 Z38.500\nM5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nG28\nM30\n";
+const OUT: &str = "G0 A0.000\nG0 X50.000\nG0 Z38.500\nG0 Y0.000\n";
+const TAIL: &str = "G0 Z38.500\nM5\nG53 G0 Y-20.000\nG53 G0 Z-3.000\nG28\nM30\n";
 
 fn read(body: &str) -> Interpreted {
     let text = format!("{HEAD}{OUT}{body}{TAIL}");
@@ -85,8 +85,8 @@ fn what_no_cut_says_is_refused_with_its_line() {
 /// A tool put in anew has had no angle said, whatever the one before it had.
 #[test]
 fn a_cut_or_a_calling_back_before_any_turn_is_refused() {
-    let change = "M5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T2\nS9000 M3\n";
-    let out = "G0 X50.000\nG0 Y0.000\nG0 Z38.500\n";
+    let change = "M5\nG53 G0 Y-20.000\nG53 G0 Z-3.000\nM6 T2\nS9000 M3\n";
+    let out = "G0 X50.000\nG0 Z38.500\nG0 Y0.000\n";
     for then in ["G93\nG1 A30.000 F6.000\nG94\n", "G92.4 A0 S0\n"] {
         let (_, message) = refused(&format!("{change}{out}{then}"));
         assert!(message.contains("before any turn since the tool was put in"), "{message}");

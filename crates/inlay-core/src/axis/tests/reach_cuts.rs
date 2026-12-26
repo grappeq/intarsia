@@ -76,14 +76,6 @@ fn what_ends_a_cut_is_named() {
     p.machine.holder_diameter = Some(3.0);
     let p = with(&p, |tool| (tool.diameter, tool.shank_diameter) = (20.0, 3.0));
     assert_eq!(at(&p, Lies::OnEdge, 100.0), (15.49, 15.49, BoundBy::Housing));
-    // Z down no further than 100 leaves the collet 20 over the axis.
-    let mut p = bar_of(Lies::Flat, Far::Free, TIP, 18.0);
-    p.machine.travel_z = 100.0;
-    assert_eq!(at(&p, Lies::Flat, 100.0), (6.01, 6.01, BoundBy::ZTravel));
-    assert!(list_says(&cut(&p, Lies::Flat, [100.0, 101.0], 6.0)).0.is_empty());
-    let line = list_says(&cut(&p, Lies::Flat, [100.0, 101.0], 6.1)).0;
-    assert!(line[0].contains(" cannot get low enough "), "{line:?}");
-    assert_eq!(at_a_spot(&p, &ask(&p, 0.0), spot([100.0, 101.0], 6.1)).unwrap().refused, line);
 }
 
 /// A shank wider than the bit cuts, and of its edges nothing typed: the shank
@@ -102,6 +94,6 @@ fn a_wide_shank_ends_a_cut_where_the_edges_are_not_known() {
 /// How the page has the names.
 #[test]
 fn what_ends_a_cut_is_named_as_the_page_reads_it() {
-    let all = [BoundBy::Axis, BoundBy::Collet, BoundBy::Housing, BoundBy::ZTravel, BoundBy::CuttingLength, BoundBy::Shank];
-    assert_eq!(serde_json::json!(all), serde_json::json!(["axis", "collet", "housing", "zTravel", "cuttingLength", "shank"]));
+    let all = [BoundBy::Axis, BoundBy::Collet, BoundBy::Housing, BoundBy::CuttingLength, BoundBy::Shank];
+    assert_eq!(serde_json::json!(all), serde_json::json!(["axis", "collet", "housing", "cuttingLength", "shank"]));
 }

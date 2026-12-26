@@ -183,7 +183,7 @@ fn version_26_fixtures_load_and_are_what_version_25_becomes() {
             )),*]
         };
     }
-    let now = |v26: &str| v26.replace("\"formatVersion\": 26", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+    let now = |v26: &str| crate::axis::tests::without_the_height(&v26.replace("\"formatVersion\": 26", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")));
     for (v26, v25) in both!("" "-axis" "-bottom-shapes" "-depths" "-hole-tabs" "-levels" "-locate" "-model" "-model-shapes" "-partial-edges" "-plain-edges" "-quarter-turns" "-tabs" "-threads" "-to-model" "-turns" "-typed-ends" "-widths") {
         assert_eq!(v25.replace("\"formatVersion\": 25", "\"formatVersion\": 26"), v26);
         let project = project_from_file_json(v26).unwrap();

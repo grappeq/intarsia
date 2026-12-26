@@ -186,8 +186,8 @@ fn the_stocks_origin_says_nothing_on_the_axis() {
     let (a, b) = (file_of(&p), file_of(&other));
     assert_eq!((&a.gcode, &a.before), (&b.gcode, &b.before));
     assert!(!a.gcode.contains("Z0 = "));
-    assert_eq!(a.before[..6], BEFORE_RUN);
-    assert_eq!(a.before[6..], [super::words::STICK_OUT]);
+    assert_eq!(a.before[..7], BEFORE_RUN);
+    assert_eq!(a.before[7..], [super::words::STICK_OUT]);
 }
 
 /// A bar `deep` by `thick` with a round pocketed at 0 and at 180.
@@ -219,7 +219,7 @@ fn the_height_of_travel_is_over_the_bar_alone() {
             let text = text_of(&built, widest + safe);
             let highest = text.segments.iter().map(|s| s.to[2]).fold(0.0, f64::max);
             assert_eq!(highest, widest + safe);
-            assert!(built.gcode.contains(&format!("\nG0 A0.000\nG0 X{:.3}\nG0 Y{:.3}\nG0 Z{:.3}\n", text.segments[0].from[0], text.segments[0].from[1], widest + safe)), "{}", built.gcode);
+            assert!(built.gcode.contains(&format!("\nG0 A0.000\nG0 X{:.3}\nG0 Z{:.3}\nG0 Y{:.3}\n", text.segments[0].from[0], widest + safe, text.segments[0].from[1])), "{}", built.gcode);
         }
     }
     // Sizes typed for the machine, and a diagonal that is no round number:

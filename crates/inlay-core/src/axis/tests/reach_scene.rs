@@ -87,7 +87,7 @@ pub(super) fn bar_of(lies: Lies, far: Far, on: Option<HeldOn>, out: f64) -> Proj
     over_the_bit(&mut p, 8.0, 6.0, 8.0);
     p.machine.min_grip = Some(10.0);
     let axis = p.machine.axis.as_mut().unwrap();
-    (axis.axis_below_top, axis.chuck_diameter, axis.tailstock_diameter) = (Some(120.0), on.is_none().then_some(60.0), Some(50.0));
+    (axis.chuck_diameter, axis.tailstock_diameter) = (on.is_none().then_some(60.0), Some(50.0));
     if far == Far::Chuck {
         p = in_second(p, held(on)[1]);
     }
@@ -100,15 +100,13 @@ pub(super) fn bar_of(lies: Lies, far: Far, on: Option<HeldOn>, out: f64) -> Proj
     p
 }
 
-/// `p` with the bed so near under the axis that no step is cut on the bar, as
-/// each step then says ([`HITS_THE_BED`]).
-pub(super) fn low_over_the_bed(p: &Project) -> Project {
+/// `p` with how much of it is in the chuck not said, so that no step is cut on
+/// the bar, as each step then says ([`IN_CHUCK`]).
+pub(super) fn not_said_held(p: &Project) -> Project {
     let mut p = p.clone();
-    p.machine.holder_above_bed = Some(p.machine.axis.unwrap().axis_below_top.unwrap() + 10.0);
+    p.base.held.bar_mut().unwrap().in_chuck = None;
     p
 }
-
-pub(super) const HITS_THE_BED: &str = " would hit the bed as ";
 
 /// `p` with its cut `depth` deep, the bit's middle from `from` to `to`.
 pub(super) fn cut(p: &Project, lies: Lies, [from, to]: [f64; 2], depth: f64) -> Project {

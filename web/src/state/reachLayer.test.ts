@@ -128,7 +128,6 @@ describe("reachLine", () => {
     ["axis", "the axis"],
     ["collet", "the collet"],
     ["housing", "the spindle's housing"],
-    ["zTravel", "how low Z goes"],
     ["cuttingLength", "the cutting edges"],
     ["shank", "the shank"],
   ] as const)("names what ends the depth: %s", (by, words) => {
@@ -136,6 +135,13 @@ describe("reachLine", () => {
     expect(said.detail).toContain(`What ends the depth: ${words}.`);
     expect(said.line.includes("Its cutting edges are 25 long.")).toBe(by === "cuttingLength");
     expect(said.line.includes("Its shank is wider than the bit.")).toBe(by === "shank");
+  });
+
+  it("says how far out the bit is counted, with its length typed and without", () => {
+    expect(reachLine(answer(usual), true)!.detail).toContain("Counted with the bit as far out as a file on this bar lets it, over the bar");
+    const open = reachLine(answer(usual, { stickOut: null, most: null }), true)!.detail;
+    expect(open).toContain("Counted with the bit out as far as each cut needs, over the bar");
+    expect(open).not.toContain("a file on this bar");
   });
 
   it("says where no file lets the bit out far enough", () => {

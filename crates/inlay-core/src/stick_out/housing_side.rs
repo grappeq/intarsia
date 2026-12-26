@@ -83,7 +83,7 @@ pub(crate) fn towards(machine: &Machine, side: Side) -> Towards {
 }
 
 /// What stands over a bit on the axis where only one round housing fits, in
-/// the simulation and at the top of Z: as wide all round as its wider side.
+/// the simulation: as wide all round as its wider side.
 pub(crate) fn round_on_axis(machine: &Machine) -> Holder {
     let [left, right] = [towards(machine, Side::Left).holder, towards(machine, Side::Right).holder];
     let reach = |holder: &Holder| holder.spindle.map_or(0.0, |(_, reach)| reach);

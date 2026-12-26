@@ -43,7 +43,7 @@ fn drilling(project: &Project, step_id: &str) -> Option<usize> {
 /// wide for it or that drills none, has its place all the same, with the lines
 /// ([`HoleOnBar::refused`]). In a drilling tied to a part each hole has its own,
 /// and the others are said as if it were not there. What keeps every step from
-/// being cut on the bar (it would hit the bed as it turns, say) is not among
+/// being cut on the bar (what holds its far end is not said, say) is not among
 /// them: that is what [`super::at_a_hole`] says of a hole first.
 ///
 /// Err: the lines, where there is no place to say: the step has no shapes that

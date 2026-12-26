@@ -25,7 +25,6 @@ fn moved(size: [f64; 3], degrees: f64, turn: f64, [dy, dz]: [f64; 2]) -> Project
     for tool in &mut p.tools {
         (tool.flute_length, tool.length) = (Some(100.0), Some(110.0));
     }
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(200.0);
     let (s, c) = degrees.to_radians().sin_cos();
     let (across, up) = (dy * c - dz * s, dy * s + dz * c);
     let design = p.design.as_mut().unwrap();

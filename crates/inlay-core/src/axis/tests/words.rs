@@ -75,6 +75,7 @@ fn the_header_says_how_the_bar_is_held_and_each_side() {
             "(Side 4: the bar at 270 degrees)",
             "(Before a run, in this order)",
             "(Tick the Z probe in the Controller: it touches the module and puts Z0 on the axis.)",
+            "(Switch on Soft Limits in the Controller: the machine then stops before a height it cannot reach.)",
             "(Set the origin for the 4th axis in the Controller with 0 and 0 typed: it opens with those of the last job.)",
             "(Clear any levelling kept in the machine.)",
             "(Have A0 set with the bar as it first lay, the face first up level.)",
@@ -140,7 +141,7 @@ fn a_round_bar_is_told_of_a0_with_no_face() {
     let said = header(&p, &[0]);
     assert!(said.contains(&"For the 4th axis. A0 is the bar as it first lay".to_string()), "{said:?}");
     let lines = before_run(&p, &[0]);
-    assert_eq!(lines, [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0_ROUND, SPINDLE_AT_BACK, STRAIGHT_BACK]);
+    assert_eq!(lines, [TICK_Z_PROBE, SOFT_LIMITS, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0_ROUND, SPINDLE_AT_BACK, STRAIGHT_BACK]);
     assert!(lines.iter().all(|line| is_before_run(line)));
     assert!(!said.iter().any(|line| line.contains("face")), "{said:?}");
     assert_eq!(comment_line(SET_A0_ROUND), format!("({SET_A0_ROUND})"));
@@ -151,22 +152,22 @@ fn a_round_bar_is_told_of_a0_with_no_face() {
 /// The words are held once, and stand in the file as they stand there.
 #[test]
 fn the_lines_before_a_run_are_short_and_written_as_they_are() {
-    assert_eq!(BEFORE_RUN, [TICK_Z_PROBE, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK]);
+    assert_eq!(BEFORE_RUN, [TICK_Z_PROBE, SOFT_LIMITS, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK]);
     for line in BEFORE_RUN.into_iter().chain([KEEP_A0, INTO_AIR]) {
         assert!(line.len() + 2 <= MAX_LINE_LENGTH);
         assert_eq!(comment_line(line), format!("({line})"));
         assert!(!line.contains("wood"));
     }
-    for (line, word) in [(TICK_Z_PROBE, "Z probe"), (TYPE_ORIGIN, "0 and 0"), (CLEAR_LEVELLING, "levelling"), (SET_A0, "A0"), (SPINDLE_AT_BACK, "at the back"), (STRAIGHT_BACK, "straight back"), (KEEP_A0, "A0")] {
+    for (line, word) in [(TICK_Z_PROBE, "Z probe"), (SOFT_LIMITS, "Soft Limits"), (TYPE_ORIGIN, "0 and 0"), (CLEAR_LEVELLING, "levelling"), (SET_A0, "A0"), (SPINDLE_AT_BACK, "at the back"), (STRAIGHT_BACK, "straight back"), (KEEP_A0, "A0")] {
         assert!(line.contains(word));
     }
 }
 
-/// The six come first, once for the file; nothing of the bed's is among
+/// The seven come first, once for the file; nothing of the bed's is among
 /// them, wherever the stock's origin is; of the cut right through, that it
 /// comes out into air.
 #[test]
-fn a_file_on_the_axis_asks_the_six_things_first_and_nothing_of_the_bed() {
+fn a_file_on_the_axis_asks_the_seven_things_first_and_nothing_of_the_bed() {
     let mut steps = all_round();
     steps[0] = pocket("top", DRAWN, 16.02);
     for origin in [WorkOrigin::default(), WorkOrigin { x: OriginX::Right, y: OriginY::Middle, z: OriginZ::Bed }] {
@@ -174,11 +175,11 @@ fn a_file_on_the_axis_asks_the_six_things_first_and_nothing_of_the_bed() {
         p.base.origin = origin;
         let (file, alone) = (whole(&p), build(&p, "top", Part::Pocket).unwrap());
         for built in [&file, &alone] {
-            assert_eq!(built.before[..6], BEFORE_RUN);
+            assert_eq!(built.before[..7], BEFORE_RUN);
             // The pocket goes to the bar's bottom, and nothing goes under it.
-            assert_eq!(built.before[7..], [STICK_OUT]);
+            assert_eq!(built.before[8..], [STICK_OUT]);
             // The file says which of its steps.
-            assert_eq!(built.before[6], if std::ptr::eq(built, &file) { format!("top: {INTO_AIR}") } else { INTO_AIR.to_string() });
+            assert_eq!(built.before[7], if std::ptr::eq(built, &file) { format!("top: {INTO_AIR}") } else { INTO_AIR.to_string() });
             for words in ["on the bed", "automatic", "exactly", "Check that", " thick"] {
                 assert!(!built.before.iter().any(|line| line.contains(words)), "{words}: {:?}", built.before);
             }
@@ -187,6 +188,7 @@ fn a_file_on_the_axis_asks_the_six_things_first_and_nothing_of_the_bed() {
         for went in &timeline(&by_hand(&p)).unwrap().files {
             let built = went.built.as_ref().unwrap();
             assert!(!built.before.iter().any(|line| line == KEEP_A0 || BEFORE_RUN.contains(&line.as_str())));
+            assert!(!built.gcode.contains("Soft Limits") && !built.before.iter().any(|line| line.contains("Soft Limits")));
             assert_eq!(built.before.iter().any(|line| line.contains("Z0 is on the bed")), origin.z == OriginZ::Bed);
             // The pocket goes right through in the first of them.
             let top = went.step_ids.iter().any(|id| id == "top");
@@ -205,14 +207,14 @@ fn a_file_that_does_not_begin_the_list_keeps_a0() {
     steps.insert(4, pocket("deeper", BACK, 11.0));
     let mut p = turned_bar(steps);
     let keeps = |built: &Built| {
-        assert_eq!(built.before[..6], BEFORE_RUN);
+        assert_eq!(built.before[..7], BEFORE_RUN);
         let said = built.before.iter().filter(|line| line.contains(KEEP_A0)).count();
         let header = header_of(built);
         assert_eq!(header.iter().filter(|line| line.contains(KEEP_A0)).count(), said);
         if said > 0 {
             // The last of them, before how far the bit must stick out.
             let last = header.iter().rfind(|line| !line.contains("stick out")).unwrap();
-            assert_eq!((built.before[6].as_str(), last.trim_matches(['(', ')'])), (KEEP_A0, KEEP_A0));
+            assert_eq!((built.before[7].as_str(), last.trim_matches(['(', ')'])), (KEEP_A0, KEEP_A0));
         }
         assert!(said <= 1);
         said == 1

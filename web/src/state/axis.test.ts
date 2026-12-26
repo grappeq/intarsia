@@ -152,10 +152,10 @@ describe("turns on the axis", () => {
 
 describe("the module's sizes", () => {
   it("are set and cleared one by one", () => {
-    const made = withAxisSize(DEFAULT_MACHINE, "axisBelowTop", 81);
+    const made = withAxisSize(DEFAULT_MACHINE, "clearance", 3);
     if ("refused" in made) throw new Error(made.refused);
-    expect(made.machine.axis).toEqual({ axisBelowTop: 81 });
-    const back = withAxisSize(made.machine, "axisBelowTop", undefined);
+    expect(made.machine.axis).toEqual({ clearance: 3 });
+    const back = withAxisSize(made.machine, "clearance", undefined);
     expect("machine" in back && "axis" in back.machine).toBe(false);
     expect(why2(withAxisSize(DEFAULT_MACHINE, "clearance", 0))).toContain("more than 0");
     expect(why2(withAxisSize(DEFAULT_MACHINE, "turnRate", 100_001))).toContain("degrees a minute");
@@ -276,7 +276,7 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const first = newAxisTurn(p.steps);
     p = { ...p, steps: [first] };
     p = ok(turnTo(p, first.id, 180));
-    const machine = withAxisSize(p.machine, "axisBelowTop", 81);
+    const machine = withAxisSize(p.machine, "clearance", 3);
     if ("refused" in machine) throw new Error(machine.refused);
     return { ...p, machine: machine.machine };
   };
@@ -285,7 +285,7 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const p = made();
     const back = read(p);
     expect(back.base).toEqual(p.base);
-    expect(back.machine.axis).toEqual({ axisBelowTop: 81 });
+    expect(back.machine.axis).toEqual({ clearance: 3 });
     expect(back.steps[0].task).toEqual({ type: "turn", to: 180 });
   });
 
@@ -305,9 +305,9 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const step = newStep("pocket", [], [], DEFAULT_SETUP);
     const file = read({ ...inTwoChucks(), steps: [step] });
     expect(file.machine.axis?.farEnd).toBe("chuck");
-    const mine = { ...DEFAULT_MACHINE, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 81, backY: -20 } };
+    const mine = { ...DEFAULT_MACHINE, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { backY: -20 } };
     const opened = reducer({ ...initial, machine: mine }, { type: "openProject", project: file }).project;
-    expect(opened.machine.axis).toEqual({ axisBelowTop: 81, backY: -20 });
+    expect(opened.machine.axis).toEqual({ backY: -20 });
     expect(opened.base.inFarChuck).toBe(20);
     const answer = JSON.parse(wasm.stepCuts(JSON.stringify(opened), step.id)!);
     expect(answer.refused[0]).toContain("the machine's settings have a tailstock at the far end");
@@ -325,7 +325,6 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const said = held(made());
     expect(said).toMatchObject({ held: "axis", bar: "round", diameter: 40, length: 185, inChuck: 15, sticksOut: 170, tailstock: true });
     expect(said.noToolGoes).toMatchObject({ chuck: { reachesTo: 15 }, tailstock: { beginsAt: 185 } });
-    expect(said.module.axisBelowTop).toEqual({ value: 81, typed: true });
     const sides: StepSide[] = JSON.parse(wasm.stepSides(JSON.stringify(made())));
     expect(sides[0]).toMatchObject({ angle: 180, turnsOnAxis: true, turnsTo: 180, turn: "turned to 180°" });
   });

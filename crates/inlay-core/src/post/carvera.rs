@@ -23,8 +23,10 @@
 //!   `post/turning.rs`.
 //! - On the 4th axis a change of tool, and the `G28` at the end, go in a slant
 //!   from wherever the tool stands. So before each the file itself takes the
-//!   tool up and straight back behind the module, in the machine's coordinates:
-//!   `G53 G0`, on one line. After a change the machine brings it back there.
+//!   tool straight back behind the module at the height of travel, and lifts it
+//!   there, both in the machine's coordinates: `G53 G0`, on one line. After a
+//!   change the machine brings it back there, and the file names the height of
+//!   travel before the tool comes out. See `gcode/back.rs`.
 //!
 //! The header has one comment line per tool, laid out as the Fusion 360 post for
 //! the Carvera writes it. The community controller reads those lines to draw each
@@ -118,17 +120,19 @@ pub fn write(program: &Program) -> String {
 }
 
 /// As [`write`], of a program on the 4th axis: with no `G54`, and with the
-/// tool taken up and straight back to the machine's Y `back`, behind the
-/// module, before each change of tool and before the end. Cuts that turn the
+/// tool taken straight back to the machine's Y `back`, behind the module, and
+/// lifted there, before each change of tool and before the end. It crosses over
+/// the bar at `travel` alone, a Z of the file that no move of `program` that
+/// turns the axis or changes the tool is to be under. Cuts that turn the
 /// axis are timed by `G93`, and the angle is called back within one turn
 /// after those that wind past it. A cut that turns it with no angle said
 /// since the tool was put in is written with no F, and [`lint_on_axis`]
 /// refuses the file.
-pub fn write_on_axis(program: &Program, back: f64) -> String {
-    written(program, Some(back))
+pub fn write_on_axis(program: &Program, back: f64, travel: f64) -> String {
+    written(program, Some(Behind { back, travel }))
 }
 
-fn written(program: &Program, back: Option<f64>) -> String {
+fn written(program: &Program, back: Option<Behind>) -> String {
     let mut out = Writer {
         text: String::new(),
         x: None,
@@ -180,9 +184,11 @@ fn written(program: &Program, back: Option<f64>) -> String {
             Move::SpindleOff => out.line("M5"),
             // Kept to whole seconds, which is all a drilling asks for.
             Move::Dwell { seconds } => out.line(&format!("G4 S{seconds}")),
-            // From the back: along it first, and then straight out.
-            Move::RapidXy { to } if back.is_some() && out.x.is_none() && out.y.is_none() => {
+            // From the back: along it first, then to the height of travel while
+            // still behind the module, and then straight out.
+            Move::RapidXy { to } if out.x.is_none() && out.y.is_none() && back.is_some() => {
                 out.motion("G0", Some(to[0]), None, None, None, None);
+                out.motion("G0", None, None, back.map(|b| b.travel), None, None);
                 out.motion("G0", None, Some(to[1]), None, None, None);
             }
             Move::RapidXy { to } => out.motion("G0", Some(to[0]), Some(to[1]), None, None, None),
@@ -230,6 +236,15 @@ fn written(program: &Program, back: Option<f64>) -> String {
     out.text
 }
 
+/// Where a file on the 4th axis changes its tools, and how it gets there.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Behind {
+    /// The machine's Y behind the module.
+    back: f64,
+    /// The one height the tool crosses over the bar at, a Z of the file.
+    travel: f64,
+}
+
 pub(super) struct Writer {
     text: String,
     // Last written position and feed, as written (rounded).
@@ -244,16 +259,26 @@ pub(super) struct Writer {
     /// Whether the file is in `G93`.
     pub(super) by_time: bool,
     pub(super) feed: Option<f64>,
-    /// The machine's Y behind the module, of a file on the 4th axis.
-    pub(super) back: Option<f64>,
+    /// The way behind the module, of a file on the 4th axis.
+    pub(super) back: Option<Behind>,
 }
 
 impl Writer {
-    /// On the 4th axis, takes the tool up and straight back behind the module.
+    /// On the 4th axis, takes the tool straight back behind the module at the
+    /// height of travel, and lifts it there. One that the file has not moved
+    /// since it was put in, or that was in before the file, is lifted first:
+    /// where it stands no file says.
     fn go_back(&mut self) {
-        for line in self.back.map(crate::gcode::machine_lines).into_iter().flatten() {
-            self.line(&line);
+        let Some(Behind { back, travel }) = self.back else { return };
+        let [up, straight] = crate::gcode::machine_lines(back);
+        if self.x.is_none() {
+            self.line(&up);
+            self.line(&straight);
+            return;
         }
+        self.motion("G0", None, None, Some(travel), None, None);
+        self.line(&straight);
+        self.line(&up);
     }
 
     pub(super) fn line(&mut self, line: &str) {
@@ -358,8 +383,8 @@ pub fn lint(gcode: &str) -> Vec<String> {
 /// `G93` as the post writes one, at any angle; at least one of
 /// the first, since the controller runs a file with none as a flat job and probes
 /// Z on the bar; no choice of work coordinates; the machine's coordinates
-/// only to take the tool up and straight back, right before each change of
-/// tool and the end; and comments of only the
+/// only to take the tool straight back at one height and up there, right before
+/// each change of tool and the end; and comments of only the
 /// characters [`comment_line`] writes, so that none ends early for another
 /// reader and leaves what could be read as an A.
 pub fn lint_on_axis(gcode: &str) -> Vec<String> {

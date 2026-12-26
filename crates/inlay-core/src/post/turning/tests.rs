@@ -23,8 +23,8 @@ fn read(text: &str) -> Interpreted {
 /// are written the same twice.
 fn lines(moves: Vec<Move>) -> Vec<String> {
     let program = program(moves);
-    let text = write_on_axis(&program, BACK);
-    assert_eq!(text, write_on_axis(&program, BACK));
+    let text = write_on_axis(&program, BACK, TRAVEL);
+    assert_eq!(text, write_on_axis(&program, BACK, TRAVEL));
     assert_eq!(lint_on_axis(&text), Vec::<String>::new(), "{text}");
     read(&text);
     let from = text.find("S12000 M3\n").unwrap() + "S12000 M3\n".len();
@@ -67,7 +67,7 @@ fn cuts_that_turn_are_timed_and_the_angle_is_called_back_after_them() {
     assert_eq!(
         text,
         [
-            "G0 A0.000", "G0 X10.000", "G0 Y0.000", "G0 Z38.500", "G0 Z20.000", "G93", "G1 Z10.000 F10.000", "G1 A360.000 F10.000",
+            "G0 A0.000", "G0 X10.000", "G0 Z38.500", "G0 Y0.000", "G0 Z20.000", "G93", "G1 Z10.000 F10.000", "G1 A360.000 F10.000",
             "G1 X40.000 A3990.000 F0.09906", "G1 X45.000 F100.000", "G94", "G0 Z38.500", "G92.4 A0 S0",
         ]
     );
@@ -115,7 +115,7 @@ fn same(read: &[&Segment], cuts: &[(P3, P3, Option<[f64; 2]>, f64)]) {
 #[test]
 fn a_list_with_every_kind_of_cut_reads_back_to_the_same_moves() {
     let moves = every_kind();
-    let text = write_on_axis(&program(moves.clone()), BACK);
+    let text = write_on_axis(&program(moves.clone()), BACK, TRAVEL);
     assert_eq!(lint_on_axis(&text), Vec::<String>::new());
     assert!(text.lines().all(|line| line.len() <= MAX_LINE_LENGTH));
     let out = read(&text);
@@ -185,7 +185,7 @@ fn many_cuts_read_back_to_the_same_ends_angles_and_feeds() {
             }
         }
         let moves = path.finish();
-        let text = write_on_axis(&program(moves.clone()), BACK);
+        let text = write_on_axis(&program(moves.clone()), BACK, TRAVEL);
         assert_eq!(lint_on_axis(&text), Vec::<String>::new());
         let out = read(&text);
         let made: Vec<&Segment> = out.segments.iter().filter(|s| !s.rapid).collect();
@@ -198,7 +198,7 @@ fn many_cuts_read_back_to_the_same_ends_angles_and_feeds() {
 #[test]
 fn a_file_measured_from_another_place_reads_back_in_its_own_frame() {
     let moves = every_kind();
-    let text = write_on_axis(&program(measured_from(&moves, [-42.0, 0.0, 0.0])), BACK);
+    let text = write_on_axis(&program(measured_from(&moves, [-42.0, 0.0, 0.0])), BACK, TRAVEL);
     assert!(text.contains("G0 X52.000\n"));
     let back = interpret_on_axis(&text, [-42.0, 0.0, 0.0], TRAVEL).unwrap();
     let made: Vec<&Segment> = back.segments.iter().filter(|s| !s.rapid).collect();
@@ -255,12 +255,12 @@ fn g94_and_the_calling_back_come_before_a_change_of_tool_and_the_end() {
     path.feed_turn_to([10.0, 0.0, 8.0], -360.0, 100.0);
     let moves = path.finish();
     let text = lines(moves.clone()).join("\n");
-    let back = "G94\nG0 Z38.500\nG92.4 A0 S0\nM5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T2\nS9000 M3\nG0 A-40.000\n";
+    let back = "G94\nG0 Z38.500\nG92.4 A0 S0\nM5\nG53 G0 Y-20.000\nG53 G0 Z-3.000\nM6 T2\nS9000 M3\nG0 A-40.000\n";
     assert!(text.contains(back), "{text}");
     assert_eq!((text.matches("G93").count(), text.matches("G94").count()), (2, 2), "{text}");
     // At one turn exactly there is nothing to call back.
     assert!(text.ends_with("G94\nG0 Z38.500"), "{text}");
-    let out = read(&write_on_axis(&program(moves), BACK));
+    let out = read(&write_on_axis(&program(moves), BACK, TRAVEL));
     assert_eq!(out.called_back.iter().map(|t| (t.a, t.tool)).collect::<Vec<_>>(), [(-40.0, 1)]);
 }
 
@@ -278,7 +278,7 @@ fn a_calling_back_the_list_says_is_written_once() {
     let [first, second] = [0, 1].map(|k| text.iter().enumerate().filter(|(_, l)| l.starts_with("G92")).nth(k).unwrap().0);
     assert_eq!(text[first - 1], "G94");
     assert_eq!((second, text.len()), (text.len() - 1, second + 1));
-    let out = read(&write_on_axis(&program(moves), BACK));
+    let out = read(&write_on_axis(&program(moves), BACK, TRAVEL));
     assert_eq!(out.turning.iter().map(|c| c.turns).collect::<Vec<_>>(), [[0.0, 750.0], [30.0, 390.0]]);
 }
 
@@ -313,7 +313,7 @@ fn what_cannot_be_timed_is_refused() {
     for (moves, words) in [(unsaid, "before any turn"), (on_the_axis, "no F"), (arc, "arc"), (no_feed, "no F")] {
         let program = program(moves);
         assert!(program.on_axis());
-        let text = write_on_axis(&program, BACK);
+        let text = write_on_axis(&program, BACK, TRAVEL);
         let said = lint_on_axis(&text);
         assert!(said.iter().any(|p| p.contains(words)), "{words}: {said:?}");
         let e = interpret_on_axis(&text, [0.0; 3], TRAVEL).unwrap_err();
@@ -325,7 +325,7 @@ fn what_cannot_be_timed_is_refused() {
 
 #[test]
 fn the_check_of_a_file_holds_what_goes_with_a_cut_that_turns() {
-    let text = write_on_axis(&program(every_kind()), BACK);
+    let text = write_on_axis(&program(every_kind()), BACK, TRAVEL);
     let found = |from: &str, to: &str, words: &str| {
         assert!(text.contains(from), "{from}\n{text}");
         let problems = lint_on_axis(&text.replacen(from, to, 1));
@@ -373,7 +373,7 @@ fn a_file_that_cuts_while_the_bar_turns_is_not_given_out() {
     part_turn.feed_to([10.0, 0.0, 8.0], 120.0);
     part_turn.feed_turn_to([10.0, 0.0, 8.0], 45.0, 300.0);
     for (what, moves) in [("every kind", every_kind()), ("a part of a turn", part_turn.finish())] {
-        let text = write_on_axis(&program(moves), BACK);
+        let text = write_on_axis(&program(moves), BACK, TRAVEL);
         assert_eq!(crate::axis::not_given_out(&text), Some(crate::axis::TURNING_CUT_NOT_GIVEN_OUT), "{what}\n{text}");
     }
     let mut still = started(10.0, 20.0);
@@ -381,6 +381,6 @@ fn a_file_that_cuts_while_the_bar_turns_is_not_given_out() {
     still.turn_to(90.0);
     still.rapid_to([10.0, 0.0], 20.0);
     still.feed_to([10.0, 0.0, 8.0], 120.0);
-    let text = write_on_axis(&program(still.finish()), BACK);
+    let text = write_on_axis(&program(still.finish()), BACK, TRAVEL);
     assert_eq!(crate::axis::not_given_out(&text), None, "{text}");
 }

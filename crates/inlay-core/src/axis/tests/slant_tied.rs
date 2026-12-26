@@ -170,7 +170,7 @@ pub(super) fn made(p: &Project, id: &str) -> Built {
 /// The cutting moves of a file in its own numbers, all of them made with the
 /// bar at `degrees`, said by the file before the first of them.
 pub(super) fn cut_at(gcode: &str, degrees: f64) -> Vec<Segment> {
-    let read = interpret_on_axis(gcode, [0.0; 3], 0.0).unwrap();
+    let read = interpret_on_axis(gcode, [0.0; 3], super::back_first::height_of(gcode)).unwrap();
     let cuts: Vec<Segment> = read.segments.iter().filter(|s| !s.rapid).cloned().collect();
     let first = cuts.first().unwrap().line;
     assert!(read.turns.first().unwrap().line < first && read.turns.iter().all(|t| (t.a - degrees).abs() < 1e-9), "{:?}", read.turns);

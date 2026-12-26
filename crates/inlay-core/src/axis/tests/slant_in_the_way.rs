@@ -47,7 +47,6 @@ pub(super) fn both(way: Way, other: Way, size: [f64; 3]) -> Project {
     for tool in &mut p.tools {
         (tool.flute_length, tool.length) = (Some(100.0), Some(110.0));
     }
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(200.0);
     p
 }
 
@@ -418,7 +417,6 @@ fn nothing_is_asked_at_a_quarter_angle() {
         for tool in &mut p.tools {
             (tool.flute_length, tool.length) = (Some(100.0), Some(110.0));
         }
-        p.machine.axis.as_mut().unwrap().axis_below_top = Some(200.0);
         let cut = drilling(&p);
         let alone = made(&list(&p, degrees, cut.clone()), "drill");
         let (_, placed) = from(way, [0.0, 0.0, 12.0]).part();

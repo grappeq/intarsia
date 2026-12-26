@@ -1,6 +1,6 @@
 //! The sizes of the Carvera Air's module, its jaws, its collet and where its
 //! back is, left out: a step is cut by them as by the same numbers typed, with
-//! only how far the axis lies below the collet typed. These numbers
+//! none of the machine's typed. These numbers
 //! are used here and in `jaw_steps`; every other test types its own.
 
 use super::jaws_scene::steps;
@@ -13,17 +13,17 @@ use crate::build::{build, Part};
 use crate::project::Machine;
 use crate::timeline::timeline;
 
-/// `p` on a machine of which only the axis `below` the collet is typed, and
-/// what is at the far end.
-fn left_out(mut p: Project, below: Option<f64>) -> Project {
+/// `p` on a machine of which only what is at the far end is typed, and nothing
+/// where that is the default's.
+fn left_out(mut p: Project) -> Project {
     let far_end = p.machine.axis.unwrap().far_end;
-    p.machine = Machine { axis: Some(MachineAxis { axis_below_top: below, far_end, ..MachineAxis::default() }), ..Machine::default() };
+    p.machine = Machine { axis: far_end.map(|far_end| MachineAxis { far_end: Some(far_end), ..MachineAxis::default() }), ..Machine::default() };
     p
 }
 
 /// `p` with the defaults typed, as numbers of this test's own.
 fn typed_out(mut p: Project) -> Project {
-    let axis = p.machine.axis.as_mut().unwrap();
+    let axis = p.machine.axis.get_or_insert_default();
     *axis = MachineAxis {
         jaws_face: Some(39.4),
         tailstock_diameter: Some(47.0),
@@ -49,9 +49,9 @@ fn bars() -> Vec<(Project, &'static str)> {
 }
 
 #[test]
-fn a_step_is_cut_with_only_how_far_the_axis_lies_below_the_collet_typed() {
+fn a_step_is_cut_with_no_size_typed() {
     for (p, id) in bars() {
-        let p = left_out(p, Some(120.0));
+        let p = left_out(p);
         p.validate().unwrap();
         let built = build(&p, id, Part::Pocket).unwrap();
         // As by the same numbers typed, twice, and in the list.
@@ -65,20 +65,11 @@ fn a_step_is_cut_with_only_how_far_the_axis_lies_below_the_collet_typed() {
     }
 }
 
-#[test]
-fn with_that_left_out_too_no_step_is_cut() {
-    for (p, id) in bars() {
-        let p = left_out(p, None);
-        assert_eq!(build(&p, id, Part::Pocket).unwrap_err(), [AXIS_BELOW_TOP]);
-        assert!(timeline(&p).unwrap().files[0].built.is_none());
-    }
-}
-
 /// X is counted from 39.4 before the jaws' face: 12 of the bar in them, a wall
 /// at 40 is at 67.4, and the bit's middle its radius on.
 #[test]
 fn x_is_counted_from_the_defaults_jaws_face() {
-    let p = left_out(cut(&bar_of(Lies::Round, Far::Free, Some(HeldOn::Tip), 40.0), Lies::Round, [40.0, 52.0], 2.0), Some(120.0));
+    let p = left_out(cut(&bar_of(Lies::Round, Far::Free, Some(HeldOn::Tip), 40.0), Lies::Round, [40.0, 52.0], 2.0));
     let gcode = build(&p, "cut", Part::Pocket).unwrap().gcode;
     let xs = gcode.lines().filter(|line| line.starts_with("G1")).flat_map(str::split_whitespace).filter_map(|word| word.strip_prefix('X')?.parse::<f64>().ok());
     assert!((xs.fold(f64::INFINITY, f64::min) - (40.0 - 12.0 + 39.4)).abs() < 0.01, "{gcode}");
@@ -100,7 +91,7 @@ fn the_default_jaws_stand_on_a_bar() {
         assert_eq!(ends, [4.9, 10.1, 13.4]);
         assert!((set.furthest() - (across / 2.0 + 26.5).hypot(5.0)).abs() < 1e-9);
     }
-    let p = left_out(cut(&bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 40.0), Lies::Flat, [40.0, 52.0], 2.0), Some(120.0));
+    let p = left_out(cut(&bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 40.0), Lies::Flat, [40.0, 52.0], 2.0));
     // Both chucks alike.
     let swept = swept_by_chucks(&p);
     assert!(swept.len() == 2 && swept[0] == swept[1] && swept[0].len() == 4);
@@ -114,8 +105,8 @@ fn the_default_jaws_stand_on_a_bar() {
 #[test]
 fn with_no_jaws_said_and_no_sweep_typed_no_step_is_cut() {
     for (p, id) in bars() {
-        let mut p = left_out(p, Some(120.0));
-        p.machine.axis.as_mut().unwrap().jaws = Some(SaidJaws::None);
+        let mut p = left_out(p);
+        p.machine.axis.get_or_insert_default().jaws = Some(SaidJaws::None);
         assert_eq!(module_of(&p).jaws, None);
         assert_eq!(build(&p, id, Part::Pocket).unwrap_err(), [NO_SWEEP]);
         assert!(timeline(&p).unwrap().files[0].built.is_none());
@@ -130,8 +121,9 @@ fn with_no_jaws_said_and_no_sweep_typed_no_step_is_cut() {
 /// none of the defaults is asked there.
 #[test]
 fn on_the_bed_the_defaults_say_nothing() {
-    let p = left_out(turned_bar(vec![to("t90", 90.0), pocket("back", super::run::BACK, 4.0)]), None);
+    let p = left_out(turned_bar(vec![to("t90", 90.0), pocket("back", super::run::BACK, 4.0)]));
     let mut bare = by_hand(&p);
+    bare.machine.axis = Some(MachineAxis::default());
     let axis = build(&bare, "back", Part::Pocket).unwrap();
     bare.machine.axis = None;
     let none = build(&bare, "back", Part::Pocket).unwrap();

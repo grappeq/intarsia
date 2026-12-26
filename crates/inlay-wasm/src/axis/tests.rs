@@ -213,17 +213,16 @@ fn the_modules_defaults_are_said_not_to_be_typed() {
         "clearance": default(json!(2.0)),
         "aSign": default(json!(1)),
         "turnRate": default(json!(1800.0)),
-        "axisBelowTop": default(Value::Null),
         "backY": default(json!(-21.0)),
     });
     assert_eq!(said(&project)["module"], air);
     assert_eq!(said(&on_bed())["module"], air);
     // One typed as the default has it is typed all the same.
     project["machine"]["axis"] = json!({ "jawsFace": 39.4, "aSign": -1, "jaws": "none", "axisBelowTop": 61.5, "backY": -21.0 });
+    // The last but one is of an older file: nothing reads it, nor is it said.
     let mut typed = air;
     typed["jawsFace"]["typed"] = json!(true);
     typed["aSign"] = json!({ "value": -1, "typed": true });
-    typed["axisBelowTop"] = json!({ "value": 61.5, "typed": true });
     typed["backY"]["typed"] = json!(true);
     // A chuck said to have no jaws, told from one of which nothing is said.
     typed["jaws"] = json!({ "value": null, "typed": true });

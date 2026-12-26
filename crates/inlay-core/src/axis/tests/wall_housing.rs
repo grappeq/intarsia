@@ -100,7 +100,7 @@ fn a_housing_far_over_the_collet_asks_nothing_of_the_bit() {
     for side in SIDES {
         for (what, reaches) in ENDS {
             let clear = reaches + 2.0 - tip(side.0);
-            let asks = |below: f64| one(&build(&beside(what, side, 12.0, 60.0, below), "cut", Part::Pocket).unwrap().stick_out).0.unwrap();
+            let asks = |below: f64| one(&build(&beside(what, side, 12.0, 60.0, below), "cut", Part::Pocket).unwrap().stick_out).0.unwrap_or(0.0);
             assert_eq!(asks(clear), 0.0, "{} {what}", side.0);
             assert!((asks(clear - 1.5) - 1.5).abs() < 0.011, "{} {what}", side.0);
         }

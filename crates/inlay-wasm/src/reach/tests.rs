@@ -14,7 +14,6 @@ fn bar(long: f64) -> Value {
     project["steps"] = json!([project["steps"][0].clone()]);
     let machine = &mut project["machine"];
     machine["axis"]["jaws"] = json!({ "steps": [{ "wide": 6, "out": 20 }, { "wide": 7, "out": 12 }, { "wide": 9, "out": 5 }], "thick": 10 });
-    machine["axis"]["axisBelowTop"] = json!(120.0);
     (machine["holderDiameter"], machine["holderHeight"], machine["minGrip"]) = (json!(8.0), json!(6.0), json!(10.0));
     machine.as_object_mut().unwrap().remove("spindleDiameter");
     (machine["spindleLeft"], machine["spindleRight"]) = (json!(30.0), json!(40.0));

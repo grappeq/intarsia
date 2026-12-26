@@ -71,7 +71,7 @@ fn the_housing_over_the_jaws_is_kept_off_them_at_a_slant() {
         ["The housing over \"Ø5 End mill\" would pass nearer than the 2 mm kept off the chuck's jaws: the bit must stick out at least 28.9 mm, but it is 38 mm long and the collet grips at least 10 mm."]
     );
     // Where the housing does not reach over them nothing is asked for them.
-    assert_eq!(made(&at(33.0, 40.0), "drill").stick_out[0].least, Some(0.0));
+    assert_eq!(made(&at(33.0, 40.0), "drill").stick_out[0].least, None);
 }
 
 /// The same by the tailstock, on a bar that ends as near the hole as is asked.
@@ -113,7 +113,7 @@ fn the_housing_over_the_tailstock_is_kept_off_it_at_a_slant() {
                 ["The housing over \"Ø5 End mill\" would hit the tailstock: the bit must stick out at least 38.9 mm, but it is 40 mm long and the collet grips at least 10 mm."]
             );
         }
-        assert_eq!(made(&at(12.1, 40.0), "drill").stick_out[0].least, Some(0.0));
+        assert_eq!(made(&at(12.1, 40.0), "drill").stick_out[0].least, None);
     }
 }
 
@@ -140,20 +140,6 @@ fn the_housing_is_kept_off_the_bar_as_it_stands_at_the_slant() {
     let of = t.files[0].built.as_ref().unwrap().stick_out.iter().map(|s| s.least.unwrap()).collect::<Vec<_>>();
     let drill = of[1];
     assert!(drill <= want + 2.0 * t.simulated_cell && drill >= want - 2.0 * t.simulated_cell, "{of:?} against {want}");
-}
-
-/// With Z fully down the holder is 180 - 130 = 50 over the axis, and the tip
-/// goes 3 + cos 30 under it.
-#[test]
-fn how_far_down_a_drilling_at_a_slant_reaches_is_from_the_axis() {
-    let mut p = drilled_at(33.0, BAR);
-    p.machine.travel_z = 130.0;
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(180.0);
-    bit(&mut p, 70.0);
-    let least = made(&p, "drill").stick_out[0].least.unwrap();
-    assert!((least - (53.0 + 0.75f64.sqrt())).abs() < 0.011, "{least}");
-    bit(&mut p, 60.0);
-    assert!(refused(&p)[0].contains("53.9 mm"));
 }
 
 /// The tool travels over the circle the bar sweeps, half its diagonal, to the

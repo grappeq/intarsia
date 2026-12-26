@@ -95,19 +95,13 @@ fn a_step_at_any_angle_is_refused_where_the_bar_contradicts_itself() {
     }
 }
 
-/// The one refusal a step has at a time: the size that is missing, how much
-/// is in the chuck, the contradiction, how far its chucks reach, and then the
-/// bed.
+/// The one refusal a step has at a time: how much
+/// is in the chuck, the contradiction, and how far its chucks reach.
 #[test]
-fn the_contradiction_stands_after_what_is_not_typed_and_before_the_bed() {
+fn the_contradiction_stands_after_what_is_in_the_chuck_and_before_the_sweep() {
     let mut p = said_of(round(60.0), Some(FarEnd::Nothing), true, Some(10.0));
-    // The axis no higher than the bed, and none of the rest said.
-    p.machine.holder_above_bed = Some(1.0);
-    p.machine.axis.as_mut().unwrap().axis_below_top = None;
     p.base.held.bar_mut().unwrap().in_chuck = None;
     let why = |p: &Project| refusal(p, 0).unwrap();
-    assert_eq!(why(&p), AXIS_BELOW_TOP);
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(120.0);
     assert_eq!(why(&p), IN_CHUCK);
     p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
     p.base.held.bar_mut().unwrap().tailstock = false;
@@ -121,7 +115,7 @@ fn the_contradiction_stands_after_what_is_not_typed_and_before_the_bed() {
     p.base.held.bar_mut().unwrap().in_far_chuck = Some(10.0);
     assert_eq!(why(&p), jaws_words::NO_FAR_SWEEP);
     p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(50.0);
-    assert!(why(&p).starts_with("The machine's settings put the 4th axis no higher than the bed"));
+    assert_eq!(refusal(&p, 0), None);
 }
 
 /// Where the bar and the machine agree it is built as it was, the same file

@@ -2,7 +2,7 @@
 //! files that drill them and to numbers worked out by hand. The bars, 160 long,
 //! are `reach_scene`'s, and no shape is a rectangle.
 
-use super::reach_scene::{ask, bar_of, list_says, low_over_the_bed, Far, Lies, HELD, HITS_THE_BED, LONG};
+use super::reach_scene::{ask, bar_of, list_says, not_said_held, Far, Lies, HELD, LONG};
 use super::run::{BACK, DRAWN};
 use super::slant_tied::{drilling, held as part_held, hole as part_hole, with, PLAIN};
 use super::*;
@@ -228,10 +228,10 @@ fn a_bar_no_step_is_cut_on_has_its_holes() {
     let place = the_hole(&p);
     let said = |p: &Project| at_a_hole(p, &ask(p, 0.0), &the_hole(p)).unwrap().refused;
     assert_eq!(said(&p), build(&p, "cut", Part::Pocket).unwrap_err());
-    let p = low_over_the_bed(&p);
+    let p = not_said_held(&p);
     assert_eq!(the_hole(&p), place);
     let why = build(&p, "cut", Part::Pocket).unwrap_err();
-    assert!(why.len() == 1 && why[0].contains(HITS_THE_BED), "{why:?}");
+    assert_eq!(why, [IN_CHUCK]);
     assert_eq!(said(&p), why);
 }
 

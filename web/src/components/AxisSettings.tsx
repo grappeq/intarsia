@@ -1,5 +1,5 @@
 // The "4th axis" settings of the machine, in four groups, each with its pictures: the module with what is at its far end, the chucks'
-// jaws, the spindle, and the heights and the back; the limits and A are folded away. A default stands in its field until a number is
+// jaws, the spindle, and the back; the limits and A are folded away. A default stands in its field until a number is
 // typed, marked with where it comes from. A value the module cannot have is not kept.
 
 import { useState, type ReactNode } from "react";
@@ -9,11 +9,10 @@ import { screenShows } from "../state/axisScreen";
 import { withAxisSize, type AxisSize } from "../state/machineAxis";
 import { fmt, MACHINE_HOLDING, MOST_HOUSING_SIDE, withMachineChange } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
-import { useMissingLine } from "./axisLines";
-import { HeightPictures, ModulePicture, SpindlePicture, TurnPicture } from "./AxisPictures";
+import { BackPicture, ModulePicture, SpindlePicture, TurnPicture } from "./AxisPictures";
 import { defaultMark, housingMark, linesAfterEntry, overSaid, SIZE_ROWS, sizeSaid, withLine, type OverKey, type SizeLines } from "./axisSettingsRows";
 import { Num } from "./Cells";
-import { HelpTip, Tip } from "./HelpTip";
+import { HelpTip } from "./HelpTip";
 import { JawRows } from "./JawRows";
 import { NOT_TAKEN } from "./numberEntry";
 import "./axisSettings.css";
@@ -45,15 +44,6 @@ const FAR_CHOICES: [FarEnd, string][] = [
   ["none", "Nothing"],
 ];
 
-/** Why the height has no default, behind its "?"; the core's line for a step on the axis where it has one. */
-const HEIGHT_WHY = "From the flat bottom of the collet, where the tool comes out, straight down to the axis. No step is cut on the 4th axis without it.";
-
-function HeightWhy() {
-  const { project } = useApp();
-  const line = useMissingLine(project, "axisBelowTop");
-  return <Tip entry={{ title: "Axis below the collet", text: line ?? HEIGHT_WHY }} />;
-}
-
 export function AxisSettings() {
   const { machine } = useApp();
   const dispatch = useDispatch();
@@ -83,7 +73,7 @@ export function AxisSettings() {
   );
   /** A field of a size with its default shown in it until it is typed. */
   const field = (size: AxisSize, label: string, unit: string, min?: number, max?: number) => (
-    // Emptied, a size with no default is not typed; the others keep what they had. A value out of range is refused in the module's own line.
+    // Emptied, the back is not typed again; the others keep what they had. A value out of range is refused in the module's own line.
     <Num
       key={size}
       deferred
@@ -91,7 +81,7 @@ export function AxisSettings() {
       unit={unit}
       min={min}
       max={max}
-      optional={size === "axisBelowTop" || size === "backY"}
+      optional={size === "backY"}
       // A default shown becomes the user's own when they type it.
       retake={!sizeSaid(machine.axis, size).typed}
       value={sizeSaid(machine.axis, size).value}
@@ -204,18 +194,7 @@ export function AxisSettings() {
           </span>
         </Row>
       </Group>
-      <Group title="Heights and the back" picture={<HeightPictures />}>
-        <Row
-          label={label("axisBelowTop")}
-          what={
-            <>
-              {!sizeSaid(machine.axis, "axisBelowTop").typed && <span className="axis-measure">measure it</span>} With a rule: it sets every depth. <HeightWhy />
-              {mark("axisBelowTop", undefined)}
-            </>
-          }
-        >
-          {field("axisBelowTop", label("axisBelowTop"), "mm")}
-        </Row>
+      <Group title="The back" picture={<BackPicture />}>
         <Row
           label="The back: Y behind the module"
           what={

@@ -26,10 +26,11 @@ fn up(value: f64) -> f64 {
 }
 
 /// The step is given with a bit that can stick out no more than `least`, which
-/// is what its file says it must, and the same file twice.
+/// is what its file says it must, or nothing where that is 0, and the same file
+/// twice.
 fn given(p: &Project, least: f64, what: &str) {
     let built = build(p, "cut", Part::Pocket).unwrap_or_else(|why| panic!("{what}: {why:?}"));
-    assert_eq!(one(&built.stick_out).0, Some(least), "{what}");
+    assert_eq!(one(&built.stick_out).0, (least > 0.0).then_some(least), "{what}");
     assert_eq!(built.gcode, build(p, "cut", Part::Pocket).unwrap().gcode, "{what}");
 }
 
@@ -86,7 +87,7 @@ fn behind_the_jaws_the_chucks_body_counts_where_it_is_taller() {
                 let mut p = beside(end, side, off, 80.0, on);
                 let axis = p.machine.axis.as_mut().unwrap();
                 if end == End::First { axis.chuck_diameter = body } else { axis.far_chuck_diameter = body };
-                one(&build(&p, "cut", Part::Pocket).unwrap().stick_out).0.unwrap()
+                one(&build(&p, "cut", Part::Pocket).unwrap().stick_out).0.unwrap_or(0.0)
             };
             let (of_jaws, of_body) = (up(jaws - tip(side.0)), up(60.0 - tip(side.0)));
             for body in [None, Some(3.0), Some(2.0 * jaws - 0.02)] {
@@ -138,7 +139,7 @@ fn over_both_chucks_at_once_the_larger_need_counts() {
     let at = |off: f64, housing: [f64; 2]| {
         let mut p = in_second(beside(End::First, side, off, 80.0, HeldOn::Tip), 0.0);
         (p.machine.spindle_left, p.machine.spindle_right) = (Some(housing[0]), Some(housing[1]));
-        one(&build(&p, "cut", Part::Pocket).unwrap().stick_out).0.unwrap()
+        one(&build(&p, "cut", Part::Pocket).unwrap().stick_out).0.unwrap_or(0.0)
     };
     let needs = |past: f64| up(corner(GRIPPED, past) - tip(side.0));
     // The cut's bit goes from 21.9 to 21.9 + 9 - 3.175 off the first chuck,
@@ -287,8 +288,7 @@ fn a_side_no_wider_than_the_collet_is_none_over_the_jaws() {
     let set = Set::of(&jaw(), HeldOn::Tip, 12.0).unwrap();
     let over = HousingOver::new(&set, Side::Left, 0.0, 0.0, 25.0, None);
     assert_eq!(over.least_out(2.0, [3.0, 0.0, 0.0], [9.0, 0.0, 0.0], 0.0), None);
-    assert!(!over.too_low(2.0, 3.0, 0.0));
     let mut p = beside(End::First, SIDES[0], 20.0, 80.0, HeldOn::Tip);
     p.machine.spindle_left = Some(1.5);
-    assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out).0, Some(0.0));
+    assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out).0, None);
 }

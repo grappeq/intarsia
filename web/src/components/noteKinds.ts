@@ -131,6 +131,7 @@ export const OTHER_NOTE: NoteKind = { title: "Note", says: /./, glyph: G.info };
  */
 export const BEFORE_AXIS = [
   { title: "Z probe ticked: it touches the module", strong: "Z probe ticked", begins: /^Tick the Z probe in the Controller: it touches the module/, glyph: "M8 2v8M5 7l3 3 3-3M3 14h10" },
+  { title: "Soft Limits on: a height out of reach stops it", strong: "Soft Limits on", begins: /^Switch on Soft Limits in the Controller/, glyph: "M3 3h10M8 14V6M5 9l3-3 3 3" },
   { title: "Origin: 4th axis, 0 and 0 typed", strong: "0 and 0 typed", begins: /^Set the origin for the 4th axis in the Controller with 0 and 0 typed/, glyph: "M3 2v11h11M3 13l6-6M6 7h3v3" },
   { title: "Levelling cleared", strong: "", begins: /^Clear any levelling kept in the machine/, glyph: "M2 11h12M2 6l4-2 4 3 4-2" },
   { title: "A0 set. A rectangular bar: the face first up level", strong: "", begins: /^Have A0 set with the bar as it first lay/, glyph: "M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0M8 3v5h5" },

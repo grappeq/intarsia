@@ -17,9 +17,9 @@ const TRAVEL: f64 = 38.5;
 /// A bar wound to 390, called back to 30 and turned to `then`, a cut each time.
 fn file(then: &str) -> (String, Interpreted) {
     let text = format!(
-        "G90 G94\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nS12000 M3\nG0 A0.000\nG0 X10.000\nG0 Y5.000\nG0 Z38.500\n\
+        "G90 G94\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nS12000 M3\nG0 A0.000\nG0 X10.000\nG0 Z38.500\nG0 Y5.000\n\
          G93\nG1 Z-1.000 F6.000\nG1 X20.000 A390.000 F1.000\nG94\nG0 Z38.500\nG92.4 A0 S0\nG1 Z-2.000 F300\nG0 Z38.500\n\
-         G0 A{then}\nG1 Z-3.000 F300\nG0 Z38.500\nM5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nG28\nM30\n"
+         G0 A{then}\nG1 Z-3.000 F300\nG0 Z38.500\nM5\nG53 G0 Y-20.000\nG53 G0 Z-3.000\nG28\nM30\n"
     );
     let read = interpret_on_axis(&text, [0.0; 3], TRAVEL).unwrap();
     (text, read)

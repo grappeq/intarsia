@@ -35,8 +35,8 @@ fn a_file_s_cut_is_taken_where_it_lies_on_the_bar() {
     assert_eq!(zero[0], 12.0 - 41.5);
     let x = 30.0 - zero[0];
     let text = format!(
-        "G90 G94\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nS12000 M3\nG0 A0.000\nG0 X{x:.3}\nG0 Y0.000\nG0 Z{travel:.3}\n\
-         G93\nG1 Z4.000 F6.000\nG1 A90.000 F1.000\nG94\nG0 Z{travel:.3}\nM5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nG28\nM30\n"
+        "G90 G94\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nS12000 M3\nG0 A0.000\nG0 X{x:.3}\nG0 Z{travel:.3}\nG0 Y0.000\n\
+         G93\nG1 Z4.000 F6.000\nG1 A90.000 F1.000\nG94\nG0 Z{travel:.3}\nM5\nG53 G0 Y-20.000\nG53 G0 Z-3.000\nG28\nM30\n"
     );
     // Y and Z from the axis, X from the bar's low end.
     let read = interpret_on_axis(&text, [zero[0], 0.0, 0.0], travel).unwrap();

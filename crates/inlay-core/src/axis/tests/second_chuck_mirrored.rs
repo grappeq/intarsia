@@ -29,7 +29,7 @@ fn a_pocket_mirrored_end_for_end_is_built_or_refused_alike() {
                     if mirrored {
                         outer = outer.into_iter().rev().map(|[x, y]| [SIZE[0] - x, y]).collect();
                     }
-                    let mut p = bit(pocketed(degrees, region, outer, false), length, 120.0);
+                    let mut p = bit(pocketed(degrees, region, outer, false), length);
                     // On a shank as wide as many a bit's, known to begin 3 up.
                     (p.tools[0].shank_diameter, p.tools[0].shoulder_length) = (4.0, Some(3.0));
                     in_second(p, HELD)

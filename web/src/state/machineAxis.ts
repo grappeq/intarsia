@@ -9,7 +9,7 @@ import { readJaws, travelRefusal } from "./axisJaws";
 /** The module's sizes, which are numbers. What is at its far end is a word, and is `axisFarEnd.ts`'s; the jaws' steps are `axisJaws.ts`'s. */
 export type AxisSize = Exclude<keyof MachineAxis, "farEnd" | "jaws">;
 
-/** The defaults the core reads a size left out as. `axisBelowTop`, `jawsFrom` and `jawsTo` have none, and `farChuckDiameter` follows the first chuck's. */
+/** The defaults the core reads a size left out as. `jawsFrom` and `jawsTo` have none, and `farChuckDiameter` follows the first chuck's. */
 export const AXIS_DEFAULTS = {
   jawsFace: 39.4,
   chuckDiameter: 50,
@@ -51,12 +51,12 @@ export const MOST_TURN_RATE = 100_000;
 
 /** What the core reads a size left out as; undefined where it has no default. A second chuck's sweep is the first's as that is read. */
 export function axisDefault(axis: MachineAxis | undefined, size: AxisSize): number | undefined {
-  if (size === "axisBelowTop" || size === "jawsFrom" || size === "jawsTo") return undefined;
+  if (size === "jawsFrom" || size === "jawsTo") return undefined;
   if (size === "farChuckDiameter") return axis?.chuckDiameter ?? AXIS_DEFAULTS.chuckDiameter;
   return AXIS_DEFAULTS[size];
 }
 
-const SIZES: readonly AxisSize[] = ["jawsFace", "chuckDiameter", "tailstockDiameter", "farChuckDiameter", "jawsFrom", "jawsTo", "longestBar", "widestBar", "clearance", "aSign", "turnRate", "axisBelowTop", "backY"];
+const SIZES: readonly AxisSize[] = ["jawsFace", "chuckDiameter", "tailstockDiameter", "farChuckDiameter", "jawsFrom", "jawsTo", "longestBar", "widestBar", "clearance", "aSign", "turnRate", "backY"];
 
 /** Why a size cannot be `value`, in one line; null where it can. */
 export function axisSizeRefusal(size: AxisSize, value: unknown): string | null {
