@@ -56,6 +56,11 @@ describe("a cut into a part while the bar turned", () => {
     expect(endOf({ tied: true }).againstMeaning).toContain("whileTheBarTurned");
   });
 
+  it("is a fault of a lathe profile or a parting off, tied or not", () => {
+    const lathe = { ...project, steps: [{ ...project.steps[0], task: { type: "lathe", model: 1 } }] } as unknown as Project;
+    expect((describeAgainst(listOf({ tied: false }), lathe) as any).againstModels[0].says).toBe(`FAULT: a turning step took up to ${WHERE} (a)`);
+  });
+
   it("is said by project_get, and where no cell of the stock seen from above has the part", () => {
     const lines = (made: Made) => describeLastCheck({ result: listOf(made), project, errors: [] } as unknown as Timeline, project).lastCheck!.get(1);
     expect(lines({ tied: true })).toContain(WHERE);

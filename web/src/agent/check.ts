@@ -4,6 +4,7 @@
 import type { Compared, CutRound, Found, PartChecked, Project, ShapeJudged, StepSide, StockTimeline } from "../core/types";
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
+import { turnedStep } from "../model/turnedCard";
 import { isPlainEdge } from "../model/features";
 import { isOtherFace } from "../model/shapeFaces";
 import { partWords, type Named } from "../model/partName";
@@ -64,7 +65,7 @@ function byStep(found: (Found & { stepId: string }) | null | undefined, project:
 
 /** What the answer's own names of a cut made while the bar turned mean, said once with an answer that has one. */
 const ROUND_MEANING =
-  " A cut with whileTheBarTurned was made as the 4th axis turned: its place is alongTheBar, mm from the bar's low end, and degreesRound the bar as its angle counts, not a point of the drawing. It counts as any other: tied to the model a FAULT, drawn no fault. A cut that stands at the end in a part cut so (cutIntoPerhapsWhileTheBarTurned) is seen from above, and may be that cut.";
+  " A cut with whileTheBarTurned was made as the 4th axis turned: its place is alongTheBar, mm from the bar's low end, and degreesRound the bar as its angle counts, not a point of the drawing. It counts as any other: tied to the model a FAULT, drawn no fault; one by a lathe profile or a parting off is a FAULT whichever name it is under. A cut that stands at the end in a part cut so (cutIntoPerhapsWhileTheBarTurned) is seen from above, and may be that cut.";
 
 const roundUsable = (cut: CutRound | null | undefined): cut is CutRound => !!cut && usable(cut.most);
 
@@ -113,7 +114,7 @@ function sidesWithRound(between: ReturnType<typeof betweenAs>, result: StockTime
       const nothing = SIDE_HAS_NOTHING.includes(side.says);
       const bits = [
         ...(tied ? [`FAULT: a step of this side tied to the model took ${roundSays(tied)}`] : []),
-        ...(drawn ? [`a drawn step of this side took ${roundSays(drawn)}, as drawn`] : []),
+        ...(drawn ? [turnedStep(project.steps, drawn.stepId) ? `FAULT: a turning step of this side took ${roundSays(drawn)}` : `a drawn step of this side took ${roundSays(drawn)}, as drawn`] : []),
         ...(nothing ? [] : [side.says]),
         ...(unchecked ? [...(nothing && !tied && !drawn ? ["nothing found in what was checked"] : []), unchecked] : []),
       ];
@@ -260,7 +261,8 @@ function said(part: PartChecked, project: Project, smallest: number, notMade: No
   if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
   const { tiedRound, drawnRound } = part;
   if (roundUsable(tiedRound)) bits.push(`FAULT: a step tied to the model took ${roundSays(tiedRound)} (${stepName(tiedRound.stepId)})`);
-  if (roundUsable(drawnRound)) bits.push(`a drawn step took ${roundSays(drawnRound)}, as drawn (${stepName(drawnRound.stepId)})`);
+  if (roundUsable(drawnRound))
+    bits.push(turnedStep(project.steps, drawnRound.stepId) ? `FAULT: a turning step took ${roundSays(drawnRound)} (${stepName(drawnRound.stepId)})` : `a drawn step took ${roundSays(drawnRound)}, as drawn (${stepName(drawnRound.stepId)})`);
   const standing = unaccountedCut(part, smallest);
   const round = uncheckedRoundLine(part, project);
   if (standing && (cutWhileTurned(part) || round)) bits.push(`seen from above the stock stands up to ${r3(standing.most)} mm below the part, which may be what was cut while the bar turned`);

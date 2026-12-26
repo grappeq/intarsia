@@ -7,6 +7,7 @@ import { GCODE, STOCK, buildBegins, exportStepsOf, isCancelled, recordBuilt, sto
 import { useTask } from "./Progress";
 import type { Built, Step } from "../core/types";
 import { duplicateStep, glueOf, glueStep, insertAfter, isByHand, isInlay, isInlayBound, isSuppressed, sawOf, sawRoom, sawStep, standingPart, trimFacing, trimOf, withSuppressed, withoutStep } from "../state/model";
+import { insertNew } from "../model/newStepPlace";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { downloadText } from "../util/files";
 import { fileChecks } from "./fileStatus";
@@ -47,7 +48,7 @@ export function useAfterCut(step: Step) {
     const endMills = tools.filter((t) => t.kind === "flat_end");
     if (endMills.length === 1) trim.task.toolId = endMills[0].id;
     // After the glue-up, and the sawing, when the list has them: the facing cuts what they leave.
-    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertAfter(p.steps, (sawOf(step, p.steps) ?? glueOf(step, p.steps))?.id, trim) }) });
+    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertNew(p.steps, (sawOf(step, p.steps) ?? glueOf(step, p.steps))?.id, trim) }) });
     dispatch({ type: "setActiveStep", id: trim.id });
   };
 

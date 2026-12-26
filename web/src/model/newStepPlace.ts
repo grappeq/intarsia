@@ -26,6 +26,23 @@ export function insertAt(steps: readonly Step[], index: number, step: Step): Ste
   return [...steps.slice(0, at), step, ...steps.slice(at)];
 }
 
+/**
+ * Where a new step of `type` that would go to `index` goes instead: a list that ends in a parting off takes a step of any other kind
+ * just above it, since nothing cuts a part after it. A place the user or an agent named is not asked of this.
+ */
+export function abovePartOff(steps: readonly Step[], type: StepType, index: number): number {
+  if (type === "part_off") return index;
+  let first = steps.length;
+  while (first > 0 && steps[first - 1].task?.type === "part_off") first--;
+  return Math.min(index, first);
+}
+
+/** `step` put after the step `afterId`; with no such step, last, or above the parting off the list ends in. */
+export function insertNew(steps: readonly Step[], afterId: string | undefined, step: Step): Step[] {
+  const after = steps.findIndex((one) => one.id === afterId);
+  return insertAt(steps, after >= 0 ? after + 1 : abovePartOff(steps, step.task.type, steps.length), step);
+}
+
 /** True where a part's shape is among the shapes picked. */
 export const partShapesPicked = (design: Pick<Design, "regions">, selection: readonly number[]): boolean => design.regions.some((region) => region.feature !== undefined && selection.includes(region.id));
 

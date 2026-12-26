@@ -87,7 +87,7 @@ async function onTheBed() {
   const host = app();
   bindHost(host);
   await ok(host, "project_new");
-  await ok(host, "machine_set", { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { axisBelowTop: 80, jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44, backY: -20 } });
+  await ok(host, "machine_set", { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44, backY: -20 } });
   await ok(host, "stock_set", { width: 60, height: 15, thickness: 15, material: "hardwood" });
   const imported = await ok(host, "model_import", { file: { name: "peg.step", text: "peg" } });
   await ok(host, "model_place", { id: imported.model.id, sideUp: "+z", x: 42, y: 0.5, lift: 0.5 });
@@ -162,6 +162,20 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     expect(Object.keys(of("part_off").settings)).toEqual(["model", "toolId", "neck"]);
     expect(of("lathe").setupUsed).toContain("safeHeight");
     expect((await ok(host, "step_update", { id, setup: { safeHeight: 7 } })).step.setup.safeHeight).toBe(7);
+  }, undefined);
+
+  it("put a new step above the parting off the list ends in, unless a place is named", async () => {
+    const { host } = await onTheAxis();
+    const off = await ok(host, "step_add", { type: "part_off", task: SHORT.part_off });
+    expect(off).not.toHaveProperty("placed");
+    const lathe = await ok(host, "step_add", { type: "lathe", task: SHORT.lathe });
+    expect(lathe.placed).toContain('just above "Part off 1"');
+    const turn = await ok(host, "step_add", { type: "turn" });
+    expect(turn.placed).toContain('just above "Part off 1"');
+    expect(steps(host).map((s) => s.task.type)).toEqual(["lathe", "turn", "part_off"]);
+    const named = await ok(host, "step_add", { type: "facing", after: off.step.id });
+    expect(named).not.toHaveProperty("placed");
+    expect(steps(host).at(-1)?.task.type).toBe("facing");
   }, undefined);
 
   it.each([[["lathe"]], [["part_off"]], [["lathe", "part_off"]]])("give no file of %j by any command, and answer with the lock's line", async (types) => {

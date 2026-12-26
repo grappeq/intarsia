@@ -88,7 +88,6 @@ import {
   emptyDesign,
   glueOf,
   glueStep,
-  insertAfter,
   isByHand,
   isSuppressed,
   withSuppressed,
@@ -135,7 +134,6 @@ import { bodyCount } from "../model/bodies";
 import { alongOf, stretchLength } from "../model/stretch";
 import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes, turningSteps } from "../model/features";
 import { bringingTo, featureNotes, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
-import { insertAt } from "../model/newStepPlace";
 import { errorsOf, faceSaid, noSideReaches, noSideReachesOfParts, partOtherSide, placeNewStep, updateRefused, waitingFor, waitingSteps, waitsSaid } from "./otherSide";
 import { replaceModel } from "../model/replace";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
@@ -179,7 +177,7 @@ import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/sm
 import { snapshotGrid } from "../model/snapshotGrid";
 import { object, problemWith, type Schema } from "./schema";
 import { SEEN_FROM_FACES, seenFromSaid } from "./seenFrom";
-import { isTurningType, STEP_TYPES, TURNING_ADD_SAID, TURNING_BUILD_SAID, TURNING_KEYS, TURNING_SETUP, TURNING_UPDATE_SAID, turningAdded, turningBuiltSaid, turningChecked, turningRead, turningSettings } from "./turningSteps";
+import { isTurningType, STEP_TYPES, TURNING_ADD_SAID, TURNING_BUILD_SAID, TURNING_KEYS, TURNING_SETUP, TURNING_UPDATE_SAID, turningAdded, turningBuiltSaid, turningChecked, turningRead, placedAboveSaid, placeAbove, listWith, turningSettings } from "./turningSteps";
 import { TURN_NOTES, TURN_WHAT, belowSaid, builtTab, tabsOfBuilt, fileSide, newTurn, sidesError, sidesFor, sidesOfList, stockSizeOf, tabsAsDrawn, turnAddRefused, turnUpdateRefused, turnsBetween, updatedTurn, withSide, sideSaid, type SidesSaid, UNASKED } from "./turn";
 
 /**
@@ -3258,7 +3256,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer, drill and thread are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape; a thread mills a screw thread with a thread mill in the hole at the centre of each shape, to a depth or right through, the hole drilled before by a drill step or outside the app (task.holesThere)); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes; turn is done by hand too, with no shapes, tools or setup: it turns the material to any way it can lie (a turn over, a quarter turn onto an edge, a spin on the bed) as one step: task.about (x, y, z) with task.angle (90, 180, 270), or task.moves in order, or task.up and task.front (step_settings turn says how); it is written as its fewest moves, over about y by 180 by default, at the end of the list or after `after`, and every step after it is cut from the next side (Side 2, then Side 3 after a second turn; project_get gives each step's `side`), a shape drawn keeping its place in the material. The answer says where the material ends up (`ends`) and its moves in the core's words (`moves`). A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer, drilling or thread on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket, a contour, a drilling or a thread to a depth typed for the shape in task.fromModel.depths and from a start typed in task.fromModel.starts, of a pocket on a part's outline each level to the start and the depth typed for it in task.fromModel.levelCuts, and of a chamfer to a bevel's width typed for an edge in task.fromModel.widths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own side, and its own width unless one is typed, are cut, project_get gives them under its shape, and the step's are left out of its task; but a plain edge, which has no width of its own, is bevelled to the step's width where none is typed for it, and the step's width is then said); a plain edge, and a bevel or rounding along part of a rim only (project_get gives its edge.along), are a chamfer's alone, and a pocket, a contour, a drilling or a thread on one is refused; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface, or with task.fromModel.toModel level by level down to it (see step_settings); with toModel the shapes may be the part's slopes (kind surface) in place of the outline: it then clears only over them and as far beside them as the step's widest end mill is wide, no deeper than their lowest point, and leaves stairs one pass high on them until a ball end mill follows. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline (a level's separate floors are levels of their own, C1, C2 after its C, picked by key as any level): the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width, and for a thread the thread mill sold for its width and pitch, else the only thread mill: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took, also on a pocket down to the part (task.fromModel.toModel), which then clears at each level only what the stock still holds there; no other type takes it. Shapes of a part after a turn over: a step on the shapes of a face goes where the page puts it, at the end of the side that has that face up (the first side for the face first up), unless `after` names a place; where that face is not up at the place, the step waits and gives no file, and the answer's `waiting` says why. A step holds shapes of one face. Facing, saw and inlays on a part's shapes after a turn are refused in the core's words, and so are glue-ups, sawing off and inlays with an edge up. Drawn shapes cannot be cut with an edge up: the step waits, and `waiting` says so. Where the core cannot tell the sides, `sidesError` says why and the side lines are left out." + AXIS_SAID.stepTurn + TURNING_ADD_SAID,
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer, drill and thread are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape; a thread mills a screw thread with a thread mill in the hole at the centre of each shape, to a depth or right through, the hole drilled before by a drill step or outside the app (task.holesThere)); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes; turn is done by hand too, with no shapes, tools or setup: it turns the material to any way it can lie (a turn over, a quarter turn onto an edge, a spin on the bed) as one step: task.about (x, y, z) with task.angle (90, 180, 270), or task.moves in order, or task.up and task.front (step_settings turn says how); it is written as its fewest moves, over about y by 180 by default, at the end of the list (above a parting off that ends it) or after `after`, and every step after it is cut from the next side (Side 2, then Side 3 after a second turn; project_get gives each step's `side`), a shape drawn keeping its place in the material. The answer says where the material ends up (`ends`) and its moves in the core's words (`moves`). A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer, drilling or thread on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket, a contour, a drilling or a thread to a depth typed for the shape in task.fromModel.depths and from a start typed in task.fromModel.starts, of a pocket on a part's outline each level to the start and the depth typed for it in task.fromModel.levelCuts, and of a chamfer to a bevel's width typed for an edge in task.fromModel.widths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own side, and its own width unless one is typed, are cut, project_get gives them under its shape, and the step's are left out of its task; but a plain edge, which has no width of its own, is bevelled to the step's width where none is typed for it, and the step's width is then said); a plain edge, and a bevel or rounding along part of a rim only (project_get gives its edge.along), are a chamfer's alone, and a pocket, a contour, a drilling or a thread on one is refused; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface, or with task.fromModel.toModel level by level down to it (see step_settings); with toModel the shapes may be the part's slopes (kind surface) in place of the outline: it then clears only over them and as far beside them as the step's widest end mill is wide, no deeper than their lowest point, and leaves stairs one pass high on them until a ball end mill follows. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline (a level's separate floors are levels of their own, C1, C2 after its C, picked by key as any level): the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width, and for a thread the thread mill sold for its width and pitch, else the only thread mill: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took, also on a pocket down to the part (task.fromModel.toModel), which then clears at each level only what the stock still holds there; no other type takes it. Shapes of a part after a turn over: a step on the shapes of a face goes where the page puts it, at the end of the side that has that face up (the first side for the face first up), unless `after` names a place; where that face is not up at the place, the step waits and gives no file, and the answer's `waiting` says why. A step holds shapes of one face. Facing, saw and inlays on a part's shapes after a turn are refused in the core's words, and so are glue-ups, sawing off and inlays with an edge up. Drawn shapes cannot be cut with an edge up: the step waits, and `waiting` says so. Where the core cannot tell the sides, `sidesError` says why and the side lines are left out." + AXIS_SAID.stepTurn + TURNING_ADD_SAID,
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -3311,10 +3309,11 @@ export const COMMANDS: Command[] = [
       if (type === "turn") {
         const refused = turnAddRefused(input, isOnAxis(project));
         if (refused) throw new CommandError("invalid_input", refused);
-        const at = after === undefined ? project.steps.length : project.steps.findIndex((s) => s.id === after) + 1;
+        index = placeAbove(project.steps, type, undefined, after);
+        const at = after === undefined ? (index ?? project.steps.length) : project.steps.findIndex((s) => s.id === after) + 1;
         const given = await withFaceAngle(input, project, at, (why) => new CommandError("invalid_input", why));
-        step = newTurn(given, project.steps, project.base.material, after, isOnAxis(project));
-        const why = await coreRefuses(project, after === undefined ? [...project.steps, step] : insertAfter(project.steps, after, step));
+        step = newTurn(given, project.steps.slice(0, index), project.base.material, after, isOnAxis(project));
+        const why = await coreRefuses(project, listWith(project.steps, step, index, after));
         if (why) throw new CommandError("invalid_input", why);
       } else if (input.forInlay !== undefined) {
         const owner = stepOf(state, input.forInlay);
@@ -3402,6 +3401,7 @@ export const COMMANDS: Command[] = [
           step.regionIds,
           state.tools,
         );
+      index = placeAbove(project.steps, type, index, after);
       // A new step lies as the one before it where it goes: its depths are held to the stock as the material lies there.
       const where = stepWhereNew((await sidesFor(project)).sides, project.steps, { index, after }, project);
       step = await withoutOwnDepths(applyStepInput(step, input, state, true, where.thickness), input, state);
@@ -3412,17 +3412,12 @@ export const COMMANDS: Command[] = [
       }
       // Without a depth of the agent's, a facing goes down to the part in its area, as one made on the page does.
       if (input.forInlay === undefined && input.task?.depth === undefined) step = withDepthToPart(step, project.design, where.thickness, where.lie);
-      const added = await turningRead(step, project, coreRefuses, (why) => new CommandError("invalid_input", why));
+      const added = await turningRead(step, (s) => listWith(project.steps, s, index, after), project, coreRefuses, (why) => new CommandError("invalid_input", why));
       const next = await change(host, {
         type: "updateProject",
         update: (p) => ({
           ...p,
-          steps:
-            index !== undefined
-              ? insertAt(p.steps, index, added)
-              : after === undefined
-                ? [...p.steps, added]
-                : insertAfter(p.steps, after, added),
+          steps: listWith(p.steps, added, index, after),
         }),
       });
       await host.apply({ type: "setActiveStep", id: added.id });
@@ -3431,6 +3426,7 @@ export const COMMANDS: Command[] = [
         step: withSide(await withCuts(describeStep(stepOf(next, added.id), next, said), next), next.project.steps, said.sides, stockSizeOf(next.project)),
         ...sidesError(said),
         ...(isTied(added) ? { became: "tied to the model" } : {}),
+        ...placedAboveSaid(project.steps, added, index, input.after),
       };
     },
   },

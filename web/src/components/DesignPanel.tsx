@@ -79,7 +79,7 @@ import { addedTurn, largerStock } from "../state/axis";
 import { stockThrough, turnOffer } from "../state/axisWords";
 import { useStepSides } from "../state/useStepSides";
 import { usePickSide } from "../state/pickSide";
-import { insertAt, newStepPlace } from "../model/newStepPlace";
+import { abovePartOff, insertAt, insertNew, newStepPlace } from "../model/newStepPlace";
 import { StepLineText, WaitingNote } from "./StepWaiting";
 import { AxisFileLine } from "./AxisFileLine";
 import { originOf, originShort } from "../state/origin";
@@ -420,7 +420,7 @@ function StepsSection({ design }: { design: Design }) {
     // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
     // A Pocket takes the levels of a part that are selected.
     // A new step lies as the step before it where it goes.
-    const goesTo = stepWhereNew(stepSides, project.steps, { index: place.index(project.steps) }, project);
+    const goesTo = stepWhereNew(stepSides, project.steps, { index: abovePartOff(project.steps, type, place.index(project.steps)) }, project);
     const made = newStepOn(type, selection, design, project.steps, defaults, goesTo.thickness, selectedLevels, stockColor(project, lists), goesTo.lie);
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     const step = made.step;
@@ -438,7 +438,7 @@ function StepsSection({ design }: { design: Design }) {
     if (inlay.type === "drill") inlay.toolId = drillingTool(design, selection, tools);
     if (inlay.type === "thread") inlay.toolId = threadMillFor(tools, inlay.diameter, inlay.pitch)?.id ?? null;
     // With a part's shapes picked and a turn that brings another side up, at the end of the side the switch is on.
-    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertAt(p.steps, place.index(p.steps), step) }) });
+    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertAt(p.steps, abovePartOff(p.steps, type, place.index(p.steps)), step) }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
   const move = (from: number, to: number) =>
@@ -484,10 +484,10 @@ function StepsSection({ design }: { design: Design }) {
         return { ...p, steps };
       },
     });
-  // A turn goes at the end of the list, about Y, and is dragged to where the material is turned.
+  // A turn goes at the end of the list (above a parting off that ends it), about Y, and is dragged to where the material is turned.
   const addTurn = () => {
     const step = addedTurn(project);
-    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
+    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertNew(p.steps, undefined, step) }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
   const none = selection.length === 0;

@@ -41,7 +41,8 @@ export function turningPart(project: Pick<Project, "design">, named?: unknown): 
 
 /**
  * A new lathe profile or parting off of the part named, or of the only one, with the core's defaults and no mill chosen; refused
- * with the stock on the bed. A parting off goes at the end of the list, and so does a profile where no place is named.
+ * with the stock on the bed. A parting off goes at the end of the list, and so does a profile where no place is named, unless the list
+ * ends in a parting off: then just above it (`abovePartOff`).
  */
 export function newTurningStep(type: TurningType, project: Pick<Project, "design" | "steps" | "base">, setup: Setup, named?: unknown): { step: Step } | { refused: string } {
   if (project.base.held !== "axis") return { refused: NEEDS_THE_AXIS };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { StepSide } from "../core/types";
-import { insertAt, newStepPlace, partShapesPicked } from "./newStepPlace";
+import type { Step, StepSide } from "../core/types";
+import { abovePartOff, insertAt, insertNew, newStepPlace, partShapesPicked } from "./newStepPlace";
 import { NOT_BUILT_AFTER_A_TURN } from "./partShapeKinds";
 import { bottomShapes, pocket, project, topShapes, turn } from "./testParts";
 
@@ -61,5 +61,24 @@ describe("where a new step on a part's shapes goes", () => {
     const c = pocket("c", []);
     expect(insertAt(steps, 1, c).map((s) => s.id)).toEqual(["a", "c", "t1", "b"]);
     expect(insertAt(steps, 9, c).map((s) => s.id)).toEqual([a.id, t.id, b.id, "c"]);
+  });
+});
+
+describe("a new step where the list ends in a parting off", () => {
+  const of = (id: string, type: string) => ({ id, name: id, task: { type } }) as unknown as Step;
+  const ids = (list: Step[]) => list.map((s) => s.id);
+  const list = [of("a", "pocket"), of("o", "part_off"), of("q", "part_off")];
+
+  it("goes just above it, and a parting off last", () => {
+    expect(abovePartOff(list, "facing", 3)).toBe(1);
+    expect(abovePartOff(list, "lathe", 2)).toBe(1);
+    expect(abovePartOff(list, "part_off", 3)).toBe(3);
+    expect(abovePartOff(list, "facing", 0)).toBe(0);
+    expect(abovePartOff([of("o", "part_off"), of("a", "pocket")], "facing", 2)).toBe(2);
+    expect(ids(insertNew(list, undefined, of("n", "turn")))).toEqual(["a", "n", "o", "q"]);
+  });
+
+  it("keeps a place that is named", () => {
+    expect(ids(insertNew(list, "o", of("n", "facing")))).toEqual(["a", "o", "n", "q"]);
   });
 });
