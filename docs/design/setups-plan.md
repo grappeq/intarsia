@@ -1342,7 +1342,8 @@ Designed on 2026-12-22, before building, from the code as it is on main at `6e5a
 from "Measured". Where this part and the parts above differ, this one holds for slice 6.
 **6a to 6j are built and on main (6a and 6b since 2026-12-22, 6c to 6j since
 2026-12-23). The lock was turned on 2026-12-25 (6k), after two files had run on the
-machine; 6t's cutting try file, with a scratch at A90, has not been run**: the
+machine; the cutting one scratched at 0 and 180 degrees, and the scratch at A90 that
+6t planned has not been run**: the
 sizes marked as measured in `docs/4th-axis-sizes.md` were measured on the owner's
 machine, those of the probe on 2026-12-24. What is
 reasoned and not measured says so. **The
@@ -1362,7 +1363,7 @@ holds: build by it and say in the report which sentence was stale.
 
 - The machine is a Carvera Air with its 4th-axis module, on the community firmware and
   Controller. What those do is in "What the firmware and the Controller do, as read":
-  read in their code, tried on no machine.
+  read in their code; two files run on 2026-12-25 tried only what they held.
 - A project is held on the bed or on the axis (`base.held`). One list never mixes turns
   by hand with turns on the axis.
 - The bar lies along X, centred on the axis, rectangular or round, its low end in the
@@ -1382,7 +1383,7 @@ holds: build by it and say in the report which sentence was stale.
   chuck sweeping 50 mm, the tailstock 70 mm across, a bar up to 200 mm long sweeping
   92 mm,
   2 mm kept off the chuck and the tailstock, A at 1800 degrees a minute, plus at 90
-  bringing the back face up. None is measured, and the settings say so of each. One has
+  bringing the back face up. None was measured when this was designed. One had
   no default, `axisBelowTop`: how far the axis lies below the flat bottom of the
   collet, where the tool comes out, with Z fully up. Without it a step on the axis is
   refused in a line that names it. Since version 29 of the project file the jaws' face is
@@ -1406,7 +1407,9 @@ holds: build by it and say in the report which sentence was stale.
   has gone to the height of travel.
 - The height of travel is a safe height above the circle the bar sweeps, the same at
   every angle. What stands at the ends does not raise it, since no move goes over it
-  ("The wall"). A bar it does not fit over is refused; it is never lowered for an angle.
+  ("The wall"). It is never lowered for an angle. **No longer so since 2026-12-26**
+  (`axis-height-plan.md`): a bar it does not fit over was refused; no height is now held
+  against the travel in Z on the axis.
   The safe height is the step's setup's, 5 mm by default (the owner, 2026-12-24).
 - No A on a cut, no `G54` in a file on the axis, no `G92.4`, no line past 128
   characters. Every file on the axis that is given, joined or exported has an A; a step
@@ -1415,8 +1418,10 @@ holds: build by it and say in the report which sentence was stale.
   waits. A file is named by the steps it holds, and says a side only where all of them
   are cut from one.
 - Before a run the file's header and the page say, in this order: tick the Z probe;
-  the origin for the 4th axis with 0 and 0 typed; levelling cleared; A0 set. A file that
-  does not begin at the list's first step adds that A0 must be where it was.
+  switch on Soft Limits (since 2026-12-26); the origin for the 4th axis with 0 and 0
+  typed; levelling cleared; A0 set; then the two lines of the spindle at the back
+  (`axis/words.rs`). A file that does not begin at the first cut says to leave A0 where
+  it was.
 - **The lock**: since 6k (2026-12-25) only the text of a file that cuts while the bar
   turns is held back.
 
@@ -1466,11 +1471,12 @@ holds: build by it and say in the report which sentence was stale.
   project is read and built, and each cutting step, a joined file once, and
   `materialHeld.swingWarning` say the swing, the limit and that the owner goes on at
   their own measure.
-- A bar too tall to pass under the spindle is refused. So is a bar that would hit the bed
-  as it turns, where `holderAboveBed` and `axisBelowTop` are both typed (the axis stands
+- A bar too tall to pass under the spindle was refused, and so was a bar that would hit
+  the bed as it turns, where `holderAboveBed` and `axisBelowTop` are both typed (the axis stands
   their difference over the bed); only touching refuses, with no margin. The bed check is
   the owner's to confirm (open point 32).
-  **No longer so since 2026-12-26** (`axis-height-plan.md`): neither is asked.
+  **No longer so since 2026-12-26** (`axis-height-plan.md`): neither is asked, and
+  neither bar is refused.
 - A cut right through the bar says, in the place of the spoilboard line, "This cut comes
   out into air under the bar: what it frees is loose once it is through." The tape advice
   stays. It is said only where a step asked for a spoilboard.
@@ -1549,6 +1555,7 @@ Where a line here differs from an older one, this one holds.
    settings, and the length's limit is refused as before. A bar too tall for the spindle
    is refused, and so is one that would hit the bed; the latter is built on the careful
    side and is the owner's to confirm (open point 32).
+   **No longer so since 2026-12-26** (`axis-height-plan.md`): neither is refused.
 3. **`axisBelowTop` is measured to the flat bottom of what grips the tool**, where
    the tool comes out, with Z fully up. What this plan called the holder's nose was a term
    the owner did not know, so every line a user or an agent reads says the spot in plain
@@ -1904,8 +1911,8 @@ holds its own, which a calibration changes.
   at -291 and -203, the module's offsets 41.5 and 82.5 (`config2.default`). Z of the
   touched surface 23. The Controller draws the chuck from 4 to 44 mm past X0 and a base
   300 long. Values of the repository; the machine's own are read at the second try.
-- **A change of tool is by hand** (`ATCHandler.cpp`, `fill_manual_drop_scripts`,
-  `fill_manual_pickup_scripts`, `fill_cali_scripts`): Z to the top, across to the place
+- **A change of tool is by hand** (`ATCHandler.cpp`, on an Air `fill_change_scripts`
+  and then `fill_cali_scripts`, as read at firmware 2.3.1c on 2026-12-25): Z to the top, across to the place
   of change (machine X -33, Y -7), a stop for the operator to take the tool out and put
   the next in, then across to the tool setter, the tool measured, and Z to the top. On
   an Air every crossing is at the top of Z. A is not turned. So one file still holds
@@ -2206,7 +2213,7 @@ straight back behind the module, then along the back.**
   the spindle at the back before the run starts and before the machine is homed or
   reset, since the start of a job and a homing go in a slant from wherever it stands.
   The start of a job with the Z probe ticked touches the headstock's flat top by the
-  firmware's own design: left as it is. The two lines of it among the six before a run
+  firmware's own design: left as it is. The two lines of it among those before a run
   are `SPINDLE_AT_BACK` and `STRAIGHT_BACK` (`axis/words.rs`).
 
 #### Stepped jaws
@@ -2476,7 +2483,8 @@ in words; a cut beside the tailstock asks for a stick-out that keeps the holder 
 and is an error where the tool allows none; each at 0° and 180° by a drawn step and at
 90° and 270° by a step on a part's shapes of that edge; the same pocket 1 mm clear of
 each is built; with no tailstock a cut to the bar's free end is
-built; a bar too tall for the travel in Z over its swept circle is refused in words.
+built; a bar too tall for the travel in Z over its swept circle is refused in words (no
+longer so since 2026-12-26, `axis-height-plan.md`).
 *May touch*: a new file beside `sim/holder.rs`, `build/mod.rs` for the call,
 `stick_out.rs`.
 *Leaves alone*: `views/`, `post/`, `gcode.rs`, `web/`.
@@ -2636,6 +2644,9 @@ and an agent builds the same list by its commands.
 size and how far it sticks out asked first. Each is written out whole, not made by the
 post, and read line by line by a reviewer against "What the firmware and the Controller
 do, as read". They go to the owner and into no committed file.
+*As it went*: the scratch file run on 2026-12-25 was made by the core's own build, from a
+project put together outside the tree, nothing of its G-code by hand. It scratched at 0
+and 180 degrees, since a drawn shape is not cut at 90 and no part was used.
 *Done when*: the reviewer has passed both, each line with what it does beside it, and
 the owner has them with the checklist.
 
@@ -2677,8 +2688,8 @@ jaws are said to be none: the 50 mm is the body alone.
   the module only if ticked, `G28` to the top and then across; lowered onto a round bar
   the tool reads its radius. 3: at A90 the mark on top goes to the front, which is the
   back coming up, as `docs/4th-axis-sizes.md` has it, and a cut with no A
-  runs at the feed typed. 4: after a Z probe on the module, Z at the top of travel is
-  the room above the axis. Where the machine does otherwise, the reading was wrong or
+  runs at the feed typed. 4 (not needed since 2026-12-26): after a Z probe on the module,
+  Z at the top of travel is the room above the axis. Where the machine does otherwise, the reading was wrong or
   the machine's firmware is another: stop and say so before anything is built on it.
 - **Of the first try the owner knows the half already** (said 2026-12-22): a tool is
   changed with the module on, the collet reached. What is left of it is to watch the
@@ -2693,7 +2704,8 @@ jaws are said to be none: the 50 mm is the body alone.
   (3), the first try file, with A to 90 and back and the way to the back (4), and a file
   the core made for a round bar 20 mm across in two chucks, marks at 0 and 180 degrees,
   all three of its measurements as expected. That file counts as the check of the jaws'
-  tips at 39.4 mm (5). Not done: the scratch at A90 (8) and runout (10).
+  tips at 39.4 mm (5). The probe tries of 2026-12-24 gave sizes of the module
+  (`docs/4th-axis-sizes.md`). Not done: the scratch at A90 (8) and runout (10).
   1. The firmware's and the Controller's version. Expected: the community's, of late
      2026.
   2. What the machine answers to `model`: the last but one number. Odd means the module
@@ -2710,15 +2722,15 @@ jaws are said to be none: the 50 mm is the body alone.
      the headstock and the jaws' tips? Measure the jaws' tips from X0. Expected: on the
      axis, and 39.4 mm, the default since 2026-12-25, which rests on one probing.
   6. A round bar of known diameter in the chuck. Before anything else with a bar in:
-     measure across the jaws with a caliper against the readings the bar's panel shows,
-     and so for each bar after it. Then lower the tool onto its top and read Z.
+     measure across the jaws with a caliper against the readings the "?" beside "How the
+     jaws hold it" shows, and so for each bar after it. Then lower the tool onto its top and read Z.
      Expected: its radius.
   7. With Z at the top of its travel, read Z, and note which tool is in and how far it
      sticks out of the collet. Z plus that length is how far the flat bottom of the
      collet is over the axis: `axisBelowTop`, which has no default.
      **No longer so since 2026-12-26** (`axis-height-plan.md`): the height is not measured.
-     A new try in air is owed instead, for the new
-     order and for the Z limit ("What the owner's try must show" there).
+     No try in air of the new order is needed, by the owner's word of that day; Soft Limits
+     is on in their Controller. The order and that the limit stops a bit are not tried.
   8. The second try file, the scratch at A0 and at A90. First with no bar, watching
      that the tool stays clear of the jaws. Then with the scrap bar the file was
      written for, A0 set. Expected: at A90 the first scratch, cut on top, has gone to
@@ -2787,7 +2799,7 @@ list after them, found while building, is open.
     bar's free end from the tool.
 17. **The defaults for the Air's module**: decided 2026-12-22, the values to hand
     (decision 7). The one with no default, how far the axis lies below the top of Z,
-    stops a step on the axis until it is typed; the owner measures it and the jaws'
+    stopped a step on the axis until it was typed (gone since 2026-12-26); the owner measures it and the jaws'
     sweep later and may check others with a 3D probe. Until a default
     is measured the machine's settings say of it that it is not.
 
@@ -2798,7 +2810,8 @@ meanwhile.
    circle swept, and it only warns.
 2. The stretch in the jaws not given: refused, never 0. Keep?
 3. Which point is "how far the axis lies below the top of Z" measured to? Decided
-   2026-12-24: the flat bottom of the collet, with Z fully up.
+   2026-12-24: the flat bottom of the collet, with Z fully up. The number is gone since
+   2026-12-26.
 4. The safe height on the axis: the setup's 5 mm as built, or the 3 mm of decision 7?
    Decided 2026-12-24: the setup's.
 5. A through cut on the bar: what is said in the place of the spoilboard line? Decided
@@ -2926,14 +2939,14 @@ meanwhile.
 
 ## To learn on the machine
 
-Before slice 6 gives out a file (each made ready, with what to look at and what it
+Listed before slice 6 gave out a file, which it does since 2026-12-25 (each made ready, with what to look at and what it
 changes, in [Slice 6, as designed](#the-tries-on-the-machine-made-ready)):
 
 - What the Controller does with a file that has an A: levelling, the origin, the Z probe,
   and where X0 then lies along the bar.
 - Which way A turns, with a mark cut in scrap at 0° and at 90°.
 - The height of the axis above the bed, and the Z left over the largest bar with the
-  longest tool.
+  longest tool (the app has asked for neither since 2026-12-26).
 - Whether a tool change works with the module on.
 - Runout at the chuck and at the tailstock's end.
 
@@ -2961,7 +2974,8 @@ its own, and those three take only what cannot live elsewhere.
 
 ## Not confirmed
 
-- **Everything of the machine** is read, not tried.
+- **What is said of the machine** is read, not tried, but for what the runs of 2026-12-25
+  and the probe tries of 2026-12-24 showed.
 - **What Makera's own CAM writes for the 4th axis** was seen in files it wrote, for
   work that turns while it cuts. What it writes for a cut at a locked angle was not
   seen, and its pages did not load for reading.

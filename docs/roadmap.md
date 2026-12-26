@@ -376,33 +376,39 @@ In the order proposed:
 
 The plan is [design/setups-plan.md](design/setups-plan.md), which holds the detail.
 
-- **A bar on the 4th axis with no height measured: in work** (the owner, 2026-12-25).
-  The number for how far the axis lies below the collet (`axisBelowTop`) goes, with its
-  row in the settings, and so does the check of the bar and the jaws against the bed:
-  nothing then warns of jaws that would reach it. The warning for a bar wider than the
-  widest stays. After a change of tool the file is to name its height of travel behind
-  the module before the tool comes forward. Until it is built no step is cut on the axis
-  before the number is typed. The plan is `design/axis-height-plan.md`, on the branch
-  `claude/nostalgic-boyd-fcb069` until it is merged. Open: whether "Soft Limits" is on in
-  the owner's Controller is not known. The firmware has it off for the Air as shipped
-  (read, not tried), so "the machine's limit stops a bit that is too long" is not sure.
+- **A bar on the 4th axis with no height measured, what is left.** Built 2026-12-26
+  ([design/axis-height-plan.md](design/axis-height-plan.md)): no height of the axis is
+  typed or checked.
+  - The line under "Collet over the bed" in the settings still says that files are not
+    checked against the travel in Z until it is set. A file on the 4th axis is not checked
+    against it, set or not. A change of the screen, asked of the owner on 2026-12-26:
+    "Only files on the bed are checked against the travel in Z, and only once this is
+    set." was proposed.
+  - The owner has not answered the mockup of the settings card and of the line before a
+    run about Soft Limits: the wording is theirs to change.
+  - That line says the machine "then stops before a height it cannot reach": read in the
+    firmware's code, not tried.
+  - Soft Limits is on in the owner's Controller (the owner, 2026-12-26). Not tried on the
+    machine: that the limit stops a bit too long or too short, the new order of the moves,
+    and what stands behind the module at the height of travel. No try in air of the new
+    order is needed, by the owner's word of 2026-12-26.
 - **Slice 6, the 4th axis locked at any angle, on main: what is left.**
   Designed 2026-12-22, when the owner made it the priority, in the plan's "Slice 6, as designed", which begins with a brief for
   a builder; the choices of the design are made and are there, and the page's mockup is
   approved and kept as `design/mockups/slice6-axis.html`. The points found while building
   are open: under "To decide" here, and in the plan's "Open, for the owner".
   - 6a to 6j are on main (2026-12-23), and 6k, the last, since 2026-12-25.
-  - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns, a bar or a chuck
-    that would hit the bed is refused (the widest of the bar's circle and each chuck's
-    sweep), a step is refused where what is said of a second chuck contradicts itself or
+  - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns (the refusal of a
+    bar or a chuck that would hit the bed, built that day too, is gone since 2026-12-26),
+    a step is refused where what is said of a second chuck contradicts itself or
     the machine, or the machine has one and the bar is not said to be held in it, a cut
-    right through says it comes out into air, the height of the axis is said
-    to the flat bottom of what grips the tool, and the core knows a second chuck.
+    right through says it comes out into air, and the core knows a second chuck.
   - Built 2026-12-24 too: the wall (no move brings the tool or the collet over what holds
     the bar), a facing of all of the bar laid between the walls, the collet's and the
     housing's sizes asked before a step is cut, and the way to the back: before each
-    change of tool and before the end a file takes the tool up and straight behind the
-    module, in the machine's coordinates.
+    change of tool and before the end a file takes the tool straight behind the module, in
+    the machine's coordinates. Since 2026-12-26 it goes there at the height of travel and
+    is lifted behind the module; before the first tool it is lifted first.
   - **6k, the lock turned** on the owner's word of 2026-12-25: a file cut with the bar held
     still is given out, one that cuts while the bar turns is not. Two files had run on the
     machine as expected (firmware 2.3.1c, Controller 2.3.0; the plan's "What stays locked
@@ -761,6 +767,8 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 - **A picture of a part in 3D, and of the fit.** The pictures are from above.
 - **A release tag**, so that the install line can name a version.
+- **`bar_reach`'s text** does not say that `stickOut` is null where no bit length is typed
+  (`web/src/agent/barReach.ts`).
 
 ### The screens
 
@@ -966,6 +974,12 @@ Looked at, and left for the reason given. None is waiting to be built.
   - An old project with a typed sweep, opened in a browser with no stored machine, takes
     the default jaw and the tips at 39.4 mm: the page uses the browser's machine in place
     of a project file's.
+- **The 4th axis and the height** (the owner's decisions, built 2026-12-26):
+  - A file on the axis is not held against the machine's travel in Z, up or down: the
+    machine's own limit alone. The community firmware has it off for the Carvera Air as
+    shipped (read, not tried), so a file asks for Soft Limits to be switched on.
+  - Nothing asks whether the bar or a chuck's jaws clear the bed as they turn, nor whether
+    the bar fits under the spindle. A bar wider than the widest is still warned of.
 - **A cut while the bar turns** (8a; no step makes one yet):
   - After a turning cut off the axis, or through a short part of a turn, later flat views
     read fuller than the truth, by up to 10 mm (a tool at Y 5, the view at 90 degrees):

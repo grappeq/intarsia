@@ -300,13 +300,14 @@ programs: this app has no such toolpath and does not cut with its rows. A profil
 matters in one place: it says which operations start a bit on it (see
 [Make an inlay](#3-make-an-inlay)), so "Face finish" is where a facing's bit starts.
 
-**Machine** holds the limits every file is checked against. They start as those of the
+**Machine** holds the limits files are checked against. They start as those of the
 Carvera Air; "Fill in for" sets them for the Carvera.
 
 - **Travel** in X and Y: a file whose moves span more is refused. **Z** is how far the
   tool can move up and down, 130 mm to start with, the Carvera Air's.
 - **Collet over the bed**: from the bed up to the collet's underside with Z fully up.
-  Empty to start with; until it is set, files are not checked against the travel in Z.
+  Empty to start with. Only files on the bed are checked against the travel in Z, and only
+  once this is set.
 - **Collet**: its **Size** (**Collet width** and **Collet height**), the **Housing width** of
   what is above it (under **Housing above it**; it needs the collet's height; empty: as wide
   as the collet, on the bed, and the Carvera Air's housing on the 4th axis), and **Grips at least**, the least
@@ -2353,7 +2354,7 @@ simulation's grid, for which the app keeps the collet one cell further off.
   cuts, which may not meet material. That is said once for a tool in a file, at the
   first line it meets material. It does not see a shank whose tool has neither a
   shoulder nor a flute length in the tool list, nor a rub of less than 0.05 mm. It keeps
-  the collet off the stock and checks the machine's Z travel once the collet's
+  the collet off the stock, and checks a file on the bed against the machine's Z travel once the collet's
   numbers are set under Settings, Machine; it does not know clamps, or anything under
   the stock, such as a spoilboard.
 - It does not pack inserts to save material.
