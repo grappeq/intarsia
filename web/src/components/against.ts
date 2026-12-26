@@ -12,9 +12,9 @@ export type AgainstKind =
   | "left"
   /** Material left on a sloped or curved face: a pocket down to the part cuts it as stairs, and finishing to the model goes over those. */
   | "sloped"
-  /** A cut into the part by a step tied to the model, or by no step known: a fault. */
+  /** A cut into the part by a step tied to the model, by a Facing, or by no step known: a fault. */
   | "fault"
-  /** A cut into the part by a step on drawn shapes: meant, an inlay or an engraving over the part. */
+  /** A cut into the part by any other step on drawn shapes: meant, an inlay or an engraving over the part. */
   | "drawn";
 
 /**
@@ -81,7 +81,7 @@ export function fullAt(smallest?: number | null): number {
 export function kindOfDifference(diff: number | undefined, bits = 0): AgainstKind | null {
   if (diff === undefined || !(Math.abs(diff) > NONE)) return null;
   if (diff > 0) return bits & AGAINST_BITS.sloped ? "sloped" : "left";
-  // A step tied to the model is a fault wherever it was made; a cut no step is known for is one too.
+  // A step tied to the model or a Facing (both marked `tied`) is a fault wherever it was made; a cut no step is known for is one too.
   if (bits & AGAINST_BITS.tied) return "fault";
   return bits & AGAINST_BITS.drawn ? "drawn" : "fault";
 }

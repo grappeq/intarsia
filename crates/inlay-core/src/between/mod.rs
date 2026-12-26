@@ -153,8 +153,11 @@ pub struct SideCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle: Option<crate::axis::Angle>,
     /// The worst any step tied to the model of this side took of the part,
-    /// and the worst any drawn step of it did, each with the step.
+    /// the worst any facing of it did, and the worst any other drawn step of
+    /// it did, each with the step.
     pub tied: Option<Worst>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faced: Option<Worst>,
     pub drawn: Option<Worst>,
     /// On the last side of its face: what the stock holds over the part seen
     /// from that face at the end of the list, a cell open where every view
@@ -175,7 +178,7 @@ pub struct SideCheck {
     /// the part's map for that lie is not at hand; or the bar is at a slant
     /// and a step cuts on it, and that map is not, or nothing was cut from the
     /// slant and the bar has left it: what it cut is not checked against the part, here nor on a later
-    /// side, so `tied`, `drawn`, `end` and `places` are empty because nothing
+    /// side, so `tied`, `faced`, `drawn`, `end` and `places` are empty because nothing
     /// was looked for.
     /// False on an edge where no step cuts, and where the map is at hand.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -611,6 +614,11 @@ impl<'a> Sides<'a> {
     /// The slant the bar is at in stretch `now`: None in one of the 24 lies.
     fn slant(&self, now: usize) -> Option<Slant> {
         self.kept.lyings[now].slant()
+    }
+
+    /// Whether the bar is at a slant in stretch `now`.
+    pub(crate) fn at_a_slant(&self, now: usize) -> bool {
+        self.slant(now).is_some()
     }
 
     /// The angle the bar is at in stretch `now` of a list with a slant.

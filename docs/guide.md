@@ -1073,6 +1073,13 @@ is for the drawing: in the 3D view, switch **3D** off first.
   choice says how far beyond the area it cuts, and the section drawn above follows it.
   Hover a picture for what it is for.
 
+  No facing is meant to cut a part. One that does, by the smallest difference said or more (see
+  [Checking the stock against the model](#checking-the-stock-against-the-model)), is a fault,
+  though it is not tied to the model: the stock, step by step, warns of it on the step, "Cuts into
+  the part "Block": up to 1 mm deep, the deepest at X .. Y .. mm, over about .. mm². A depth of
+  6 mm stays clear of it.", and the file is still given. The last sentence is left out at a slant,
+  and where no depth that stays clear can be typed. There is no way to mark such a cut as meant.
+
 ### Cutting a part from its 3D model
 
 A STEP file (`.step`, `.stp`) brought onto the stock is a part to be cut out of it: drop it
@@ -1607,8 +1614,9 @@ worked out, was called off, failed or is out of date, it says that, with the but
 it out. More than four parts: the faults first, four lines, then "N more parts: see Layers". In **Export**, a cut into a part and
 a piece cut free are written out as lines, not only as marks. A step's own card, made on its
 own, says once "Not checked against the part here: see Stock, step by step", where the step
-has depths from a part or its shapes lie over a part: only the stock worked through the list
-is compared.
+has depths from a part, or what it cuts lies over a part (a facing without shapes mills the
+whole stock, and one with shapes also its margin and its tool's reach beyond them): only the
+stock worked through the list is compared.
 
 A step's card also says what the stock, step by step, finds of its file, on the stock as the
 steps before leave it (a glued insert standing proud, say): its warnings are listed, and where
@@ -1631,6 +1639,8 @@ the longer sentence is behind its "?", which can be tapped:
   nothing holds it at the end of the list.
 - "▲ Cut into by "Pocket 2": up to 0.2 mm": an operation with depths from the part took material
   from the part. That is a fault, and the file is still given.
+- "▲ Cut into by "Facing 1": up to 1.0 mm": a facing took material from the part. No facing is
+  meant to, so it is a fault too, and the file is still given.
 - "▲ Cut into, by no step known: up to 0.3 mm": the stock stands below the part where no
   step named accounts for it.
 - "▲ Overlaps "Wedge": 30.5 mm²", on both parts: they hold the same material seen from above.
@@ -1663,8 +1673,8 @@ colours on. A click on a shapes line leaves the drawing's editing and lights the
 **Compare with the part**, a tick above the stock's 3D view, is on by itself where a part
 is checked. It colours the stock at each part by the difference at the line shown: blue where
 material is left, violet where it is left on slopes, red where the part is cut into (by an
-operation with depths from the part, or by none known), yellow where an operation on drawn
-shapes cut it, as drawn. The colour is weaker at the smallest difference and full at 0.5 mm,
+operation with depths from the part, by a facing, or by none known), yellow where any other
+operation on drawn shapes cut it, as drawn. The colour is weaker at the smallest difference and full at 0.5 mm,
 or at twice the smallest where that is more; the legend's scale is a grey ramp. The part
 seen through the stock, **Show the part**, starts unticked while the comparison is on, and is grey when ticked. The glued-in
 plug or insert is coloured on its top. A legend names the colours ("Material left",
@@ -1697,8 +1707,8 @@ check say such a cut, and an agent's picture from above draws it.
 
 An agent is told what the part's row says, in data and at more length, by `timeline_build` and by
 `stock_render` at the end of the list (`againstModels`): for each part what a step tied to
-the model took out of it (a fault, to be reported to you), what a drawn step took (what you
-drew), what stands below the part now and a cut no step accounts for (a fault too), the material
+the model took out of it (a fault, to be reported to you), what a facing took (a fault too),
+what any other drawn step took (what you drew), what stands below the part now and a cut no step accounts for (a fault too), the material
 left and where, the places, and the worst shapes, in bounded lists with the counts of the
 rest. `stock_render` at an earlier point says what the stock holds over each part there, and
 with `against` draws the difference in the same colours. An agent sets the smallest
@@ -1938,7 +1948,7 @@ an inlay and locating holes are cut with the material on the bed.
   angle, with depths from the part. Every other step is refused in words.
 - A facing's picture is the bar's section as it stands, with 0 at the highest the uncut bar
   reaches. A depth taken from a part before a turn was put above the facing stays as it was, and
-  the panel says so under it.
+  the panel says so under it. Where the facing then cuts into a part, the step warns of it.
 - The part's shapes of that angle are written by themselves, and written again when the part, the
   bar or the material's size changes.
 - Headings and a step's file say how large the bar is as it lies. **Look from** offers each angle

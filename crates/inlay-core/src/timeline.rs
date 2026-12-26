@@ -28,12 +28,14 @@ use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
+pub(crate) mod facing_into;
 mod finished;
 mod from_angle;
 mod in_a_run;
 mod lying;
 mod turning;
 
+use facing_into::By;
 pub use from_angle::{seen_at_angle, SeenAtAngle};
 
 /// Most cells per side of the stock as it is handed out for drawing. The
@@ -76,7 +78,7 @@ pub struct Workpiece {
     /// the number of a glue-up, counted from 1 in the order they were done.
     pub owner: Vec<u8>,
     /// Which kind of step has cut into a part at each cell:
-    /// `against::CUT_BY_DRAWN`, `CUT_BY_TIED`, or 0 for none. Empty while no
+    /// `against::CUT_BY_DRAWN`, `CUT_BY_TIED` (a facing too), or 0 for none. Empty while no
     /// part is checked.
     pub cut_by: Vec<u8>,
     /// Every glue-up's material, numbered in the order they were done, each
@@ -372,12 +374,15 @@ pub struct ModelCheck {
     pub cells: usize,
     /// What the stock holds over it at the end of the list.
     pub end: Compared,
-    /// The worst any step tied to the model ever took of it, and the worst
-    /// any drawn step did, each with the step: what it took, as it took it,
+    /// The worst any step tied to the model ever took of it, the worst any
+    /// facing did, which warns of it as a tied one does, and the worst any
+    /// other drawn step did, each with the step: what it took, as it took it,
     /// though a later step may have filled it again since, as a glued-in
     /// insert fills a pocket. What the stock holds over the part at the end
     /// is in `end`.
     pub tied: Option<Worst>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faced: Option<Worst>,
     pub drawn: Option<Worst>,
     /// The same of the steps that turned the bar in their cuts.
     #[serde(flatten)]
@@ -1229,6 +1234,7 @@ fn taken_through(
                         cells: 0,
                         end: Compared::default(),
                         tied: None,
+                        faced: None,
                         drawn: None,
                         round: Default::default(),
                         cut_loose: None,
@@ -1243,22 +1249,7 @@ fn taken_through(
                 .last()
                 .and_then(|went| went.against.iter().find(|a| a.model == placed.id))
                 .map_or(fresh_held[at], |a| a.held));
-            let worst = |tied: bool| {
-                steps
-                    .iter()
-                    .filter(|went| went.cuts() && went.tied == tied)
-                    .filter_map(|went| {
-                        let cut = went.against.iter().find(|a| a.model == placed.id)?.cut_into?;
-                        Some(Worst {
-                            found: cut,
-                            step_id: went.step_id.clone(),
-                        })
-                    })
-                    .fold(None, |most: Option<Worst>, w| match most {
-                        Some(m) if m.found.most >= w.found.most => Some(m),
-                        _ => Some(w),
-                    })
-            };
+            let worst = |by: By| facing_into::worst(project, steps.iter().enumerate(), placed.id, by);
             let (places, shapes) = named.get(at).cloned().unwrap_or_default();
             ModelCheck {
                 model: placed.id,
@@ -1267,8 +1258,9 @@ fn taken_through(
                 why: None,
                 cells: map.cells().filter(|(_, _, cell)| cell.top.is_some()).count(),
                 end,
-                tied: worst(true),
-                drawn: worst(false),
+                tied: worst(By::Tied),
+                faced: worst(By::Faced),
+                drawn: worst(By::Drawn),
                 round: turning::WorstRound::of(&steps, placed.id),
                 cut_loose: steps.iter().rev().find_map(|went| {
                     let loose = went.cut_loose.iter().find(|l| l.model == placed.id)?;
@@ -1680,8 +1672,8 @@ impl Pass<'_> {
     /// stock holds over each part, and what a cutting entry took of it, from
     /// the stock over each part as [`Pass::over_parts`] gave it before,
     /// marked beside the stock as its kind of step's. Where a cell is no
-    /// longer cut into, its mark is cleared. A step tied to the model that
-    /// took of a part says so among its warnings. A part the entry did not
+    /// longer cut into, its mark is cleared. A step tied to the model, or a
+    /// facing, that took of a part says so among its warnings. A part the entry did not
     /// reach is as it was after the entry before. An entry done by hand,
     /// `cutting` false, takes nothing of a part and marks nothing.
     fn check(&mut self, went: &mut StepRun, before: &[Option<Vec<f32>>], cutting: bool, touched: Option<Window>) {
@@ -1693,19 +1685,17 @@ impl Pass<'_> {
         self.after_no_cut(cutting || touched.is_none());
         let smallest = self.smallest;
         let project = self.project;
+        let Some(step) = project.steps.iter().find(|s| s.id == went.step_id) else {
+            return;
+        };
+        let by = By::of(step);
         // Of a step that cuts into a part where a depth typed has it: that
         // it is cut as typed. Said with each part it cuts into.
-        let typed_past = || {
-            project
-                .steps
-                .iter()
-                .find(|s| s.id == went.step_id)
-                .and_then(|step| crate::heights::typed_past_said(project, step))
-        };
+        let typed_past = || crate::heights::typed_past_said(project, step);
         let windows: Vec<Window> = self.checked.iter().map(|(_, _, map)| map.window()).collect();
         let (asked, sides, now) = (self.asked.clone(), self.sides, self.now);
         let Workpiece { map: stock, cut_by, .. } = &mut self.stock;
-        let by = if went.tied { against::CUT_BY_TIED } else { against::CUT_BY_DRAWN };
+        let floor = (cutting && by == By::Faced).then(|| facing_into::floor(went)).flatten();
         let mut against = Vec::with_capacity(self.checked.len());
         for (k, ((model, name, map), before)) in self.checked.iter().zip(before).enumerate() {
             // With an edge up and its map for it not at hand: nothing is said
@@ -1732,6 +1722,8 @@ impl Pass<'_> {
                 .collect();
             let nx = stock.nx;
             let floors = sides.asked(now, &asked, *model);
+            let own = floor.map(|floor| facing_into::as_faced(before, stock, map, &floors, floor));
+            let (stood, before) = (before, own.as_ref().unwrap_or(before));
             // After a cut standing on an edge the stock read from a face is up to a cell fuller where
             // that cut shows, and blind to it inside: that cut is held from its edge
             // (`between::edge_maps`), or named as not checked (`between::end`, `notCheckedOn`).
@@ -1741,8 +1733,11 @@ impl Pass<'_> {
                 };
                 if taken && cutting {
                     if *mark != against::CUT_BY_TIED {
-                        *mark = by;
+                        *mark = by.mark();
                     }
+                } else if cut && *mark == 0 && floor.is_some_and(|floor| facing_into::opened_by_it(stood, map, stock, at, floor, smallest)) {
+                    // Opened by a facing, not cut by it: what an inlay left beside its plug.
+                    *mark = against::CUT_BY_DRAWN;
                 } else if !cut {
                     let (ix, iy) = (at % nx, at / nx);
                     let shared = others
@@ -1757,10 +1752,13 @@ impl Pass<'_> {
             let (held, took) = self.finished.with(sides.lying(now), *model, &went.step_id, stock.cell, held, took);
             let (held, took) = sides.drawn(now, held, took);
             let cut_into = if cutting { took } else { None };
-            if let (true, Some(cut)) = (went.tied, &cut_into) {
+            if let (By::Tied | By::Faced, Some(cut)) = (by, &cut_into) {
                 let mut said = cut_into_check(name, cut, &sides.page_said(now));
                 if let Some(typed) = typed_past() {
                     said = format!("{said} {typed}");
+                }
+                if by == By::Faced && !sides.at_a_slant(now) {
+                    said += &facing_into::stays_clear(step, went, map, &self.last_snapshot, stock.cell * self.stride as f64);
                 }
                 went.warnings.push(said);
             }
@@ -2784,7 +2782,7 @@ fn rounded2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0 + 0.0
 }
 
-/// What a step tied to the model says when it cuts into a part: the part,
+/// What a step tied to the model, or a facing, says when it cuts into a part: the part,
 /// how deep at most, to a hundredth, where, to a tenth, and over how much:
 /// whole square millimetres from 10 up, a tenth below, and "less than 0.1"
 /// below that. `page` follows the place ([`between::Sides::page_said`]).

@@ -91,8 +91,8 @@ Within a section the order is the order to take things in, where there is one.
       kind would hold those steps until the shapes are written anew; widening 6h's stamp to
       a face's keys would hold every saved project's steps on a part's shapes.
     - A part with nothing over it still gets a 0.5 mm Facing by default.
-    - A Facing made before a turn keeps its depth, and may then cut into a part. Built:
-      only a new Facing takes its depth from how the material lies.
+    - A Facing made before a turn keeps its depth, and may then cut into a part, which is
+      warned of. Only a new Facing takes its depth from how the material lies.
     - In a list with a slant, material left is said from more than two cells: up to
       0.24 mm on a 0.12 mm cell goes unsaid. Built so.
     - The least cut into a part said is 0.05 mm, the project's smallest difference; one
@@ -224,9 +224,13 @@ Within a section the order is the order to take things in, where there is one.
 
 ### Cutting
 
-- **A warning for a Facing that cuts into a part**, wanted by the owner before a first
-  real part (2026-12-25). Today it is filed as drawn "as meant", with no warning. It is
-  work in the core.
+- **A Facing that cuts into a part, what is left.** Since 2026-12-26 it warns, on the bed
+  and on the 4th axis. Left:
+  - On the 4th axis the part's card can say "Side 1 · Cut into, by no step known" of what
+    a step cut on another side: the first side sees that cut too. The row of the side it
+    was cut on names the step. It is so of any step's cut, not only a Facing's.
+  - A rib thinner than a cell of the stock's picture may be cut without a word, as by any
+    step: one 0.1 mm wide was, one 0.2 mm wide was said.
 - **A part's shapes left stale, what is left.** Fit stock to shapes, and undo or redo
   across a change of the stock's thickness, carry a part's shapes since 2026-12-23. Left:
   - A project saved while stale keeps its shapes, and is neither warned of nor refused;

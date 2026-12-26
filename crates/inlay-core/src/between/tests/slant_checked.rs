@@ -162,7 +162,7 @@ fn a_face_cut_too_deep_is_said_and_one_cut_to_its_depth_is_not(block: &Block) {
         assert_eq!((on.face, on.angle, on.not_checked), (None, Angle::of(block.degrees), false), "{why}");
         assert!(turned.not_checked_on.is_empty(), "{why}");
         assert_eq!((turned.not_said.as_slice(), turned.between_unsaid), (&[NOT_SAID.to_string()][..], Some(Unsaid::HasSlant)), "{why}");
-        let found = [cut_into(&t, "f"), on.drawn.as_ref().map(|worst| worst.found), t.models[0].drawn.as_ref().map(|worst| worst.found), end_cut(&t, 2)];
+        let found = [cut_into(&t, "f"), on.faced.as_ref().map(|worst| worst.found), t.models[0].faced.as_ref().map(|worst| worst.found), end_cut(&t, 2)];
         // In the pictures: of the step, seen from the slant.
         let least = t.snapshots[2].against.iter().copied().filter(|v| !v.is_nan()).fold(0.0, f32::min);
         assert!((f64::from(least) + past).abs() < 2e-3, "{why}: {least}");
@@ -258,7 +258,7 @@ fn a_cut_from_another_direction_after_the_slant_is_not_said_as_the_slants() {
         let at_0 = end_cut(&t, 3).unwrap();
         assert!(at_0.most > into - 0.3 && at_0.most < into + 0.7, "{at_0:?}, not {into}");
         assert!(cut_into(&t, "p").is_some() && cut_into(&t, "f").is_none(), "{before}");
-        assert_eq!(side(&t, 2).drawn, None);
+        assert_eq!((&side(&t, 2).drawn, &side(&t, 2).faced), (&None, &None));
         assert_eq!(end_cut(&t, 2).is_some(), before);
         assert!(t.models[0].turned.not_checked_on.is_empty());
     }
@@ -276,7 +276,7 @@ fn a_slant_turned_to_twice_is_read_at_its_last_side() {
         went(&p, &maps)
     };
     let t = again(0.3);
-    assert!(side(&t, 2).end.is_none() && side(&t, 2).drawn.is_none() && !side(&t, 2).not_checked);
+    assert!(side(&t, 2).end.is_none() && side(&t, 2).faced.is_none() && !side(&t, 2).not_checked);
     assert!((end_cut(&t, 4).unwrap().most - 0.3).abs() < 2e-3 && cut_into(&t, "f").is_none());
     assert!((cut_into(&t, "g").unwrap().most - 0.3).abs() < 2e-3);
     let t = again(0.0);
@@ -328,7 +328,7 @@ fn a_slant_whose_map_is_not_at_hand_is_named_and_no_other() {
         assert_eq!(turned.not_said, [line.to_string(), NOT_SAID.to_string()], "{why}");
         for &number in sides {
             let on = side(&t, number);
-            assert!(on.not_checked && on.end.is_none() && on.places.is_none() && on.drawn.is_none(), "{why}: {on:?}");
+            assert!(on.not_checked && on.end.is_none() && on.places.is_none() && on.drawn.is_none() && on.faced.is_none(), "{why}: {on:?}");
         }
         assert_eq!(cut_into_of(&t, "f"), None, "{why}");
         assert!(t.snapshots[2].against.is_empty(), "{why}");
