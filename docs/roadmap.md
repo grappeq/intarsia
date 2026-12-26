@@ -856,7 +856,9 @@ Looked at, and left for the reason given. None is waiting to be built.
 
 - **Finishing to the model**, as built on 2026-12-26:
   - A slot only just wider than the ball (3.05 mm for a ball of 3 mm) gets no pass down
-    into it, and the step says that material is left there.
+    into it, by the report of the session's tester. The step says of material left
+    where the ball does not get in only when more than three quarters of the ball's
+    radius stays (`CORNER` in `build/finish.rs`); less than that is left to the end check.
   - A corner tighter than the ball, and the foot of an upright wall, keep their
     material. The end check names the place where the most is left; the others show by
     their colour in the 3D view.
