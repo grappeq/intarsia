@@ -34,7 +34,7 @@ use crate::project::{
 };
 use crate::sim::{self, HeightMap, ToolProfile};
 use crate::toolpath::{
-    fit_arcs_in_a_file, measured_from, thin, Helices, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
+    fit_arcs_in_a_file, measure_from, thin, Helices, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
 };
 use crate::tools::{CuttingSettings, Material, Profile, Tool, ToolKind};
 
@@ -1602,9 +1602,14 @@ fn finish(
 /// header are there and say nothing yet.
 fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) -> Result<(String, Interpreted, Stats), Vec<String>> {
     progress::report(Stage::Write, 0, 0);
+    // Named one by one: a clone of `program` would copy its moves for nothing.
     let gcode = frames.text(&Program {
+        name: program.name.clone(),
+        origin: program.origin.clone(),
+        side: program.side.clone(),
+        tools: program.tools.clone(),
+        safe_z: program.safe_z,
         moves: frames.as_written(&program.moves),
-        ..program.clone()
     });
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.

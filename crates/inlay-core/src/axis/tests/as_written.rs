@@ -27,7 +27,7 @@ pub(super) fn read_at(gcode: &str, angles: &[f64], travel: f64, what: &str) -> V
         panic!("{what}: {why}");
     }
     let read = interpret_on_axis(gcode, [0.0; 3], travel).unwrap_or_else(|why| panic!("{what}: {why}"));
-    let cuts: Vec<Segment> = read.segments.into_iter().filter(|s| !s.rapid).collect();
+    let cuts: Vec<Segment> = read.segments.iter().filter(|s| !s.rapid).cloned().collect();
     assert!(!cuts.is_empty(), "{what}");
     cuts
 }

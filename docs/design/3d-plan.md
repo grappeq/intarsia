@@ -2273,7 +2273,7 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | The stock's size | `project.rs` `Design`, `placed_size` | The drawing's page. There is no stock without a drawing. |
 | Clearing | `ops/clear.rs` `centres`, `clear_centres`, `raster_centres`, `ramp_in`; `build/clearing.rs` `clear_after` | One set of regions cut to several depths, each tool from the top down. `clear_after` is tied to one depth and keeps the walls for a pass of their own. |
 | The stock an operation starts from | `build/mod.rs` `build_with` and its `standing`; `timeline.rs` `top_in` | An operation is not given the stock, and its file is made from the step alone. One facing is given one number, the highest wood in a rectangle, and for that the steps before it are simulated ahead. |
-| A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V, corner-rounding, and since stage 6 a ball end mill as it is: a ball (`ball`, its radius) as wide as the tool. `round` is still a cove, not a ball. The lowest point over a cell is worked out outright, with no search, and held against a brute-force sweep to 0.002 mm. A move is tried against every cell in the box round it. |
+| A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V, corner-rounding, and since stage 6 a ball end mill as it is: a ball (`ball`, its radius) as wide as the tool. `round` is still a cove, not a ball. The lowest point over a cell is worked out outright, with no search, and held against a brute-force sweep to 0.002 mm. A move is tried against the cells under it that it could lower (`sim/under.rs`). |
 | A ball end mill in the tool list | `tools.rs` `ToolKind::BallEnd`, `is_used_by_operations`; `model.ts` `CUTTING_KINDS` | Cut with since stage 6, by a contour only (a groove: `build/contour.rs` `groove_kind`; every other operation refuses it in `ball_refused`). Its `tipAngle` is still no taper: [formats.md](../formats.md) keeps it on every kind for the Makera apps, "which store 60 on end mills". The tool library file stays at version 3: a ball end mill was always a kind it could hold. |
 | Feeds for a ball | `feeds.rs` `Ball`, `SCALLOP_HEIGHT`; `tools.rs` `cutting_width_at`, `scallop_height`, `stepover_for_scallop` | Judged and suggested from the width the bit cuts at its depth, not its diameter; the feed per tooth raised at most twofold for the chip the curve thins; the stepover from a ridge of 0.01 mm. |
 | Adaptive rows | `build/context.rs`, the tool check of `Context` | A row for adaptive clearing is refused: "This app has no such toolpath". |
@@ -2303,13 +2303,32 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
     its feed, so it will be too low, and by how much is what stage 7's times need.
   - Then in scrap, for the surface it leaves.
   - And how long a file of that size takes to reach the machine.
-- **What a finishing file costs to simulate.** Not on the machine, but to be measured
-  before stage 7 is built on it. The largest file so far, 1.2 million lines with a flat
-  3.175 mm bit, took 13 s. A ball has no worked-out lowest point on a move that changes
-  height and would be searched for, cell by cell, over a box that is mostly not under
-  the move; a finer grid multiplies that. The moves of a file are also kept several
-  times over. Minutes, and hundreds of megabytes, are to be expected unless the
-  simulation is changed.
+- **What a finishing file costs to simulate.** Not on the machine: measured on 2026-12-26,
+  before stage 7 is built on it, with made-up files of short moves of a ball over a wavy
+  surface, 280 by 180 mm of a 300 by 200 mm stock on about 2 million cells. Seconds of
+  the processor, on a busy machine, for the simulation with a holder 16 mm across and a
+  spindle over it, before and after it was changed (moves as made: thinning leaves
+  146,000 to 189,000 of the 200,000 in the file, and nearly all of the others):
+
+  | Moves | Ball 1 mm | 3 mm | 6 mm |
+  |---|---|---|---|
+  | 200,000 | 9.1, now 1.6 | 9.7, now 1.3 | 13.8, now 4.0 |
+  | 500,000 | 23.6, now 2.4 | 23.9, now 4.3 | 54.9, now 8.3 |
+  | 1,000,000 | 48.2, now 2.8 | 48.9, now 7.2 | 117.6, now 15.2 |
+
+  In the page's core (wasm) half a million moves of the 3 mm ball took 30 to 52 s and
+  take 5 to 6, by the clock.
+  - The time went to two things: working out a ball's lowest point, outright since stage
+    6, at every cell of the box round a move, though most stood lower already; and, up to
+    three quarters of it, the holder, which looked again at every block of cells within
+    the spindle's reach. Now only the cells under a move that it could lower are worked
+    out (`sim/under.rs`), and only blocks within reach that could ask more. Every result
+    is the same to the bit, which tests hold against the plain loops.
+  - Writing a million moves, checking the text and reading it back takes 2 to 3 s.
+  - Through the list a million moves took 504 MB at the most and 474 MB kept, and take
+    382 and 305: the step's stretch and its file hold the same moves once, and a written
+    file keeps no second list of them. What is kept yet is each step's own moves, its own
+    file and the joined one.
 
 ## Later: more than one setup
 
@@ -2668,9 +2687,10 @@ The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball 
 
 - [ ] On the machine: short moves in the air, timed against the app's time
 - [ ] On the machine: short moves in scrap, and the tolerance they give
-- [ ] A finishing file's simulation measured: time and memory
-- [ ] The simulation changed as that asks: cells under the move only, a ball's lowest
-      point, moves not kept several times
+- [x] A finishing file's simulation measured: time and memory
+- [x] The simulation changed as that asks: cells under the move only, those it cannot
+      lower passed over, the holder looked for only within its reach, moves not kept
+      several times. A ball's lowest point is worked out outright since stage 6
 - [x] The kernel chosen by measurement, and kept behind one function
 - [ ] The operation, inside shapes: parallel passes along X or Y where the surface is
       shallow

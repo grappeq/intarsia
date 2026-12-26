@@ -15,6 +15,7 @@ pub(crate) use places::{kept, least, over_a_bit};
 pub use places::{Place, SAME};
 mod problem;
 pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID, TURNS_ON_FLAT};
+mod under;
 
 use crate::gcode::{Interpreted, Segment};
 use crate::progress::{self, Stage};
@@ -157,33 +158,28 @@ impl HeightMap {
     /// to the tool's axis along the move, `a t² + b t + c`, as `a`, `b`, `c`,
     /// and its middle.
     fn lower(&mut self, tool: &ToolProfile, from: P3, to: P3, mut lowered: impl FnMut(f32, f64, f64, f64, [f64; 2])) {
-        let r = tool.radius;
-        let ix0 = (((from[0].min(to[0]) - r - self.start[0]) / self.cell).floor().max(0.0)) as usize;
-        let iy0 = (((from[1].min(to[1]) - r - self.start[1]) / self.cell).floor().max(0.0)) as usize;
-        let ix1 = (((from[0].max(to[0]) + r - self.start[0]) / self.cell)
-            .ceil()
-            .min(self.nx as f64)) as usize;
-        let iy1 = (((from[1].max(to[1]) + r - self.start[1]) / self.cell)
-            .ceil()
-            .min(self.ny as f64)) as usize;
-        if from[0].max(to[0]) + r < self.start[0] || from[1].max(to[1]) + r < self.start[1] {
+        let Some(under) = self.under(from, to, tool.radius) else {
             return;
-        }
+        };
 
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
         let a = dx * dx + dy * dy;
         let dz = to[2] - from[2];
+        let bound = under::Bound::of(tool, a, from[2], dz);
 
-        for iy in iy0..iy1 {
-            for ix in ix0..ix1 {
+        for iy in under.rows.clone() {
+            for ix in under.columns(iy) {
                 let [cx, cy] = self.centre(ix, iy);
                 // Squared horizontal distance from the cell to the tool axis at
                 // parameter t along the move: a t^2 + b t + c.
                 let (ex, ey) = (from[0] - cx, from[1] - cy);
                 let b = 2.0 * (ex * dx + ey * dy);
                 let c = ex * ex + ey * ey;
+                let slot = &mut self.z[iy * self.nx + ix];
+                if bound.leaves(*slot, a, b, c) {
+                    continue;
+                }
                 if let Some(z) = tool.lowest_over(a, b, c, from[2], dz) {
-                    let slot = &mut self.z[iy * self.nx + ix];
                     if (z as f32) < *slot {
                         lowered(*slot, a, b, c, [cx, cy]);
                         *slot = z as f32;
@@ -200,24 +196,20 @@ impl HeightMap {
     /// above its underside there and more than `flutes` above its tip. Such
     /// material the tool would rub away, not cut. 0 where there is none.
     pub fn rubbed(&self, tool: &ToolProfile, from: P3, to: P3, flutes: f64) -> f64 {
-        let r = tool.radius;
-        if from[0].max(to[0]) + r < self.start[0] || from[1].max(to[1]) + r < self.start[1] {
+        let Some(cells) = self.under(from, to, tool.radius) else {
             return 0.0;
-        }
-        let ix0 = (((from[0].min(to[0]) - r - self.start[0]) / self.cell).floor().max(0.0)) as usize;
-        let iy0 = (((from[1].min(to[1]) - r - self.start[1]) / self.cell).floor().max(0.0)) as usize;
-        let ix1 = (((from[0].max(to[0]) + r - self.start[0]) / self.cell)
-            .ceil()
-            .min(self.nx as f64)) as usize;
-        let iy1 = (((from[1].max(to[1]) + r - self.start[1]) / self.cell)
-            .ceil()
-            .min(self.ny as f64)) as usize;
+        };
         let lowest = from[2].min(to[2]);
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
         let a = dx * dx + dy * dy;
         let mut most: f64 = 0.0;
-        for iy in iy0..iy1 {
-            for ix in ix0..ix1 {
+        for iy in cells.rows.clone() {
+            for ix in cells.columns(iy) {
+                let above = self.z[iy * self.nx + ix] as f64 - lowest;
+                // No more than this, wherever the axis is.
+                if above - flutes <= most {
+                    continue;
+                }
                 let [cx, cy] = self.centre(ix, iy);
                 // The nearest the axis comes to the cell along the move.
                 let (ex, ey) = (from[0] - cx, from[1] - cy);
@@ -230,7 +222,6 @@ impl HeightMap {
                 let Some(under) = tool.height((nx * nx + ny * ny).sqrt()) else {
                     continue;
                 };
-                let above = self.z[iy * self.nx + ix] as f64 - lowest;
                 most = most.max(above - under.max(flutes));
             }
         }
@@ -257,26 +248,27 @@ impl HeightMap {
     pub fn met_by_shank(&self, radius: f64, shank: &Shank, from: P3, to: P3) -> f64 {
         // A hair beyond the radius, past what the cut itself lowers.
         let (inner, outer) = (radius + 1e-6, shank.diameter / 2.0);
-        if inner >= outer || from[0].max(to[0]) + outer < self.start[0] || from[1].max(to[1]) + outer < self.start[1] {
+        if inner >= outer {
             return 0.0;
         }
-        let ix0 = (((from[0].min(to[0]) - outer - self.start[0]) / self.cell).floor().max(0.0)) as usize;
-        let iy0 = (((from[1].min(to[1]) - outer - self.start[1]) / self.cell).floor().max(0.0)) as usize;
-        let ix1 = (((from[0].max(to[0]) + outer - self.start[0]) / self.cell)
-            .ceil()
-            .min(self.nx as f64)) as usize;
-        let iy1 = (((from[1].max(to[1]) + outer - self.start[1]) / self.cell)
-            .ceil()
-            .min(self.ny as f64)) as usize;
+        let Some(cells) = self.under(from, to, outer) else {
+            return 0.0;
+        };
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let a = dx * dx + dy * dy;
         // A move that goes nowhere across, by less than a micron: the
         // shank covers what it covers all the way.
         let plunge = a < 1e-12;
         let (inner2, outer2) = (inner * inner, outer * outer + 1e-9);
+        // The lowest the underside gets, as it is worked out below.
+        let lowest = from[2] + dz.min(0.0) + shank.from;
         let mut most: f64 = 0.0;
-        for iy in iy0..iy1 {
-            for ix in ix0..ix1 {
+        for iy in cells.rows.clone() {
+            for ix in cells.columns(iy) {
+                let stands = self.z[iy * self.nx + ix] as f64;
+                if stands - lowest <= most {
+                    continue;
+                }
                 let [cx, cy] = self.centre(ix, iy);
                 // The squared distance from the cell to the axis at t along
                 // the move: a t² + b t + c.
@@ -303,7 +295,7 @@ impl HeightMap {
                     )
                 };
                 let under = from[2] + (dz * lo).min(dz * hi) + shank.from;
-                most = most.max(self.z[iy * self.nx + ix] as f64 - under);
+                most = most.max(stands - under);
             }
         }
         most

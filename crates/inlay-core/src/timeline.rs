@@ -19,7 +19,7 @@ use crate::asked::Asked;
 use crate::analysis::PlugFrame;
 use crate::build::{self, Built, Part, Preview};
 use crate::parts::Parts;
-use crate::gcode::Segment;
+use crate::gcode::{Segment, Segments};
 use crate::geom::boolean::union;
 use crate::geom::{Point, Region};
 use crate::ops::rest::Cells;
@@ -272,7 +272,7 @@ pub struct StepRun {
     pub part: Option<Rc<Result<Built, Vec<String>>>>,
     /// The step's stretch of that file, as it was run on the stock. Its
     /// lines and tool numbers are the file's.
-    pub segments: Vec<Segment>,
+    pub segments: Segments,
     /// Problems found while cutting the stock as it was, each with its
     /// G-code line.
     pub problems: Vec<SimProblem>,
@@ -416,7 +416,7 @@ impl StepRun {
             turns_on_axis: step.task.turns_on_axis(),
             file,
             part: None,
-            segments: Vec::new(),
+            segments: Segments::default(),
             problems: Vec::new(),
             errors: Vec::new(),
             warnings: Vec::new(),
@@ -490,7 +490,8 @@ fn rest_without_warning(names: &[&str]) -> String {
 pub struct StockFile {
     /// The ids of its entries, in the order they are cut.
     pub step_ids: Vec<String>,
-    /// The file. `None` when nothing of it could be made.
+    /// The file. `None` when nothing of it could be made. Its moves are
+    /// those read back from it: its program holds none, only its tools.
     pub built: Option<Built>,
     /// Every one of its entries is in the file. A file that lacks one is
     /// still run on the stock, to show the rest, but is not one to cut with.
@@ -1417,7 +1418,7 @@ fn own_part_key(base: u64, text: &str, word: &str, at_hand: Option<&str>) -> u64
 
 /// What one part cuts the stock with: its moves, the tools by their
 /// numbers, how deep the stock goes, and the line of its file it begins on.
-type Stretch = (Vec<Segment>, HashMap<u32, Tool>, f64, u32);
+type Stretch = (Segments, HashMap<u32, Tool>, f64, u32);
 
 /// One going through the list: the stock as it stands, and what is known
 /// from the last time.
@@ -2069,18 +2070,13 @@ impl Pass<'_> {
             let places: Vec<usize> = cutting.iter().zip(&parts).filter(|(_, part)| part.is_ok()).map(|(&i, _)| i).collect();
             build::join_at(project, &good, &places, at, &what)
         }) {
-            Some(Ok(joined)) => {
+            Some(Ok(mut joined)) => {
+                // Written, and wanted no more: the parts keep their own.
+                joined.built.program.moves = Vec::new();
                 let tools = tools_of(&joined.built);
                 for (k, from) in joined.starts.iter().enumerate() {
                     let to = joined.starts.get(k + 1).copied().unwrap_or(u32::MAX);
-                    let segments = joined
-                        .built
-                        .interpreted
-                        .segments
-                        .iter()
-                        .filter(|s| s.line >= *from && s.line < to)
-                        .cloned()
-                        .collect();
+                    let segments = joined.built.interpreted.segments.of_lines(*from, to);
                     stretches.push((segments, tools.clone(), joined.deep[k], *from));
                 }
                 record.built = Some(joined.built);
