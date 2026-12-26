@@ -1,0 +1,105 @@
+//! What was asked for and is not gone over, and why.
+
+use crate::finish::kernel::Kernel;
+use crate::finish::measure::Swept;
+use crate::finish::surface::Surface;
+use crate::toolpath::P3;
+
+/// Why a part of the surface is not gone over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    /// Something of the part is straight above it: an underside, or under
+    /// a shelf.
+    Under,
+    /// The ball does not get in: a corner or a groove tighter than it is.
+    Tight,
+    /// The tip would go below the lowest it may.
+    Low,
+    /// The ball would be over a region to keep out of.
+    KeptOut,
+    /// The ball gets there, and more than the ridge asked for is left.
+    Rough,
+}
+
+/// What is left of one kind.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Left {
+    pub why: Why,
+    /// How much of the surface it is, mm², by places looked at about half a
+    /// millimetre apart.
+    pub area: f64,
+    /// Where the most material stays.
+    pub at: P3,
+    /// How much stays there, mm, and the ball's diameter where it is more or
+    /// no pass comes near.
+    pub most: f64,
+}
+
+/// How far apart a face is looked at, mm, and in how many places at most
+/// all of it together.
+const EVERY: f64 = 0.5;
+const PLACES: f64 = 200_000.0;
+
+/// The ball that asks whether anything stands over a place, mm.
+const THIN: f64 = 1e-3;
+
+pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
+    let asked = surface.asked;
+    let Some(thin) = Kernel::new(asked.part, THIN) else { return Vec::new() };
+    let wanted = || asked.part.iter().zip(&surface.faces).filter_map(|(t, face)| Some((t, (*face)?)));
+    let area = |t: &[P3; 3]| {
+        let (u, v) = (crate::finish::path::less(t[1], t[0]), crate::finish::path::less(t[2], t[0]));
+        crate::finish::path::size([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]) / 2.0
+    };
+    let whole: f64 = wanted().map(|(t, _)| area(t)).sum();
+    let every = EVERY.max((whole / PLACES).sqrt());
+    let mut found: Vec<Left> = Vec::new();
+    let radius = asked.radius + asked.tolerance;
+    for (t, face) in wanted() {
+        let long = (0..3).map(|i| crate::finish::path::size(crate::finish::path::less(t[(i + 1) % 3], t[i]))).fold(0.0, f64::max);
+        // A long sliver is looked at along its length, and not for ever.
+        let parts = (long / every).ceil().clamp(1.0, 400.0) as usize;
+        let each = area(t) / (parts * parts) as f64;
+        for a in 0..parts {
+            for k in 0..2 * (parts - a) - 1 {
+                // The middle of each of the smaller triangles in a row.
+                let (b, turned) = (k / 2, k % 2 == 1);
+                let third = if turned { 2.0 / 3.0 } else { 1.0 / 3.0 };
+                let (s, w) = ((a as f64 + third) / parts as f64, (b as f64 + third) / parts as f64);
+                let p = [0, 1, 2].map(|i| t[0][i] + s * (t[1][i] - t[0][i]) + w * (t[2][i] - t[0][i]));
+                let axis = [p[0] + radius * face[0], p[1] + radius * face[1]];
+                if !surface.in_bound([p[0], p[1]]) {
+                    continue;
+                }
+                let most = swept.left(p, axis);
+                if most <= allowed {
+                    continue;
+                }
+                let z = p[2] + radius * face[2] - asked.radius;
+                let over = thin.tip(p[0], p[1]).is_some_and(|tip| tip > p[2] + 0.01 + 2.0 * THIN / face[2]);
+                let why = if over {
+                    Why::Under
+                } else if surface.kept_out(axis) {
+                    Why::KeptOut
+                } else if z < asked.lowest {
+                    Why::Low
+                } else if surface.height(axis) > z + 1e-4 / face[2] {
+                    Why::Tight
+                } else {
+                    Why::Rough
+                };
+                match found.iter_mut().find(|l| l.why == why) {
+                    Some(l) => {
+                        l.area += each;
+                        if most > l.most {
+                            (l.most, l.at) = (most, p);
+                        }
+                    }
+                    None => found.push(Left { why, area: each, at: p, most }),
+                }
+            }
+        }
+    }
+    found.sort_by_key(|l| l.why);
+    found
+}
