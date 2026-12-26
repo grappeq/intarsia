@@ -28,7 +28,7 @@ export function newId(): string {
 export const MACHINE_HOLDING = coreValues.machine.holding;
 /** The most the housing may reach to one side of the tool's middle, mm: half of the widest it may be, as the core has it. */
 export const MOST_HOUSING_SIDE = MACHINE_HOLDING.spindleDiameter.max / 2;
-export const DEFAULT_MACHINE: Machine = { ...(coreValues.machine.defaults as Machine), toolChangeSeconds: 0, travelZ: MACHINE_HOLDING.travelZ.default };
+export const DEFAULT_MACHINE: Machine = { ...(coreValues.machine.defaults as Machine), toolChangeSeconds: 0 };
 /** Machines whose limits can be filled in with one click. */
 export const MACHINE_PRESETS: Machine[] = [DEFAULT_MACHINE, { ...DEFAULT_MACHINE, name: "Carvera", maxRpm: 15000, travel: [360, 240] }];
 /** The most a tool change may be said to take, seconds. */
@@ -161,10 +161,8 @@ export function readMachine(text: string | undefined): Machine {
     firstTool: whole(stored.firstTool, d.firstTool, 99),
     toolChangeSeconds:
       typeof stored.toolChangeSeconds === "number" && stored.toolChangeSeconds >= 0 && stored.toolChangeSeconds <= MAX_TOOL_CHANGE_SECONDS ? stored.toolChangeSeconds : 0,
-    travelZ: optional(stored.travelZ, h.travelZ.max) ?? h.travelZ.default,
   };
   return withMachineChange(machine, {
-    holderAboveBed: optional(stored.holderAboveBed, h.holderAboveBed.max),
     holderDiameter: optional(stored.holderDiameter, h.holderDiameter.max),
     holderHeight: optional(stored.holderHeight, h.holderHeight.max),
     spindleDiameter: optional(stored.spindleDiameter, h.spindleDiameter.max),

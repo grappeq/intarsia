@@ -254,7 +254,7 @@ fn built_past_a_wall(p: &Project, places: Places) -> Vec<String> {
     let tools = [crate::toolpath::ProgramTool { number: 1, tool: p.tools[0].clone() }];
     let crossings = vec![crate::gcode::Crossing { x: HELD - 5.0, z: 20.0, tool: 1, line: 9 }];
     let read = crate::gcode::Interpreted { crossings, ..Default::default() };
-    crate::build::kept_off(&mut String::new(), &read, &tools, &p.machine, 16.02, false, Some(&places)).unwrap_err()
+    crate::build::kept_off(&mut String::new(), &read, &tools, &p.machine, false, Some(&places)).unwrap_err()
 }
 
 /// A move back that is not beside the free stretch is refused by the wall's

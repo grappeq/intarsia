@@ -16,7 +16,8 @@ use crate::against::{self, Compared, Place as LeftPlace, Places, MOST_PLACES};
 use crate::asked::Asked;
 use crate::project::Project;
 use crate::sim::HeightMap;
-use crate::timeline::{StepRun, StockFile, Workpiece, Worst};
+use crate::timeline::facing_into::{worst, By};
+use crate::timeline::{StepRun, StockFile, Workpiece};
 use crate::turn::{side_name, Face, Lie};
 use crate::views::opposite;
 
@@ -260,19 +261,9 @@ fn made(sides: &Sides, at: &End) -> Ends {
         for stretch in 0..=now {
             // None at a slant, whose end is among `edge_ends`.
             let face = sides.up(stretch);
-            let worst = |tied: bool| {
-                at.steps
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, went)| stretches.get(*i) == Some(&stretch) && went.cuts() && went.tied == tied)
-                    .filter_map(|(_, went)| {
-                        let cut = went.against.iter().find(|a| a.model == model)?.cut_into?;
-                        Some(Worst { found: cut, step_id: went.step_id.clone() })
-                    })
-                    .fold(None, |most: Option<Worst>, w| match most {
-                        Some(m) if m.found.most >= w.found.most => Some(m),
-                        _ => Some(w),
-                    })
+            let worst = |by: By| {
+                let of_this_side = at.steps.iter().enumerate().filter(|(i, _)| stretches.get(*i) == Some(&stretch));
+                worst(project, of_this_side, model, by)
             };
             let last_of_face = !(stretch + 1..=now).any(|later| sides.up(later) == face);
             // After a cut standing on an edge, a face read here is up to a
@@ -312,8 +303,9 @@ fn made(sides: &Sides, at: &End) -> Ends {
                 side_name: side_name(stretch + 1),
                 face,
                 angle: sides.angle(stretch),
-                tied: worst(true),
-                drawn: worst(false),
+                tied: worst(By::Tied),
+                faced: worst(By::Faced),
+                drawn: worst(By::Drawn),
                 end,
                 places,
                 not_checked: named,

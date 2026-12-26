@@ -2,6 +2,8 @@
 
 import type { Design, Project } from "../core/types";
 import { boxOf, modelBox } from "../state/arrange";
+import { facingMargin } from "../state/reachBands";
+import { boxOnStock } from "./facingDepth";
 import { isTied } from "./tie";
 import type { Action } from "../state/store";
 
@@ -36,18 +38,33 @@ export function newJobHint(design: Pick<Design, "regions" | "models">, selection
   return `${selection.length} shape${selection.length === 1 ? "" : "s"} selected. Choose what to make from ${selection.length === 1 ? "it" : "them"}:`;
 }
 
-/** Whether a step's own file is one the stock's list checks against a part, and its own card is not: it has depths from a part, or its shapes lie over a part's box. */
-export function needsStockCheck(project: Pick<Project, "steps" | "design">, stepId: string): boolean {
+/**
+ * Whether a step's own file is one the stock's list checks against a part, and its own card is not: it has depths from a part, or what
+ * it cuts lies over a part's box. A Facing is one with no shapes (it faces the whole stock), or whose rectangle, with its margin and
+ * how far its tool reaches beyond that, lies over one.
+ */
+export function needsStockCheck(project: Pick<Project, "steps" | "design"> & Partial<Pick<Project, "tools">>, stepId: string): boolean {
   const step = project.steps.find((s) => s.id === stepId);
   const design = project.design;
   if (!step || !design || (design.models?.length ?? 0) === 0) return false;
   if (isTied(step)) return true;
-  const own = design.regions.filter((r) => step.regionIds.includes(r.id));
-  const box = boxOf(own);
+  const task = step.task;
+  let box = boxOf(design.regions.filter((r) => step.regionIds.includes(r.id)));
+  if (task.type === "facing") {
+    if (step.regionIds.length === 0) return true;
+    box = boxOnStock(design, step.regionIds);
+    if (box) {
+      const tool = project.tools?.find((t) => t.id === task.toolId);
+      const past = task.stop === "past" ? (task.stopPast ?? 0) : 0;
+      const beyond = facingMargin(project.steps, step) + (tool && task.stop !== "inside" ? tool.diameter / 2 + past : 0);
+      box = [box[0] - beyond, box[1] - beyond, box[2] + beyond, box[3] + beyond];
+    }
+  }
   if (!box) return false;
+  const [left, front, right, back] = box;
   return (design.models ?? []).some((m) => {
     const [x0, y0, x1, y1] = modelBox(m);
-    return box[0] < x1 && box[2] > x0 && box[1] < y1 && box[3] > y0;
+    return left < x1 && right > x0 && front < y1 && back > y0;
   });
 }
 

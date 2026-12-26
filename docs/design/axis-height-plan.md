@@ -49,6 +49,8 @@ So the owner's reasoning holds for 2 and 3, and for every move at a Z the file n
 does not reach 4 and 5: there the number is the only guard today, and reasoning alone
 does not take its place. What does is below.
 
+Since 2026-12-26 the machine has no `holderAboveBed` either, on the bed or on the axis.
+
 ## The moves at the machine's height, and what guards each
 
 | The move | Today | With the number gone |
@@ -131,6 +133,8 @@ The other way, the field gone altogether: check 6 then goes too, or reads a new 
 how high the axis stands over the bed. A check against a crash is not dropped for
 tidiness, so that way needs the new number, and with it a change of the screen and of
 the stored form.
+
+Since 2026-12-26 the field is gone altogether, and `travelZ` with it, with no new number.
 
 **The stored form.** Kept optional, nothing changes: the key `axis.axisBelowTop` stays,
 in the project file and in the machine the page keeps, and no version number is needed.

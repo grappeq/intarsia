@@ -959,7 +959,7 @@ export interface TurnStep {
   to?: number;
 }
 
-/** A part's outline turned with flat end mills, the bar turning as they cut (version 31). No panel adds it and its file is not given out. Lengths mm. */
+/** A part's outline turned with flat end mills, the bar turning as they cut (version 31). Its panel adds it; its file is not given out: the core holds it back (`notGivenOut`). Lengths mm. */
 export interface LatheStep {
   type: "lathe";
   /** The placed part's id among the drawing's models. */
@@ -977,7 +977,7 @@ export interface LatheStep {
   neck: number;
 }
 
-/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). No panel adds it and its file is not given out. */
+/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it; its file is not given out: the core holds it back (`notGivenOut`). */
 export interface PartOffStep {
   type: "part_off";
   /** The placed part's id among the drawing's models. */
@@ -1161,10 +1161,6 @@ export interface Machine {
   firstTool: number;
   /** Time one tool change takes, seconds, for the time estimates. 0 or absent leaves tool changes out of them. */
   toolChangeSeconds?: number;
-  /** How far the tool can move in Z, mm. Absent: the Carvera Air's. */
-  travelZ?: number;
-  /** From the bed up to the underside of the holder with Z fully up, mm. Until it is set, files are not checked against the Z travel. */
-  holderAboveBed?: number;
   /** The collet and what is round it, as wide as this, mm. Until it is set, files do not say how far a bit must stick out on the bed; on the 4th axis 16 is read. */
   holderDiameter?: number;
   /** How tall the holder is, mm. Absent: 20 on the 4th axis. */
@@ -1564,7 +1560,7 @@ export type Part = "pocket" | "plug";
 
 export interface Built {
   part: Part;
-  /** How far each bit must stick out of the holder. Present only once the machine's holder diameter or its height over the bed is set. */
+  /** How far each bit must stick out of the holder. Present only once the machine's holder diameter is set. */
   stickOut?: StickOut[];
   /** The board the part is cut from, mm. */
   stock: { width: number; height: number; thickness: number; through: number };
@@ -1859,8 +1855,9 @@ export interface PartChecked {
   cells: number;
   /** What the stock holds over it at the end of the list. */
   end: Compared;
-  /** The worst any step tied to the model ever took of it, and the worst any drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. */
+  /** The worst any step tied to the model ever took of it, the worst any Facing did (`faced`: a fault as a tied step's is, though a Facing is tied to nothing) and the worst any other drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. `faced` is missing where no Facing cut into it, and from an older core. */
   tied: (Found & { stepId: string }) | null;
+  faced?: (Found & { stepId: string }) | null;
   drawn: (Found & { stepId: string }) | null;
   /** The same of the steps that turned the bar in their cuts, which `tied` and `drawn` say nothing of. Missing where none cut into it. */
   tiedRound?: CutRound & { stepId: string };
@@ -1897,8 +1894,9 @@ export interface SideChecked {
   /** Null on a side at a slant, which then says its angle. */
   face: Face | null;
   angle?: number;
-  /** The worst any step of this side tied to the model took of the part, and the worst any drawn step of it did. */
+  /** The worst any step of this side tied to the model took of the part, the worst any Facing of it did (`faced`, a fault; missing where none) and the worst any other drawn step of it did. */
   tied: (Found & { stepId: string }) | null;
+  faced?: (Found & { stepId: string }) | null;
   drawn: (Found & { stepId: string }) | null;
   /** On the last side of each face: what the stock holds over the part seen from that face at the end, and where material is left on its level faces. */
   end?: Compared;

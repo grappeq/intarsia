@@ -44,7 +44,7 @@ function withPart(steps: Partial<Step>[]): Project {
   const sq = (id: number, x: number, y: number, size: number, feature?: object) => ({ id, outer: [[x, y], [x + size, y], [x + size, y + size], [x, y + size]], holes: [], ...(feature ? { feature } : {}) });
   return {
     steps: steps.map((s) => ({ regionIds: [], task: { type: "pocket" }, ...s })),
-    design: { regions: [sq(1, 0, 0, 10), sq(2, 55, 55, 5), sq(3, 52, 52, 4, { model: 1, key: "k", kind: "area", floor: 1 })], models: [{ id: 1, at: [50, 50], size: [20, 20, 12] }] },
+    design: { width: 100, scale: 1, regions: [sq(1, 0, 0, 10), sq(2, 55, 55, 5), sq(3, 52, 52, 4, { model: 1, key: "k", kind: "area", floor: 1 })], models: [{ id: 1, at: [50, 50], size: [20, 20, 12] }] },
   } as unknown as Project;
 }
 
@@ -59,6 +59,29 @@ describe("which steps' own cards say they are not checked against the part", () 
     expect(needsStockCheck(p, "over")).toBe(true);
     expect(needsStockCheck(p, "clear")).toBe(false);
     expect(needsStockCheck(p, "none")).toBe(false);
+  });
+
+  it("is a Facing of the whole stock, and one whose margin or tool reaches over a part's box", () => {
+    const facing = (id: string, over: object, regionIds: number[] = [1]) => ({ id, regionIds, task: { type: "facing", margin: 0, toolId: "t", stop: "inside", ...over } as never });
+    const p = {
+      ...withPart([
+        facing("whole", {}, []),
+        facing("inside", {}),
+        facing("margin", { margin: 41 }),
+        facing("short", { margin: 39 }),
+        facing("tool", { margin: 39, stop: undefined }),
+        facing("past", { margin: 35, stop: "past", stopPast: 4 }),
+      ]),
+      tools: [{ id: "t", diameter: 4 }] as never,
+    };
+    // The shape ends 40 mm short of the part's box, each way.
+    expect(needsStockCheck(p, "whole")).toBe(true);
+    expect(needsStockCheck(p, "inside")).toBe(false);
+    expect(needsStockCheck(p, "margin")).toBe(true);
+    expect(needsStockCheck(p, "short")).toBe(false);
+    expect(needsStockCheck(p, "tool")).toBe(true);
+    expect(needsStockCheck(p, "past")).toBe(true);
+    expect(needsStockCheck({ ...p, design: { ...p.design!, models: [] } }, "whole")).toBe(false);
   });
 
   it("is no step of a project without a part, nor one that is not there", () => {

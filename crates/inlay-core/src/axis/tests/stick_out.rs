@@ -1,10 +1,10 @@
 //! How far the bits of a file of several sides must stick out of the holder:
 //! held to the same list on the bed turned by hand, whose files are of one
-//! side each. How far the machine's Z goes is asked on the bed alone.
+//! side each. No height bounds a bit on either.
 
 use super::run::{all_round, by_hand, turned_bar};
 use super::*;
-use crate::build::{build, Part};
+use crate::build::{build, preview, Part};
 use crate::stick_out::StickOut;
 use crate::timeline::{export, timeline, Cache, StockFile};
 
@@ -77,37 +77,24 @@ fn a_file_of_several_sides_asks_what_the_files_by_hand_ask_together() {
     }
 }
 
-/// How high the holder stands over the bed with Z fully up, and how far Z goes,
-/// bound a bit on the bed: the least for its lowest Z and the most for its
-/// highest. On the axis neither is asked, however little Z goes, alone and in
-/// the list, and the file is the one made with neither typed.
-///
-/// By hand the pocket 4 deep in the 16.02 of the bar is 12.02 over the bed, and
-/// the tool goes 5 over it: 90 - 60 - 12.02 is 17.98, and 90 - 21.02 is 68.98.
+/// No height of a file bounds a bit, on the axis or on the bed: a tip that
+/// travels ever higher over the bar asks the same of it, alone and in the list.
 #[test]
-fn the_machines_travel_bounds_a_bit_on_the_bed_alone() {
+fn no_height_bounds_a_bit_on_the_bed_or_on_the_axis() {
     let bare = held_so(all_round(), None);
-    let lifts = |above: f64, travel: f64| {
+    for safe in [5.0, 25.0, 50.0] {
         let mut p = bare.clone();
-        (p.machine.holder_above_bed, p.machine.travel_z) = (Some(above), travel);
-        p
-    };
-    let alone = |p: &Project, id: &str| build(p, id, Part::Pocket).unwrap();
-    let whole = |p: &Project| timeline(p).unwrap().files.remove(0);
-    for p in [lifts(90.0, 60.0), lifts(900.0, 130.0), lifts(20.0, 1.0)] {
-        for id in ["top", "back", "under", "front"] {
-            let built = alone(&p, id);
-            assert_eq!(of_one(&built.stick_out), (None, None, true), "{id}");
-            assert_eq!(built.gcode, alone(&bare, id).gcode);
+        p.setup.safe_height = safe;
+        for (p, whole) in [(p.clone(), true), (by_hand(&p), false)] {
+            for id in ["top", "back", "under", "front"] {
+                if whole || id == "top" {
+                    assert_eq!(of_one(&build(&p, id, Part::Pocket).unwrap().stick_out), (None, None, true), "{id} {safe}");
+                }
+            }
+            // Simulated, the pocket 4 deep asks what the holder does alone.
+            let simulated = preview(&p, "top", Part::Pocket).unwrap();
+            assert_eq!((of_one(&simulated.built.stick_out), simulated.problems), ((Some(5.0), None, true), vec![]), "{safe}");
         }
-        let file = whole(&p);
-        assert_eq!(range(&file), (Some(14.0), None, true));
-        assert_eq!(file.built.unwrap().gcode, whole(&bare).built.unwrap().gcode);
+        assert_eq!(range(&timeline(&p).unwrap().files[0]), (Some(14.0), None, true));
     }
-    let hand = by_hand(&lifts(90.0, 60.0));
-    assert_eq!(of_one(&alone(&hand, "top").stick_out), (Some(17.98), Some(68.98), true));
-    let why = build(&by_hand(&lifts(20.0, 60.0)), "top", Part::Pocket).unwrap_err();
-    assert!(why[0].starts_with("With Z fully up the collet is 3.98 mm above the stock, too low for the Carvera Air to lift "), "{why:?}");
-    let why = build(&by_hand(&lifts(90.0, 1.0)), "top", Part::Pocket).unwrap_err();
-    assert!(why[0].ends_with("the file spans more height than the Carvera Air's Z travel (1 mm)."), "{why:?}");
 }

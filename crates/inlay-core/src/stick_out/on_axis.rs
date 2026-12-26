@@ -1,10 +1,9 @@
 //! How far a bit must stick out in a file of a bar on the 4th axis.
 //!
-//! How high the holder stands over the axis with Z fully up is not known, and
-//! how high it stands over the bed bounds no stick-out there: a height the
-//! machine cannot lift the tip to, or lower it to, is its own limit to stop.
-//! What bounds a bit, beside the bar's own material, its length and its
-//! cutting edges:
+//! No height bounds a bit there, as none does on the bed: one the machine
+//! cannot lift the tip to, or lower it to, is its own limit to stop. What
+//! bounds a bit, beside the bar's own material, its length and its cutting
+//! edges:
 //!
 //! - The spindle's housing keeps off the chuck and the tailstock, or the
 //!   second chuck in its place, as far as the tool does, on every move
@@ -25,7 +24,7 @@
 //!   the bar sweeps by the safe height, as on every rapid.
 
 use super::housing_side::{towards, Side};
-use super::{crossed, fault, floor_to, mm, up, Bounds, Cap, Why};
+use super::{crossed, fault, floor_to, mm, up, Bounds, Grip, Why};
 use crate::axis::{said_kept, Places, JAWS, SECOND_JAWS};
 use crate::gcode::Segment;
 use crate::project::Machine;
@@ -188,16 +187,15 @@ impl OnAxis {
     /// Why no seating of the bit works, where none does: only its length bounds
     /// how far it sticks out at the most.
     pub(super) fn fault(&self, bounds: &Bounds, of: &ProgramTool, machine: &Machine) -> Option<String> {
-        let (most, cap) = bounds.most.filter(|_| crossed(bounds))?;
+        let (most, Grip { length, grip }) = bounds.most.filter(|_| crossed(bounds))?;
         let none = floor_to(most, 100.0) <= 0.0;
-        match (bounds.least, cap) {
-            (Some((least, Why::Place)), Cap::Grip { length, grip }) if !none => {
+        match bounds.least {
+            Some((least, Why::Place)) if !none => {
                 let grips = grip.map_or(String::new(), |grip| format!(" and the collet grips at least {} mm", mm(grip)));
                 let near = self.too_near(of.number, &of.tool.name, most);
                 Some(format!("{near}: the bit must stick out at least {} mm, but it is {} mm long{grips}.", up(least), mm(length)))
             }
-            // Nothing of the bed in what is said of these.
-            _ => fault(bounds, &of.tool, machine, 0.0, BAR),
+            _ => fault(bounds, &of.tool, machine, BAR),
         }
     }
 }

@@ -12,7 +12,7 @@ use crate::timeline::{timeline_given, Cache};
 use crate::turn::tests::{contour, pocket, step};
 
 /// Part 1 from 20 to 35 and part 2 from 45 to 60.
-fn two(far: Far, steps: Vec<Step>) -> Scene {
+pub(super) fn two(far: Far, steps: Vec<Step>) -> Scene {
     let part = turned(&[[0.0, 5.0], [15.0, 5.0]], 48);
     let mut scene = Scene::bar_of(BarShape::Round, far, BAR).with(&part, 20.0, [0.0; 2]).with(&part, 45.0, [0.0; 2]).steps(steps);
     scene.p.tools.push(twist_drill());
@@ -33,7 +33,7 @@ fn second(id: &str) -> Step {
     lathe(id, |task| task.model = 2)
 }
 
-fn facing() -> Step {
+pub(super) fn facing() -> Step {
     let task = Task::Facing { above: 0.0, above_auto: false, depth: 1.0, start_depth: 0.0, margin: 0.0, margin_auto: false, tool_id: Some("t-endmill".into()), pattern: Default::default(), direction: Default::default(), stop: Default::default(), stop_past: 0.0 };
     step("x", vec![0], task)
 }

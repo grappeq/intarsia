@@ -6,27 +6,19 @@
 //!
 //! - The least keeps the holder, and a spindle wider than it, off the wood
 //!   (the simulation's [`crate::sim::Least`], with the holder's diameter
-//!   set), lets the tip reach the file's lowest point with the holder at
-//!   the bottom of its Z travel (with its height over the bed set), and
-//!   keeps the bit's cutting edges, and a neck narrower than its shank, out
-//!   of the collet (where their length is known).
-//! - The most lets the machine lift the tip to the file's highest point with
-//!   Z fully up (with the holder's height over the bed set), and leaves the
-//!   holder its grip of a bit whose length is known.
+//!   set), and keeps the bit's cutting edges, and a neck narrower than its
+//!   shank, out of the collet (where their length is known).
+//! - The most leaves the holder its grip of a bit whose length is known.
 //!
-//! Heights are as the simulation sees them: from the top of the board the
-//! file is cut on, which lies on the bed and is `thickness` thick, whatever
-//! the work origin. On the 4th axis none of its heights bounds a bit: how high
-//! the axis stands under the holder is not known, and a Z past the machine's
-//! travel is the machine's own limit to stop. What holds the bar does
-//! ([`OnAxis`]).
+//! No height of a file bounds a bit, on the bed or on the 4th axis: a Z past
+//! the machine's travel is the machine's own limit to stop. What holds a bar on
+//! the axis does ([`OnAxis`]).
 
 use std::collections::HashMap;
 
 use serde::Serialize;
 
 use crate::build::{blank_word, Built};
-use crate::gcode::Interpreted;
 use crate::project::{Machine, Project};
 use crate::sim::{Holder, Least, ProblemKind, SimProblem};
 use crate::toolpath::ProgramTool;
@@ -107,9 +99,6 @@ pub struct StickOut {
 enum Why {
     /// The holder, or the spindle, kept off the wood.
     Holder,
-    /// The tip reaching the file's lowest point, `low`, with Z fully down: on
-    /// the bed alone.
-    Reach { low: f64 },
     /// The cutting edges kept out of the collet, and the neck where the
     /// bit has one narrower than its shank: `neck`.
     Edges { neck: bool },
@@ -118,87 +107,31 @@ enum Why {
     Place,
 }
 
-/// What sets the most.
+/// What sets the most: the bit's length less the grip.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Cap {
-    /// The tip lifted to the file's highest point, `high` from the board's
-    /// top, with Z fully up: on the bed alone.
-    Room { high: f64 },
-    /// The bit's length less the grip.
-    Grip { length: f64, grip: Option<f64> },
+struct Grip {
+    length: f64,
+    grip: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Bounds {
     least: Option<(f64, Why)>,
-    most: Option<(f64, Cap)>,
+    most: Option<(f64, Grip)>,
 }
 
-/// How thick the board is under each line of a file: `whole`, but for the
-/// lines from each of `from` on, up to the next of them.
-pub(crate) struct Thick<'a> {
-    pub whole: f64,
-    pub from: &'a [(u32, f64)],
-}
-
-impl Thick<'_> {
-    fn at(&self, line: u32) -> f64 {
-        self.from.iter().rev().find(|(from, _)| *from <= line).map_or(self.whole, |(_, thick)| *thick)
-    }
-}
-
-/// A height a file sends a tip to: `z`, mm from the top of the board, which
-/// is `thick` thick there. `over`: over the bed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Tip {
-    z: f64,
-    thick: f64,
-    over: f64,
-}
-
-impl Tip {
-    fn new(z: f64, thick: f64) -> Tip {
-        Tip { z, thick, over: thick + z }
-    }
-
-    fn is_under(self, other: Tip) -> bool {
-        (self.over, self.z) < (other.over, other.z)
-    }
-}
-
-/// The lowest and the highest over the bed that a file on it sends the tip of
-/// tool `number`: of the heights its moves go to. The height a tool change parks
-/// the tool at, which no move of the file names, is not one.
-fn heights(interpreted: &Interpreted, number: u32, thick: &Thick) -> Option<(Tip, Tip)> {
-    let moves = interpreted.segments.iter().filter(|s| s.tool == number);
-    moves
-        .map(|s| Tip::new(s.to[2], thick.at(s.line)))
-        .fold(None, |range: Option<(Tip, Tip)>, tip| {
-            Some(range.map_or((tip, tip), |(low, high)| {
-                (if tip.is_under(low) { tip } else { low }, if high.is_under(tip) { tip } else { high })
-            }))
-        })
-}
-
-/// The bounds of a bit with its moves at `heights` over the bed and, where the
-/// simulation has worked it out, the least it needs to keep the holder off the
-/// wood, `holder`. `axis`: of a file on the 4th axis, what it hangs on there, and
-/// the number the file calls the bit by. Its heights bound nothing there.
-fn bounds(machine: &Machine, tool: &Tool, heights: Option<(Tip, Tip)>, holder: Option<f64>, axis: Option<(&OnAxis, u32)>) -> Bounds {
+/// The bounds of a bit and, where the simulation has worked it out, the least it
+/// needs to keep the holder off the wood, `holder`. `axis`: of a file on the 4th
+/// axis, what it hangs on there, and the number the file calls the bit by.
+fn bounds(machine: &Machine, tool: &Tool, holder: Option<f64>, axis: Option<(&OnAxis, u32)>) -> Bounds {
     if axis.is_none() && !machine.holding_known() {
         return Bounds {
             least: None,
             most: None,
         };
     }
-    // Where the holder is over the bed with Z fully up. How high it is then
-    // over the 4th axis is not known.
-    let top = if axis.is_some() { None } else { machine.holder_above_bed };
-    let reach = top
-        .zip(heights)
-        .map(|(above, (low, _))| (above - machine.travel_z - low.over, Why::Reach { low: low.z }));
     let place = axis.and_then(|(axis, number)| axis.least(number));
-    let least = [holder.map(|l| (l, Why::Holder)), place, reach, edges(tool)]
+    let least = [holder.map(|l| (l, Why::Holder)), place, edges(tool)]
         .into_iter()
         .flatten()
         .fold(None, |most: Option<(f64, Why)>, l| match most {
@@ -207,25 +140,8 @@ fn bounds(machine: &Machine, tool: &Tool, heights: Option<(Tip, Tip)>, holder: O
         })
         // Never less than nothing.
         .map(|(l, why)| (l.max(0.0), why));
-    let room = top
-        .zip(heights)
-        .map(|(above, (_, high))| (above - high.over, Cap::Room { high: high.z }));
-    let grip = tool.length.map(|length| {
-        (
-            length - machine.min_grip.unwrap_or(0.0),
-            Cap::Grip {
-                length,
-                grip: machine.min_grip,
-            },
-        )
-    });
-    let most = [room, grip]
-        .into_iter()
-        .flatten()
-        .fold(None, |least: Option<(f64, Cap)>, m| match least {
-            Some(l) if l.0 <= m.0 => Some(l),
-            _ => Some(m),
-        });
+    let grip = machine.min_grip;
+    let most = tool.length.map(|length| (length - grip.unwrap_or(0.0), Grip { length, grip }));
     Bounds { least, most }
 }
 
@@ -281,13 +197,9 @@ fn mm(v: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// A least rounded up and a most rounded down, to a tenth, for a fault.
+/// A least rounded up to a tenth, for a fault.
 fn up(v: f64) -> String {
     mm(ceil_to(v, 10.0))
-}
-
-fn down(v: f64) -> String {
-    mm(floor_to(v, 10.0))
 }
 
 /// The least as it is said, or `None` where it asks no more than any
@@ -333,18 +245,6 @@ fn said(bounds: &Bounds, tool: &Tool) -> Option<String> {
     range_words(bounds, tool).map(|range| format!("\"{}\" must stick out {range} mm.", tool.name))
 }
 
-/// A height of the file in words: how far above the board's top it is, or
-/// below it.
-fn height_words(z: f64, word: &str) -> String {
-    if z > 0.0 {
-        format!("{} mm above the {word}", mm(z))
-    } else if z < 0.0 {
-        format!("{} mm below the top of the {word}", mm(-z))
-    } else {
-        format!("to the top of the {word}")
-    }
-}
-
 /// What stands over a bit and is kept off the material, in words: the housing
 /// too where it is wider than the collet, as the simulation does not say which
 /// of the two came near. `word` is the material's: a bar is on the 4th axis.
@@ -353,10 +253,9 @@ fn over_the_bit(machine: &Machine, word: &str) -> &'static str {
     if holder.is_some_and(|holder| holder.spindle.is_some()) { "the collet and the housing" } else { "the collet" }
 }
 
-/// Why no seating of the bit works, where none does. `thickness`: the
-/// board's, where the file lifts the bit the highest.
-fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: &str) -> Option<String> {
-    let (most, cap) = bounds.most?;
+/// Why no seating of the bit works, where none does.
+fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, word: &str) -> Option<String> {
+    let (most, Grip { length, grip }) = bounds.most?;
     let (least, why) = bounds.least.unwrap_or((0.0, Why::Holder));
     if !crossed(bounds) {
         return None;
@@ -364,72 +263,26 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
     // Nothing, to the hundredth.
     let none = floor_to(most, 100.0) <= 0.0;
     let name = &tool.name;
-    let machine_name = &machine.name;
-    let grips = |length: f64, grip: Option<f64>| match grip {
+    let grips = match grip {
         Some(g) => format!("it is {} mm long and the collet grips at least {} mm", mm(length), mm(g)),
         None => format!("it is {} mm long", mm(length)),
     };
-    Some(match (why, cap) {
-        (_, Cap::Grip { length, grip }) if none => {
-            format!(
-                "\"{name}\" is too short for the collet: {}.",
-                grips(length, grip)
-            )
-        }
-        (_, Cap::Room { high }) if least <= 0.0 || none => {
-            let holder = machine.holder_above_bed.unwrap_or(0.0) - thickness;
-            let stands = if holder == 0.0 {
-                format!("level with the top of the {word}")
-            } else {
-                height_words(holder, word)
-            };
-            format!(
-                "With Z fully up the collet is {stands}, too low for the {machine_name} to lift \"{name}\" {}.",
-                height_words(high, word)
-            )
-        }
-        (Why::Holder, Cap::Room { high }) => format!(
-            "\"{name}\" must stick out at least {} mm to keep {} off the {word}, and at most {} mm for the {machine_name} to lift it {}.",
-            up(least),
-            over_the_bit(machine, word),
-            down(most),
-            height_words(high, word)
-        ),
-        (Why::Reach { low }, Cap::Room { high }) => format!(
-            "\"{name}\" must stick out at least {} mm for its tip to reach {} with Z fully down, and at most {} mm for the {machine_name} to lift it {} with Z fully up: the file spans more height than the {machine_name}'s Z travel ({} mm).",
-            up(least),
-            height_words(low, word),
-            down(most),
-            height_words(high, word),
-            mm(machine.travel_z)
-        ),
-        (Why::Edges { neck }, Cap::Room { high }) => format!(
-            "\"{name}\" must stick out at least {} mm to keep its {} out of the collet, and at most {} mm for the {machine_name} to lift it {}.",
-            up(least),
+    if none {
+        return Some(format!("\"{name}\" is too short for the collet: {grips}."));
+    }
+    Some(match why {
+        Why::Edges { neck } => format!(
+            "\"{name}\" is too short for the collet: its {}, {} mm, must stay out of it, but {grips}.",
             edges_words(neck),
-            down(most),
-            height_words(high, word)
+            mm(least)
         ),
-        (Why::Edges { neck }, Cap::Grip { length, grip }) => format!(
-            "\"{name}\" is too short for the collet: its {}, {} mm, must stay out of it, but {}.",
-            edges_words(neck),
-            mm(least),
-            grips(length, grip)
-        ),
-        (Why::Holder, Cap::Grip { length, grip }) => format!(
-            "\"{name}\" must stick out {} mm to keep {} off the {word}, but {}.",
+        Why::Holder => format!(
+            "\"{name}\" must stick out {} mm to keep {} off the {word}, but {grips}.",
             up(least),
-            over_the_bit(machine, word),
-            grips(length, grip)
-        ),
-        (Why::Reach { low }, Cap::Grip { length, grip }) => format!(
-            "The collet of \"{name}\" cannot get low enough for it to reach {}: at the bottom of the {machine_name}'s Z travel it must stick out {} mm, but {}.",
-            height_words(low, word),
-            up(least),
-            grips(length, grip)
+            over_the_bit(machine, word)
         ),
         // It bounds no bit on the bed, and on the axis it is said there.
-        (Why::Place, _) => {
+        Why::Place => {
             format!("Internal error: no seating of \"{name}\" works, for what holds on the 4th axis alone.")
         }
     })
@@ -516,31 +369,22 @@ fn put_header(gcode: &mut String, lines: &[(u32, String)]) {
     *gcode = out;
 }
 
-/// The bounds of the bit `t` of a file read back as `interpreted`, and why no
-/// seating of it works, where none does. `holder`: the least the simulation
-/// found it needs to keep the holder off the material, where that is known.
-fn of_bit(
-    machine: &Machine,
-    t: &ProgramTool,
-    interpreted: &Interpreted,
-    thick: &Thick,
-    word: &str,
-    holder: Option<f64>,
-    axis: Option<&OnAxis>,
-) -> (Bounds, Option<String>) {
+/// The bounds of the bit `t` of a file, and why no seating of it works, where
+/// none does. `holder`: the least the simulation found it needs to keep the
+/// holder off the material, where that is known.
+fn of_bit(machine: &Machine, t: &ProgramTool, word: &str, holder: Option<f64>, axis: Option<&OnAxis>) -> (Bounds, Option<String>) {
     if let Some(axis) = axis {
         return of_bit_on_axis(machine, t, holder, axis);
     }
-    let heights = heights(interpreted, t.number, thick);
-    let b = bounds(machine, &t.tool, heights, holder, None);
-    let why = fault(&b, &t.tool, machine, heights.map_or(thick.whole, |(_, high)| high.thick), word);
+    let b = bounds(machine, &t.tool, holder, None);
+    let why = fault(&b, &t.tool, machine, word);
     (b, why)
 }
 
 /// As [`of_bit`], of a file on the 4th axis: of what its moves ask, taken in
 /// by `axis`.
 fn of_bit_on_axis(machine: &Machine, t: &ProgramTool, holder: Option<f64>, axis: &OnAxis) -> (Bounds, Option<String>) {
-    let b = bounds(machine, &t.tool, None, holder, Some((axis, t.number)));
+    let b = bounds(machine, &t.tool, holder, Some((axis, t.number)));
     let why = axis.fault(&b, t, machine);
     (b, why)
 }
@@ -553,18 +397,14 @@ pub(crate) fn asked_on_axis(machine: &Machine, t: &ProgramTool, holder: Option<f
     (stick_out(t.number, &t.tool, &b), why)
 }
 
-/// The range of each bit of a file just read back, from its heights alone,
-/// and its header lines put in; or why no seating of some bit works, which
-/// the heights alone show. The board is as thick as `thick` has it, and
-/// `interpreted` in the frame of the board as it lies at each line. `blank`:
-/// the file is cut on a board of its own. `axis`: of a file on the 4th axis,
-/// with all its moves taken in.
-pub(crate) fn of_heights(
+/// The range of each bit of a file that is not simulated yet, and its header
+/// lines put in; or why no seating of some bit works, which is known without
+/// that. `blank`: the file is cut on a board of its own. `axis`: of a file on
+/// the 4th axis, with all its moves taken in.
+pub(crate) fn before_simulated(
     gcode: &mut String,
     machine: &Machine,
     tools: &[ProgramTool],
-    interpreted: &Interpreted,
-    thick: Thick,
     blank: bool,
     axis: Option<&OnAxis>,
 ) -> Result<Vec<StickOut>, Vec<String>> {
@@ -576,7 +416,7 @@ pub(crate) fn of_heights(
     let mut list = Vec::new();
     let mut lines = Vec::new();
     for t in tools {
-        let (b, why) = of_bit(machine, t, interpreted, &thick, word, None, axis);
+        let (b, why) = of_bit(machine, t, word, None, axis);
         faults.extend(why);
         lines.push((t.number, header_line(t.number, Some((&b, &t.tool)))));
         list.push(stick_out(t.number, &t.tool, &b));
@@ -604,7 +444,6 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
         return Vec::new();
     }
     let word = blank_word(built.part == crate::build::Part::Plug);
-    let thick = Thick { whole: built.stock.thickness, from: &built.thick_from };
     let axis = built.on_axis.as_ref();
     let mut problems = Vec::new();
     let mut lines = Vec::new();
@@ -632,7 +471,7 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
         };
         let found = greatest.iter().find(|(n, ..)| *n == t.number);
         let holder = found.map_or(0.0, |g| g.1);
-        let (b, why) = of_bit(machine, t, &built.interpreted, &thick, word, Some(holder), axis);
+        let (b, why) = of_bit(machine, t, word, Some(holder), axis);
         if let Some(message) = why {
             problems.push(SimProblem::new(ProblemKind::StickOut, found.map_or(1, |g| g.2), message));
         }
@@ -658,6 +497,9 @@ pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
 }
 
 #[cfg(test)]
+mod old_files;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::build::{build, preview, Part, Preview};
@@ -669,7 +511,7 @@ mod tests {
     /// The test board with a pocket `depth` deep in its rectangle, 30 by 20
     /// mm, cut on the 18 mm stock by the 3.175 mm end mill, 45 mm long, whose
     /// cutting edges are not known: any least is said.
-    fn pocket(depth: f64) -> Project {
+    pub(super) fn pocket(depth: f64) -> Project {
         let mut p = crate::build::tests::project();
         p.steps[0].name = "Op".into();
         p.steps[0].region_ids = vec![0];
@@ -759,9 +601,8 @@ mod tests {
     #[test]
     fn nothing_is_said_of_a_stick_out_while_the_holder_is_not_known() {
         let mut p = pocket(2.5);
-        // The grip alone, or a Z travel of another machine, asks nothing.
+        // The grip alone asks nothing.
         p.machine.min_grip = Some(10.0);
-        p.machine.travel_z = 100.0;
         let preview = previewed(&p);
         assert!(preview.built.stick_out.is_empty());
         assert!(!preview.built.gcode.contains("stick out"));
@@ -770,17 +611,12 @@ mod tests {
     }
 
     #[test]
-    fn the_z_travel_gives_a_least_and_a_most_and_z0_on_the_bed_changes_neither() {
+    fn z0_on_the_bed_changes_neither_the_least_nor_the_most() {
         let mut p = pocket(2.5);
-        p.machine.holder_above_bed = Some(150.0);
-        p.tools[0].length = None;
+        p.machine.holder_diameter = Some(20.0);
         let preview = previewed(&p);
-        // Z fully down the holder is 20 mm over the bed, the floor 15.5 over
-        // it: 4.5 mm. Z fully up it is 150 over the bed and the tool goes 5
-        // mm over the stock's top, 23 over the bed: at most 127.
         let s = &preview.built.stick_out[0];
-        assert_eq!((s.least, s.most), (Some(4.5), Some(127.0)));
-        assert_eq!(s.said.as_deref(), Some(format!("\"{BIT}\" must stick out 5 to 127 mm.").as_str()));
+        assert_eq!((s.least, s.most), (Some(3.5), Some(45.0)));
         assert_eq!(preview.problems, []);
         let mut bed = p.clone();
         bed.base.origin.z = OriginZ::Bed;
@@ -788,32 +624,21 @@ mod tests {
         assert_ne!(on_bed.built.gcode, preview.built.gcode);
         assert_eq!(on_bed.built.stick_out, preview.built.stick_out);
         assert!(on_bed.built.before.contains(s.said.as_ref().unwrap()));
-        assert!(on_bed.built.gcode.contains("\n(T1 stick out 5 to 127 mm)\n"));
-        // The holder's diameter too: the greater least, the holder's 3.5 or the reach's 4.5.
-        p.machine.holder_diameter = Some(20.0);
-        assert_eq!(previewed(&p).built.stick_out[0].least, Some(4.5));
-        p.machine.holder_above_bed = Some(140.0);
-        assert_eq!(previewed(&p).built.stick_out[0].least, Some(3.5));
+        assert!(on_bed.built.gcode.contains("\n(T1 stick out 4 to 45 mm)\n"));
     }
 
     #[test]
-    fn an_insert_on_its_own_board_reaches_down_through_that_board() {
+    fn an_insert_on_its_own_board_asks_its_cutting_edges_and_its_length() {
         let mut p = crate::build::tests::project();
-        p.machine.holder_above_bed = Some(150.0);
+        p.machine.holder_diameter = Some(20.0);
         let insert = preview(&p, "j", Part::Plug).unwrap();
         let built = &insert.built;
         assert!(built.stock.thickness < 18.0);
-        let low = built.interpreted.segments.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
-        let high = built.interpreted.segments.iter().map(|s| s.to[2]).fold(f64::NEG_INFINITY, f64::max);
+        // The least is the cutting edges, 22 mm, kept out of the collet, more
+        // than the holder asks; what is said leaves the edges out.
         let s = &built.stick_out[0];
-        let reach = 150.0 - 130.0 - (built.stock.thickness + low);
-        // The least is that, or the cutting edges, 22 mm, kept out of the
-        // collet, whichever is more; what is said leaves the edges out.
-        assert!((s.least.unwrap() - reach.max(22.0)).abs() < 0.01, "{s:?} {reach}");
-        assert!(reach > 20.0, "{reach}");
-        // The most is the bit's length, under the room of 150 - (4 + 5).
-        assert!(150.0 - (built.stock.thickness + high) > 45.0);
-        assert_eq!(s.most, Some(45.0));
+        assert_eq!((s.least, s.most), (Some(22.0), Some(45.0)));
+        assert_eq!(s.said.as_deref(), Some(format!("\"{BIT}\" must stick out at most 45 mm.").as_str()));
     }
 
     #[test]
@@ -822,7 +647,7 @@ mod tests {
         p.machine.holder_diameter = Some(20.0);
         p.machine.min_grip = Some(10.0);
         p.tools[0].length = Some(13.0);
-        // From the heights alone it can be seated: the file is made.
+        // Not simulated, it can be seated: the file is made.
         assert!(build(&p, "j", Part::Pocket).is_ok());
         let preview = previewed(&p);
         assert_eq!(preview.problems.len(), 1, "{:?}", preview.problems);
@@ -831,6 +656,7 @@ mod tests {
             problem.message,
             format!("\"{BIT}\" must stick out 3.5 mm to keep the collet off the stock, but it is 13 mm long and the collet grips at least 10 mm.")
         );
+        assert!(problem.kind == crate::sim::ProblemKind::StickOut && problem.at.is_none(), "{problem:?}");
         assert!(line(&preview.built.gcode, problem.line).starts_with('G'), "{problem:?}");
         // Where no seating works, none is said: the problem says why.
         assert!(!preview.built.before.iter().any(|b| b.contains("must stick out")), "{:?}", preview.built.before);
@@ -839,27 +665,13 @@ mod tests {
         // Without the grip it is long enough.
         p.machine.min_grip = None;
         assert_eq!(previewed(&p).problems, []);
-        // As long as the holder grips, nothing of it is left: the heights
-        // alone show it, and the file is refused.
+        // As long as the holder grips, nothing of it is left: that is known
+        // with nothing simulated, and the file is refused.
         p.machine.min_grip = Some(13.0);
         assert_eq!(
             build(&p, "j", Part::Pocket).unwrap_err(),
             [format!("\"{BIT}\" is too short for the collet: it is 13 mm long and the collet grips at least 13 mm.")]
         );
-    }
-
-    #[test]
-    fn a_holder_kept_off_the_stock_that_cannot_lift_the_tool_high_enough_is_a_problem() {
-        let mut p = pocket(2.5);
-        p.machine.holder_diameter = Some(20.0);
-        // Z fully up the holder is 8 mm over the stock, the tool goes 5 over it.
-        p.machine.holder_above_bed = Some(26.0);
-        let preview = previewed(&p);
-        assert_eq!(
-            preview.problems.iter().map(|p| p.message.as_str()).collect::<Vec<_>>(),
-            [format!("\"{BIT}\" must stick out at least 3.5 mm to keep the collet off the stock, and at most 3 mm for the Carvera Air to lift it 5 mm above the stock.")]
-        );
-        assert!(preview.problems.iter().all(|p| p.kind == crate::sim::ProblemKind::StickOut && p.at.is_none()));
     }
 
     /// The simulation keeps a housing wider than the collet off too, and does
@@ -870,52 +682,9 @@ mod tests {
             let mut p = pocket(2.5);
             (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(20.0), Some(30.0), housing);
             let said = |p: &Project| previewed(p).problems.iter().map(|p| p.message.clone()).collect::<Vec<_>>();
-            p.machine.holder_above_bed = Some(26.0);
-            assert_eq!(said(&p), [format!("\"{BIT}\" must stick out at least 3.5 mm to keep {what} off the stock, and at most 3 mm for the Carvera Air to lift it 5 mm above the stock.")]);
-            p.machine.holder_above_bed = None;
             (p.tools[0].length, p.machine.min_grip) = (Some(13.0), Some(10.0));
             assert_eq!(said(&p), [format!("\"{BIT}\" must stick out 3.5 mm to keep {what} off the stock, but it is 13 mm long and the collet grips at least 10 mm.")]);
         }
-    }
-
-    #[test]
-    fn what_the_heights_alone_show_cannot_be_seated_is_refused_with_why() {
-        let refused = |change: &dyn Fn(&mut Project)| {
-            let mut p = pocket(2.5);
-            change(&mut p);
-            let reasons = build(&p, "j", Part::Pocket).unwrap_err();
-            assert_eq!(reasons.len(), 1, "{reasons:?}");
-            reasons[0].clone()
-        };
-        // The holder Z fully down is 70 mm over the bed: the bit needs 54.5,
-        // and gives 35.
-        assert_eq!(
-            refused(&|p| {
-                p.machine.holder_above_bed = Some(200.0);
-                p.machine.min_grip = Some(10.0);
-            }),
-            format!("The collet of \"{BIT}\" cannot get low enough for it to reach 2.5 mm below the top of the stock: at the bottom of the Carvera Air's Z travel it must stick out 54.5 mm, but it is 45 mm long and the collet grips at least 10 mm.")
-        );
-        // The file spans 7.5 mm of height, more than the Z travel.
-        assert_eq!(
-            refused(&|p| {
-                p.machine.holder_above_bed = Some(150.0);
-                p.machine.travel_z = 5.0;
-                p.tools[0].length = None;
-            }),
-            format!("\"{BIT}\" must stick out at least 129.5 mm for its tip to reach 2.5 mm below the top of the stock with Z fully down, and at most 127 mm for the Carvera Air to lift it 5 mm above the stock with Z fully up: the file spans more height than the Carvera Air's Z travel (5 mm).")
-        );
-        // Z fully up the holder is 3 mm over the stock.
-        assert_eq!(
-            refused(&|p| p.machine.holder_above_bed = Some(21.0)),
-            format!("With Z fully up the collet is 3 mm above the stock, too low for the Carvera Air to lift \"{BIT}\" 5 mm above the stock.")
-        );
-        // And the machine's own name.
-        assert!(refused(&|p| {
-            p.machine.holder_above_bed = Some(21.0);
-            p.machine.name = "Small mill".into();
-        })
-        .contains("too low for the Small mill to lift"));
     }
 
     #[test]
@@ -928,7 +697,7 @@ mod tests {
         let bit = crate::tools::fixtures::end_mill();
         let b = |least: f64, most: Option<f64>| Bounds {
             least: Some((least, Why::Holder)),
-            most: most.map(|m| (m, Cap::Room { high: 5.0 })),
+            most: most.map(|m| (m, Grip { length: m, grip: None })),
         };
         // A least no more than the cutting edges, 22 mm, asks nothing of a seating.
         assert_eq!(said(&b(20.0, Some(46.0)), &bit).as_deref(), Some(format!("\"{BIT}\" must stick out at most 46 mm.").as_str()));
@@ -1019,7 +788,7 @@ mod tests {
     fn a_least_a_float_past_a_step_of_rounding_is_rounded_to_it() {
         let bit = crate::tools::fixtures::end_mill();
         let at = |least: f64| {
-            let b = Bounds { least: Some((least, Why::Holder)), most: Some((44.99999995, Cap::Room { high: 5.0 })) };
+            let b = Bounds { least: Some((least, Why::Holder)), most: Some((44.99999995, Grip { length: 44.99999995, grip: None })) };
             let s = stick_out(1, &bit, &b);
             (s.least, s.most)
         };
@@ -1035,26 +804,20 @@ mod tests {
         let bit = crate::tools::fixtures::end_mill();
         let p = pocket(2.5);
         // As long as the holder grips, with nothing asked of a least.
-        let grip = Bounds { least: None, most: Some((0.0, Cap::Grip { length: 13.0, grip: Some(13.0) })) };
+        let grip = Bounds { least: None, most: Some((0.0, Grip { length: 13.0, grip: Some(13.0) })) };
         assert!(crossed(&grip));
         assert_eq!(said(&grip, &bit), None);
         assert_eq!(header_line(1, Some((&grip, &bit))), "(T1 stick out: no seating fits)");
         assert_eq!(
-            fault(&grip, &bit, &p.machine, 18.0, "stock").as_deref(),
+            fault(&grip, &bit, &p.machine, "stock").as_deref(),
             Some(format!("\"{BIT}\" is too short for the collet: it is 13 mm long and the collet grips at least 13 mm.").as_str())
         );
-        // The holder Z fully up under the highest the tool goes, and a least
-        // asked: why is the room, not a length below nothing.
-        let mut machine = p.machine.clone();
-        machine.holder_above_bed = Some(19.5);
-        let room = Bounds { least: Some((3.5, Why::Holder)), most: Some((-3.5, Cap::Room { high: 5.0 })) };
-        assert_eq!(
-            fault(&room, &bit, &machine, 18.0, "stock").as_deref(),
-            Some(format!("With Z fully up the collet is 1.5 mm above the stock, too low for the Carvera Air to lift \"{BIT}\" 5 mm above the stock.").as_str())
-        );
-        // Built: the heights alone show it, and the file is refused.
+        // A least asked as well: why is still the length, not a least it is under.
+        let asked = Bounds { least: Some((3.5, Why::Holder)), ..grip };
+        assert_eq!(fault(&asked, &bit, &p.machine, "stock"), fault(&grip, &bit, &p.machine, "stock"));
+        // Built: it is known with nothing simulated, and the file is refused.
         let mut p = pocket(2.5);
-        p.machine.holder_above_bed = Some(140.0);
+        p.machine.holder_diameter = Some(20.0);
         p.machine.min_grip = Some(13.0);
         p.tools[0].length = Some(13.0);
         assert_eq!(
@@ -1195,8 +958,8 @@ mod tests {
         p.machine.min_grip = Some(10.0);
         p.tools[0].length = Some(15.0);
         p.tools[0].flute_length = Some(12.0);
-        // 5 mm out of the holder, 12 of cutting edges: refused from the
-        // heights alone.
+        // 5 mm out of the holder, 12 of cutting edges: refused with nothing
+        // simulated.
         assert_eq!(
             build(&p, "j", Part::Pocket).unwrap_err(),
             [format!("\"{BIT}\" is too short for the collet: its cutting edges, 12 mm, must stay out of it, but it is 15 mm long and the collet grips at least 10 mm.")]
@@ -1214,35 +977,25 @@ mod tests {
             build(&p, "j", Part::Pocket).unwrap_err(),
             [format!("\"{BIT}\" is too short for the collet: its cutting edges and neck, 14 mm, must stay out of it, but it is 22 mm long and the collet grips at least 10 mm.")]
         );
-        // Against the room Z fully up: the holder 10 mm over the stock, the
-        // tool lifted 5 over it.
-        let mut p = pocket(2.5);
-        p.machine.holder_above_bed = Some(33.0);
-        p.tools[0].length = None;
-        p.tools[0].flute_length = Some(12.0);
-        assert_eq!(
-            build(&p, "j", Part::Pocket).unwrap_err(),
-            [format!("\"{BIT}\" must stick out at least 12 mm to keep its cutting edges out of the collet, and at most 10 mm for the Carvera Air to lift it 5 mm above the stock.")]
-        );
     }
 
     #[test]
     fn no_least_is_said_below_its_own_nor_a_most_above_its_own_nor_a_nothing() {
         let bit = crate::tools::fixtures::end_mill();
         let p = pocket(2.5);
-        let bare = |least: Option<f64>, most: Option<(f64, Cap)>| Bounds { least: least.map(|l| (l, Why::Holder)), most };
+        let bare = |least: Option<f64>, most: Option<(f64, Grip)>| Bounds { least: least.map(|l| (l, Why::Holder)), most };
         // A most of 0.004 is none, to the hundredth.
-        let thin = bare(None, Some((0.004, Cap::Grip { length: 10.004, grip: Some(10.0) })));
+        let thin = bare(None, Some((0.004, Grip { length: 10.004, grip: Some(10.0) })));
         assert!(crossed(&thin));
         assert_eq!(said(&thin, &bit), None);
         assert!(!stick_out(1, &bit, &thin).fits);
         assert_eq!(header_line(1, Some((&thin, &bit))), "(T1 stick out: no seating fits)");
         assert_eq!(
-            fault(&thin, &bit, &p.machine, 18.0, "stock").as_deref(),
+            fault(&thin, &bit, &p.machine, "stock").as_deref(),
             Some(format!("\"{BIT}\" is too short for the collet: it is 10 mm long and the collet grips at least 10 mm.").as_str())
         );
         // 3.504 to 3.5049 is no range a hundredth can say.
-        let narrow = bare(Some(33.504), Some((33.5049, Cap::Room { high: 5.0 })));
+        let narrow = bare(Some(33.504), Some((33.5049, Grip { length: 33.5049, grip: None })));
         assert!(crossed(&narrow));
         assert_eq!(said(&narrow, &bit), None);
         let s = stick_out(1, &bit, &narrow);
@@ -1254,11 +1007,11 @@ mod tests {
         assert_eq!(said(&bare(Some(0.004), None), &short).as_deref(), Some(format!("\"{BIT}\" must stick out at least 1 mm.").as_str()));
         // Where whole millimetres and tenths cross, hundredths.
         assert_eq!(
-            said(&bare(Some(34.051), Some((34.068, Cap::Room { high: 5.0 }))), &bit).as_deref(),
+            said(&bare(Some(34.051), Some((34.068, Grip { length: 34.068, grip: None }))), &bit).as_deref(),
             Some(format!("\"{BIT}\" must stick out 34.06 to 34.06 mm.").as_str())
         );
         // A seating that fits says so.
-        assert!(stick_out(1, &bit, &bare(Some(23.0), Some((40.0, Cap::Room { high: 5.0 })))).fits);
+        assert!(stick_out(1, &bit, &bare(Some(23.0), Some((40.0, Grip { length: 40.0, grip: None })))).fits);
     }
 
     #[test]

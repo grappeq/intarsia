@@ -303,17 +303,13 @@ matters in one place: it says which operations start a bit on it (see
 **Machine** holds the limits files are checked against. They start as those of the
 Carvera Air; "Fill in for" sets them for the Carvera.
 
-- **Travel** in X and Y: a file whose moves span more is refused. **Z** is how far the
-  tool can move up and down, 130 mm to start with, the Carvera Air's.
-- **Collet over the bed**: from the bed up to the collet's underside with Z fully up.
-  Empty to start with. Only files on the bed are checked against the travel in Z, and only
-  once this is set.
+- **Travel** in X and Y: a file whose moves span more is refused.
 - **Collet**: its **Size** (**Collet width** and **Collet height**), the **Housing width** of
   what is above it (under **Housing above it**; it needs the collet's height; empty: as wide
   as the collet, on the bed, and the Carvera Air's housing on the 4th axis), and **Grips at least**, the least
   of a bit that must be inside the collet. All are empty to start with, and no length of a
-  machine is filled in for you: measure them on yours. Until the collet's width or its height
-  over the bed is set, files on the bed do not say how far a bit must stick out (see [How far a bit must
+  machine is filled in for you: measure them on yours. Until the collet's width is set, files
+  on the bed do not say how far a bit must stick out (see [How far a bit must
   stick out](#how-far-a-bit-must-stick-out)). Each can be emptied again.
 - **Spindle speed**, lowest and top: a tool set to turn faster than the top is refused.
   Suggested cutting settings keep within the two, and run wood and plastics at the top.
@@ -1077,6 +1073,13 @@ is for the drawing: in the 3D view, switch **3D** off first.
   choice says how far beyond the area it cuts, and the section drawn above follows it.
   Hover a picture for what it is for.
 
+  No facing is meant to cut a part. One that does, by the smallest difference said or more (see
+  [Checking the stock against the model](#checking-the-stock-against-the-model)), is a fault,
+  though it is not tied to the model: the stock, step by step, warns of it on the step, "Cuts into
+  the part "Block": up to 1 mm deep, the deepest at X .. Y .. mm, over about .. mm². A depth of
+  6 mm stays clear of it.", and the file is still given. The last sentence is left out at a slant,
+  and where no depth that stays clear can be typed. There is no way to mark such a cut as meant.
+
 ### Cutting a part from its 3D model
 
 A STEP file (`.step`, `.stp`) brought onto the stock is a part to be cut out of it: drop it
@@ -1611,8 +1614,9 @@ worked out, was called off, failed or is out of date, it says that, with the but
 it out. More than four parts: the faults first, four lines, then "N more parts: see Layers". In **Export**, a cut into a part and
 a piece cut free are written out as lines, not only as marks. A step's own card, made on its
 own, says once "Not checked against the part here: see Stock, step by step", where the step
-has depths from a part or its shapes lie over a part: only the stock worked through the list
-is compared.
+has depths from a part, or what it cuts lies over a part (a facing without shapes mills the
+whole stock, and one with shapes also its margin and its tool's reach beyond them): only the
+stock worked through the list is compared.
 
 A step's card also says what the stock, step by step, finds of its file, on the stock as the
 steps before leave it (a glued insert standing proud, say): its warnings are listed, and where
@@ -1635,6 +1639,8 @@ the longer sentence is behind its "?", which can be tapped:
   nothing holds it at the end of the list.
 - "▲ Cut into by "Pocket 2": up to 0.2 mm": an operation with depths from the part took material
   from the part. That is a fault, and the file is still given.
+- "▲ Cut into by "Facing 1": up to 1.0 mm": a facing took material from the part. No facing is
+  meant to, so it is a fault too, and the file is still given.
 - "▲ Cut into, by no step known: up to 0.3 mm": the stock stands below the part where no
   step named accounts for it.
 - "▲ Overlaps "Wedge": 30.5 mm²", on both parts: they hold the same material seen from above.
@@ -1667,8 +1673,8 @@ colours on. A click on a shapes line leaves the drawing's editing and lights the
 **Compare with the part**, a tick above the stock's 3D view, is on by itself where a part
 is checked. It colours the stock at each part by the difference at the line shown: blue where
 material is left, violet where it is left on slopes, red where the part is cut into (by an
-operation with depths from the part, or by none known), yellow where an operation on drawn
-shapes cut it, as drawn. The colour is weaker at the smallest difference and full at 0.5 mm,
+operation with depths from the part, by a facing, or by none known), yellow where any other
+operation on drawn shapes cut it, as drawn. The colour is weaker at the smallest difference and full at 0.5 mm,
 or at twice the smallest where that is more; the legend's scale is a grey ramp. The part
 seen through the stock, **Show the part**, starts unticked while the comparison is on, and is grey when ticked. The glued-in
 plug or insert is coloured on its top. A legend names the colours ("Material left",
@@ -1701,8 +1707,8 @@ check say such a cut, and an agent's picture from above draws it.
 
 An agent is told what the part's row says, in data and at more length, by `timeline_build` and by
 `stock_render` at the end of the list (`againstModels`): for each part what a step tied to
-the model took out of it (a fault, to be reported to you), what a drawn step took (what you
-drew), what stands below the part now and a cut no step accounts for (a fault too), the material
+the model took out of it (a fault, to be reported to you), what a facing took (a fault too),
+what any other drawn step took (what you drew), what stands below the part now and a cut no step accounts for (a fault too), the material
 left and where, the places, and the worst shapes, in bounded lists with the counts of the
 rest. `stock_render` at an earlier point says what the stock holds over each part there, and
 with `against` draws the difference in the same colours. An agent sets the smallest
@@ -1943,7 +1949,7 @@ an inlay and locating holes are cut with the material on the bed.
   the angle it stands at is no matter to them. Every other step is refused in words.
 - A facing's picture is the bar's section as it stands, with 0 at the highest the uncut bar
   reaches. A depth taken from a part before a turn was put above the facing stays as it was, and
-  the panel says so under it.
+  the panel says so under it. Where the facing then cuts into a part, the step warns of it.
 - The part's shapes of that angle are written by themselves, and written again when the part, the
   bar or the material's size changes.
 - Headings and a step's file say how large the bar is as it lies. **Look from** offers each angle
@@ -2405,23 +2411,25 @@ entry afterwards, its minutes among what it can change; where a run came from st
 On the 4th axis what bounds a bit is counted from the axis: see [On the 4th axis](#on-the-4th-axis).
 
 A bit is put in the collet anew at every tool change, so the app keeps no stick-out for a
-tool. Once the machine's collet is set (Settings, Machine: **Collet width**, or **Collet over
-the bed**), each file says instead, for each of its bits, how far it must stick out of the
-collet:
+tool. Once the collet's width is set (Settings, Machine: **Collet width**), each file says
+instead, for each of its bits, how far it must stick out of the collet:
 
 - **at least** as far as keeps the bit's cutting edges out of the collet, and the collet
   and a wider housing 1 mm off the material, as the
-  simulation finds it over every move, and as lets the tip reach the file's lowest point
-  with Z fully down;
-- **at most** as far as lets the machine lift the tip to the file's highest point with Z
-  fully up, and as the bit's length allows less what the collet grips at least.
+  simulation finds it over every move;
+- **at most** as far as the bit's length allows less what the collet grips at least.
 
 It is one line among what to do before a run for each bit, and a comment in the G-code's
 header. Seat the bit anywhere in the range. The collet is taken at least as wide as the bit's
 shank. Where no seating works (the bit would have to stick out more than it can, or
-nothing), the file says why: it is refused where its
-heights show that alone, and otherwise has a problem at the move that asks the most, and
-is not one to run. Pick a longer bit, or a collet set higher, and make it again.
+nothing), the file says why: it is refused where the
+bit's own lengths show that alone, and otherwise has a problem at the move that asks the most,
+and is not one to run. Pick a longer bit and make it again.
+
+No file is held against how far the machine goes in Z. Have **Soft Limits** on in the
+Controller: the machine then stops before a height it cannot reach, such as with a bit that
+sticks out too far to be lifted. That it does is read in the firmware's code, not tried on
+the machine. A file on the bed does not remind you of this before a run.
 
 A file exported for only some steps takes its numbers from the stock as the whole list
 leaves it before those steps, so the steps left out are taken to have been run. Where the
@@ -2436,8 +2444,8 @@ simulation's grid, for which the app keeps the collet one cell further off.
   cuts, which may not meet material. That is said once for a tool in a file, at the
   first line it meets material. It does not see a shank whose tool has neither a
   shoulder nor a flute length in the tool list, nor a rub of less than 0.05 mm. It keeps
-  the collet off the stock, and checks a file on the bed against the machine's Z travel once the collet's
-  numbers are set under Settings, Machine; it does not know clamps, or anything under
+  the collet off the stock once its width is set under Settings, Machine. It does not hold a
+  file against how far the machine goes in Z, and does not know clamps, or anything under
   the stock, such as a spoilboard.
 - It does not pack inserts to save material.
 - A file's own 3D view does not show material standing above the stock's surface, such as a

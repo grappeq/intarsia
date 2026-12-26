@@ -6,12 +6,12 @@
 use crate::axis::Places;
 use crate::gcode::Interpreted;
 use crate::project::Machine;
-use crate::stick_out::{of_heights, OnAxis, StickOut, Thick};
+use crate::stick_out::{before_simulated, OnAxis, StickOut};
 use crate::toolpath::ProgramTool;
 
 /// How far each of `tools` must stick out in the file `gcode`, read back as
-/// `read`, cut on a board `thickness` thick (`blank`: one of its own, not the
-/// stock), and what that hangs on on the axis: put in the file's header. Why
+/// `read` (`blank`: cut on a board of its own, not the stock), and what that
+/// hangs on on the axis: put in the file's header. Why
 /// there is no such file, in words, where a tool comes too near one of `places`
 /// or no seating of a bit works.
 pub(crate) fn kept_off(
@@ -19,7 +19,6 @@ pub(crate) fn kept_off(
     read: &Interpreted,
     tools: &[ProgramTool],
     machine: &Machine,
-    thickness: f64,
     blank: bool,
     places: Option<&Places>,
 ) -> Result<(Vec<StickOut>, Option<OnAxis>), Vec<String>> {
@@ -35,7 +34,6 @@ pub(crate) fn kept_off(
     if let Some(places) = places {
         on_axis.insert(OnAxis::of(places)).keep_off(places, moves, tools, machine)?;
     }
-    let thick = Thick { whole: thickness, from: &[] };
-    let stick_out = of_heights(gcode, machine, tools, read, thick, blank, on_axis.as_ref())?;
+    let stick_out = before_simulated(gcode, machine, tools, blank, on_axis.as_ref())?;
     Ok((stick_out, on_axis))
 }

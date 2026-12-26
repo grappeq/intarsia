@@ -100,7 +100,7 @@ fn neither_map(back: f64, first: f64, second: f64, held: Option<f64>) {
     for k in [2, 4] {
         let side = side_of(&p, none, k);
         assert_eq!(side.face, Some(Face::Front), "{why}");
-        assert!(side.not_checked && side.tied.is_none() && side.drawn.is_none() && side.end.is_none() && side.places.is_none(), "{why}: {side:?}");
+        assert!(side.not_checked && side.tied.is_none() && side.faced.is_none() && side.drawn.is_none() && side.end.is_none() && side.places.is_none(), "{why}: {side:?}");
         assert!(without.steps[k].against.is_empty(), "{why}: {:?}", without.steps[k].against);
     }
 

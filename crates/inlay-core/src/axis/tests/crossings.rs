@@ -23,7 +23,7 @@ pub(super) fn crossed_at(p: &Project, size: [f64; 3], x: f64, travel: f64) -> Re
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
     let crossings = vec![Crossing { x, z: travel - size[2] / 2.0, tool: 1, line: 3 }];
     let read = Interpreted { crossings, ..Interpreted::default() };
-    let (list, _) = kept_off(&mut "G90\n".to_string(), &read, &tools, &p.machine, size[2], false, Some(&places))?;
+    let (list, _) = kept_off(&mut "G90\n".to_string(), &read, &tools, &p.machine, false, Some(&places))?;
     Ok((list[0].least, list[0].most))
 }
 

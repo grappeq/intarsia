@@ -25,6 +25,7 @@ use crate::turn::tests::pocket;
 use crate::views::tests::round::to;
 
 mod checked;
+mod faced;
 mod listed;
 mod parted;
 mod said;
@@ -106,7 +107,9 @@ pub(super) fn run_with(p: &Project, maps: Option<&Maps>, cache: &mut Cache, path
         }
     }
     assert!(swapped > 0, "the step's file is not kept");
+    // What was kept of the list with the pocket's own moves, its end too.
     cache.outcomes.clear();
+    (cache.seen, cache.named) = (Default::default(), None);
     timeline_with(p, cache, maps).unwrap()
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, FlatInlay, Profile, Project, Step, Tool, VcarveInlay } from "../core/types";
-import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, canSaw, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth, drillPoint, drillSection, drawnDiameter, matchingDrill, drillingTool, drillSettingsProblem, tooDeepFor, grooveWidth, grooveDepth, grooveReach, contourSettingsProblem, contourWithTool, contourAsSaid, startingKind, startingWithSettings, drillReach, STEP_LABELS, CUTTING_KINDS, readMachine, withMachineChange, DEFAULT_MACHINE, MACHINE_PRESETS, MACHINE_HOLDING } from "./model";
+import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, canSaw, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth, drillPoint, drillSection, drawnDiameter, matchingDrill, drillingTool, drillSettingsProblem, tooDeepFor, grooveWidth, grooveDepth, grooveReach, contourSettingsProblem, contourWithTool, contourAsSaid, startingKind, startingWithSettings, drillReach, STEP_LABELS, CUTTING_KINDS, readMachine, withMachineChange, DEFAULT_MACHINE, MACHINE_PRESETS } from "./model";
 
 const square = (id: number, x: number, y: number, size: number) => ({
   id,
@@ -819,16 +819,15 @@ describe("the end mill that cuts loose inserts out", () => {
   });
 });
 
-describe("the machine's holder and Z travel", () => {
-  it("has the Z travel the core says where nothing is stored, and no holder", () => {
+describe("the machine's holder", () => {
+  it("has no holder where nothing is stored", () => {
     for (const read of [readMachine(undefined), readMachine("{}"), readMachine("not json")]) {
-      expect(read.travelZ).toBe(MACHINE_HOLDING.travelZ.default);
-      for (const key of ["holderAboveBed", "holderDiameter", "holderHeight", "spindleDiameter", "minGrip"]) expect(read).not.toHaveProperty(key);
+      for (const key of ["holderDiameter", "holderHeight", "spindleDiameter", "minGrip"]) expect(read).not.toHaveProperty(key);
     }
   });
 
   it("keeps what was set through storage, and nothing that was not", () => {
-    const set = { ...DEFAULT_MACHINE, travelZ: 100, holderAboveBed: 160, holderDiameter: 19, holderHeight: 25, spindleDiameter: 52, minGrip: 8 };
+    const set = { ...DEFAULT_MACHINE, holderDiameter: 19, holderHeight: 25, spindleDiameter: 52, minGrip: 8 };
     expect(readMachine(JSON.stringify(set))).toEqual(set);
     const part = readMachine(JSON.stringify({ ...DEFAULT_MACHINE, holderDiameter: 19 }));
     expect(part.holderDiameter).toBe(19);
@@ -837,8 +836,7 @@ describe("the machine's holder and Z travel", () => {
   });
 
   it("drops what is not a number in range, as the core would refuse it", () => {
-    const read = readMachine(JSON.stringify({ travelZ: -1, holderDiameter: 0, holderHeight: 501, spindleDiameter: "52", minGrip: null, holderAboveBed: 1e9 }));
-    expect(read.travelZ).toBe(MACHINE_HOLDING.travelZ.default);
+    const read = readMachine(JSON.stringify({ holderDiameter: 0, holderHeight: 501, spindleDiameter: "52", minGrip: null }));
     expect(Object.keys(read).filter((k) => k.startsWith("holder") || k === "spindleDiameter" || k === "minGrip")).toEqual([]);
   });
 
@@ -873,6 +871,6 @@ describe("the machine's holder and Z travel", () => {
   });
 
   it("is left alone by the presets", () => {
-    for (const preset of MACHINE_PRESETS) for (const key of ["holderAboveBed", "holderDiameter", "holderHeight", "spindleDiameter", "spindleLeft", "spindleRight", "minGrip"]) expect(preset).not.toHaveProperty(key);
+    for (const preset of MACHINE_PRESETS) for (const key of ["holderDiameter", "holderHeight", "spindleDiameter", "spindleLeft", "spindleRight", "minGrip"]) expect(preset).not.toHaveProperty(key);
   });
 });

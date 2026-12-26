@@ -52,7 +52,7 @@ fn two_parts(at_hand: [bool; 2]) {
         assert_eq!((turned.not_checked_on.as_slice(), on.not_checked), (if at_hand { &[][..] } else { &[2][..] }, !at_hand), "part {}", k + 1);
         assert_eq!(turned.not_said.len(), if at_hand { 1 } else { 2 });
         let step = t.steps[1].against.iter().find(|a| a.model == k as u32 + 1).and_then(|a| a.cut_into);
-        let found = [step, on.drawn.as_ref().map(|worst| worst.found), on.end.and_then(|end| end.cut_into)];
+        let found = [step, on.faced.as_ref().map(|worst| worst.found), on.end.and_then(|end| end.cut_into)];
         if !at_hand {
             assert_eq!(found, [None; 3]);
             continue;
@@ -94,7 +94,7 @@ fn an_end_on_a_slant_nothing_was_cut_from_is_checked() {
         let t = went(&p, &maps);
         let on = side(&t, 3);
         assert!(!on.not_checked && t.models[0].turned.not_checked_on.is_empty(), "{past}");
-        assert_eq!((cut_into(&t, "g"), &on.drawn), (None, &None), "{past}");
+        assert_eq!((cut_into(&t, "g"), &on.drawn, &on.faced), (None, &None, &None), "{past}");
         let found = end_cut(&t, 3);
         if past == 0.0 {
             assert_eq!(found, None);

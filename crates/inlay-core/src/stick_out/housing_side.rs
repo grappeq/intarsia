@@ -33,7 +33,7 @@ pub(crate) enum Side {
 
 /// The most the housing may be said to reach to a side, mm: half of the most
 /// it may be wide.
-const MOST: f64 = Machine::MOST_HOLDING[4] / 2.0;
+const MOST: f64 = Machine::MOST_HOLDING[2] / 2.0;
 
 /// What stands over a bit as it is kept off what is to one side of it.
 #[derive(Debug, Clone, Copy, PartialEq)]

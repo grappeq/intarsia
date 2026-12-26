@@ -91,8 +91,8 @@ Within a section the order is the order to take things in, where there is one.
       kind would hold those steps until the shapes are written anew; widening 6h's stamp to
       a face's keys would hold every saved project's steps on a part's shapes.
     - A part with nothing over it still gets a 0.5 mm Facing by default.
-    - A Facing made before a turn keeps its depth, and may then cut into a part. Built:
-      only a new Facing takes its depth from how the material lies.
+    - A Facing made before a turn keeps its depth, and may then cut into a part, which is
+      warned of. Only a new Facing takes its depth from how the material lies.
     - In a list with a slant, material left is said from more than two cells: up to
       0.24 mm on a 0.12 mm cell goes unsaid. Built so.
     - The least cut into a part said is 0.05 mm, the project's smallest difference; one
@@ -224,9 +224,13 @@ Within a section the order is the order to take things in, where there is one.
 
 ### Cutting
 
-- **A warning for a Facing that cuts into a part**, wanted by the owner before a first
-  real part (2026-12-25). Today it is filed as drawn "as meant", with no warning. It is
-  work in the core.
+- **A Facing that cuts into a part, what is left.** Since 2026-12-26 it warns, on the bed
+  and on the 4th axis. Left:
+  - On the 4th axis the part's card can say "Side 1 · Cut into, by no step known" of what
+    a step cut on another side: the first side sees that cut too. The row of the side it
+    was cut on names the step. It is so of any step's cut, not only a Facing's.
+  - A rib thinner than a cell of the stock's picture may be cut without a word, as by any
+    step: one 0.1 mm wide was, one 0.2 mm wide was said.
 - **A part's shapes left stale, what is left.** Fit stock to shapes, and undo or redo
   across a change of the stock's thickness, carry a part's shapes since 2026-12-23. Left:
   - A project saved while stale keeps its shapes, and is neither warned of nor refused;
@@ -306,8 +310,9 @@ Recorded as limits, and not planned:
 
 The plan is [design/3d-plan.md](design/3d-plan.md), which says what in it is agreed and
 what is only proposed; its checklist is where its progress is kept. Stages 0 to 5 are
-built, and so is stage 8, holder and Z travel, stage 6 for the ball end mill alone, and
-stage 7, finishing to the model with a ball end mill, for material held on the bed.
+built, and so is stage 8, the holder (the check of the travel in Z that came with it went on
+2026-12-26), stage 6 for the ball end mill alone, and stage 7, finishing to the model with a
+ball end mill, for material held on the bed.
 In the order proposed:
 
 - **A pocket held to slopes whose build does not end.** The test slot turned 60°, a 6 mm
@@ -397,21 +402,27 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
 - **A bar on the 4th axis with no height measured, what is left.** Built 2026-12-26
   ([design/axis-height-plan.md](design/axis-height-plan.md)): no height of the axis is
   typed or checked.
-  - The line under "Collet over the bed" in the settings still says that files are not
-    checked against the travel in Z until it is set. A file on the 4th axis is not checked
-    against it, set or not. A change of the screen, asked of the owner on 2026-12-26:
-    "Only files on the bed are checked against the travel in Z, and only once this is
-    set." was proposed. Two more texts of that page read as true of every file: its head
-    ("Every file is checked against these limits") and the line under "Travel" ("A file
-    whose moves span more is refused"), where a file on the axis is held in X and Y only.
-  - The owner has not answered the mockup of the settings card and of the line before a
-    run about Soft Limits: the wording is theirs to change.
+  - The owner has not answered the mockup of the 4th axis's settings card and of the line
+    before a run about Soft Limits: the wording is theirs to change.
   - That line says the machine "then stops before a height it cannot reach": read in the
     firmware's code, not tried.
   - Soft Limits is on in the owner's Controller (the owner, 2026-12-26). Not tried on the
     machine: that the limit stops a bit too long or too short, the new order of the moves,
     and what stands behind the module at the height of travel. No try in air of the new
     order is needed, by the owner's word of 2026-12-26.
+- **A bar's stock is the material between the jaws** (the owner, 2026-12-26). Today the
+  bar's panel asks "Material between the chucks", jaw tip to jaw tip, and the drawing's
+  panel shows a longer "Length (X)" that counts what the jaws hold as well (150 mm and
+  176.8 mm of one bar), so it is unclear where the stock starts. Wanted: one length, the
+  material between the jaws, the same in both places, with the stock starting at a jaw's
+  tip; what the jaws hold is no longer counted or kept. A mockup first. It takes in the
+  clean-up of the three numbers the saved project holds for a bar's length (below, under
+  slice 6). Not started; it touches what slice 8b builds on, so it is built after 8b is
+  on main.
+- **The clearances of a bar shown in 3D** (the owner, 2026-12-26): a layer over the 3D
+  view that shows where a part can safely lie and be cut, between what holds the bar and
+  what no tool reaches. Switched on and off, in the view and while editing alike. A
+  mockup first. Not started.
 - **Slice 6, the 4th axis locked at any angle, on main: what is left.**
   Designed 2026-12-22, when the owner made it the priority, in the plan's "Slice 6, as designed", which begins with a brief for
   a builder; the choices of the design are made and are there, and the page's mockup is
@@ -993,6 +1004,9 @@ Looked at, and left for the reason given. None is waiting to be built.
     shipped (read, not tried), so a file asks for Soft Limits to be switched on.
   - Nothing asks whether the bar or a chuck's jaws clear the bed as they turn, nor whether
     the bar fits under the spindle. A bar wider than the widest is still warned of.
+  - A file on the bed is not held against the machine's travel in Z either: Soft Limits alone
+    stops it, not tried on the machine. With the collet's width empty, nothing is checked of
+    the grip or of the cutting edges on the bed.
 - **A cut while the bar turns** (8a and 8b):
   - After a turning cut off the axis, or through a short part of a turn, later flat views
     read fuller than the truth, by up to 10 mm (a tool at Y 5, the view at 90 degrees):

@@ -24,7 +24,7 @@ pub const COLLET_HEIGHT: f64 = 20.0;
 /// has it, and the Carvera Air's where it is not typed.
 ///
 /// For the 4th axis alone. On the bed a collet that is not typed is not known:
-/// no stick-out is worked out from it there
+/// no stick-out is worked out there
 /// ([`crate::project::Machine::holding_known`]).
 pub fn collet(machine: &Machine) -> [f64; 2] {
     [machine.holder_diameter.unwrap_or(COLLET_DIAMETER), machine.holder_height.unwrap_or(COLLET_HEIGHT)]

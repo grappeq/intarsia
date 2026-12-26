@@ -63,6 +63,9 @@ const SAID_CHECKS: [string, string][] = [
   // A step tied to the model that cuts into a part, found as the stock is taken through the list (crates/inlay-core/src/timeline.rs, slice 4.2).
   ['Cuts into the part "block.step": up to 4 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm².', "Cut into the part"],
   ['Cuts into the part "bracket "B".step": up to 0.07 mm deep, the deepest at X 2 Y 0.1 mm, over about 0.01 mm².', "Cut into the part"],
+  // A Facing that cuts into a part, with the depth that stays clear of it, and at a slant without.
+  ['Cuts into the part "Block": up to 1 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm². A depth of 6 mm stays clear of it.', "Cut into the part"],
+  ['Cuts into the part "Block": up to 1 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm².', "Cut into the part"],
 ];
 
 const SAID_NOTES: [string, string][] = [

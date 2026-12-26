@@ -20,6 +20,7 @@ mod edge_room;
 mod edge_unchecked;
 mod edge_webs;
 mod edges;
+mod facing_into;
 mod joins;
 mod mirror;
 mod reach;

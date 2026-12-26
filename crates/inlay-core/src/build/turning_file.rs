@@ -116,7 +116,7 @@ impl<'a> Turned<'a> {
         let places = crate::axis::Places::of(lying, self.size).map_err(|why| vec![why])?;
         let frames = on.frames(&program.moves);
         let name = part_name(Part::Pocket, &step.task);
-        let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, &project.machine, name, &frames, thickness, false, places.as_ref())?;
+        let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, &project.machine, name, &frames, false, places.as_ref())?;
         let mut before = side.before(false);
         before.extend(made.before);
         before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
@@ -149,7 +149,6 @@ impl<'a> Turned<'a> {
             slowest: made.slowest.map(|slowest| slowest.share),
             means: made.means,
             stick_out,
-            thick_from: Vec::new(),
             on_axis,
             left_between: Vec::new(),
             machine: project.machine.clone(),
