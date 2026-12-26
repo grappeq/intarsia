@@ -20,12 +20,12 @@ fn two(far: Far, steps: Vec<Step>) -> Scene {
 }
 
 /// With its drawn shape 0 from `from` to `to` along the bar.
-fn drawn(mut scene: Scene, from: f64, to: f64) -> Scene {
+pub(super) fn drawn(mut scene: Scene, from: f64, to: f64) -> Scene {
     scene.p.design.as_mut().unwrap().regions[0].outer = vec![[from, 4.0], [to, 5.0], [to, 9.5], [from, 10.0]];
     scene
 }
 
-fn of(scene: &Scene, id: &str) -> Result<Vec<String>, Vec<String>> {
+pub(super) fn of(scene: &Scene, id: &str) -> Result<Vec<String>, Vec<String>> {
     build_listed(&scene.p, id, Part::Pocket, None, None, &scene.parts).map(|built| built.warnings)
 }
 
@@ -49,7 +49,7 @@ fn with_a_hole(mut scene: Scene, x: f64) -> Scene {
     scene
 }
 
-const ON_A_NECK: &str = "\"off\" above leaves only a neck to drive the bar past its slot, and this step cuts there: move this step above it.";
+pub(super) const ON_A_NECK: &str = "\"off\" above leaves only a neck to drive the bar past its slot, and this step cuts there: move this step above it.";
 const IN_TWO: &str = "\"off\" above cuts the bar in two, and nothing is cut after that: move this step above it.";
 
 /// Right through, the piece past the slot is loose: nothing is cut any more, the part
@@ -235,11 +235,11 @@ fn a_long_point_inside_the_neck_is_said() {
     assert_eq!(covers(&file.warnings), ["The neck of 2 mm covers the part from 18.1 to 20 mm: up to 1 mm stays on it. Leave a thinner neck."]);
 }
 
-fn sticks(scene: &Scene, id: &str) -> Vec<String> {
+pub(super) fn sticks(scene: &Scene, id: &str) -> Vec<String> {
     of(scene, id).unwrap().into_iter().filter(|line| line.contains(" sticks out ")).collect()
 }
 
-fn out(of: &str, by: &str, thick: &str) -> String {
+pub(super) fn out(of: &str, by: &str, thick: &str) -> String {
     format!("{of} sticks out {by} mm past where it is {thick} mm thick, with its far end free: over 5 times as far. It may bend away from the mill. Hold the bar's far end.")
 }
 
@@ -341,14 +341,14 @@ fn no_travel_nor_unwinding_goes_below_the_bar() {
     }
 }
 
-const INTO_A_NECK: &str = "\"off\" above leaves only a neck to drive the bar past its slot, and this step cuts into it: move this step above it.";
+pub(super) const INTO_A_NECK: &str = "\"off\" above leaves only a neck to drive the bar past its slot, and this step cuts into it: move this step above it.";
 
-fn hole_of(depth: f64) -> Step {
+pub(super) fn hole_of(depth: f64) -> Step {
     step("x", vec![0], Task::Drill { depth: Some(depth), depth_of: DrillDepth::Point, start_depth: 0.0, pause: 0, tool_id: Some("t-drill".into()) })
 }
 
 /// A round hole of 3 drawn at a place.
-fn holed_at(mut scene: Scene, at: [f64; 2]) -> Scene {
+pub(super) fn holed_at(mut scene: Scene, at: [f64; 2]) -> Scene {
     scene.p.design.as_mut().unwrap().regions[0].outer = drawn_circle(0, at, 3.0).outer;
     scene
 }
@@ -404,11 +404,11 @@ fn a_flat_at_a_slant_over_the_slot_is_asked_of_the_neck() {
     assert_eq!(of_neck(9.0), Err(vec![INTO_A_NECK.to_string()]));
 }
 
-fn of_necks(scene: &Scene) -> Vec<String> {
+pub(super) fn of_necks(scene: &Scene) -> Vec<String> {
     of(scene, "x").unwrap().into_iter().filter(|line| line.contains("drives the bar")).collect()
 }
 
-fn cuts(how: &str, name: &str, neck: &str) -> String {
+pub(super) fn cuts(how: &str, name: &str, neck: &str) -> String {
     let there = if how == "into" { "past it" } else { "there" };
     format!("This step cuts {how} the neck that \"{name}\" above leaves, {neck} mm thick at 35 mm from the bar's end in the chuck: only that neck drives the bar {there}. Move this step above it.")
 }
@@ -669,8 +669,8 @@ fn a_step_is_kept_by_all_of_the_profile_above_it() {
     assert_ne!(crate::turn::key(&scene.p, 1), was);
 }
 
-/// A profile is built with the parts asked for it and no others: its own and those of the
-/// list's other profiles.
+/// A profile is built with the parts asked for it and no others: its own and those that
+/// the steps above it turn.
 #[test]
 fn a_profile_asks_for_the_parts_of_the_others() {
     let thin = turned(&[[0.0, 5.0], [2.0, 5.0], [2.0, 1.5], [12.0, 1.5], [12.0, 5.0], [15.0, 5.0]], 48);
@@ -678,7 +678,7 @@ fn a_profile_asks_for_the_parts_of_the_others() {
     let scene = Scene::bar_of(BarShape::Round, Far::Free, [48.0, 14.0]).with(&part(2.0), 10.5, [0.0; 2]).with(&thin, 16.0, [0.0; 2]).with(&part(6.0), 41.0, [0.0; 2])
         .steps(vec![lathe("above", |task| (task.model, task.to) = (2, Some(13.0))), lathe("x", |task| task.model = 3), Step { suppressed: true, ..part_off("off", |task| task.model = 3) }]);
     let asked = [0, 1, 2].map(|i| crate::parts::wanted_by(&scene.p, &scene.p.steps[i]));
-    assert_eq!(asked, [vec![2, 3], vec![3, 2], vec![3]]);
+    assert_eq!(asked, [vec![2], vec![3, 2], vec![3, 2]]);
     let wanted = crate::parts::wanted(&scene.p);
     assert_eq!(wanted, [2, 3]);
     let whole = sticks(&scene, "x");

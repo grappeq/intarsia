@@ -615,7 +615,7 @@ pub fn build_listed(
     // A step that turns the bar in its cuts is built from the bar as it first
     // lies, whatever angle it begins at.
     if project.steps[index].task.cuts_while_turning() {
-        return turning_tasks::build(project, index, part, parts).and_then(|built| driven::checked(project, index, built));
+        return turning_tasks::build(project, index, part, parts).and_then(|built| driven::checked(project, index, built, parts));
     }
     // Locating holes are built by the builders there are: see `crate::locate`.
     if let Task::Locate(locate) = &project.steps[index].task {
@@ -626,6 +626,7 @@ pub fn build_listed(
     // the material first lay, or it says they cannot.
     let given = crate::turn::tabs::as_first_laid(project, index, part);
     let lying = crate::turn::as_it_lies(project, index);
+    let as_first_laid = parts;
     let parts = crate::turn::place::parts_at(project, index, parts);
     // What the earlier sides cleared, for a piece to run out into.
     let _list = other_sides::in_the_list(project, index);
@@ -645,7 +646,7 @@ pub fn build_listed(
     }
     built.warnings.extend(crate::turn::hangs_out::warnings(project, index));
     built.warnings.extend(crate::axis::warnings_of_the_bar(project));
-    driven::checked(project, index, given.said(built, &laid))
+    driven::checked(project, index, given.said(built, &laid), as_first_laid)
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the
@@ -701,7 +702,7 @@ pub(crate) fn build_lying(
     }
     // A pocket that clears down to the part needs each part whose outline
     // it holds: without it, it is refused, never cut as its flat levels.
-    let wanted = crate::parts::wanted_by(project, step);
+    let wanted = crate::parts::cut_from(project, step);
     if !wanted.is_empty() {
         let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
         let missing: Vec<String> = models
@@ -1436,7 +1437,7 @@ pub(crate) fn build_lying(
         before.extend(exact_board_before(project, width, height, blank));
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
-    let before = crate::axis::before_run_first(crate::axis::true_of_the_bar(project, before));
+    let before = crate::axis::before_run_of(&gcode, crate::axis::true_of_the_bar(project, before));
 
     let built = Built {
         part,
@@ -1644,9 +1645,10 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
         moves: frames.as_written(&program.moves),
         ..program.clone()
     });
+    let (gcode, asked) = crate::axis::with_firmware(gcode);
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
-    let header = 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
+    let header = asked + 1 + program.tools.len() + usize::from(program.origin.is_some()) + program.side.len();
     let gcode = crate::stick_out::with_header_lines(gcode, frames.on_axis() || machine.holding_known(), &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A

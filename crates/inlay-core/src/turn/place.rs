@@ -377,7 +377,7 @@ pub fn parts_as_lying(parts: &Parts, models: &[PlacedModel], lie: Lie, size: [f6
 }
 
 /// The parts at hand for a build of step `index` of `project`: those the
-/// step works from the triangles of ([`crate::parts::wanted_by`]) as the
+/// step's cuts are made from ([`crate::parts::cut_from`]) as the
 /// material lies there ([`parts_as_lying`]); `parts` itself for a step that
 /// wants none, and as the material first lay. None at a slant, where a step
 /// that works from them is refused ([`super::at_slant::refusal`]): a part is
@@ -386,7 +386,7 @@ pub(crate) fn parts_at<'p>(project: &Project, index: usize, parts: &'p Parts) ->
     let Some(lie) = super::lyings(project).get(index).copied().unwrap_or(super::Lying::FIRST).lie() else {
         return Cow::Owned(Parts::none());
     };
-    let wanted = project.steps.get(index).map(|step| crate::parts::wanted_by(project, step)).unwrap_or_default();
+    let wanted = project.steps.get(index).map(|step| crate::parts::cut_from(project, step)).unwrap_or_default();
     match project.design.as_ref() {
         Some(design) if !wanted.is_empty() && lie != Lie::FIRST => {
             let models: Vec<PlacedModel> = design.models.iter().filter(|m| wanted.contains(&m.id)).cloned().collect();

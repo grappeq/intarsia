@@ -39,10 +39,17 @@ pub const SPINDLE_AT_BACK: &str = "Have the spindle at the back, behind the modu
 /// Before a run: why, and what the file's own first move asks.
 pub const STRAIGHT_BACK: &str = "From elsewhere those go in a slant, and the file first goes straight back: clear only from beside the bar out of the jaws.";
 
+/// Before a run of a file that calls the angle of a wound bar back within one turn
+/// ([`crate::gcode::CALL_BACK`]): what the machine has to run for it.
+pub const NEWER_FIRMWARE: &str = "Have the community firmware 2.2.0c or later on the machine: an older one takes the turns of this file otherwise.";
+
 /// What is to be done before any file on the axis is run, in its order: where
 /// the spindle is to be comes last, since all of the others may move it. Of a
 /// round bar [`SET_A0_ROUND`] stands for [`SET_A0`].
 pub const BEFORE_RUN: [&str; 7] = [TICK_Z_PROBE, SOFT_LIMITS, TYPE_ORIGIN, CLEAR_LEVELLING, SET_A0, SPINDLE_AT_BACK, STRAIGHT_BACK];
+
+/// The line of the header that those stand under.
+const IN_THIS_ORDER: &str = "Before a run, in this order";
 
 /// Why there is no file of steps that find nothing to cut: it would hold no
 /// A, and the Controller would run it as a flat job and probe Z on the bar.
@@ -65,7 +72,7 @@ pub(crate) fn is_first_cut(project: &Project, index: usize) -> bool {
 
 /// Whether `line` is one of those of [`before_run`].
 pub(crate) fn is_before_run(line: &str) -> bool {
-    line == KEEP_A0 || line == SET_A0_ROUND || BEFORE_RUN.contains(&line)
+    line == KEEP_A0 || line == SET_A0_ROUND || line == NEWER_FIRMWARE || BEFORE_RUN.contains(&line)
 }
 
 /// `lines` with those of [`before_run`] put first, all else in its order.
@@ -74,6 +81,37 @@ pub(crate) fn before_run_first(lines: Vec<String>) -> Vec<String> {
     let (mut first, rest): (Vec<String>, Vec<String>) = lines.into_iter().partition(|line| is_before_run(line));
     first.extend(rest);
     first
+}
+
+/// What is to be done before the file `gcode` is run, of `lines`: [`before_run_first`],
+/// and before all of them [`NEWER_FIRMWARE`] where the text itself asks it.
+pub(crate) fn before_run_of(gcode: &str, lines: Vec<String>) -> Vec<String> {
+    let mut lines = before_run_first(lines);
+    if needs_firmware(gcode) {
+        lines.insert(0, NEWER_FIRMWARE.to_string());
+    }
+    lines
+}
+
+/// Whether a line of the file asks for [`NEWER_FIRMWARE`].
+fn needs_firmware(gcode: &str) -> bool {
+    gcode.lines().any(crate::gcode::call_back_line)
+}
+
+/// The file `gcode` with [`NEWER_FIRMWARE`] in its header, first of what is to be done
+/// before a run, where a line of it asks that; and by how many lines the header grew.
+pub(crate) fn with_firmware(gcode: String) -> (String, usize) {
+    if !needs_firmware(&gcode) {
+        return (gcode, 0);
+    }
+    let heading = crate::post::carvera::comment_line(IN_THIS_ORDER);
+    let under = gcode.lines().position(|line| line == heading).map(|at| at + 1);
+    // Every header on the axis has the heading: without it, where the header ends.
+    let at = under.or_else(|| gcode.lines().position(|line| !line.starts_with('('))).unwrap_or(0);
+    let mut lines: Vec<&str> = gcode.lines().collect();
+    let line = crate::post::carvera::comment_line(NEWER_FIRMWARE);
+    lines.insert(at, &line);
+    (lines.join("\n") + "\n", 1)
 }
 
 /// How every line begins that asks for a spoilboard under the stock, of
@@ -115,7 +153,7 @@ pub(crate) fn header(project: &Project, places: &[usize]) -> Vec<String> {
     ];
     lines.extend(of_the_bar(bar, crate::views::size_of(project), far_end::in_two_chucks(project)));
     lines.extend(of_the_sides(project, places));
-    lines.push("Before a run, in this order".to_string());
+    lines.push(IN_THIS_ORDER.to_string());
     lines.extend(before_run(project, places));
     lines
 }

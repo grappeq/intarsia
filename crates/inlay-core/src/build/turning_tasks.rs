@@ -11,7 +11,8 @@
 //!   right through. What else a step above leaves of what drives the bar is asked
 //!   of the step's file ([`super::driven`]).
 //! - **The rest** is asked where the step is built ([`build`]), with the part's
-//!   triangles at hand ([`crate::parts::wanted_by`]).
+//!   triangles at hand, and those of the parts that the steps above it turn
+//!   ([`crate::parts::wanted_by`]).
 //!
 //! Their moves are made in [`lathe`] and [`part_off`]. Their part is asked for as the bar first lies, at whatever angle the
 //! step begins: turned all the way round, the angle is of no account.
@@ -146,6 +147,20 @@ impl Task {
     }
 }
 
+impl Project {
+    /// The parts of the steps above step `index` that turn the bar in their cuts, those
+    /// suppressed left out: by id, each once, in the order of the list.
+    pub(crate) fn turned_above(&self, index: usize) -> Vec<u32> {
+        let mut ids: Vec<u32> = Vec::new();
+        for id in self.steps[..index].iter().filter(|step| !self.is_suppressed(step)).filter_map(|step| step.task.turned_part()) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+}
+
 /// What refuses either kind of step with the stock on the bed.
 pub const NEEDS_THE_AXIS: &str = "This step turns the bar as it cuts, and the stock is held on the bed: hold it on the 4th axis.";
 /// What refuses either kind whose part is not in the drawing.
@@ -213,7 +228,7 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) 
     let part = OnTheAxis::of(project, model.triangles()).ok_or_else(|| vec![parts.why_not(placed)])?;
     match task {
         Task::Lathe(task) => lathe::built(project, index, task, placed, &part, parts),
-        Task::PartOff(task) => part_off::built(project, index, task, placed, &part),
+        Task::PartOff(task) => part_off::built(project, index, task, placed, &part, parts),
         _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
     }
 }

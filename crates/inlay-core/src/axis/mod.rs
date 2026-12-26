@@ -105,8 +105,8 @@ pub use reach_bounds::BoundBy;
 pub use refused::{refusal, takes, validate};
 pub use refused::{BY_HAND_ON_AXIS, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
-pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NOTHING_TO_RUN, SET_A0, SET_A0_ROUND, SOFT_LIMITS, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
-pub(crate) use words::{before_run, before_run_first, header, is_before_run, is_first_cut, true_of_the_bar};
+pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NEWER_FIRMWARE, NOTHING_TO_RUN, SET_A0, SET_A0_ROUND, SOFT_LIMITS, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
+pub(crate) use words::{before_run, before_run_first, before_run_of, header, is_before_run, is_first_cut, true_of_the_bar, with_firmware};
 #[cfg(test)]
 pub(crate) use words::SPOILBOARD;
 

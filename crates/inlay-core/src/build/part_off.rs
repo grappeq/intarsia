@@ -3,11 +3,12 @@
 
 use serde::Serialize;
 
-use super::lathe::{bar_ends, hundredth, parting, slowest_said, standing, standing_said, sticks_out, Profile};
+use super::lathe::{AtHand, bar_ends, hundredth, parting, slowest_said, standing, standing_said, sticks_out, Profile};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::axis::{far_end_held, too_near_an_end};
+use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
 use crate::toolpath::ProgramTool;
 
@@ -94,9 +95,10 @@ fn checked(project: &Project, profiles: &[Profile], task: &PartOff, placed: &Pla
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
-/// cut.
-pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel, part: &OnTheAxis) -> Result<Built, Vec<String>> {
-    let profiles = standing(project, index, &|id| (id == placed.id).then_some(part));
+/// cut. `parts` holds those of the steps above it.
+pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
+    let others = AtHand::above(project, index, parts, Some(placed.id));
+    let profiles = standing(project, index, &|id| if id == placed.id { Some(part) } else { others.get(id) });
     let mut warnings = checked(project, &profiles, task, placed, part)?;
     let turned = Turned::of(project, index)?;
     let (mills, said, mut notes) = turned.mills(task.tool_id.as_slice())?;

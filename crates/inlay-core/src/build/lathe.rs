@@ -11,7 +11,7 @@ mod rough;
 mod standing;
 
 pub use self::standing::LeftStanding;
-pub(super) use self::above::{bar_ends, far_necks, standing, FarNeck, Profile};
+pub(super) use self::above::{bar_ends, far_necks, standing, AtHand, FarNeck, Profile};
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;
@@ -105,7 +105,7 @@ fn at_the_end(to: f64, end: f64) -> bool {
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
-/// cut. `parts` holds those of the profiles above it.
+/// cut. `parts` holds those of the steps above it.
 pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
     let mut warnings = checked(project, task, placed, part)?;
     let stretch = stretch(task, part.ends).map_err(|why| vec![why])?;
@@ -165,8 +165,8 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     left_standing.extend(covered(project, index, task, part).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
     left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
     warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
-    let others: Vec<(u32, OnTheAxis)> = project.design.iter().flat_map(|design| &design.models).filter(|other| other.id != placed.id).filter_map(|other| Some((other.id, OnTheAxis::of(project, parts.of(other)?.triangles())?))).collect();
-    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.iter().find(|(other, _)| *other == id).map(|(_, part)| part) };
+    let others = AtHand::above(project, index, parts, Some(placed.id));
+    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
     let profiles = standing(project, index, &at_hand);
     let mut lefts = above::left_by(project, &profiles, &at_hand, turned.sweeps());
     lefts.push(left);

@@ -15,12 +15,16 @@
 //! What a cut takes is what the tool sweeps from its underside up, as wide as it is at
 //! each height: a V bit counts with its flank and not with its full width. The bar past
 //! a neck is taken as wide as it was, for how far it was turned down is not known here.
+//!
+//! Where the slot and the neck are is told from the triangles of the parts that the steps
+//! above turn, with which every step below them is built ([`crate::parts::wanted_by`]).
 
-use super::lathe::{far_necks, hundredth, FarNeck};
+use super::lathe::{far_necks, hundredth, AtHand, FarNeck};
 use super::part_off::SLOT;
-use super::turning_tasks::{part_of, PartOff, SAME_PLACE};
+use super::turning_tasks::{part_of, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::gcode::Segment;
+use crate::parts::Parts;
 use crate::project::{Project, Task};
 
 /// How high a slice of a tapered tool is, mm: it counts as wide as at its top.
@@ -29,17 +33,19 @@ const SLICE: f64 = 0.02;
 const FOUND: f64 = 0.001;
 
 /// The file `built` of step `index`, with what is to be said of it, or why it is not
-/// given.
-pub(super) fn checked(project: &Project, index: usize, mut built: Built) -> Result<Built, Vec<String>> {
+/// given. `parts` holds the parts as the bar first lies.
+pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: &Parts) -> Result<Built, Vec<String>> {
     let above = || project.steps[..index].iter().filter(|above| !project.is_suppressed(above));
     if !above().any(|above| above.task.cuts_while_turning()) {
         return Ok(built);
     }
+    let hand = AtHand::above(project, index, parts, None);
+    let at_hand = |id: u32| hand.get(id);
     let sweeps = crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps());
     let cuts = Cuts { axis: [built.stock.height / 2.0, -built.stock.thickness / 2.0], built: &built };
     for above in above() {
         let Task::PartOff(off) = &above.task else { continue };
-        let Some([from, low]) = slot(project, off) else { continue };
+        let Some([from, low]) = slot(project, off, &at_hand) else { continue };
         let there = if cuts.come_into([low, f64::INFINITY], sweeps) {
             "cuts there"
         } else if cuts.come_into([from, low], off.neck / 2.0) {
@@ -54,7 +60,7 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built) -> Resu
         Task::Lathe(lathe) => Some(lathe.model),
         _ => None,
     };
-    let mut necks: Vec<FarNeck> = far_necks(project, index).into_iter().filter(|neck| Some(neck.model) != own).collect();
+    let mut necks: Vec<FarNeck> = far_necks(project, index, &at_hand).into_iter().filter(|neck| Some(neck.model) != own).collect();
     let mut said = Vec::new();
     while let Some(first) = necks.first() {
         let model = first.model;
@@ -83,10 +89,11 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built) -> Resu
 }
 
 /// From where to where along the bar the slot of a parting off is; None of one whose
-/// part is not in the drawing. Said without the part's triangles: of a part turned off
-/// the square by the box round it.
-pub(super) fn slot(project: &Project, off: &PartOff) -> Option<[f64; 2]> {
-    let low = part_of(project, off.model)?.bounds()[0];
+/// part is not in the drawing. By the box round the part where `at_hand` does not give
+/// it: no part begins before that, so no cut past the slot is left out.
+pub(super) fn slot<'p>(project: &Project, off: &PartOff, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<[f64; 2]> {
+    let placed = part_of(project, off.model)?;
+    let low = at_hand(placed.id).map_or_else(|| placed.bounds()[0], |part| part.ends[0]);
     let mill = project.tools.iter().find(|tool| Some(&tool.id) == off.tool_id.as_ref());
     Some([low - SLOT * mill.map_or(0.0, |mill| mill.diameter), low])
 }

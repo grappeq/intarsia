@@ -1114,7 +1114,7 @@ fn preview_part_now(
         })
         .flatten();
     if standing.is_some() {
-        return build::preview_with(&project, step_id, part, standing)
+        return build::preview_standing(&project, step_id, part, standing, &parts)
             .map(|preview| PocketPreview {
                 preview: Rc::new(preview),
                 gate,

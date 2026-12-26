@@ -369,7 +369,7 @@ pub fn join_at(
         }
     }
     before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
-    let before = crate::axis::before_run_first(before);
+    let before = crate::axis::before_run_of(&gcode, before);
     let pocket: Vec<Region> = parts.iter().flat_map(|(_, b)| b.pocket.clone()).collect();
     let built = Built {
         part: Part::Pocket,
@@ -452,6 +452,12 @@ pub fn preview_with(
 /// them.
 pub fn preview_given(project: &Project, step_id: &str, part: Part, parts: &Parts) -> Result<Preview, Vec<String>> {
     Ok(simulated(build_given(project, step_id, part, None, None, parts)?))
+}
+
+/// [`preview_with`] and [`preview_given`] at once: with the height the list gives a
+/// facing, and the placed parts at hand.
+pub fn preview_standing(project: &Project, step_id: &str, part: Part, standing: Option<f64>, parts: &Parts) -> Result<Preview, Vec<String>> {
+    Ok(simulated(build_given(project, step_id, part, standing, None, parts)?))
 }
 
 /// Builds one file that runs several steps on the stock, and simulates it.

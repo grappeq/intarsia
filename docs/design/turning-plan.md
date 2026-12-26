@@ -184,8 +184,8 @@ within one turn of 0, and goes straight to each. Both cannot stay.
   turns. The reader takes that line and no other `G92`, and reckons the same.
 - **The post writes it by itself** at the end of a stretch of cuts wherever the angle stands
   further than one turn from 0, so that no turn after it unwinds.
-- **Not built: the firmware it needs**, as a line of the header and of the page's export,
-  with the lines of slice 6. It is owed before a step makes such a file.
+- **The firmware it needs** is said by every file with that line in it: see "The firmware line
+  as built".
 - **If the machine does otherwise**, the other way is at hand with no change to the
   move list: the post leaves the line out and the file turns back, slowly.
 
@@ -467,7 +467,7 @@ the page.**
 - Which way the bar turns against the cutter (climb or not), and how fast.
 - What is left over the part, said to the user.
 - The call of `give_round` and `round_key` where the page gives a part's maps.
-- The line that says which firmware `G92.4 A0 S0` needs.
+- The line that says which firmware `G92.4 A0 S0` needs. Built since.
 
 **To 8c (a cut along a helix):**
 
@@ -779,7 +779,7 @@ part takes more than an hour and a quarter**, and nearly all of it is the axis's
 | `give_round`, `round_key` | **Taken.** Called in `inlay-wasm` where the page gives a part's maps, beside the maps for the edges; the key is among those a part wants in a list laid from the axis |
 | A turning step whose part lines are not at hand, marked | **Taken**, as `notCheckedRound` on the step's line for that part, so that an agent is not told that it took nothing |
 | The part's card for a turned cut | **Taken, after its mockup**: "Cut into while the bar turned", with the step, how deep, where along and round. Not "by no step known" |
-| The firmware line | **Taken**: a file with `G92.4 A0 S0` in it says in its header and before a run that it needs the community firmware 2.2.0c or later. Read from the file's text. The owner's 2.3.1c is later |
+| The firmware line | **Taken**: a file with `G92.4 A0 S0` in it says in its header and before a run that it needs the community firmware 2.2.0c or later. Read from the file's text. The owner's 2.3.1c is later. **Done**: see "The firmware line as built" |
 | The round stock in 3D | **Taken, after its mockup** |
 | Material left over the part, seen round | **Taken**: beside what the mills cannot reach, by the round stock less the part's lines. Under a flat of the part it is not a fault, and is said as left for other steps |
 | Stick-out and `in_the_bar` | **Done in 8b-5b**: tested, and nothing was wrong with either. See "The checks of a bar cut through as built" |
@@ -1011,8 +1011,24 @@ sticks out (`build/lathe/above.rs`).
   top. Past the slot the bar is taken as wide as it was: how far it was turned down is not counted.
 - **A refused profile turned nothing**: no neck, no stem, and the bar past its part still stands.
   Whether one gives a file is asked in one place (`build/lathe/above.rs`), without making its moves.
-  What only a part's triangles say, as that nothing of it is round, is known where they are at hand:
-  not to a parting off of another part, nor to a step that turns nothing.
+  What only a part's triangles say, as that nothing of it is round, refuses it here too.
+- **Where the bar was cut to is told from the triangles of the parts.** Every step that cuts is
+  built with the parts of the steps above it that turn the bar, whatever it does itself: a hole and
+  a facing too (`parts::wanted_by`). A part drawn off the square and set straight again ends short of
+  the box round its box, by 4.33 mm for one of 15 by 10 at 30 degrees. By that box its neck stood in
+  the wrong place, and with its length typed it had none. The slot, the neck, the stem and
+  where the bar ends are the part's own.
+- **The neck begins where the profile cuts it**: inside the part where that tapers thinner than the
+  neck, as `Built::means` has it.
+- **The page waits for those parts**: they are among what `buildPartsLacking` asks for of such a
+  step, and a file kept is kept by which of them were at hand and by where they lie.
+- **With a part truly not at hand** (its file is not brought, or there is no room for it) the step
+  below is built all the same, and more is said: the neck is taken to begin at the first place where
+  the part may end, and the bar to end at the last. The step that turns the part is refused then.
+  How thin such a profile left the bar is not known, and is not said.
+- **Still by the box**: whether a drawn shape lies over a part that was parted off, and whether
+  another part is in the way of a mill. The box is never shorter than the part, so that refuses more
+  and never less.
 
 **What the page is given as built** (8b-6, the part of it done):
 
@@ -1036,8 +1052,17 @@ sticks out (`build/lathe/above.rs`).
 - **The gate** is tested on the core's own files: a profile, a parting off, and both with a flat at
   a slant between them, by step, by list, and saved alone, by twos and all together. Only the flat's
   own file is given.
-- **Left of 8b-6**: the round stock as numbers for 3D, the times in release and in the page, and the
-  firmware line, which waits on main.
+- **Left of 8b-6**: the round stock as numbers for 3D, and the times in release and in the page.
+
+**The firmware line as built** (`axis/words.rs`):
+
+- **Its words**: "Have the community firmware 2.2.0c or later on the machine: an older one takes the
+  turns of this file otherwise." It is `axis::NEWER_FIRMWARE`.
+- **Where**: in the header, first under "Before a run, in this order", and first of the lines before
+  a run. Once in a joined file, not once for each part.
+- **Which files**: each one whose own text has the line `G92.4 A0 S0`, be it of a step, joined, or of
+  a part of the list. A flat's own file in the same list does not have it.
+- Every other file is what it was, to the byte.
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.

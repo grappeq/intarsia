@@ -83,6 +83,8 @@ pub(super) struct Reaches {
     short: f64,
     /// As far as an edge goes past the part's held end: a slot for the neck.
     pub(super) slot: f64,
+    /// Whether the stretch goes to the part's far end.
+    pub(super) at_the_end: bool,
     /// Whether all the bar past the part is turned away.
     pub(super) free: bool,
     /// Why a mill does not fit in the stretch.
@@ -99,7 +101,7 @@ impl Reaches {
         let at_the_high = at_the_end(to, high_end);
         let held = far_end_held(project);
         let slot = high_end + task.allowance + SLOT * widest;
-        let mut out = Reaches { middles: Vec::new(), beside: false, short: f64::INFINITY, slot, free: at_the_high && !held, errors: Vec::new() };
+        let mut out = Reaches { middles: Vec::new(), beside: false, short: f64::INFINITY, slot, at_the_end: at_the_high, free: at_the_high && !held, errors: Vec::new() };
         for mill in mills {
             let radius = mill.diameter / 2.0;
             let walls = off_the_ends(project, mill).map_err(|why| vec![why])?;
@@ -151,7 +153,7 @@ impl Limits {
         let narrowest = mills.iter().map(|mill| mill.diameter).fold(f64::INFINITY, f64::min);
         let finished = [from.max(low_end), if at_the_high { high_end + narrowest / 2.0 } else { to }];
 
-        let Reaches { middles, beside, short, slot, free, mut errors } = Reaches::of(project, task, part.ends, [from, to], mills)?;
+        let Reaches { middles, beside, short, slot, free, mut errors, .. } = Reaches::of(project, task, part.ends, [from, to], mills)?;
         errors.extend(in_the_way(project, placed, &middles, mills, free));
         if !errors.is_empty() {
             return Err(errors);

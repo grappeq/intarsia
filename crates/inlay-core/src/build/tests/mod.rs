@@ -38,6 +38,8 @@ mod part_off;
 mod part_off_cut;
 mod cut_through;
 mod driven;
+mod parts_above;
+mod firmware;
 mod sheet;
 mod from_version_24;
 mod bar;
