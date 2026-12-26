@@ -130,6 +130,20 @@ impl super::Cache {
         (&mut kept.problems, &mut kept.leasts)
     }
 
+    /// Changes the file kept of the step called `name` into one that says no angle of the
+    /// 4th axis, as a file made wrong would be, and takes what every step came to out: the
+    /// list then runs with it as it is, and the step cuts nothing.
+    pub(crate) fn no_angle_said(&mut self, name: &str) {
+        let mut changed = 0;
+        for built in self.builds.values_mut().filter_map(|built| Rc::make_mut(built).as_mut().ok()).filter(|built| built.program.name.ends_with(&format!(" - {name}"))) {
+            built.program.moves.retain(|m| !matches!(m, crate::toolpath::Move::Turn { .. }));
+            (built.interpreted.turns, built.interpreted.turning, built.interpreted.called_back) = Default::default();
+            changed += 1;
+        }
+        assert_eq!(changed, 1, "{:?}", self.builds.values().map(|built| built.as_ref().as_ref().map(|built| &built.program.name)).collect::<Vec<_>>());
+        self.outcomes.clear();
+    }
+
     /// How many files of steps are kept.
     pub(crate) fn files_kept(&self) -> usize {
         self.builds.len()

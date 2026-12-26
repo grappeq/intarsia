@@ -1,6 +1,7 @@
 //! What a lathe profile whose file is not to be run, as only the simulation finds, leaves to
-//! the steps below it, besides that they were checked as if it had been (`checked_as_if_cut`): the same as one that gives no file (`refused_by_moves`). In the list,
-//! in the files saved from it and in a step shown by itself. The rules are in
+//! the steps below it, besides that they were checked as if it had been
+//! (`checked_as_if_cut`): the same as one that gives no file (`refused_by_moves`). In the
+//! list, in the files saved from it and in a step shown by itself. The rules are in
 //! `timeline/not_run.rs`.
 
 use super::super::lathe::file_given::MADE_TO_ASK;

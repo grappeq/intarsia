@@ -129,6 +129,31 @@ fn each_step_names_all_above_it_that_are_not_to_be_run() {
     assert_eq!(as_if(&file(&t).warnings), [""; 0]);
 }
 
+/// A profile that the list made and could not cut, for an internal error, took nothing off the
+/// stock: no step below it says it was checked as if it had, and the bar past the part still
+/// stands. In the list, in a file saved from it and in a step shown by itself.
+#[test]
+fn a_step_stopped_by_an_internal_error_is_not_taken_as_cut() {
+    let scene = held(-30.0, vec![with("turned", "t-endmill"), flat(), part_off("x", |_| ())]);
+    let mut cache = Cache::default();
+    let good = list(&scene, &mut cache);
+    let stands = |lines: &[String]| lines.iter().filter(|line| line.contains("The bar sticks out ")).count();
+    assert!(good.steps.iter().all(|went| went.errors.is_empty()) && good.snapshots[1] != good.snapshots[0]);
+    assert_eq!(stands(&warned(&good, 2)), 0);
+
+    cache.no_angle_said("turned");
+    let t = list(&scene, &mut cache);
+    assert!(t.steps[0].errors.len() == 1 && t.steps[0].errors[0].starts_with("Internal error: "), "{:?}", t.steps[0].errors);
+    assert!(t.steps[0].part.as_deref().unwrap().is_ok() && t.steps[0].segments.is_empty());
+    assert_eq!(t.snapshots[1], t.snapshots[0]);
+    assert!(t.files[0].built.is_none() && t.steps[1].errors.is_empty() && t.steps[2].errors.is_empty());
+    assert_eq!([1, 2].map(|index| as_if(&warned(&t, index)).len()), [0, 0]);
+    assert_eq!(stands(&warned(&t, 2)), 1, "{:?}", warned(&t, 2));
+    for built in [saved(&scene, &mut cache, &["x"]), shown(&scene, &mut cache, "x")] {
+        assert_eq!((as_if(&built.warnings).len(), stands(&built.warnings)), (0, 1), "{:?}", built.warnings);
+    }
+}
+
 /// A parting off cuts the stock too: a step nearer the chuck was checked with its slot there.
 #[test]
 fn a_step_below_a_parting_off_not_to_be_run_says_so() {
@@ -210,6 +235,38 @@ fn a_good_parting_off_says_once_what_its_neck_covers() {
     let said: Vec<&String> = file(&t).warnings.iter().filter(|line| line.contains("covers the part")).collect();
     assert_eq!(said, [&format!("x: {COVERS}")]);
     assert_eq!(necks(file(&t)).len(), 1);
+}
+
+/// Of two parts on a bar, each with a profile and a parting off: only the profile of the one
+/// whose parting off is refused, or not to be run, says what its neck covers.
+#[test]
+fn of_two_parts_the_one_not_parted_off_says_what_its_neck_covers() {
+    let part = turned(&barrel(), 90);
+    let profile = |id: &str, model: u32| lathe(id, |task| (task.model, task.neck, task.to) = (model, 8.0, (model == 1).then_some(15.0)));
+    let off = |id: &str, model: u32, tool: Option<&str>| part_off(id, |task| (task.model, task.tool_id) = (model, tool.map(String::from)));
+    let scene = |near: Option<&str>, far: Option<&str>| {
+        let bar = Scene::bar_of(BarShape::Round, Far::Free, [90.0, 14.0]).with(&part, 20.0, [0.0; 2]).with(&part, 55.0, [0.0; 2]);
+        bar.steps(vec![profile("near", 1), profile("far", 2), off("far off", 2, far), off("near off", 1, near)])
+    };
+    let said = |t: &Timeline| -> Vec<String> { file(t).warnings.iter().filter(|line| line.contains(" covers the part ")).map(|line| line.split(':').next().unwrap().to_string()).collect() };
+    let mill = Some("t-endmill");
+
+    let good = scene(mill, mill);
+    let mut cache = Cache::default();
+    let t = list(&good, &mut cache);
+    assert!(t.steps.iter().all(|went| went.errors.is_empty()), "{:?}", t.steps.iter().map(|went| &went.errors).collect::<Vec<_>>());
+    assert_eq!(said(&t), [""; 0]);
+    for (planted, name) in [(2, "far"), (3, "near")] {
+        let mut found = cache.clone();
+        plant(&good, &mut found, planted);
+        let t = list(&good, &mut found);
+        assert_eq!((said(&t), necks(file(&t)).len()), (vec![name.to_string()], 1), "{:?}", file(&t).warnings);
+    }
+    for (scene, name, refused) in [(scene(mill, None), "far", 2), (scene(None, mill), "near", 3)] {
+        let t = list(&scene, &mut Cache::default());
+        assert!(!t.steps[refused].errors.is_empty());
+        assert_eq!((said(&t), necks(file(&t)).len()), (vec![name.to_string()], 1), "{:?}", file(&t).warnings);
+    }
 }
 
 /// Two profiles of a part leave a neck each and one of them is refused for its moves: a cut
