@@ -88,6 +88,9 @@ pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
                 } else {
                     Why::Rough
                 };
+                // Where the ball does not come, no pass need be near where it
+                // would touch the place, and one beside it may still take most.
+                let most = if why == Why::Tight { most.min(swept.left_round(p)) } else { most };
                 match found.iter_mut().find(|l| l.why == why) {
                     Some(l) => {
                         l.area += each;

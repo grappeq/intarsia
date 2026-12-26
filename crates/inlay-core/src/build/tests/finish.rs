@@ -1,15 +1,20 @@
-//! What a step that finishes to the model is refused for, and that until its
-//! file is made nothing takes it as cut.
+//! What a step that finishes to the model is refused for, and what a list takes
+//! from one that is. The file it makes is in [`file`], what it makes of the
+//! stock it finds in [`stock`].
 
 use super::down_to_part::down_to_the_part::{down, down_placed, on_faces, to, two_hollows};
 use super::*;
-use crate::build::finish::{NOT_MADE_YET, NO_PART, OF_ITS_OWN};
+use crate::build::finish::{NO_PART, OF_ITS_OWN, STOCK_NOT_KNOWN};
 use crate::finish_step::Finish;
 use crate::model::fixtures::{cap_down, counterbore, drafted_pocket, hill, plate_with_pocket, pocket_with_fillet};
 use crate::model::Triangle;
 use crate::parts::Parts;
 use crate::project::{CutOverride, FromModel, ToModel};
 use crate::timeline::{timeline_given, Cache, Timeline};
+
+mod file;
+mod stock;
+mod turned;
 
 /// A step that finishes `shapes` with the ball of [`ball_end`].
 fn finishing(id: &str, shapes: Vec<u32>) -> Step {
@@ -46,43 +51,22 @@ fn askew(part: &[Triangle], turn: f64) -> (Project, Parts) {
     (finished(&p, true), parts)
 }
 
-/// A step with nothing wrong with it is refused for its file alone, on the
-/// outlines of parts that are not square to the stock and on single faces,
-/// whichever way it runs, whatever its ridge, and twice the same.
+/// How long the ball's cutting edges are is judged by how deep the path goes,
+/// not by the stock's thickness: with the stock not known, from its surface.
+/// Those of 8.5 mm do in 12 mm of stock, over a slope that ends 8 mm down.
 #[test]
-fn a_step_that_could_be_cut_is_refused_for_its_file_alone() {
-    let mut all: Vec<(String, Project, Parts)> = Vec::new();
-    for (name, part) in [("drafted pocket", drafted_pocket()), ("two hollows", two_hollows()), ("upright pocket", plate_with_pocket())] {
-        for turn in [0.0, 30.0, 47.3] {
-            let (p, parts) = askew(&part, turn);
-            all.push((format!("{name} at {turn}"), p, parts));
-        }
-    }
-    let (p, parts, faces, _) = on_faces(&pocket_with_fillet(), 12.0, &["t-endmill"], to(0.0));
-    assert!(!faces.is_empty());
-    all.push(("faces".into(), finished(&p, true), parts));
-    for (what, p, parts) in &all {
-        for how in [
-            Finish::default(),
-            Finish { along: crate::finish_step::Along::Y, ridge: 5.0, everything: true, ..Finish::default() },
-        ] {
-            let mut p = p.clone();
-            of(&mut p).task = Task::Finish(Finish { tool_id: Some("t-ball".into()), ..how });
-            assert_eq!(refused(&p, parts), [NOT_MADE_YET], "{what}");
-            assert_eq!(refused(&p, parts), refused(&p, parts), "{what}");
-            // The page's preview says the same.
-            assert_eq!(preview_given(&p, "f", Part::Pocket, parts).err().unwrap(), [NOT_MADE_YET], "{what}");
-        }
-    }
-}
-
-/// How long the ball's cutting edges are is not judged against the stock's
-/// thickness: it hangs on the path. This one's are 1 mm long in 12.
-#[test]
-fn short_cutting_edges_are_not_judged_by_the_stock() {
+fn short_cutting_edges_are_judged_by_the_path() {
     let (mut p, parts) = askew(&drafted_pocket(), 30.0);
-    p.tools.iter_mut().find(|t| t.id == "t-ball").unwrap().flute_length = Some(1.0);
-    assert_eq!(refused(&p, &parts), [NOT_MADE_YET]);
+    let mut with = |flutes: Option<f64>| {
+        p.tools.iter_mut().find(|t| t.id == "t-ball").unwrap().flute_length = flutes;
+        build_given(&p, "f", Part::Pocket, None, None, &parts)
+    };
+    assert!(with(Some(8.5)).is_ok());
+    let said = with(Some(5.0)).unwrap_err();
+    assert!(said.len() == 1 && said[0].starts_with("The cut goes ") && said[0].ends_with("the cutting edges of \"Ø3 Ball\" are only 5 mm long."), "{said:?}");
+    // Of a length not typed, it says so and holds nothing.
+    let built = with(None).unwrap();
+    assert!(built.warnings.iter().any(|w| w.starts_with("The flute length of \"Ø3 Ball\" is unknown")), "{:?}", built.warnings);
 }
 
 /// Every kind but a ball is refused in its own words, and no kind falls to
@@ -116,7 +100,7 @@ fn only_a_ball_end_mill_finishes() {
 }
 
 /// Shapes that are no part's, that are not the part's outline or a slope of
-/// it, and a part not at hand: each in words, and none of them "not made yet".
+/// it, and a part not at hand: each in words, and no file.
 #[test]
 fn only_a_parts_outline_and_slopes_are_finished() {
     let (p, parts) = askew(&counterbore(true), 30.0);
@@ -174,19 +158,23 @@ fn numbers_it_would_not_keep_to_are_refused() {
     // Its feed may be the step's own.
     let mut q = p.clone();
     of(&mut q).cut_overrides.insert("t-ball".into(), CutOverride { feed: Some(500.0), ..Default::default() });
-    assert_eq!(refused(&q, &parts), [NOT_MADE_YET]);
+    let slower = build_given(&q, "f", Part::Pocket, None, None, &parts).unwrap();
+    let as_is = build_given(&p, "f", Part::Pocket, None, None, &parts).unwrap();
+    assert!(slower.stats.minutes > as_is.stats.minutes);
 }
 
-/// Turned over by hand and back, the part lies as it did: the step is not
-/// refused for being after a turn.
+/// Turned over by hand and back, the part lies as it did: the step after it
+/// cuts what it cuts without.
 #[test]
-fn after_a_turn_by_hand_it_is_refused_for_its_file_alone() {
+fn after_a_turn_by_hand_it_cuts_the_part_as_it_lies() {
     let (mut p, parts) = askew(&drafted_pocket(), 30.0);
+    let before = build_given(&p, "f", Part::Pocket, None, None, &parts).unwrap();
     let over = |id: &str| crate::turn::tests::turn(id, crate::turn::Axis::X);
     p.steps.insert(0, over("t"));
     p.steps.insert(1, over("back"));
     p.validate().unwrap();
-    assert_eq!(refused(&p, &parts), [NOT_MADE_YET]);
+    let after = build_given(&p, "f", Part::Pocket, None, None, &parts).unwrap();
+    assert!((after.stats.cutting_length - before.stats.cutting_length).abs() < 0.01 * before.stats.cutting_length);
 }
 
 fn ran(p: &Project, parts: &Parts) -> Timeline {
@@ -198,8 +186,8 @@ fn ran(p: &Project, parts: &Parts) -> Timeline {
     timeline_given(p, &mut Cache::default(), Some(&maps), parts).unwrap()
 }
 
-/// In a list, a finishing between a pocket down to the part and one that
-/// clears only what is left: it is refused, the stock after it is the stock
+/// In a list, a finishing that is refused between a pocket down to the part and one that
+/// clears only what is left: the stock after it is the stock
 /// before it, and the steps after it, the check of the part at the end and
 /// what is said to be done first are as in the list without it. The file it
 /// belongs to is said to lack it. If this fails, material no file takes away
@@ -211,10 +199,13 @@ fn in_a_list_nothing_takes_a_refused_finishing_as_cut() {
     let without = then_narrow(&p, true, Pattern::Offset);
     let mut with = without.clone();
     with.tools.push(ball_end());
-    with.steps.insert(1, finishing("f", without.steps[0].region_ids.clone()));
+    let mut refused = finishing("f", without.steps[0].region_ids.clone());
+    refused.cut_overrides.insert("t-ball".into(), CutOverride { stepover: Some(0.3), ..Default::default() });
+    with.steps.insert(1, refused);
     with.validate().unwrap();
     let (a, b) = (ran(&without, &parts), ran(&with, &parts));
-    assert_eq!(b.steps[1].errors, [NOT_MADE_YET]);
+    let typed = |said: &[String]| said.len() == 1 && said[0].starts_with("A stepover is typed for");
+    assert!(typed(&b.steps[1].errors), "{:?}", b.steps[1].errors);
     assert_eq!(b.steps[1].part.as_deref().map(|part| part.is_err()), Some(true));
     assert_eq!(b.snapshots[2].heights, b.snapshots[1].heights);
     assert_eq!(b.snapshots.last().unwrap().heights, a.snapshots.last().unwrap().heights);
@@ -232,7 +223,7 @@ fn in_a_list_nothing_takes_a_refused_finishing_as_cut() {
     assert_eq!(file(&again, 2).gcode, file(&b, 2).gcode);
     // Built for itself it is built on the list's stock, and refused there.
     let listed = crate::timeline::listed_part_given(&with, "f", &mut Cache::default(), &parts);
-    assert_eq!(listed.unwrap().unwrap_err(), [NOT_MADE_YET]);
+    assert!(typed(&listed.unwrap().unwrap_err()));
 }
 
 /// A finishing holds no floor for the steps after it: a level picked without
@@ -276,13 +267,4 @@ fn the_ridge_and_the_stepover_of_a_ball_are_one_number() {
     let stepover = ball.stepover_for_scallop(ridge).unwrap();
     assert!((stepover - 2.0 * (1.5f64.powi(2) - (1.5 - ridge).powi(2)).sqrt()).abs() < 1e-9, "{stepover}");
     assert!((ball.scallop_height(stepover).unwrap() - ridge).abs() < 1e-12);
-}
-
-/// A part all of slopes, with no flat floor to take a depth from.
-#[test]
-fn a_curved_part_is_finished_by_its_outline() {
-    let mut solid = hill(24.0, 8);
-    solid.extend(cap_down(&crate::geom::fixtures::rect(0.0, 0.0, 24.0, 24.0), 0.0));
-    let (p, parts) = askew(&solid, 21.0);
-    assert_eq!(refused(&p, &parts), [NOT_MADE_YET]);
 }

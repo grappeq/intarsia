@@ -60,4 +60,21 @@ impl Swept {
         }
         (nearest - self.radius).min(2.0 * self.radius)
     }
+
+    /// As [`left`](Self::left), of a place the ball does not touch: whatever
+    /// pass comes nearest to it is looked for as far round it as one may leave
+    /// less than the ball's diameter.
+    pub fn left_round(&self, point: P3) -> f64 {
+        let below = [point[0], point[1], point[2] - self.radius];
+        let far = 3.0 * self.radius;
+        let ((i0, j0), (i1, j1)) = (self.square([point[0] - far, point[1] - far]), self.square([point[0] + far, point[1] + far]));
+        let mut nearest = far;
+        for square in (i0..=i1).flat_map(|i| (j0..=j1).map(move |j| (i, j))) {
+            for &index in self.squares.get(&square).into_iter().flatten() {
+                let (a, b) = self.stretches[index as usize];
+                nearest = nearest.min(off_line(below, a, b));
+            }
+        }
+        nearest - self.radius
+    }
 }

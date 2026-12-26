@@ -482,6 +482,7 @@ mod tests {
             }],
             safe_z: 5.0,
             moves,
+            as_laid: Vec::new(),
         }
     }
 

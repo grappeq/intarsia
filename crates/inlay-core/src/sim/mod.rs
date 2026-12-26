@@ -15,6 +15,7 @@ pub(crate) use places::{kept, least, over_a_bit};
 pub use places::{Place, SAME};
 mod problem;
 pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID, TURNS_ON_FLAT};
+mod down_a_slope;
 mod under;
 
 use crate::gcode::{Interpreted, Segment};
@@ -951,6 +952,7 @@ fn run_segments(
                 } else {
                     -lowest > flutes + 1e-9
                         && map.beside_the_flutes(profile.radius, from, to, flutes) > FLUTE_SLACK
+                        && (profile.ball == 0.0 || map.beside_on_the_way(profile.radius, from, to, flutes) > FLUTE_SLACK)
                 };
                 if rubs {
                     let said = format!("cuts {:.2} mm deep, but the tool's cutting edges are only {flutes:.2} mm long", -lowest);

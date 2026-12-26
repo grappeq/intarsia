@@ -14,7 +14,8 @@ mod measure;
 mod order;
 pub mod passes;
 mod path;
+pub mod pick;
 mod surface;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

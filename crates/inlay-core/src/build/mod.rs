@@ -50,6 +50,7 @@ pub(crate) use self::drill::drilled_holes;
 mod chamfer;
 pub use self::chamfer::*;
 mod finish;
+mod over_the_path;
 mod facing;
 pub use self::facing::*;
 mod reach;
@@ -1075,7 +1076,11 @@ pub(crate) fn build_lying(
             };
             contour(&mut ctx, &bands, &lines, *tabs, tool_id.as_deref())
         }
-        (_, Task::Finish(how)) => finish::finish(&mut ctx, cuts.as_deref().unwrap_or_default(), how),
+        (_, Task::Finish(how)) => {
+            let (width, height) = design.placed_size();
+            let zero = side.offset(&project.base.origin, [width, height, project.base.thickness], false);
+            finish::finish(&mut ctx, cuts.as_deref().unwrap_or_default(), how, parts, zero)
+        }
         (
             _,
             Task::Chamfer {
@@ -1386,7 +1391,11 @@ pub(crate) fn build_lying(
             Some(on) => on.turned(cut.moves),
             None => cut.moves,
         },
+        as_laid: Vec::new(),
     };
+    if cut.as_laid {
+        program.as_laid = vec![[0, program.moves.len()]];
+    }
     project_numbers(project, &mut program);
     let blank = part == Part::Plug;
     let frames = match &axis {
@@ -1609,7 +1618,8 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
         side: program.side.clone(),
         tools: program.tools.clone(),
         safe_z: program.safe_z,
-        moves: frames.as_written(&program.moves),
+        moves: frames.as_written(&program.moves, &program.as_laid),
+        as_laid: Vec::new(),
     });
     // A line for each bit's stick-out after the program's name, its tools
     // and where its origin is.
