@@ -1062,6 +1062,7 @@ fn taken_through(
         changed: false,
         touched: None,
         failed: Vec::new(),
+        in_the_stock: Vec::new(),
         asked: Rc::new(Asked::default()),
         finished: Rc::default(),
         turned: crate::turn::first_turn(project).is_some_and(|at| at < resume),
@@ -1468,6 +1469,8 @@ struct Pass<'a> {
     /// The entries so far that could not be made: a file that could not be
     /// built, a step done by hand that could not be done.
     failed: Vec<usize>,
+    /// Those so far that the stock was cut with (`build::counts::in_the_stock`).
+    in_the_stock: Vec<usize>,
     /// What the steps so far asked of the parts (see `asked`): of each part,
     /// how low the stock may stand at each cell.
     asked: Rc<Asked>,
@@ -2132,6 +2135,9 @@ impl Pass<'_> {
             };
             let file_of = record.built.as_ref().or(parts[k].as_ref().as_ref().ok());
             let stretch = self.at_its_angle(index, stretch, file_of, &mut went);
+            if crate::build::counts::in_the_stock(&went) {
+                self.in_the_stock.push(index);
+            }
             let start = stretch.as_ref().map_or(0, |s| s.3);
             let snapshot = if index < self.resume {
                 let snapshot = self.known(index, &mut went, start);

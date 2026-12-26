@@ -84,6 +84,8 @@ mod lathe;
 pub(crate) use self::lathe::parting::THROUGH;
 pub use self::lathe::LeftStanding;
 mod driven;
+pub(crate) mod counts;
+pub use self::counts::counts_as_cut;
 mod part_off;
 mod turned_path;
 mod turning_file;
@@ -655,7 +657,11 @@ pub fn build_listed(
 /// the places in the list of the steps above it whose files are not to be run, and of a
 /// parting off below it that is refused or has such a file.
 fn turning(project: &Project, index: usize, part: Part, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
-    turning_tasks::build(project, index, part, parts, not_run).and_then(|built| driven::checked(project, index, built, parts, not_run))
+    let built = turning_tasks::build(project, index, part, parts, not_run).and_then(|built| driven::checked(project, index, built, parts, not_run));
+    if part != Part::Plug && not_run.is_empty() {
+        counts::keep(project, index, parts, built.is_ok());
+    }
+    built
 }
 
 /// The file `built` of step `index`, as it is where those of the steps `not_run` are not to

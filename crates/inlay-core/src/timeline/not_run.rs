@@ -8,9 +8,10 @@
 //!   be mended first. It is a warning and no problem: a step is not to be run for its own
 //!   problems alone. A step that is refused cut nothing, and what is found below it is right.
 //!   One without a problem whose file the lock holds back is said by [`super::held_back`].
-//! - **Of a lathe profile the steps below are told that it gave none**, as they are of one
-//!   that is refused for its moves (`build/lathe/above.rs`): the bar past its part still
-//!   stands.
+//! - **It does not count as cut** (`build/counts.rs`, where that is judged, and beside it
+//!   whether the stock was cut with it): the steps below are told so of it as of one that is
+//!   refused. It left no neck and no stem, the bar past its part still stands, and a parting
+//!   off parted nothing.
 //! - **A profile above a parting off** leaves it to that to say what a neck covers of the
 //!   part. Where that is refused, or its file is not to be run, the profile says it itself
 //!   (`build/lathe.rs`, `covered`).
@@ -30,15 +31,10 @@
 use std::rc::Rc;
 
 use super::{hash_of, is_rest, own_part_key, Pass, StepRun, StockFile};
+use crate::build::counts::{counts_as_cut, in_the_stock};
 use crate::build::{self, Built};
 use crate::progress::{self, Stage};
 use crate::project::Task;
-
-/// Whether the file of a step as it `went` is not to be run.
-pub(super) fn not_to_run(went: &StepRun) -> bool {
-    let Some(Ok(built)) = went.part.as_deref() else { return false };
-    !went.problems.is_empty() || !went.errors.is_empty() || crate::stick_out::no_seating(built, &went.leasts)
-}
 
 /// The names of steps in a sentence: `"A"`, `"A" and "B"`, `"A", "B" and "C"`.
 pub(super) fn quoted(names: &[&str]) -> String {
@@ -84,19 +80,20 @@ impl Pass<'_> {
         let project = self.project;
         let task = |index: usize| &project.steps[index].task;
         let places = |wanted: &dyn Fn(usize) -> bool| -> Vec<usize> { (0..steps.len()).filter(|&index| task(index).cuts_while_turning() && wanted(index)).collect() };
-        let not_run = places(&|index| not_to_run(&steps[index]));
-        // One that was made and could not be cut took nothing off the stock.
-        let cut = places(&|index| not_to_run(&steps[index]) && steps[index].errors.is_empty());
-        let refused = places(&|index| steps[index].part.as_deref().is_some_and(|part| part.is_err()));
+        // A step that gives no file was known to as those below it were built. Of one below
+        // it nothing was.
+        let not_counted = places(&|index| steps[index].part.is_some() && !counts_as_cut(&steps[index]));
+        let not_run: Vec<usize> = not_counted.iter().copied().filter(|&at| matches!(steps[at].part.as_deref(), Some(Ok(_)))).collect();
+        let cut = places(&|index| in_the_stock(&steps[index]) && !counts_as_cut(&steps[index]));
         let parts_off = |at: usize, model: u32| matches!(task(at), Task::PartOff(off) if off.model == model);
         let mut changed: Vec<usize> = Vec::new();
         for index in 0..steps.len() {
             let Some(part) = steps[index].part.clone().filter(|part| part.is_ok()) else { continue };
-            let mut left_out: Vec<usize> = not_run.iter().copied().filter(|&at| at < index && matches!(task(at), Task::Lathe(_))).collect();
+            let mut left_out: Vec<usize> = not_run.iter().copied().filter(|&at| at < index).collect();
             if let Task::Lathe(lathe) = task(index) {
-                left_out.extend(not_run.iter().chain(&refused).copied().filter(|&at| at > index && parts_off(at, lathe.model)));
+                left_out.extend(not_counted.iter().copied().filter(|&at| at > index && parts_off(at, lathe.model)));
             }
-            let as_if: Vec<usize> = if steps[index].errors.is_empty() { cut.iter().copied().filter(|&at| at < index).collect() } else { Vec::new() };
+            let as_if: Vec<usize> = if in_the_stock(&steps[index]) { cut.iter().copied().filter(|&at| at < index).collect() } else { Vec::new() };
             if left_out.is_empty() && as_if.is_empty() {
                 continue;
             }
@@ -127,6 +124,12 @@ impl Pass<'_> {
             joined.warnings = build::joined_warnings(project, &parts);
             joined.left_standing = build::joined_standing(&parts);
         }
+        // How a part hangs is told of the partings off that count alone.
+        for (at, file) in files.iter_mut().enumerate() {
+            let Some(joined) = file.built.as_mut().filter(|joined| !joined.parted.is_empty()) else { continue };
+            let counted = steps.iter().filter(|went| went.file == Some(at) && counts_as_cut(went));
+            joined.parted = counted.filter_map(|went| went.part.as_deref()?.as_ref().ok()).flat_map(|built| built.parted.clone()).collect();
+        }
     }
 }
 
@@ -141,7 +144,7 @@ impl super::Cache {
         (&mut kept.problems, &mut kept.leasts)
     }
 
-    /// Changes the file kept of the step called `name` into one that says no angle of the
+    /// Changes each file kept of the step called `name` into one that says no angle of the
     /// 4th axis, as a file made wrong would be, and takes what every step came to out: the
     /// list then runs with it as it is, and the step cuts nothing.
     pub(crate) fn no_angle_said(&mut self, name: &str) {
@@ -151,7 +154,7 @@ impl super::Cache {
             (built.interpreted.turns, built.interpreted.turning, built.interpreted.called_back) = Default::default();
             changed += 1;
         }
-        assert_eq!(changed, 1, "{:?}", self.builds.values().map(|built| built.as_ref().as_ref().map(|built| &built.program.name)).collect::<Vec<_>>());
+        assert!(changed > 0, "{:?}", self.builds.values().map(|built| built.as_ref().as_ref().map(|built| &built.program.name)).collect::<Vec<_>>());
         self.outcomes.clear();
     }
 

@@ -67,18 +67,18 @@ pub(in super::super) fn means(task: &PartOff, part: &OnTheAxis, mill: &Tool) -> 
 
 /// The stems that the `profiles` above the step leave at the low end of `part`, each by
 /// the name of its step: [`stem`], and how thick it is across.
-fn stems<'a>(profiles: &'a [Profile], task: &'a PartOff, part: &'a OnTheAxis) -> impl Iterator<Item = (&'a str, [f64; 2])> {
+fn stems<'a>(profiles: &[&Profile<'a>], task: &PartOff, part: &OnTheAxis) -> Vec<(&'a str, [f64; 2])> {
     let own = profiles.iter().filter(|above| above.task.model == task.model && above.task.from.unwrap_or(0.0) < SAME_PLACE);
     own.map(|above| {
         let [to, radius] = stem(part, above.task.neck, above.widest());
         (above.name, [to, 2.0 * radius])
-    })
+    }).collect()
 }
 
 /// Why the neck cannot be as thick as asked: a lathe profile above leaves the bar
 /// thinner there. In words.
-pub(in super::super) fn thinner_already(profiles: &[Profile], task: &PartOff, part: &OnTheAxis) -> Option<String> {
-    let (name, [_, thick]) = stems(profiles, task, part).reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
+pub(in super::super) fn thinner_already(profiles: &[&Profile], task: &PartOff, part: &OnTheAxis) -> Option<String> {
+    let (name, [_, thick]) = stems(profiles, task, part).into_iter().reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
     (task.neck > thick + SAME_PLACE).then(|| {
         // To a hundredth, down: as thick can be left.
         let most = num((thick * 100.0 + 1e-6).floor() / 100.0);
@@ -88,10 +88,12 @@ pub(in super::super) fn thinner_already(profiles: &[Profile], task: &PartOff, pa
 
 /// How far along the bar the step finishes the low end of `part` with `mill`: as far as
 /// the stem reaches that one of the `profiles` above it left there, or one with this mill
-/// would. The part's end itself where no stem reaches over it.
+/// would. The part's end itself where no stem reaches over it. All the profiles count that are
+/// not refused before their moves: it is of this step's own moves, and further is no fault.
 pub(in super::super) fn finishes_to(profiles: &[Profile], task: &PartOff, part: &OnTheAxis, mill: &Tool) -> f64 {
     let own = stem(part, task.neck, mill.diameter)[0];
-    stems(profiles, task, part).map(|(_, [to, _])| to).chain([own]).fold(part.ends[0], f64::max)
+    let all: Vec<&Profile> = profiles.iter().collect();
+    stems(&all, task, part).into_iter().map(|(_, [to, _])| to).chain([own]).fold(part.ends[0], f64::max)
 }
 
 /// Where along the bar a neck `across` wide meets the part.

@@ -1033,7 +1033,7 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   Past is past the slot the neck is cut in, so work on the part itself up to its end says nothing.
   Only where a neck is cut: not where what holds the bar leaves no room for a mill, nor where the
   neck is as thick as the bar.
-- **Several profiles of one part** give one warning, of the thinnest neck that is there. A profile of the same part
+- **Several profiles of one part** give one warning, of the thinnest neck of those that count as cut. A profile of the same part
   is told nothing of it as long as it stays within the slot of that neck: it cuts its own there. With a
   wider mill or more left for the finish its slot goes further, through bar as thick as it was, and it
   is told that it cuts past the neck as any other step is.
@@ -1058,23 +1058,28 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   over its tip, a V bit, a ball and a rounding bit too, in slices of 0.02 mm, each as wide as at its
   top. Past the slot the bar is taken as wide as it was: how far it was turned down is not counted.
 - **A refused profile turned nothing**: no neck, no stem, and the bar past its part still stands.
-  Whether one gives a file is asked in one place (`build/lathe/above.rs`), without making its moves.
   What only a part's triangles say, as that nothing of it is round, refuses it here too.
-- **What refuses a profile once its moves are made** is not asked there: a bit too short to be held,
-  a collet or a housing that would come too near what holds the bar, more travel than there is. Such a
-  profile counts as cut for the steps below, which makes them say or refuse more: its neck alone, its
-  stem, how far a parting off finishes the low end, how thin the bar is. Two things it would make
-  quieter, and there its moves are made and asked, where the answer changes what is said:
-  - **Where the bar ends.** With no file for it the bar past the part still stands, and a parting off
-    or a profile below says how far that sticks out. Asked only where it would stick out too far whole.
-  - **Which neck of one part is there**, where two profiles leave one each. A cut into both or past
-    both, and one clear of the thinner and into the thicker, is told of the thicker where the thinner
-    has no file. Asked only where something would be said of one alone. With no file for either it is
-    said of them all the same.
-  - **It costs** as much as building the profile, 0.3 s for a plain cylinder of 30 mm and 2.5 s for the
-    test part. In a list that was just done: whether a profile gave a file is kept as it is built
-    (`build/lathe/file_given.rs`), and the parting off takes it from there.
-- **A profile whose file is not to be run** counts the same (`timeline/not_run.rs`): one the list
+- **Whether a turning step counts as cut is one rule, in one file** (`build/counts.rs`), of a profile and a
+  parting off alike: not suppressed, not refused at any stage, stopped by no internal error, and with no
+  problem of its own. The necks, the stems, the slot of a parting off, a neck too thick for the stem, how far
+  the bar sticks out and what the part's card and the agent say of a part turned all round or parted off go by
+  it. One that does not count left nothing, so nothing is said of its neck or its stem.
+  - **Being in the simulated stock is another question**, in the same file. The stock is cut with a file that
+    has a problem too, and the steps below say that they were checked on it. What is measured on that stock,
+    as a neck found too thin, goes by this.
+  - **A file that only the lock holds back counts**, and the steps below say that it is not given out.
+  - **What the simulation finds comes after the files are made**, so the steps are told again then
+    (`timeline/not_run.rs`). It changes nothing of what a step is refused for, nor its moves: a step past the
+    slot of a parting off that has a problem stays refused.
+  - **By all the profiles above, counted or not**: how far a parting off finishes the low end. That is of its
+    moves, and further is no fault.
+  - **By what is known without a build**: that a part is cut after its parting off, or a bar after it was cut
+    in two (`turning_tasks::parted_off`), which is refused before any part is at hand.
+  - **It costs** a build of the step that is asked, and is asked only where the answer changes what is said.
+    In a list that was just built nothing is built to be asked: what each came to is kept.
+  - **Two necks of one part**: a thicker one cut after a thinner is found too thin. With a problem of the first
+    neither counts, and the steps below say that both are to be mended first.
+- **A step whose file is not to be run** does not count either (`timeline/not_run.rs`): one the list
   has a file for and finds a problem in as it cuts the stock with it, of whatever kind, above all a
   holder that hits the bar. So does one whose bit no seating works for in its own file, where the
   list puts that on another step. It leaves the bar past its part standing, and its neck hides none.
@@ -1086,8 +1091,6 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
     and a step shown by itself, for the page and for an agent. Each takes the list through first, from
     what is kept. Only the core's own `build_given`, which no call of the page uses for such a list,
     does not know it.
-  - **Where no neck of a part is of a file to run** the thinnest is left out first: a thicker one is
-    found thinner than asked for only because the thinner was cut before it, and is there without it.
   - **A parting off that is not to be run** makes no step below it say less: what it refuses it refuses
     all the same, and it is not counted as making the bar shorter.
 - **The stock is cut with such a file all the same**, as with that of any step that has a problem, a

@@ -261,9 +261,9 @@ impl WorstRound {
     }
 }
 
-/// Whether a step cut the bar while it turned.
+/// Whether the simulated stock was cut with the step while the bar turned.
 fn turned_the_bar(went: &StepRun) -> bool {
-    went.segments.iter().any(|s| s.turns.is_some())
+    crate::build::counts::in_the_stock(went) && went.segments.iter().any(|s| s.turns.is_some())
 }
 
 /// The bar at the end of a list with steps that turned it, for what is left on each part.

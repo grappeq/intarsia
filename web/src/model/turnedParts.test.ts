@@ -41,7 +41,7 @@ const part = (change: Partial<PartChecked> = {}): PartChecked => ({
   ...change,
 });
 const parted = { stepIds: ["off"], built: { parted: [{ model: 1, neck: 2, at: 29 }] }, complete: true, errors: [], problems: [] };
-const result = (of: Project, checked: PartChecked, files: unknown[] = [parted]) => ({ steps: of.steps.map((s) => ({ stepId: s.id, errors: [] })), models: [checked], smallest: 0.05, files, snapshots: [{}] }) as unknown as StockTimeline;
+const result = (of: Project, checked: PartChecked, files: unknown[] = [parted]) => ({ steps: of.steps.map((s) => ({ stepId: s.id, errors: [], countsAsCut: !s.suppressed })), models: [checked], smallest: 0.05, files, snapshots: [{}] }) as unknown as StockTimeline;
 const card = (of: Project, checked: PartChecked, files?: unknown[]) => {
   const said = cardOf({ project: of, result: result(of, checked, files) }, of, model);
   if (said.state !== "checked") throw new Error(said.state);
@@ -149,7 +149,7 @@ describe("the shapes of a turned part", () => {
     expect(ids(both, part({ notCheckedRoundSteps: ["lathe"] }))).toEqual([2, 3, 4, 5]);
     expect(ids(project([lathe({}, { suppressed: true }), off]))).toEqual([2, 3, 4, 5]);
     const failed = result(both, part());
-    failed.steps[0].errors = ["no tool"];
+    failed.steps[0].countsAsCut = false;
     expect(shapesToSay(failed, part(), both)!.map((s) => s.shape)).toEqual([2, 3, 4, 5]);
   });
 
@@ -189,10 +189,17 @@ describe("the underside of a part turned all over", () => {
   });
 
   it("is where the profile did not run, or the stock is not worked out for the project as it is", () => {
+    // What the core says is not judged again here: with no error said, and with one.
     const refused = worked(both);
-    refused.result.steps[0].errors = ["Choose a mill."];
+    refused.result.steps[0].countsAsCut = false;
+    const unknown = worked(both);
+    delete unknown.result.steps[0].countsAsCut;
+    const counted = worked(both);
+    counted.result.steps[0].errors = ["planted"];
+    expect(wholeTurned(counted, both, model)).toBe(true);
     for (const [what, timeline] of [
-      ["a step with no mill, waiting or refused", refused],
+      ["a step that does not count as cut", refused],
+      ["a core that does not say", unknown],
       ["not worked out", null],
       ["could not be worked out", { project: both, result: null }],
       ["out of date", worked(project([lathe(), off]))],

@@ -40,6 +40,7 @@ mod lathe_roughed;
 mod part_off;
 mod part_off_cut;
 mod cut_through;
+mod counts;
 mod driven;
 mod driven_stems;
 mod driven_stems_joined;

@@ -3,9 +3,10 @@
 
 use serde::Serialize;
 
+use super::counts::Counted;
 use super::lathe::{AtHand, hundredth, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, Profile};
 use super::turning_file::{Made, Turned};
-use super::turning_tasks::{flat_mills, part_of, OnTheAxis, PartOff, SAME_PLACE};
+use super::turning_tasks::{flat_mills, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::axis::{far_end_held, too_near_an_end};
 use crate::parts::Parts;
@@ -68,7 +69,8 @@ pub(super) fn refusals(project: &Project, task: &PartOff, ends: Option<[f64; 2]>
 
 /// What refuses the step below the `profiles` once the part `placed` is at hand as
 /// `part`, all of it, or what is to be said of the neck all the same.
-fn checked(project: &Project, profiles: &[Profile], task: &PartOff, placed: &PlacedModel, part: &OnTheAxis) -> Result<Vec<String>, Vec<String>> {
+fn checked(counted: &Counted, profiles: &[Profile], task: &PartOff, placed: &PlacedModel, part: &OnTheAxis) -> Result<Vec<String>, Vec<String>> {
+    let project = counted.project;
     let mut errors = refusals(project, task, Some(part.ends));
     let mills = flat_mills(project, &Task::PartOff(task.clone()), task.tool_id.as_slice())?;
     let Some(mill) = mills.first() else { return Err(errors) };
@@ -81,7 +83,12 @@ fn checked(project: &Project, profiles: &[Profile], task: &PartOff, placed: &Pla
     errors.extend(others.map(|other| format!("\"{}\" is in the way: the slot at the low end of \"{}\" would cut it. Move one of them along the bar.", other.name, placed.name)));
     let mut said = Vec::new();
     if task.neck > 0.0 {
-        errors.extend(parting::thinner_already(profiles, task, part));
+        // Asked again of those that count as cut, only where one of them all would refuse it.
+        let mut above: Vec<&Profile> = profiles.iter().collect();
+        if parting::thinner_already(&above, task, part).is_some() {
+            above.retain(|profile| counted.is_cut(profile.at));
+            errors.extend(parting::thinner_already(&above, task, part));
+        }
         let joins = parting::joined_share(part, task.neck);
         let all = std::f64::consts::PI * (task.neck / 2.0).powi(2);
         if joins < NONE {
@@ -93,22 +100,15 @@ fn checked(project: &Project, profiles: &[Profile], task: &PartOff, placed: &Pla
     if errors.is_empty() { Ok(said) } else { Err(errors) }
 }
 
-/// Whether the parting off at `index` of the list is refused, its moves not asked: with a
-/// part that is not at hand it is.
-pub(super) fn is_refused<'p>(project: &Project, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
-    let Task::PartOff(task) = &project.steps[index].task else { return true };
-    let checked = || Some(checked(project, &standing(project, index, at_hand), task, part_of(project, task.model)?, at_hand(task.model)?).is_ok());
-    !crate::turn::refusals(project, index).is_empty() || !checked().unwrap_or(false)
-}
-
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
-/// cut. `parts` holds those of the steps above it, and `not_run` which of them have a
-/// file that is not to be run.
+/// cut. `parts` holds those of the steps above it, and `not_run` which of them the list found
+/// not to count as cut.
 pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
-    let profiles = standing(project, index, &at_hand);
-    let mut warnings = checked(project, &profiles, task, placed, part)?;
+    let counted = Counted { project, parts, not_cut: not_run };
+    let profiles = standing(&counted, index, &at_hand);
+    let mut warnings = checked(&counted, &profiles, task, placed, part)?;
     let turned = Turned::of(project, index)?;
     let (mills, said, mut notes) = turned.mills(task.tool_id.as_slice())?;
     warnings.extend(said);
@@ -130,7 +130,7 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     if task.neck > 0.0 {
         let necked = [parting::necked(part.ends[0], mill, task.neck)];
         let past = |ends: f64| if ends > part.ends[1] + SAME_PLACE { sticks_out(project, None, &necked, ends) } else { None };
-        warnings.extend(sticks_out_past(project, &profiles, &at_hand, not_run, long, past));
+        warnings.extend(sticks_out_past(&profiles, &counted, long, |_, ends| past(ends)));
     }
     let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
     let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };

@@ -167,15 +167,15 @@ fn of_two_profiles_of_a_part_the_thinnest_stem_is_said() {
     }
 }
 
-/// Of two the one with a file to run is named, and one alone whether it has or not.
+/// Of two the one that counts as cut is named, and none where neither does.
 #[test]
-fn a_stem_with_no_file_to_run_is_named_last() {
+fn a_stem_with_no_file_to_run_is_not_named() {
     let scene = stepped(vec![lathe("thin", |_| ()), with("wide", "wide", |_| ()), hole_of(13.0)], 18.4);
     let file = whole(&scene, "x");
     let below = |not_run: &[usize]| crate::build::below_not_run(&scene.p, 2, &file, &scene.parts, not_run).map(|told| told.warnings.into_iter().filter(|line| line.contains("the stem")).collect::<Vec<_>>());
     assert_eq!(below(&[0]), None);
     assert_eq!(below(&[1]).map(|said| said.iter().map(|line| line.contains("\"thin\" above leaves, 5.3")).collect()), Some(vec![true]));
-    assert_eq!(below(&[0, 1]), None);
+    assert_eq!(below(&[0, 1]), Some(vec![]));
 }
 
 /// Through the list a step above changed is seen by the one below, and its file is the same

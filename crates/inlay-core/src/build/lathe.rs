@@ -4,7 +4,6 @@
 
 mod above;
 mod along;
-pub(super) mod file_given;
 mod finish;
 mod limits;
 pub(super) mod parting;
@@ -18,6 +17,7 @@ pub(super) use self::standing::{said as standing_said, sticks_out};
 use self::finish::Finish;
 use self::limits::{comes_to, Limits};
 use self::rough::Rough;
+use super::counts::Counted;
 use super::turned_path::{thousandth_up, Slowest};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, parted_below, up, Lathe, OnTheAxis, SAME_PLACE};
@@ -106,26 +106,21 @@ fn at_the_end(to: f64, end: f64) -> bool {
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
-/// cut. `parts` holds those of the steps above it, and `not_run` which of them have a
-/// file that is not to be run ([`above`]), and which parting off below it has none to run
-/// ([`covered`]).
+/// cut. `parts` holds those of the steps above it, and `not_run` which of them, and which
+/// parting off below it ([`covered`]), the list found not to count as cut.
 pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
-    let built = with_those_above(project, index, task, placed, part, parts, not_run);
-    file_given::keep(project, index, part, built.is_ok());
-    built
-}
-
-/// The same, with what the steps above it make of it said.
-fn with_those_above(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let MadeAlone { turned, mut of_it, left, free } = made(project, index, task, placed, part, not_run)?;
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
-    let profiles = standing(project, index, &at_hand);
-    let mut lefts = above::left_by(project, &profiles, &at_hand, turned.sweeps());
-    lefts.push(left);
+    let counted = Counted { project, parts, not_cut: not_run };
+    let profiles = standing(&counted, index, &at_hand);
     let [long, ..] = crate::views::size_of(project);
     let name = free.map(|_| placed.name.as_str());
-    of_it.warnings.extend(sticks_out_past(project, &profiles, &at_hand, not_run, long.min(free.unwrap_or(f64::INFINITY)), |ends| sticks_out(project, name, &lefts, ends)));
+    of_it.warnings.extend(sticks_out_past(&profiles, &counted, long.min(free.unwrap_or(f64::INFINITY)), |cut, ends| {
+        let mut lefts = above::left_by(project, cut, &at_hand, turned.sweeps());
+        lefts.push(left.clone());
+        sticks_out(project, name, &lefts, ends)
+    }));
     turned.built(of_it)
 }
 
@@ -206,8 +201,8 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
 
 /// Where along the bar the part lies inside a neck of the step: at a held far end, and
 /// at the low one where the neck and not the part makes the stem and no parting off
-/// below clears it: one that does says itself what its neck covers. One among those
-/// `not_run`, refused or with a file that is not to be run, clears nothing. A stem of half
+/// below clears it: one that does says itself what its neck covers. One that does not count
+/// as cut clears nothing: the list says which, among those `not_run`. A stem of half
 /// the part's thickness is every profile's, and is not counted.
 fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis, not_run: &[usize]) -> Vec<[f64; 2]> {
     let radius = task.neck / 2.0;

@@ -15,20 +15,22 @@
 //! - **The part's own turning says nothing**: a second profile of it cuts its own stem, and
 //!   the parting off is there to cut it. Below that the part hangs on its neck.
 
+use super::super::counts::Counted;
 use super::super::lathe::{hundredth, low_stems, LowStem};
-use super::super::part_off::is_refused;
 use super::super::turning_tasks::OnTheAxis;
 use super::{goes_on, Cuts};
 use crate::project::{Project, Task};
 
 /// What is said of the `cuts` of step `index` into the stems that the profiles above it
-/// leave, those `not_run` having no file to run. One line of each part: of the profiles
-/// whose stem is cut into, one that gives a file before one that gives none.
-pub(super) fn into_stems<'p>(project: &Project, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, not_run: &[usize]) -> Vec<String> {
+/// leave, those that count as cut. One line of each part, of the thinnest stem.
+pub(super) fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
+    let project = counted.project;
     let own = project.steps[index].task.turned_part();
     // Every one is asked by itself: none is taken for gone since another was cut thinner.
-    let cut_into = low_stems(project, index, at_hand).into_iter().filter(|stem| Some(stem.model) != own);
+    let cut_into = low_stems(counted, index, at_hand).into_iter().filter(|stem| Some(stem.model) != own);
     let mut cut_into: Vec<(LowStem, f64)> = cut_into.filter_map(|stem| Some((into(project, cuts, &stem, own.is_none(), at_hand)?, stem))).map(|(across, stem)| (stem, across)).collect();
+    // Whether one counts is asked only of those that something would be said of.
+    cut_into.retain(|(stem, _)| counted.is_cut(stem.at));
     cut_into.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut models: Vec<u32> = Vec::new();
     for (stem, _) in &cut_into {
@@ -36,12 +38,9 @@ pub(super) fn into_stems<'p>(project: &Project, index: usize, cuts: &Cuts, at_ha
             models.push(stem.model);
         }
     }
-    models.retain(|model| !is_parted_off(project, index, *model, at_hand));
+    models.retain(|model| !is_parted_off(counted, index, *model));
     let line = |model: u32| {
-        let of_it = || cut_into.iter().filter(move |(stem, _)| stem.model == model);
-        // Whether one gives a file is asked only of several: with one it is said anyway.
-        let there = (of_it().count() > 1).then(|| of_it().find(|(stem, _)| stem.is_cut(project, at_hand, not_run))).flatten();
-        let (stem, across) = there.or_else(|| of_it().next())?;
+        let (stem, across) = cut_into.iter().find(|(stem, _)| stem.model == model)?;
         Some(format!("This step cuts into the stem that \"{}\" above leaves, {} mm thick at {} mm from the bar's end in the chuck: only that stem drives the part. Keep this step clear of it.", stem.name, hundredth(*across), hundredth(stem.to)))
     };
     models.into_iter().filter_map(line).collect()
@@ -61,11 +60,7 @@ fn into<'p>(project: &Project, cuts: &Cuts, stem: &LowStem, stands_still: bool, 
     said.then_some(across)
 }
 
-/// Whether a step above step `index` parts the part `model` off. One that is refused does
-/// not.
-fn is_parted_off<'p>(project: &Project, index: usize, model: u32, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
-    (0..index).any(|at| {
-        let step = &project.steps[at];
-        matches!(&step.task, Task::PartOff(off) if off.model == model) && !project.is_suppressed(step) && !is_refused(project, at, at_hand)
-    })
+/// Whether a step above step `index` that counts as cut parts the part `model` off.
+fn is_parted_off(counted: &Counted, index: usize, model: u32) -> bool {
+    (0..index).any(|at| matches!(&counted.project.steps[at].task, Task::PartOff(off) if off.model == model) && counted.is_cut(at))
 }

@@ -4,7 +4,7 @@
 //! list, in the files saved from it and in a step shown by itself. The rules are in
 //! `timeline/not_run.rs`.
 
-use super::super::lathe::file_given::MADE_TO_ASK;
+use super::super::counts::MADE_TO_ASK;
 use super::driven::{cuts, facing, hole_of, holed_at, of, of_necks, out, sticks, two};
 use super::lathe_roughed::mill_of;
 use super::parts_above::with_askew;
@@ -134,20 +134,19 @@ fn an_ordinary_list_says_nothing_and_any_problem_counts() {
     }
 }
 
-/// Two profiles of a part, one of them not to be run: a cut clear of its thinner neck and
-/// into the one that is there says so, in the step's file and in a saved one. The thicker is
-/// found thinner than asked for, as the first cut it: without the first it stands as asked.
+/// Two profiles of a part, the last not to be run: a cut clear of its thinner neck and into
+/// the one that is there says so, in the step's file and in a saved one.
 #[test]
 fn a_neck_of_a_file_not_to_be_run_hides_none_that_is_there() {
     let neck = |id: &str, neck: f64| lathe(id, |task| task.neck = neck);
-    let scene = holed_at(two(Far::Tailstock, vec![neck("one", 2.0), neck("two", 4.0), hole_of(5.5)]), [37.0, 7.0]);
+    let scene = holed_at(two(Far::Tailstock, vec![neck("two", 4.0), neck("one", 2.0), hole_of(5.5)]), [37.0, 7.0]);
     assert_eq!(of_necks(&scene), [""; 0]);
     let mut cache = Cache::default();
     let into = |lines: &[String]| -> Vec<String> { lines.iter().filter(|line| line.contains(" the neck that ")).cloned().collect() };
     let ordinary = list(&scene, &mut cache);
-    assert_eq!(ordinary.steps[1].problems.iter().map(|problem| problem.kind).collect::<Vec<_>>(), [ProblemKind::ThinNeck]);
+    assert!(ordinary.steps.iter().all(|went| went.problems.is_empty()), "{:?}", ordinary.steps[1].problems);
     assert_eq!(into(&warned(&ordinary, 2)), [""; 0]);
-    for (index, said) in [(0, vec![cuts("into", "two", "4")]), (1, vec![])] {
+    for (index, said) in [(1, vec![cuts("into", "two", "4")]), (0, vec![])] {
         let mut found = cache.clone();
         found.kept_of(&scene.p, &scene.parts, index).0.push(SimProblem::new(ProblemKind::Rapid, 1, "planted"));
         let t = list(&scene, &mut found);

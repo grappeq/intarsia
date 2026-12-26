@@ -868,6 +868,7 @@ impl StockTimeline {
                     "file": step.file,
                     "problems": problems_json(&step.problems),
                     "errors": step.errors,
+                    "countsAsCut": inlay_core::build::counts_as_cut(step),
                     "warnings": step.warnings,
                     "seat": step.seat,
                     "startsAbove": step.starts_above,
