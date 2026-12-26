@@ -10,7 +10,8 @@ import type { AxisView } from "./axisView";
 import type { Noted } from "./notes";
 import { cardOf, lineOf } from "./partCard";
 import { partsSaid, type PartLooks } from "./partRow";
-import { saidRound, shapesToSay, wholeTurned } from "./turnedParts";
+import { leftSaidRound, saidRound, shapesToSay, wholeTurned } from "./turnedParts";
+import { outlineKey } from "./useTurnedOutline";
 
 // A part 58 long on a bar 14 across, lying on the axis: its low end at X 30, the axis at Y 7.
 const model = { id: 1, name: "Handle", at: [30, 1], size: [58, 12, 12], up: "+z" } as unknown as PlacedModel;
@@ -51,13 +52,40 @@ const both = project([lathe(), off]);
 const answer = (of: Project, checked: PartChecked) => (describeAgainst(result(of, checked), of) as { againstModels: Record<string, any>[] }).againstModels[0];
 
 describe("material seen from above of a turned part", () => {
-  it("is not said again where the check round the bar said it at the same place", () => {
+  const level = (change: Partial<PartChecked> = {}, seen = found(1, 45, 7)) => part({ end: { left: seen, leftSloped: null, cutInto: null }, ...change });
+  const places = (count: number, ...list: ReturnType<typeof found>[]) => ({ count, area: 6, largest: list });
+
+  it("is not said again on level faces where the check round the bar said every place of it", () => {
+    for (const checked of [level(), level({ places: places(2, found(1, 45, 7), found(0.8, 62, 7)) })]) {
+      expect(leftSaidRound(found(1, 45, 7), checked, both, 0.05)).toBe(true);
+      expect(texts(both, checked).filter((t) => t.startsWith("Material left: up to 1.0 mm in"))).toEqual([]);
+      const agent = answer(both, checked);
+      expect(agent.leftOnLevelFaces).toBeNull();
+      expect(agent.says).not.toContain("material left up to");
+      expect(agent.says).toContain("material left seen round");
+    }
+  });
+
+  it("is said where a place other than the deepest is not the check's, or not all places are told", () => {
+    for (const [what, more] of [
+      ["a place elsewhere along the part", places(2, found(1, 45, 7), found(0.8, 80, 7))],
+      ["places past those the core gives", places(9, found(1, 45, 7))],
+    ] as const) {
+      const checked = level({ places: more });
+      expect(texts(both, checked), what).toContain(`Material left: up to 1.0 mm in ${more.count} places, 6.0 mm² in all`);
+      expect(answer(both, checked).leftOnLevelFaces, what).toMatchObject({ most: 1 });
+      expect(answer(both, checked).places.count, what).toBe(more.count);
+    }
+  });
+
+  it("is always said on slopes, which have no places to hold to the check", () => {
     expect(saidRound(found(3.2), part(), both, 0.05)).toBe(true);
-    expect(texts(both, part()).join()).not.toContain("on slopes");
+    const row = card(both, part()).lines.find((l) => l.key === "sloped")!;
+    expect(row.text).toBe("Material left on slopes: up to 3.2 mm");
+    expect(row.title).toContain("seen round the bar says too");
     const agent = answer(both, part());
-    expect(agent.leftOnSlopedFaces).toBeNull();
-    expect(agent.says).not.toContain("sloped or curved faces up to");
-    expect(agent.says).toContain("material left seen round");
+    expect(agent.leftOnSlopedFaces).toMatchObject({ most: 3.2 });
+    expect(agent.says).toContain("sloped or curved faces up to 3.2 mm");
   });
 
   it("stays where that check did not say it", () => {
@@ -73,11 +101,31 @@ describe("material seen from above of a turned part", () => {
     expect(texts(both, part({ leftRound: undefined })).join()).toContain("on slopes");
   });
 
-  it("is so of level faces too", () => {
-    const level = (x: number) => part({ end: { left: found(1, x, 7), leftSloped: null, cutInto: null } });
-    expect(texts(both, level(45)).join()).not.toContain("Material left: up to 1.0 mm in");
-    expect(texts(both, level(45)).filter((t) => t.startsWith("Material left: up to 1.0"))).toEqual([]);
-    expect(texts(both, level(80))).toContain("Material left: up to 1.0 mm");
+  it("is said of level faces elsewhere", () => {
+    expect(texts(both, level({}, found(1, 80, 7)))).toContain("Material left: up to 1.0 mm");
+  });
+
+  it("does not drop a deeper cut into the part where some cut was found round the bar", () => {
+    const small = { most: 0.1, along: 35, round: 0, area: 1, stepId: "lathe" };
+    const checked = part({ drawnRound: small, end: { left: null, leftSloped: null, cutInto: found(2) } });
+    expect(texts(both, checked)).toContain("Cut into, perhaps as the bar turned: up to 2.0 mm");
+    expect(texts(both, checked).join()).not.toContain("by no step known");
+    expect(answer(both, checked).says).toContain("up to 2 mm below the part, which may be what was cut while the bar turned");
+  });
+
+  it("does not drop it on a side of a list with sides", () => {
+    const small = { most: 0.1, along: 35, round: 0, area: 1, stepId: "lathe" };
+    const side = { side: 1, sideName: "side 1", face: "top", tied: null, drawn: null, end: { left: null, leftSloped: null, cutInto: found(2) } };
+    const checked = part({ drawnRound: small, sides: [side] as unknown as PartChecked["sides"] });
+    expect(texts(both, checked).filter((t) => t.includes("Cut into, "))).toEqual(["Side 1 · Cut into, perhaps as the bar turned: up to 2 mm"]);
+  });
+});
+
+describe("the outline of a turned part", () => {
+  it("is asked again when the drawing is scaled", () => {
+    const scaled = (scale: number) => ({ ...both, design: { ...both.design!, scale } }) as Project;
+    expect(outlineKey(scaled(2), model)).not.toBe(outlineKey(scaled(1), model));
+    expect(outlineKey({ ...scaled(1), steps: [] }, model)).toBe(outlineKey(scaled(1), model));
   });
 });
 
@@ -120,11 +168,12 @@ describe("the underside of a part turned all over", () => {
     unread: () => "",
     writing: () => false,
   };
-  const said = (of: Project) => partsSaid(null, of, of.design!, false, look).said.get(1)!;
-  const marks = (of: Project) => said(of).marks.map((m) => m.text).filter((t) => t.includes("not reached"));
+  const worked = (of: Project) => ({ project: of, result: result(of, part()) });
+  const said = (of: Project, timeline: Parameters<typeof partsSaid>[0] = worked(of)) => partsSaid(timeline, of, of.design!, false, look).said.get(1)!;
+  const marks = (of: Project, timeline?: Parameters<typeof partsSaid>[0]) => said(of, timeline).marks.map((m) => m.text).filter((t) => t.includes("not reached"));
 
   it("is not said to be uncut or out of reach, a hole still is", () => {
-    expect(wholeTurned(both, model)).toBe(true);
+    expect(wholeTurned(worked(both), both, model)).toBe(true);
     expect(said(both).sits).toEqual([]);
     expect(marks(both)).toEqual(["1 hole not reached"]);
   });
@@ -135,7 +184,23 @@ describe("the underside of a part turned all over", () => {
       expect(marks(project(steps))).toEqual(["906 mm² not reached", "1 hole not reached"]);
     }
     // Two profiles that meet take all of it.
-    expect(wholeTurned(project([lathe({ to: 30 }), step("two", { type: "lathe", model: 1, from: 30 })]), model)).toBe(true);
+    const two = project([lathe({ to: 30 }), step("two", { type: "lathe", model: 1, from: 30 })]);
+    expect(wholeTurned(worked(two), two, model)).toBe(true);
+  });
+
+  it("is where the profile did not run, or the stock is not worked out for the project as it is", () => {
+    const refused = worked(both);
+    refused.result.steps[0].errors = ["Choose a mill."];
+    for (const [what, timeline] of [
+      ["a step with no mill, waiting or refused", refused],
+      ["not worked out", null],
+      ["could not be worked out", { project: both, result: null }],
+      ["out of date", worked(project([lathe(), off]))],
+    ] as const) {
+      expect(wholeTurned(timeline, both, model), what).toBe(false);
+      expect(said(both, timeline).sits, what).toHaveLength(1);
+      expect(marks(both, timeline), what).toEqual(["906 mm² not reached", "1 hole not reached"]);
+    }
   });
 });
 

@@ -39,10 +39,22 @@ function turnedStretches(project: Project, model: Placed, ids?: ReadonlySet<stri
   return joined;
 }
 
-/** Whether lathe profiles not suppressed take all of the part's length: it is then cut from all round, its underside too. */
-export function wholeTurned(project: Project, model: Placed): boolean {
+/** The stock as it was last worked out, with the project it was worked out for. */
+type Listed = { project: Project; result: Pick<StockTimeline, "steps"> | null } | null;
+
+/** The steps of a worked-out list that ran: those with no error. */
+const ranSteps = (result: Pick<StockTimeline, "steps">): Set<string> =>
+  new Set((result.steps ?? []).filter((step) => (step.errors?.length ?? 0) === 0).map((step) => step.stepId));
+
+/**
+ * Whether lathe profiles that ran take all of the part's length: it is then cut from all round, its underside too. Told only by a
+ * stock worked out for the project as it is: a step with no mill, waiting or refused cuts nothing, and where the list is not
+ * worked out or out of date that is not known, so the part is not said to be turned.
+ */
+export function wholeTurned(timeline: Listed, project: Project, model: Placed): boolean {
+  if (timeline?.project !== project || !timeline.result) return false;
   const length = lengthAlong(model);
-  return turnedStretches(project, model).some(([from, to]) => from <= AT_END && to >= length - AT_END);
+  return turnedStretches(project, model, ranSteps(timeline.result)).some(([from, to]) => from <= AT_END && to >= length - AT_END);
 }
 
 const xy = (ring: readonly (readonly [number, number])[]) => ({
@@ -58,8 +70,7 @@ const xy = (ring: readonly (readonly [number, number])[]) => ({
  */
 function turnedSlopes(result: Pick<StockTimeline, "steps">, part: PartChecked, project: Project, model: Placed): number[] {
   if ((part.notCheckedRoundSteps?.length ?? 0) > 0) return [];
-  const ran = new Set((result.steps ?? []).filter((step) => (step.errors?.length ?? 0) === 0).map((step) => step.stepId));
-  const stretches = turnedStretches(project, model, ran);
+  const stretches = turnedStretches(project, model, ranSteps(result));
   if (stretches.length === 0) return [];
   const regions = project.design?.regions ?? [];
   const holes = regions.filter((r) => r.feature?.model === model.id && r.feature.kind === "hole").map((r) => xy(r.outer));
@@ -95,6 +106,17 @@ export function shapesToSay(result: Pick<StockTimeline, "steps" | "files">, part
   if (!part.shapes || !model) return part.shapes;
   const left = new Set([...turnedSlopes(result, part, project, model), ...partedOutlines(result, part, project, model)]);
   return left.size === 0 ? part.shapes : part.shapes.filter((shape) => !left.has(shape.shape));
+}
+
+/**
+ * Whether all the material seen from above over the part's level faces is what the check round the bar has said: its deepest spot
+ * (`left`) and every one of its places (`saidRound`). Where there are more places than the core gives, the rest are not known to be.
+ * Material on slopes has no places of its own, so it is never taken as said.
+ */
+export function leftSaidRound(left: Found, part: Pick<PartChecked, "model" | "leftRound" | "places">, project: Project, smallest: number): boolean {
+  const places = part.places;
+  if (!saidRound(left, part, project, smallest)) return false;
+  return !places || (places.count <= places.largest.length && places.largest.every((place) => saidRound(place, part, project, smallest)));
 }
 
 /**

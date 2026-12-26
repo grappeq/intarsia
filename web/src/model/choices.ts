@@ -5,6 +5,7 @@ import { boxOf, modelBox } from "../state/arrange";
 import { facingMargin } from "../state/reachBands";
 import { boxOnStock } from "./facingDepth";
 import { isTied } from "./tie";
+import { turnedModel } from "./turningNew";
 import type { Action } from "../state/store";
 
 /** What an inlay button says while only a part's shapes are selected. */
@@ -72,11 +73,23 @@ export function needsStockCheck(project: Pick<Project, "steps" | "design"> & Par
 }
 
 /**
- * Whether a step's card, with its `own` file on it, points to the stock's list for the check against the part. Not where the file was
- * itself shown out of the list (`fromList`), as every step's is where one turns the bar in its cuts: that card has the list's check.
+ * Whether a step's card, with its `own` file on it, points to the stock's list for the check against the part. Where the file was
+ * itself shown out of the list (`fromList`), as every step's is where one turns the bar in its cuts, that card has the list's check:
+ * then only where a part is not among those the check was made against (`against`), as one higher than the stock, with no room to
+ * compare or with its file missing is not, and it is the step's own to turn or what the step cuts lies over a part.
  */
-export const pointsToStockCheck = (project: Parameters<typeof needsStockCheck>[0], stepId: string, own: { fromList?: boolean } | undefined): boolean =>
-  !own?.fromList && needsStockCheck(project, stepId);
+export function pointsToStockCheck(
+  project: Parameters<typeof needsStockCheck>[0],
+  stepId: string,
+  own: { fromList?: boolean; against?: readonly { model: number }[] } | undefined,
+): boolean {
+  if (!own?.fromList) return needsStockCheck(project, stepId);
+  const task = project.steps.find((s) => s.id === stepId)?.task;
+  const checked = new Set((own.against ?? []).map((a) => a.model));
+  const unchecked = (project.design?.models ?? []).filter((model) => !checked.has(model.id));
+  if (!task || unchecked.length === 0) return false;
+  return unchecked.some((model) => model.id === turnedModel(task)) || needsStockCheck(project, stepId);
+}
 
 /**
  * Where "see Stock, step by step" of a step's own card goes: the step's place in the worked-out list, found by its id; and whether the

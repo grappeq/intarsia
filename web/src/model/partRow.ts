@@ -161,7 +161,7 @@ export function partsSaid(
     first ??= card;
     const unlaid = turnCounts(project.steps) && cannotLayOver(model, project.base.thickness) ? unlaidWords(model.name) : null;
     // Of a part turned all over its length, the underside is cut and no face is out of reach for lying underneath.
-    const round = wholeTurned(project, model);
+    const round = wholeTurned(timeline, project, model);
     const noted = look.noted(model);
     const marks = shapeMarks(design, model, noted && round ? { ...noted, notes: notesTurnedWhole(noted.notes) } : noted, otherFaceComesUp(sidesOf(project)), unlaid);
     const sits = look.sits(model).filter((check) => !(round && check.kind === "lifted"));

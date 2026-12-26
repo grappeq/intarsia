@@ -154,6 +154,7 @@ import { MOST_WIDTH, stepWidth, widthsAfter, widthsHeld, widthsOf, widthsProblem
 import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
+import { stretchForPart } from "../model/turningNew";
 import { isTurn } from "../state/turn";
 import { faceOfShape, isEdgeShape } from "../model/shapeFaces";
 import { isFolderPath } from "../state/folders";
@@ -708,7 +709,7 @@ function describeProject(state: AppState, said: SidesSaid = UNASKED) {
               // What a turn over brings up of it: its underside's shapes counted apart, and what only the other side sees.
               ...partOtherSide(design, model, said.sides),
               // What the core found of it that is no shape, where it was worked out in this visit.
-              ...foundOf(model, project),
+              ...foundOf(model, project, state.timeline),
               // What the last worked-out stock found of it, in short; null where the stock is not worked out.
               lastCheck: last.lastCheck?.get(model.id) ?? null,
             })),
@@ -2131,7 +2132,7 @@ export const COMMANDS: Command[] = withFinishing([
           ? { model: describeModel(brought.placed) }
           : {}),
         said: brought.text,
-        ...(brought.how === "placed" ? foundOf(brought.placed, host.state().project) : {}),
+        ...(brought.how === "placed" ? foundOf(brought.placed, host.state().project, host.state().timeline) : {}),
       };
     },
   },
@@ -2282,8 +2283,8 @@ export const COMMANDS: Command[] = withFinishing([
         shapes: countedShapes(partShapes(designOf(state), placed.id)).filter((r) => !r.feature?.lost).length,
         ...plainCount(designOf(state), placed.id),
         ...(lost.length > 0 ? { lostShapes: lost } : {}),
-        notes: await modelNotes(state.project, placed.id),
-        ...foundOf(placed, state.project),
+        notes: await modelNotes(state.project, placed.id, state.timeline),
+        ...foundOf(placed, state.project, state.timeline),
       };
     },
   },
@@ -4310,7 +4311,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     }
     // Tabs placed and edges kept free are read against the step's shapes as they are now, shapeIds named with them taken.
     const { tabsAt: givenAt, tabsFree: givenFree, ...settings } = input.task as Input;
-    out.task = patchTask(out.task, settings);
+    out.task = stretchForPart(step.task, patchTask(out.task, settings), settings);
     if (givenAt !== undefined || givenFree !== undefined) out.task = withPlacesGiven(out, givenAt, givenFree, state);
     out.task = withTabsByChecked(out.task, (settings as Input).tabsBy, givenAt, givenFree);
     // Tied by hand: only on a model's shapes.

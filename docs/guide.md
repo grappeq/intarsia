@@ -1616,7 +1616,8 @@ a piece cut free are written out as lines, not only as marks. A step's own card,
 own, says once "Not checked against the part here: see Stock, step by step", where the step
 has depths from a part, or what it cuts lies over a part (a facing without shapes mills the
 whole stock, and one with shapes also its margin and its tool's reach beyond them): only the
-stock worked through the list is compared.
+stock worked through the list is compared. A file that was shown out of the list has that check
+on its card, and says this only of a part the check could not be made against.
 
 A step's card also says what the stock, step by step, finds of its file, on the stock as the
 steps before leave it (a glued insert standing proud, say): its warnings are listed, and where
@@ -2133,10 +2134,13 @@ the far end is held, the profile leaves a neck there too.
 **The order in the list.** The profile first, then flats and holes, and the part off last. With two
 parts, start with the one furthest from the chuck.
 
-**The part's card.** What was turned is judged round the bar. Material seen from above is not
-said a second time, turned slopes are not counted as partly cut, and after a part off the neck's
-line stands in place of "Outline held". Where lathe profiles take all of the part's length, its
-underside is cut: it is not said to be "Underside not cut" or "not reached".
+**The part's card.** What was turned is judged round the bar. Material seen from above on level
+faces is not said a second time where the check round the bar says every place of it; on slopes it
+is always said. Turned slopes are not counted as partly cut, and after a part off the neck's line
+stands in place of "Outline held". A cut into the part seen from above that no step accounts for
+is said also where the bar was cut as it turned, as perhaps that. Where lathe profiles that ran
+take all of the part's length, its underside is cut: it is not said to be "Underside not cut" or
+"not reached". That takes the stock worked out as the project is now.
 
 After a part off:
 

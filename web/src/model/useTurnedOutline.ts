@@ -16,13 +16,16 @@ async function ask(model: PlacedModel, project: Project): Promise<TurnedOutline 
   );
 }
 
+/** What the outline hangs on: not the list of steps, so that typing in a field asks nothing. The bar's length is the drawing's, scaled. */
+export const outlineKey = (project: Project, model: PlacedModel): string =>
+  JSON.stringify([model, project.base, project.machine, project.design?.width, project.design?.height, project.design?.scale]);
+
 /**
  * The outline of `model` on the bar of `project`, or null while it is not known and where it cannot be had: no part, a file of it
  * that is missing, a core without the call. Why a part cannot be read is said on the part's own row.
  */
 export function useTurnedOutline(project: Project, model: PlacedModel | undefined): TurnedOutline | null {
-  // What the outline hangs on: not the list of steps, so that typing in a field asks nothing.
-  const key = model ? JSON.stringify([model, project.base, project.machine, project.design?.width, project.design?.height]) : "";
+  const key = model ? outlineKey(project, model) : "";
   const [known, setKnown] = useState<{ key: string; model: number; outline: TurnedOutline | null } | null>(null);
   useEffect(() => {
     if (!model) return;

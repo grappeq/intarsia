@@ -26,7 +26,7 @@ import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
 import { cutAsTurned, turnedRows } from "./turnedCard";
 import { facedRow } from "./facedCard";
-import { saidRound, shapesToSay } from "./turnedParts";
+import { leftSaidRound, saidRound, shapesToSay } from "./turnedParts";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -143,8 +143,9 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const say: Say = {
     names,
     quoted,
-    // A side says nothing of a cut made as the bar turned: what it shows may be that cut, which has its own line.
-    unaccounted: (side) => (cutAsTurned(part) || part.notCheckedRoundSteps?.length ? null : unaccountedCut(side as PartChecked, smallest)),
+    unaccounted: (side) => unaccountedCut(side as PartChecked, smallest),
+    // What a side shows may then be that cut: it is said all the same, as perhaps that.
+    perhapsTurned: cutAsTurned(part) || !!part.notCheckedRoundSteps?.length,
     toStep,
     toEnd,
   };
@@ -184,9 +185,9 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   if (part.faced && usable(part.faced.most) && !turned) faults.push(facedRow(part.faced, { names, quoted, toStep }, `${depth(part.faced.most)} mm`, where(part.faced)));
   // A cut standing at the end that no step named accounts for: where none is named, or where it is deeper than the worst of them.
   const standing = unaccountedCut(part, smallest);
-  // Seen from above, a part cut as the bar turned may show that cut: it has its own line, or was not looked for.
+  // Seen from above, a part cut as the bar turned may show that cut, or a deeper one that nothing explains: it is said either way.
   const unlooked = (part.notCheckedRoundSteps?.length ?? 0) > 0;
-  if (standing && !turned && !cutAsTurned(part) && unlooked) {
+  if (standing && !turned && (cutAsTurned(part) || unlooked)) {
     faults.push({
       key: "cut",
       tone: "check",
@@ -194,7 +195,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       title: `Seen from above the stock stands below the part${where(standing)}, which may be what was cut while the bar turned.`,
       go: toEnd,
     });
-  } else if (standing && !turned && !cutAsTurned(part)) {
+  } else if (standing && !turned) {
     faults.push({
       key: "cut",
       tone: "check",
@@ -271,8 +272,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toStep(drawn.stepId),
     });
   }
-  // Seen from above, what is left round the bar shows again: its own lines say it, where they are of the same material.
-  if (!turned && usable(final.left?.most) && !saidRound(final.left, part, project, smallest)) {
+  // Seen from above, what is left round the bar shows again: its own lines say it, where they are of the same material, all of it.
+  if (!turned && usable(final.left?.most) && !leftSaidRound(final.left, part, project, smallest)) {
     const places = part.places?.count;
     facts.push({
       key: "left",
@@ -283,12 +284,13 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  if (!turned && usable(final.leftSloped?.most) && !saidRound(final.leftSloped, part, project, smallest)) {
+  if (!turned && usable(final.leftSloped?.most)) {
+    const twice = saidRound(final.leftSloped, part, project, smallest) ? " The deepest of it may be what a line of the material seen round the bar says too." : "";
     facts.push({
       key: "sloped",
       tone: "plain",
       text: `Material left on slopes: up to ${depth(final.leftSloped.most)} mm`,
-      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.`,
+      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.${twice}`,
       go: toEnd,
     });
   }

@@ -207,6 +207,21 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     for (const answer of answers) expect(JSON.stringify(answer)).not.toMatch(GCODE);
   }, undefined);
 
+  it("give a profile moved to another part all of it, but for the ends the call names", async () => {
+    const { host, model } = await onTheAxis();
+    await host.apply({ type: "updateProject", update: (p) => ({ ...p, design: { ...p.design!, models: [...p.design!.models!, { ...p.design!.models![0], id: model + 1 }] } }) });
+    const id = (await ok(host, "step_add", { type: "lathe", task: { model, from: 2, to: 6 } })).step.id;
+    const task = async (change: Record<string, unknown>) => (await ok(host, "step_update", { id, task: change })).step.task;
+    expect(await task({ model })).toMatchObject({ from: 2, to: 6 });
+    const moved = await task({ model: model + 1 });
+    expect(moved).not.toHaveProperty("from");
+    expect(moved).not.toHaveProperty("to");
+    await task({ from: 1, to: 5 });
+    const named = await task({ model, from: 3 });
+    expect(named.from).toBe(3);
+    expect(named).not.toHaveProperty("to");
+  }, undefined);
+
   it("say what the file came to and what the check found round the bar", async () => {
     const { host } = await onTheAxis();
     const lathe = await add(host, "lathe");

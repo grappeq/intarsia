@@ -650,7 +650,9 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   plan's "Only the machine can answer".
   - **8b, a profile turned and parted off, is built**, its files held back by the lock.
     What is left and what is open:
-    - The times of the simulation in a release build and in the page are not measured.
+    - The simulation of the test part in the page takes about 9 s for a profile and 13 to
+      14 s for a list of three steps: [design/turning-plan.md](design/turning-plan.md) has
+      the times.
     - A hole or a pocket at a slant that goes through a bar already turned thinner is not
       said, where material stays beside it: `in_the_bar` asks the bar uncut.
     - Nothing was tried on the machine. The tries are the plan's "Only the machine can

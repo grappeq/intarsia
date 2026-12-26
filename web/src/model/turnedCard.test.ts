@@ -38,9 +38,9 @@ describe("the card of a turned part", () => {
     }
   });
 
-  it("does not say by no step known what stands below a part a turned step cut", () => {
+  it("does not say by no step known what stands below a part a turned step cut, but perhaps that cut", () => {
     const end = { ...nothing, cutInto: { most: 0.9, at: [1, 1] as [number, number], area: 3, cells: 3 } };
-    expect(texts(card({ end, drawnRound: cut }))).toEqual(['Cut into by "Lathe profile": up to 0.2 mm, 22 mm along']);
+    expect(texts(card({ end, drawnRound: cut }))).toEqual(["Cut into, perhaps as the bar turned: up to 0.9 mm", 'Cut into by "Lathe profile": up to 0.2 mm, 22 mm along']);
     expect(texts(card({ end, notCheckedRoundSteps: ["l"] }))).toEqual(["Cut into, perhaps as the bar turned: up to 0.9 mm", 'Not checked: what "Lathe profile" cut as the bar turned']);
     expect(texts(card({ end }))).toEqual(["Cut into, by no step known: up to 0.9 mm"]);
   });

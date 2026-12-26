@@ -136,7 +136,7 @@ export function GenerateBar({ step, state }: { step: Step; state: OutputState })
 }
 
 /** Said once under a step's files, where its cut is one the stock's list holds against a part and this card does not: where to see it. */
-function NotCheckedHere({ step, own }: { step: Step; own: { fromList?: boolean } | undefined }) {
+function NotCheckedHere({ step, own }: { step: Step; own: Pick<PocketPreview, "fromList" | "against"> | undefined }) {
   const { project, timeline } = useApp();
   const dispatch = useDispatch();
   const { busy, workOut } = useWorkOut();

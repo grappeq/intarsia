@@ -97,8 +97,19 @@ describe("which steps' own cards say they are not checked against the part", () 
     const p = withPart([{ id: "over", regionIds: [2] }, { id: "clear", regionIds: [1] }]);
     expect(pointsToStockCheck(p, "over", undefined)).toBe(true);
     expect(pointsToStockCheck(p, "over", { fromList: false })).toBe(true);
-    expect(pointsToStockCheck(p, "over", { fromList: true })).toBe(false);
+    expect(pointsToStockCheck(p, "over", { fromList: true, against: [{ model: 1 }] })).toBe(false);
     expect(pointsToStockCheck(p, "clear", {})).toBe(false);
+  });
+
+  it("is such a step all the same where the check was not made against a part", () => {
+    const p = withPart([{ id: "over", regionIds: [2] }, { id: "clear", regionIds: [1] }]);
+    // Higher than the stock, no room, its file missing: the list's step has nothing of the part.
+    expect(pointsToStockCheck(p, "over", { fromList: true, against: [] })).toBe(true);
+    expect(pointsToStockCheck(p, "over", { fromList: true })).toBe(true);
+    expect(pointsToStockCheck(p, "clear", { fromList: true, against: [] })).toBe(false);
+    const turning = { ...p, steps: [{ id: "l", regionIds: [], task: { type: "lathe", model: 1 } }] } as unknown as typeof p;
+    expect(pointsToStockCheck(turning, "l", { fromList: true, against: [] })).toBe(true);
+    expect(pointsToStockCheck(turning, "l", { fromList: true, against: [{ model: 1 }] })).toBe(false);
   });
 
   it("is no step of a project without a part, nor one that is not there", () => {

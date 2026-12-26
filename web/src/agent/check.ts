@@ -12,7 +12,7 @@ import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
 import { isOnAxis } from "./axis";
 import { LEFT_ROUND_MEANING, leftRoundLines, roundFields, UNCHECKED_ROUND_MEANING, uncheckedRoundBy, uncheckedRoundLine, TURNED_SHAPES_SAY } from "./checkRound";
-import { saidRound, shapesToSay } from "../model/turnedParts";
+import { leftSaidRound, shapesToSay } from "../model/turnedParts";
 import { BETWEEN_MEANING, betweenAs, leftBetweenSays, listTurns, pageSaid, SLANT_MEANING } from "./between";
 import { NOT_CHECKED_MEANING, notCheckedAs, notCheckedLine } from "./notChecked";
 import { sidesNotMade, type NotMade } from "../model/sidesNotMade";
@@ -252,12 +252,13 @@ function heldSays(held: Compared | undefined, cutByStep: Found | null | undefine
 const cutWhileTurned = (part: PartChecked) => roundUsable(part.tiedRound) || roundUsable(part.drawnRound);
 
 /**
- * What stands over the part as seen from above, of its level faces and its slopes: null for one the check round the bar has already
- * said (`saidRound`), as the part's card leaves that row out. A list with sides says each side's own, and these stay.
+ * What stands over the part as seen from above, of its level faces and its slopes: the level faces' null where the check round the
+ * bar has already said all of it (`leftSaidRound`), as the part's card leaves that row out. A list with sides says each side's own,
+ * and it stays.
  */
 function leftFromAbove(part: PartChecked, project: Project, smallest: number) {
-  const of = (found: Found | null | undefined) => (found && !(part.sides?.length) && saidRound(found, part, project, smallest) ? null : found);
-  return { left: of(part.end?.left), leftSloped: of(part.end?.leftSloped) };
+  const left = part.end?.left;
+  return { left: left && !part.sides?.length && leftSaidRound(left, part, project, smallest) ? null : left, leftSloped: part.end?.leftSloped };
 }
 
 /** What the end of the list came to for a part, as a line. A cut that was made is told in the past: a later step may have filled it. */

@@ -12,6 +12,16 @@ export const isTurningType = (type: string): type is TurningType => type === "la
 /** The part a step turns as it cuts, or null for every other step. */
 export const turnedModel = (task: Task): number | null => (task.type === "lathe" || task.type === "part_off" ? task.model : null);
 
+/**
+ * A step's task `after` a change that `named` these settings. A lathe profile's stretch is the part's own: given another part, it
+ * takes all of it, but for an end the change names, as the panel's choice of a part does.
+ */
+export function stretchForPart(before: Task, after: Task, named: object): Task {
+  if (after.type !== "lathe" || before.type !== "lathe" || after.model === before.model) return after;
+  const { from, to, ...rest } = after;
+  return { ...rest, ...("from" in named && from !== undefined ? { from } : {}), ...("to" in named && to !== undefined ? { to } : {}) };
+}
+
 /** The core's line for either step with the stock on the bed (`NEEDS_THE_AXIS`). */
 export const NEEDS_THE_AXIS = "This step turns the bar as it cuts, and the stock is held on the bed: hold it on the 4th axis.";
 
