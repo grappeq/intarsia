@@ -7,12 +7,17 @@
 //! again by their key. The page gives them with a part's other maps
 //! (`inlay-wasm/src/round_maps.rs`) in a list that wants them
 //! ([`wanted_key`]). A step that turns with none at hand for a part says so.
+//!
+//! A list whose steps that turn are all suppressed holds no round stock, but each of them
+//! is shown by itself out of the list with it in it (`timeline::by_the_list`). That list is
+//! laid from the axis, so its parts want other maps, their own among them:
+//! [`with_what_turns`].
 
 use super::laying::Laying;
 use crate::against::{map_key, valid_key, Grid, Maps, ModelMap};
 use crate::around::{both_lines_of, Around};
 use crate::model::Triangle;
-use crate::project::{PlacedModel, Project};
+use crate::project::{PlacedModel, Project, Step};
 use crate::views::Shape;
 
 /// The key the lines of a part placed as `placed` are kept by: that of its own
@@ -33,6 +38,21 @@ pub fn round_key(project: &Project, placed: &PlacedModel) -> Option<String> {
 pub fn wanted_key(project: &Project, placed: &PlacedModel) -> Option<String> {
     let turns = project.steps.iter().any(|step| step.task.cuts_while_turning() && !project.is_suppressed(step));
     round_key(project, placed).filter(|_| turns)
+}
+
+/// The list of `project` with every step in it that turns the bar in its cuts, where all of
+/// those are suppressed: its parts' maps are those each of them is checked with as it is shown
+/// by itself. None where one is not suppressed, whose maps serve the others too, and where
+/// there is none.
+pub fn with_what_turns(project: &Project) -> Option<Project> {
+    let turns = |step: &&Step| step.task.cuts_while_turning();
+    let none_in = project.steps.iter().filter(turns).all(|step| project.is_suppressed(step));
+    if !project.base.held.on_axis() || !none_in || !project.steps.iter().any(|step| turns(&step)) {
+        return None;
+    }
+    let mut with = project.clone();
+    with.steps.iter_mut().filter(|step| step.task.cuts_while_turning()).for_each(|step| step.suppressed = false);
+    Some(with)
 }
 
 /// Makes and keeps in `maps` the lines of a part placed as `placed`, `triangles`

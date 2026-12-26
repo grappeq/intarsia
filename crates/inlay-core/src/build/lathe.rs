@@ -12,7 +12,7 @@ mod rough;
 mod standing;
 
 pub use self::standing::LeftStanding;
-pub(super) use self::above::{far_necks, standing, sticks_out_past, AtHand, FarNeck, Profile};
+pub(super) use self::above::{far_necks, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;

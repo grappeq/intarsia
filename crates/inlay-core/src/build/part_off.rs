@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::lathe::{AtHand, hundredth, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, Profile};
 use super::turning_file::{Made, Turned};
-use super::turning_tasks::{flat_mills, OnTheAxis, PartOff, SAME_PLACE};
+use super::turning_tasks::{flat_mills, part_of, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::axis::{far_end_held, too_near_an_end};
 use crate::parts::Parts;
@@ -91,6 +91,14 @@ fn checked(project: &Project, profiles: &[Profile], task: &PartOff, placed: &Pla
         }
     }
     if errors.is_empty() { Ok(said) } else { Err(errors) }
+}
+
+/// Whether the parting off at `index` of the list is refused, its moves not asked: with a
+/// part that is not at hand it is.
+pub(super) fn is_refused<'p>(project: &Project, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
+    let Task::PartOff(task) = &project.steps[index].task else { return true };
+    let checked = || Some(checked(project, &standing(project, index, at_hand), task, part_of(project, task.model)?, at_hand(task.model)?).is_ok());
+    !crate::turn::refusals(project, index).is_empty() || !checked().unwrap_or(false)
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
