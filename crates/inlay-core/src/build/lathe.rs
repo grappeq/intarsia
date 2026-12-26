@@ -2,6 +2,7 @@
 //! turn, and its file: its roughing ([`rough`]) and its finish ([`finish`]), and
 //! what is said of the bar as they leave it ([`standing`]).
 
+mod above;
 mod along;
 mod finish;
 mod limits;
@@ -10,18 +11,21 @@ mod rough;
 mod standing;
 
 pub use self::standing::LeftStanding;
-pub(super) use self::standing::said as standing_said;
+pub(super) use self::above::bar_ends;
+pub(super) use self::limits::far_neck;
+pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;
-use self::limits::Limits;
+use self::limits::{comes_to, Limits};
 use self::rough::Rough;
 use super::turned_path::{thousandth_up, Slowest};
 use super::turning_file::{Made, Turned};
-use super::turning_tasks::{flat_mills, up, Lathe, OnTheAxis, SAME_PLACE};
+use super::turning_tasks::{flat_mills, parted_below, up, Lathe, OnTheAxis, SAME_PLACE};
 use super::{num, Built, Means};
-use crate::axis::too_near_an_end;
+use crate::axis::{far_end_held, too_near_an_end};
 use crate::lathe::{beside_the_axis, round_along, FlatMill};
 use crate::model::Triangle;
+use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
 use crate::toolpath::ProgramTool;
 use crate::views::Shape;
@@ -102,8 +106,8 @@ fn at_the_end(to: f64, end: f64) -> bool {
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
-/// cut.
-pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis) -> Result<Built, Vec<String>> {
+/// cut. `parts` holds those of the profiles above it.
+pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
     let mut warnings = checked(project, task, placed, part)?;
     let stretch = stretch(task, part.ends).map_err(|why| vec![why])?;
     let turned = Turned::of(project, index)?;
@@ -158,10 +162,28 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     if let Some(waste) = limits.free.map(|end| limits.long - end).filter(|waste| *waste > 2.0 * widest) {
         notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(waste_takes.ceil())));
     }
-    let left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
-    warnings.extend(standing::said(&left_standing, tools.len()));
-    warnings.extend(standing::sticks_out(project, &placed.name, &left, stretch[1]));
+    let mut left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
+    left_standing.extend(covered(project, index, task, part).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
+    left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
+    warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
+    let mut lefts = above::left_by(project, index, parts, turned.sweeps());
+    lefts.push(left);
+    let ends = bar_ends(project, index, (placed.id, part.ends)).min(limits.free.unwrap_or(f64::INFINITY));
+    warnings.extend(sticks_out(project, limits.free.map(|_| placed.name.as_str()), &lefts, ends));
     turned.built(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means })
+}
+
+/// Where along the bar the part lies inside a neck of the step: at a held far end, and
+/// at the low one where the neck and not the part makes the stem and no parting off
+/// below clears it. A stem of half the part's thickness is every profile's, and is
+/// not counted.
+fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis) -> Vec<[f64; 2]> {
+    let radius = task.neck / 2.0;
+    let widest = task.clearing_tool_ids.iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == *id)).map(|tool| tool.diameter).fold(0.0, f64::max);
+    let by_the_neck = limits::stem(part, task.neck, widest)[1] <= radius && !parted_below(project, index, task.model);
+    let low = by_the_neck.then(|| comes_to(&part.outline, radius, false)).flatten().map(|to| [part.ends[0], to]);
+    let high = far_end_held(project).then(|| comes_to(&part.outline, radius, true)).flatten().map(|from| [from, part.ends[1]]);
+    low.into_iter().chain(high).collect()
 }
 
 /// The slowest cut in words.

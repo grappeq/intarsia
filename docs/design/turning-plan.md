@@ -602,7 +602,8 @@ Speeds and depths come from each mill's cutting row, as in every step.
 - A stretch nearer to a chuck or the tailstock than the mill or the collet may come, with how
   much is missing. It is not cut short without a word.
 - A tool that is not a flat end mill.
-- A turning step of a part after that part's parting off.
+- A turning step of a part after that part's parting off. Of any step: see "What still drives the
+  bar as built".
 
 ## Where the mill stands across the bar
 
@@ -861,7 +862,9 @@ refuses them (`build/turning_tasks.rs`, `build/lathe.rs`, `build/part_off.rs`). 
 profile roughed (`build/lathe/`, `build/turned_path.rs`, `build/turning_file.rs`). 8b-4, the
 profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, parting off
 (`build/lathe/parting.rs`, `build/part_off.rs`). 8b-5b, the checks of a bar cut through
-(`build/means.rs`, `around/thin.rs`, `timeline/cut_through.rs`).
+(`build/means.rs`, `around/thin.rs`, `timeline/cut_through.rs`). After them, from a test and two
+reviews: what still drives the bar (`build/driven.rs`), what a neck covers, and how far the bar
+sticks out (`build/lathe/above.rs`).
 
 **The roughing as built** says these where the plan was silent or was wrong:
 
@@ -908,9 +911,16 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
 - **What stays** is `Built::left_standing` (`leftStanding` for the page): from, to and how deep, in mm
   from the part's low end, and whether it is a groove. In words the four deepest, and the rest
   counted. A foot of a wall that a slope rises away from is a "Corner".
-- **A bar that sticks out**: from each place past the jaws to the end of the stretch, against how
-  thick the bar is there once the step is done. Over five times is said, at the worst place, for a
-  free end alone.
+- **A bar that sticks out**: from each place past the jaws to the bar's own free end, however short
+  the stretch, against how thick the bar is there once the step is done. Where this step or a profile
+  above turned away what lay past its part, the bar ends there. A place that a profile above made
+  thin counts too, of any part. Over five times is said, at the worst place, for a free end alone.
+- **What the neck covers of the part** is said and is in `Built::left_standing`, marked `neck`: where
+  the part tapers to a held far end and the neck is thicker than its end. "The neck of 8 mm covers
+  the part from 15.25 to 20 mm: up to 1 mm stays on it." Not of up to 1 mm along the part: the tip of
+  a dome or a point is freed as the neck is sawn.
+- **At the low end** the same is said where the neck itself makes the stem and no parting off below
+  clears it. A stem of half the part's thickness is every profile's, and is said by nothing.
 - **The test part**: 466 turns and 95 minutes, 147 of the turns the finish's; four turns more since 8b-5b. Built in 2.5 s and cut
   from the round stock in 7.4 s, unoptimised, on a busy machine.
 - **The slowest cut** leaves out cuts whose furthest material is nearer the axis than the mill's
@@ -943,6 +953,10 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
 - **A neck that joins nothing** is asked just inside the part, where the neck meets it: refused where
   under a hundredth of its section is the part's. Under nine tenths it is built, and says over how
   many mm² it joins: a bore a little narrower than the neck, or an end thinner than it.
+- **What its neck covers of the part** is said as a profile's is, over 1 mm along the part.
+- **On a free bar** a slot with bar still past the part is said by the rule of a bar that sticks out:
+  from the slot to the bar's end, against the neck. The part alone on its neck is not said, however
+  long: that is what choice 3 leaves a neck for.
 - **A neck thicker than the stem** a profile above it left is refused, with how thick it can be. So the
   file of a parting off hangs on the profiles of its part above it, and they are in the key it is kept
   by: before 8b-5b an old file could be given after such a profile was changed.
@@ -976,6 +990,18 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
   thicker than 0.1 mm stays across. A hole or a pocket through a turned bar that leaves material beside
   it is not said by either. That is read from the code, not tested.
 
+**What still drives the bar as built**: the chuck turns the bar at its low end.
+
+- **After a cut right through** every step below that cuts is refused, wherever it cuts: the piece
+  past the slot is loose.
+- **After a parting off with a neck** a step below that cuts past the part's low end is refused,
+  whatever it cuts: another part, a flat, a hole, a drawn shape, a facing. It is read from the moves
+  of the step's own file, with the tool's radius. Nearer the chuck it is allowed.
+- **Past the neck of a profile** at a held far end a step below is warned, not refused, with the
+  profile's name and how thick the neck is. Past is past the slot the neck is cut in, so work on the
+  part itself up to its end says nothing. Only where a neck is cut: not where what holds the bar leaves
+  no room for a mill, nor where the neck is as thick as the bar.
+
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.
 
@@ -988,7 +1014,7 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, pa
 - The size hangs on Z0, mm for mm on the radius: twice that on the diameter. There is no field
   to correct it after measuring.
 - How far a thin bar bends under the cut is not worked out. A stretch sticking out more than
-  five times its own thickness with a free end is said.
+  five times its own thickness with a free end is said, but for a part alone on its neck.
 - Between two rings of the reader's triangles a dome may be cut 0.005 mm small.
 - What is left between sides, what still joins and the tabs stay unsaid in such a list.
 

@@ -68,7 +68,8 @@ fn a_neck_stands_at_the_square_end_face() {
         assert!(stands(&stock, LOW - 1.25 * width, LOW)[0] < neck / 2.0 + 0.6);
         assert_eq!(into(&part, &stock), None);
         assert_eq!(file.parted, [Parted { model: 1, neck, at: LOW }]);
-        assert!(file.warnings.is_empty() && file.left_standing.is_empty(), "{:?}", file.warnings);
+        // The bar past the part stands: how far it sticks out is said, and nothing else.
+        assert!(file.warnings.iter().all(|line| line.starts_with("The bar sticks out ")) && file.left_standing.is_empty(), "{:?}", file.warnings);
         assert!(file.before.contains(&format!("\"part1.step\" stays on the bar by a neck {} mm across, 16 mm from the bar's end in the chuck. Saw it through with the spindle off.", num(neck))), "{:?}", file.before);
         assert_eq!(serde_json::to_value(&file).unwrap()["parted"], serde_json::json!([{ "model": 1, "neck": neck, "at": 16.0 }]));
     }

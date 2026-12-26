@@ -64,7 +64,7 @@ fn the_test_part_is_finished_to_its_outline() {
     assert!(stands(&stock, LOW + 31.0, LOW + 33.0)[1] > 5.99);
     assert_eq!(file.warnings[0], GROOVE);
     assert_eq!(file.warnings[1], "Corner at 38 mm, 2.49 wide: up to 0.8 mm stays on the part, out of this mill's reach.");
-    assert_eq!(file.left_standing[0], LeftStanding { from: 31.0, to: 33.0, deep: 1.5, groove: true });
+    assert_eq!(file.left_standing[0], LeftStanding { from: 31.0, to: 33.0, deep: 1.5, groove: true, neck: false });
     let json = serde_json::to_value(&file).unwrap();
     assert_eq!(json["leftStanding"][1]["groove"], false);
 }
@@ -403,5 +403,44 @@ fn the_foot_of_a_slope_is_finished_all_the_way_round() {
         let x = (column as f64 + 0.5) * map.cell;
         let most = (0..map.ny).map(|row| stock.at(column, row)).fold(0.0, f64::max);
         assert!(most - is.at(x) < 0.04, "{}: {most} on {}", x - LOW, is.at(x));
+    }
+}
+
+/// A square bar is finished as a round one is, at a slant to begin with and with A
+/// turned the other way as well.
+#[test]
+fn a_square_bar_is_finished_round() {
+    let part = turned(&[[0.0, 5.5], [10.0, 5.5], [10.0, 4.0], [18.0, 4.0]], 90);
+    for (degrees, a_sign) in [(0.0, 1), (28.6, -1)] {
+        let mut scene = Scene::bar_of(BarShape::Rectangular, Far::Free, [38.0, 12.0]).with(&part, LOW, [0.0; 2]).steps(vec![to("t", degrees), lathe("x", |_| ())]);
+        scene.p.machine.axis.as_mut().unwrap().a_sign = Some(a_sign);
+        let file = whole(&scene, "x");
+        let bar = Around::uncut(Shape::Rectangular { deep: 12.0, thick: 12.0 }, 38.0, CELL);
+        let (stock, problems) = cut(&scene.p, &file, &moves_of(&scene.p, &file, a_sign), bar);
+        assert_eq!(problems, []);
+        stand_at(&stock, LOW, &[[0.0, 10.0, 5.5], [10.0, 18.0, 4.0], [18.0, 21.0, 0.0]]);
+        assert!(stands(&stock, 0.0, LOW - 2.0 * R)[1] > 5.99);
+    }
+}
+
+/// A part set beside the axis but inside the bar comes out as thick as the circle it
+/// sweeps, and nothing of it is cut, by the profile or by the parting off.
+#[test]
+fn a_part_beside_the_axis_is_not_cut_into() {
+    let part = about_the_axis(&turned(&[[0.0, 5.0], [8.0, 5.0], [8.0, 4.0], [16.0, 4.0]], 90), 11.0);
+    let off = [0.3, -0.4];
+    for (step, cylinders) in [(lathe("x", |_| ()), vec![[0.0, 8.0, 5.5], [8.0, 16.0, 4.5]]), (super::turning_tasks::part_off("x", |_| ()), vec![[-2.0, 0.0, 1.0]])] {
+        let scene = Scene::bar_of(BarShape::Round, Far::Free, BAR).with(&part, LOW, off).steps(vec![step]);
+        let file = whole(&scene, "x");
+        let (stock, problems) = cut_as_built(&scene, &file, CELL);
+        assert_eq!(problems, []);
+        // The corners of its 90 sides come within 0.004 of the furthest a circle would.
+        for [from, to, radius] in cylinders {
+            let [most, least] = stands(&stock, LOW + from, LOW + to);
+            assert!(least >= radius - 0.004 - UNDER && most <= radius + OVER, "{from} to {to} at {radius}: {least} to {most}");
+        }
+        let bar = round_bar(CELL);
+        let there: Vec<Triangle> = part.iter().map(|t| t.map(|[x, y, z]| [x + LOW, y + off[0], z + off[1]])).collect();
+        assert_eq!(cut_into(&lines_of(&there, &bar), &bar.map().z, &stock, 0.01), None);
     }
 }

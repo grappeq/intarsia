@@ -26,7 +26,7 @@ use super::along::Along;
 use super::finish::Finish;
 use super::limits::{comes_to, stem, Limits, FAR};
 use super::rough::{joined, Rough, BEFORE, SKIN};
-use super::standing::{left_standing, LeftStanding};
+use super::standing::{covered, left_standing, LeftStanding};
 use crate::lathe::{FlatMill, Heights, Outline};
 use crate::project::{PlacedModel, Project, Task};
 use crate::tools::{CuttingSettings, Tool};
@@ -167,7 +167,9 @@ impl Parting<'_> {
         if self.neck == 0.0 {
             self.through(out, &finish, &left, [near, top], floor);
         }
-        left_standing(&limits, &left, [low, self.to], self.part.ends)
+        // A core left for the last depth covers nothing: it is cut.
+        let inside = (self.neck > 0.0).then(|| covered(&self.part.outline, &left, [low, meets(self.part, self.neck)], low)).flatten();
+        inside.into_iter().chain(left_standing(&limits, &left, [low, self.to], self.part.ends)).collect()
     }
 
     /// The slot down to `floor`, with the bar as it was before any step. Gives
@@ -225,6 +227,12 @@ impl Parting<'_> {
         along.pass(out, &way, rests, left, &[], &|from, to| finish.turns(mill, from, to));
         out.onto_the_axis(false);
     }
+}
+
+/// The bar as the slot at `low` leaves it with a neck `across` wide, for how far it
+/// sticks out past it.
+pub(in super::super) fn necked(low: f64, mill: &Tool, across: f64) -> Outline {
+    Outline::bar(low - SLOT * mill.diameter, low, across / 2.0)
 }
 
 /// What of the round neck `across` wide joins the part where it meets it, as a

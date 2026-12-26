@@ -139,6 +139,23 @@ impl Limits {
     }
 }
 
+/// The neck that the profile `task` leaves at a held far end, up to where the slot it
+/// is cut in ends; None where it cuts none there. Said without the part's triangles:
+/// of a part turned off the square by the box round it.
+pub(in super::super) fn far_neck(project: &Project, task: &Lathe) -> Option<Neck> {
+    let placed = project.design.as_ref()?.models.iter().find(|placed| placed.id == task.model)?;
+    let [low, _, high, _] = placed.bounds();
+    let [_, to] = super::stretch(task, [low, high]).ok()?;
+    let sweeps = crate::axis::InFile::of(project).ok()??.sweeps();
+    if !far_end_held(project) || !at_the_end(to, high) || task.neck >= 2.0 * sweeps {
+        return None;
+    }
+    let mills: Vec<&Tool> = task.clearing_tool_ids.iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == *id)).collect();
+    let fits = |mill: &&Tool| off_the_ends(project, mill).is_ok_and(|walls| walls[1] >= high + task.allowance + mill.diameter / 2.0);
+    let widest = mills.iter().map(|mill| mill.diameter).fold(0.0, f64::max);
+    mills.iter().any(fits).then_some(Neck { from: high, to: high + task.allowance + SLOT * widest, across: task.neck })
+}
+
 /// The other parts of the bar that the mills would cut, going so far along it: all
 /// that stands there is turned away, all the way round.
 fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f64; 2]], mills: &[&Tool], free: bool) -> Vec<String> {

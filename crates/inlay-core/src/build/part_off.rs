@@ -3,9 +3,9 @@
 
 use serde::Serialize;
 
-use super::lathe::{hundredth, parting, slowest_said, standing_said};
+use super::lathe::{bar_ends, hundredth, parting, slowest_said, standing_said, sticks_out};
 use super::turning_file::{Made, Turned};
-use super::turning_tasks::{flat_mills, OnTheAxis, PartOff};
+use super::turning_tasks::{flat_mills, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::axis::{far_end_held, too_near_an_end};
 use crate::project::{PlacedModel, Project, Task};
@@ -113,7 +113,12 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     let left_standing = parting.cut(&mut path);
     let (moves, slowest) = path.finish();
     notes.extend(slowest.as_ref().map(slowest_said));
-    warnings.extend(standing_said(&left_standing, 1));
+    warnings.extend(standing_said(&left_standing, 1, task.neck));
+    // The part alone on its neck is what a neck is for. Bar past it is not.
+    let ends = bar_ends(project, index, (placed.id, part.ends));
+    if task.neck > 0.0 && ends > part.ends[1] + SAME_PLACE {
+        warnings.extend(sticks_out(project, None, &[parting::necked(part.ends[0], mill, task.neck)], ends));
+    }
     let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
     let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };
     let tools = vec![ProgramTool { number, tool: (*mill).clone() }];

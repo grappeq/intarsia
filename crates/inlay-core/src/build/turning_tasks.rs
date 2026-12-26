@@ -7,7 +7,9 @@
 //!   none or out of its range ([`Lathe::validate`], [`PartOff::validate`]).
 //! - **What can be said without the part's triangles** is asked where every
 //!   step of a bar is ([`crate::axis::refusal`]): [`refusal`], which also says
-//!   it of a step that cuts a part after its parting off.
+//!   it of a step that cuts a part after its parting off, or any of a bar cut
+//!   right through. What else a step above leaves of what drives the bar is asked
+//!   of the step's file ([`super::driven`]).
 //! - **The rest** is asked where the step is built ([`build`]), with the part's
 //!   triangles at hand ([`crate::parts::wanted_by`]).
 //!
@@ -157,7 +159,8 @@ pub(super) const SAME_PLACE: f64 = 0.01;
 /// What keeps step `index` of a bar on the axis from being cut that can be said
 /// without the part's triangles, in words, one after the other: of a lathe
 /// profile and of parting off what each needs, and of any step that it cuts a
-/// part after its parting off. None for every other step.
+/// part after its parting off, or a bar cut right through. None for every other
+/// step.
 pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index).filter(|step| step.task.cuts())?;
     let mut all: Vec<String> = parted_off(project, index).into_iter().collect();
@@ -177,14 +180,25 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
     (!all.is_empty()).then(|| all.join(" "))
 }
 
-/// What the file of a parting off hangs on besides its own step: the lathe profiles of
-/// its part above it, whose stem it finishes and whose thickness its neck is held
-/// against. Nothing for every other step.
+/// What the file of a step hangs on besides its own step: every step above it that
+/// turns the bar in its cuts, by what it leaves to drive the bar ([`super::driven`]),
+/// how far the bar then sticks out, and the stem that a parting off finishes and holds
+/// its neck against. Of a lathe profile also whether its part is parted off below.
 pub(crate) fn key(project: &Project, index: usize) -> String {
-    let Task::PartOff(off) = &project.steps[index].task else { return String::new() };
-    let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above));
-    let own = above.filter(|above| matches!(&above.task, Task::Lathe(lathe) if lathe.model == off.model));
-    own.map(|above| format!("|after {:?} {}", above.name, serde_json::to_string(&above.task).unwrap_or_default())).collect()
+    let step = &project.steps[index];
+    if !step.task.cuts() {
+        return String::new();
+    }
+    let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above) && above.task.cuts_while_turning());
+    let after: String = above.map(|above| format!("|after {:?} {}", above.name, serde_json::to_string(&above.task).unwrap_or_default())).collect();
+    let below = matches!(&step.task, Task::Lathe(task) if parted_below(project, index, task.model));
+    after + if below { "|parted off below" } else { "" }
+}
+
+/// Whether a step below step `index` parts off the part `model`.
+pub(super) fn parted_below(project: &Project, index: usize, model: u32) -> bool {
+    let mut below = project.steps[index + 1..].iter().filter(|below| !project.is_suppressed(below));
+    below.any(|below| matches!(&below.task, Task::PartOff(off) if off.model == model))
 }
 
 /// Builds a step of either kind: every reason it is not cut. `parts` holds the
@@ -198,13 +212,13 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) 
     let model = parts.of(placed).ok_or_else(|| vec![parts.why_not(placed)])?;
     let part = OnTheAxis::of(project, model.triangles()).ok_or_else(|| vec![parts.why_not(placed)])?;
     match task {
-        Task::Lathe(task) => lathe::built(project, index, task, placed, &part),
+        Task::Lathe(task) => lathe::built(project, index, task, placed, &part, parts),
         Task::PartOff(task) => part_off::built(project, index, task, placed, &part),
         _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
     }
 }
 
-fn part_of(project: &Project, id: u32) -> Option<&PlacedModel> {
+pub(super) fn part_of(project: &Project, id: u32) -> Option<&PlacedModel> {
     project.design.as_ref()?.models.iter().find(|placed| placed.id == id)
 }
 
@@ -220,7 +234,7 @@ pub(super) struct OnTheAxis {
 impl OnTheAxis {
     /// Of `triangles` as the part is set in the stock, which lies as it first
     /// does. None of a part that is nowhere.
-    fn of(project: &Project, triangles: &[Triangle]) -> Option<OnTheAxis> {
+    pub(super) fn of(project: &Project, triangles: &[Triangle]) -> Option<OnTheAxis> {
         let [_, deep, thick] = crate::views::size_of(project);
         let triangles: Vec<Triangle> = triangles.iter().map(|t| t.map(|[x, y, z]| [x, y - deep / 2.0, z - thick / 2.0])).collect();
         let outline = Outline::of(&triangles);
@@ -237,15 +251,16 @@ pub(super) fn flat_mills<'a>(project: &'a Project, task: &Task, ids: &[String]) 
     if errors.is_empty() { Ok(mills) } else { Err(errors) }
 }
 
-/// Of step `index`, where it cuts a part that a step above it parted off: that
-/// it does, in words.
+/// Of step `index`, where it cuts a part that a step above it parted off, or any of
+/// a bar that one cut right through: the piece past the slot is loose then, and
+/// nothing is to be cut beside it. In words.
 fn parted_off(project: &Project, index: usize) -> Option<String> {
     let step = &project.steps[index];
     project.steps[..index].iter().filter(|above| !project.is_suppressed(above)).find_map(|above| {
         let Task::PartOff(off) = &above.task else { return None };
         let placed = part_of(project, off.model)?;
         if !cuts_part(project, step, placed) {
-            return None;
+            return (off.neck == 0.0).then(|| format!("\"{}\" above cuts the bar in two, and nothing is cut after that: move this step above it.", above.name));
         }
         Some(if matches!(step.task, Task::PartOff(_)) {
             format!("\"{}\" is parted off already, by \"{}\" above.", placed.name, above.name)

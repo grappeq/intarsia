@@ -81,6 +81,7 @@ pub(crate) use self::turning_tasks::{key as turning_key, refusal as turning_refu
 mod lathe;
 pub(crate) use self::lathe::parting::THROUGH;
 pub use self::lathe::LeftStanding;
+mod driven;
 mod part_off;
 mod turned_path;
 mod turning_file;
@@ -614,7 +615,7 @@ pub fn build_listed(
     // A step that turns the bar in its cuts is built from the bar as it first
     // lies, whatever angle it begins at.
     if project.steps[index].task.cuts_while_turning() {
-        return turning_tasks::build(project, index, part, parts);
+        return turning_tasks::build(project, index, part, parts).and_then(|built| driven::checked(project, index, built));
     }
     // Locating holes are built by the builders there are: see `crate::locate`.
     if let Task::Locate(locate) = &project.steps[index].task {
@@ -644,7 +645,7 @@ pub fn build_listed(
     }
     built.warnings.extend(crate::turn::hangs_out::warnings(project, index));
     built.warnings.extend(crate::axis::warnings_of_the_bar(project));
-    Ok(given.said(built, &laid))
+    driven::checked(project, index, given.said(built, &laid))
 }
 
 /// The tabs a step's part lays by spacing, ring by ring, as they sit on the

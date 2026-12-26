@@ -210,11 +210,20 @@ pub fn part_key(placed: &PlacedModel) -> String {
 /// The ids of the placed models whose triangles a build of `step` needs:
 /// those whose outline or sloped or curved faces it holds, of a pocket that
 /// clears down to the part, and the part of a step that turns the bar in its
-/// cuts. None for any other step. Each once, in the order of the step's shapes.
+/// cuts. Of a lathe profile also those of the list's others, its own first: how thin
+/// the ones above it leave the bar is said of it. None for any other step. Each once,
+/// in the order of the step's shapes.
 pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
     if let Some(id) = step.task.turned_part() {
-        let known = project.design.iter().flat_map(|d| &d.models).any(|m| m.id == id);
-        return known.then_some(id).into_iter().collect();
+        let of_a_profile = |step: &Step| step.task.turned_part().filter(|_| matches!(step.task, Task::Lathe(_)));
+        let others = project.steps.iter().filter_map(of_a_profile).filter(|_| of_a_profile(step).is_some());
+        let mut ids: Vec<u32> = Vec::new();
+        for id in std::iter::once(id).chain(others) {
+            if !ids.contains(&id) && project.design.iter().flat_map(|d| &d.models).any(|m| m.id == id) {
+                ids.push(id);
+            }
+        }
+        return ids;
     }
     let down_to_the_part = matches!(step.task, Task::Pocket { .. })
         && step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_some());
