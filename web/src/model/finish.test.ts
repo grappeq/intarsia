@@ -4,7 +4,7 @@ import { RIDGE_DEFAULT } from "../components/ridge";
 import { ESTIMATE, fileFacts, timeIsEstimate } from "../components/fileStatus";
 import coreValues from "../core/core-values.json";
 import { DEFAULT_SETUP, duplicateStep, missingFor, newStep, stepSummary, stepToolIds, withSuppressed, isSuppressed } from "../state/model";
-import { ballOf, ridgeKept, ridgeLine, ridgeMost, stepoverLeast } from "./finish";
+import { ballOf, ridgeKept, ridgeLine, ridgeMost, stepoverLeast, stepoverTyping } from "./finish";
 import { partShapesTaken } from "./partShapeKinds";
 import { notMarked } from "../state/reachBands";
 import { chooseShape, FINISH_PARTS_ONLY, isTied, withShapesChosen } from "./tie";
@@ -99,5 +99,47 @@ describe("the time of a file that finishes", () => {
     expect(timeIsEstimate(["pocket", "contour"])).toBe(false);
     expect(fileFacts(stock, stats, false, true)).toContain(`about 9 min${ESTIMATE}, plus loading the tool`);
     expect(fileFacts(stock, stats)).toContain("about 9 min, plus loading the tool");
+  });
+});
+
+describe("a typed stepover, answered by the core a moment later", () => {
+  const ball = { id: "b", name: "Ball", kind: "ball_end", diameter: 3, shankDiameter: 6, cutting: [] } as Tool;
+  const task = { type: "finish", along: "x", ridge: 0.01, everything: false, toolId: "b", fromModel: { toModel: {} } } as const;
+  /** Types stepovers on a step whose answers are given by hand, in any order. */
+  const typing = () => {
+    const answers: ((height: number) => void)[] = [];
+    const type = stepoverTyping(() => new Promise<number>((answer) => answers.push(answer)));
+    const step = { task: { ...task } as Parameters<Parameters<Parameters<typeof type>[3]>[0]>[0] };
+    const typed = (stepover: number) => type(ball, step.task, stepover, (change) => (step.task = change(step.task)));
+    return { answers, step, typed };
+  };
+
+  it("is written as the ridge the step had when it was typed", async () => {
+    const { answers, step, typed } = typing();
+    const done = typed(1);
+    answers[0](0.086);
+    await done;
+    expect(step.task.ridge).toBe(0.086);
+  });
+
+  it("is dropped where the ball or the ridge was changed before the answer came", async () => {
+    for (const change of [{ toolId: "w" }, { ridge: 0.2 }]) {
+      const { answers, step, typed } = typing();
+      const done = typed(1);
+      step.task = { ...step.task, ...change };
+      answers[0](0.086);
+      await done;
+      expect(step.task).toEqual({ ...task, ...change });
+    }
+  });
+
+  it("gives way to a stepover typed after it, whichever answer comes first", async () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      const { answers, step, typed } = typing();
+      const done = [typed(1), typed(2)];
+      for (const i of order) answers[i](i === 0 ? 0.086 : 0.382);
+      await Promise.all(done);
+      expect(step.task.ridge, order.join()).toBe(0.382);
+    }
   });
 });

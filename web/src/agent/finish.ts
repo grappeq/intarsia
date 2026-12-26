@@ -57,7 +57,8 @@ const onlyBall = (tools: readonly Tool[]): string | null => {
  * The input of a step_add (`was` undefined) or a step_update of a finishing step, checked and with a stepover made into the
  * ridge: what the command itself then makes of it as of any step.
  */
-async function prepared(input: Json, state: AppState, was: Step | undefined, refuse: Refusal): Promise<Json> {
+async function prepared(input: Json, now: () => AppState, was: Step | undefined, refuse: Refusal): Promise<Json> {
+  const state = now();
   const bad = (text: string) => refuse("invalid_input", text);
   const task: Json = { ...(input.task ?? {}) };
   for (const key of DEPTH_KEYS) if (task[key] !== undefined) throw bad(`task.${key}: ${OF_ITS_OWN}`);
@@ -88,6 +89,8 @@ async function prepared(input: Json, state: AppState, was: Step | undefined, ref
     if (typeof typed !== "number" || !(typed >= least && typed <= ball.diameter)) throw bad(`task.stepover must be a number from ${fmt(least)} to ${fmt(ball.diameter)} mm for "${ball.name}".`);
     const ridge = ridgeKept(await core.call("scallopHeight", ball, typed));
     if (ridge === null) throw bad(`task.stepover: no ridge follows from ${fmt(typed)} mm with "${ball.name}".`);
+    // The core answered a moment later: the ridge of another ball, or one written over a newer ridge, is not to be kept.
+    if (!stillAsked(now(), was, typeof id === "string" ? id : null, ball)) throw bad("task.stepover: the step's ball end mill or ridge was changed while the ridge was being worked out. Nothing was written: call again.");
     delete task.stepover;
     task.ridge = ridge;
   } else if (task.ridge !== undefined) {
@@ -102,6 +105,15 @@ async function prepared(input: Json, state: AppState, was: Step | undefined, ref
 
   checkShapes(input.shapeIds, state.project, bad);
   return { ...input, task };
+}
+
+/** Whether the ball a stepover was worked out for, and the ridge of the step it is for, are still what they were. */
+function stillAsked(state: AppState, was: Step | undefined, toolId: string | null, ball: Tool): boolean {
+  if (JSON.stringify(ballOf(resolveTool(toolId, state.tools, state.project))) !== JSON.stringify(ball)) return false;
+  const step = was && stepWithId(state, was.id);
+  if (!step || was?.task.type !== "finish" || step.task.type !== "finish") return true;
+  // A ball the call names is the one asked about whatever the step holds; else the step's own has to be the same still.
+  return step.task.ridge === was.task.ridge && (toolId !== was.task.toolId || step.task.toolId === toolId);
 }
 
 /** `task.fromModel` may only say what a finishing step is already: tied, and down to the part with nothing of its own. */
@@ -174,7 +186,7 @@ export function withFinishing(commands: Command[], refuse: Refusal): Command[] {
     step_add: (command) => ({
       description: command.description + SAID.add,
       run: async (input, host) => {
-        const given = input.type === "finish" && input.forInlay === undefined ? await prepared(input, host.state(), undefined, refuse) : input;
+        const given = input.type === "finish" && input.forInlay === undefined ? await prepared(input, () => host.state(), undefined, refuse) : input;
         const out = (await command.run(given, host)) as Json;
         return { ...out, step: await told(out.step, out.step.id, host.state()) };
       },
@@ -183,7 +195,7 @@ export function withFinishing(commands: Command[], refuse: Refusal): Command[] {
       description: command.description + SAID.update,
       run: async (input, host) => {
         const was = stepWithId(host.state(), input.id);
-        const given = was?.task.type === "finish" ? await prepared(input, host.state(), was, refuse) : input;
+        const given = was?.task.type === "finish" ? await prepared(input, () => host.state(), was, refuse) : input;
         const out = (await command.run(given, host)) as Json;
         return { ...out, step: await told(out.step, out.step.id, host.state()) };
       },

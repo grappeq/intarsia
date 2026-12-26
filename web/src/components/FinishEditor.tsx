@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { core } from "../core/client";
 import type { FinishOp, Tool } from "../core/types";
-import { ballOf, ridgeKept } from "../model/finish";
+import { ballOf, stepoverTyping } from "../model/finish";
 import { resolveTool } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { FinishFields } from "./FinishFields";
@@ -33,14 +33,12 @@ export function FinishEditor({ stepId, task }: { stepId: string; task: FinishOp 
   const dispatch = useDispatch();
   const ball = ballOf(resolveTool(task.toolId, tools, project));
   const stepover = useStepover(ball, task.ridge);
-  // Onto the step as it is by then: the core answers a typed stepover a moment later.
   const change = (next: Partial<FinishOp>) => dispatch({ type: "updateStep", id: stepId, update: (j) => (j.task.type === "finish" ? { ...j, task: { ...j.task, ...next } } : j) });
+  const [typing] = useState(() => stepoverTyping((tool, typed) => core.call("scallopHeight", tool, typed)));
   const typeStepover = (typed: number) => {
     if (!ball) return;
-    void core.call("scallopHeight", ball, typed).then((height) => {
-      const ridge = ridgeKept(height);
-      if (ridge !== null) change({ ridge });
-    });
+    // Onto the step as it is by then: the core answers a moment later.
+    void typing(ball, task, typed, (ridged) => dispatch({ type: "updateStep", id: stepId, update: (j) => (j.task.type === "finish" ? { ...j, task: ridged(j.task) } : j) }));
   };
   return <FinishFields task={task} ball={ball} stepover={stepover} onChange={change} onStepover={typeStepover} />;
 }

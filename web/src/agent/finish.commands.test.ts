@@ -10,7 +10,8 @@ const wasmFile = new URL("../wasm/inlay_wasm_bg.wasm", import.meta.url);
 const built = existsSync(wasmFile);
 
 type Wasm = typeof import("../wasm/inlay_wasm");
-const mocks = vi.hoisted(() => ({ wasm: null as null | Wasm }));
+// `meanwhile`: what happens on the page while the core works out a typed stepover.
+const mocks = vi.hoisted(() => ({ wasm: null as null | Wasm, meanwhile: null as null | (() => unknown) }));
 
 vi.mock("../core/client", () => {
   const w = () => mocks.wasm!;
@@ -28,6 +29,8 @@ vi.mock("../core/client", () => {
       case "stepoverForScallop":
         return w().stepoverForScallop(json(args[0]), args[1]) ?? null;
       case "scallopHeight":
+        await mocks.meanwhile?.();
+        mocks.meanwhile = null;
         return w().scallopHeight(json(args[0]), args[1]) ?? null;
       case "materialHeld":
         return JSON.parse(w().materialHeld(json(args[0])));
@@ -180,6 +183,19 @@ describe.skipIf(!built)("an agent changes a finishing step", () => {
     const added = (await add(other)).step.id;
     expect((await run(other, "step_update", { id: added, task: { toolId: "w", stepover: 4 } })).step).toMatchObject({ stepover: 4 });
     expect(task(other)).toMatchObject({ toolId: "w" });
+  });
+
+  it("writes no ridge for a ball or over a ridge that changed while the core worked it out", async () => {
+    const wide = { ...ball, id: "w", diameter: 6 };
+    const changes: ((t: any) => any)[] = [(t) => ({ ...t, toolId: "w" }), (t) => ({ ...t, ridge: 0.2 })];
+    for (const change of changes) {
+      const host = app([ball, wide]);
+      const id = (await add(host, { task: { toolId: "b" } })).step.id;
+      mocks.meanwhile = () => host.apply({ type: "updateStep", id, update: (s) => ({ ...s, task: change(s.task) }) });
+      const out = await run(host, "step_update", { id, task: { stepover: 1 } });
+      expect(out.refused).toContain("was changed while the ridge was being worked out");
+      expect(task(host)).toEqual(change({ ...(task(host) as object), toolId: "b", ridge: 0.01 }));
+    }
   });
 
   it("keeps what is not named, and refuses as step_add does", async () => {

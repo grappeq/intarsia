@@ -2,7 +2,7 @@
 // picture. The sums are the core's (`stepoverForScallop`, `scallopHeight`); free of the window, so that it can be tested.
 
 import { ballWidthForRidge } from "../components/ridge";
-import type { Tool } from "../core/types";
+import type { FinishOp, Tool } from "../core/types";
 import { fmt } from "../state/model";
 
 /** The least ridge that can be typed, mm: the finest the field shows. */
@@ -29,4 +29,22 @@ export function ridgeLine(ridge: number, stepover: number | undefined, ball: boo
   if (!ball) return "Choose a ball end mill to see the stepover.";
   if (stepover === undefined) return "Drawn higher than they are.";
   return `Ridges ${fmt(ridge)} mm high between passes ${fmt(stepover)} mm apart. Drawn higher than they are.`;
+}
+
+/** What a typed stepover was asked about: the step's ball end mill and its ridge as they were then. */
+export type RidgeAsked = Pick<FinishOp, "toolId" | "ridge">;
+
+/**
+ * A stepover typed on the page, made into the ridge by `height` a moment later. The answer is dropped where a later stepover
+ * has been typed since, or the step's ball or ridge is no longer what was asked about: it would be another ball's ridge, or
+ * would write over a newer one.
+ */
+export function stepoverTyping(height: (ball: Tool, stepover: number) => Promise<number | null>) {
+  let latest = 0;
+  return async (ball: Tool, asked: RidgeAsked, stepover: number, write: (change: (task: FinishOp) => FinishOp) => void): Promise<void> => {
+    const mine = ++latest;
+    const ridge = ridgeKept(await height(ball, stepover));
+    if (ridge === null || mine !== latest) return;
+    write((task) => (task.toolId === asked.toolId && task.ridge === asked.ridge ? { ...task, ridge } : task));
+  };
 }
