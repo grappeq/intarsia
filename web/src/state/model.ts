@@ -637,7 +637,8 @@ export function cutOutDepth(step: Step, project: Project): number {
  */
 export function missingFor(step: Step, design: Design | null = null, toolOf?: (id: string | null) => Tool | undefined, thickness?: number, waiting?: { detail: string } | null): string | null {
   const inlay = step.task;
-  if (step.regionIds.length === 0 && inlay.type !== "facing" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
+  // A lathe profile and a parting off are of a part, not of shapes of it.
+  if (step.regionIds.length === 0 && inlay.type !== "facing" && inlay.type !== "lathe" && inlay.type !== "part_off" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
   // Shapes of a face that is not up where the step stands (`stepWaiting`): no file is asked of the core.
   if (waiting) return waiting.detail;
   const shapes = shapesProblem(step, design);

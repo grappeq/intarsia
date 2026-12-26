@@ -1600,6 +1600,17 @@ export interface Built {
   notes: string[];
   /** Of a lathe profile or a parting off: where more than the part is left on it, in order along the part. Missing where there is none. */
   leftStanding?: LeftStanding[];
+  /** Of a parting off: how the part hangs on the bar once it is done; of a joined file, one a part. Missing where there is none. */
+  parted?: Parted[];
+  /** Of a step that turns the bar in its cuts: how fast the material furthest out goes in its slowest cut, as a share of its row's feed. Null of every other. */
+  slowest?: number | null;
+}
+
+/** How a part hangs on the bar after its parting off. `neck` is mm across, 0 where the part is free; `at` mm along the bar from its end in the chuck. */
+export interface Parted {
+  model: number;
+  neck: number;
+  at: number;
 }
 
 /** A place of a turned part where material is left on it. Lengths mm, `from` and `to` from the part's low end. */

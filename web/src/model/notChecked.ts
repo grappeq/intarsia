@@ -38,12 +38,12 @@ const head = (sides: readonly number[]): string => sidesWords(sides).replace(/^.
 /** True where the core did not check a side, or did not work out what is left between the sides: "every side is as the part has it" is then not said. */
 export const somethingUnsaid = (part: Pick<PartChecked, "notCheckedOn" | "betweenUnsaid">): boolean => (part.notCheckedOn?.length ?? 0) > 0 || !!part.betweenUnsaid;
 
-/** The sides `numbers` in order, those at a slant (no face up) apart from those on an edge. */
 export function cutsTurning(part: Pick<PartChecked, "notSaid">): boolean {
   // The core gives one reason, "hasSlant", for a list with a slant and for one with no slant that cuts while the bar turns: its line tells them apart.
   return part.notSaid?.some((line) => line.endsWith("the list cuts while the bar turns.")) ?? false;
 }
 
+/** The sides `numbers` in order, those at a slant (no face up) apart from those on an edge. */
 export function notCheckedSides(part: Pick<PartChecked, "sides">, numbers: readonly number[]): { edge: number[]; slant: number[] } {
   const slanted = new Set((part.sides ?? []).filter((side) => side.face === null).map((side) => side.side));
   const all = [...new Set(numbers)].sort((a, b) => a - b);
