@@ -144,6 +144,7 @@ pub fn join_at(
 
     let mut tools: Vec<ProgramTool> = Vec::new();
     let mut moves: Vec<Move> = Vec::new();
+    let mut as_laid: Vec<[usize; 2]> = Vec::new();
     // The tool in the spindle and its speed, and where the tool is.
     let mut loaded: Option<(u32, u32)> = None;
     let mut at: Option<[f64; 3]> = None;
@@ -179,6 +180,8 @@ pub fn join_at(
             numbers.insert(t.number, number);
         }
 
+        // All of a part is written as it is, or none of it.
+        let begins = moves.len();
         let part = &built.program.moves;
         let mut i = 0;
         while i < part.len() {
@@ -253,6 +256,9 @@ pub fn join_at(
         // A part with no moves, as a pocket that finds nothing left to
         // clear: its comment still says where it stands.
         moves.extend(marker.take());
+        if !built.program.as_laid.is_empty() {
+            as_laid.push([begins, moves.len()]);
+        }
     }
 
     // With no A the Controller would run it as a flat job.
@@ -272,6 +278,7 @@ pub fn join_at(
             .map(|(_, b)| b.program.safe_z)
             .fold(0.0, f64::max),
         moves,
+        as_laid,
     };
     project_numbers(project, &mut program);
     // The material as it lies where the first part is cut, which is not
@@ -401,6 +408,7 @@ pub fn join_at(
         gone: None,
         stick_out,
         on_axis,
+        left_between: parts.iter().flat_map(|(_, b)| b.left_between.clone()).collect(),
         machine: project.machine.clone(),
     };
     Ok(Joined { built, starts, deep })

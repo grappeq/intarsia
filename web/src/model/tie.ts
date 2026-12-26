@@ -10,7 +10,7 @@ import coreValues from "../core/core-values.json";
 import { heldByPart } from "../state/arrange";
 
 /** The kinds of step that can take their heights from the model. */
-export const TIEABLE = ["pocket", "contour", "chamfer", "drill", "thread"] as const;
+export const TIEABLE = ["pocket", "contour", "chamfer", "drill", "thread", "finish"] as const;
 type Tieable = Extract<Task, { type: (typeof TIEABLE)[number] }>;
 
 /** True for a pocket, a contour, a chamfer or a drilling: the steps that can take their heights from the model. */
@@ -61,6 +61,9 @@ export function shapeKinds(design: Design): (region: DesignRegion) => ShapeIs {
 /** What is said when a part's shapes and drawn shapes would be in one step. */
 export const MIXED = "The part's shapes and drawn shapes: not in one operation.";
 
+/** What is said when a drawn shape would go into a step that finishes to the model: the core's words. */
+export const FINISH_PARTS_ONLY = "Finishing to the model goes over a part's shapes: choose the part's outline, or its sloped or curved faces.";
+
 /** A shape chosen into a step: the step as it then is, or why it is not taken, in a line. */
 export type Chosen = { step: Step } | { refused: string };
 
@@ -90,6 +93,7 @@ export function chooseShape(step: Step, design: Design, id: number): Chosen {
     const tie = tieOf(step) ?? (others.includes("model") ? undefined : {});
     return { step: withSlopesDown(withTie({ ...step, regionIds }, tie), design, step.regionIds) };
   }
+  if (step.task.type === "finish") return { refused: FINISH_PARTS_ONLY };
   if (canTie(step.task) && others.includes("model")) return { refused: MIXED };
   // A drawn shape unties a tied step that has no shapes.
   return { step: withTie({ ...step, regionIds }, undefined) };
@@ -112,6 +116,7 @@ export function withShapesChosen(step: Step, design: Design | null, was?: Step):
   if (lost.length > 0) return { refused: `${named(lost)} ${lost.length === 1 ? "is" : "are"} lost: the part as it stands has no such shape.` };
   if (models.length > 0 && isInlayTask(step.task)) return { refused: `${named(models)} ${models.length === 1 ? "is" : "are"} the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock.` };
   if (!canTie(step.task)) return { step };
+  if (step.task.type === "finish" && drawn.length > 0) return { refused: FINISH_PARTS_ONLY };
   if (models.length > 0 && drawn.length > 0) return { refused: MIXED };
   const before = was && design ? design.regions.filter((r) => was.regionIds.includes(r.id)) : [];
   const untiedOnPart = was !== undefined && !isTied(was) && before.some((r) => kind(r) === "model");

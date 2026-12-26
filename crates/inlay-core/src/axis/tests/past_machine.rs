@@ -48,6 +48,6 @@ fn a_file_that_cuts_nothing_is_past_the_machine() {
     let mut read = built.interpreted.clone();
     let zero = InFile::of(&p).unwrap().unwrap().zero([60.04, 44.03, 16.02]);
     assert_eq!(past_the_machine(&read, zero, &p.machine, "pocket"), None);
-    read.segments.retain(|s| s.rapid);
+    read.segments = read.segments.iter().filter(|s| s.rapid).cloned().collect();
     assert!(past_the_machine(&read, zero, &p.machine, "pocket").unwrap().contains("cuts nothing"));
 }

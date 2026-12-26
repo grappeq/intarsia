@@ -29,12 +29,21 @@ Each group of such faces that hangs together and is seen from above is a shape o
 outline from above, `from` its highest point and `to` its lowest. A pocket with `toModel` may be given `surface` shapes in
 `shapeIds` in place of the outline. It then clears only over them and as far beside them as the widest end mill of the step
 is wide, level by level, no deeper than their lowest point less the allowance, never into the part. With the outline of the
-same part among the shapes the file is the outline's. Only a pocket down to the part takes a surface: any other step, and a
-pocket not down to the part, is refused in words. The usual way is two steps: a pocket down to the part on the outline for
+same part among the shapes the file is the outline's. Only a pocket down to the part and a `finish` step take a surface: any
+other step, and a pocket not down to the part, is refused in words. The usual way is two steps: a pocket down to the part on the outline for
 the material above, then one on the surfaces with `task.rest` true and a smaller bit. Material further from a slope than the bit's
-width is not cleared by the second, and the stairs a level high that it leaves on the slope stay until a ball end mill follows
-(not built yet). With very many levels (a depth per pass so fine that the step's tools cut more than some 60 levels between
+width is not cleared by the second, and the stairs a level high that it leaves on the slope stay until a `finish` step
+goes over them. With very many levels (a depth per pass so fine that the step's tools cut more than some 60 levels between
 them) such a pocket is safe but slow, and its time says so: use a deeper pass. The check against the part still reports material left on slopes: say so, and do not call it a fault.
+
+## Finish to the model
+
+`step_add` type `finish` goes over a part's slopes and curves with a ball end mill, down to the part. Clear the part
+first, with a pocket down to the part. Its `shapeIds` are the part's outline or its `surface` shapes. Its settings are
+`along` (`x` or `y`, which way the passes run where the part is gentle), `ridge` (mm, 0.01 unless given), `everything`
+(flat floors and upright walls too) and `toolId` (a ball end mill). `task.stepover` may be given in place of `ridge`; the
+step keeps the ridge. It takes no depth, start or material to leave. The answers give `ridge`, `stepover` and
+`timeIsEstimate`: say that the time is an estimate. With the material on the 4th axis it waits, and `refused` says so.
 
 ## Starts and ends on a 3D part
 

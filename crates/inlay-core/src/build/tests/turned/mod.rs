@@ -29,7 +29,7 @@ mod asked_on_edge;
 mod bed_files;
 mod bevel_under;
 mod bevel_under_left;
-mod both_faces;
+pub(super) mod both_faces;
 mod check;
 mod cut_into;
 mod edge_break;

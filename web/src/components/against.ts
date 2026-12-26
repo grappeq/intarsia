@@ -10,7 +10,7 @@ import { lab, labDistance, labOfLinear, linearRgb } from "../util/colour";
 export type AgainstKind =
   /** Material left on a level face. */
   | "left"
-  /** Material left on a sloped or curved face: a pocket down to the part cuts it, as stairs, held to the slope or on the outline. */
+  /** Material left on a sloped or curved face: a pocket down to the part cuts it as stairs, and finishing to the model goes over those. */
   | "sloped"
   /** A cut into the part by a step tied to the model, or by no step known: a fault. */
   | "fault"

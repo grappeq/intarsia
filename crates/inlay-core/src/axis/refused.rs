@@ -28,6 +28,8 @@ pub const UNDER_BY_HAND: &str = "A turn by hand stands above this step, and the 
 pub const INLAY: &str = "The stock is a bar on the 4th axis: a glue-up, a sawing off and an inlay's steps are made with the stock on the bed.";
 /// What refuses locating holes and pin holes on the axis.
 pub const LOCATING: &str = "The stock is a bar on the 4th axis: locating holes and pin holes are cut with the stock on the bed.";
+/// What a step that finishes to the model says on the axis: it waits.
+pub const FINISH: &str = "Waits: a bar on the 4th axis is not finished with a ball yet.";
 /// What refuses a file measured from a locator hole on the axis.
 pub const MEASURED: &str = "This side's files are measured from a locator hole, and the stock is a bar on the 4th axis: files there are measured from the axis alone.";
 
@@ -37,12 +39,13 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 
 /// What keeps step `index` from being done as the stock is held, in words:
 /// a turn of the kind the stock does not take, a step under one, and on the
-/// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
-/// step that cuts while how much of the bar is in the chuck is not said, or
-/// where what holds its far end is not said, contradicts itself or is a second
-/// chuck the bar is not in ([`far_end::unsaid`]), or where how its chucks' jaws
-/// reach is not said ([`jaws_words::unsaid`]): the first of these alone, in this
-/// order. None for every step of a project on the bed with no turn to an angle.
+/// axis a glue-up, a sawing off, an inlay's step, locating holes, finishing to
+/// the model, and any step that cuts while how much of the bar is in the chuck
+/// is not said, or where what holds its far end is not said, contradicts itself
+/// or is a second chuck the bar is not in ([`far_end::unsaid`]), or where how
+/// its chucks' jaws reach is not said ([`jaws_words::unsaid`]): the first of
+/// these alone, in this order. None for every step of a project on the bed with
+/// no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
     let on_axis = project.base.held.on_axis();
@@ -57,6 +60,9 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
         }
         if matches!(step.task, Task::Locate(_)) {
             return Some(LOCATING.to_string());
+        }
+        if matches!(step.task, Task::Finish(_)) {
+            return Some(FINISH.to_string());
         }
     }
     // The last turn above it that is not made.

@@ -1,0 +1,41 @@
+/* The picture over the ridge and the stepover of a step that finishes to the model. */
+.finish-cut .finish-picture {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 10px;
+}
+.finish-cut .finish-picture .hint {
+  margin: 6px 0 0;
+}
+.finish-cut > .row {
+  align-items: flex-start;
+}
+.finish-cut > .row + .hint {
+  margin-top: 4px;
+}
+.finish-ridge {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.finish-ridge text {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.finish-ridge .fr-stock {
+  fill: var(--stock);
+  stroke: #8a6a3c;
+}
+.finish-ridge .fr-ball {
+  fill: var(--accent-soft);
+  fill-opacity: 0.7;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.finish-ridge .fr-dim {
+  fill: none;
+  stroke: var(--text);
+}

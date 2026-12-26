@@ -266,7 +266,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "sloped",
       tone: "plain",
       text: `Material left on slopes: up to ${depth(final.leftSloped.most)} mm`,
-      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it, as stairs, held to the slope or on the outline.`,
+      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.`,
       go: toEnd,
     });
   }

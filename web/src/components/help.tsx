@@ -497,6 +497,9 @@ export const HELP = {
   helix: { title: "Helix where there is room", text: "An end mill that goes down into an area it clears goes down round a circle, at the ramp angle, without turning back. Where the circle does not fit, it ramps along a line as before, and the file's notes say in how many places. Contours are not touched.", picture: HELIX },
   materialRampAngle: { title: "Ramp angle", text: "How steeply an end mill goes down into this material, in degrees from level, 0 to 45. The grey number is the built-in angle: a number you type replaces it, and blank brings it back. A material of your own has none until you give it one, and then the setup's own ramp angle is used. Projects made before the built-in angles keep ramping at the setup's angle." },
   finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. 0 for none.", picture: FINISH },
+  finishRidge: { title: "Ridge height", text: "How high a ridge may stand between two passes of the ball. Lower is smoother and takes longer." },
+  finishStepover: { title: "Stepover", text: "How far apart the passes lie, seen from above. It follows from the ridge and the ball; on slopes they lie closer." },
+  finishEverything: { title: "Flat floors and upright walls too", text: "Goes over everything inside the shapes. Off, flat floors and upright walls are left to the end mill." },
   throughCut: { title: "Cut past the bottom", text: "How far into the spoilboard the tool goes where a cut goes right through." },
   cutOutBorder: { title: "Board around a cut-out plug", text: "Left on every side, beyond the cut.", picture: beyond("border") },
   insertFitExtra: {
