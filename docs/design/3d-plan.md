@@ -2726,7 +2726,8 @@ The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball 
 - [x] Feed slowed going down; short links stay on the surface
 - [x] The check sees scallops, and a cut of some hundredths into a slope: by the part
       itself and not by a finer simulation, see "7.6 as built"
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] Tests, agents and docs, as under "In every stage". Undo: an edit of a step is
+      not undone in the app, of this step as of any other
 
 ### 8. Holder and Z travel
 
