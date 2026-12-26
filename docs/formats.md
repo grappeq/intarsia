@@ -636,9 +636,7 @@ is refused.
 
 A bit is seated in the collet anew at every tool change, so no stick-out is kept with a tool.
 Once `holderDiameter` is set, each file says instead how far each of its bits must stick out,
-as a range, and is refused, or has a problem, only where no seating can work. Heights are as
-the simulation has them, from the top of the board the file is cut on, whatever the work
-origin: the stock, or a plug's or insert's own board.
+as a range, and is refused, or has a problem, only where no seating can work.
 
 - **At least**, the greatest of: with `holderDiameter`, what keeps the holder 1 mm off the
   material over every move of the bit, rapids as well, before the move cuts: material within the
