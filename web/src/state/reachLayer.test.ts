@@ -137,6 +137,13 @@ describe("reachLine", () => {
     expect(said.line.includes("Its shank is wider than the bit.")).toBe(by === "shank");
   });
 
+  it("says how far out the bit is counted, with its length typed and without", () => {
+    expect(reachLine(answer(usual), true)!.detail).toContain("Counted with the bit as far out as a file on this bar lets it, over the bar");
+    const open = reachLine(answer(usual, { stickOut: null, most: null }), true)!.detail;
+    expect(open).toContain("Counted with the bit out as far as each cut needs, over the bar");
+    expect(open).not.toContain("a file on this bar");
+  });
+
   it("says where no file lets the bit out far enough", () => {
     expect(line(answer(usual, { toTheAxis: 45, most: 40 }))).toContain("To reach the axis everywhere it must be out 45, and no file lets it out more than 40.");
   });

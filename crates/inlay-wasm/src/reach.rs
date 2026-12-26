@@ -75,8 +75,8 @@ struct AskedSpot {
 /// `refused` is the line where no step is cut on the bar at all, and the one that
 /// the bit cannot stick out as far as asked: both, with a space between, where
 /// both are so. In the second case `stickOut` and the stretches are those of the
-/// nearest it can. `stretches` are empty where the first is so
-/// and where no seating of the bit works at all.
+/// nearest it can. `stretches` are empty where the first is so and where no
+/// seating of the bit works at all.
 ///
 /// `spots` answers each of the asked `{ from, to?, across?, depth, through? }`, a cut as a
 /// shape of a step has it: `{ stickOut, refused, uncutBar }`, how far the bit must

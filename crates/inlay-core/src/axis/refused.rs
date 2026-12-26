@@ -39,12 +39,10 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// a turn of the kind the stock does not take, a step under one, and on the
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, and any
 /// step that cuts while how much of the bar is in the chuck is not said, or
-/// where what holds its
-/// far end is not said, contradicts itself or is a second chuck the bar is not
-/// in ([`far_end::unsaid`]), or where how its chucks' jaws reach is not said
-/// ([`jaws_words::unsaid`]): the first
-/// of these alone, in this order. None
-/// for every step of a project on the bed with no turn to an angle.
+/// where what holds its far end is not said, contradicts itself or is a second
+/// chuck the bar is not in ([`far_end::unsaid`]), or where how its chucks' jaws
+/// reach is not said ([`jaws_words::unsaid`]): the first of these alone, in this
+/// order. None for every step of a project on the bed with no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
     let on_axis = project.base.held.on_axis();

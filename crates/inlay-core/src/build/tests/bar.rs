@@ -64,8 +64,8 @@ fn a_cut_through_a_bar_says_it_comes_out_into_air_and_asks_for_no_spoilboard() {
         assert!(!on_bed.iter().any(|line| line == INTO_AIR), "{what}: {on_bed:?}");
         let into_air = INTO_AIR.to_string();
         let rest: Vec<&String> = on_bed.iter().filter(|line| !stick_out(line)).map(|line| if line.starts_with(SPOILBOARD) { &into_air } else { line }).collect();
-        assert_eq!(on_the_axis[..6], crate::axis::BEFORE_RUN, "{what}");
-        assert_eq!(on_the_axis[6..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
+        assert_eq!(on_the_axis[..7], crate::axis::BEFORE_RUN, "{what}");
+        assert_eq!(on_the_axis[7..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
         assert_eq!(on_the_axis.iter().filter(stick_out).count(), 1, "{what}: {on_the_axis:?}");
         let joined = build_combined(&axis, &["j".to_string()]).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert!(!joined.before.iter().chain(&on_the_axis).any(|line| line.contains("spoilboard")), "{what}: {:?}", joined.before);

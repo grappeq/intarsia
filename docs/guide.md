@@ -2030,6 +2030,7 @@ step makes one yet.
 Under the file stands what is to be done before a run:
 
 - Tick the Z probe in the Controller.
+- Switch on Soft Limits in the Controller.
 - Set the origin for the 4th axis with 0 and 0 typed.
 - Clear any levelling.
 - Set A0 with the bar as it first lay, a rectangular one with the face first up level. Leave it, for a file that does not begin at the first cut.

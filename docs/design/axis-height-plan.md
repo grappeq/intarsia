@@ -188,6 +188,7 @@ Where it differs from the plan above:
 - The tip crosses the bar clear by the safe height.
 - Before the first tool of a file, and with a tool that has moved nowhere, the old order holds:
   lifted, then taken back.
-- No line before a run says to switch the machine's soft limit on. The guide says it.
+- The line before a run that says to switch **Soft Limits** on in the Controller stands right
+  after the one of the Z probe, in the file's header and on the page. The guide says it too.
 - The 4th axis's lock has since been opened for cuts at locked angles, so files with the new
   order are given out before the try in air, where the plan counted on the lock.

@@ -190,10 +190,11 @@ export function reachLine(reach: BarReach, twoChucks: boolean): ReachLine | null
     else if (edges !== null && edges < reach.axisDepth) sentences.push(`Out ${mm(need)} puts the tip at the axis everywhere, deeper than it cuts.`);
     else sentences.push(`Out ${mm(need)} to reach the axis everywhere.`);
   }
+  const counted = reach.stickOut === null ? "Counted with the bit out as far as each cut needs" : "Counted with the bit as far out as a file on this bar lets it";
   const ends = bounds.map((b) => ENDS[b]).join(", ");
   return {
     line: sentences.join(" "),
-    detail: `What ends the depth: ${ends}. Counted with the bit as far out as a file on this bar lets it, over the bar as no step has cut it. Depths are from the top of the bar, mm.`,
+    detail: `What ends the depth: ${ends}. ${counted}, over the bar as no step has cut it. Depths are from the top of the bar, mm.`,
     refused: false,
   };
 }

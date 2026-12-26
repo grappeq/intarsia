@@ -3,11 +3,11 @@
 //! axis, whatever Y the file has the tool at. What is asked of one alone, with
 //! no other move beside it, and of those of a file of several sides.
 
-use super::holder::one;
-use super::places::{from_x, name, pocketed, SIDES};
-use super::run::{all_round, turned_bar, BACK, UP};
+use super::holder::{bit, one};
+use super::places::{from_x, name, pocketed, up_to_x, SIDES};
+use super::run::{all_round, turned_bar, BACK, DRAWN, UNDER, UP};
 use super::*;
-use crate::build::{build, kept_off, Part};
+use crate::build::{build, join_at, kept_off, Part};
 use crate::gcode::{interpret_on_axis, Crossing, Interpreted, Segment};
 use crate::stick_out::OnAxis;
 use crate::timeline::timeline;
@@ -141,4 +141,70 @@ fn a_steps_file_says_no_less_than_its_crossings_ask() {
             assert!(asks.unwrap() > 0.0 && asks <= least, "{degrees}: {asks:?} {least:?}");
         }
     }
+}
+
+/// The bar turned to `degrees` with a pocket wholly beside it, 73 to 83 across
+/// where the bar is 44.03, 3 from the tailstock: the housing, 10 in radius, is
+/// past the round of the tailstock, 35, and the 2 kept off it on every move there,
+/// and over it only as the tool crosses the bar.
+///
+/// A cut in the bar never leaves it to the crossing: its tip is within the circle
+/// the bar sweeps, so the housing over it is nearer the axis than on the crossing.
+fn beside_the_bar(degrees: f64, region: u32, length: f64) -> Project {
+    let outer = up_to_x(SIZE[0] - 3.0).into_iter().map(|[x, y]| [x, y + 70.0]).collect();
+    bit(pocketed(degrees, region, outer, true), length)
+}
+
+/// What the moves of the file but its crossings ask of the first bit.
+fn without_the_crossings(p: &Project, places: &Places, moves: &[Segment]) -> Option<f64> {
+    let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
+    let mut on = OnAxis::of(places);
+    on.keep_off(places, moves, &tools, &p.machine).unwrap();
+    crate::stick_out::asked_on_axis(&p.machine, &tools[0], None, &on).0.least
+}
+
+/// The housing is to be 37 over the axis, and is 2 over the collet, the tip at
+/// 28.427: the bit sticks out 6.573. A bit with 6 to give has no file, and in
+/// both the crossing alone asks it.
+#[test]
+fn a_steps_file_is_held_to_its_crossings_where_no_other_move_asks() {
+    for (degrees, region) in [(0.0, DRAWN), (180.0, UNDER)] {
+        let p = beside_the_bar(degrees, region, 60.0);
+        let built = build(&p, "cut", Part::Pocket).unwrap();
+        let places = Places::of(&p, SIZE).unwrap().unwrap();
+        assert_eq!(without_the_crossings(&p, &places, &built.interpreted.segments), None);
+        assert_eq!(one(&built.stick_out), (Some(6.58), Some(50.0), true), "{degrees}");
+        assert_eq!(built.gcode, build(&p, "cut", Part::Pocket).unwrap().gcode);
+        let short = beside_the_bar(degrees, region, 16.0);
+        let line = format!("The housing over {} would pass nearer than the 2 mm kept off the tailstock: the bit must stick out at least 6.6 mm, but it is 16 mm long and the collet grips at least 10 mm.", name(&p));
+        assert_eq!(build(&short, "cut", Part::Pocket).unwrap_err(), [line], "{degrees}");
+    }
+}
+
+/// The same of a joined file, which asks its parts' crossings itself: before one
+/// from another side that nothing is asked of, as the tool comes out to the first
+/// part alone, and refused for a bit too short that the parts were not made with.
+#[test]
+fn a_joined_file_is_held_to_its_crossings_where_no_other_move_asks() {
+    let made = |length: f64| {
+        let mut p = beside_the_bar(0.0, DRAWN, length);
+        p.steps.extend([to("t180", 180.0), pocket("under", UNDER, 4.0)]);
+        p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == UNDER).unwrap().outer = from_x(24.0);
+        p
+    };
+    let p = made(60.0);
+    let mut parts = ["cut", "under"].map(|id| build(&p, id, Part::Pocket).unwrap());
+    assert_eq!(parts.each_ref().map(|built| one(&built.stick_out).0), [Some(6.58), None]);
+    let join = |p: &Project, parts: &[crate::build::Built]| {
+        let named: Vec<_> = ["cut", "under"].into_iter().zip(parts).collect();
+        join_at(p, &named, &[1, 3], 0, "stock").map(|joined| joined.built)
+    };
+    let file = join(&p, &parts).unwrap();
+    let places = Places::of(&p, SIZE).unwrap().unwrap();
+    assert_eq!(without_the_crossings(&p, &places, &file.interpreted.segments), None);
+    assert_eq!(one(&file.stick_out), (Some(6.58), Some(50.0), true));
+    assert_eq!(file.gcode, join(&p, &parts).unwrap().gcode);
+    parts.iter_mut().for_each(|built| built.program.tools[0].tool.length = Some(16.0));
+    let why = join(&made(16.0), &parts).unwrap_err();
+    assert!(why.len() == 1 && why[0].contains(" the tailstock: the bit must stick out at least 6.6 mm, but it is 16 mm long"), "{why:?}");
 }
