@@ -15,6 +15,7 @@ mod nearest;
 mod pages;
 mod problems;
 mod reach;
+mod round_maps;
 mod scaled;
 mod seen;
 mod sides;

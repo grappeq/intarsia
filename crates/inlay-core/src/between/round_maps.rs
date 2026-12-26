@@ -4,14 +4,13 @@
 //!
 //! They are given as a part's map for a slant is ([`super::edge_maps`]): from
 //! the model's triangles, set in the stock as the part is placed, and found
-//! again by their key. **Nothing asks for them yet**: no step says that it
-//! turns the bar in its cuts. The step that does is to have [`give_round`]
-//! called where the page gives a part's maps, and [`round_key`] among the keys
-//! a part wants. A step that turns with none at hand for a part says so.
+//! again by their key. The page gives them with a part's other maps
+//! (`inlay-wasm/src/round_maps.rs`) in a list that wants them
+//! ([`wanted_key`]). A step that turns with none at hand for a part says so.
 
 use super::laying::Laying;
 use crate::against::{map_key, valid_key, Grid, Maps, ModelMap};
-use crate::around::{lines_of, Around};
+use crate::around::{both_lines_of, Around};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project};
 use crate::views::Shape;
@@ -25,6 +24,15 @@ pub fn round_key(project: &Project, placed: &PlacedModel) -> Option<String> {
     valid_key(placed, laying.first(), size[2]).ok()?;
     let key = map_key(placed, laying.first(), size[2]);
     Some(format!("{key}|round|size {:?}|{:?}|laid from the axis", size.map(f64::to_bits), laying.shape()))
+}
+
+/// The key of the lines a part placed as `placed` wants in the list of `project`:
+/// [`round_key`] where a step of it turns the bar in its cuts and is not
+/// suppressed. A list laid from the axis for its slants alone holds no round
+/// stock, and wants none.
+pub fn wanted_key(project: &Project, placed: &PlacedModel) -> Option<String> {
+    let turns = project.steps.iter().any(|step| step.task.cuts_while_turning() && !project.is_suppressed(step));
+    round_key(project, placed).filter(|_| turns)
 }
 
 /// Makes and keeps in `maps` the lines of a part placed as `placed`, `triangles`
@@ -46,7 +54,7 @@ pub fn give_round(maps: &mut Maps, project: &Project, triangles: &[Triangle], pl
             let map = like.map();
             let grid = Grid { cell: map.cell, nx: map.nx, ny: map.ny, start: map.start };
             // No room is remembered by `maps` itself.
-            let _ = maps.keep(ModelMap::of_lines(lines_of(&part, &like), grid, key));
+            let _ = maps.keep(ModelMap::of_lines(both_lines_of(&part, &like), grid, key));
         }
         Err(why) => maps.refuse(key, why),
     }

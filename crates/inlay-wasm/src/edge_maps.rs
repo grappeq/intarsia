@@ -2,33 +2,39 @@
 //! its own map: made in the same call the page makes its own map with
 //! (`model_map`), from the same triangles, and asked for by the same list of
 //! ids (`modelMapsLacking`). The page needs no change. What they are and how
-//! they are checked: `inlay_core::between::edge_maps`.
+//! they are checked: `inlay_core::between::edge_maps`. The part's lines round a
+//! bar that turns as it is cut go with them ([`crate::round_maps`]).
 
 use inlay_core::against::Maps;
 use inlay_core::between::edge_maps;
 use inlay_core::model::Triangle;
 use inlay_core::project::{PlacedModel, Project};
 
+use crate::round_maps;
+
 /// Makes and keeps in `maps` the maps of a part placed as `placed` for each
 /// edge and each slant the list of `project` cuts on, those neither kept nor refused, from
-/// the model's `triangles`. None for a list that never cuts on either.
+/// the model's `triangles`; and its lines round the bar. None for a list that never
+/// cuts on either nor turns the bar in its cuts.
 pub(crate) fn give(maps: &mut Maps, project: &Project, triangles: &[Triangle], placed: &PlacedModel) {
     edge_maps::give(maps, project, triangles, placed);
+    round_maps::give(maps, project, triangles, placed);
 }
 
-/// The keys of the maps every part of `project` wants for an edge or a slant,
-/// by its id: none in a list that never cuts on either.
+/// The keys of the maps every part of `project` wants for an edge or a slant, and of
+/// its lines round the bar, by its id: none in a list that never cuts on either nor
+/// turns the bar in its cuts.
 pub(crate) fn keys(project: &Project) -> Vec<(u32, Vec<String>)> {
     let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
     models
         .iter()
-        .map(|placed| (placed.id, edge_maps::keys(project, placed)))
+        .map(|placed| (placed.id, edge_maps::keys(project, placed).into_iter().chain(round_maps::key(project, placed)).collect::<Vec<_>>()))
         .filter(|(_, keys)| !keys.is_empty())
         .collect()
 }
 
 /// Whether part `id`, its own map kept by `own`, lacks a map for an edge or a
-/// slant it can still be given, of those `keys` names: only where its own map is
+/// slant, or its lines round the bar, it can still be given, of those `keys` names: only where its own map is
 /// kept, since the call that gives them makes its own map first and fails
 /// where that cannot be made.
 pub(crate) fn lacking(maps: &Maps, keys: &[(u32, Vec<String>)], id: u32, own: &str) -> bool {

@@ -52,7 +52,7 @@ fn the_worst_cut_while_turning_is_in_the_summary_of_the_part() {
     let (p, maps) = with_part(bar(faced_then_turned()), &prism(&round(7.5), [20.0, 50.0]));
     let t = run_with(&p, Some(&maps), &mut Cache::default(), &turned(7.0, 34.0, 36.0));
     let by = RoundBy { cut: cut_round(&t).unwrap(), step_id: TURNED.into() };
-    assert_eq!(t.models[0].round, WorstRound { tied_round: None, drawn_round: Some(by.clone()) });
+    assert_eq!(t.models[0].round, WorstRound { drawn_round: Some(by.clone()), left_round: t.models[0].round.left_round, ..WorstRound::default() });
     assert_eq!((&t.models[0].tied, &t.models[0].drawn), (&None, &None));
     // As the page has it.
     let page = serde_json::to_value(&t.models[0]).unwrap();
@@ -64,7 +64,7 @@ fn the_worst_cut_while_turning_is_in_the_summary_of_the_part() {
     let mut steps = t.steps.clone();
     steps[3].tied = true;
     let of = |steps: &[StepRun]| WorstRound::of(steps, 1);
-    assert_eq!(of(&steps), WorstRound { tied_round: Some(by.clone()), drawn_round: None });
+    assert_eq!(of(&steps), WorstRound { tied_round: Some(by.clone()), ..WorstRound::default() });
     let mut deeper = steps[3].clone();
     deeper.step_id = "deeper".into();
     deeper.against[0].cut_round = Some(CutRound { most: by.cut.most + 0.1, ..by.cut });
@@ -75,7 +75,7 @@ fn the_worst_cut_while_turning_is_in_the_summary_of_the_part() {
 
     // A list that cut nothing of the part says neither.
     let t = run_with(&p, Some(&maps), &mut Cache::default(), &turned(7.6, 34.0, 36.0));
-    assert_eq!(t.models[0].round, WorstRound::default());
+    assert_eq!((&t.models[0].round.tied_round, &t.models[0].round.drawn_round), (&None, &None));
 }
 
 /// A flat 5.5 from the axis, square to the direction `middle`, on a round of
@@ -171,11 +171,19 @@ fn a_part_with_no_lines_at_hand_is_named_as_not_checked() {
     let not = "What this step cuts while the bar turns is not checked against the part \"knob\".";
     assert!(step_of(&t, TURNED).warnings.iter().any(|w| w == not) && cut_round(&t).is_none());
     assert!(t.steps[3].against[0].held.cut_into.unwrap().most > 0.49);
+    // On the step's line for the part and in the part's summary, as the page has them.
+    let marked: Vec<bool> = t.steps.iter().map(|went| went.against[0].not_checked_round).collect();
+    assert_eq!(marked, [false, false, false, true]);
+    let page = serde_json::to_value((&t.steps[3].against[0], &t.steps[1].against[0], &t.models[0])).unwrap();
+    assert_eq!((&page[0]["notCheckedRound"], page[1].get("notCheckedRound")), (&true.into(), None));
+    assert_eq!((&page[2]["notCheckedRoundSteps"], page[2].get("leftRound")), (&serde_json::json!([TURNED]), None));
     // Given later, the list is checked again, with no cut made again.
     let cuts = cache.cuts;
     let t = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
     assert!((cut_round(&t).unwrap().most - 0.5).abs() < 3e-3 && cache.cuts == cuts);
     assert!(step_of(&t, TURNED).warnings.iter().all(|w| w != not));
+    let page = serde_json::to_value((&t.steps[3].against[0], &t.models[0])).unwrap();
+    assert!(page[0].get("notCheckedRound").is_none() && page[1].get("notCheckedRoundSteps").is_none());
     // And known the next time.
     assert_eq!(cut_round(&timeline_with(&p, &mut cache, Some(&maps)).unwrap()), cut_round(&t));
 }

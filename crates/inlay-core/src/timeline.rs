@@ -354,6 +354,10 @@ pub struct Against {
     /// The same of a step that turned the bar in its cuts, `cut_into` then none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cut_round: Option<crate::around::CutRound>,
+    /// Such a step whose cuts were not held against the part, its lines round the bar
+    /// not at hand: that nothing is said here is no word that it took nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_checked_round: bool,
 }
 
 /// A part of the drawing's models as the whole list leaves it.
@@ -379,7 +383,8 @@ pub struct ModelCheck {
     /// is in `end`.
     pub tied: Option<Worst>,
     pub drawn: Option<Worst>,
-    /// The same of the steps that turned the bar in their cuts.
+    /// The same of the steps that turned the bar in their cuts, those of them it was
+    /// not checked against, and what they left on it.
     #[serde(flatten)]
     pub round: turning::WorstRound,
     /// The step that cut it loose, right through all round, and where the
@@ -676,7 +681,7 @@ pub struct Cache {
     first: Option<(u64, Rc<Snapshot>, Vec<Compared>)>,
     /// What is named of each part checked at the end of the list, by the key
     /// of the list and of the check.
-    named: Option<(u64, Vec<(Places, Vec<Judged>)>)>,
+    named: Option<(u64, Vec<(Places, Vec<Judged>, Option<crate::around::RoundLeft>)>)>,
     /// Where the parts checked overlap, by the key of the check.
     overlaps: Option<(u64, Vec<Overlap>)>,
     /// The parts as each side sees them, and what the end of a list that turns came to.
@@ -1092,7 +1097,8 @@ fn taken_through(
     // After a turn, the stock as the face first up sees it, every view counted.
     let first_face = crate::between::first_face(&pass.stock);
     if !checked.is_empty() && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
-        let named: Vec<(Places, Vec<Judged>)> = checked
+        let turned = turning::Turned::of(&pass.stock, &steps, &sides, smallest);
+        let named: Vec<_> = checked
             .iter()
             .map(|(id, _, map)| {
                 // The areas an outline keeps, placed as its shape is.
@@ -1126,12 +1132,12 @@ fn taken_through(
                 debug_assert!(map.grid().fits(&first_face), "a part not on the grid of the face first up");
                 let mut places = against::places(&first_face, map, sides.least(0, smallest, simulated_cell));
                 against::place_shapes(&mut places, map, thickness, &shapes);
-                (places, against::judge(&first_face, map, smallest, thickness, &shapes))
+                (places, against::judge(&first_face, map, smallest, thickness, &shapes), turned.as_ref().and_then(|turned| turned.left_on(*id)))
             })
             .collect();
         pass.cache.named = Some((named_key, named));
     }
-    let named: Vec<(Places, Vec<Judged>)> = if checked.is_empty() {
+    let named = if checked.is_empty() {
         Vec::new()
     } else {
         pass.cache.named.as_ref().map(|(_, named)| named.clone()).unwrap_or_default()
@@ -1255,7 +1261,7 @@ fn taken_through(
                         _ => Some(w),
                     })
             };
-            let (places, shapes) = named.get(at).cloned().unwrap_or_default();
+            let (places, shapes, left_round) = named.get(at).cloned().unwrap_or_default();
             ModelCheck {
                 model: placed.id,
                 name: placed.name.clone(),
@@ -1265,7 +1271,7 @@ fn taken_through(
                 end,
                 tied: worst(true),
                 drawn: worst(false),
-                round: turning::WorstRound::of(&steps, placed.id),
+                round: turning::WorstRound { left_round, ..turning::WorstRound::of(&steps, placed.id).not_checked(&steps, &sides, placed.id) },
                 cut_loose: steps.iter().rev().find_map(|went| {
                     let loose = went.cut_loose.iter().find(|l| l.model == placed.id)?;
                     Some(CutLoose {
@@ -1709,6 +1715,7 @@ impl Pass<'_> {
                     held: self.last_held[k],
                     cut_into: None,
                     cut_round: None,
+                    not_checked_round: false,
                 });
                 continue;
             };
@@ -1759,6 +1766,7 @@ impl Pass<'_> {
                 held,
                 cut_into,
                 cut_round: None,
+                not_checked_round: false,
             });
         }
         went.against = against;

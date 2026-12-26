@@ -38,6 +38,7 @@ mod body;
 mod corners;
 mod cutting;
 mod from_flat;
+mod left;
 mod part;
 mod reach;
 mod run;
@@ -46,7 +47,8 @@ mod thin;
 
 pub use body::Body;
 pub use cutting::Cutting;
-pub use part::{cut_into, lines_of, CutRound};
+pub use left::{left_on, LeftRound, RoundLeft};
+pub use part::{both_lines_of, cut_into, lines_of, CutRound};
 pub use run::{rapid_slack, run, run_meaning, smaller, Ran, RoundMove};
 pub use stroke::Stroke;
 

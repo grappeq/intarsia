@@ -514,6 +514,11 @@ impl<'a> Sides<'a> {
         self.kept.round.iter().find(|(id, _)| *id == model).map(|(_, map)| *map)
     }
 
+    /// Whether any part is at hand as the round stock sees it.
+    pub(crate) fn any_round(&self) -> bool {
+        !self.kept.round.is_empty()
+    }
+
     /// Whether the list turns the material.
     pub(crate) fn turns(&self) -> bool {
         self.kept.lyings.len() > 1

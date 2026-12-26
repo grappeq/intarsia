@@ -1806,6 +1806,8 @@ export interface StepAgainst {
   cutInto: Found | null;
   /** The same of a step that turned the bar in its cuts. Missing from every other. */
   cutRound?: CutRound;
+  /** Of such a step: its cuts were not held against the part, whose lines round the bar were not at hand. Nothing was looked for, so a missing `cutRound` is then no word that it took nothing. */
+  notCheckedRound?: true;
 }
 
 /** A cut into a part while the bar turned: how deep at most towards the axis (mm), where that is, mm along the bar from its low end and degrees round it, and how much of the part's surface is cut into (mm²). */
@@ -1814,6 +1816,15 @@ export interface CutRound {
   along: number;
   round: number;
   area: number;
+}
+
+/** Material left on a part, seen round the bar: how thick at most (mm), where that is, mm along the bar from its low end and degrees round it, over how much of the part's surface (mm²) and how much there is of it (mm³). */
+export interface LeftRound {
+  most: number;
+  along: number;
+  round: number;
+  area: number;
+  volume: number;
 }
 
 /** A part of the drawing's models as the whole list leaves it. */
@@ -1834,6 +1845,10 @@ export interface PartChecked {
   /** The same of the steps that turned the bar in their cuts, which `tied` and `drawn` say nothing of. Missing where none cut into it. */
   tiedRound?: CutRound & { stepId: string };
   drawnRound?: CutRound & { stepId: string };
+  /** The ids of such steps whose cuts were not held against the part (`notCheckedRound`): the two above say nothing of them. Missing where all were. */
+  notCheckedRoundSteps?: string[];
+  /** Once a step turned the bar in its cuts: what stands on the part at the end of the list, seen round. Of the part's own length alone, so no neck, stem or rest of the bar past its ends. `overOutline`: further out than the part reaches anywhere round it there, which turning leaves. `forOtherSteps`: under that, on a flat or in a hole, which no turning takes: no fault. Each missing where nothing comes to the smallest difference said. */
+  leftRound?: { overOutline?: LeftRound; forOtherSteps?: LeftRound };
   /** The step that cut it loose, right through all round, the middle of the piece's box and its area, mm²: the last of the list to do so. Null where none did; missing from an older core. */
   cutLoose?: { stepId: string; at: [number, number]; area: number } | null;
   /** Where material is left on its level faces at the end of the list. Missing from an older core. */

@@ -316,8 +316,9 @@ setups plan's one question holds, and the round stock is one more view that answ
 - **The part as a round map**: for each line of the round stock, how far out the part
   reaches along it, from its triangles as the part lies in the bar. It is kept with the
   part's other maps (`between::round_maps::give_round`).
-- **Nothing outside tests calls `give_round` yet.** 8b calls it where the page gives a
-  part's maps. Until then a step that turns says it is not checked against the part.
+- **The page gives it with the part's other maps** since 8b-6, in a list where a step turns
+  the bar in its cuts. Where it is not at hand a step that turns says it is not checked
+  against the part.
 - **A cut went into the part** where the round stock stands nearer the axis than the
   part does along a line, by more than the least the check says today (0.05 mm). It is
   said by the step that cut it, with how deep, and where: how far along the bar, and at
@@ -330,8 +331,8 @@ setups plan's one question holds, and the round stock is one more view that answ
 - **Who cut into a part (`cut_by`) is not kept for a turning step.** The step is named by
   `Against::cut_round` and by a warning, and the worst such step of the list by the part's
   summary (`tiedRound` and `drawnRound`), which the agent's answers say too.
-- **Material left** over the part, seen round, is the round stock less the part's map.
-  8a makes the two maps; what 8b says of it (a profile not yet down to size) is 8b's.
+- **Material left** over the part, seen round, is the round stock less the part's map. What
+  is said of it is under "What the page is given as built".
 
 ## The problems still found
 
@@ -1001,6 +1002,31 @@ sticks out (`build/lathe/above.rs`).
   profile's name and how thick the neck is. Past is past the slot the neck is cut in, so work on the
   part itself up to its end says nothing. Only where a neck is cut: not where what holds the bar leaves
   no room for a mill, nor where the neck is as thick as the bar.
+
+**What the page is given as built** (8b-6, the part of it done):
+
+- **A part's lines round the bar** are made and kept in the call that makes its own map
+  (`modelMap`), and are among what `modelMapsLacking` asks for (`inlay-wasm/src/round_maps.rs`).
+  Only in a list where a step that is not suppressed turns the bar in its cuts: one laid from the axis
+  for its slants alone wants none. The page's own code did not change. They take eight bytes a line.
+- **Not checked**: `notCheckedRound` is `true` on the step's line for the part (`against`), and the
+  part's summary names such steps in `notCheckedRoundSteps`. The agent's answers do not say either yet: 8b-7.
+- **Material left, seen round**, is `leftRound` in the part's summary, once a step turned the bar and
+  the part's lines are at hand. Each kind has the most, where along and round, the area and the volume:
+  - `overOutline`: further out than the part reaches anywhere round it at that place along the bar.
+    Turning leaves it: a stretch not turned, a corner no mill reaches, what a neck covers of the part.
+  - `forOtherSteps`: under that, on a flat, in a hole or a slot. No turning takes it, and it is no fault.
+- **It is of the part's own length alone.** The neck, the stem and the rest of the bar past the part's
+  ends are not in it. The first and the last cell of the part are left out, as beside every edge of
+  a part in the flat check: a cell of the stock stands as far out as anything in it, the bar beside too.
+- **It is said from the smallest difference of the check** (0.05 mm), not from two cells as the flat views
+  of such a list are: a line of the round stock is not read from boxes. The flat views' own `end` and
+  `places` stay as they were.
+- **The gate** is tested on the core's own files: a profile, a parting off, and both with a flat at
+  a slant between them, by step, by list, and saved alone, by twos and all together. Only the flat's
+  own file is given.
+- **Left of 8b-6**: the round stock as numbers for 3D, the times in release and in the page, and the
+  firmware line, which waits on main.
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.

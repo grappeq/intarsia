@@ -8,6 +8,7 @@ mod agree;
 mod corners;
 mod held;
 mod laid;
+mod left;
 mod lines;
 mod measure;
 mod measure_checked;
