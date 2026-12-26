@@ -19,7 +19,7 @@ use crate::asked::Asked;
 use crate::analysis::PlugFrame;
 use crate::build::{self, Built, Part, Preview};
 use crate::parts::Parts;
-use crate::gcode::Segment;
+use crate::gcode::{Segment, Segments};
 use crate::geom::boolean::union;
 use crate::geom::{Point, Region};
 use crate::ops::rest::Cells;
@@ -29,6 +29,7 @@ use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
 pub(crate) mod facing_into;
+mod finished;
 mod from_angle;
 mod in_a_run;
 mod lying;
@@ -274,7 +275,7 @@ pub struct StepRun {
     pub part: Option<Rc<Result<Built, Vec<String>>>>,
     /// The step's stretch of that file, as it was run on the stock. Its
     /// lines and tool numbers are the file's.
-    pub segments: Vec<Segment>,
+    pub segments: Segments,
     /// Problems found while cutting the stock as it was, each with its
     /// G-code line.
     pub problems: Vec<SimProblem>,
@@ -421,7 +422,7 @@ impl StepRun {
             turns_on_axis: step.task.turns_on_axis(),
             file,
             part: None,
-            segments: Vec::new(),
+            segments: Segments::default(),
             problems: Vec::new(),
             errors: Vec::new(),
             warnings: Vec::new(),
@@ -495,7 +496,8 @@ fn rest_without_warning(names: &[&str]) -> String {
 pub struct StockFile {
     /// The ids of its entries, in the order they are cut.
     pub step_ids: Vec<String>,
-    /// The file. `None` when nothing of it could be made.
+    /// The file. `None` when nothing of it could be made. Its moves are
+    /// those read back from it: its program holds none, only its tools.
     pub built: Option<Built>,
     /// Every one of its entries is in the file. A file that lacks one is
     /// still run on the stock, to show the rest, but is not one to cut with.
@@ -652,6 +654,8 @@ struct Outcome {
     /// What the steps up to it asked of the parts, the step's own with it:
     /// what the steps after it are checked with.
     asked: Rc<Asked>,
+    /// What the finishing steps up to it left and cut, beside the stock.
+    finished: Rc<finished::Finished>,
 }
 
 impl Outcome {
@@ -1052,6 +1056,7 @@ fn taken_through(
         touched: None,
         failed: Vec::new(),
         asked: Rc::new(Asked::default()),
+        finished: Rc::default(),
         turned: crate::turn::first_turn(project).is_some_and(|at| at < resume),
     };
     let mut glued: Vec<String> = Vec::new();
@@ -1159,7 +1164,7 @@ fn taken_through(
 
     // What is not part of this list any more is let go.
     let Pass {
-        cache, mut used_builds, ..
+        cache, mut used_builds, finished, stock, ..
     } = pass;
     // The files of the steps below, by either of the keys [`Pass::part`] may
     // keep them by.
@@ -1213,7 +1218,7 @@ fn taken_through(
         .collect();
 
     // Each part as the list leaves it.
-    let models = design
+    let mut models: Vec<ModelCheck> = design
         .models
         .iter()
         .zip(&statuses)
@@ -1271,6 +1276,7 @@ fn taken_through(
             }
         })
         .collect();
+    finished.at_the_end(&mut models, &sides, &stock);
 
     Ok(Timeline {
         cell: simulated_cell * stride as f64,
@@ -1409,7 +1415,7 @@ fn own_part_key(base: u64, text: &str, word: &str, at_hand: Option<&str>) -> u64
 
 /// What one part cuts the stock with: its moves, the tools by their
 /// numbers, how deep the stock goes, and the line of its file it begins on.
-type Stretch = (Vec<Segment>, HashMap<u32, Tool>, f64, u32);
+type Stretch = (Segments, HashMap<u32, Tool>, f64, u32);
 
 /// One going through the list: the stock as it stands, and what is known
 /// from the last time.
@@ -1458,6 +1464,7 @@ struct Pass<'a> {
     /// What the steps so far asked of the parts (see `asked`): of each part,
     /// how low the stock may stand at each cell.
     asked: Rc<Asked>,
+    finished: Rc<finished::Finished>,
     /// The material has been turned over: the parts' difference is made anew
     /// whole.
     turned: bool,
@@ -1541,6 +1548,7 @@ impl Pass<'_> {
                 snapshot.against_kinds = self.last_snapshot.against_kinds.clone();
                 snapshot.below = self.last_snapshot.below.clone();
             }
+            self.draw_finished(&mut snapshot);
         }
         let snapshot = Rc::new(snapshot);
         self.last_snapshot = snapshot.clone();
@@ -1586,6 +1594,7 @@ impl Pass<'_> {
                 // Of a file's steps, those after it are built by now too.
                 whole: !self.lacks_wood(index),
                 asked: self.asked.clone(),
+                finished: self.finished.clone(),
             },
         );
         snapshot
@@ -1608,6 +1617,7 @@ impl Pass<'_> {
         went.air_minutes = outcome.feeding.map(|f| f.air);
         let snapshot = outcome.snapshot.clone();
         self.asked = outcome.asked.clone();
+        self.finished = outcome.finished.clone();
         // By the part: on an edge a part with no map there has none.
         for a in &went.against {
             if let Some(k) = self.checked.iter().position(|(id, ..)| *id == a.model).filter(|&k| k < self.last_held.len()) {
@@ -1672,6 +1682,7 @@ impl Pass<'_> {
         if self.checked.is_empty() {
             return;
         }
+        self.after_no_cut(cutting || touched.is_none());
         let smallest = self.smallest;
         let project = self.project;
         let Some(step) = project.steps.iter().find(|s| s.id == went.step_id) else {
@@ -1738,6 +1749,7 @@ impl Pass<'_> {
                 }
             });
             let held = sides.held(now, stock, map, smallest, &floors, held);
+            let (held, took) = self.finished.with(sides.lying(now), *model, &went.step_id, stock.cell, held, took);
             let (held, took) = sides.drawn(now, held, took);
             let cut_into = if cutting { took } else { None };
             if let (By::Tied | By::Faced, Some(cut)) = (by, &cut_into) {
@@ -1800,6 +1812,7 @@ impl Pass<'_> {
                 went.problems.extend(crate::locate::at_turn(project, index, &self.stock));
                 let sides = self.sides;
                 (self.turned, self.now, self.checked) = (true, sides.stretch(index), sides.list(index));
+                self.finished_turned();
             }
             Task::Glue { inlay_id } => {
                 let later = project.steps[index..].iter().any(|j| &j.id == inlay_id);
@@ -2067,18 +2080,13 @@ impl Pass<'_> {
             let places: Vec<usize> = cutting.iter().zip(&parts).filter(|(_, part)| part.is_ok()).map(|(&i, _)| i).collect();
             build::join_at(project, &good, &places, at, &what)
         }) {
-            Some(Ok(joined)) => {
+            Some(Ok(mut joined)) => {
+                // Written, and wanted no more: the parts keep their own.
+                joined.built.program.moves = Vec::new();
                 let tools = tools_of(&joined.built);
                 for (k, from) in joined.starts.iter().enumerate() {
                     let to = joined.starts.get(k + 1).copied().unwrap_or(u32::MAX);
-                    let segments = joined
-                        .built
-                        .interpreted
-                        .segments
-                        .iter()
-                        .filter(|s| s.line >= *from && s.line < to)
-                        .cloned()
-                        .collect();
+                    let segments = joined.built.interpreted.segments.of_lines(*from, to);
                     stretches.push((segments, tools.clone(), joined.deep[k], *from));
                 }
                 record.built = Some(joined.built);
@@ -2221,6 +2229,7 @@ impl Pass<'_> {
                             .collect();
                         went.warnings.extend(sim::cut_free_check_naming(&freed, &parts));
                     }
+                    self.after_finishing(index, &mut went, &segments, &tools);
                     went.segments = segments;
                     // Cut: what it asks of the parts, from what it cut.
                     self.ask(index, &before);
@@ -2282,7 +2291,7 @@ pub fn starts_above_given(project: &Project, step_id: &str, cache: &mut Cache, p
         .starts_above
 }
 
-/// For a pocket that clears only what is left, or a pocket or a contour that
+/// For a pocket that clears only what is left, or another step that
 /// [`build::stands_on_the_stock`]: its file as the list makes it, on the
 /// stock as it stands when the list gets to it, which is the file its part
 /// of the stock's file is. Takes the stock through the list

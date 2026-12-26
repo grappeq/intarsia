@@ -20,6 +20,7 @@ fn program(moves: Vec<Move>) -> Program {
         tools: vec![ProgramTool { number: 1, tool: end_mill() }],
         safe_z: TRAVEL,
         moves,
+        as_laid: Vec::new(),
     }
 }
 

@@ -42,6 +42,22 @@ fn an_inlays_steps_and_locating_holes_are_refused_on_the_axis() {
     assert!((0..bed.steps.len()).all(|at| refusal(&bed, at).is_none()));
 }
 
+/// Finishing to the model waits on the axis, at any angle and in the list,
+/// whatever else is wrong with it. On the bed nothing is said of it here.
+#[test]
+fn finishing_to_the_model_waits_on_the_axis() {
+    let finish = |id: &str| step(id, vec![0], Task::Finish(Default::default()));
+    let steps = vec![finish("f"), to("t", 37.0), finish("g")];
+    let p = bar(steps.clone());
+    let words = "Waits: a bar on the 4th axis is not finished with a ball yet.".to_string();
+    for (at, id) in [(0, "f"), (2, "g")] {
+        assert_eq!(refusals(&p, at), vec![words.clone()], "{id}");
+        assert_eq!(unbuilt(&p, id), vec![words.clone()], "{id}");
+        assert_eq!(timeline(&p).unwrap().steps[at].errors, vec![words.clone()], "{id}");
+    }
+    assert_eq!(refusal(&board(vec![finish("f")]), 0), None);
+}
+
 /// A turn of the kind the stock does not take is refused by the list, and
 /// so is every step under it; the material is not turned.
 #[test]

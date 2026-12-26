@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
-import type { TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
+import type { TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, FinishOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, linesOf, removeShapes, unusedLines } from "../state/arrange";
 import { useFit } from "./useFit";
 import {
@@ -98,6 +98,7 @@ import { atSlant, stepWhereNew } from "../state/stepWhere";
 import { ModelCuts, useChangedSteps, useStepCuts } from "./ModelCuts";
 import { changedMark } from "../model/built";
 import { BitCut } from "./BitCut";
+import { FinishEditor } from "./FinishEditor";
 import { ThreadCut, ThreadPasses, ThreadPick, useThreadView } from "./ThreadFields";
 import { threadLength, threadMillFor } from "../model/threads";
 import { ToolSelect } from "./ToolSelect";
@@ -384,6 +385,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   facing: "Mills an area flat: the whole stock, or the rectangle around the shapes, as when trimming a glued-in plug flush.",
   drill: "Drills a hole at the centre of each shape, as wide as the drill: to a depth or right through.",
   thread: "Mills a screw thread in the hole at the centre of each shape, with a thread mill: to a length or right through.",
+  finish: "Goes over a part's slopes and curves with a ball end mill, down to the part.",
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
   turn: "Done by hand, with no file: the material is turned to lie another way, by quarter turns. The steps below it are cut from the side that is then up.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
@@ -434,6 +436,7 @@ function StepsSection({ design }: { design: Design }) {
     if (inlay.type === "vcarve") inlay.vbitToolId = only("v_bit");
     if (inlay.type === "chamfer") inlay.toolId = only("v_bit") ?? only("corner_round");
     if (inlay.type === "drill") inlay.toolId = drillingTool(design, selection, tools);
+    if (inlay.type === "finish") inlay.toolId = only("ball_end");
     if (inlay.type === "thread") inlay.toolId = threadMillFor(tools, inlay.diameter, inlay.pitch)?.id ?? null;
     // With a part's shapes picked and a turn that brings another side up, at the end of the side the switch is on.
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertAt(p.steps, place.index(p.steps), step) }) });
@@ -619,6 +622,7 @@ function StepsSection({ design }: { design: Design }) {
         <div className="choices">
           {(["pocket", "contour", "chamfer", "drill", "thread"] as const).map((type) => choice(type, STEP_LABELS[type], design.regions.length === 0))}
           {choice("facing", "Facing", !facingTaken.ok, facingTaken.ok ? undefined : facingTaken.why)}
+          {choice("finish", STEP_LABELS.finish, !parted, parted ? undefined : "For a part's shapes: bring in a STEP part first.")}
         </div>
         <h4 className="choice-group">{turnOffer(project).group}</h4>
         <div className="choices">
@@ -754,7 +758,7 @@ function OpEditor({ step }: { step: Step }) {
   const setup = stepSetup(step, project);
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
-  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp>) => update({ task: { ...step.task, ...change } as Task });
+  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp> | Partial<FinishOp>) => update({ task: { ...step.task, ...change } as Task });
   // Where the step is cut: the stock as the material lies there is what a facing's depth, a contour's bit and a thread's length are held to.
   const where = useStepWhere(step);
   // A facing's depth from the part follows its area, also as its margin changes, until one is typed.
@@ -843,7 +847,8 @@ function OpEditor({ step }: { step: Step }) {
               </button>
             </p>
           )}
-          {tied && (
+          {inlay.type === "finish" && <FinishEditor stepId={step.id} task={inlay} />}
+          {tied && inlay.type !== "finish" && (
             <>
               <ModelCuts step={step} known={known} said={said} />
               {vbit && (
@@ -953,6 +958,9 @@ function OpEditor({ step }: { step: Step }) {
           {inlay.type === "drill" && (
             <ToolPicker label="Drill or end mill" kind={["drill", "flat_end"]} startKind="drill" noun="drills or end mills" value={inlay.toolId} use="drill" onChange={(id) => setInlay({ toolId: id })} />
           )}
+          {inlay.type === "finish" && (
+            <ToolPicker label="Ball end mill" kind="ball_end" noun="ball end mills" value={inlay.toolId} use="finish" onChange={(id) => setInlay({ toolId: id })} />
+          )}
           {inlay.type === "thread" && (
             <>
               <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied || !sized ? undefined : threadLength(inlay, where.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
@@ -975,7 +983,7 @@ function OpEditor({ step }: { step: Step }) {
               .
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
-            {inlay.type !== "chamfer" && inlay.type !== "drill" && inlay.type !== "thread" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} helix={helixApplies(inlay.type)} ramps={rampLine(step, project, setup, lists)} />}
+            {inlay.type !== "chamfer" && inlay.type !== "drill" && inlay.type !== "thread" && inlay.type !== "finish" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} helix={helixApplies(inlay.type)} ramps={rampLine(step, project, setup, lists)} />}
             {((inlay.type === "contour" && !engraving) || inlay.type === "drill" || inlay.type === "thread") && (
               <>
                 <div className="row setup-row">

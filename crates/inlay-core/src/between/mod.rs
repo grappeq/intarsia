@@ -601,6 +601,11 @@ impl<'a> Sides<'a> {
         self.kept.lyings[now].lie().unwrap_or(Lie::FIRST)
     }
 
+    /// How the material lies in stretch `now`, a slant among the ways.
+    pub(crate) fn lying(&self, now: usize) -> Lying {
+        self.kept.lyings[now]
+    }
+
     /// The face up in stretch `now`: None at a slant.
     fn up(&self, now: usize) -> Option<Face> {
         self.kept.lyings[now].lie().map(Lie::up)

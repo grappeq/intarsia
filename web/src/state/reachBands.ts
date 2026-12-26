@@ -91,6 +91,7 @@ function off(task: Task, tool: Tool, side: Side | undefined, allowance: number):
 
 /** Why the shapes of this step are not marked at all, in a few words; null where they are. */
 export function notMarked(task: Task, angle: number): string | null {
+  if (task.type === "finish") return "Finishing is not marked.";
   if (task.type === "chamfer") return "Chamfers are not marked.";
   if (task.type === "thread") return "Threads are not marked.";
   if (task.type === "vcarve" || task.type === "flat") return "Inlays are not marked.";

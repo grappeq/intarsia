@@ -75,6 +75,13 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
       <path d="M10 2.5v2.6M10 14.9v2.6M2.5 10h2.6M14.9 10h2.6" />
     </>
   ),
+  // In section: a ball end mill over a curved surface.
+  finish: (
+    <>
+      <path d="M6 1.5v7.5a4 4 0 0 0 8 0V1.5" />
+      <path d="M1.5 17.5c5 0 5-4 8.5-4s3.5 4 8.5 4" />
+    </>
+  ),
   // In section: a hole with the teeth of a thread in its walls.
   thread: (
     <>

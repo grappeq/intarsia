@@ -478,8 +478,23 @@ The first eight are decided; the rest are not.
      [Stage 5 in slices](#stage-5-in-slices)).
 10. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of
     its own. For a ball, dropping it onto triangles is exact and a known method
-    ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
-    two are measured.
+    ([OpenCAMLib](https://github.com/aewallin/opencamlib)). Decided on 2026-12-26 by
+    measurement: on the triangles (`finish/kernel.rs`). Measured on a hill, a dome and a
+    wave of 100 by 100 mm, with balls of 1, 3 and 6 mm radius, on a computer busy with
+    other builds, so the times are good only for holding one against the other:
+
+    | | Triangles, 51,200 | Triangles, 500,000 | Map, cells of 0.1 mm | Map, cells of 0.02 mm |
+    |---|---|---|---|---|
+    | To build | under 0.1 s | 0.3 to 0.6 s | 0.3 to 2.5 s | 5 to 31 s |
+    | Memory | 5 MB | 51 MB | 4 MB | 100 MB |
+    | A million questions | 3 to 21 s | 9 to 102 s | 4 to 327 s | 59 to 5,300 s |
+    | Too high by, at most | rounding, 1e-14 mm | rounding, 1e-14 mm | 0.04 mm on the hill, 0.28 on the wave, 1.8 at the dome's upright rim | 0.008, 0.06 and 0.45 mm |
+
+    A map's error is as its cell, so one true to 0.01 mm on a steep face needs cells of a
+    few thousandths. The map was asked cell by cell, with nothing to skip cells by: that
+    would make it quicker and no truer. A million straight moves of 0.1 mm, each asked
+    exactly over its whole length, took the triangles 7 to 214 s. The kernel asks with a
+    ball a millionth of a millimetre larger than the one given, so as never to be too low.
 11. **A bull-nose end mill**, the usual tool for a floor's fillet: a tool kind the app
     does not have. Not planned. To decide when floor fillets are cut.
 
@@ -2153,6 +2168,104 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     the slope until a ball end mill follows (stages 6 and 7); nothing of stages 3 to 5
     has been on the machine.
 
+## Stage 7 in slices
+
+Written on 2026-12-25 from the code at `40de02fd`. Material held on the bed only.
+
+### Decided by the owner, 2026-12-25
+
+- One step does both kinds of pass: side by side, along X or along Y as the step says,
+  where a face is gentle, and round the part at even heights where it is steep. The app
+  picks for each region, so that no band is left rough, and the owner does not choose.
+- The ball goes over slopes and curves only, and leaves flat floors and upright walls to
+  the end mill. The step has a tick to go over everything inside its shapes instead.
+- Built before the machine trials. The time of such a step is said to be an estimate.
+
+Decided by default, with no objection: a step type of its own, "Finish to the model", for
+a ball end mill alone; it never cuts into the part, and what it cannot reach stays and is
+told by the end check; a ridge of 0.01 mm unless typed, the stepover following from it and
+the other way round; stairs higher than the ball should take in one pass are warned of;
+with a bar on the 4th axis it waits, with a line that says so.
+
+### How finishing is built
+
+- **The kernel** (`finish/kernel.rs`). A placed part in, and one question answered: with
+  the ball's axis at (x, y), how low may its tip go before it touches the part, and what
+  does it touch there (which triangles, and the way the surface faces). It knows nothing
+  of the stock, the step or how the material is held. It works on the triangles, as
+  measured for decision 10. Everything after it asks through that one function.
+- **What is gone over** is told by what the ball touches, not by where its axis is: a
+  place counts where the ball touches a sloped or curved triangle of the step's shapes.
+  So a pass ends where the ball first touches the floor at a slope's foot, or a wall, and
+  does not roll round the part's outer edge into the waste. With everything asked for, a
+  place counts where the ball touches anything within the shapes.
+- **Gentle and steep** (`finish/passes.rs`). A region is steep where the surface touched
+  stands at more than 45 degrees. Pieces too small to be worth a region join the one round
+  them, and neighbours overlap by a pass, so that no band between them is rough.
+- **The ridge typed holds everywhere.** On a slope, passes a stepover apart seen from
+  above lie further apart along the surface. So a region's side by side passes are laid as
+  close as its steepest place across them asks, and its passes at even heights as close in
+  height as its gentlest place asks.
+- **Never into the part.** Every point of the path is asked of the kernel, and so are the
+  stretches between points, which are cut shorter until the straight move stays off the
+  part. The path is lifted by what thinning, the file's thousandths and that test may
+  lose. The tip never goes below the stock's bottom less the step's tab thickness, as in
+  a pocket down to the part.
+- **Other parts and the stock.** The ball keeps off the other parts' outlines, as such a
+  pocket does.
+- **Moves.** A link between two passes stays on the surface where it is short and inside
+  the region; any other goes up to the safe height. A move going down is slowed so that it
+  goes down no faster than the tool's plunge feed. Rapids come down to 1 mm above the
+  material that stands there, never into it.
+- **The stock as it stands.** The step is built through the list, as a pocket of what is
+  left is, and the material an earlier step left over the path is measured on that stock.
+  Where more stands than the tool's depth per pass, a warning says how high and what to
+  do. Built by itself, with the stock not known, it says so.
+- **The project file**: version 30. `type: "finish"`, with `along` (`x` or `y`), `ridge`
+  in mm (0.01 when not given), `everything` and `toolId`. The stepover is not kept: it is
+  worked out from the ridge and the ball, so that the two can never disagree.
+
+### The slices of stage 7
+
+| Slice | What | Files | After |
+|---|---|---|---|
+| 7.1 | The kernel, on triangles and on a height map, both measured, one kept | `finish/` | – |
+| 7.2 | The simulation's cost on a finishing file: measured, then cells under the move only, and moves not kept several times | `sim/`, `gcode.rs`, `toolpath.rs` | – |
+| 7.3 | The step in the project file, version 30, in every place a step is named; its build refused in words | `project.rs`, `heights.rs`, `parts.rs`, wasm, `build/finish.rs` | – |
+| 7.4 | The passes over a part: regions, both kinds, links, thinning, slowed going down | `finish/` | 7.1 |
+| 7.5 | The step's file: feeds, the stock as it stands, the warnings, the bar's line, the estimate | `build/finish.rs` | 7.3, 7.4 |
+| 7.6 | A finer simulation over the finished faces, so that ridges and a cut into the part are seen | `sim/`, `against`, `between/` | 7.2, 7.5 |
+| 7.7 | The panel, as on the mockup the owner agreed | `web/` | 7.5, the owner's word |
+| 7.8 | The agents' commands, the guide, the formats | `web/src/agent`, `mcp/`, `docs/` | 7.7 |
+
+**7.6 as built: no finer map.** A map a quarter of the stepover a cell asks some 10 million
+cells of a part of 100 by 100 mm, and still sees a steep face badly: there the height
+jumps from cell to cell. The part itself is asked instead, of the file as it reads back:
+
+- **A cut into the part** (`finish/into.rs`): every move of the step is asked of the kernel,
+  which answers outright. Where a move goes in, its depth is measured the nearest way out,
+  so that a hundredth in a wall's side is not told as the wall's height. Told from 0.02 mm,
+  or the smallest difference where that is finer.
+- **Material left** (`finish/looked.rs`): places on the faces, a quarter of a pass apart, are
+  asked how near the ball came. Told above twice the ridge and 0.005 mm: a pass left out
+  leaves four times the ridge. What the ball cannot reach is passed over here, and told by
+  the stock's cells as before.
+- What is found is kept as marks (`timeline/finished/marks.rs`), the worst of each half
+  millimetre across and of each half millimetre of height, floors and slopes apart from
+  walls and walls apart by the way they look. A later step's moves lower them, a wall's
+  material in layers, and they join what the cells find: the worse of the two is told,
+  never both. Past 200,000 marks the stretches of height are made longer.
+- A finishing is not told that it stops short of what another side cut (`between/end.rs`):
+  it has no depth to type. What stands there is told of the part, and of the last other
+  step that cut there from that face.
+- The moves are taken by strips of 200,000 and the places are at most 1.5 million, so that
+  memory has a bound.
+- Measured on a hill of 100 by 100 mm, ridge 0.01 mm, 225,000 moves: about 1 s more in the
+  page's core, where building and simulating the step took 12 s, and 150 MB at the most
+  before and after.
+
+The try file of short moves in the air is made beside these, for `machine-tries/`.
+
 ## In every stage
 
 Not repeated in each stage of the checklist beyond one line.
@@ -2186,7 +2299,7 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | The stock's size | `project.rs` `Design`, `placed_size` | The drawing's page. There is no stock without a drawing. |
 | Clearing | `ops/clear.rs` `centres`, `clear_centres`, `raster_centres`, `ramp_in`; `build/clearing.rs` `clear_after` | One set of regions cut to several depths, each tool from the top down. `clear_after` is tied to one depth and keeps the walls for a pass of their own. |
 | The stock an operation starts from | `build/mod.rs` `build_with` and its `standing`; `timeline.rs` `top_in` | An operation is not given the stock, and its file is made from the step alone. One facing is given one number, the highest wood in a rectangle, and for that the steps before it are simulated ahead. |
-| A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V, corner-rounding, and since stage 6 a ball end mill as it is: a ball (`ball`, its radius) as wide as the tool. `round` is still a cove, not a ball. The lowest point over a cell is worked out outright, with no search, and held against a brute-force sweep to 0.002 mm. A move is tried against every cell in the box round it. |
+| A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V, corner-rounding, and since stage 6 a ball end mill as it is: a ball (`ball`, its radius) as wide as the tool. `round` is still a cove, not a ball. The lowest point over a cell is worked out outright, with no search, and held against a brute-force sweep to 0.002 mm. A move is tried against the cells under it that it could lower (`sim/under.rs`). |
 | A ball end mill in the tool list | `tools.rs` `ToolKind::BallEnd`, `is_used_by_operations`; `model.ts` `CUTTING_KINDS` | Cut with since stage 6, by a contour only (a groove: `build/contour.rs` `groove_kind`; every other operation refuses it in `ball_refused`). Its `tipAngle` is still no taper: [formats.md](../formats.md) keeps it on every kind for the Makera apps, "which store 60 on end mills". The tool library file stays at version 3: a ball end mill was always a kind it could hold. |
 | Feeds for a ball | `feeds.rs` `Ball`, `SCALLOP_HEIGHT`; `tools.rs` `cutting_width_at`, `scallop_height`, `stepover_for_scallop` | Judged and suggested from the width the bit cuts at its depth, not its diameter; the feed per tooth raised at most twofold for the chip the curve thins; the stepover from a ridge of 0.01 mm. |
 | Adaptive rows | `build/context.rs`, the tool check of `Context` | A row for adaptive clearing is refused: "This app has no such toolpath". |
@@ -2216,13 +2329,32 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
     its feed, so it will be too low, and by how much is what stage 7's times need.
   - Then in scrap, for the surface it leaves.
   - And how long a file of that size takes to reach the machine.
-- **What a finishing file costs to simulate.** Not on the machine, but to be measured
-  before stage 7 is built on it. The largest file so far, 1.2 million lines with a flat
-  3.175 mm bit, took 13 s. A ball has no worked-out lowest point on a move that changes
-  height and would be searched for, cell by cell, over a box that is mostly not under
-  the move; a finer grid multiplies that. The moves of a file are also kept several
-  times over. Minutes, and hundreds of megabytes, are to be expected unless the
-  simulation is changed.
+- **What a finishing file costs to simulate.** Not on the machine: measured on 2026-12-26,
+  before stage 7 is built on it, with made-up files of short moves of a ball over a wavy
+  surface, 280 by 180 mm of a 300 by 200 mm stock on about 2 million cells. Seconds of
+  the processor, on a busy machine, for the simulation with a holder 16 mm across and a
+  spindle over it, before and after it was changed (moves as made: thinning leaves
+  146,000 to 189,000 of the 200,000 in the file, and nearly all of the others):
+
+  | Moves | Ball 1 mm | 3 mm | 6 mm |
+  |---|---|---|---|
+  | 200,000 | 9.1, now 1.6 | 9.7, now 1.3 | 13.8, now 4.0 |
+  | 500,000 | 23.6, now 2.4 | 23.9, now 4.3 | 54.9, now 8.3 |
+  | 1,000,000 | 48.2, now 2.8 | 48.9, now 7.2 | 117.6, now 15.2 |
+
+  In the page's core (wasm) half a million moves of the 3 mm ball took 30 to 52 s and
+  take 5 to 6, by the clock.
+  - The time went to two things: working out a ball's lowest point, outright since stage
+    6, at every cell of the box round a move, though most stood lower already; and, up to
+    three quarters of it, the holder, which looked again at every block of cells within
+    the spindle's reach. Now only the cells under a move that it could lower are worked
+    out (`sim/under.rs`), and only blocks within reach that could ask more. Every result
+    is the same to the bit, which tests hold against the plain loops.
+  - Writing a million moves, checking the text and reading it back takes 2 to 3 s.
+  - Through the list a million moves took 504 MB at the most and 474 MB kept, and take
+    382 and 305: the step's stretch and its file hold the same moves once, and a written
+    file keeps no second list of them. What is kept yet is each step's own moves, its own
+    file and the joined one.
 
 ## Later: more than one setup
 
@@ -2267,7 +2399,7 @@ interpreter and the simulation.
 - [x] A hole right through the part: floor, and what is selected says how deep
 - [x] How a step tied to the model is written (stage 3), and how "to the model" is
       written in a pocket (stage 5): `fromModel`, and `fromModel.toModel`
-- [ ] The kernel for finishing
+- [x] The kernel for finishing: on the triangles
 - [ ] A bull-nose end mill
 
 ### 0. A trial
@@ -2581,19 +2713,21 @@ The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball 
 
 - [ ] On the machine: short moves in the air, timed against the app's time
 - [ ] On the machine: short moves in scrap, and the tolerance they give
-- [ ] A finishing file's simulation measured: time and memory
-- [ ] The simulation changed as that asks: cells under the move only, a ball's lowest
-      point, moves not kept several times
-- [ ] The kernel chosen by measurement, and kept behind one function
-- [ ] The operation, inside shapes: parallel passes along X or Y where the surface is
+- [x] A finishing file's simulation measured: time and memory
+- [x] The simulation changed as that asks: cells under the move only, those it cannot
+      lower passed over, the holder looked for only within its reach, moves not kept
+      several times. A ball's lowest point is worked out outright since stage 6
+- [x] The kernel chosen by measurement, and kept behind one function
+- [x] The operation, inside shapes: parallel passes along X or Y where the surface is
       shallow
-- [ ] Passes along the levels where it is steep
-- [ ] Stepover and scallop height, each setting the other
-- [ ] Points thinned to the tolerance
-- [ ] Feed slowed going down; short links stay on the surface
-- [ ] A finer simulation over the model, a quarter of the stepover or less, so that the
-      check sees scallops
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] Passes along the levels where it is steep
+- [x] Stepover and scallop height, each setting the other
+- [x] Points thinned to the tolerance
+- [x] Feed slowed going down; short links stay on the surface
+- [x] The check sees scallops, and a cut of some hundredths into a slope: by the part
+      itself and not by a finer simulation, see "7.6 as built"
+- [x] Tests, agents and docs, as under "In every stage". Undo: an edit of a step is
+      not undone in the app, of this step as of any other
 
 ### 8. Holder and Z travel
 

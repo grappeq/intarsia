@@ -161,6 +161,8 @@ fn not_built(step: &Step, angle: Angle) -> Option<String> {
         (Task::Contour { .. }, _) => "A contour on a part's shapes",
         (Task::Chamfer { .. }, _) => "A chamfer on a part's shapes",
         (Task::Thread { .. }, _) => "A thread on a part's shapes",
+        // On the axis it waits at any angle, and is told so before this.
+        (Task::Finish(_), _) => "Finishing to the model",
         _ => "A step of this kind on a part's shapes",
     };
     Some(format!(

@@ -224,6 +224,13 @@ Within a section the order is the order to take things in, where there is one.
 
 ### Cutting
 
+- **A Facing that cuts into a part, what is left.** Since 2026-12-26 it warns, on the bed
+  and on the 4th axis. Left:
+  - On the 4th axis the part's card can say "Side 1 · Cut into, by no step known" of what
+    a step cut on another side: the first side sees that cut too. The row of the side it
+    was cut on names the step. It is so of any step's cut, not only a Facing's.
+  - A rib thinner than a cell of the stock's picture may be cut without a word, as by any
+    step: one 0.1 mm wide was, one 0.2 mm wide was said.
 - **A part's shapes left stale, what is left.** Fit stock to shapes, and undo or redo
   across a change of the stock's thickness, carry a part's shapes since 2026-12-23. Left:
   - A project saved while stale keeps its shapes, and is neither warned of nor refused;
