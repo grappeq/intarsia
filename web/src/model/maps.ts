@@ -14,6 +14,7 @@ import { bodyRange } from "./bodies";
 import { NOT_GIVEN } from "./given";
 import type { ReadPart } from "./reader";
 import { fileOfName, partName, type PartName, type PartOf } from "./scaledPart";
+import { roundOf, type RoundCalls } from "./roundBar";
 
 /** The bits of a snapshot's `againstKinds`, the byte of a thinned cell, as the core packs it. */
 export const AGAINST_BITS = {
@@ -175,6 +176,7 @@ export function snapshotsOf(timeline: TimelineSnapshots, steps: number): StockTi
       : {}),
     ...startOf(timeline, i),
     ...gridOf(timeline, i),
+    ...roundOf(timeline as RoundCalls, i),
   }));
 }
 

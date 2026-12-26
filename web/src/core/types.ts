@@ -2160,6 +2160,8 @@ export interface StockTimeline {
     nx?: number;
     ny?: number;
     thickness?: number;
+    /** A bar on the 4th axis that a step turns in its cuts, as it is here, round (`roundOf`, model/roundBar.ts). Missing where there is none to show. */
+    round?: import("../model/roundBar").RoundBar;
   }[];
 }
 

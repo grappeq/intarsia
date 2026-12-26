@@ -381,6 +381,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       <Viewer3D
         preview={preview}
         walls={faceView ? undefined : walls}
+        round={result.snapshots[at].round}
         thickness={faceView ? faceView.seen.thickness : snapshotGrid(result, at).thickness}
         color={colors[0]}
         owners={faceView ? undefined : result.snapshots[at].owners}
