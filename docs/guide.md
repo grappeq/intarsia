@@ -2122,7 +2122,9 @@ shorter bar saves time.
 on the machine. Where the file would be, the app says: "Not given out: a cut while the bar turns
 has not been tried on this machine." You can still build the steps, simulate them and check them
 against the part. The part's card says what a turning step cut into, what is left for other steps
-and how the part hangs. In 3D the bar is seen round, as it is after each step.
+and how the part hangs. In 3D the bar is seen round, as it is after each step, and at a turning
+step the mill stands by it where it made its last cut, or where the path shown ends. **Tool**
+hides it.
 
 **Firmware.** Such a file needs the community firmware 2.2.0c or later, and says so among the
 lines before a run.

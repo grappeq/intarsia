@@ -1,0 +1,31 @@
+// Where the mill stands in the 3D view of a bar that a step turns in its cuts, and how thick it is. Free of the window and of three.js.
+//
+// The path is in the view's own frame (model/axisView.ts): Y is the file's, so the mill's middle is beside the axis on the side the moves
+// have it, and over the axis where they slide there.
+
+import type { BuildStats } from "../core/types";
+import { PIECE } from "./pathLine";
+
+/** How far up from its flat end the mill is drawn, mm. */
+export const MILL_LONG = 26;
+
+export interface MillStands {
+  /** The middle of its flat end. */
+  at: [number, number, number];
+  radius: number;
+}
+
+/**
+ * The mill of `path`: with `moves` null, where the last cut ends; else where the last of the first `moves` moves ends, and before the first
+ * one where that begins. No higher than `ceiling`, as the path is drawn. Null where there is no cut, or `tools` does not have the move's tool.
+ */
+export function millStands(path: Float32Array, tools: Pick<BuildStats["perTool"][number], "number" | "profile">[], moves: number | null, ceiling = Infinity): MillStands | null {
+  let last = Math.floor(path.length / PIECE) - 1;
+  while (last >= 0 && path[last * PIECE + 6] === 1) last--;
+  if (last < 0) return null;
+  const piece = moves === null ? last : Math.max(Math.min(moves, path.length / PIECE) - 1, 0);
+  const end = piece * PIECE + (moves === 0 ? 0 : 3);
+  const tool = tools.find((t) => t.number === path[piece * PIECE + 7]);
+  if (!tool) return null;
+  return { at: [path[end], path[end + 1], Math.min(path[end + 2], ceiling)], radius: tool.profile.radius };
+}

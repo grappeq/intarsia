@@ -18,6 +18,7 @@ import { addAxisLabels } from "./axisLabels";
 import { AXIS_METAL, buildAxis } from "./axisScene";
 import { buildRoundStock, layRoundMark } from "./roundStock";
 import { roundCellAt, type RoundBar } from "../model/roundBar";
+import { MILL_LONG, millStands, type MillStands } from "../model/millStands";
 import type { Look, LookButton } from "../model/lookViews";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
@@ -138,10 +139,12 @@ interface Props {
   walls?: Walls;
   /** Of a bar on the axis that a step turns in its cuts: how it is at this point, round. Drawn in place of the stock seen from above. */
   round?: RoundBar;
+  /** The step shown turns the bar in its cuts: with the bar round, its mill stands by it. */
+  turning?: boolean;
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls, round }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls, round, turning }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -173,6 +176,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const [showRapids, setShowRapids] = useState(true);
   // How many moves of the file are drawn; null for all of them.
   const [upTo, setUpTo] = useState<number | null>(null);
+  const [showTool, setShowTool] = useState(true);
+  const millMesh = useRef<THREE.Mesh | null>(null);
 
   // Another file's path starts whole.
   useEffect(() => setUpTo(null), [preview.path]);
@@ -241,6 +246,15 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       color: toolColor(index, color),
     }));
   }, [preview, color]);
+
+  // At the place shown while the path is stepped through, else at the step's last cut.
+  const mill = useMemo(
+    () => (turning && turned ? millStands(preview.path, preview.built.stats.perTool, showPath && upTo !== null ? shownMoves : null, CEILING) : null),
+    [turning, turned, preview, showPath, upTo, shownMoves],
+  );
+  // Read when the view is set up.
+  const millNow = useRef<MillStands | null>(null);
+  millNow.current = showTool ? mill : null;
 
   useEffect(() => {
     const el = host.current;
@@ -360,6 +374,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       onStock.position.y -= startY;
       stock.add(onStock);
     }
+    // In the scene and not in the stock: hidden by its own switch alone, and the pointer reads through it to the bar.
+    const body = buildMill();
+    standMill(body, millNow.current);
+    scene.add(body);
+    millMesh.current = body;
     // The parts of the 3D models, where they lie in the stock: drawn over the stock whatever is in front of them, as something
     // seen through it, since the stock itself is not. Here z is 0 at the stock's top; a part's place is counted up from the
     // stock's bottom.
@@ -580,6 +599,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       pathView.current = null;
       stockGroup.current = null;
       modelGroup.current = null;
+      millMesh.current = null;
     };
   }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis, walls, turned, turnedColoured]);
 
@@ -628,7 +648,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
         set.lines.geometry.setDrawRange(0, n * 2);
       }
       // The tool stands where the last move shown ends.
-      path.marker.visible = shownMoves > 0 && shownMoves < count;
+      // The mill stands there itself where it is drawn.
+      path.marker.visible = shownMoves > 0 && shownMoves < count && !(mill && showTool);
       if (path.marker.visible) {
         const i = (shownMoves - 1) * PIECE;
         path.marker.position.set(preview.path[i + 3], preview.path[i + 4], Math.min(preview.path[i + 5], CEILING));
@@ -638,7 +659,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
     edges.current(showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMoves)) : []);
     redraw.current();
-  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls, turned, turnedColoured]);
+  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls, turned, turnedColoured, mill, showTool]);
+
+  useEffect(() => {
+    if (millMesh.current) standMill(millMesh.current, millNow.current);
+    redraw.current();
+  }, [mill, showTool]);
 
   useEffect(() => {
     dimensionsOn.current = showDimensions;
@@ -675,6 +701,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
             <input type="checkbox" checked={againstOn} disabled={notCompared !== undefined} onChange={(e) => onAgainst(e.target.checked)} />
             Compare with the part
             {notCompared && <span className="muted"> ({notCompared})</span>}
+          </label>
+        )}
+        {mill && (
+          <label className="check">
+            <input type="checkbox" checked={showTool} onChange={(e) => setShowTool(e.target.checked)} />
+            Tool
           </label>
         )}
         {onAgainst && againstOn && (turned ? turnedColoured : against || againstBelow) && (
@@ -808,6 +840,21 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       </p>
     </div>
   );
+}
+
+/** A flat end mill of radius 1 and length 1, standing on its end, to be sized and put by `standMill`. */
+function buildMill(): THREE.Mesh {
+  const geometry = new THREE.CylinderGeometry(1, 1, 1, 32);
+  geometry.rotateX(Math.PI / 2);
+  geometry.translate(0, 0, 0.5);
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xa5acb6, roughness: 0.4, metalness: 0.4 }));
+}
+
+function standMill(mesh: THREE.Mesh, mill: MillStands | null): void {
+  mesh.visible = mill !== null;
+  if (!mill) return;
+  mesh.position.set(...mill.at);
+  mesh.scale.set(mill.radius, mill.radius, MILL_LONG);
 }
 
 /**
