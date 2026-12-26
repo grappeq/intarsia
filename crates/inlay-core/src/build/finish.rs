@@ -381,6 +381,7 @@ fn nothing_over(over: &Over, how: &Finish, tool: &Tool, left: &[Left]) -> String
         None => "no slope or curve to go over: flat floors and upright walls are an end mill's. Choose sloped or curved faces, or let the step go over everything inside its shapes.".to_string(),
         Some(Why::Under) => "slopes only where something of the part stands above them, and no tool comes there from above.".to_string(),
         Some(Why::Tight | Why::Rough) => format!("slopes only where \"{}\" ({} mm) does not get in. Choose a smaller ball.", tool.name, num(tool.diameter)),
+        Some(Why::TightAndKeptOut) => format!("slopes only where \"{}\" ({} mm) does not get in, and another part holds a smaller one off too. Move the parts apart and choose a smaller ball.", tool.name, num(tool.diameter)),
         Some(Why::Low) => "slopes only below the lowest the tool goes: the tab thickness above the stock's bottom. Set a thinner tab in the step's clearances.".to_string(),
         Some(Why::KeptOut) => format!("slopes only where another part is nearer than \"{}\" is wide. Move the parts apart.", tool.name),
     };
@@ -409,6 +410,11 @@ fn say_left(ctx: &mut Context, left: &[Left], how: &Finish, tool: &Tool) {
                 num(tool.diameter)
             )),
             Why::Tight => {}
+            Why::TightAndKeptOut => ctx.warnings.push(format!(
+                "{stays} where \"{}\" ({} mm) does not get in, and another part holds a smaller one off too. Move the parts apart and take a smaller ball to finish it.",
+                tool.name,
+                num(tool.diameter)
+            )),
             Why::KeptOut => ctx.warnings.push(format!(
                 "{stays} where another part is nearer than \"{}\" is wide. Move the parts apart to finish it.",
                 tool.name

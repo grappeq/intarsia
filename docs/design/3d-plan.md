@@ -2250,9 +2250,14 @@ jumps from cell to cell. The part itself is asked instead, of the file as it rea
   asked how near the ball came. Told above twice the ridge and 0.005 mm: a pass left out
   leaves four times the ridge. What the ball cannot reach is passed over here, and told by
   the stock's cells as before.
-- What is found is kept as marks, the worst of each half millimetre
-  (`timeline/finished.rs`). A later step's moves lower them, and they join what the cells
-  find: the worse of the two is told, never both.
+- What is found is kept as marks (`timeline/finished/marks.rs`), the worst of each half
+  millimetre across and of each half millimetre of height, floors and slopes apart from
+  walls and walls apart by the way they look. A later step's moves lower them, a wall's
+  material in layers, and they join what the cells find: the worse of the two is told,
+  never both. Past 200,000 marks the stretches of height are made longer.
+- A finishing is not told that it stops short of what another side cut (`between/end.rs`):
+  it has no depth to type. What stands there is told of the part, and of the last other
+  step that cut there from that face.
 - The moves are taken by strips of 200,000 and the places are at most 1.5 million, so that
   memory has a bound.
 - Measured on a hill of 100 by 100 mm, ridge 0.01 mm, 225,000 moves: about 1 s more in the

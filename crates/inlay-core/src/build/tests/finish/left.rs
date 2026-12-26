@@ -71,3 +71,19 @@ fn a_ball_too_wide_is_told_so_and_not_of_the_tab() {
         assert!(said.len() == 1 && said[0].ends_with(" has slopes only where \"Ø3 Ball\" (60 mm) does not get in. Choose a smaller ball."), "{said:?}");
     }
 }
+
+/// Two parts side by side, a slope of the first ending on a narrow foot beside the
+/// other. The ball does not get to the bottom of the slope for the foot, and where
+/// the other part stands right beside it neither does a smaller one: that is said.
+/// Further off a smaller ball is all it takes there.
+#[test]
+fn another_part_in_the_way_of_a_smaller_ball_is_named() {
+    let part = super::checked::block(&[[-12.0, 9.0], [4.6, 9.0], [11.6, 2.0], [12.0, 2.0]]);
+    let both = |gap: f64| {
+        let (mut p, parts) = super::stock::two_of(&part, gap);
+        p.steps.retain(|s| s.id == "f");
+        p.tools.iter_mut().find(|t| t.id == "t-ball").unwrap().flute_length = Some(20.0);
+        built(&p, &parts).warnings.iter().filter(|w| w.contains("\"Ø3 Ball\" (3 mm) does not get in, and another part holds a smaller one off too. Move the parts apart")).count()
+    };
+    assert_eq!((both(0.2), both(8.0)), (1, 0));
+}

@@ -8,17 +8,17 @@
 //! each goes in is [`crate::finish::into`]'s answer, and what they leave on
 //! the faces is [`crate::finish::looked`]'s.
 //!
-//! What is found is kept beside the stock as marks, at most one to a square
-//! some tenths of a millimetre wide, and joins what the check says of the
-//! part: the deepest or highest of the two is said. The steps after it cut
-//! the marks too, each at its own place, so that what one of them takes away
-//! is not said any more. A list with no such step has no marks, and its check
-//! is as it was.
+//! What is found is kept beside the stock as marks ([`marks`]), at most one to
+//! a place some tenths of a millimetre wide and high, and joins what the check
+//! says of the part: the deepest or highest of the two is said. The steps after
+//! it cut the marks too, each at its own place, so that what one of them takes
+//! away is not said any more. A list with no such step has no marks, and its
+//! check is as it was.
 
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use self::marks::{Mark, Marks};
 use super::{ModelCheck, Pass, Snapshot, StepRun, Workpiece};
 use crate::against::{Compared, Found, ModelMap, THIN_ON_PART, THIN_SLOPED, THIN_TIED};
 use crate::between::Sides;
@@ -34,6 +34,8 @@ use crate::sim::{HeightMap, ToolProfile};
 use crate::tools::Tool;
 use crate::turn::{Lie, Lying};
 
+mod marks;
+
 /// A finishing cut that goes this deep into the part is said, mm, or the
 /// smallest difference said where that is finer. A right file goes in by
 /// nothing at all, so this is above no error of it.
@@ -42,10 +44,6 @@ pub const CUT: f64 = 0.02;
 /// Material left is said where it is more than [`ROUGH`] times the ridge asked
 /// for and this much more, mm: a pass left out leaves four times the ridge.
 pub const OVER: f64 = 0.005;
-
-/// How wide the squares of the marks are, mm, and the most of them to a part.
-const SQUARE: f64 = 0.5;
-const MOST: f64 = 100_000.0;
 
 /// A cell of the stock that stands otherwise by more than this was changed by
 /// something else than the moves the marks were cut with, mm.
@@ -56,30 +54,6 @@ fn least_left(ridge: f64) -> f64 {
     ROUGH * ridge + OVER
 }
 
-/// The worst of one square: material left there, or a cut into the part.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Mark {
-    /// Where, as the material lies.
-    at: [f64; 2],
-    /// How much, mm, the nearest way: square to the face.
-    most: f64,
-    /// How much of the square it is, seen from above, mm².
-    area: f64,
-    /// Of material left, the height of the part, in the stock's Z, and of the
-    /// material on it, and the cosine of the slope there.
-    part: f64,
-    stands: f64,
-    up: f64,
-    /// Of material left on an upright wall, the way out of the part, seen from
-    /// above and one long. `most` is then how thick it is, `part` how high the
-    /// place is, and `up` 0. No way at all on any other face.
-    out: [f64; 2],
-    /// Where the stock's own cell stood when the mark was last cut.
-    cell: f32,
-}
-
-type Marks = BTreeMap<(i64, i64), Mark>;
-
 /// What one step's file came to on one part.
 #[derive(Debug, Clone, PartialEq)]
 struct Group {
@@ -88,7 +62,6 @@ struct Group {
     /// How the material lay, and the stretch of the list.
     lying: Lying,
     stretch: usize,
-    side: f64,
     /// The least left that is said.
     least: f64,
     left: Marks,
@@ -107,22 +80,6 @@ fn cell_at(map: &HeightMap, at: [f64; 2]) -> Option<(usize, usize)> {
     (x >= 0.0 && y >= 0.0 && x < map.nx as f64 && y < map.ny as f64).then_some((x as usize, y as usize))
 }
 
-impl Mark {
-    fn on_a_wall(&self) -> bool {
-        self.out != [0.0; 2]
-    }
-
-    /// A place `far` out from its own, along the way out of a wall.
-    fn beside(&self, far: f64) -> [f64; 2] {
-        [0, 1].map(|k| self.at[k] + far * self.out[k])
-    }
-
-    /// Where the stock is asked whether it is as it was: in the material left.
-    fn within(&self) -> [f64; 2] {
-        self.beside(self.most / 2.0)
-    }
-}
-
 /// How far off a mark's place may be once the material is spun, mm: a place on
 /// the line between two cells may come to lie in the one or the other.
 const HAIR: f64 = 1e-6;
@@ -138,18 +95,6 @@ fn stands_as(map: &HeightMap, mark: &Mark) -> f32 {
 
 fn stands(map: &HeightMap, at: [f64; 2]) -> f32 {
     cell_at(map, at).map_or(f32::NAN, |(x, y)| map.at(x, y))
-}
-
-/// Adds a mark to its square, which keeps the worst and the area of all.
-fn add(marks: &mut Marks, side: f64, mark: Mark) {
-    let square = ((mark.at[1] / side).floor() as i64, (mark.at[0] / side).floor() as i64);
-    marks
-        .entry(square)
-        .and_modify(|was| {
-            let area = (was.area + mark.area).min(side * side);
-            *was = Mark { area, ..if mark.most > was.most { mark } else { *was } };
-        })
-        .or_insert(Mark { area: mark.area.min(side * side), ..mark });
 }
 
 /// The worst of the marks and the area of all, as the check says a difference.
@@ -184,10 +129,6 @@ fn slopes(mark: &Mark) -> bool {
     mark.up < 1.0 - 1e-6 && !mark.on_a_wall()
 }
 
-/// Of the material left on a wall, how much of its thickness a cut must reach in
-/// to take off that much more: it is thinned an eighth at a time.
-const THINNED: f64 = 7.0 / 8.0;
-
 impl Group {
     /// What of the marks `held` does not say yet joins it.
     fn joined(&self, held: Compared, cell: f64) -> Compared {
@@ -199,49 +140,17 @@ impl Group {
         }
     }
 
-    /// Lowers the material left by the moves of a step: exactly, at the place
-    /// of each mark, as the stock's cells are at their middles.
+    /// Lowers the material left by the moves of a step.
     fn cut_by(&mut self, segments: &[Segment], tools: &HashMap<u32, ToolProfile>) {
-        if self.left.is_empty() {
-            return;
-        }
-        let side = self.side;
-        let (least, thickest) = (self.least, self.left.values().filter(|mark| mark.on_a_wall()).map(|mark| mark.most).fold(0.0, f64::max));
-        for s in segments {
-            let Some(tool) = tools.get(&s.tool) else { continue };
-            let square = |v: f64| (v / side).floor() as i64;
-            let range = |k: usize| (square(s.from[k].min(s.to[k]) - tool.radius - thickest), square(s.from[k].max(s.to[k]) + tool.radius + thickest));
-            let ((x0, x1), (y0, y1)) = (range(0), range(1));
-            let (dx, dy) = (s.to[0] - s.from[0], s.to[1] - s.from[1]);
-            for y in y0..=y1 {
-                for mark in self.left.range_mut((y, x0)..=(y, x1)).map(|(_, mark)| mark) {
-                    let lowest = |at: [f64; 2]| {
-                        let (ex, ey) = (s.from[0] - at[0], s.from[1] - at[1]);
-                        let (a, b, c) = (dx * dx + dy * dy, 2.0 * (ex * dx + ey * dy), ex * ex + ey * ey);
-                        tool.lowest_over(a, b, c, s.from[2], s.to[2] - s.from[2])
-                    };
-                    if mark.on_a_wall() {
-                        // From its outside in, as far as the tool goes at that height.
-                        while mark.most > least && lowest(mark.beside(THINNED * mark.most)).is_some_and(|z| z <= mark.part) {
-                            mark.most *= THINNED;
-                        }
-                    } else if let Some(z) = lowest(mark.at) {
-                        mark.stands = mark.stands.min(z);
-                    }
-                }
-            }
-        }
-        for mark in self.left.values_mut().filter(|mark| !mark.on_a_wall()) {
-            mark.most = mark.most.min((mark.stands - mark.part) * mark.up);
-        }
-        self.left.retain(|_, mark| mark.most > least);
+        self.left.cut_by(segments, tools, self.least);
+        self.left.retain(|mark| mark.most > self.least);
     }
 
     /// The stock changed otherwise than by moves from this side: what is no
     /// longer as it was is not said. A cut is filled only by what is put on it.
     fn as_it_stands(&mut self, map: &HeightMap) {
-        self.left.retain(|_, mark| (stands_as(map, mark) - mark.cell).abs() <= CHANGED);
-        self.cut.retain(|_, mark| stands_as(map, mark) <= mark.cell + CHANGED);
+        self.left.retain(|mark| (stands_as(map, mark) - mark.cell).abs() <= CHANGED);
+        self.cut.retain(|mark| stands_as(map, mark) <= mark.cell + CHANGED);
     }
 
     /// The material, `size` large as it first lay, turned to lie as `to` with
@@ -251,10 +160,10 @@ impl Group {
         let Some(from) = self.lying.lie().filter(|from| from.up() == to.up() && *from != to) else { return };
         let place = crate::turn::page::spun(from, to, size);
         for marks in [&mut self.left, &mut self.cut] {
-            for (_, mark) in std::mem::take(marks) {
+            marks.moved(|mark| {
                 let (at, beside) = (place(mark.at), place(mark.beside(1.0)));
-                add(marks, self.side, Mark { at, out: [beside[0] - at[0], beside[1] - at[1]], ..mark });
-            }
+                Mark { at, out: [beside[0] - at[0], beside[1] - at[1]], ..mark }
+            });
         }
         (self.lying, self.stretch) = (Lying::Lie(to), stretch);
     }
@@ -279,12 +188,8 @@ impl Finished {
                 // What an earlier step left where this one leaves some is one: the
                 // most of the two, which may lie on faces beside one another.
                 let mut group = group;
-                for was in self.groups.iter_mut().filter(|was| (was.model, was.lying) == (group.model, lying) && was.side == group.side) {
-                    was.left.retain(|square, was| match group.left.get(square) {
-                        Some(now) if now.most >= was.most => false,
-                        Some(_) => group.left.remove(square).is_some(),
-                        None => true,
-                    });
+                for was in self.groups.iter_mut().filter(|was| (was.model, was.lying) == (group.model, lying)) {
+                    was.left.one_with(&mut group.left);
                 }
                 self.groups.push(group);
             }
@@ -407,12 +312,11 @@ fn groups(project: &Project, index: usize, parts: &Parts, on: &On, segments: &[S
     let (radius, thickness) = (tool.diameter / 2.0, project.base.thickness);
     let up = |p: [f64; 3]| [p[0], p[1], p[2] + thickness];
     let size = design.placed_size();
-    let side = SQUARE.max((size.0 * size.1 / MOST).sqrt());
     let mut out: Vec<Group> = Vec::new();
     let mut group_of = |model: u32| -> usize {
         out.iter().position(|group: &Group| group.model == model).unwrap_or_else(|| {
-            let none = (Marks::new(), Marks::new());
-            out.push(Group { step: step.id.clone(), model, lying: Lying::FIRST, stretch: 0, side, least: least_left(how.ridge), left: none.0, cut: none.1 });
+            let (left, cut) = (Marks::of_left(size), Marks::of_cuts(size));
+            out.push(Group { step: step.id.clone(), model, lying: Lying::FIRST, stretch: 0, least: least_left(how.ridge), left, cut });
             out.len() - 1
         })
     };
@@ -429,7 +333,7 @@ fn groups(project: &Project, index: usize, parts: &Parts, on: &On, segments: &[S
         for s in segments {
             into(&kernel, radius, up(s.from), up(s.to), least, |deep| {
                 let (part, at) = (deep.at[2] - thickness, [deep.at[0], deep.at[1]]);
-                add(cut, side, Mark { at, most: deep.depth, area: deep.area, part, stands: part, up: 0.0, out: [0.0; 2], cell: 0.0 });
+                cut.add(Mark { at, most: deep.depth, area: deep.area, part, stands: part, ..Mark::default() });
             });
         }
     }
@@ -444,7 +348,7 @@ fn groups(project: &Project, index: usize, parts: &Parts, on: &On, segments: &[S
                 let out = [place.normal[0], place.normal[1]];
                 let most = on.beside(model, at, part, out, place.left);
                 if most > least {
-                    add(&mut group.left, side, Mark { at, most, area: place.area, part, stands: part, up: 0.0, out, cell: 0.0 });
+                    group.left.add(Mark::on_wall(at, out, most, part, place.area));
                 }
                 return;
             }
@@ -452,7 +356,7 @@ fn groups(project: &Project, index: usize, parts: &Parts, on: &On, segments: &[S
             // no more than the stock holds there.
             let most = if place.left <= radius / 4.0 { place.left } else { place.left.min(on.over(model, at) * place.normal[2]) };
             if most > least {
-                add(&mut group.left, side, Mark { at, most, area: place.area, part, stands: part + most / place.normal[2], up: place.normal[2], out: [0.0; 2], cell: 0.0 });
+                group.left.add(Mark { at, most, area: place.area, part, stands: part + most / place.normal[2], up: place.normal[2], ..Mark::default() });
             }
         });
     }

@@ -119,6 +119,11 @@ impl<'a> Surface<'a> {
         self.keep_out.inside(at) || self.keep_out.near(at, OFF)
     }
 
+    /// True inside a region to keep out of and more than `by` from its edge.
+    pub fn deep_in_what_is_kept_out(&self, at: Point, by: f64) -> bool {
+        self.keep_out.inside(at) && !self.keep_out.near(at, by)
+    }
+
     /// True where a place seen from above is inside what everything is asked
     /// for in, or is not asked by where it is.
     pub fn in_bound(&self, at: Point) -> bool {

@@ -202,8 +202,12 @@ fn short_edges_do_where_the_roughing_cleared() {
 /// Two hills side by side, `gap` mm apart, both roughed in one step and finished
 /// in one.
 pub(super) fn beside(gap: f64) -> (Project, Parts) {
-    let part = hill_block();
-    let (mut p, parts) = down_placed(&part, placing(0.0, [6.0, 17.803]), 12.0, &["t-endmill"], to(0.0));
+    two_of(&hill_block(), gap)
+}
+
+/// The same of a part 24 mm along the board.
+pub(super) fn two_of(part: &[Triangle], gap: f64) -> (Project, Parts) {
+    let (mut p, parts) = down_placed(part, placing(0.0, [6.0, 17.803]), 12.0, &["t-endmill"], to(0.0));
     // Of the outline only, as every other shape is an area of it.
     let design = p.design.as_mut().unwrap();
     let first = design.models[0].clone();
@@ -215,7 +219,7 @@ pub(super) fn beside(gap: f64) -> (Project, Parts) {
     let feature = other.feature.as_mut().unwrap();
     feature.model = 2;
     design.regions.push(other);
-    let parts = parts.with(2, std::rc::Rc::new(crate::parts::placed(&part, &second)));
+    let parts = parts.with(2, std::rc::Rc::new(crate::parts::placed(part, &second)));
     design.models.push(second);
     p.steps[0].region_ids.push(900);
     (finished(&p, false), parts)

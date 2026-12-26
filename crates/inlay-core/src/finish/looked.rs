@@ -10,7 +10,7 @@
 //! fault of the passes ([`Why`]). Where everything is gone over, upright walls
 //! are asked in the same way where the tool comes beside them ([`super::walls`]).
 
-use crate::finish::left::{thin, why, Why};
+use crate::finish::left::{others, why, Why};
 use crate::finish::measure::Swept;
 use crate::finish::passes::Asked;
 use crate::finish::surface::Surface;
@@ -50,7 +50,7 @@ fn apart(radius: f64, ridge: f64) -> f64 {
 /// which more than `allowed` is left. The moves are of the ball's tip, in the
 /// frame of the part.
 pub fn looked(asked: &Asked, moves: &[(P3, P3)], allowed: f64, mut each: impl FnMut(Place)) {
-    let (Some(surface), Some(thin)) = (Surface::new(asked), thin(asked.part)) else { return };
+    let (Some(surface), Some(others)) = (Surface::new(asked), others(asked.part)) else { return };
     let mut faces: Vec<(&Triangle, P3)> = asked.part.iter().zip(&surface.faces).filter_map(|(t, face)| Some((t, (*face)?))).collect();
     faces.extend(walls(&surface));
     let apart = apart(asked.radius, asked.ridge);
@@ -113,7 +113,7 @@ pub fn looked(asked: &Asked, moves: &[(P3, P3)], allowed: f64, mut each: impl Fn
                     return;
                 }
                 let left = swept.left_round(p);
-                if left > allowed && why(&surface, &thin, p, *face) == Why::Rough {
+                if left > allowed && why(&surface, &others, p, *face) == Why::Rough {
                     each(Place { at: p, normal: *face, left, area: seen });
                 }
             });

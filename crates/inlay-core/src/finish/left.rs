@@ -1,5 +1,7 @@
 //! What was asked for and is not gone over, and why.
 
+use std::cell::OnceCell;
+
 use crate::finish::kernel::Kernel;
 use crate::finish::looked::{along, places};
 use crate::finish::measure::Swept;
@@ -16,6 +18,9 @@ pub enum Why {
     /// The part itself holds the ball off: a corner or a groove tighter than
     /// it is, or the foot of a slope on a floor.
     Tight,
+    /// The part itself holds the ball off, and one small enough for it would be
+    /// over a region to keep out of.
+    TightAndKeptOut,
     /// The ball would get there, or nearer than it does, but for the lowest its
     /// tip may go.
     Low,
@@ -47,20 +52,52 @@ const PLACES: f64 = 200_000.0;
 /// The ball that asks whether anything stands over a place, mm.
 const THIN: f64 = 1e-3;
 
-/// The ball that asks whether anything stands over a place.
-pub fn thin(part: &[crate::model::Triangle]) -> Option<Kernel> {
-    Kernel::new(part, THIN)
+/// The smaller balls that are asked whether the part lets them in where it holds
+/// the step's own off, as shares of its radius.
+const SMALLER: [f64; 4] = [0.75, 0.5, 0.25, 0.1];
+
+/// The balls beside the step's own that a place is asked with: one that asks
+/// whether anything stands over it, and smaller ones, made once one is needed.
+pub struct Others {
+    thin: Kernel,
+    smaller: OnceCell<Vec<(f64, Kernel)>>,
+}
+
+/// The balls beside the step's own a place of the part is asked with.
+pub fn others(part: &[crate::model::Triangle]) -> Option<Others> {
+    Some(Others { thin: Kernel::new(part, THIN)?, smaller: OnceCell::new() })
+}
+
+impl Others {
+    /// Whether the widest of the smaller balls that the part lets in at a place `p`
+    /// that faces `face` would be over what is to be kept out of. Not where it lets
+    /// none of them in.
+    fn kept_out(&self, surface: &Surface, p: P3, face: P3) -> bool {
+        let asked = surface.asked;
+        let smaller = self.smaller.get_or_init(|| {
+            let of = |share: f64| share * asked.radius;
+            SMALLER.iter().filter_map(|&share| Some((of(share), Kernel::new(asked.part, of(share) + asked.tolerance)?))).collect()
+        });
+        let fits = smaller.iter().find_map(|(radius, kernel)| {
+            let wide = radius + asked.tolerance;
+            let axis = [p[0] + wide * face[0], p[1] + wide * face[1]];
+            let held = kernel.tip(axis[0], axis[1]).is_some_and(|tip| tip + wide > p[2] + wide * face[2] + 1e-4 / face[2]);
+            (!held).then_some((*radius, axis))
+        });
+        // The regions are wider by the step's ball, and are to be so by this one.
+        fits.is_some_and(|(radius, axis)| surface.deep_in_what_is_kept_out(axis, asked.radius - radius))
+    }
 }
 
 /// Why the ball does not touch a place `p` of a triangle that faces `face`,
-/// where no pass comes near it. [`Why::Rough`] where it could. `thin` is
-/// [`thin`]'s, of the part.
-pub fn why(surface: &Surface, thin: &Kernel, p: P3, face: P3) -> Why {
+/// where no pass comes near it. [`Why::Rough`] where it could. `others` is
+/// [`others`]'s, of the part.
+pub fn why(surface: &Surface, others: &Others, p: P3, face: P3) -> Why {
     let asked = surface.asked;
     let radius = asked.radius + asked.tolerance;
     let axis = [p[0] + radius * face[0], p[1] + radius * face[1]];
     let z = p[2] + radius * face[2] - asked.radius;
-    let over = thin.tip(p[0], p[1]).is_some_and(|tip| tip > p[2] + 0.01 + 2.0 * THIN / face[2]);
+    let over = others.thin.tip(p[0], p[1]).is_some_and(|tip| tip > p[2] + 0.01 + 2.0 * THIN / face[2]);
     // What holds the ball first is the reason: the part, where it does so no
     // lower than the tip may go. A thinner tab or parts further apart would
     // not let it in there.
@@ -69,7 +106,7 @@ pub fn why(surface: &Surface, thin: &Kernel, p: P3, face: P3) -> Why {
     if over {
         Why::Under
     } else if tight && held >= asked.lowest {
-        Why::Tight
+        if surface.kept_out(axis) && others.kept_out(surface, p, face) { Why::TightAndKeptOut } else { Why::Tight }
     } else if surface.kept_out(axis) {
         Why::KeptOut
     } else if z < asked.lowest {
@@ -81,7 +118,7 @@ pub fn why(surface: &Surface, thin: &Kernel, p: P3, face: P3) -> Why {
 
 pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
     let asked = surface.asked;
-    let Some(thin) = thin(asked.part) else { return Vec::new() };
+    let Some(others) = others(asked.part) else { return Vec::new() };
     let wanted = || asked.part.iter().zip(&surface.faces).filter_map(|(t, face)| Some((t, (*face)?)));
     let area = |t: &[P3; 3]| {
         let (u, v) = (crate::finish::path::less(t[1], t[0]), crate::finish::path::less(t[2], t[0]));
@@ -111,10 +148,10 @@ pub fn left(surface: &Surface, swept: &Swept, allowed: f64) -> Vec<Left> {
                 if most <= allowed {
                     continue;
                 }
-                let why = why(surface, &thin, p, face);
+                let why = why(surface, &others, p, face);
                 // Where the ball does not come, no pass need be near where it
                 // would touch the place, and one beside it may still take most.
-                let most = if matches!(why, Why::Tight | Why::Low) { most.min(swept.left_round(p)) } else { most };
+                let most = if matches!(why, Why::Tight | Why::TightAndKeptOut | Why::Low) { most.min(swept.left_round(p)) } else { most };
                 match found.iter_mut().find(|l| l.why == why) {
                     Some(l) => {
                         l.area += each;
