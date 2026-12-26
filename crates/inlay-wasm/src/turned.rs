@@ -51,7 +51,7 @@ impl StockTimeline {
     /// has turned the bar in its cuts, and for a point the list does not have.
     #[wasm_bindgen(js_name = roundGrid)]
     pub fn round_grid(&self, at: usize) -> Vec<f64> {
-        self.shown_round(at).map(|shown| vec![shown.columns as f64, shown.rows as f64, shown.cell, shown.start, shown.reaches]).unwrap_or_default()
+        self.shown_round(at).map(grid_of).unwrap_or_default()
     }
 
     /// How far from the axis material stands, mm, `rows * columns` numbers row by row,
@@ -71,6 +71,11 @@ impl StockTimeline {
     pub fn round_against(&self, at: usize) -> Vec<f32> {
         self.shown_round(at).map(|shown| shown.against.clone()).unwrap_or_default()
     }
+}
+
+/// How a bar seen round is laid, as [`StockTimeline::round_grid`] says it.
+pub(crate) fn grid_of(shown: &Shown) -> Vec<f64> {
+    vec![shown.columns as f64, shown.rows as f64, shown.cell, shown.start, shown.reaches]
 }
 
 impl StockTimeline {

@@ -32,12 +32,14 @@ pub(crate) mod cut_through;
 pub(crate) mod facing_into;
 mod finished;
 mod from_angle;
+mod from_the_list;
 mod in_a_run;
 mod lying;
 mod turning;
 
 use facing_into::By;
 pub use from_angle::{seen_at_angle, SeenAtAngle};
+pub use from_the_list::{by_the_list, from_the_list, FromTheList};
 
 /// Most cells per side of the stock as it is handed out for drawing. The
 /// steps are simulated on the finer grid a single file is simulated on.

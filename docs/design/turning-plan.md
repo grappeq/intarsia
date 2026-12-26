@@ -1070,6 +1070,25 @@ sticks out (`build/lathe/above.rs`).
   own file is given.
 - **Left of 8b-6**: the round stock as numbers for 3D, and the times in release and in the page.
 
+**A step shown by itself as built** (`timeline/from_the_list.rs`, handed out by `previewPart`):
+
+- **Every step that cuts, in a list where a step turns the bar in its cuts**, is shown out of the list:
+  the stock at its place, its problems, its checks and its cut into the part are the list's. By itself
+  it was cut from a fresh flat board, which said an internal error for each turning cut.
+- **The flats too**, above and below. By itself a flat below a profile asked the holder to clear
+  material that was turned away, so that a bit that fits could be refused, and it said nothing of a
+  neck it thins, a bar it cuts through or a part it cuts into. A list that turns the bar only between
+  its cuts is as it was.
+- **After the list it cuts nothing again**, and the list goes on from what a preview left. With nothing
+  kept, the first preview takes all of the list through.
+- **The file is the step's own.** A problem of the list is put on the same move in it: the cuts of the
+  two files are the same one by one, the rapids at both ends are not.
+- **A bit no seating works for** that the list puts on another step is a warning of the file, as in the
+  file saved for that step alone.
+- **A suppressed step** is shown as the list would have it with that step in it. That is not kept, and
+  is worked out again each time.
+- **No call of the page says** that a turning cut was given to a flat stock: tested call by call.
+
 **The firmware line as built** (`axis/words.rs`):
 
 - **Its words**: "Have the community firmware 2.2.0c or later on the machine: an older one takes the

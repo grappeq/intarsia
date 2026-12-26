@@ -75,6 +75,9 @@ const OF_NO_TEXT: &[&str] = &[
     "preview_part",
     "PocketPreview::heights",
     "PocketPreview::path",
+    "PocketPreview::round_grid",
+    "PocketPreview::round_radii",
+    "PocketPreview::round_against",
     "stock_timeline",
     "StockTimeline::heights",
     "StockTimeline::owners",
@@ -274,10 +277,10 @@ fn no_text_of_a_file_that_cuts_while_the_bar_turns_is_handed_out() {
         let of: Project = serde_json::from_value(project).unwrap();
         // PocketPreview::info.
         for id in cuts {
-            let PocketPreview { preview, gate } = preview_part_now(&text, id, "pocket").ok().unwrap();
+            let PocketPreview { preview, gate, .. } = preview_part_now(&text, id, "pocket").ok().unwrap();
             let mut preview = (*preview).clone();
             turning(&mut preview.built);
-            let preview = PocketPreview { preview: Rc::new(preview), gate };
+            let preview = PocketPreview { preview: Rc::new(preview), gate, listed: None };
             let info = preview.info();
             held_back(&parsed(&info)["built"], id);
             assert!(!moves.iter().any(|line| info.contains(line.as_str())), "{id}");
