@@ -82,7 +82,7 @@ pub use self::lathe::LeftStanding;
 mod part_off;
 mod turned_path;
 mod turning_file;
-pub use self::part_off::NOTHING_HOLDS;
+pub use self::part_off::{Parted, NOTHING_HOLDS};
 mod other_sides;
 mod clearing;
 pub use self::clearing::*;
@@ -227,6 +227,10 @@ pub struct Built {
     /// cuts down to it, in order along the part. Of a joined file, all its parts'.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_standing: Vec<LeftStanding>,
+    /// Of a parting off: how the part hangs on the bar once it is done. Of a joined
+    /// file, one for each part it parts off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parted: Vec<Parted>,
     /// Of a step that turns the bar in its cuts: how fast the material goes
     /// that is furthest out in its slowest cut, as a share of its row's feed. The
     /// 4th axis turns so fast and no faster, and it goes down no faster than the
@@ -1481,6 +1485,7 @@ pub(crate) fn build_lying(
         pocket,
         gone,
         left_standing: Vec::new(),
+        parted: Vec::new(),
         slowest: None,
         stick_out,
         thick_from: Vec::new(),

@@ -858,7 +858,8 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 **Built**: 8b-1 in `6e5e03a9`, the module `lathe/`. 8b-2, the two steps in the project and what
 refuses them (`build/turning_tasks.rs`, `build/lathe.rs`, `build/part_off.rs`). 8b-3, the
 profile roughed (`build/lathe/`, `build/turned_path.rs`, `build/turning_file.rs`). 8b-4, the
-profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`).
+profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`). 8b-5a, parting off
+(`build/lathe/parting.rs`, `build/part_off.rs`).
 
 **The roughing as built** says these where the plan was silent or was wrong:
 
@@ -910,6 +911,38 @@ profile finished (`build/lathe/finish.rs`, `along.rs`, `standing.rs`).
 - **The slowest cut** is now nearly always that at a dome's tip or an end face, next to the axis: its
   line says 1 mm/min and little that is of use. **To change in 8b-5b**: cuts of material nearer the
   axis than the mill's radius are left out of it.
+
+**Parting off as built** says these:
+
+- **The slot counts from the bar's circle**, as the roughing does. At each depth the mill goes down
+  at the place further from the part, lifts, and goes down beside the part, 0.2 mm off its end face
+  (a tenth of the mill's width where that is less). One turn or more on the way down, one at depth.
+- **A rounded or a sloping low end** is roughed and finished in the same step, as far along as the
+  stem reached that a profile above it left, or that one with this mill would leave. The place beside
+  the part then goes along over it at each depth, so that the neck is thin only at the last.
+- **The end face** is finished by the profile's own finish: down in the 0.2 mm that was kept, one
+  turn, and the slide onto the axis. The face stands at its X or up to 0.001 mm short of it.
+- **The neck** is as low as the mill goes. Where a rounded end comes to the neck's radius the neck
+  begins, so the point of the end stays inside the neck and is freed when it is sawn: the part is
+  cut nowhere. Beside the neck, over 0.4 mm of a slope, up to 0.1 mm may stand.
+- **Right through** the same is done with 1 mm across left round the axis. Then the mill goes to the
+  axis with its middle over it, a turn or more for each depth of the row, along the point of a
+  rounded end where there is one. It ends beside the end face, at 0.001 mm of the axis: 0.002 mm
+  across is through. In this last depth the mill's middle does cut: with the rim, a needle would
+  stay on the part that is free already.
+- **To the axis** is a stretch with two ends (`build::down_to_the_axis`, `around::run_meaning`),
+  asked of the mill's middle: from its place at the far side of the slot to that beside the part.
+  8b-5b still has it from the part's own end where the part is turned off the square.
+- **How the part hangs** is `Built::parted` (`parted` for the page): the part, how thick its neck
+  is, 0 where it is free, and where along the bar from its end in the chuck. In words it is among
+  the lines before a run.
+- **A neck that joins nothing** is asked just inside the part, where the neck meets it: refused where
+  under a hundredth of its section is the part's. Under nine tenths it is built, and says over how
+  many mm² it joins: a bore a little narrower than the neck, or an end thinner than it.
+- **A neck thicker than the stem** a profile above it left does not come out as thick as it was asked. That
+  is for 8b-5b, by the stock.
+- **The test part**, in a bar of 14 mm with a mill of 3.175: 59 turns and 13 minutes with a neck of 2, 67
+  turns and 15 minutes right through.
 
 **What 8c calls**: the outline, the turning's speed, its hand and side, `cuts_while_turning`,
 `give_round`, the round stock in 3D and the card's row.

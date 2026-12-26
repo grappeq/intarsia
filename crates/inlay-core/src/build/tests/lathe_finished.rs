@@ -20,8 +20,8 @@ use crate::views::Shape;
 
 /// How far a cylinder may stand over its radius, and under it: a place is said to
 /// the thousandth.
-const OVER: f64 = 0.01;
-const UNDER: f64 = 0.001;
+pub(super) const OVER: f64 = 0.01;
+pub(super) const UNDER: f64 = 0.001;
 const GROOVE: &str = "Groove at 31 mm, 2 wide and 1.5 deep: too narrow for this mill.";
 
 fn whole_part() -> Outline {
@@ -206,7 +206,7 @@ fn the_middle_never_cuts(file: &Built, moves: &[RoundMove], mut stock: Around) -
             assert!(stood <= m.stroke.to[2] + 0.03, "{m:?}: {stood}");
             asked += 1;
         }
-        crate::around::run_meaning(&mut stock.cutting(), stretch, &tools, 1800.0, None, Some(0.0));
+        crate::around::run_meaning(&mut stock.cutting(), stretch, &tools, 1800.0, None, Some([0.0, f64::INFINITY]));
     }
     asked
 }

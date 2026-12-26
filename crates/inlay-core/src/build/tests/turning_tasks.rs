@@ -12,7 +12,7 @@ use crate::model::Triangle;
 use crate::parts::Parts;
 use crate::project::{project_from_file_json, project_to_file_json, Layer, PlacedModel, Up, PROJECT_FORMAT_VERSION};
 use crate::timeline::tests::stock_after;
-use crate::timeline::{export_given, timeline, timeline_given, timeline_with, Cache};
+use crate::timeline::{timeline, timeline_given, timeline_with, Cache};
 use crate::turn::tests::{board, pocket, step};
 use crate::turn::Turn;
 
@@ -131,7 +131,6 @@ pub(super) fn to(id: &str, degrees: f64) -> Step {
 
 /// What is said of a step that is refused nothing.
 pub(super) const NOTHING: [&str; 0] = [];
-pub(super) const PART_OFF_NOT_BUILT: &str = "Parting off is not built yet: this step gives no file.";
 
 /// Both kinds, each with every field said and with none that can be left out.
 fn both() -> Scene {
@@ -263,19 +262,9 @@ fn a_list_with_one_is_laid_from_the_axis_and_one_with_it_suppressed_is_as_it_was
     }
 }
 
-/// A parting off nothing refuses says it is not built, at whatever angle it
-/// begins, and gives no file by itself, in the list or joined to another's.
+/// An inlay alone has a second part.
 #[test]
-fn parting_off_gives_out_no_file_yet() {
-    for degrees in [0.0, 37.0, 90.0, 211.5] {
-        let scene = scene(vec![to("t", degrees), part_off("x", |_| ())]);
-        assert_eq!(scene.why("x"), [PART_OFF_NOT_BUILT], "{degrees}");
-        let t = timeline_given(&scene.p, &mut Cache::default(), None, &scene.parts).unwrap();
-        assert_eq!(t.steps[1].errors, [PART_OFF_NOT_BUILT], "{degrees}");
-        assert!(t.files.iter().all(|file| !file.complete), "{degrees}");
-        assert!(export_given(&scene.p, &["x".to_string()], &mut Cache::default(), &scene.parts).is_err(), "{degrees}");
-    }
-    // An inlay alone has a second part.
+fn neither_step_has_a_second_part() {
     for step in [lathe("x", |_| ()), part_off("x", |_| ())] {
         let scene = scene(vec![step]);
         assert!(build_listed(&scene.p, "x", Part::Plug, None, None, &scene.parts).is_err());
@@ -296,12 +285,8 @@ fn the_part_is_asked_for_and_its_lack_is_said() {
         let mut cache = Cache::default();
         assert_eq!(timeline_given(&scene.p, &mut cache, None, &none).unwrap().steps[0].errors, why);
         let t = timeline_given(&scene.p, &mut cache, None, &scene.parts).unwrap();
-        if matches!(scene.p.steps[0].task, Task::Lathe(_)) {
-            assert_eq!(t.steps[0].errors, [""; 0]);
-            assert!(t.files[0].built.is_some());
-        } else {
-            assert_eq!(t.steps[0].errors, [PART_OFF_NOT_BUILT]);
-        }
+        assert_eq!(t.steps[0].errors, [""; 0]);
+        assert!(t.files[0].built.is_some());
     }
 }
 

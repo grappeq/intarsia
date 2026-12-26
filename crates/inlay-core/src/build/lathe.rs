@@ -5,15 +5,17 @@
 mod along;
 mod finish;
 mod limits;
+pub(super) mod parting;
 mod rough;
 mod standing;
 
 pub use self::standing::LeftStanding;
+pub(super) use self::standing::said as standing_said;
 
 use self::finish::Finish;
 use self::limits::Limits;
 use self::rough::Rough;
-use super::turned_path::thousandth_up;
+use super::turned_path::{thousandth_up, Slowest};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, up, Lathe, OnTheAxis, SAME_PLACE};
 use super::{num, Built};
@@ -103,13 +105,21 @@ fn at_the_end(to: f64, end: f64) -> bool {
 /// far end of a lathe profile's part on, where nothing holds the bar there and
 /// the stretch goes to it. It is said without the part's triangles: of a part
 /// turned off the square from the end of the box round its box, which is
-/// further out than its own end. None for every other step.
-pub(crate) fn down_to_the_axis(project: &Project, index: usize) -> Option<f64> {
-    let Task::Lathe(task) = &project.steps.get(index)?.task else { return None };
-    let placed = project.design.as_ref()?.models.iter().find(|placed| placed.id == task.model)?;
+/// further out than its own end. And in the slot of a parting off right through
+/// ([`parting::down_to_the_axis`]). The stretch is of the mill's middle, from one
+/// place to another. None for every other step.
+pub(crate) fn down_to_the_axis(project: &Project, index: usize) -> Option<[f64; 2]> {
+    let task = &project.steps.get(index)?.task;
+    let id = task.turned_part()?;
+    let placed = project.design.as_ref()?.models.iter().find(|placed| placed.id == id)?;
     let [low, _, high, _] = placed.bounds();
+    let task = match task {
+        Task::Lathe(task) => task,
+        Task::PartOff(task) => return parting::down_to_the_axis(project, task, low),
+        _ => return None,
+    };
     let to_the_end = task.to.is_none_or(|to| at_the_end(low + to, high));
-    (to_the_end && !far_end_held(project)).then_some(high)
+    (to_the_end && !far_end_held(project)).then_some([high, f64::INFINITY])
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
@@ -162,15 +172,7 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
         return Err(vec!["There is nothing to turn: the bar is no thicker than the part over the stretch.".to_string()]);
     }
     let (moves, slowest) = path.finish();
-    if let Some(slowest) = &slowest {
-        notes.push(format!(
-            "The slowest cut passes \"{}\" at {} mm/min, {} % of its feed of {}.",
-            slowest.tool,
-            num(slowest.speed.round()),
-            num((slowest.share * 1000.0).round() / 10.0),
-            num(slowest.feed)
-        ));
-    }
+    notes.extend(slowest.as_ref().map(slowest_said));
     let widest = tools.iter().map(|tool| tool.diameter).fold(0.0, f64::max);
     if let Some(waste) = limits.free.map(|end| limits.long - end).filter(|waste| *waste > 2.0 * widest) {
         notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(waste_takes.ceil())));
@@ -178,7 +180,13 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     let left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
     warnings.extend(standing::said(&left_standing, tools.len()));
     warnings.extend(standing::sticks_out(project, &placed.name, &left, stretch[1]));
-    turned.built(Made { tools: used, moves, slowest, warnings, notes, left_standing })
+    turned.built(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None })
+}
+
+/// The slowest cut in words.
+pub(super) fn slowest_said(slowest: &Slowest) -> String {
+    let share = num((slowest.share * 1000.0).round() / 10.0);
+    format!("The slowest cut passes \"{}\" at {} mm/min, {share} % of its feed of {}.", slowest.tool, num(slowest.speed.round()), num(slowest.feed))
 }
 
 /// Where the part reaches the furthest out of the bar over the stretch, in
@@ -216,6 +224,6 @@ fn cut_to(t: &Triangle, from: f64, to: f64) -> Vec<[f64; 3]> {
     out
 }
 
-fn hundredth(value: f64) -> String {
+pub(super) fn hundredth(value: f64) -> String {
     num((value * 100.0).round() / 100.0 + 0.0)
 }

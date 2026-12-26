@@ -49,7 +49,7 @@ pub(super) fn left_standing(limits: &Limits, left: &Outline, [from, to]: [f64; 2
 }
 
 /// The same in words, the deepest first and at most so many.
-pub(super) fn said(places: &[LeftStanding], mills: usize) -> Vec<String> {
+pub(in super::super) fn said(places: &[LeftStanding], mills: usize) -> Vec<String> {
     let mut places = places.to_vec();
     places.sort_by(|a, b| b.deep.total_cmp(&a.deep).then(a.from.total_cmp(&b.from)));
     let whose = if mills == 1 { ["this mill", "this mill's"] } else { ["these mills", "these mills'"] };

@@ -408,6 +408,7 @@ pub fn join_at(
         // The steps before it in the file are to have cut what one needs gone.
         gone: None,
         left_standing: parts.iter().flat_map(|(_, b)| b.left_standing.clone()).collect(),
+        parted: parts.iter().flat_map(|(_, b)| b.parted.clone()).collect(),
         slowest: parts.iter().filter_map(|(_, b)| b.slowest).reduce(f64::min),
         stick_out,
         thick_from,

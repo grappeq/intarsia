@@ -25,9 +25,12 @@ pub(super) struct Made {
     pub(super) tools: Vec<ProgramTool>,
     pub(super) moves: Vec<Move>,
     pub(super) slowest: Option<Slowest>,
+    /// What is to be done before the file is run, besides what every file asks.
+    pub(super) before: Vec<String>,
     pub(super) warnings: Vec<String>,
     pub(super) notes: Vec<String>,
     pub(super) left_standing: Vec<LeftStanding>,
+    pub(super) parted: Option<Parted>,
 }
 
 impl<'a> Turned<'a> {
@@ -113,6 +116,7 @@ impl<'a> Turned<'a> {
         let name = part_name(Part::Pocket, &step.task);
         let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, &project.machine, name, &frames, thickness, false, places.as_ref())?;
         let mut before = side.before(false);
+        before.extend(made.before);
         before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
         let mut warnings = made.warnings;
         warnings.extend(crate::axis::warnings_of_the_bar(project));
@@ -139,6 +143,7 @@ impl<'a> Turned<'a> {
             pocket: Vec::new(),
             gone: None,
             left_standing: made.left_standing,
+            parted: made.parted.into_iter().collect(),
             slowest: made.slowest.map(|slowest| slowest.share),
             stick_out,
             thick_from: Vec::new(),

@@ -322,7 +322,7 @@ fn rapids_keep_clear_of_the_bar() {
     assert!(cut(&scene.p, &file, &planted, stock.clone()).1.iter().any(|p| p.kind == ProblemKind::Rapid));
     let tools: HashMap<u32, Tool> = HashMap::from([(file.program.tools[0].number, end_mill())]);
     let as_rapids: Vec<RoundMove> = moves.iter().map(|m| RoundMove { rapid: m.stroke.turned[0] == m.stroke.turned[1], ..*m }).collect();
-    let ran = crate::around::run_meaning(&mut stock.cutting(), &as_rapids, &tools, 1800.0, None, Some(0.0));
+    let ran = crate::around::run_meaning(&mut stock.cutting(), &as_rapids, &tools, 1800.0, None, Some([0.0, f64::INFINITY]));
     assert_eq!(ran.problems, []);
 }
 
@@ -398,7 +398,7 @@ fn another_part_in_the_way_refuses_the_step() {
 #[test]
 fn the_axis_is_reached_past_the_free_end_alone() {
     let scene = test_scene(Far::Free, |_| ());
-    assert_eq!(down_to_the_axis(&scene.p, 0), Some(LOW + 58.0));
+    assert_eq!(down_to_the_axis(&scene.p, 0), Some([LOW + 58.0, f64::INFINITY]));
     let file = built(&scene, "x");
     let mut moves = moves_of(&scene.p, &file, 1);
     assert!(moves.iter().filter(|m| m.stroke.to[2] < 1e-9).all(|m| m.stroke.to[0].min(m.stroke.from[0]) > LOW + 58.0));
@@ -406,11 +406,11 @@ fn the_axis_is_reached_past_the_free_end_alone() {
     // Over the axis, as a tip there is asked for.
     moves.iter_mut().for_each(|m| (m.stroke.from[1], m.stroke.to[1]) = (0.0, 0.0));
     let tools = HashMap::from([(file.program.tools[0].number, end_mill())]);
-    let found = |meant: Option<f64>| {
+    let found = |meant: Option<[f64; 2]>| {
         let ran = crate::around::run_meaning(&mut round_bar(0.2).cutting(), &moves, &tools, 1800.0, None, meant);
         ran.problems.iter().filter(|p| p.kind == ProblemKind::ToAxis).count()
     };
-    assert_eq!((found(None), found(Some(LOW + 58.0)), found(Some(BAR[0] + 0.1))), (1, 0, 1));
+    assert_eq!((found(None), found(Some([LOW + 58.0, f64::INFINITY])), found(Some([BAR[0] + 0.1, f64::INFINITY]))), (1, 0, 1));
     for (step, far) in [(lathe("x", |task| task.to = Some(57.0)), Far::Free), (lathe("x", |_| ()), Far::Tailstock), (part_off("x", |_| ()), Far::Free)] {
         assert_eq!(down_to_the_axis(&scene_of(&turned(&test_part(), 36), far, step).p, 0), None);
     }
@@ -505,7 +505,7 @@ fn no_pass_takes_more_than_the_depth() {
     // A pass is the cuts between two rapids.
     for pass in moves.chunk_by(|a, b| a.rapid == b.rapid).filter(|pass| !pass[0].rapid) {
         let before = stock.clone();
-        crate::around::run_meaning(&mut stock.cutting(), pass, &tools, 1800.0, None, Some(0.0));
+        crate::around::run_meaning(&mut stock.cutting(), pass, &tools, 1800.0, None, Some([0.0, f64::INFINITY]));
         let map = stock.map();
         for (column, row) in (0..map.nx).flat_map(|column| (0..map.ny).map(move |row| (column, row))) {
             // At the axis itself the last of a thread goes all at once.

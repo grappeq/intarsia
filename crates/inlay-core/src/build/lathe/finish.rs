@@ -278,7 +278,7 @@ impl Finish<'_> {
 
     /// How many times the bar turns as `mill` goes from one place of its way to
     /// another.
-    fn turns(&self, mill: FlatMill, from: [f64; 2], to: [f64; 2]) -> f64 {
+    pub(super) fn turns(&self, mill: FlatMill, from: [f64; 2], to: [f64; 2]) -> f64 {
         let (along, up) = ((from[0] - to[0]).abs(), to[1] - from[1]);
         let slope = up.abs().atan2(along).to_degrees();
         let stepover = self.cutting.stepover;

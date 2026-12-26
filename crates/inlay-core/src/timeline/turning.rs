@@ -18,8 +18,8 @@
 //! - In a list that is not laid from the axis there is no round stock. A cut
 //!   that turns is given to the flat stock there, which says an internal error.
 //!
-//! A lathe profile makes such cuts, and a list with one is laid from the axis
-//! ([`crate::turn::laid_from_the_axis`]). Parting off, the other, has no moves yet.
+//! A lathe profile and parting off make such cuts, and a list with either is laid
+//! from the axis ([`crate::turn::laid_from_the_axis`]).
 
 use std::collections::HashMap;
 

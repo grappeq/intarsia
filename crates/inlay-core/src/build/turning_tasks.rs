@@ -11,9 +11,7 @@
 //! - **The rest** is asked where the step is built ([`build`]), with the part's
 //!   triangles at hand ([`crate::parts::wanted_by`]).
 //!
-//! A lathe profile is roughed ([`lathe`]), and says that its finish is not built.
-//! Parting off has no move yet: a step that nothing refuses says so, and gives no
-//! file. Their part is asked for as the bar first lies, at whatever angle the
+//! Their moves are made in [`lathe`] and [`part_off`]. Their part is asked for as the bar first lies, at whatever angle the
 //! step begins: turned all the way round, the angle is of no account.
 
 use serde::{Deserialize, Serialize};
@@ -191,10 +189,7 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts) 
     let part = OnTheAxis::of(project, model.triangles()).ok_or_else(|| vec![parts.why_not(placed)])?;
     match task {
         Task::Lathe(task) => lathe::built(project, index, task, placed, &part),
-        Task::PartOff(task) => {
-            let said = part_off::checked(project, task, &part)?;
-            Err(["Parting off is not built yet: this step gives no file.".to_string()].into_iter().chain(said).collect())
-        }
+        Task::PartOff(task) => part_off::built(project, index, task, placed, &part),
         _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
     }
 }

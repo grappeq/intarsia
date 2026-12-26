@@ -198,10 +198,10 @@ pub fn run(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool
     run_meaning(cutting, moves, tools, turn_rate, holder, None)
 }
 
-/// As [`run`], of a step that means to cut the bar down to its axis from
-/// `to_the_axis` along it to its end: a tip at the axis or past it is no problem
-/// where the tool's middle is that far along, and is one anywhere else.
-pub fn run_meaning(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool>, turn_rate: f64, holder: Option<Holder>, to_the_axis: Option<f64>) -> Ran {
+/// As [`run`], of a step that means to cut the bar down to its axis over the stretch
+/// `to_the_axis` along it: a tip at the axis or past it is no problem where the
+/// tool's middle is within that, and is one on either side of it.
+pub fn run_meaning(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u32, Tool>, turn_rate: f64, holder: Option<Holder>, to_the_axis: Option<[f64; 2]>) -> Ran {
     let mut problems: Vec<SimProblem> = Vec::new();
     let mut report = |problem: SimProblem| {
         let known = |p: &SimProblem| p.line == problem.line && p.message == problem.message;
@@ -281,7 +281,7 @@ pub fn run_meaning(cutting: &mut Cutting, moves: &[RoundMove], tools: &HashMap<u
                             *running = (least, m.line);
                         }
                     }
-                    if may_reach_axis && to_the_axis.is_none_or(|from| tip[0] < from) {
+                    if may_reach_axis && to_the_axis.is_none_or(|[from, to]| tip[0] < from || tip[0] > to) {
                         to_axis = tool.past_the_axis(tip, len).map(|by| by.max(to_axis.unwrap_or(0.0))).or(to_axis);
                     }
                     for (k, found) in asked.iter().zip(&mut found).filter(|(_, found)| !**found) {

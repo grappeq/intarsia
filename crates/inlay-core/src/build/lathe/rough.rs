@@ -51,7 +51,7 @@ impl Rough<'_> {
     }
 
     /// Where the tip would come to rest on what is left.
-    fn stands(&self, left: &Outline) -> Heights {
+    pub(super) fn stands(&self, left: &Outline) -> Heights {
         self.mill.lowest_along(left, self.middles[0], self.middles[1])
     }
 
@@ -84,7 +84,7 @@ impl Rough<'_> {
     }
 
     /// The stretches cut at one height, in order along the bar.
-    fn at_a_depth(&self, lowest: &Heights, stands: &Heights, height: f64) -> Vec<[f64; 2]> {
+    pub(super) fn at_a_depth(&self, lowest: &Heights, stands: &Heights, height: f64) -> Vec<[f64; 2]> {
         let there = stands.over(&Heights::level(self.middles[0], self.middles[1], height), SKIN);
         let mut found = Vec::new();
         for [from, to] in lowest.low(height) {
@@ -101,7 +101,7 @@ impl Rough<'_> {
     }
 
     /// One pass along `way`. The tip would rest on `stands`, and the bar is as `left`.
-    fn pass(&self, out: &mut TurnedPath, way: &Heights, stands: &Heights, left: &Outline, ridge: f64) {
+    pub(super) fn pass(&self, out: &mut TurnedPath, way: &Heights, stands: &Heights, left: &Outline, ridge: f64) {
         let ridges = ridge.max(self.ridge).max(self.cutting.stepdown / 4.0);
         let highest = way.points().last().and_then(|last| stands.at(last[0])).unwrap_or(0.0);
         let along = Along { mill: self.mill, cutting: self.cutting, long: self.limits.long };
@@ -126,7 +126,7 @@ impl Rough<'_> {
 
 /// `stretches` in order along the bar, each longer by [`PAST`] at both ends as far
 /// as `within` goes, those that then meet as one.
-fn joined(stretches: Vec<[f64; 2]>, within: [f64; 2]) -> Vec<[f64; 2]> {
+pub(super) fn joined(stretches: Vec<[f64; 2]>, within: [f64; 2]) -> Vec<[f64; 2]> {
     let mut found: Vec<[f64; 2]> = Vec::new();
     for [from, to] in stretches {
         let (from, to) = ((from - PAST).max(within[0]), (to + PAST).min(within[1]));

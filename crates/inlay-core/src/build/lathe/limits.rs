@@ -14,7 +14,7 @@ use crate::tools::Tool;
 /// How far past the bar's free end a mill goes down, its edge off the bar, mm.
 const AIR: f64 = 0.5;
 /// Further than any bar goes, mm.
-const FAR: f64 = 1000.0;
+pub(super) const FAR: f64 = 1000.0;
 
 /// See the module.
 pub(in super::super) struct Limits {
@@ -42,7 +42,7 @@ pub(in super::super) struct Limits {
 /// Where along the bar the part's outline first comes to `radius`, going in from
 /// one of its ends, where it rises from that end all the way to it: a dome, a
 /// cone's tip. The end itself where it does not.
-fn comes_to(outline: &Outline, radius: f64, from_the_high: bool) -> Option<f64> {
+pub(super) fn comes_to(outline: &Outline, radius: f64, from_the_high: bool) -> Option<f64> {
     let mut points = outline.points().to_vec();
     if from_the_high {
         points.reverse();
@@ -60,6 +60,16 @@ fn comes_to(outline: &Outline, radius: f64, from_the_high: bool) -> Option<f64> 
     Some(end)
 }
 
+/// The stem a profile leaves at the low end of the part to drive it by, until it is
+/// parted off: how far along the bar it goes and its radius. The step keeps a
+/// `neck`, and its widest mill is `widest`.
+pub(super) fn stem(part: &OnTheAxis, neck: f64, widest: f64) -> [f64; 2] {
+    let [low_end, _] = part.ends;
+    let beside = part.outline.furthest(low_end, low_end + widest);
+    let stem = neck.max(beside) / 2.0;
+    [comes_to(&part.outline, stem, false).unwrap_or(low_end), stem]
+}
+
 impl Limits {
     /// Of the stretch from `from` to `to` along the bar, turned with `mills`, in a
     /// bar that sweeps `sweeps` from its axis; or why it is not turned.
@@ -72,12 +82,8 @@ impl Limits {
         let held = far_end_held(project);
 
         let mut holds = Vec::new();
-        // The stem the part is driven by, until it is parted off.
-        let beside = part.outline.furthest(low_end, low_end + widest);
-        let stem = task.neck.max(beside) / 2.0;
-        if let Some(end) = comes_to(&part.outline, stem, false) {
-            holds.push(Outline::bar(-FAR, end, stem));
-        }
+        let [end, stem] = stem(part, task.neck, widest);
+        holds.push(Outline::bar(-FAR, end, stem));
         let neck = task.neck / 2.0;
         if held {
             if let Some(end) = comes_to(&part.outline, neck, true) {
@@ -136,6 +142,13 @@ fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f64; 2]], mil
         let radius = mill.diameter / 2.0;
         [low.min(from - radius), if free { f64::INFINITY } else { high.max(to + radius) }]
     });
+    let there = others_within(project, placed, reach).into_iter();
+    there.map(|other| format!("\"{}\" is in the way: this step would cut it as it turns \"{}\". Move one of them along the bar, or turn a shorter stretch.", other.name, placed.name)).collect()
+}
+
+/// The parts in the bar but for `placed` that are anywhere from one place along it to
+/// another.
+pub(in super::super) fn others_within<'a>(project: &'a Project, placed: &PlacedModel, reach: [f64; 2]) -> Vec<&'a PlacedModel> {
     let [_, deep, thick] = crate::views::size_of(project);
     let others = project.design.iter().flat_map(|design| &design.models).filter(|other| other.id != placed.id);
     let there = others.filter(|other| {
@@ -143,5 +156,5 @@ fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f64; 2]], mil
         let in_the_bar = y0 < deep - SAME_PLACE && y1 > SAME_PLACE && other.lift < thick - SAME_PLACE;
         in_the_bar && x0 < reach[1] - SAME_PLACE && x1 > reach[0] + SAME_PLACE
     });
-    there.map(|other| format!("\"{}\" is in the way: this step would cut it as it turns \"{}\". Move one of them along the bar, or turn a shorter stretch.", other.name, placed.name)).collect()
+    there.collect()
 }
