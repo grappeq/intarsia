@@ -100,6 +100,11 @@ pub struct Program {
     /// Height above the stock at which the tool may travel freely.
     pub safe_z: f64,
     pub moves: Vec<Move>,
+    /// Stretches of `moves` written point by point as they are, each its first
+    /// place and one past its last, in order: a path held against a part as
+    /// straight moves, which arcs fitted to it or points left out of it would
+    /// take into the part.
+    pub as_laid: Vec<[usize; 2]>,
 }
 
 impl Program {

@@ -1347,9 +1347,10 @@ each hole that wide and at least that deep, or right through; of holes of a part
 widths or depths, "as wide and as deep as the part has it".
 
 `task` for finishing to the model: a part's slopes and curves gone over with a ball end mill, down
-to the part. Since version 30. Every field is written. **No file is made of it yet**: the step is
-kept, its tool and shapes are checked, and its build is then refused, so that nothing after it in
-the list takes anything as cut by it.
+to the part. Since version 30. Every field is written. Its path is written point by point as it
+was worked out, with no arcs, so that the file keeps off the part as the path does. The material
+standing over the path is measured on the stock as the steps above leave it, and the file says
+where more stands than the tool's `stepdown`. Of a bar on the 4th axis no file is made of it yet.
 
 | Field | Meaning |
 |---|---|

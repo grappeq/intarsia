@@ -1,3 +1,5 @@
 mod kernel;
 mod moves;
-mod parts;
+pub mod parts;
+mod passes;
+mod pick;

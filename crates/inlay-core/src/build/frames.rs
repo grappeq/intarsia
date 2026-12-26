@@ -110,14 +110,22 @@ impl Frames {
 
     /// The moves as the file has them, measured from its zero. Curves are
     /// worked out as short straight cuts; they are written as arcs, and what
-    /// is left without the points that add nothing to its shape.
-    pub(super) fn as_written(&self, moves: &[Move]) -> Vec<Move> {
+    /// is left without the points that add nothing to its shape. What lies in
+    /// `as_laid` ([`Program::as_laid`]) is written as it is.
+    pub(super) fn as_written(&self, moves: &[Move], as_laid: &[[usize; 2]]) -> Vec<Move> {
+        let fitted = |moves: &[Move]| thin(&fit_arcs_in_a_file(moves, ARC_FIT_TOLERANCE), THIN_TOLERANCE);
         let ends = self.zeros.iter().skip(1).map(|(at, _)| *at).chain([moves.len()]);
         let mut written: Vec<Move> = Vec::new();
         for ((from, origin), to) in self.zeros.iter().zip(ends) {
             // No more than two copies of the moves at once.
-            let mut stretch = fit_arcs_in_a_file(&moves[*from..to], ARC_FIT_TOLERANCE);
-            stretch = thin(&stretch, THIN_TOLERANCE);
+            let mut stretch: Vec<Move> = Vec::new();
+            let mut at = *from;
+            for [first, end] in as_laid.iter().map(|its| its.map(|i| i.clamp(*from, to))).filter(|[a, b]| a < b) {
+                stretch.append(&mut fitted(&moves[at..first]));
+                stretch.extend_from_slice(&moves[first..end]);
+                at = end;
+            }
+            stretch.append(&mut fitted(&moves[at..to]));
             measure_from(&mut stretch, *origin);
             if written.is_empty() {
                 written = stretch;

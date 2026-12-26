@@ -106,6 +106,9 @@ pub(super) struct Cut {
     pub(super) size_given: bool,
     /// The tabs left across the cut round the shapes, on the stock.
     pub(super) tabs: Vec<TabLeft>,
+    /// The moves are written point by point as they are: see
+    /// [`Program::as_laid`].
+    pub(super) as_laid: bool,
 }
 
 /// The shapes of a pocket or a contour that are cut from one depth to
