@@ -8,7 +8,7 @@
 //! such a one counts as cut. That makes the steps below say more and never less but in two
 //! places, and there its file is asked for ([`Profile::gives_a_file`]), where the answer
 //! changes what is said: where the bar ends ([`sticks_out_past`]), and which of the necks
-//! of one part is left ([`FarNeck`]). One whose file is not to be run, as only the list
+//! of one part is there ([`FarNeck`]). One whose file is not to be run, as only the list
 //! finds once it has cut the stock with it, gives none in the same two places: the list
 //! names those, by their places in it, as `not_run` (`timeline::not_run`).
 //! Where a profile cut the bar to is told from its part's

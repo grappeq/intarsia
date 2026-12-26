@@ -1005,7 +1005,7 @@ sticks out (`build/lathe/above.rs`).
   Past is past the slot the neck is cut in, so work on the part itself up to its end says nothing.
   Only where a neck is cut: not where what holds the bar leaves no room for a mill, nor where the
   neck is as thick as the bar.
-- **Several profiles of one part** give one warning, of the thinnest neck. A profile of the same part
+- **Several profiles of one part** give one warning, of the thinnest neck that is there. A profile of the same part
   is told nothing of it: it cuts its own there, and with a wider mill a wider slot.
 - **It is read from the moves** of the step's own file. A tool counts as wide as it is at each height
   over its tip, a V bit, a ball and a rounding bit too, in slices of 0.02 mm, each as wide as at its
@@ -1020,9 +1020,10 @@ sticks out (`build/lathe/above.rs`).
   quieter, and there its moves are made and asked, where the answer changes what is said:
   - **Where the bar ends.** With no file for it the bar past the part still stands, and a parting off
     or a profile below says how far that sticks out. Asked only where it would stick out too far whole.
-  - **Which neck of one part is there**, where two profiles leave one each. A cut clear of the thinner
-    and into the thicker is told of the thicker where the thinner has no file. Asked only where nothing
-    is said of the two together and something would be of one alone.
+  - **Which neck of one part is there**, where two profiles leave one each. A cut into both or past
+    both, and one clear of the thinner and into the thicker, is told of the thicker where the thinner
+    has no file. Asked only where something would be said of one alone. With no file for either it is
+    said of them all the same.
   - **It costs** as much as building the profile, 0.3 s for a plain cylinder of 30 mm and 2.5 s for the
     test part. In a list that was just done: whether a profile gave a file is kept as it is built
     (`build/lathe/file_given.rs`), and the parting off takes it from there.
@@ -1033,17 +1034,26 @@ sticks out (`build/lathe/above.rs`).
   - **It is known once the list is cut**, after the files of its steps are made. What the steps below
     warn of is worked out again then, for their own files and the list's. Their moves are the same, and
     nothing is cut again. It costs one more build of each step below that turns the bar, once, and
-    nothing in a list where no profile has a problem.
+    nothing in a list where no step that turns the bar has a problem or is refused.
   - **Every file given out takes it from the list**: the list's own, one saved for some of its steps,
     and a step shown by itself, for the page and for an agent. Each takes the list through first, from
     what is kept. Only the core's own `build_given`, which no call of the page uses for such a list,
     does not know it.
-  - **Of several such necks** the thinnest is left out first, until something is said: a thicker one is
-    found thinner than asked for only because the thinner was cut before it.
+  - **Where no neck of a part is of a file to run** the thinnest is left out first: a thicker one is
+    found thinner than asked for only because the thinner was cut before it, and is there without it.
   - **A parting off that is not to be run** makes no step below it say less: what it refuses it refuses
     all the same, and it is not counted as making the bar shorter.
-- **The stock is cut with such a file all the same**, as with that of any step that has a problem. What
-  the simulation says of the steps below is said of the bar as if it had been run.
+- **The stock is cut with such a file all the same**, as with that of any step that has a problem, a
+  parting off as well as a profile. What the simulation finds of the steps below is found of the bar as
+  if it had been run, and a holder may hit what then still stands. So each step below that cuts, flats
+  and holes too, says it in its own file: `"A" above has a problem, and this step was checked as if its
+  file had been cut. Mend that step first.` Of several it names each in one line. It is a warning, and
+  makes no other file one not to be run. Below a step that is refused nothing is said: that cut nothing.
+  A step that does not turn the bar and has a problem gives no such line below it, nor does any on the
+  bed.
+- **What a profile's neck covers of the part at its low end** is left to a parting off below to say.
+  Where that is refused, or its file is not to be run, the profile says it itself, with its place among
+  what is left standing. It is worked out once the list is cut, with the rest.
 - **Where the bar was cut to is told from the triangles of the parts.** Every step that cuts is
   built with the parts of the steps above it that turn the bar, whatever it does itself: a hole and
   a facing too (`parts::wanted_by`). A part drawn off the square and set straight again ends short of

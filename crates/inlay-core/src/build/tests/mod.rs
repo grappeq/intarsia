@@ -21,6 +21,7 @@ mod contour;
 mod inlay_vcarve;
 mod inlay_flat;
 mod chamfer;
+mod checked_as_if_cut;
 mod pocket;
 mod facing;
 mod finish;

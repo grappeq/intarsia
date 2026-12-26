@@ -177,11 +177,11 @@ fn a_step_below_is_built_again_when_one_above_changes() {
 }
 
 /// Of a radius of 3, 5 and 3 over 20 mm.
-fn barrel() -> Vec<[f64; 2]> {
+pub(super) fn barrel() -> Vec<[f64; 2]> {
     vec![[0.0, 3.0], [10.0, 5.0], [20.0, 3.0]]
 }
 
-fn covers(warnings: &[String]) -> Vec<&String> {
+pub(super) fn covers(warnings: &[String]) -> Vec<&String> {
     warnings.iter().filter(|line| line.starts_with("The neck of ")).collect()
 }
 

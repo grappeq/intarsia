@@ -1,5 +1,5 @@
 //! What a lathe profile whose file is not to be run, as only the simulation finds, leaves to
-//! the steps below it: the same as one that gives no file (`refused_by_moves`). In the list,
+//! the steps below it, besides that they were checked as if it had been (`checked_as_if_cut`): the same as one that gives no file (`refused_by_moves`). In the list,
 //! in the files saved from it and in a step shown by itself. The rules are in
 //! `timeline/not_run.rs`.
 
@@ -16,7 +16,7 @@ use crate::timeline::{export_given, from_the_list, timeline_given, Cache, Timeli
 
 /// A part of 6 set straight by `turn` on a bar of 46 whose far end is free, under a collet of
 /// 8, with a bit so short that the collet comes down on the bar beside the part.
-fn held(turn: f64, steps: Vec<Step>) -> Scene {
+pub(super) fn held(turn: f64, steps: Vec<Step>) -> Scene {
     let bar = Scene::bar_of(BarShape::Round, Far::Free, [46.0, 14.0]);
     let mut scene = with_askew(bar, &turned(&[[0.0, 5.0], [6.0, 5.0]], 48), turn, 22.0);
     crate::axis::tests::over_the_bit(&mut scene.p, 8.0, 40.0, 8.0);
@@ -24,16 +24,16 @@ fn held(turn: f64, steps: Vec<Step>) -> Scene {
     scene.steps(steps)
 }
 
-fn with(id: &str, tool: &str) -> Step {
+pub(super) fn with(id: &str, tool: &str) -> Step {
     lathe(id, |task| task.clearing_tool_ids = vec![tool.into()])
 }
 
-fn list(scene: &Scene, cache: &mut Cache) -> Timeline {
+pub(super) fn list(scene: &Scene, cache: &mut Cache) -> Timeline {
     timeline_given(&scene.p, cache, None, &scene.parts).unwrap()
 }
 
 /// What the file of step `index` warns of.
-fn warned(t: &Timeline, index: usize) -> Vec<String> {
+pub(super) fn warned(t: &Timeline, index: usize) -> Vec<String> {
     t.steps[index].part.as_deref().unwrap().as_ref().unwrap().warnings.clone()
 }
 
@@ -106,7 +106,8 @@ fn an_ordinary_list_says_nothing_and_any_problem_counts() {
         found.kept_of(&scene.p, &scene.parts, 0).0.push(SimProblem::new(kind, 1, "planted"));
         let t = list(&scene, &mut found);
         assert_eq!(of_the_bar(&warned(&t, 3)), [all_of_it()], "{kind:?}");
-        assert_eq!(warned(&t, 2), warned(&ordinary, 2), "{kind:?}");
+        // The flat says that it was checked as if the profile had been cut, and no more.
+        assert_eq!(warned(&t, 2)[1..], warned(&ordinary, 2), "{kind:?}");
         // Asked again, the file is the one that is kept.
         let again = list(&scene, &mut found);
         assert!(std::rc::Rc::ptr_eq(again.steps[3].part.as_ref().unwrap(), t.steps[3].part.as_ref().unwrap()));
@@ -171,7 +172,7 @@ fn a_profile_below_counts_all_the_bar() {
 
 /// A parting off that is not to be run makes no step below it say less: one past its slot is
 /// refused as it was, a profile refused so turned nothing away, and one nearer the chuck
-/// says the same.
+/// says the same after the line that it was checked as if that had been cut.
 #[test]
 fn a_parting_off_not_to_be_run_changes_nothing_below() {
     let steps = vec![part_off("off", |task| task.model = 2), lathe("past", |task| task.model = 2), lathe("near", |task| task.to = Some(10.0)), part_off("x", |_| ())];
@@ -184,5 +185,5 @@ fn a_parting_off_not_to_be_run_changes_nothing_below() {
     cache.kept_of(&scene.p, &scene.parts, 0).0.push(SimProblem::new(ProblemKind::Rapid, 1, "planted"));
     let t = list(&scene, &mut cache);
     assert_eq!(t.steps[1].errors, was.steps[1].errors);
-    assert_eq!([2, 3].map(|index| warned(&t, index)), [2, 3].map(|index| warned(&was, index)));
+    assert_eq!([2, 3].map(|index| warned(&t, index)[1..].to_vec()), [2, 3].map(|index| warned(&was, index)));
 }

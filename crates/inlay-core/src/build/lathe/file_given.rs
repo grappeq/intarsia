@@ -53,7 +53,7 @@ pub(super) fn given(project: &Project, index: usize, task: &Lathe, placed: &Plac
     }
     #[cfg(test)]
     MADE_TO_ASK.set(MADE_TO_ASK.get() + 1);
-    let given = made(project, index, task, placed, part).and_then(|made| made.turned.built(made.of_it)).is_ok();
+    let given = made(project, index, task, placed, part, &[]).and_then(|made| made.turned.built(made.of_it)).is_ok();
     kept_as(key, given);
     given
 }

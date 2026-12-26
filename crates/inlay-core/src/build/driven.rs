@@ -8,10 +8,9 @@
 //!   before there is a file (`turning_tasks::parted_off`).
 //! - **Past the neck a lathe profile leaves** at a held far end, and into it, it is said
 //!   how thick that is, and no more: it may have been set thick for this. Of the necks
-//!   that several profiles of one part leave the thinnest is said. Where nothing is said of
-//!   them together and something would be of one alone, those of profiles that are refused
-//!   for their moves, or whose files are not to be run, are left out: one thinner than is
-//!   there would hide it. The latter one after the other, until something is said. A profile of the same
+//!   that several profiles of one part leave the thinnest is said, of those that are there:
+//!   not one whose profile is refused for its moves, or whose file is not to be run. Where
+//!   none is there it is said of them all the same ([`of_one_part`]). A profile of the same
 //!   part cuts its own there and is told nothing.
 //! - **Over the slot and above the neck** there is no material, and a cut there is none.
 //!
@@ -101,21 +100,32 @@ fn past_necks<'p>(project: &Project, index: usize, cuts: &Cuts, at_hand: &dyn Fn
         let (mut of_one, others): (Vec<FarNeck>, Vec<FarNeck>) = necks.into_iter().partition(|neck| neck.model == model);
         necks = others;
         of_one.sort_by(|a, b| a.neck.across.total_cmp(&b.neck.across).then(b.neck.to.total_cmp(&a.neck.to)));
-        let mut line = of_the_necks(cuts, &of_one, sweeps);
-        if line.is_none() && of_one.len() > 1 && of_one.iter().any(|neck| of_the_necks(cuts, std::slice::from_ref(neck), sweeps).is_some()) {
-            of_one.retain(|neck| neck.is_cut(project, at_hand));
-            line = of_the_necks(cuts, &of_one, sweeps);
-            // Those not to be run one by one, the thinnest first: a thicker neck may be found
-            // wrong only because the thinner was cut, and stands as asked without it.
-            while line.is_none() {
-                let Some(at) = of_one.iter().position(|neck| neck.is_among(not_run)) else { break };
-                of_one.remove(at);
-                line = of_the_necks(cuts, &of_one, sweeps);
-            }
-        }
-        said.extend(line);
+        said.extend(of_one_part(cuts, of_one, sweeps, &|neck| neck.is_cut(project, at_hand), not_run));
     }
     said
+}
+
+/// What is said of the necks that profiles of one part leave, the thinnest first: of those
+/// that are there. Whether one `is_cut` is asked only where something would be said of one
+/// of several.
+fn of_one_part(cuts: &Cuts, mut necks: Vec<FarNeck>, sweeps: f64, is_cut: &dyn Fn(&FarNeck) -> bool, not_run: &[usize]) -> Option<String> {
+    if necks.len() > 1 {
+        necks.iter().find_map(|neck| of_the_necks(cuts, std::slice::from_ref(neck), sweeps))?;
+        // With no file for any of them, or none to be run, more is said and not less.
+        let cut: Vec<bool> = necks.iter().map(is_cut).collect();
+        if cut.contains(&true) {
+            let mut cut = cut.into_iter();
+            necks.retain(|_| cut.next().unwrap_or(true));
+        }
+        if necks.iter().any(|neck| !neck.is_among(not_run)) {
+            necks.retain(|neck| !neck.is_among(not_run));
+        } else {
+            // A thicker neck may be found wrong only because the thinner was cut, and stands
+            // as asked without it: the thinnest is left out first, and said if no other is.
+            return (1..necks.len()).chain([0]).find_map(|from| of_the_necks(cuts, &necks[from..], sweeps));
+        }
+    }
+    of_the_necks(cuts, &necks, sweeps)
 }
 
 /// What is said of `cuts` that come into or past the necks that profiles of one part leave,
