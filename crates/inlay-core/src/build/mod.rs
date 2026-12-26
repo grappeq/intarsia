@@ -675,7 +675,7 @@ pub(crate) fn below_not_run(project: &Project, index: usize, built: &Built, part
     } else {
         driven::said_again(project, index, built, parts, not_run)
     };
-    debug_assert!(again.as_ref().is_none_or(|again| again.gcode.lines().count() == built.gcode.lines().count()), "other moves below a file not to run");
+    debug_assert!(again.as_ref().is_none_or(|again| again.program.moves == built.program.moves), "other moves below a file not to run");
     let again = again.filter(|again| again.warnings != built.warnings)?;
     Some(Built { warnings: again.warnings, left_standing: again.left_standing, ..built.clone() })
 }

@@ -57,6 +57,16 @@ export function wholeTurned(timeline: Listed, project: Project, model: Placed): 
   return turnedStretches(project, model, countedSteps(timeline.result)).some(([from, to]) => from <= AT_END && to >= length - AT_END);
 }
 
+/**
+ * The project as it is asked what no side reaches of a part: with only those lathe profiles in it that count as cut, by the stock
+ * worked out for it as it is, as `wholeTurned` goes. The others are as if left out, so a face that only they would turn is said.
+ */
+export function asTurned(timeline: Listed, project: Project): Project {
+  if (project.base?.held !== "axis" || !project.steps.some((step) => step.task?.type === "lathe" && !step.suppressed)) return project;
+  const counted = timeline?.project === project && timeline.result ? countedSteps(timeline.result) : new Set<string>();
+  return { ...project, steps: project.steps.map((step) => (step.task?.type === "lathe" && !counted.has(step.id) ? { ...step, suppressed: true } : step)) };
+}
+
 const xy = (ring: readonly (readonly [number, number])[]) => ({
   x0: Math.min(...ring.map((p) => p[0])),
   x1: Math.max(...ring.map((p) => p[0])),

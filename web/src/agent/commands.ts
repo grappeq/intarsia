@@ -135,6 +135,7 @@ import { alongOf, stretchLength } from "../model/stretch";
 import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes, turningSteps } from "../model/features";
 import { bringingTo, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
 import { foundOf, modelNotes } from "./partSaid";
+import { asTurned } from "../model/turnedParts";
 import { errorsOf, faceSaid, noSideReaches, noSideReachesOfParts, partOtherSide, placeNewStep, updateRefused, waitingFor, waitingSteps, waitsSaid } from "./otherSide";
 import { replaceModel } from "../model/replace";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
@@ -1485,7 +1486,7 @@ export const COMMANDS: Command[] = withFinishing([
       return {
         ...described,
         // What no side reaches of each part, once a turn counts: asked of the core once for what it hangs on.
-        ...(described.models ? { models: await Promise.all(described.models.map(async (m) => ({ ...m, ...(await noSideReaches(state.project, parts.find((p) => p.id === m.id)!, sides)) }))) } : {}),
+        ...(described.models ? { models: await Promise.all(described.models.map(async (m) => ({ ...m, ...(await noSideReaches(asTurned(state.timeline, state.project), parts.find((p) => p.id === m.id)!, sides)) }))) } : {}),
         ...(await holdingSaid(state.project)),
         // Sides are said only once a turn counts in the list: before it every step is cut from side 1, and a project with no turn reads as it did.
         ...(lies ? { sides: lies } : {}),
@@ -3736,7 +3737,7 @@ export const COMMANDS: Command[] = withFinishing([
       await host.apply({ type: "setStage", stage: "timeline" });
       const tools = host.state().tools;
       const said = await sidesFor(timeline.project);
-      return { ...describeTimeline(result, timeline.project, tools, await widthsOfSteps(timeline.project, tools), await rapidAboutSteps(result.steps, timeline.project), said.sides), ...(await noSideReachesOfParts(timeline.project, said.sides)), ...sidesError(said) };
+      return { ...describeTimeline(result, timeline.project, tools, await widthsOfSteps(timeline.project, tools), await rapidAboutSteps(result.steps, timeline.project), said.sides), ...(await noSideReachesOfParts(asTurned(timeline, timeline.project), said.sides)), ...sidesError(said) };
     },
   },
   {
@@ -4052,7 +4053,7 @@ export const COMMANDS: Command[] = withFinishing([
           : {}),
         // The numbers of the end of the list go with a picture of the end only: a picture of another point has its own.
         ...(end
-          ? { ...describeAgainst(result, timeline.project), ...(await noSideReachesOfParts(timeline.project, (await sidesFor(timeline.project)).sides)) }
+          ? { ...describeAgainst(result, timeline.project), ...(await noSideReachesOfParts(asTurned(timeline, timeline.project), (await sidesFor(timeline.project)).sides)) }
           : (result.models?.length ?? 0) > 0
             ? { againstModelsNote: `The numbers for how the stock differs from each part at the end of the list come with timeline_build, or with stock_render at ${result.steps.length}.` }
             : {}),

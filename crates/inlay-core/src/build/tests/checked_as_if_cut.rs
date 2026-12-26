@@ -331,7 +331,8 @@ fn of_three_necks_the_next_is_named() {
 
 /// Whatever is found of a step, the steps below it are the same files, move for move: also
 /// a parting off below a profile that was refused for the slot of the step found faulty, which
-/// would finish the part's end as far as that profile's stem reached if it asked again.
+/// would finish the part's end as far as that profile's stem reached if it asked again. The
+/// moves of the second build are held to the first's by an assertion in `below_not_run`.
 #[test]
 fn no_step_told_again_has_other_moves() {
     let bar = Scene::bar_of(BarShape::Round, Far::Tailstock, [66.0, 14.0]);
@@ -355,6 +356,11 @@ fn no_step_told_again_has_other_moves() {
             plant(&scene, &mut found, index);
             let t = list(&scene, &mut found);
             assert!(files(&t) == was, "other moves with step {index} not to be run");
+            // What a parting off leaves standing is of those moves too.
+            for at in (0..was.len()).filter(|&at| matches!(scene.p.steps[at].task, Task::PartOff(_)) && was[at].is_some()) {
+                let left = |t: &Timeline| t.steps[at].part.as_deref().unwrap().as_ref().unwrap().left_standing.clone();
+                assert_eq!(left(&t), left(&first));
+            }
             assert_eq!(file(&t).gcode, file(&first).gcode);
         }
     }

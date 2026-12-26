@@ -10,7 +10,8 @@ import type { AxisView } from "./axisView";
 import type { Noted } from "./notes";
 import { cardOf, lineOf } from "./partCard";
 import { partsSaid, type PartLooks } from "./partRow";
-import { leftSaidRound, saidRound, shapesToSay, wholeTurned } from "./turnedParts";
+import { asTurned, leftSaidRound, saidRound, shapesToSay, wholeTurned } from "./turnedParts";
+import { unreachedKey } from "./unreached";
 import { outlineKey } from "./useTurnedOutline";
 
 // A part 58 long on a bar 14 across, lying on the axis: its low end at X 30, the axis at Y 7.
@@ -186,6 +187,22 @@ describe("the underside of a part turned all over", () => {
     // Two profiles that meet take all of it.
     const two = project([lathe({ to: 30 }), step("two", { type: "lathe", model: 1, from: 30 })]);
     expect(wholeTurned(worked(two), two, model)).toBe(true);
+  });
+
+  it("is asked what no side reaches of it with the profiles that count alone", () => {
+    const profiles = (of: Project) => of.steps.filter((s) => s.task.type === "lathe" && !s.suppressed).map((s) => s.id);
+    const two = project([lathe({ to: 30 }), step("two", { type: "lathe", model: 1, from: 30 }), off]);
+    expect(profiles(asTurned(worked(two), two))).toEqual(["lathe", "two"]);
+    const refused = worked(two);
+    refused.result.steps[0].countsAsCut = false;
+    expect(profiles(asTurned(refused, two))).toEqual(["two"]);
+    for (const timeline of [null, { project: two, result: null }, worked(project([lathe(), off]))]) expect(profiles(asTurned(timeline, two))).toEqual([]);
+    // What the answer hangs on changes with it, so that it is asked again.
+    const keys = [worked(two), refused, null].map((timeline) => unreachedKey(asTurned(timeline, two), model));
+    expect(new Set(keys).size).toBe(3);
+    // A list with no profile is asked as it is.
+    const none = project([off]);
+    expect(asTurned(null, none)).toBe(none);
   });
 
   it("is where the profile did not run, or the stock is not worked out for the project as it is", () => {

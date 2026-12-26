@@ -61,7 +61,7 @@ export function unreachedAs(unreached: Unreached, slants = false) {
   return {
     count: unreached.faces.length,
     area: r3(unreached.area),
-    says: "No side of the list reaches these faces of the part, from any face that comes up: read from the part's own geometry, not from what the steps cut. What a lathe profile of the list turns counts as reached. The files are still given." + (slants ? ` ${SLANTS_NOT_COUNTED}` : ""),
+    says: "No side of the list reaches these faces of the part, from any face that comes up: read from the part's own geometry, not from what the steps cut. What a lathe profile turns counts as reached once the stock is worked out with it. The files are still given." + (slants ? ` ${SLANTS_NOT_COUNTED}` : ""),
     faces: rows.map((row, i) => ({
       label: row.label,
       ...(row.face !== undefined ? { faceOfFile: row.face } : {}),

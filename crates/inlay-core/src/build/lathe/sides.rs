@@ -2,8 +2,9 @@
 //! faces that no side reaches (`turn::unreached`): the mill stands beside the bar at every
 //! angle there, whichever face is up.
 //!
-//! As the sides of the list are, a profile is taken as it stands in the list, whether its
-//! file is good or not: what was left standing is the stock's to say.
+//! **Which profiles count as cut is the caller's to say**: no stock is worked out here. The
+//! page asks with the others left out (`asTurned` in `web/src/model/turnedParts.ts`), by what
+//! the list says of each ([`crate::build::counts`]). What one leaves standing is the stock's to say.
 
 use super::stretch;
 use crate::build::turning_tasks::OnTheAxis;

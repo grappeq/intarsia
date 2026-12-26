@@ -9,9 +9,9 @@ import { Tip } from "./HelpTip";
 
 /** What no side reaches of a part, after its line: "▲ No side reaches: 145 mm²". Nothing for a list with no turn, and while it is not known. */
 function Unreached({ model }: { model: number }) {
-  const { project } = useApp();
+  const { project, timeline } = useApp();
   const placed = project.design?.models?.find((one) => one.id === model);
-  const mark = unreachedMark(useUnreached(project, placed), hasSlantTurn(project));
+  const mark = unreachedMark(useUnreached(project, placed, timeline), hasSlantTurn(project));
   return mark ? <span className="mark warn unreached-short">{mark} </span> : null;
 }
 

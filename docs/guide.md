@@ -1851,7 +1851,8 @@ mended by dragging it back or picking shapes of the side it stands on. The part'
 says "From side 2: a recess and 2 holes" for what only the other side brings up, and, where
 no side of the list reaches a face of the part, "No side reaches: 5 faces, 185 mm²" over a
 table of them (face, where, how high, area); that is read from the part's own geometry, not
-from what the steps cut, and the files are still given. Facing, sawing off and inlays
+from what the steps cut, and the files are still given. What a lathe profile turns
+counts as reached once the stock is worked out with it. Facing, sawing off and inlays
 cannot take a part's shapes after a turn, and say so. An agent reads the same in
 `project_get` (each shape's `face`, any of the six, and `sides`, a part's `undersideShapes`,
 `edgeShapes` for each edge, `fromOtherSide` and `noSideReaches`, a step's `waiting`) and in `timeline_build`; `step_add` puts a step on
@@ -2124,7 +2125,8 @@ only what those before it left. The finish leaves the ridge you set on cones and
 - A groove narrower than every mill stays, and the step says it, named by where it begins: "Groove at 18 mm, 2 wide and
   1.5 deep: too narrow for these mills." A narrower mill added after clears it.
 - A corner no flat mill reaches is said the same way, with its place and depth.
-- A part that is not all in the bar is refused by its profile, and its part off warns of it.
+- A stretch that is not all in the bar is refused by its profile, and a part that is not is
+  warned of by its part off.
 - A flat, a hole or a slot is not turned. It is left for other steps.
 - A stretch that is not round is turned to the circle its corners sweep, and the step says where.
 
