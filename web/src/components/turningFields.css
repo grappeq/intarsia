@@ -1,0 +1,72 @@
+/* The panels of a lathe profile and a parting off: the part from the side. */
+.turning-pic {
+  margin: 0 0 10px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.turning-pic svg {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  margin: 0 auto;
+}
+.turning-pic text {
+  font-size: 13px;
+  fill: var(--muted);
+}
+.turning-chuck {
+  fill: var(--part);
+}
+.turning-raw {
+  fill: var(--stock);
+  fill-opacity: 0.35;
+  stroke: var(--line-strong);
+}
+.turning-part {
+  fill: var(--stock);
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.turning-part.faded {
+  opacity: 0.45;
+}
+.turning-left rect {
+  fill: var(--check);
+}
+.turning-mill {
+  fill: var(--part);
+  stroke: var(--text);
+}
+.turning-axis {
+  stroke: var(--muted);
+  stroke-dasharray: 8 4 2 4;
+}
+.turning-handle {
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+}
+.turning-handle .turning-hit {
+  fill: transparent;
+}
+.turning-handle line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.turning-handle circle {
+  fill: var(--accent);
+}
+.turning-handle:focus-visible circle {
+  stroke: var(--focus);
+  stroke-width: 4;
+}
+.turning-unreached {
+  margin: 8px 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}

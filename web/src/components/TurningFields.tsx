@@ -1,0 +1,157 @@
+// What the panel of a step that turns the bar holds besides what every operation's does: the two buttons that add one, the part, the
+// picture and the numbers of a lathe profile and of a parting off, and what a made file came to.
+
+import type { Built, LatheStep, PartOffStep, StepType } from "../core/types";
+import { NOT_TAKEN } from "./numberEntry";
+import { useTurnedOutline } from "../model/useTurnedOutline";
+import { addedByButton, neckTaken, NOTHING_HOLDS, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
+import { insertNew } from "../model/newStepPlace";
+import { partWords } from "../model/partName";
+import type { TurningType } from "../model/turningNew";
+import { farEndChoice, farEndOf } from "../state/axisFarEnd";
+import { fmt, resolveTool, STEP_LABELS } from "../state/model";
+import { useApp, useDispatch } from "../state/store";
+import { formatMinutes } from "./fileStatus";
+import { StepIcon } from "./icons";
+import { NumberField } from "./NumberField";
+import { PartingPicture, ProfilePicture } from "./TurningPictures";
+import "./turningFields.css";
+
+/** The mill a parting off is drawn with while none is chosen, mm. */
+const PICTURED_MILL = 3.175;
+
+/** The buttons that add a lathe profile and a parting off: of a bar on the 4th axis alone. */
+export function TurningButtons({ about }: { about: (type: StepType | null) => void }) {
+  const { project, defaults, tools, selection } = useApp();
+  const dispatch = useDispatch();
+  if (project.base.held !== "axis") return null;
+  const none = (project.design?.models?.length ?? 0) === 0;
+  const add = (type: TurningType) => {
+    const made = addedByButton(type, project, defaults, selection, tools);
+    if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
+    dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertNew(p.steps, undefined, made.step) }) });
+    dispatch({ type: "setActiveStep", id: made.step.id });
+  };
+  return (
+    <>
+      {(["lathe", "part_off"] as const).map((type) => (
+        <button key={type} className="choice" disabled={none} title={none ? "Bring a STEP or STL part in first: this step turns a part." : undefined} onClick={() => add(type)} onPointerEnter={() => about(type)} onPointerLeave={() => about(null)} onFocus={() => about(type)} onBlur={() => about(null)}>
+          <StepIcon type={type} />
+          <strong>{STEP_LABELS[type]}</strong>
+        </button>
+      ))}
+    </>
+  );
+}
+
+/** `built` is the step's made file while it matches the project, else undefined. */
+export function TurningFields({ task, built, onChange }: { task: LatheStep | PartOffStep; built: Built | undefined; onChange: (change: Partial<LatheStep> | Partial<PartOffStep>) => void }) {
+  const { project, tools } = useApp();
+  const models = project.design?.models ?? [];
+  const model = models.find((m) => m.id === task.model);
+  const outline = useTurnedOutline(project, model);
+  const drawn = outline && !outline.error ? outline : null;
+  const farEnd = farEndOf(project.machine.axis);
+  const held = drawn ? drawn.bar.farHeld : farEnd !== "none" && project.base.tailstock === true;
+
+  return (
+    <>
+      <label className="field">
+        <span className="field-label">Part</span>
+        {/* The stretch is the part's own: another part is turned from end to end. */}
+        <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined } : { model: Number(e.target.value) })}>
+          {!model && <option value="">No longer in the drawing</option>}
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {partWords(models, m.id, m.name)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {outline?.error && <p className="hint warn">{outline.error}</p>}
+      {task.type === "lathe" ? <ProfileFields task={task} outline={drawn} held={held} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
+    </>
+  );
+}
+
+type Outline = ReturnType<typeof useTurnedOutline>;
+
+function ProfileFields({ task, outline, held, built, onChange }: { task: LatheStep; outline: Outline; held: boolean; built: Built | undefined; onChange: (change: Partial<LatheStep>) => void }) {
+  const length = outline?.length;
+  // What the step says, also where that is past the part: the core's refusal is of these numbers. An end left out is the part's.
+  const [from, to] = [task.from ?? (length === undefined ? undefined : 0), task.to ?? length];
+  const typed = (which: "from" | "to") => (value: number | undefined) => {
+    const next = typedEnd(task, which, value, length);
+    if (next === false) return NOT_TAKEN;
+    onChange(next);
+  };
+  const line = unreachedLine(built?.leftStanding);
+  return (
+    <>
+      {outline && <ProfilePicture outline={outline} task={task} left={built?.leftStanding} onChange={onChange} />}
+      <div className="row">
+        <NumberField deferred optional label="From" unit="mm" min={RANGES.stretch[0]} max={RANGES.stretch[1]} value={from} placeholder="end" help="turnStretch" onChange={typed("from")} />
+        <NumberField deferred optional label="To" unit="mm" min={RANGES.stretch[0]} max={RANGES.stretch[1]} value={to} placeholder="end" onChange={typed("to")} />
+      </div>
+      <button type="button" disabled={task.from === undefined && task.to === undefined} onClick={() => onChange({ from: undefined, to: undefined })}>
+        All of the part
+      </button>
+      <div className="row">
+        <NumberField label="Left for the finish" unit="mm" min={RANGES.allowance[0]} max={RANGES.allowance[1]} value={task.allowance} help="turnAllowance" onChange={(v) => v !== undefined && onChange({ allowance: v })} />
+        <NumberField label="Ridge on slopes" unit="mm" min={RANGES.ridge[0]} max={RANGES.ridge[1]} value={task.ridge} help="turnRidge" onChange={(v) => v !== undefined && onChange({ ridge: v })} />
+      </div>
+      {held && <NumberField label="Neck at the held end" unit="mm" min={RANGES.neck[0]} max={RANGES.neck[1]} value={task.neck} help="turnNeck" onChange={(v) => v !== undefined && onChange({ neck: v })} />}
+      {line && <p className="turning-unreached">{line}</p>}
+      {built && <Came built={built} />}
+    </>
+  );
+}
+
+function PartingFields({ task, outline, held, heldWords, mill, onChange }: { task: PartOffStep; outline: Outline; held: boolean; heldWords: string; mill: number | undefined; onChange: (change: Partial<PartOffStep>) => void }) {
+  return (
+    <>
+      {outline && <PartingPicture outline={outline} neck={task.neck} slot={SLOT * (mill ?? PICTURED_MILL)} held={held} />}
+      <NumberField
+        deferred
+        label="Neck across"
+        unit="mm"
+        min={0}
+        max={RANGES.neck[1]}
+        value={task.neck}
+        help="partNeck"
+        onChange={(v) => {
+          if (v === undefined || !neckTaken(v)) return NOT_TAKEN;
+          onChange({ neck: v });
+        }}
+      />
+      {task.neck === 0 && <p className={held ? "hint" : "turning-unreached"}>{held ? "Cut right through: the far end holds the part." : NOTHING_HOLDS}</p>}
+      <dl className="stats">
+        <dt>Far end</dt>
+        <dd>{heldWords}, set with the material</dd>
+        {mill !== undefined && (
+          <>
+            <dt>Slot</dt>
+            <dd>{fmt(Math.round(SLOT * mill * 100) / 100)} mm wide, beside the part</dd>
+          </>
+        )}
+      </dl>
+    </>
+  );
+}
+
+/** What a made profile came to: its time and its slowest cut. */
+function Came({ built }: { built: Built }) {
+  const slowest = slowestWords(built);
+  return (
+    <dl className="stats">
+      <dt>Time</dt>
+      <dd>{formatMinutes(built.stats.minutes)}</dd>
+      {slowest && (
+        <>
+          <dt>Slowest cut</dt>
+          <dd>{slowest}</dd>
+        </>
+      )}
+    </dl>
+  );
+}

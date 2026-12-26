@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
-import type { TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
+import type { LatheStep, PartOffStep, TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, linesOf, removeShapes, unusedLines } from "../state/arrange";
 import { useFit } from "./useFit";
 import {
@@ -74,6 +74,8 @@ import { useApp, useDispatch, type PanelPage } from "../state/store";
 import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
+import { TurningButtons, TurningFields } from "./TurningFields";
+import { isTurningType } from "../model/turningNew";
 import { isTurn, sideHeadings, tailHeading } from "../state/turn";
 import { addedTurn, largerStock } from "../state/axis";
 import { stockThrough, turnOffer } from "../state/axisWords";
@@ -668,6 +670,7 @@ function StepsSection({ design }: { design: Design }) {
             <StepIcon type="turn" />
             <strong>Turn</strong>
           </button>
+          <TurningButtons about={setAbout} />
         </div>
         {project.steps.some((j) => isInlay(j.task)) && (
           <>
@@ -756,7 +759,7 @@ function OpEditor({ step }: { step: Step }) {
   const setup = stepSetup(step, project);
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
-  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp>) => update({ task: { ...step.task, ...change } as Task });
+  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp> | Partial<LatheStep> | Partial<PartOffStep>) => update({ task: { ...step.task, ...change } as Task });
   // Where the step is cut: the stock as the material lies there is what a facing's depth, a contour's bit and a thread's length are held to.
   const where = useStepWhere(step);
   // A facing's depth from the part follows its area, also as its margin changes, until one is typed.
@@ -771,6 +774,7 @@ function OpEditor({ step }: { step: Step }) {
     });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const inlay = step.task;
+  const turned = isTurningType(inlay.type);
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
   const stepThickness = where.thickness;
@@ -820,12 +824,12 @@ function OpEditor({ step }: { step: Step }) {
           </label>
           <SuppressedNote step={step} />
           <WaitingNote step={step} />
-          <p className={`status-line${step.regionIds.length === 0 && inlay.type !== "facing" ? " warn" : ""}`}>
+          {!turned && <p className={`status-line${step.regionIds.length === 0 && inlay.type !== "facing" ? " warn" : ""}`}>
             {inlay.type === "facing" && step.regionIds.length === 0
               ? "No shapes: the whole stock is faced. Click shapes in the drawing to face over them only."
               : `${step.regionIds.length === 0 ? "No shapes yet." : `${shapes}.`} Click shapes in the drawing to add or remove them; Shift-drag adds all in a box.`}
             <OnHiddenLayers ids={step.regionIds} />
-          </p>
+          </p>}
         </section>
 
         {inlay.type === "thread" && (
@@ -837,6 +841,9 @@ function OpEditor({ step }: { step: Step }) {
 
         <section>
           <h3>The cut</h3>
+          {(inlay.type === "lathe" || inlay.type === "part_off") && (
+            <TurningFields task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
+          )}
           {offered && (
             <p className="callout" title="Its shapes are a part's, and it cuts them to the numbers typed here, as steps did before they took their depths from the part.">
               A part's shapes · typed depths{" "}
@@ -933,9 +940,11 @@ function OpEditor({ step }: { step: Step }) {
         </section>
 
         <section>
-          <h3>{inlay.type === "pocket" ? "Tools" : "Tool"}</h3>
+          <h3>{inlay.type === "pocket" || inlay.type === "lathe" ? "Tools" : "Tool"}</h3>
           <CutIn step={step} />
           {inlay.type === "pocket" && <ClearingTools label="End mills" ids={inlay.clearingToolIds} use="clearing" onChange={(ids) => setInlay({ clearingToolIds: ids })} />}
+          {inlay.type === "lathe" && <ClearingTools label="End mills" addLabel="Add a narrower end mill" ids={inlay.clearingToolIds} use="clearing" onChange={(ids) => setInlay({ clearingToolIds: ids })} />}
+          {inlay.type === "part_off" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="contour" onChange={(id) => setInlay({ toolId: id })} />}
           {inlay.type === "facing" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="facing" onChange={(id) => setInlay({ toolId: id })} />}
           {inlay.type === "contour" && (
             <ToolPicker
@@ -977,7 +986,7 @@ function OpEditor({ step }: { step: Step }) {
               .
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
-            {inlay.type !== "chamfer" && inlay.type !== "drill" && inlay.type !== "thread" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} helix={helixApplies(inlay.type)} ramps={rampLine(step, project, setup, lists)} />}
+            {inlay.type !== "chamfer" && inlay.type !== "drill" && inlay.type !== "thread" && !engraving && !turned && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} helix={helixApplies(inlay.type)} ramps={rampLine(step, project, setup, lists)} />}
             {((inlay.type === "contour" && !engraving) || inlay.type === "drill" || inlay.type === "thread") && (
               <>
                 <div className="row setup-row">
@@ -2112,7 +2121,7 @@ function CutOutTool({ step, onChange }: { step: InlayStep; onChange: (id: string
 }
 
 /** An ordered list of end mills: add, remove, and move up or down. */
-function ClearingTools(props: { label: string; ids: string[]; use: CutUse; depth?: number; onChange: (ids: string[]) => void }) {
+function ClearingTools(props: { label: string; addLabel?: string; ids: string[]; use: CutUse; depth?: number; onChange: (ids: string[]) => void }) {
   const { tools, lists, project, activeStepId } = useApp();
   const dispatch = useDispatch();
   const { ids } = props;
@@ -2166,7 +2175,7 @@ function ClearingTools(props: { label: string; ids: string[]; use: CutUse; depth
           value={null}
           exclude={ids}
           depth={props.depth}
-          placeholder={chosen.length === 0 ? "Choose an end mill…" : "Add another end mill…"}
+          placeholder={chosen.length === 0 ? "Choose an end mill…" : `${props.addLabel ?? "Add another end mill"}…`}
           onPick={(id) => id !== null && add(id)}
         />
       )}

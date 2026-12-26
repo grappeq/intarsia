@@ -5,6 +5,7 @@ import { asLostNow } from "../model/lostSaid";
 import init, * as wasm from "../wasm/inlay_wasm";
 import { createAngleCalls } from "./angleCalls";
 import { createPace } from "./calls";
+import { turnedOutlineOf } from "./turnedOutline";
 import { rangeOf } from "../model/bodies";
 import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
 import { createGiven } from "../model/given";
@@ -78,6 +79,7 @@ const api: CoreApi = {
   // The outline and the triangles need no faces, and are had whatever the faces are.
   modelOutline: (name, placed, range, part) => JSON.parse(wasm.modelOutline(trianglesAsked(name, range, part), JSON.stringify(placed))),
   modelMesh: (name, placed, range, part) => wasm.modelMesh(trianglesAsked(name, range, part), JSON.stringify(placed)),
+  turnedOutline: (name, placed, range, project, part) => turnedOutlineOf(wasm, trianglesAsked(name, range, part), placed, project),
   modelFeatures: (name, placed, range, part) => {
     const { triangles, faces } = asked(name, range, part).part;
     // The faces tell the core's round holes apart by how they end. A part read before the reader gave faces has none.

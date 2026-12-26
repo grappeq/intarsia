@@ -696,6 +696,13 @@ export const HELP = {
   colletHousing: { title: "Housing above the collet", text: "Empty: as wide as the collet on the bed. On the 4th axis the two sides typed there count first, then half of this, then the Carvera Air's." },
   jawReadings: { title: "Where the caliper is held", text: "Across two opposite jaws, at each place the picture shows.\nA little less is usual: the grips are hollow. More: the jaws stand out further than the app counts. Check the jaw's sizes in the machine's settings.", stacked: true },
   barBetween: { title: "Material between the chucks", text: "From one chuck's jaw tips to the other's. What the two chucks hold is added to the bar's length." },
+
+  // A lathe profile and a parting off.
+  turnStretch: { title: "The stretch cut", text: "Measured from the part's end by the chuck. Empty: the part's own end. Drag the handles, or type." },
+  turnAllowance: { title: "Left for the finish", text: "What the roughing leaves for the last pass, on radii and on shoulders." },
+  turnRidge: { title: "Ridge on slopes", text: "The most the finish leaves standing on a cone or a dome. Lower is smoother and takes longer." },
+  turnNeck: { title: "Neck at the held end", text: "How thick the bar is left past the part where something holds its far end." },
+  partNeck: { title: "Neck across", text: "How thick the bar is left at the part's end. 0 cuts right through, where the far end holds the part." },
 } satisfies Record<string, HelpEntry>;
 
 export type HelpTopic = keyof typeof HELP;

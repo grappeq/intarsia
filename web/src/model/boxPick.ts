@@ -3,6 +3,7 @@
 // box leaves out the slopes it could not clear down to the part.
 
 import type { Design, Step } from "../core/types";
+import { isTurningType } from "./turningNew";
 import { pickable } from "../state/layers";
 import { isByHand, isInlay } from "../state/model";
 import { stepPicked, withLevels, type Picked } from "./levels";
@@ -63,7 +64,7 @@ export function boxIntoSelection(picked: Picked, design: Design, ids: readonly n
  * where nothing changes.
  */
 export function boxIntoStep(step: Step, design: Design, ids: readonly number[], owners: ReadonlyMap<number, Pick<Step, "id">>, face: ShownFace = "top"): { step: Step; left: string | null } {
-  if (isByHand(step.task)) return { step, left: null };
+  if (isByHand(step.task) || isTurningType(step.task.type)) return { step, left: null };
   const boxed = new Set(ids);
   const has = new Set(step.regionIds);
   const can = pickable(design, false);
