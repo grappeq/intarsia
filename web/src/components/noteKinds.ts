@@ -126,10 +126,11 @@ export const NOTES: NoteKind[] = [
 export const OTHER_NOTE: NoteKind = { title: "Note", says: /./, glyph: G.info };
 
 /**
- * What is to be done at the Controller before a file of a bar on the 4th axis is run: each of the core's lines (`axis::BEFORE_RUN` and
+ * What is to be done at the Controller before a file of a bar on the 4th axis is run: each of the core's lines (`axis::NEWER_FIRMWARE`, `BEFORE_RUN` and
  * `KEEP_A0`), with its short name. The card says the core's own sentence. `strong`: the words of the name said in bold.
  */
 export const BEFORE_AXIS = [
+  { title: "Community firmware 2.2.0c or later", strong: "2.2.0c or later", begins: /^Have the community firmware 2\.2\.0c or later/, glyph: "M4 4h8v8H4zM6 1v3M10 1v3M6 12v3M10 12v3M1 6h3M1 10h3M12 6h3M12 10h3" },
   { title: "Z probe ticked: it touches the module", strong: "Z probe ticked", begins: /^Tick the Z probe in the Controller: it touches the module/, glyph: "M8 2v8M5 7l3 3 3-3M3 14h10" },
   { title: "Soft Limits on: a height out of reach stops it", strong: "Soft Limits on", begins: /^Switch on Soft Limits in the Controller/, glyph: "M3 3h10M8 14V6M5 9l3-3 3 3" },
   { title: "Origin: 4th axis, 0 and 0 typed", strong: "0 and 0 typed", begins: /^Set the origin for the 4th axis in the Controller with 0 and 0 typed/, glyph: "M3 2v11h11M3 13l6-6M6 7h3v3" },
