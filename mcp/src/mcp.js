@@ -25,7 +25,7 @@ const RENAMED = { inlay_status: "intarsia_status", inlay_open: "intarsia_open", 
 const OWN = new Set(["intarsia_status", "intarsia_open", "intarsia_run", "output_folder_set"]);
 
 const INSTRUCTIONS = `\
-Intarsia makes CNC toolpaths for inlays and for plain machining (pockets, contours, chamfers, drilling, engraving, facing, 3D parts) in wood, plastics and metals. These tools drive the Intarsia page open in the user's browser: every change is made there, in front of the user, and saved by the page as their own changes are.
+Intarsia makes CNC toolpaths for inlays and for plain machining (pockets, contours, chamfers, drilling, threads, engraving, facing, 3D parts, finishing a part's slopes and curves with a ball end mill) in wood, plastics and metals. These tools drive the Intarsia page open in the user's browser: every change is made there, in front of the user, and saved by the page as their own changes are.
 
 - Start with intarsia_status. With no page connected, call intarsia_open: it opens the page paired with this server. The first time, the page asks the user to allow the connection, and the browser asks whether the site may reach this computer; wait for them, then call intarsia_status again.
 - project_get describes the open project: the stock, the shapes of the drawing, the steps (inlays and operations) and what each still lacks. Read it before changing anything, and again after.
