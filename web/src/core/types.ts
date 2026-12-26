@@ -1776,6 +1776,11 @@ export interface TimelineStep {
   problems: SimProblem[];
   /** Why the step could not be done. The stock is then left as it was. */
   errors: string[];
+  /**
+   * Whether the step counts as having cut, by the core's one rule: it has a file, no error and no problem. The stock is cut with a
+   * file that has a problem too, and that does not count. Missing from a core older than it, and then not known.
+   */
+  countsAsCut?: boolean;
   /** Things worth checking about how the step went, among them the pieces it cuts free of the stock. */
   warnings: string[];
   /** A glue-up: where the part rests, how much higher that is than designed, and how far it stands above the surface, mm. */

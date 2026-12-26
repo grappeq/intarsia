@@ -16,9 +16,10 @@
 //!   it of the list as it went, and nothing is cut or built again. What is kept of a step's
 //!   own file does not have it.
 
-use super::not_run::{not_to_run, quoted};
+use super::not_run::quoted;
 use super::{StepRun, StockFile};
 use crate::axis;
+use crate::build::counts::{counts_as_cut, in_the_stock};
 use crate::build::Built;
 use crate::project::Project;
 
@@ -32,7 +33,7 @@ fn not_to_be_had(names: &[&str]) -> String {
 /// and which has no problem of its own.
 fn held_back(went: &StepRun) -> bool {
     let Some(Ok(built)) = went.part.as_deref() else { return false };
-    axis::not_given_out(&built.gcode).is_some() && !not_to_run(went)
+    axis::not_given_out(&built.gcode).is_some() && counts_as_cut(went)
 }
 
 /// Puts first among the warnings of `built`, a file of the steps called `ids` as it is given
@@ -46,7 +47,7 @@ pub(super) fn warn(project: &Project, steps: &[StepRun], ids: &[String], joined:
     let above: Vec<(usize, &str)> = turning.map(|(at, (_, step))| (at, step.name.as_str())).collect();
     let mut said = Vec::new();
     for (index, (went, step)) in steps.iter().zip(&project.steps).enumerate() {
-        let made = went.errors.is_empty() && matches!(went.part.as_deref(), Some(Ok(_)));
+        let made = in_the_stock(went);
         let names: Vec<&str> = above.iter().filter(|(at, _)| *at < index).map(|(_, name)| *name).collect();
         if made && !names.is_empty() && ids.contains(&went.step_id) {
             let line = not_to_be_had(&names);

@@ -19,6 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::counts::may_be_cut;
 use super::{checked_tool, lathe, num, part_off, Built, Part};
 use crate::lathe::Outline;
 use crate::model::Triangle;
@@ -210,16 +211,15 @@ pub(crate) fn key(project: &Project, index: usize) -> String {
     after + if below { "|parted off below" } else { "" }
 }
 
-/// Whether a step below step `index` parts off the part `model`, those at the places
-/// `not_run` in the list left out.
+/// Whether a step below step `index` parts off the part `model`, as far as that is known of
+/// a step below ([`super::counts`]): those the list found not to count as cut are `not_run`.
 pub(super) fn parted_below(project: &Project, index: usize, model: u32, not_run: &[usize]) -> bool {
-    let mut below = project.steps.iter().enumerate().skip(index + 1).filter(|(at, below)| !project.is_suppressed(below) && !not_run.contains(at));
-    below.any(|(_, below)| matches!(&below.task, Task::PartOff(off) if off.model == model))
+    (index + 1..project.steps.len()).any(|at| matches!(&project.steps[at].task, Task::PartOff(off) if off.model == model) && may_be_cut(project, at, not_run))
 }
 
 /// Builds a step of either kind: every reason it is not cut. `parts` holds the
-/// parts as the bar first lies, and `not_run` the steps above whose files are not to be run,
-/// and a parting off below that has none to run.
+/// parts as the bar first lies, and `not_run` the steps above, and a parting off below, that
+/// the list found not to count as cut.
 pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     if part == Part::Plug {
         return Err(vec!["Only an inlay has a second part. This operation has one file.".to_string()]);

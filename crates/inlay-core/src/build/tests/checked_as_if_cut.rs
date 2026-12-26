@@ -284,19 +284,19 @@ fn of_two_necks_the_one_that_is_there_is_named() {
         assert_eq!(said(("t-endmill", 2.0), ("short", 4.0), at), [cuts(how, "one", "2")]);
         assert_eq!(said(("short", 4.0), ("t-endmill", 2.0), at), [cuts(how, "two", "2")]);
         assert_eq!(said(("t-endmill", 4.0), ("short", 2.0), at), [cuts(how, "one", "4")]);
-        // With neither there no less is said than of one alone.
-        assert_eq!(said(("short", 2.0), ("short", 4.0), at), [cuts(how, "one", "2")]);
+        assert_eq!(said(("short", 2.0), ("short", 4.0), at), [""; 0]);
     }
 }
 
 /// The same with a file that is not to be run. The thicker neck cut after the thinner is
-/// found too thin, and stands as asked once the thinner is left out.
+/// found too thin, and that one does not count either: once the thinner is mended or left
+/// out it does, and is named.
 #[test]
 fn of_two_necks_that_of_a_file_not_to_be_run_is_not_named() {
     for (at, how) in [(37.0, "into"), (50.0, "past")] {
         for (necks, said) in [
-            ([2.0, 4.0], [cuts(how, "one", "2"), cuts(how, "two", "4"), cuts(how, "one", "2")]),
-            ([4.0, 2.0], [cuts(how, "two", "2"), cuts(how, "two", "2"), cuts(how, "one", "4")]),
+            ([2.0, 4.0], [vec![cuts(how, "one", "2")], vec![], vec![cuts(how, "one", "2")]]),
+            ([4.0, 2.0], [vec![cuts(how, "two", "2")], vec![cuts(how, "two", "2")], vec![cuts(how, "one", "4")]]),
         ] {
             let neck = |id: &str, neck: f64| lathe(id, |task| task.neck = neck);
             let scene = holed_at(two(Far::Tailstock, vec![neck("one", necks[0]), neck("two", necks[1]), hole_of(13.0)]), [at, 7.0]);
@@ -306,21 +306,25 @@ fn of_two_necks_that_of_a_file_not_to_be_run_is_not_named() {
                 let mut found = cache.clone();
                 planted.iter().for_each(|&index| plant(&scene, &mut found, index));
                 let into: Vec<String> = warned(&list(&scene, &mut found), 2).into_iter().filter(|line| line.contains(" the neck that ")).collect();
-                assert_eq!(into, [said], "{necks:?} {planted:?}");
+                assert_eq!(into, said, "{necks:?} {planted:?}");
             }
+            // With the first left out the second counts.
+            let mut without = Scene { p: scene.p.clone(), parts: scene.parts.clone() };
+            without.p.steps[0].suppressed = true;
+            assert_eq!(of_necks(&without), [cuts(how, "two", if necks[1] == 4.0 { "4" } else { "2" })]);
         }
     }
 }
 
-/// Three, the thinnest not to be run: the next is there, not the thickest.
+/// Three, the thinnest cut last and not to be run: the next is named, not the thickest.
 #[test]
 fn of_three_necks_the_next_is_named() {
     let neck = |id: &str, neck: f64| lathe(id, |task| task.neck = neck);
-    let mut scene = holed_at(two(Far::Tailstock, vec![neck("one", 2.0), neck("two", 3.0), neck("three", 4.0), hole_of(13.0)]), [37.0, 7.0]);
+    let mut scene = holed_at(two(Far::Tailstock, vec![neck("three", 4.0), neck("two", 3.0), neck("one", 2.0), hole_of(13.0)]), [37.0, 7.0]);
     scene.p.tools.push(mill_of("wide", 6.0));
     let mut cache = Cache::default();
     list(&scene, &mut cache);
-    plant(&scene, &mut cache, 0);
+    plant(&scene, &mut cache, 2);
     let lines = warned(&list(&scene, &mut cache), 3);
     assert!(lines.contains(&cuts("into", "two", "3")), "{lines:?}");
 }

@@ -1,8 +1,8 @@
 //! What a lathe profile that is refused only once its moves are made leaves to the steps
 //! below it: a bit too short, more travel than there is, the housing over the jaws. Its
-//! file is not given, and no step below may say less for it. On a bar 14 across.
+//! file is not given, and it does not count as cut (`build/counts.rs`). On a bar 14 across.
 
-use super::super::lathe::file_given::MADE_TO_ASK;
+use super::super::counts::MADE_TO_ASK;
 use super::driven::{cuts, hole_of, holed_at, of, of_necks, out, sticks, two};
 use super::lathe_roughed::{mill_of, whole, BAR, LOW};
 use super::parts_above::with_askew;
@@ -113,21 +113,21 @@ fn a_neck_that_is_not_cut_hides_none_that_is() {
     assert_eq!(hole(("wide-short", 2.0), ("t-endmill", 2.0), 41.0, 4.5), [cuts("past", "two", "2")]);
 }
 
-/// What such a profile makes a step below say more, or refuse: its neck alone, the stem, how
-/// far the low end is finished, and how thin it would have left the bar.
+/// What such a profile did not leave: its neck, its stem and a thin bar. Only how far the low
+/// end is finished, which is of the moves, goes by it as by one with a file.
 #[test]
-fn the_rest_of_a_profile_with_no_file_only_says_more() {
-    // Its neck, which is not there, is said as one that is.
+fn a_profile_with_no_file_left_no_neck_no_stem_and_no_thin_bar() {
     let hole = |tool: &str| of_necks(&holed_at(with_mills(two(Far::Tailstock, vec![with("turned", tool, |_| ()), hole_of(13.0)])), [37.0, 7.0]));
-    assert_eq!(hole("short"), [cuts("into", "turned", "2")]);
-    assert_eq!(hole("short"), hole("t-endmill"));
-    // The stem: a thicker neck is refused, as below one that gives a file.
+    assert_eq!(hole("t-endmill"), [cuts("into", "turned", "2")]);
+    assert_eq!(hole("short"), [""; 0]);
+    // The stem: a thicker neck is refused only below one that gives a file.
     let off = |tool: Option<&str>| {
         let first = tool.map(|tool| with("turned", tool, |_| ()));
         of(&one(0.0, first.into_iter().chain([part_off("x", |task| task.neck = 6.0)]).collect()), "x")
     };
     assert!(off(None).is_ok());
-    assert!(off(Some("short")).unwrap_err()[0].starts_with("A neck of 6 mm cannot be left"));
+    assert!(off(Some("short")).is_ok());
+    assert!(off(Some("t-endmill")).unwrap_err()[0].starts_with("A neck of 6 mm cannot be left"));
     // As far along a sloping end as the wider mill's stem goes, and no less than without.
     let slope = turned(&[[0.0, 1.0], [12.0, 5.0], [30.0, 5.0]], 48);
     let furthest = |tool: Option<&str>| {
@@ -138,7 +138,6 @@ fn the_rest_of_a_profile_with_no_file_only_says_more() {
     };
     assert!(furthest(Some("wide-short")) > furthest(None) + 0.1);
     assert_eq!(furthest(Some("wide-short")), furthest(Some("wide")));
-    // The bar as thin as it would have left it.
     let thin = turned(&[[0.0, 5.0], [2.0, 5.0], [2.0, 2.0], [12.0, 2.0], [12.0, 5.0], [15.0, 5.0]], 48);
     let beside = |tool: Option<&str>| {
         let first = tool.map(|tool| with("above", tool, |task| task.to = Some(13.0)));
@@ -146,7 +145,8 @@ fn the_rest_of_a_profile_with_no_file_only_says_more() {
         sticks(&with_mills(scene).steps(first.into_iter().chain([lathe("x", |task| task.model = 2)]).collect()), "x")
     };
     assert_eq!(beside(None), [""; 0]);
-    assert_eq!(beside(Some("short")), [out("\"part2.step\"", "38", "4")]);
+    assert_eq!(beside(Some("short")), [""; 0]);
+    assert_eq!(beside(Some("t-endmill")), [out("\"part2.step\"", "38", "4")]);
 }
 
 /// Past a parting off a profile is refused for that already: what its moves would be
@@ -218,8 +218,7 @@ fn a_step_below_a_profile_with_no_file_is_the_same_file_twice() {
 }
 
 /// What an ordinary list asks: nothing where each step was built in turn. Of a parting off
-/// built by itself the one profile that turned the bar away is asked, once, and none where
-/// nothing hangs on it.
+/// built by itself each profile above it is asked, once, and none where nothing hangs on it.
 #[test]
 fn the_moves_of_a_profile_are_not_made_twice() {
     let asked = |scene: &Scene, ids: &[&str]| {
@@ -235,7 +234,7 @@ fn the_moves_of_a_profile_are_not_made_twice() {
     assert_eq!(asked(&scene, &["x"]), 0);
     // On a bar that no test built before on this thread.
     let mut scene = one(-30.0, list());
-    assert_eq!(asked(&scene, &["x", "x"]), 1);
+    assert_eq!(asked(&scene, &["x", "x"]), 2);
     // The far end held, nothing sticks out.
     scene.p.base.held = Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).p.base.held;
     assert_eq!(asked(&scene, &["x"]), 0);

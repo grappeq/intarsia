@@ -11,14 +11,14 @@ use crate::lathe::tests::shapes::turned;
 use crate::timeline::{timeline_given, Cache};
 use crate::turn::tests::{contour, pocket};
 
-fn stems(scene: &Scene) -> Vec<String> {
+pub(super) fn stems(scene: &Scene) -> Vec<String> {
     of(scene, "x").unwrap().into_iter().filter(|line| line.contains("the stem")).collect()
 }
 
 /// What stands before a square end of a radius of 5 with a mill of 3.175.
-const THICK: &str = "9.6";
+pub(super) const THICK: &str = "9.6";
 
-fn into(name: &str, thick: &str) -> String {
+pub(super) fn into(name: &str, thick: &str) -> String {
     format!("This step cuts into the stem that \"{name}\" above leaves, {thick} mm thick at 20 mm from the bar's end in the chuck: only that stem drives the part. Keep this step clear of it.")
 }
 
@@ -167,15 +167,15 @@ fn of_two_profiles_of_a_part_the_thinnest_stem_is_said() {
     }
 }
 
-/// Of two the one with a file to run is named, and one alone whether it has or not.
+/// Of two the one that counts as cut is named, and none where neither does.
 #[test]
-fn a_stem_with_no_file_to_run_is_named_last() {
+fn a_stem_with_no_file_to_run_is_not_named() {
     let scene = stepped(vec![lathe("thin", |_| ()), with("wide", "wide", |_| ()), hole_of(13.0)], 18.4);
     let file = whole(&scene, "x");
     let below = |not_run: &[usize]| crate::build::below_not_run(&scene.p, 2, &file, &scene.parts, not_run).map(|told| told.warnings.into_iter().filter(|line| line.contains("the stem")).collect::<Vec<_>>());
     assert_eq!(below(&[0]), None);
     assert_eq!(below(&[1]).map(|said| said.iter().map(|line| line.contains("\"thin\" above leaves, 5.3")).collect()), Some(vec![true]));
-    assert_eq!(below(&[0, 1]), None);
+    assert_eq!(below(&[0, 1]), Some(vec![]));
 }
 
 /// Through the list a step above changed is seen by the one below, and its file is the same

@@ -35,7 +35,8 @@ impl Pass<'_> {
         let mut necks: Vec<Asked> = Vec::new();
         for at in 0..index {
             let step = &self.project.steps[at];
-            if step.task.cuts_while_turning() && !self.project.is_suppressed(step) {
+            // Measured on the simulated stock: every neck in that is asked for.
+            if step.task.cuts_while_turning() && self.in_the_stock.contains(&at) {
                 let (file, _) = self.part(at, None, &[]);
                 let neck = file.as_ref().as_ref().ok().and_then(|built| built.means.neck);
                 necks.extend(neck.map(|neck| (Some(step.name.clone()), neck)));
