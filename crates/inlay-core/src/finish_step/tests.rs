@@ -124,8 +124,8 @@ fn what_no_such_step_can_be_is_refused_as_the_file_is_read() {
 }
 
 /// A file of version 29 opens as it was, and is written back the same but
-/// for the version, one with sizes of the 4th axis and one with a pocket
-/// down to the part among them.
+/// for the version and the height nothing reads, one with sizes of the 4th axis
+/// and one with a pocket down to the part among them.
 #[test]
 fn a_file_of_version_29_changes_in_its_number_alone() {
     let to_model = include_str!("../../tests/fixtures/project-v28-to-model.json").replace("\"formatVersion\": 28", "\"formatVersion\": 29");
@@ -136,6 +136,9 @@ fn a_file_of_version_29_changes_in_its_number_alone() {
         assert_eq!(now["formatVersion"], json!(PROJECT_FORMAT_VERSION));
         assert_eq!(migrate(then.clone()).unwrap()["formatVersion"], json!(30));
         (then["formatVersion"], now["formatVersion"]) = (Value::Null, Value::Null);
+        if let Some(axis) = then.pointer_mut("/project/machine/axis").and_then(Value::as_object_mut) {
+            axis.remove("axisBelowTop");
+        }
         assert_eq!(then, now);
     }
 }

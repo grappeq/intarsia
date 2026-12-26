@@ -140,9 +140,7 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
       const a = await kit.app({ turns: false });
       // The machine as this list was made with: its own sizes in place of the defaults, and no jaws.
       // A narrow collet, and all of the bar out of the jaws: the cuts stand clear of the wall at the jaws.
-      const typed = withAxisSize(a.now().project.machine, "axisBelowTop", 81);
-      if (!("machine" in typed)) throw new Error(typed.refused);
-      const swept = withAxisSize(typed.machine, "chuckDiameter", 50);
+      const swept = withAxisSize(a.now().project.machine, "chuckDiameter", 50);
       if (!("machine" in swept)) throw new Error(swept.refused);
       const back = withAxisSize(swept.machine, "backY", -20);
       if (!("machine" in back)) throw new Error(back.refused);

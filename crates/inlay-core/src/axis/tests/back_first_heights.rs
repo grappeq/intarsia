@@ -1,17 +1,17 @@
 //! The heights that hang on the tool going behind the module before a change:
-//! the height of travel is over the bar alone, however wide what holds it is,
-//! and so is what bounds a bit that is put in. That no rapid is then over a
+//! the height of travel is over the bar alone, however wide what holds it is.
+//! That no rapid is then over a
 //! chuck is read from the text, and what the housing over the collet may be
-//! over is asked as before.
+//! over is asked at that height, on the moves over the bar too (`crossings`).
 
 use super::back_first::goes_back;
-use super::holder::one;
+use super::crossings::crossed_at;
 use super::places::{from_x, is_built, name, pocketed, refused, HELD, SIDES};
 use super::run::UP;
 use super::second_chuck::{in_second, FAR};
 use super::*;
 use crate::build::{build, Part};
-use crate::gcode::{interpret_on_axis, AtTop};
+use crate::gcode::interpret_on_axis;
 use crate::stick_out::OnAxis;
 use crate::toolpath::ProgramTool;
 use crate::turn::lies;
@@ -20,25 +20,21 @@ use crate::turn::tests::edges::SIZE;
 /// Half of what each chuck sweeps here: far wider than the bar.
 const WIDE: f64 = 75.0;
 
-/// A pocket at `degrees` between two chucks that sweep 75 from the axis, on a
-/// machine with the holder `top` over it.
-fn between_wide(degrees: f64, region: u32, top: f64) -> Project {
+/// A pocket at `degrees` between two chucks that sweep 75 from the axis.
+fn between_wide(degrees: f64, region: u32) -> Project {
     let mut p = in_second(pocketed(degrees, region, from_x(25.0), false), FAR);
     let axis = p.machine.axis.as_mut().unwrap();
-    (axis.chuck_diameter, axis.far_chuck_diameter, axis.axis_below_top) = (Some(2.0 * WIDE), Some(2.0 * WIDE), Some(top));
+    (axis.chuck_diameter, axis.far_chuck_diameter) = (Some(2.0 * WIDE), Some(2.0 * WIDE));
     p
 }
 
-/// Over a chuck that sweeps 75 the tool travelled at 80, and a machine whose
-/// holder is 70 over the axis was too low to lift any bit so high. It travels at
-/// 28.427 and the file is given; every rapid of it, under the chucks' sweep, is
+/// Beside a chuck that sweeps 75 the tool travels at 28.427 all the same; every rapid of it, under the chucks' sweep, is
 /// off both walls by the tool's half and what is kept.
 #[test]
 fn a_chuck_far_wider_than_the_bar_does_not_raise_the_height_of_travel() {
-    let top = 70.0;
-    assert!(WIDE + 5.0 > top && UP < WIDE);
+    assert!(UP < WIDE);
     for (degrees, region) in SIDES {
-        let p = between_wide(degrees, region, top);
+        let p = between_wide(degrees, region);
         is_built(&p);
         let built = build(&p, "cut", Part::Pocket).unwrap();
         goes_back(&p, &built).unwrap();
@@ -55,25 +51,14 @@ fn a_chuck_far_wider_than_the_bar_does_not_raise_the_height_of_travel() {
     }
 }
 
-/// What bounds a bit put in is the bar: 70 less the 23.427 it sweeps, the 2 kept
-/// and the 3 the file lifts to under the top of Z is 41.57 with a safe height of
-/// 1, where the lift itself leaves 45.57.
-#[test]
-fn a_bit_put_in_is_bounded_by_the_bar_alone() {
-    let (degrees, region) = SIDES[1];
-    let mut p = between_wide(degrees, region, 70.0);
-    p.steps[1].setup = Some(crate::project::Setup { safe_height: 1.0, ..Default::default() });
-    (p.tools[0].flute_length, p.tools[0].length) = (None, None);
-    assert_eq!(one(&build(&p, "cut", Part::Pocket).unwrap().stick_out), (Some(0.0), Some(41.57), true));
-}
-
-/// A housing over the jaws is still kept off them, on rapids alone too, and at
-/// the top of Z, where how far the bit sticks out does not count: 75 and 2 over
-/// the axis, and the housing is 70 - 3 and what it is over the collet's bottom.
+/// A housing over the jaws is still kept off them, on rapids alone too, and on
+/// the moves over the bar to the back and out from there: it is to be 75 and 2
+/// over the axis, and is 28.427, what the bit sticks out and what it is over the
+/// collet's bottom. The bit is 45 long.
 #[test]
 fn the_housing_over_a_wide_chuck_is_still_asked() {
     let (degrees, region) = SIDES[0];
-    let mut p = between_wide(degrees, region, 70.0);
+    let mut p = between_wide(degrees, region);
     over_the_bit(&mut p, 3.0, 9.0, 64.0);
     // The pocket is refused for how low the housing comes with it.
     let why = refused(&p);
@@ -91,14 +76,19 @@ fn the_housing_over_a_wide_chuck_is_still_asked() {
         on != OnAxis::of(&places)
     };
     assert!(asked(&p));
-    let at_top = [AtTop { x: 25.0, tool: 1, line: 3 }];
-    let line = |what: &str| format!("The housing over {} would pass nearer than the 2 mm kept off {what} at the top of Z, on the way to the back or from there.", name(&p));
-    assert_eq!(places(&p).too_near_at_top(&at_top, &tools), [line("the chuck's jaws")]);
-    assert_eq!(places(&p).too_near_at_top(&[AtTop { x: 46.4, ..at_top[0] }], &tools), [line("the second chuck's jaws")]);
-    // A mm further up it passes over; and no wider than the bit it is over none.
-    over_the_bit(&mut p, 3.0, 10.0, 64.0);
-    assert_eq!(places(&p).too_near_at_top(&at_top, &tools), Vec::<String>::new());
+    // Beside what holds it alone, with no other move: 77 - 9 - 28.427 is 39.573.
+    let at = |p: &Project, x: f64| crossed_at(p, size, x, UP);
+    let near = |what: &str| format!("The housing over {} would hit {what}: the bit must stick out at least 47.6 mm, but it is 45 mm long.", name(&p));
+    assert_eq!(at(&p, 25.0).unwrap(), (Some(39.58), Some(45.0)));
+    assert_eq!(at(&p, 46.4).unwrap(), (Some(39.58), Some(45.0)));
+    // 8 lower no bit is long enough, over either chuck.
+    let mut low = p.clone();
+    over_the_bit(&mut low, 3.0, 1.0, 64.0);
+    assert_eq!(at(&low, 25.0).unwrap_err(), [near("the chuck's jaws")]);
+    assert_eq!(at(&low, 46.4).unwrap_err(), [near("the second chuck's jaws")]);
+    // No wider than the bit it is over none.
     over_the_bit(&mut p, 3.0, 1.0, 3.0);
-    assert_eq!(places(&p).too_near_at_top(&at_top, &tools), Vec::<String>::new());
+    // What is left is its cutting edges, 22 long.
+    assert_eq!(at(&p, 25.0).unwrap(), (Some(22.0), Some(45.0)));
     assert!(!asked(&p));
 }

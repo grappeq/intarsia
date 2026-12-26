@@ -7,7 +7,7 @@
 //! moves a file would make there, down to the depth and up again, held to what
 //! a step's file is held to: the walls and the places of what holds the bar
 //! ([`Places`]), the housing over them ([`OnAxis::keep_off`]), the way to the
-//! back at the top of Z, and the range the bit's stick-out is left
+//! back at the height of travel too, and the range the bit's stick-out is left
 //! ([`asked_on_axis`]). The line of a place is the one that check gives
 //! ([`kept_off`]).
 //!
@@ -29,7 +29,7 @@ use serde::Serialize;
 use super::reach_bounds::{cuts, Bound, BoundBy, OverTheBar};
 use super::{far_end, jaws_words, refused, said, swept, Angle, HoleOnBar, InFile, Places};
 use crate::build::{cutting_length, goes_through, kept_off, of_a_cut, of_a_hole, right_through};
-use crate::gcode::{AtTop, Interpreted, Segment};
+use crate::gcode::{Crossing, Interpreted, Segment};
 use crate::project::{Machine, Project};
 use crate::sim::{kept, Shank};
 use crate::stick_out::{asked_on_axis, ceil_to, towards, OnAxis, Side, StickOut};
@@ -61,14 +61,15 @@ pub struct ReachAsk {
 #[serde(rename_all = "camelCase")]
 pub struct Reach {
     /// Why no step is cut on the bar as it is, and why not with the bit seated
-    /// so, in words, one after the other where both are so. Where it is that the
-    /// bar or a chuck would hit the bed or the back is not typed, the stretches
-    /// are there all the same.
+    /// so, in words, one after the other where both are so.
     pub refused: Option<String>,
     /// How deep the axis lies below the top of the bar as it lies, mm.
     pub axis_depth: f64,
     /// How far the bit sticks out here, and the least and the most a file on
-    /// this bar lets it, wherever it cuts, mm. None where that is not known.
+    /// this bar lets it, wherever it cuts, mm: each None where nothing sets it.
+    /// Only the bit's own length sets the most. Where that is not typed and it is
+    /// not asked to stick out some, how far it does is None, and the stretches are
+    /// of a bit that sticks out as far as each cut needs.
     /// Asked to stick out more or less than it can, it is taken, and the
     /// stretches are, as near to that as it can.
     pub stick_out: Option<f64>,
@@ -200,7 +201,7 @@ impl Over<'_> {
         let segment = |(k, pair): (usize, &[[f64; 3]])| Segment { from: pair[0], to: pair[1], rapid: k == 2, feed: 1.0, tool: 1, rpm: 0, line: k as u32 + 1, turns: None };
         Interpreted {
             segments: way.windows(2).enumerate().map(segment).collect(),
-            at_top: [from, to].map(|x| AtTop { x, tool: 1, line: 1 }).to_vec(),
+            crossings: [from, to].map(|x| Crossing { x, z: self.travel, tool: 1, line: 1 }).to_vec(),
             ..Interpreted::default()
         }
     }
@@ -219,46 +220,42 @@ impl Over<'_> {
     /// What keeps a tool from `spot` however deep it cuts, or the range a file
     /// that cuts there lets the bit stick out within and why there is none.
     fn asked(&self, spot: Spot) -> Result<(StickOut, Option<String>), Vec<String>> {
-        let (read, on_axis) = self.kept_off(spot)?;
+        let on_axis = self.kept_off(spot)?;
         let holder = self.off_the_bar(spot).map(|bound| bound.needs).fold(0.0, f64::max);
-        Ok(asked_on_axis(self.machine, &self.tool, &read, self.size[2], Some(holder), &on_axis))
+        Ok(asked_on_axis(self.machine, &self.tool, Some(holder), &on_axis))
     }
 
     /// What bounds a cut at `spot`, and how far the bit must stick out for it.
     fn bounds(&self, spot: Spot) -> Result<(Vec<Bound>, f64), Vec<String>> {
-        let (read, on_axis) = self.kept_off(spot)?;
-        let least = |on_axis: &OnAxis| asked_on_axis(self.machine, &self.tool, &read, self.size[2], None, on_axis).0.least.unwrap_or(0.0);
+        let on_axis = self.kept_off(spot)?;
+        let least = |on_axis: &OnAxis| asked_on_axis(self.machine, &self.tool, None, on_axis).0.least.unwrap_or(0.0);
         // As a file says a length.
         let up = |length: f64| ceil_to(length, 100.0).max(0.0);
-        let of_the_file = |by: BoundBy, needs: f64| Bound { by, needs, by_depth: needs };
         let (alone, beside) = (least(&OnAxis::of(&self.places)), least(&on_axis));
         let mut all: Vec<Bound> = self.off_the_bar(spot).map(|bound| Bound { needs: up(bound.needs), by_depth: up(bound.by_depth), ..bound }).collect();
         // The least a bit alone must stick out is for its cutting edges to be
-        // out of the collet, which it always does, or for the tip to get so low.
-        let edges = [self.tool.tool.flute_length, self.tool.tool.shoulder_length].into_iter().flatten().fold(0.0, f64::max);
-        if alone > up(edges) {
-            all.push(of_the_file(BoundBy::ZTravel, alone));
-        }
+        // out of the collet, which it always does.
         if beside > alone {
-            all.push(of_the_file(BoundBy::Housing, beside));
+            all.push(Bound { by: BoundBy::Housing, needs: beside, by_depth: beside });
         }
         let most = all.iter().map(|bound| bound.needs).fold(beside, f64::max);
         Ok((all, most))
     }
 
-    /// The moves of a cut at `spot` and what they ask of a bit to keep the
+    /// What the moves of a cut at `spot` ask of a bit to keep the
     /// housing off what holds the bar; or what keeps a tool from there however
     /// far it sticks out.
-    fn kept_off(&self, spot: Spot) -> Result<(Interpreted, OnAxis), Vec<String>> {
+    fn kept_off(&self, spot: Spot) -> Result<OnAxis, Vec<String>> {
         let (read, tools) = (self.moves(spot), std::slice::from_ref(&self.tool));
-        let mut near = self.places.too_near(&read.segments, tools);
-        near.extend(self.places.too_near_at_top(&read.at_top, tools));
+        let crossed = self.places.crossed(&read.crossings);
+        let moves = read.segments.iter().chain(&crossed);
+        let near = self.places.too_near(moves.clone(), tools);
         if !near.is_empty() {
             return Err(near);
         }
         let mut on_axis = OnAxis::of(&self.places);
-        on_axis.keep_off(&self.places, &read.segments, tools, self.machine)?;
-        Ok((read, on_axis))
+        on_axis.keep_off(&self.places, moves, tools, self.machine)?;
+        Ok(on_axis)
     }
 
     /// What the step of a cut at `spot` says of how deep it goes, before there is
@@ -293,9 +290,7 @@ impl Over<'_> {
     /// The range a file lets the bit stick out within wherever it cuts, and why
     /// there is none.
     fn seat(&self) -> (StickOut, Option<String>) {
-        let middle = self.size[0] / 2.0;
-        let read = self.moves(Spot { from: middle, to: middle, across: None, depth: -self.travel, through: false });
-        asked_on_axis(self.machine, &self.tool, &read, self.size[2], None, &OnAxis::of(&self.places))
+        asked_on_axis(self.machine, &self.tool, None, &OnAxis::of(&self.places))
     }
 
     /// Where along the bar what is asked may change, from one wall to the other
@@ -379,7 +374,8 @@ pub fn reach(project: &Project, ask: &ReachAsk) -> Option<Reach> {
         }
     };
     let (seat, none) = over.seat();
-    let (least, most) = (seat.least.unwrap_or(0.0), seat.most.unwrap_or(0.0));
+    // With its length not typed nothing bounds how far the bit sticks out.
+    let (least, most) = (seat.least.unwrap_or(0.0), seat.most.unwrap_or(f64::INFINITY));
     (answer.least, answer.most) = (seat.least, seat.most);
     let asked = (ask.stick_out.unwrap_or(most) * 100.0 + 1e-6).floor() / 100.0;
     // As near to what is asked as it can.
@@ -388,12 +384,13 @@ pub fn reach(project: &Project, ask: &ReachAsk) -> Option<Reach> {
     answer.to_the_axis = stretches.iter().filter_map(|one| one.to_the_axis).reduce(f64::max);
     let seated = none.is_none();
     let wrong = none.or_else(|| {
-        (asked > most || asked < least - 1e-9).then(|| format!("\"{}\" cannot stick out {} mm in a file on this bar: from {} to {} mm.", ask.tool.name, said(asked), said(least), said(most)))
+        let range = || if most.is_finite() { format!("from {} to {} mm", said(least), said(most)) } else { format!("{} mm at least", said(least)) };
+        (asked > most || asked < least - 1e-9).then(|| format!("\"{}\" cannot stick out {} mm in a file on this bar: {}.", ask.tool.name, said(asked), range()))
     });
     let lines: Vec<String> = answer.refused.into_iter().chain(wrong).collect();
     answer.refused = (!lines.is_empty()).then(|| lines.join(" "));
     if seated {
-        (answer.stick_out, answer.stretches) = (Some(out), stretches);
+        (answer.stick_out, answer.stretches) = (out.is_finite().then_some(out), stretches);
     }
     Some(answer)
 }
@@ -428,8 +425,8 @@ fn at(project: &Project, ask: &ReachAsk, spot: Spot, hole: Option<&[String]>) ->
     let across = spot.across.map(|[a, b]| [thousandth(a.min(b)), thousandth(a.max(b))]);
     let spot = Spot { from: thousandth(spot.from), to: thousandth(spot.to), across, depth: thousandth(spot.depth), through: spot.through };
     let (asked, read) = (over.asked(spot), over.moves(spot));
-    // In the order a step is asked, which ends at the first that refuses it. The
-    // bar would hit the bed, say: no step is cut, whatever it cuts.
+    // In the order a step is asked, which ends at the first that refuses it: what
+    // refuses every step on the bar is said whatever this one cuts.
     let mut of_step: Vec<String> = refused::of_the_bar(project).into_iter().collect();
     if of_step.is_empty() {
         of_step.extend(hole.into_iter().flatten().cloned());

@@ -72,8 +72,8 @@ fn read(text: &str) -> Interpreted {
 
 #[test]
 fn a_turn_is_a_line_of_its_own_and_said_once() {
-    let text = write_on_axis(&two_tools(), BACK);
-    assert_eq!(text, write_on_axis(&two_tools(), BACK));
+    let text = write_on_axis(&two_tools(), BACK, TRAVEL);
+    assert_eq!(text, write_on_axis(&two_tools(), BACK, TRAVEL));
     let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with('(')).collect();
     let turns: Vec<&str> = lines.iter().filter(|l| l.contains('A')).copied().collect();
     // The second 0 is left out, and the angle is said again after the change.
@@ -81,18 +81,39 @@ fn a_turn_is_a_line_of_its_own_and_said_once() {
     let start = lines.iter().position(|l| *l == "M6 T1").unwrap();
     assert_eq!(
         lines[start - 2..start + 7],
-        ["G53 G0 Z-3.000", "G53 G0 Y-20.000", "M6 T1", "S12000 M3", "G0 A0.000", "G0 X50.000", "G0 Y1.000", "G0 Z38.500", "G1 Z8.000 F300"]
+        ["G53 G0 Z-3.000", "G53 G0 Y-20.000", "M6 T1", "S12000 M3", "G0 A0.000", "G0 X50.000", "G0 Z38.500", "G0 Y1.000", "G1 Z8.000 F300"]
     );
     let again = lines.iter().position(|l| *l == "M6 T2").unwrap();
-    assert_eq!(lines[again - 3..again], ["M5", "G53 G0 Z-3.000", "G53 G0 Y-20.000"]);
-    assert_eq!(lines[again + 2..again + 6], ["G0 A-90.000", "G0 X55.000", "G0 Y1.000", "G0 Z38.500"]);
-    assert_eq!(lines[lines.len() - 5..], ["M5", "G53 G0 Z-3.000", "G53 G0 Y-20.000", "G28", "M30"]);
+    assert_eq!(lines[again - 3..again], ["M5", "G53 G0 Y-20.000", "G53 G0 Z-3.000"]);
+    assert_eq!(lines[again + 2..again + 6], ["G0 A-90.000", "G0 X55.000", "G0 Z38.500", "G0 Y1.000"]);
+    assert_eq!(lines[lines.len() - 5..], ["M5", "G53 G0 Y-20.000", "G53 G0 Z-3.000", "G28", "M30"]);
+}
+
+/// A tool that ends lower than the height of travel, or higher, is taken to it
+/// before it goes back; one that comes out to a lower height goes there from it;
+/// and one that is put in and moves nowhere is lifted and then taken back.
+#[test]
+fn the_bar_is_crossed_at_the_height_of_travel_whatever_the_moves_end_at() {
+    for (low, extra) in [(30.0, "G0 Z38.500\n"), (45.5, "G0 Z38.500\n"), (TRAVEL, "")] {
+        let mut first = cut(50.0);
+        first[1] = Move::Rapid { to: [50.0, 1.0, low] };
+        first[5] = Move::Rapid { to: [59.0, 6.0, low] };
+        let turn = vec![Move::Turn { a: 90.0 }];
+        let moves = [tool(1), turn.clone(), first, vec![Move::SpindleOff], tool(2), turn.clone(), vec![Move::SpindleOff], tool(3), turn, cut(60.0), vec![Move::SpindleOff]];
+        let text = write_on_axis(&program(moves.concat()), BACK, TRAVEL);
+        assert!(text.contains(&format!("G0 X50.000\nG0 Z38.500\nG0 Y1.000\n{}G1 Z8.000", if low == TRAVEL { String::new() } else { format!("G0 Z{low:.3}\n") })), "{text}");
+        assert!(text.contains(&format!("G0 Z{low:.3}\nM5\n{extra}G53 G0 Y-20.000\nG53 G0 Z-3.000\nM6 T2\n")), "{text}");
+        assert!(text.contains("M6 T2\nS12000 M3\nG0 A90.000\nM5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T3\n"), "{text}");
+        assert_eq!(lint_on_axis(&text), Vec::<String>::new());
+        let out = read(&text);
+        assert_eq!(out.crossings.iter().map(|c| (c.x, c.z, c.tool)).collect::<Vec<_>>(), [(50.0, TRAVEL, 1), (59.0, TRAVEL, 1), (60.0, TRAVEL, 3), (69.0, TRAVEL, 3)]);
+    }
 }
 
 #[test]
 fn an_angle_is_written_to_three_places_and_never_as_minus_zero() {
     for (a, line) in [(-0.0004, "G0 A0.000"), (30.0, "G0 A30.000"), (33.33349, "G0 A33.333"), (-7.5, "G0 A-7.500"), (359.9996, "G0 A360.000")] {
-        let text = write_on_axis(&program([tool(1), vec![Move::Turn { a }], cut(50.0), vec![Move::SpindleOff]].concat()), BACK);
+        let text = write_on_axis(&program([tool(1), vec![Move::Turn { a }], cut(50.0), vec![Move::SpindleOff]].concat()), BACK, TRAVEL);
         assert!(text.lines().any(|l| l == line), "{a}: {text}");
         assert_eq!(lint_on_axis(&text), Vec::<String>::new());
         assert_eq!(read(&text).turns.len(), 1);
@@ -115,7 +136,7 @@ fn the_feed_is_said_again_after_a_turn() {
         ],
     ]
     .concat();
-    let text = write_on_axis(&program(moves), BACK);
+    let text = write_on_axis(&program(moves), BACK, TRAVEL);
     assert!(text.contains("G0 A45.000\nG1 X80.000 Y5.000 F300\n"), "{text}");
     read(&text);
 }
@@ -124,7 +145,7 @@ fn the_feed_is_said_again_after_a_turn() {
 fn a_file_on_the_axis_has_no_g54_and_one_on_the_bed_keeps_it() {
     let on_axis = two_tools();
     assert!(on_axis.on_axis());
-    let text = write_on_axis(&on_axis, BACK);
+    let text = write_on_axis(&on_axis, BACK, TRAVEL);
     assert!(!text.contains("G54") && !text.contains("G92"));
     assert!(text.lines().all(|l| l.len() <= MAX_LINE_LENGTH));
     assert_eq!(lint_on_axis(&text), Vec::<String>::new());
@@ -163,7 +184,7 @@ fn a_turn_moves_nothing_and_no_curve_or_cut_is_joined_across_it() {
 
 #[test]
 fn the_reader_gives_each_angle_with_its_place_and_its_line() {
-    let text = write_on_axis(&two_tools(), BACK);
+    let text = write_on_axis(&two_tools(), BACK, TRAVEL);
     let out = read(&text);
     let said: Vec<(f64, u32)> = out.turns.iter().map(|t| (t.a, t.tool)).collect();
     assert_eq!(said, [(0.0, 1), (90.0, 1), (-90.0, 1), (-90.0, 2)]);
@@ -177,8 +198,8 @@ fn the_reader_gives_each_angle_with_its_place_and_its_line() {
         let last = out.turns.iter().rev().find(|t| t.line < s.line).unwrap();
         assert_eq!(out.angle_at(i), Some(last.a));
     }
-    // The way out from the back is no segment: the tool comes down from the
-    // height the file said, over the place it was taken to.
+    // The way out from the back is no segment: the tool goes down from the
+    // height it came out at, over the place it was taken to.
     assert_eq!((out.segments[0].from, out.segments[0].to), ([50.0, 1.0, TRAVEL], [50.0, 1.0, 8.0]));
     assert!(out.segments.iter().all(|s| s.from[2] <= TRAVEL && s.to[2] <= TRAVEL));
     // The arc is in pieces, and the angle holds for each.
@@ -188,7 +209,7 @@ fn the_reader_gives_each_angle_with_its_place_and_its_line() {
 /// The height of travel is a Z of the file, whatever origin it is read with.
 #[test]
 fn a_file_reads_the_same_from_another_origin() {
-    let text = write_on_axis(&two_tools(), BACK);
+    let text = write_on_axis(&two_tools(), BACK, TRAVEL);
     let (here, there) = (read(&text), interpret_on_axis(&text, [-44.0, 20.0, -10.0], TRAVEL).unwrap());
     assert_eq!(here.turns, there.turns);
     assert_eq!(here.segments.len(), there.segments.len());
@@ -198,9 +219,9 @@ fn a_file_reads_the_same_from_another_origin() {
 }
 
 const HEAD: &str = "G90 G94\nG17\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nS12000 M3\n";
-const TAIL: &str = "G0 Z38.500\nM5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nG28\nM30\n";
-/// The way out from the back, and down to the height of travel.
-const OUT: &str = "G0 X50.000\nG0 Y1.000\nG0 Z38.500\n";
+const TAIL: &str = "G0 Z38.500\nM5\nG53 G0 Y-20.000\nG53 G0 Z-3.000\nG28\nM30\n";
+/// Along the back, down there to the height of travel, and out.
+const OUT: &str = "G0 X50.000\nG0 Z38.500\nG0 Y1.000\n";
 
 fn refused(body: &str) -> (u32, String) {
     let text = format!("{HEAD}{body}{TAIL}");
@@ -254,7 +275,7 @@ fn a_turn_below_the_height_of_travel_is_refused() {
 #[test]
 fn a_turn_is_made_at_the_back_or_up_among_the_cuts() {
     let on_the_way = "on the way to the back or out from it";
-    for body in ["G0 X50.000\nG0 A0.000\n", "G0 X50.000\nG0 Y1.000\nG0 A0.000\n"] {
+    for body in ["G0 X50.000\nG0 A0.000\n", "G0 X50.000\nG0 Z38.500\nG0 A0.000\n"] {
         let (_, message) = refused(body);
         assert!(message.contains(on_the_way), "{message}");
     }
@@ -262,7 +283,7 @@ fn a_turn_is_made_at_the_back_or_up_among_the_cuts() {
     assert_eq!(read(&format!("{HEAD}{OUT}G0 A0.000\n{TAIL}")).turns.len(), 1);
 
     // The second tool's, and none once the tool is lifted, or at the end.
-    let back = "M5\nG53 G0 Z-3.000\nG53 G0 Y-20.000\n";
+    let back = "M5\nG53 G0 Y-20.000\nG53 G0 Z-3.000\n";
     let first = format!("G0 A0.000\n{OUT}{back}M6 T2\nS9000 M3\n");
     let out = read(&format!("{HEAD}{first}G0 A90.000\n{OUT}{TAIL}"));
     assert_eq!(out.turns[1], Turned { a: 90.0, before: 0, tool: 2, line: 17 });
@@ -302,7 +323,7 @@ fn a_file_on_the_bed_with_an_a_is_refused_as_it_was() {
 
 #[test]
 fn the_lint_holds_what_a_file_on_the_axis_may_say() {
-    let text = write_on_axis(&two_tools(), BACK);
+    let text = write_on_axis(&two_tools(), BACK, TRAVEL);
     assert_eq!(lint_on_axis(&text), Vec::<String>::new());
     let found = |text: &str, words: &str| {
         let problems = lint_on_axis(text);
@@ -351,7 +372,7 @@ fn the_time_of_the_turns_is_how_far_each_goes_at_the_speed_of_a() {
     assert!((turns(&["33.300"]).turn_minutes(1000.0, None) - 0.0333).abs() < 1e-12);
 
     // By the tool in, and beside the time of the moves, which holds no turn.
-    let out = read(&write_on_axis(&two_tools(), BACK));
+    let out = read(&write_on_axis(&two_tools(), BACK, TRAVEL));
     assert!((out.turn_minutes(1800.0, Some(1)) - 270.0 / 1800.0).abs() < 1e-12);
     assert_eq!(out.turn_minutes(1800.0, Some(2)), 0.0);
     let still = Interpreted { turns: Vec::new(), ..out.clone() };

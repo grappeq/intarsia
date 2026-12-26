@@ -9,7 +9,7 @@ use crate::project::tests::*;
 use crate::project::{project_from_file_json, project_to_file_json, PROJECT_FORMAT_VERSION};
 use crate::turn::{lies, Face, Lie};
 
-/// A bar on the axis, on the tailstock, cut at four angles, with two of the
+/// A bar on the axis, on the tailstock, cut at four angles, with one of the
 /// module's sizes typed: what the version 25 fixture holds.
 pub(crate) fn sample_on_the_axis() -> Project {
     let mut p = bar(vec![
@@ -22,13 +22,14 @@ pub(crate) fn sample_on_the_axis() -> Project {
         to("t-0", 0.0),
     ]);
     p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), tailstock: true, ..Bar::default() });
-    p.machine.axis = Some(MachineAxis { jaws_face: Some(43.5), axis_below_top: Some(81.0), ..MachineAxis::default() });
+    p.machine.axis = Some(MachineAxis { jaws_face: Some(43.5), ..MachineAxis::default() });
     p.validate().unwrap();
     p
 }
 
 /// Version 25 holds a bar on the 4th axis. The fixtures load as the samples
-/// and are written back as they were but for the version; a version 24 file
+/// and are written back as they were but for the version and the height that
+/// nothing reads; a version 24 file
 /// becomes the same.
 #[test]
 fn version_25_fixtures_load_and_are_what_version_24_becomes() {
@@ -64,7 +65,7 @@ fn version_25_fixtures_load_and_are_what_version_24_becomes() {
         let project = project_from_file_json(v25).unwrap();
         assert_eq!(project, sample);
         let now = v25.replace("\"formatVersion\": 25", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
-        assert_eq!(project_to_file_json(&project).trim(), now.trim());
+        assert_eq!(project_to_file_json(&project).trim(), without_the_height(&now).trim());
         if let Some(v24) = v24 {
             // A version 24 file is of a stock on the bed, and reads as it is.
             let old = project_from_file_json(v24).unwrap();

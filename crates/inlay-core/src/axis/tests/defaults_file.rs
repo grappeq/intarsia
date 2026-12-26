@@ -42,7 +42,8 @@ fn as_now(v29: &str) -> String {
     v29.replace("\"formatVersion\": 29", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"))
 }
 
-/// The fixtures say no sweep and no jaws: but for the version each is as it was.
+/// The fixtures say no sweep and no jaws: but for the version, and the height
+/// nothing reads, each is as it was.
 #[test]
 fn version_28_fixtures_become_the_same_but_for_the_version() {
     macro_rules! all {
@@ -52,7 +53,7 @@ fn version_28_fixtures_become_the_same_but_for_the_version() {
         let v29 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 29");
         assert_ne!(v28, v29);
         let project = project_from_file_json(v28).unwrap();
-        assert_eq!(project_to_file_json(&project).trim(), as_now(&v29).trim());
+        assert_eq!(project_to_file_json(&project).trim(), without_the_height(&as_now(&v29)).trim());
         assert_eq!(project_from_file_json(&v29).unwrap(), project);
     }
 }
@@ -64,11 +65,11 @@ fn the_fixture_of_a_chucks_sweep_is_kept_to_its_numbers() {
     let v28 = include_str!("../../../tests/fixtures/project-v28-swept.json");
     let v29 = include_str!("../../../tests/fixtures/project-v29-swept.json");
     let project = project_from_file_json(v28).unwrap();
-    assert_eq!(project_to_file_json(&project).trim(), as_now(v29).trim());
+    assert_eq!(project_to_file_json(&project).trim(), without_the_height(&as_now(v29)).trim());
     assert_eq!(project_from_file_json(v29).unwrap(), project);
     let axis: Value = serde_json::from_str::<Value>(v28).unwrap()["project"]["machine"]["axis"].clone();
     assert_eq!(axis, json!({ "axisBelowTop": 81.0, "backY": -20.0, "chuckDiameter": 66.0 }));
-    assert_eq!(axis_of(&project), json!({ "axisBelowTop": 81.0, "backY": -20.0, "chuckDiameter": 66.0, "jaws": "none", "jawsFace": 44.0, "tailstockDiameter": 70.0 }));
+    assert_eq!(axis_of(&project), json!({ "backY": -20.0, "chuckDiameter": 66.0, "jaws": "none", "jawsFace": 44.0, "tailstockDiameter": 70.0 }));
 }
 
 /// A file that built before builds the very same G-code: X0 44 before the jaws'
@@ -124,9 +125,9 @@ fn a_file_that_cut_nothing_takes_the_defaults() {
     let mut p = on_the_axis();
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.jaws, axis.chuck_diameter, axis.jaws_face, axis.tailstock_diameter) = (None, None, None, None);
-    let old = at_28(&p, |axis| assert_eq!(axis, &json!({ "axisBelowTop": 120.0, "backY": -20.0 })));
+    let old = at_28(&p, |axis| assert_eq!(axis, &json!({ "backY": -20.0 })));
     let read = project_from_file_json(&old).unwrap();
-    assert_eq!(axis_of(&read), json!({ "axisBelowTop": 120.0, "backY": -20.0 }));
+    assert_eq!(axis_of(&read), json!({ "backY": -20.0 }));
     assert_eq!(module_of(&read).jaws, Some(Jaws::AIR));
     assert_eq!(refusals(&read, 1), Vec::<String>::new());
     build(&read, "cut", Part::Pocket).unwrap();

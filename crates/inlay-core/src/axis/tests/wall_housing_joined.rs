@@ -30,7 +30,7 @@ fn all(long: f64, second: bool) -> Project {
 fn a_joined_file_asks_what_the_side_asks_that_has_the_housing_lowest() {
     for (second, alone, most) in [(false, [20.99, 11.99, 0.0, 15.99], 20.99), (true, [20.99, 11.99, 22.99, 15.99], 22.99)] {
         let p = all(60.0, second);
-        let own = IDS.map(|id| one(&build(&p, id, Part::Pocket).unwrap().stick_out).0.unwrap());
+        let own = IDS.map(|id| one(&build(&p, id, Part::Pocket).unwrap().stick_out).0.unwrap_or(0.0));
         assert_eq!(own, alone, "{second}");
         let t = timeline(&p).unwrap();
         assert!(t.files.len() == 1 && t.files[0].complete && t.files[0].errors.is_empty() && t.files[0].problems.is_empty(), "{:?}", t.files[0].errors);

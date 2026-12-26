@@ -202,32 +202,10 @@ export function SpindlePicture() {
   );
 }
 
-/** From the collet's flat bottom down to the axis, and the back seen from above. */
-export function HeightPictures() {
+/** The back seen from above. */
+export function BackPicture() {
   return (
     <div className="axis-duo">
-      <figure className="axis-pic">
-        <Frame box="0 0 160 176" label="Measured from the collet's flat bottom down to the axis, with Z fully up">
-          <rect className="housing" x="40" y="8" width="80" height="44" rx="3" />
-          <path className="collet" d="M64 52h32l-4 22H68z" />
-          <rect className="collet" x="77" y="74" width="6" height="26" />
-          <line x1="30" y1="74" x2="140" y2="74" className="ext" />
-          <circle className="body" cx="80" cy="140" r="24" />
-          <circle className="bar" cx="80" cy="140" r="10" />
-          <line x1="22" y1="140" x2="150" y2="140" className="axis" />
-          <Dim x0={136} y0={74} x1={136} y1={140} />
-          <text className="sm" x="4" y="70">
-            collet
-          </text>
-          <text className="sm" x="4" y="170">
-            axis
-          </text>
-          <text className="sm" x="4" y="20">
-            Z up
-          </text>
-        </Frame>
-        <figcaption>Axis below the collet.</figcaption>
-      </figure>
       <figure className="axis-pic">
         <Frame box="0 0 160 176" label="The machine from above: the back is a line across the bed behind the module, counted from the machine's back">
           <rect className="bed" x="10" y="18" width="140" height="140" rx="3" />

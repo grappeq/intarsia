@@ -133,8 +133,7 @@ fn a_large_bars_coarser_cell_is_counted() {
         let design = p.design.as_mut().unwrap();
         (design.width, p.setup.finish_allowance) = (239.0, 0.0);
         (design.height, p.base.thickness) = (160.0, 16.02);
-        let axis = p.machine.axis.as_mut().unwrap();
-        (axis.longest_bar, axis.axis_below_top) = (Some(260.0), Some(160.0));
+        p.machine.axis.as_mut().unwrap().longest_bar = Some(260.0);
         p.validate().unwrap();
         assert!(crate::against::Grid::of(&p).unwrap().cell > 0.13);
         let got = at_a_spot(&p, &ask(&p, 0.0), Spot { from: AT[0], to: AT[1], across: Some([22.0, 24.0]), depth: 7.0, through: false }).unwrap();

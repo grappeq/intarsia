@@ -135,21 +135,3 @@ fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
     // A bit with 8 to give is long enough here.
     least(&timeline(&lowered(18.0)).unwrap());
 }
-
-/// With Z fully down the holder is 180 - 130 = 50 over the axis, and the tip
-/// 15.944 over it: 34.06 of the bit, not the 43.99 of a cut 2 below the face
-/// as it first lay.
-#[test]
-fn how_far_down_a_facing_at_a_slant_reaches_is_reckoned_from_the_bar_as_it_stands() {
-    let mut p = in_a_holder(vec![to("t30", 30.0), facing("f", 2.0)], 60.0);
-    p.machine.axis.as_mut().unwrap().axis_below_top = Some(180.0);
-    p.machine.travel_z = 130.0;
-    let asked = least(&timeline(&p).unwrap());
-    assert!((asked - 34.06).abs() < 0.011, "{asked}");
-    // A bit too short to reach it gives no file.
-    p.tools[0].length = Some(44.0);
-    let t = timeline(&p).unwrap();
-    let why = build(&p, "f", Part::Pocket).unwrap_err();
-    assert!(why[0].contains("to reach 2 mm below the top of the bar: at the bottom of the Carvera Air's Z travel it must stick out 34.1 mm, but it is 44 mm long"), "{why:?}");
-    assert!(t.steps[1].errors == why && t.files[0].built.is_none());
-}

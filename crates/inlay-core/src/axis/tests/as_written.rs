@@ -104,7 +104,7 @@ pub(super) fn travel(across: f64, safe: f64) -> f64 {
 /// Every fault it is there to find is found.
 #[test]
 fn a_file_whose_a_is_wrong_is_found() {
-    let good = "(A9)\nM6 T1\nS1 M3\nG0 A90.000\nG0 X1.000\nG0 Y1.000\nG0 Z30.000\nG1 Z1.000 F10\nG0 Z30.000\nM5\nG28\n";
+    let good = "(A9)\nM6 T1\nS1 M3\nG0 A90.000\nG0 X1.000\nG0 Z30.000\nG0 Y1.000\nG1 Z1.000 F10\nG0 Z30.000\nM5\nG28\n";
     assert_eq!(asked(good, &[90.0], 30.0), Ok(()));
     for (from, to) in [
         ("G0 A90.000\n", ""),

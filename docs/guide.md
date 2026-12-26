@@ -300,13 +300,14 @@ programs: this app has no such toolpath and does not cut with its rows. A profil
 matters in one place: it says which operations start a bit on it (see
 [Make an inlay](#3-make-an-inlay)), so "Face finish" is where a facing's bit starts.
 
-**Machine** holds the limits every file is checked against. They start as those of the
+**Machine** holds the limits files are checked against. They start as those of the
 Carvera Air; "Fill in for" sets them for the Carvera.
 
 - **Travel** in X and Y: a file whose moves span more is refused. **Z** is how far the
   tool can move up and down, 130 mm to start with, the Carvera Air's.
 - **Collet over the bed**: from the bed up to the collet's underside with Z fully up.
-  Empty to start with; until it is set, files are not checked against the travel in Z.
+  Empty to start with. Only files on the bed are checked against the travel in Z, and only
+  once this is set.
 - **Collet**: its **Size** (**Collet width** and **Collet height**), the **Housing width** of
   what is above it (under **Housing above it**; it needs the collet's height; empty: as wide
   as the collet, on the bed, and the Carvera Air's housing on the 4th axis), and **Grips at least**, the least
@@ -1899,8 +1900,9 @@ bits; it starts as the first tool of the step last open, else none, and a bit ch
 drawing among a step's own is chosen here too. The picture then shades, from the
 top of the bar down, how deep that bit cuts along the bar, with a number on each stretch, mm, and
 **no cut** where no tool goes. The line under it says the depth in the middle and beside the jaws,
-and how far the bit must stick out to reach the axis everywhere. The depths are counted with the bit
-as far out as a file on this bar lets it (the line says how far), over the bar as no step has cut it.
+and how far the bit must stick out to reach the axis everywhere. With the bit's length typed, the
+depths are counted with the bit as far out as a file on this bar lets it (the line says how far);
+without it, as far out as each cut needs. They are of the bar as no step has cut it.
 The line also says where the cutting edges are what ends a depth, or that their length is not typed.
 It begins with the step and the angle of the bar it is counted for. A rectangular bar is drawn as it
 lies at that angle while a reach is shown.
@@ -1914,8 +1916,8 @@ pick. A bar too long for the module is refused, and so is the switch while the l
 holds a turn of the other kind: turns are never converted. A bar that sweeps more than 92 mm as
 it turns (a round bar's diameter, a rectangular bar's diagonal) is built, and each step that cuts
 warns of it: go on at your own measure. A new project's page is 150 mm deep, so set it to the
-bar's own. A bar too tall to pass under the spindle is refused, and so is a bar, or a chuck,
-that would hit the bed as it turns, where the collet's height over the bed and over the axis are both typed. The
+bar's own. Nothing asks whether the bar or a chuck's jaws clear the bed as they turn, nor whether
+the bar fits under the spindle: see it as you set the jaws and turn the bar by hand. The
 list and a turn's panel say a round bar's size as how long it is and how far across: "200 long,
 50 across".
 
@@ -1963,7 +1965,7 @@ it lies where the step stands, as a plain block: a round bar is not drawn round 
 slant the block is the box round the bar.
 
 **The machine's sizes.** Settings, **Machine**, **4th axis** holds them in four groups, with the
-limits and the A axis folded under them. All but one have a default, the Carvera Air's: the jaws'
+limits and the A axis folded under them. They have defaults, the Carvera Air's: the jaws'
 steps, how far their tips stand from X0 (39.4 mm), the tailstock's body (47 mm), the back (-21) and
 the collet on the axis (16 mm wide, 20 mm high) as measured on one machine and marked so, the
 longest and widest bar and A's rate the maker's. Confirm them on yours.
@@ -1977,13 +1979,11 @@ longest and widest bar and A's rate the maker's. Confirm them on yours.
 - **The spindle**: **Collet, across** and **Collet's bottom below the housing** (the same two sizes
   as under **Collet**), and the **Housing, from the tool's middle** to the left and to the right,
   seen from the front.
-- **Heights and the back**.
+- **The back**.
 
-No step is cut on the axis until the first of these is typed: it has no default.
+No height of the axis is typed: the Controller's Z probe on the module puts Z0 on the axis, and
+the machine measures each tool.
 
-- **Axis below the collet, Z fully up**: from the axis up to the collet's flat bottom, where the
-  tool comes out. Probe Z on the module, raise Z to its end and read it. Add how far the tool in
-  the collet sticks out.
 - **The back: Y behind the module**: the machine's own Y behind the module, as the Controller shows
   it, 0 or less. Move the spindle behind the module and read it.
 - **Collet, across**: how wide the collet is.
@@ -2025,9 +2025,16 @@ the step gives no file. A free end has no wall. The machine itself checks none o
 **A facing of all of the bar** stops short of each wall, and the step says how much is left
 there. A bar with too little free length for a pass gives no file.
 
-**The way to the back.** Before each change of tool, the first too, and before its end, the file
-takes the tool up and straight back behind the module. After a change the bar is turned with the
-tool at the back. The tool then goes along the back, out over the bar and down.
+**The way to the back.** Before each change of tool and before its end, the file takes the tool
+straight back behind the module at the height of travel, and lifts it there. Before the first tool
+it lifts first, then goes back. After a change the bar is turned with the tool at the back. The
+tool then goes along the back, down to the height of travel, and only then out over the bar.
+
+A bit seated so far out that it cannot be lifted to a Z of the file, or so short that it cannot
+get down to one, is stopped by the machine's own limit alone. The community firmware's limit
+on Z is off on the Carvera Air as shipped, as read in its
+code: switch **Soft Limits** on in the Controller. Not tried on the machine: that the limit stops
+such a bit, this order, and what stands behind the module at the height of travel.
 
 **The file.** A file of a bar on the axis is saved as one of the bed is: from the step's card,
 from Export, and joined from picked steps. Two try files have run on a Carvera Air with firmware
@@ -2044,6 +2051,7 @@ step makes one yet.
 Under the file stands what is to be done before a run:
 
 - Tick the Z probe in the Controller.
+- Switch on Soft Limits in the Controller.
 - Set the origin for the 4th axis with 0 and 0 typed.
 - Clear any levelling.
 - Set A0 with the bar as it first lay, a rectangular one with the face first up level. Leave it, for a file that does not begin at the first cut.
@@ -2366,7 +2374,7 @@ simulation's grid, for which the app keeps the collet one cell further off.
   cuts, which may not meet material. That is said once for a tool in a file, at the
   first line it meets material. It does not see a shank whose tool has neither a
   shoulder nor a flute length in the tool list, nor a rub of less than 0.05 mm. It keeps
-  the collet off the stock and checks the machine's Z travel once the collet's
+  the collet off the stock, and checks a file on the bed against the machine's Z travel once the collet's
   numbers are set under Settings, Machine; it does not know clamps, or anything under
   the stock, such as a spoilboard.
 - It does not pack inserts to save material.

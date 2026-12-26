@@ -1,7 +1,7 @@
 //! What is refused of the 4th axis, in words: of a project as it is read
 //! ([`validate`]), and of a step where it stands ([`refusal`]).
 
-use super::{far_end, jaws_words, module_of, over_bed, said, BarShape};
+use super::{far_end, jaws_words, module_of, said, BarShape};
 use crate::project::{Project, Task};
 use crate::turn::Turn;
 
@@ -33,10 +33,6 @@ pub const FINISH: &str = "Waits: a bar on the 4th axis is not finished with a ba
 /// What refuses a file measured from a locator hole on the axis.
 pub const MEASURED: &str = "This side's files are measured from a locator hole, and the stock is a bar on the 4th axis: files there are measured from the axis alone.";
 
-/// What refuses a step that cuts on the axis where how far the axis lies
-/// below the holder is not typed.
-pub const AXIS_BELOW_TOP: &str = "How far the 4th axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, is not known: measure it and type it in the machine's settings. No step is cut on the axis without it.";
-
 /// What refuses a step that cuts on the axis where how much of the bar is in
 /// the chuck is not said: where a cut lies along the machine hangs on it.
 pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and it has no default: say how far the bar sticks out of the jaws. No step is cut on the axis without it.";
@@ -44,14 +40,12 @@ pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and
 /// What keeps step `index` from being done as the stock is held, in words:
 /// a turn of the kind the stock does not take, a step under one, and on the
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, finishing to
-/// the model, and any step that cuts while how far the axis lies below the collet is missing, or
-/// how much of the bar is in the chuck, or where what holds its
-/// far end is not said, contradicts itself or is a second chuck the bar is not
-/// in ([`far_end::unsaid`]), where how its chucks' jaws reach is not said
-/// ([`jaws_words::unsaid`]), or where
-/// the bar or a chuck would hit the bed as it turns ([`over_bed`]): the first
-/// of these alone, in this order. None
-/// for every step of a project on the bed with no turn to an angle.
+/// the model, and any step that cuts while how much of the bar is in the chuck
+/// is not said, or where what holds its far end is not said, contradicts itself
+/// or is a second chuck the bar is not in ([`far_end::unsaid`]), or where how
+/// its chucks' jaws reach is not said ([`jaws_words::unsaid`]): the first of
+/// these alone, in this order. None for every step of a project on the bed with
+/// no turn to an angle.
 pub fn refusal(project: &Project, index: usize) -> Option<String> {
     let step = project.steps.get(index)?;
     let on_axis = project.base.held.on_axis();
@@ -90,14 +84,9 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
 /// the axis, in words, whatever it cuts: the first alone of what [`refusal`]
 /// says of the module, the machine and how the bar is held.
 pub(super) fn of_the_bar(project: &Project) -> Option<String> {
-    let module = module_of(project);
-    let missing = {
-        let in_chuck = project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none());
-        let height = module.axis_below_top.is_none().then_some(AXIS_BELOW_TOP);
-        height.or(in_chuck.then_some(IN_CHUCK))
-    };
-    let why = missing.map(str::to_string);
-    why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project)).or_else(|| over_bed::hits_the_bed(project))
+    let in_chuck = project.base.held.bar().is_some_and(|bar| bar.in_chuck.is_none());
+    let why = in_chuck.then(|| IN_CHUCK.to_string());
+    why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project))
 }
 
 /// What a project cannot hold of the 4th axis, refused as it is read: the

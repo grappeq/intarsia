@@ -73,7 +73,7 @@ fn a_pass_nearer_than_a_small_clearance_says_how_near() {
 #[test]
 fn the_housing_is_kept_off_the_tailstock_at_any_clearance() {
     for (clearance, least) in [(2.0, 30.99), (0.01, 29.0), (0.002, 29.0), (0.001, 29.0), (0.0005, 29.0), (1e-5, 28.99)] {
-        let p = |length: f64| keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length, 120.0), clearance);
+        let p = |length: f64| keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length), clearance);
         assert_eq!(one(&build(&p(60.0), "cut", Part::Pocket).unwrap().stick_out), (Some(least), Some(50.0), true), "{clearance}");
         let [why] = refused(&p(38.0)).try_into().unwrap();
         assert!(why.starts_with(&format!("The housing over {} would hit the tailstock: ", name(&p(38.0)))), "{clearance}: {why}");
@@ -96,7 +96,7 @@ fn a_small_clearance_is_said_as_it_is() {
 #[test]
 fn a_small_clearance_is_said_of_the_housing_as_it_is() {
     for (clearance, length) in [(0.015, 39.0), (0.002, 38.996)] {
-        let p = keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length, 120.0), clearance);
+        let p = keeping(bit(pocketed(0.0, DRAWN, over_the_middle(0.0, up_to_x(SIZE[0] - 3.0)), true), length), clearance);
         let least = if clearance > 0.01 { "29.1" } else { "29" };
         assert_eq!(
             refused(&p),

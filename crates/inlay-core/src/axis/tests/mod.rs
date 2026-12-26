@@ -11,6 +11,7 @@ mod air;
 mod as_written;
 pub(super) mod back_first;
 mod back_first_heights;
+mod crossings;
 mod back_first_read;
 mod clearance;
 mod collet;
@@ -28,7 +29,6 @@ mod housing_sides;
 mod in_the_jaws;
 mod in_the_jaws_shank;
 mod jaw_steps;
-mod jaws_bed;
 mod jaws_file;
 mod jaws_housing;
 mod jaws_in;
@@ -43,10 +43,9 @@ mod lock;
 mod module;
 mod near_a_place;
 mod no_a;
+mod no_height;
 pub(crate) mod no_walls;
 mod other_steps;
-mod over_bed;
-mod over_bed_chucks;
 mod part_way;
 mod past_machine;
 mod places;
@@ -119,28 +118,32 @@ fn bar(steps: Vec<Step>) -> Project {
     p
 }
 
-/// The module of these tests, the axis `below` the collet with Z fully up. Its
+/// The text of an older file as it is written now but for its version: without
+/// `axisBelowTop`, which nothing reads any more.
+pub(crate) fn without_the_height(file: &str) -> String {
+    file.lines().filter(|line| !line.trim_start().starts_with("\"axisBelowTop\"")).map(|line| format!("{line}\n")).collect()
+}
+
+/// The module of these tests. Its
 /// sizes are typed and made up, so that none of them is a default's: its chuck
 /// has no jaws and sweeps 50.
-pub(crate) fn typed(below: f64) -> MachineAxis {
+pub(crate) fn typed() -> MachineAxis {
     MachineAxis {
         jaws_face: Some(44.0),
         chuck_diameter: Some(50.0),
         tailstock_diameter: Some(70.0),
         jaws: Some(SaidJaws::None),
-        axis_below_top: Some(below),
         back_y: Some(-20.0),
         ..MachineAxis::default()
     }
 }
 
 /// `p` with the module of these tests ([`typed`]) and with sizes of what stands
-/// over a bit. The axis is far enough down for the bits of these tests to be
-/// lifted over the tailstock and the largest bar, and the collet is no wider
-/// than they are, so that on bars this short it is the bit that comes first to
+/// over a bit. The collet is no wider
+/// than the bits of these tests are, so that on bars this short it is the bit that comes first to
 /// a wall. Nor is the housing, which so is over nothing the bit is not over.
 fn sized(mut p: Project) -> Project {
-    p.machine.axis = Some(typed(120.0));
+    p.machine.axis = Some(typed());
     over_the_bit(&mut p, 3.0, 20.0, 3.0);
     p
 }

@@ -9,11 +9,14 @@ use crate::project::FacingStop;
 use crate::turn::tests::{pocket, step};
 use crate::turn::{as_it_lies, FileSide, Turn};
 
-/// `p` with its stock a bar on the axis, 2 mm of it in the chuck.
+/// `p` with its stock a bar on the axis, 2 mm of it in the chuck, and every bit
+/// 60 long, so that how far it sticks out is always said.
 fn on_axis(mut p: Project) -> Project {
     p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
-    p.machine.axis = Some(crate::axis::tests::typed(120.0));
+    p.machine.axis = Some(crate::axis::tests::typed());
     (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
+    p.machine.min_grip = Some(10.0);
+    p.tools.iter_mut().for_each(|tool| tool.length = Some(60.0));
     p
 }
 
@@ -51,7 +54,7 @@ fn a_cut_through_a_bar_says_it_comes_out_into_air_and_asks_for_no_spoilboard() {
         ("drill of a model's hole", of_a_model),
     ] {
         // How far the bits stick out is not the same: on the axis the holder
-        // keeps off the chuck too, and it is always said.
+        // keeps off the chuck too, and how long they are is known.
         bed.machine.holder_diameter = Some(3.0);
         let axis = on_axis(bed.clone());
         let said = |p: &Project| build(p, "j", Part::Pocket).unwrap_or_else(|e| panic!("{what}: {e:?}")).before;
@@ -61,8 +64,8 @@ fn a_cut_through_a_bar_says_it_comes_out_into_air_and_asks_for_no_spoilboard() {
         assert!(!on_bed.iter().any(|line| line == INTO_AIR), "{what}: {on_bed:?}");
         let into_air = INTO_AIR.to_string();
         let rest: Vec<&String> = on_bed.iter().filter(|line| !stick_out(line)).map(|line| if line.starts_with(SPOILBOARD) { &into_air } else { line }).collect();
-        assert_eq!(on_the_axis[..6], crate::axis::BEFORE_RUN, "{what}");
-        assert_eq!(on_the_axis[6..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
+        assert_eq!(on_the_axis[..7], crate::axis::BEFORE_RUN, "{what}");
+        assert_eq!(on_the_axis[7..].iter().filter(|line| !stick_out(line)).collect::<Vec<_>>(), rest, "{what}");
         assert_eq!(on_the_axis.iter().filter(stick_out).count(), 1, "{what}: {on_the_axis:?}");
         let joined = build_combined(&axis, &["j".to_string()]).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert!(!joined.before.iter().chain(&on_the_axis).any(|line| line.contains("spoilboard")), "{what}: {:?}", joined.before);
@@ -111,9 +114,9 @@ fn a_facing_above_the_surface_turns_the_bar_at_the_height_it_travels_at() {
     let p = on_axis(p);
     p.validate().unwrap();
     assert_eq!(InFile::of(&p).unwrap().unwrap().travel(5.0), 25.397);
-    // The highest the file goes.
+    // The highest the file goes, which is where it crosses over the bar.
     let highest = |built: &Built| {
-        let read = crate::gcode::interpret_on_axis(&built.gcode, [0.0; 3], 0.0).unwrap();
+        let read = crate::gcode::interpret_on_axis(&built.gcode, [0.0; 3], 37.897).unwrap();
         read.segments.iter().map(|s| s.to[2]).fold(0.0, f64::max)
     };
     let own = build(&p, "face", Part::Pocket).unwrap();
@@ -125,7 +128,7 @@ fn a_facing_above_the_surface_turns_the_bar_at_the_height_it_travels_at() {
     let on = OnAxis::of(&lying, &p.steps[2], &FileSide::of(&p, 2)).unwrap().unwrap();
     let frames = on.frames(&own.program.moves);
     assert_eq!(frames.read(&own.gcode, frames.first()).unwrap(), own.interpreted);
-    let then = |z: &str| own.gcode.replacen("G0 Z37.897\n", &format!("G0 Z37.897\nG0 Z{z}\nG0 A0.000\nG0 Z37.897\n"), 1);
+    let then = |z: &str| own.gcode.replacen("G0 Z37.897\nM5\n", &format!("G0 Z37.897\nG0 Z{z}\nG0 A0.000\nG0 Z37.897\nM5\n"), 1);
     assert_eq!(frames.read(&then("37.897"), frames.first()).unwrap().turns.len(), 2);
     let lower = then("37.896");
     let why = frames.read(&lower, frames.first()).unwrap_err();

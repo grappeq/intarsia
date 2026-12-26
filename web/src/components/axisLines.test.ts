@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Project } from "../core/types";
 import { newProject } from "../state/model";
 import { lineProbe, type MissingValue } from "./axisProbe";
-import { defaultMark, housingMark, MAKER_MARK, MEASURED_MARK, overSaid, SIZE_ROWS, sizeSaid } from "./axisSettingsRows";
+import { defaultMark, housingMark, MAKER_MARK, MEASURED_MARK, overSaid, sizeSaid } from "./axisSettingsRows";
 
 type Files = { readFileSync(path: URL): Uint8Array; existsSync(path: URL): boolean };
 const { existsSync, readFileSync }: Files = await import("node:" + "fs");
@@ -23,7 +23,6 @@ describe("what the core is asked for the line of a missing value", () => {
     expect(lineProbe({ ...project, base: { ...project.base, inChuck: 0 } }, "inChuck")).toBeNull();
     // The jaws have a default: nothing of a sweep is missing.
     for (const missing of ["sweep", "farSweep"] as const) expect(lineProbe(project, missing)).toBeNull();
-    expect(lineProbe({ ...project, machine: { ...project.machine, axis: { axisBelowTop: 90 } } }, "axisBelowTop")).toBeNull();
   });
 });
 
@@ -38,16 +37,6 @@ describe.skipIf(!existsSync(wasmFile))("the lines against the core", async () =>
   it("says the line of the value asked about where the back and the collet are left out too", () => {
     const project = onAxis();
     const bare = { ...project, machine: { ...project.machine, holderDiameter: undefined, holderHeight: undefined, spindleDiameter: undefined, axis: undefined } };
-    const typed = { ...bare, machine: { ...bare.machine, axis: { axisBelowTop: 90 } } };
-    expect(line(typed, "inChuck")).toContain("how far the bar sticks out");
-  });
-
-  it("says of each missing value its own line, with both missing", () => {
-    const project = onAxis();
-    const machine = { ...project.machine };
-    delete machine.holderDiameter;
-    const bare = { ...project, machine };
-    expect(line(bare, "axisBelowTop")).toContain("with Z fully up, is not known");
     expect(line(bare, "inChuck")).toContain("how far the bar sticks out");
   });
 });
@@ -57,9 +46,8 @@ describe("the module's sizes", () => {
     expect(sizeSaid(undefined, "jawsFace")).toEqual({ value: 39.4, typed: false, standard: 39.4 });
     for (const size of ["jawsFace", "tailstockDiameter", "backY"] as const) expect(defaultMark(undefined, size)).toBe(MEASURED_MARK);
     for (const size of ["longestBar", "widestBar", "turnRate"] as const) expect(defaultMark(undefined, size)).toBe(MAKER_MARK);
-    for (const size of ["clearance", "aSign", "axisBelowTop", "chuckDiameter"] as const) expect(defaultMark(undefined, size)).toBeNull();
+    for (const size of ["clearance", "aSign", "chuckDiameter"] as const) expect(defaultMark(undefined, size)).toBeNull();
     expect(defaultMark({ jawsFace: 44 }, "jawsFace")).toBeNull();
-    expect(sizeSaid(undefined, "axisBelowTop").value).toBeUndefined();
   });
 
   it("shows the collet and the housing with their defaults until they are typed", () => {
@@ -73,12 +61,5 @@ describe("the module's sizes", () => {
     expect(housingMark(bare)).toBe(MEASURED_MARK);
     expect(housingMark({ ...bare, spindleLeft: 30 })).toBe(MEASURED_MARK);
     expect(housingMark({ ...bare, spindleLeft: 30, spindleRight: 40 })).toBeNull();
-  });
-
-  it("says where the axis is measured from: the collet", () => {
-    expect(SIZE_ROWS.find((r) => r.size === "axisBelowTop")).toMatchObject({
-      label: "Axis below the collet, Z fully up",
-      spot: "From the flat bottom of the collet, where the tool comes out.",
-    });
   });
 });

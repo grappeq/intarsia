@@ -51,7 +51,7 @@ fn both(entries: Vec<Entry>) -> (Project, Project) {
 fn both_of(mut bed: Project, entries: Vec<Entry>) -> (Project, Project) {
     let mut axis = bed.clone();
     axis.base.held = Held::Axis(Bar { in_chuck: Some(1.0), ..Bar::default() });
-    axis.machine.axis = Some(crate::axis::tests::typed(120.0));
+    axis.machine.axis = Some(crate::axis::tests::typed());
     (axis.machine.holder_diameter, axis.machine.holder_height, axis.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
     let mut at = 0;
     for (k, entry) in entries.into_iter().enumerate() {

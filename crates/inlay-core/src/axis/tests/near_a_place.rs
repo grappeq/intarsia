@@ -23,7 +23,7 @@ fn a_curve_that_comes_near_in_its_middle_is_too_near() {
     for (code, from, to) in [("G3", up, -up), ("G2", -up, up)] {
         let near = |x: f64| {
             let text = format!(
-                "G90\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nM3 S12000\nG0 X{:.3}\nG0 Y{from:.3}\nG0 Z60\nG1 Z5 F300\n{code} X{:.3} Y{to:.3} I7.5 J{:.3} F600\nM5\nM30\n",
+                "G90\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nM3 S12000\nG0 X{:.3}\nG0 Z60\nG0 Y{from:.3}\nG1 Z5 F300\n{code} X{:.3} Y{to:.3} I7.5 J{:.3} F600\nM5\nM30\n",
                 x - 7.5, x - 7.5, -from
             );
             let read = interpret_on_axis(&text, [0.0, 22.015, -high / 2.0], 60.0).unwrap();
@@ -78,17 +78,17 @@ fn only_a_move_between_two_sides_asks_for_the_housing_to_be_over_the_tailstock()
     for region in &mut p.design.as_mut().unwrap().regions {
         region.outer = vec![[22.0, 3.0], [36.0, 4.5], [34.0, 12.0], [23.0, 13.0]];
     }
-    let p = bit(p, 60.0, 120.0);
+    let p = bit(p, 60.0);
     let own = ["top", "back"].map(|id| build(&p, id, Part::Pocket).unwrap());
     for one_side in &own {
-        assert_eq!(one(&one_side.stick_out), (Some(0.0), Some(50.0), true));
+        assert_eq!(one(&one_side.stick_out), (None, Some(50.0), true));
     }
     let file = |back: &Built| {
         let joined = || join_at(&p, &[("top", &own[0]), ("back", back)], &[0, 2], 0, "stock").unwrap().built;
         assert_eq!(joined().gcode, joined().gcode);
         joined()
     };
-    assert_eq!(one(&file(&own[1]).stick_out), (Some(0.0), Some(50.0), true));
+    assert_eq!(one(&file(&own[1]).stick_out), (None, Some(50.0), true));
 
     let mut low = own[1].clone();
     let there = low.program.moves.iter().position(|m| matches!(m, Move::RapidXy { .. })).unwrap() + 1;

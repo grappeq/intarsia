@@ -305,7 +305,6 @@ pub fn join_at(
     let interpreted = frames::read_by_part(&frames, &gcode, interpreted, &starts, &origins)?;
     // Each part is cut with the bar as its step has it.
     let mut on_axis: Option<crate::stick_out::OnAxis> = None;
-    let mut near_at_top: Vec<String> = Vec::new();
     for ((k, &from), &place) in starts.iter().enumerate().zip(places) {
         let to = starts.get(k + 1).copied().unwrap_or(u32::MAX);
         let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
@@ -315,24 +314,20 @@ pub fn join_at(
         // Nor nearer the chuck or the tailstock, on the way from the part
         // before it too.
         if let Some(places) = crate::axis::Places::lying(project, lying_at(place)).map_err(|why| vec![why])? {
-            let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
-            let too_near = places.too_near(own, &program.tools);
+            // Its moves over the bar, to the back and out from there, too.
+            let crossed = places.crossed(interpreted.crossings.iter().filter(|at| at.line >= from && at.line < to));
+            let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to).chain(&crossed);
+            let too_near = places.too_near(own.clone(), &program.tools);
             if !too_near.is_empty() {
                 return Err(too_near.into_iter().map(|why| format!("{}: {why}", parts[k].0)).collect());
             }
-            let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
             on_axis.get_or_insert_with(|| crate::stick_out::OnAxis::of(&places)).keep_off(&places, own, &program.tools, &project.machine)?;
-            let own = interpreted.at_top.iter().filter(|at| at.line >= from && at.line < to);
-            near_at_top.extend(places.too_near_at_top(own, &program.tools).into_iter().map(|why| format!("{}: {why}", parts[k].0)));
         }
     }
     // How far the bits stick out, each part on the material as it lies there.
     let thick_from: Vec<(u32, f64)> = starts.iter().zip(places).map(|(&start, &place)| (start, size_at(place)[2])).collect();
     let thick = crate::stick_out::Thick { whole: thickness, from: &thick_from };
     let stick_out = crate::stick_out::of_heights(&mut gcode, &project.machine, &program.tools, &interpreted, thick, false, on_axis.as_ref())?;
-    if !near_at_top.is_empty() {
-        return Err(near_at_top);
-    }
     let through_of = |stretch: usize| {
         let of_side = parts.iter().enumerate().filter(|(k, _)| stretch_of(*k) == stretch);
         of_side.map(|(_, (_, b))| b.stock.through).fold(0.0, f64::max)

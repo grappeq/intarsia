@@ -29,12 +29,12 @@ const settings = (axis: MachineAxis): string => {
 describe("the settings of the 4th axis", () => {
   it("has the four groups, the limits folded, and with the chucks said to have no jaws the sweeps empty, each to be measured", () => {
     const html = settings({ jaws: "none", farEnd: "chuck" });
-    for (const title of ["The module", "The chucks&#x27; jaws", "The spindle", "Heights and the back"]) expect(html).toContain(`<h4>${title}</h4>`);
+    for (const title of ["The module", "The chucks&#x27; jaws", "The spindle", "The back"]) expect(html).toContain(`<h4>${title}</h4>`);
     expect(html).toContain("<summary>Limits and the A axis</summary>");
     expect(html).toContain("First chuck and jaws sweep");
     expect(html).toContain("Second chuck and jaws sweep");
-    // The two sweeps and the height.
-    expect(html.match(/class="axis-measure"/g)).toHaveLength(3);
+    // The two sweeps.
+    expect(html.match(/class="axis-measure"/g)).toHaveLength(2);
     expect(html).toContain("About: The first chuck&#x27;s sweep");
     expect(html).toContain("About: The second chuck&#x27;s sweep");
     expect(html).toMatch(/aria-label="First chuck and jaws sweep"[^>]*value=""/);
@@ -46,10 +46,10 @@ describe("the settings of the 4th axis", () => {
 
   it("marks only the sweep that is still missing", () => {
     const one = settings({ jaws: "none", farEnd: "chuck", chuckDiameter: 60 });
-    expect(one.match(/class="axis-measure"/g)).toHaveLength(2);
+    expect(one.match(/class="axis-measure"/g)).toHaveLength(1);
     expect(one).toContain("About: The second chuck&#x27;s sweep");
     const all = settings({ jaws: "none", farEnd: "chuck", chuckDiameter: 60, farChuckDiameter: 60 });
-    expect(all.match(/class="axis-measure"/g)).toHaveLength(1);
+    expect(all).not.toContain('class="axis-measure"');
   });
 
   it("shows every default in its field, marked with where it comes from", () => {
@@ -66,14 +66,13 @@ describe("the settings of the 4th axis", () => {
     field("Housing to the left", "35");
     field("Housing to the right", "45");
     field("Where the back is", "-21");
-    field("Axis below the collet, Z fully up", "");
     expect(html).toContain("measured on one Carvera Air");
     expect(html).toContain("Makera&#x27;s");
     expect(html).not.toContain("not measured");
     expect(html).not.toContain("Put back");
     expect(html).not.toContain("chuck and jaws sweep");
-    expect(html.match(/class="axis-measure"/g)).toHaveLength(1);
-    expect(html).toContain("With a rule: it sets every depth.");
+    expect(html).not.toContain('class="axis-measure"');
+    expect(html).not.toContain("below the collet");
     expect(html).toContain("Defaults are the Carvera Air&#x27;s, most measured on one machine. Confirm the exact sizes on your machine.");
     expect(html).toContain("One jaw from the side");
   });

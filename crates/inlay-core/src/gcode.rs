@@ -12,7 +12,7 @@ mod segments;
 mod turning;
 
 pub(crate) use back::{machine_line, machine_lines, MachineLine};
-pub use back::{AtTop, LIFT_Z};
+pub use back::{Crossing, LIFT_Z};
 use back::Stands;
 pub use segments::Segments;
 pub(crate) use turning::{call_back_line, cut_line, CALL_BACK};
@@ -119,9 +119,9 @@ pub struct Interpreted {
     /// Every place where the file calls the 4th axis's angle back within one
     /// turn, in order, with the angle it has from there. Nothing moves.
     pub called_back: Vec<Turned>,
-    /// Every move of Y alone at the top of Z, to the back and out from it, in
+    /// Every move of Y alone over the bar, to the back and out from it, in
     /// order: none is among the segments. None in a file on the bed.
-    pub at_top: Vec<AtTop>,
+    pub crossings: Vec<Crossing>,
     pub lines: u32,
 }
 
@@ -261,11 +261,11 @@ pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
 /// calls the angle back ([`called_back`]). Y0 and Z0 of the file are on the
 /// axis, whatever `origin` is.
 ///
-/// A tool is changed, and the file ends, only once the file has gone up and
-/// straight back in the machine's coordinates, and after a change it comes
-/// out along the back in X alone, in Y alone and then down ([`Stands`]). Of
-/// all that no segment is made but the way down from `travel` where the file
-/// says a lower height: the moves in Y are given in [`Interpreted::at_top`].
+/// A tool is changed, and the file ends, only once the file has gone straight
+/// back at `travel` and up there, and after a change it goes along the back in
+/// X alone, to `travel` in Z alone and only then out in Y alone ([`Stands`]).
+/// Of all that no segment is made: the moves in Y are given in
+/// [`Interpreted::crossings`]. From there on the file is at `travel`.
 ///
 /// The work coordinates are those in use, so no `G54` is asked for, and one
 /// is refused.
@@ -296,7 +296,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             ));
         }
 
-        if travel.is_some() && raw.starts_with("G53") {
+        if let Some(travel) = travel.filter(|_| raw.starts_with("G53")) {
             let Some(read) = machine_line(raw) else {
                 return Err(fail(format!(
                     "a line in the machine's coordinates must be G53 G0 and Z{LIFT_Z:.3}, or G53 G0 and a Y of three places, alone"
@@ -312,17 +312,25 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 return Err(fail(turning::STILL_BY_TIME.into()));
             }
             s.stands = match (read, s.stands) {
-                (MachineLine::Up, Stands::Out | Stands::Changed) => Stands::Up,
-                (MachineLine::Back(_), Stands::Up) => {
-                    // Before the first tool, and with one that has not moved,
-                    // it is at the back already or its X is not known.
-                    out.at_top.extend(s.tool.zip(s.x).map(|(tool, x)| AtTop { x, tool, line }));
-                    (s.x, s.y) = (None, None);
+                // Before the first tool, and with one that has not moved: it
+                // is at the back already, or where it stands is not known.
+                (MachineLine::Up, Stands::Out) if s.tool.is_none() => Stands::Lifted,
+                (MachineLine::Up, Stands::Changed) => Stands::Lifted,
+                (MachineLine::Back(_), Stands::Lifted) => Stands::Behind,
+                (MachineLine::Back(_), Stands::Out) => {
+                    let (Some(tool), Some(x), Some(z)) = (s.tool, s.x, s.z) else {
+                        return Err(fail("the tool is lifted before it is taken back, where the file has not moved it".into()));
+                    };
+                    if s.said_z != Some(travel) {
+                        return Err(fail(format!("the tool goes to the back over the bar at another height than that of travel, Z{travel:.3}")));
+                    }
+                    out.crossings.push(Crossing { x, z, tool, line });
                     Stands::Back
                 }
-                _ => return Err(fail("the tool is lifted and then taken straight back, once and in that order".into())),
+                (MachineLine::Up, Stands::Back) => Stands::Behind,
+                _ => return Err(fail("the tool is taken straight back at the height of travel and then lifted, once and in that order".into())),
             };
-            (s.z, s.said_z, s.feed) = (None, None, None);
+            (s.x, s.y, s.z, s.said_z, s.feed) = (None, None, None, None, None);
             continue;
         }
 
@@ -393,8 +401,8 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                     if s.spindle_on {
                         return Err(fail("G28 while the spindle is running".into()));
                     }
-                    if travel.is_some() && s.tool.is_some() && s.stands != Stands::Back {
-                        return Err(fail("G28 with the tool not at the back".into()));
+                    if travel.is_some() && s.tool.is_some() && s.stands != Stands::Behind {
+                        return Err(fail("G28 with the tool not at the back and lifted".into()));
                     }
                     // The machine goes to its clearance position: off the work.
                     (s.x, s.y, s.z, s.said_z) = (None, None, None, None);
@@ -432,7 +440,7 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                 return Err(fail(turning::STILL_BY_TIME.into()));
             }
             if s.stands != Stands::Changed {
-                let Some(z) = s.said_z else {
+                let Some(z) = s.said_z.filter(|_| s.stands == Stands::Out) else {
                     return Err(fail("a turn on the way to the back or out from it".into()));
                 };
                 if z.is_nan() || travel.is_nan() || z < travel {
@@ -500,8 +508,8 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                     if s.spindle_on {
                         return Err(fail("tool change while the spindle is running".into()));
                     }
-                    if travel.is_some() && s.stands != Stands::Back {
-                        return Err(fail("a change of tool with the tool not at the back".into()));
+                    if travel.is_some() && s.stands != Stands::Behind {
+                        return Err(fail("a change of tool with the tool not at the back and lifted".into()));
                     }
                     s.tool = Some(t as u32);
                     out.tool_changes.push(t as u32);
@@ -575,23 +583,20 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
                     s.x = alone('X');
                     Stands::Along
                 }
-                Stands::Along if alone('Y').is_some() => {
-                    s.y = alone('Y');
-                    out.at_top.extend(s.x.map(|x| AtTop { x, tool, line }));
-                    Stands::Over
-                }
-                Stands::Over if alone('Z').is_some() => {
-                    (s.z, s.said_z) = (alone('Z'), written_z);
-                    // Down to the height of travel over nothing that reaches
-                    // it, and on from there as any rapid.
-                    if let (Some(x), Some(y), Some(z), Some(below)) = (s.x, s.y, s.z, written_z.filter(|z| *z < travel)) {
-                        let from = ((z + travel - below) * 1000.0).round() / 1000.0;
-                        segments.push(Segment { from: [x, y, from], to: [x, y, z], rapid, feed: 0.0, tool, rpm: s.rpm, line, turns: None });
+                Stands::Along if alone('Z').is_some() => {
+                    if written_z != Some(travel) {
+                        return Err(fail(format!("after a change of tool the file goes to the height of travel behind the module, Z{travel:.3}, and to no other")));
                     }
+                    (s.z, s.said_z) = (alone('Z'), written_z);
+                    Stands::Down
+                }
+                Stands::Down if alone('Y').is_some() => {
+                    s.y = alone('Y');
+                    out.crossings.extend(s.x.zip(s.z).map(|(x, z)| Crossing { x, z, tool, line }));
                     Stands::Out
                 }
-                Stands::Up | Stands::Back => return Err(fail("a move of the file's own on the way to the back".into())),
-                _ => return Err(fail("after a change of tool the file goes along the back in X alone, then in Y alone, then down in Z alone".into())),
+                Stands::Back | Stands::Lifted | Stands::Behind => return Err(fail("a move of the file's own on the way to the back".into())),
+                _ => return Err(fail("after a change of tool the file goes along the back in X alone, then to the height of travel in Z alone, then out in Y alone".into())),
             };
             continue;
         }

@@ -70,11 +70,6 @@ impl InFile {
         ((self.sweeps + safe) * 1000.0 - 1e-6).ceil() / 1000.0
     }
 
-    /// How far from the axis the bar reaches as it turns, mm.
-    pub(crate) fn sweeps(&self) -> f64 {
-        self.sweeps
-    }
-
     /// The machine's Y behind the module, where the file takes the tool
     /// before each change of it and at its end.
     pub(crate) fn back(&self) -> f64 {

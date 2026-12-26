@@ -5,8 +5,9 @@
 //! that bounds, so it is held against the widest it can mean, the circle the
 //! bar sweeps, and refuses nothing: the owner goes on at their own measure.
 //! What keeps the tool, its holder and the spindle off the bar as it turns is
-//! asked elsewhere, of the machine's own heights (`crate::stick_out`), and
-//! so is the bed ([`super::over_bed`]).
+//! asked elsewhere, of how far each bit sticks out (`crate::stick_out`).
+//! Nothing asks whether the bar or a chuck's jaws clear the bed as they turn: how
+//! high the axis stands over it is not known.
 
 use super::{module_of, said, swept};
 use crate::project::Project;

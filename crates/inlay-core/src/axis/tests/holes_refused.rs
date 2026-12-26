@@ -4,7 +4,7 @@
 //! on `turn::tests::flat`'s, its part's hole laid more than once along the bar.
 
 use super::holes::{bit, drilled, holes, triangle};
-use super::reach_scene::{ask, bar_of, low_over_the_bed, Far, Lies, HITS_THE_BED};
+use super::reach_scene::{ask, bar_of, not_said_held, Far, Lies};
 use super::run::DRAWN;
 use super::slant_tied::{drilling, hole as part_hole, with};
 use super::*;
@@ -112,13 +112,13 @@ fn holes_a_tool_is_too_short_for_are_where_they_are() {
     both_refused(&apart(serde_json::json!({ "depth": 3.0, "startDepth": 4.0 }), bit(62.0)), 3.0, &["The holes start 4 mm deep, but they go only 3 mm deep."]);
 }
 
-/// The bar too low over the bed, no step is cut whatever its depth: that is said first
+/// How the bar is held not said, no step is cut whatever its depth: that is said first
 /// and alone, as by the build.
 #[test]
 fn what_keeps_every_step_off_the_bar_is_before_the_depth() {
-    let p = low_over_the_bed(&apart(serde_json::json!({ "depth": 20.0 }), bit(62.0)));
+    let p = not_said_held(&apart(serde_json::json!({ "depth": 20.0 }), bit(62.0)));
     let want = lines(&p, "cut");
-    assert!(want.len() == 1 && want[0].contains(HITS_THE_BED), "{want:?}");
+    assert_eq!(want, [IN_CHUCK]);
     for (hole, at) in each(&p, "cut") {
         assert_eq!((at.refused, hole.refused.len()), (want.clone(), 1));
     }

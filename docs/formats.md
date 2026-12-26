@@ -600,7 +600,7 @@ bed stays clean.
 | `travel` | `[x, y]`: how far the tool can move. Default `[300, 200]`. |
 | `firstTool` | Number of the first tool in a file, 1 to 99. Default 1. |
 | `travelZ` | How far the tool can move in Z, over 0 and at most 1000. Default 130, the Carvera Air's; not written when it is 130. |
-| `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. For a bar on the 4th axis `axis.axisBelowTop` stands for it, and the two together say how far the axis stands over the bed. Not written when unset. |
+| `holderAboveBed` | From the bed up to the underside of the holder with Z fully up, over 0 and at most 1000. Until it is set, nothing is checked against the Z travel. Not read for a bar on the 4th axis. Not written when unset. |
 | `holderDiameter` | The collet and what is round it, taken as a cylinder this wide: over 0 and at most 200. Until it is set, no stick-out is worked out from the stock on the bed. On the 4th axis it is then 16, as measured on one Carvera Air. Not written when unset. |
 | `holderHeight` | That cylinder's height, over 0 and at most 500: how far the collet's flat bottom stands below the underside of the spindle's housing. Until it is set it is 20 on the 4th axis, as measured on one Carvera Air, and not known on the bed. On the bed it is used only with `spindleDiameter`. Not written when unset. |
 | `spindleDiameter` | What is above the holder, the spindle's housing, taken as a cylinder this wide, twice the furthest its underside reaches sideways from the tool's middle: over 0 and at most 500. Needs `holderHeight`: a machine with it and without that is refused, "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins". Used only where it is wider than the holder; otherwise the spindle is taken as wide as the holder, and only the holder counts. Not written when unset. |
@@ -608,12 +608,14 @@ bed stays clean.
 | `minGrip` | The least of a bit that must be inside the collet, over 0 and at most 100. Unset, a bit may stick out its whole length. Not written when unset. |
 | `axis` | The sizes of the machine's 4th-axis module, below. Not written when unset. |
 
-`axis` holds the module's sizes, since version 25: `{ "jawsFace": 43.5, "axisBelowTop": 81.0 }`.
+`axis` holds the module's sizes, since version 25: `{ "jawsFace": 43.5, "backY": -25.0 }`.
 Each may be missing, is then not written, and has its default: that of the Carvera Air's
 module, as a machine with no `axis` has them all. Those of
 `jawsFace`, `tailstockDiameter`, `jaws` and `backY` were measured on one Carvera Air and that of
 `aSign` seen on it; the others
 are not measured: they are the Controller's drawing and the maker's own limits.
+A key that is none of these is passed over and not written: an older project or machine may have
+`axisBelowTop`, which nothing reads any more. No version number changed for that.
 
 | Field | Meaning |
 |---|---|
@@ -629,7 +631,6 @@ are not measured: they are the Controller's drawing and the maker's own limits.
 | `clearance` | How much is kept between the tool, its holder or the spindle and the chuck, the tailstock or the second chuck, mm. Default 2, a choice and not measured. |
 | `aSign` | The sign of the A that brings the back face up: `1` where that is `A90`, `-1` where it is `A-90`. Default 1, seen on one Carvera Air. |
 | `turnRate` | How fast A turns, degrees a minute. Default 1800, not measured. |
-| `axisBelowTop` | How far the axis lies below the flat bottom of the collet, where the tool comes out, with Z fully up, mm. It has no default: missing, it is not known, and no step that cuts is built on the axis. |
 | `backY` | Where the back is: the machine's own Y behind the module, as the Controller shows it, mm, -1000 to 0. A file takes the tool straight there before each change of tool and at its end. Default -21, as measured on one Carvera Air. |
 
 Each length but `backY` is over 0 and at most 1000, `jawsFrom` may be 0 and is no more than `jawsTo`, and `turnRate` over 0 and at most 100000; any other
@@ -660,13 +661,13 @@ work origin: the stock, or a plug's or insert's own board.
   the bit's highest point with Z fully up, `holderAboveBed - (thickness + highest)`; with
   the bit's `length` known, that length less `minGrip`.
 
-On the 4th axis heights are counted from the axis, half the height the bar lies at below its
-top, and never from the bed:
+On the 4th axis the two bounds of `holderAboveBed` are not asked, and no height of the file
+bounds a bit: how high the axis stands under the holder is not known, and a Z past the machine's
+travel is the machine's own limit to stop. Of the bounds above, these hold there too: what keeps
+the holder and the spindle off the material, the bit's flutes, and its `length` less `minGrip`.
+Beside them:
 
-- `axisBelowTop` is how far the holder is over the axis with Z fully up. In place of the
-  two bounds of `holderAboveBed`, a bit sticks out at least `axisBelowTop - travelZ` less
-  its lowest point over the axis, and at most `axisBelowTop` less its highest.
-- Also at least, what keeps the spindle's housing (its underside
+- At least, what keeps the spindle's housing (its underside
   `holderHeight` over the holder's) `clearance` off the chuck and the tailstock, or the
   second chuck, on every move that has it over one, rapids as well. The holder is asked the
   same, but the wall below keeps it from ever being over one. The housing reaches
@@ -675,7 +676,7 @@ top, and never from the bed:
   is taken as an edge straight across the bar, so that the housing counts as over the middle of
   what holds the bar wherever across the bar the tool stands. A side that reaches no further
   than the holder counts as none. Where one round housing stands for both sides, in the
-  simulation and on the way to the back at the top of Z, it is as wide as the wider.
+  simulation, it is as wide as the wider.
 - Unless `jaws` is `"none"` the housing is asked of the jaws stretch by stretch, in place of one
   cylinder. The bar's gripped side stands `g` from the axis: half a round bar's diameter, half
   the larger side of a rectangular one, whichever side is up, and no less than `jawsFrom` lets
@@ -687,21 +688,17 @@ top, and never from the bed:
   tall as the tallest of them and of the chuck (`chuckDiameter`, `farChuckDiameter`), without
   end. The housing's side that faces the chuck, and no other, counts as over a stretch from
   `clearance` before it along the bar, wherever across the bar the tool stands, and is then
-  `clearance` above it, on the way to the back at the top of Z too.
+  `clearance` above it, on the way to the back too.
 - What a caliper reads across the jaws is flat, without the corner: `2 (g + U)` for each stretch.
 - Reversed, the bar's end is on the step behind the riser: it goes into the jaws by as much as
   the long end stands out past that step. A bar with more in either chuck (`inChuck`,
   `inFarChuck`) has no step that cuts built.
-- Also at most, what lets the bit pass `clearance` over the circle the bar sweeps as it goes
-  to the back and comes from there, where a file lifts it to: 3 mm under the top of Z. What
-  holds the bar does not count, as no file takes a tool over it.
+- The way to the back and out from it goes over the bar at the height of travel (below), so the
+  tip passes over the circle the bar sweeps by the safe height. The walls and the housing are
+  asked of it as of every other move, over the axis.
 
-With `holderAboveBed` typed too, the axis stands `holderAboveBed` less `axisBelowTop` over
-the bed: a bar that reaches as far from the axis as it turns gives no file, nor does a chuck
-that sweeps as far, `chuckDiameter` or its default, or, where `farEnd` is `chuck`, a second
-one, `farChuckDiameter`, whether or not the bar is held in it. Unless `jaws` is `"none"`, where their
-furthest corner on this bar is further out than that it counts in its place. With either height missing
-that is not asked.
+Nothing asks whether the bar or a chuck's jaws clear the bed as they turn. A bar wider than
+`widestBar` is still warned of.
 
 The second chuck is taken from its jaws' tips, `inFarChuck` in from the bar's far end, outward
 past that end, as wide as `farChuckDiameter`; the stretch it holds is kept as the first's is.
@@ -726,17 +723,23 @@ So with `inChuck` and
 
 A file on the axis travels `safeHeight` over the circle the bar sweeps, however wide what
 holds the bar is. A change of tool and the end of a file go in one slant from wherever the tool
-stands, which from over the bar could cross a chuck. So before each `M6`, the first too, and
-before the `G28` at the end the file writes two lines in the machine's coordinates, the tool up
-and then straight back behind the module, X as it was:
+stands, which from over the bar could cross a chuck. So before each `M6` and before the `G28` at
+the end the file takes the tool back behind the module, X as it was, with two lines in the
+machine's coordinates. With a tool that has moved, the file is at its height of travel and goes
+straight back at that height, and is lifted only behind the module:
 
 ```
-G53 G0 Z-3.000
 G53 G0 Y<backY>
+G53 G0 Z-3.000
 ```
 
-After a change the bar is turned with the tool still at the back, and the tool goes along the back
-in X alone, out in Y alone and then down in Z. Those moves in Y are held against the walls as
+Before the first tool of a file, and with a tool that has moved nowhere, nothing says how high it
+stands: it is lifted first and then taken back, the two lines the other way round.
+
+After a change the bar is turned with the tool still at the back. The tool then goes along the back
+in X alone, to the height of travel in Z alone while still behind the module, out in Y alone, and
+on from there. So a tool crosses over the bar at the height of travel alone, and a file with
+another order or another height is refused. Those moves in Y are held against the walls as
 every other is, and the housing, over what holds the bar there, is to pass over it by `clearance`.
 They are not drawn, nor counted in the time. No file steers how the machine gets to its first line
 or homes: the lines before a run ask for the spindle to be at the back.
@@ -760,8 +763,8 @@ one of 0 to the hundredth.
 No seating works where, to the hundredth of a millimetre, the least rounded up is over
 the most rounded down, or the most rounded down is 0 or less: the bit could stick out
 nothing. No least is said below the true one, nor a most above it. Where no seating works, nothing is said of the range there; instead, where the file's
-heights alone show it (the reach down against the bit's length or the Z room, or a holder
-too low with Z fully up), the file is refused saying why, beside the check of the X and Y
+heights alone show it (on the bed, the reach down against the bit's length or the Z room, or a
+holder too low with Z fully up), the file is refused saying why, beside the check of the X and Y
 travel; where only the simulation shows it, the bit has a problem at the line of the move
 that asks the most of it, of the step's own preview and, in the list, of the step and of
 its file, which is then not one to run; a file of some steps of the list, whose lines are

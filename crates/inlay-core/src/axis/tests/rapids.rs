@@ -173,9 +173,13 @@ pub(super) fn broken(p: &Project, built: &Built, simulated: bool) -> Result<Rapi
         let step = p.steps.iter().find(|step| step.name == name).ok_or(format!("no step {name}"))?;
         parts.push((0, there.sweeps() + Setup::of(p, step).safe_height));
     }
-    let least = parts.iter().map(|part| part.1).fold(f64::INFINITY, f64::min) - OFF;
+    let highest = parts.iter().map(|part| part.1).fold(f64::NEG_INFINITY, f64::max);
+    let high = super::back_first::height_of(&built.gcode);
+    if high < highest - OFF {
+        return Err(format!("the bar is crossed at {high}, below {highest}"));
+    }
     // No turn is below it but those made at the back.
-    let read = interpret_on_axis(&built.gcode, [0.0; 3], least).map_err(|why| why.to_string())?;
+    let read = interpret_on_axis(&built.gcode, [0.0; 3], high).map_err(|why| why.to_string())?;
     let part_of = |line: u32| parts.iter().rposition(|part| part.0 <= line).unwrap();
     let travel = |s: &Segment| parts[part_of(s.line)].1 - OFF;
     let point = |p: P3| p.map(|v| (v * 1000.0).round() as i64);
