@@ -1,11 +1,40 @@
 # The docs: a proposal for how they are kept
 
-Written 2026-12-27 from main at `cb7bd93a`. **A proposal: nothing in it is agreed, and no
-doc has been moved, renamed or rewritten.** It answers the owner's words: "it's difficult
+Written 2026-12-27 from main at `cb7bd93a`. It answers the owner's words: "it's difficult
 to keep track of all the work that has been done or is yet to be done. The plans are very
 long and there is many of them."
 
-Three whole structures are shown on the real files. The pick is the first, **A**.
+**Agreed by the owner on 2026-12-27, "as picked": 1A 2A 3A 4A 5A**, with what stands under
+"Decided unless the owner objects". Three whole structures are shown on the real files;
+the first, **A**, is the one taken. The move is made in the steps of
+[The way there](#7-the-way-there); where each stands is in git.
+
+## A head, exactly
+
+What the check reads. A plan has a head when the first line after its title that is not
+empty begins with `Plan of`.
+
+```
+# Cutting while the bar turns
+
+Plan of 2026-12-25 · belongs to W064, more than one setup · 2 of 4 done
+
+- [x] W101 An A in a cutting move (was 8a) · 2026-12-25 · bd5444ba
+- [x] W107 A second way to hold the far end · dropped
+- [ ] W103 A cut along a helix (was 8c) · building
+- [ ] W? What the page does not yet say of a turned neck · to build
+```
+
+- **The first line**: `Plan of` and the date, then parts divided by ` · `. The last part is
+  `N of M done`. `belongs to W…` is there only where the plan is a part of another item.
+- **The list** follows after one empty line and ends at the next empty line. Each line is
+  one item, on one line of the file: the box, the id, what it is, ` · `, then how it stands.
+- **An id** is `W` and a number, or `W?` until the session that merges gives the number.
+- **An open line** has `[ ]` and one of: `to decide`, `to build`, `building`,
+  `waits for the owner`, `later`. Words may follow after a comma: `to build, after W066`.
+- **A closed line** has `[x]` and either the date, ` · `, and the commit or `PR 12`, or the
+  one word `dropped`.
+- **The count**: M is every line of the list, N the closed ones. `npm run roadmap` writes it.
 
 ## What was found
 
