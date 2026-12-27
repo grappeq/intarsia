@@ -129,6 +129,12 @@ impl Tip {
         self.highest(Turned::to(angle), stand, On::STILL)
     }
 
+    /// The same where it is no more than `most`, and else any height over that: found sooner,
+    /// for one that only asks whether the mill comes so low.
+    pub(super) fn height_up_to(&self, angle: f64, stand: Stand, most: f64) -> Option<f64> {
+        self.highest_under(Turned::to(angle), stand, On::STILL, most)
+    }
+
     /// A height under which the tip is not to be where it stands while the bar turns from one
     /// of `angles` to the other: never under [`Tip::height`] at any angle between. None where
     /// nothing of the part comes under it.
@@ -151,6 +157,11 @@ impl Tip {
     /// The highest place, with the bar `turned`, of all that is under the mill, or comes under
     /// it while the bar goes `on`.
     fn highest(&self, turned: Turned, stand: Stand, on: On) -> Option<f64> {
+        self.highest_under(turned, stand, on, f64::INFINITY)
+    }
+
+    /// No longer looked for once one is over `most`.
+    fn highest_under(&self, turned: Turned, stand: Stand, on: On, most: f64) -> Option<f64> {
         if self.boxes.is_empty() {
             return None;
         }
@@ -173,6 +184,9 @@ impl Tip {
         let mut best: Option<f64> = None;
         let mut open: Vec<(usize, f64)> = reaches(0).map(|z| (0, z)).into_iter().collect();
         while let Some((at, high)) = open.pop() {
+            if best.is_some_and(|best| best > most) {
+                break;
+            }
             if best.is_some_and(|best| high <= best) {
                 continue;
             }

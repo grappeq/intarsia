@@ -91,12 +91,21 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
     }
 
     let tip = Tip::new(&whole);
+    let within: Vec<[f64; 2]> = mills.iter().map(|mill| within(project, placed, span, mill)).collect::<Result<_, _>>()?;
+    let stays_of = |face: &Face, at: usize| unreached(&tip, face, mills[at].diameter / 2.0, within[at]).into_iter().reduce(|most, one| if one.by > most.by { one } else { most });
+    // The narrowest is asked first: where it comes to all of a face the others need not be, and
+    // to look for what a wide one does not come to takes long.
+    let narrowest = (0..mills.len()).reduce(|least, at| if mills[at].diameter < mills[least].diameter { at } else { least });
     let mut stays: Option<(usize, Left, &Tool)> = None;
     for (at, face) in faces.iter().enumerate() {
         // Of the mill that leaves the least of it.
         let mut least: Option<(Left, &Tool)> = None;
-        for &mill in &mills {
-            let most = unreached(&tip, face, mill.diameter / 2.0, within(project, placed, span, mill)?).into_iter().reduce(|most, one| if one.by > most.by { one } else { most });
+        let of_the_narrowest = narrowest.map(|narrowest| (narrowest, stays_of(face, narrowest)));
+        if of_the_narrowest.is_some_and(|(_, most)| most.is_none()) {
+            continue;
+        }
+        for (k, &mill) in mills.iter().enumerate() {
+            let most = of_the_narrowest.filter(|(narrowest, _)| *narrowest == k).map_or_else(|| stays_of(face, k), |(_, most)| most);
             let Some(most) = most else {
                 least = None;
                 break;
@@ -128,7 +137,6 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
         }]);
     }
     let groups = groups(&faces);
-    let within = mills.iter().map(|mill| within(project, placed, span, mill)).collect::<Result<_, _>>()?;
     Ok(OnFaces { tip, faces, groups, within })
 }
 

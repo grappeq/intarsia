@@ -4,6 +4,7 @@
 mod groups;
 mod lines;
 mod look;
+mod quick;
 mod reached;
 mod straight;
 mod tip;
