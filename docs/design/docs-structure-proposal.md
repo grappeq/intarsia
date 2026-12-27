@@ -335,8 +335,9 @@ are lost, and a reviewer would have to hold 12,900 lines against their summaries
 ### 6. How it is kept true
 
 - **A building session** writes only in its plan: it ticks its line with the date and
-  the commit, and adds what it found as `W?` lines. It writes neither `roadmap.md` nor
-  `done.md`. An item with no plan it names in its report.
+  the commit, and adds what it found as `W?` lines. It then runs `npm run roadmap`, which
+  writes the list's count and the roadmap's table: the check fails without it. By hand it
+  writes neither `roadmap.md` nor `done.md`. An item with no plan it names in its report.
 - **The session that merges**, for each branch: numbers the `W?` lines, moves a done
   item with no plan from the roadmap to `done.md`, runs `npm run roadmap`, and moves a
   plan whose every line is ticked to `built/`.
