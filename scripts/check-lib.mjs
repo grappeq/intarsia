@@ -65,12 +65,13 @@ export function lanesFor(mode) {
   const guard = { name: "scratch-file guard", guard: "scratch" };
   const size = { name: "file-size guard", guard: "size" };
   const outside = { name: "outside-import guard", guard: "outside" };
+  const heads = { name: "doc-heads guard", guard: "heads" };
   const mcp = { name: "MCP tests", cmd: "npm test", cwd: "." };
   const webTests = { name: "page tests", cmd: "npm test", cwd: "web", needs: ["node_modules", "wasm"] };
-  if (mode === "guard") return { before: [guard, size, outside], lanes: [] };
-  if (mode === "quick") return { before: [guard, size, outside], lanes: [[mcp, webTests]] };
+  if (mode === "guard") return { before: [guard, size, outside, heads], lanes: [] };
+  if (mode === "quick") return { before: [guard, size, outside, heads], lanes: [[mcp, webTests]] };
   return {
-    before: [guard, size, outside],
+    before: [guard, size, outside, heads],
     lanes: [
       [{ name: "cargo test", cmd: "cargo test --workspace", cwd: "." }],
       [
