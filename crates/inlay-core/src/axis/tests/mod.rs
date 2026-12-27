@@ -52,6 +52,8 @@ pub(crate) mod no_walls;
 mod other_steps;
 mod part_way;
 mod past_machine;
+mod past_the_tips;
+mod past_the_tips_tied;
 mod places;
 mod rapids;
 mod rapids_drawn;

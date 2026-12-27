@@ -14,7 +14,9 @@
 //! finish of a slope has, and whether a micrometre goes up or down, are settled by it:
 //! the core that wrote the hashes gives other files for the same part put 0.00000000000004
 //! mm further along. Read as it is now the part lies at 16.6 and not at 30, so those files
-//! are not as they were, by 0.002 mm at the most ([`TURNED_FROM_THE_TIPS`]).
+//! are not as they were ([`TURNED_FROM_THE_TIPS`]): measured along their paths, curves
+//! and rapids counted, by 0.001 mm at the most. The bar's angle where it spins under the
+//! cut differs too, by up to 0.3 degrees, and is set to 0 after it.
 //!
 //! The part's corners are to a ten-thousandth, so that no hash hangs on the last
 //! digit of a machine's sines.
