@@ -14,7 +14,8 @@ session and for anything this session changes itself.
 
 ## 1. Pick
 
-Read `docs/roadmap.md` whole. Offer a short list, not the whole file:
+Read `docs/roadmap.md` whole, and the list on top of each plan its table names as having
+work open. Offer a short list, not the whole file:
 
 - what is ready to build and worth most, with one line of why for each;
 - what waits on the owner's decision, as a question, since nothing can start on it;
@@ -61,14 +62,16 @@ session runs on.
 Its brief holds what is this item's. `CLAUDE.md` is read by the session and is not said
 again in the brief. It says:
 
-- **The item**, in the roadmap's words, and what done looks like.
+- **The item**, by its id and in the roadmap's or its plan's words, and what done looks like.
 - **Where it lives**: the crates, the page's files, the agent commands it will likely touch.
 - **The commit to start from**: main's tip by its hash. A worktree does not start from
   main unless told, and a session on an old commit rebuilds what is already there.
 - **A mockup first, for anything that changes the screen**: publish it as an Artifact and
   wait for the owner's look before building. Ask the owner once whether sessions should
   wait for them; they have said yes before.
-- **Version numbers it may claim** (see below).
+- **Version numbers it may claim** (see below), and that it gives out no id: work it finds
+  it writes as a `W?` line in its plan's list, or names in its report where there is no
+  list to write to.
 - **Not to push to main.** It commits on its own branch and reports the branch and what
   it left undone or unverified. Its push would be refused anyway, and merging here is
   what lets the suites run on the merged tree.
@@ -88,6 +91,13 @@ version) will both take the next number. Before starting sessions, read the curr
 numbers on main and give each session that may need one its own, in the order the merges
 are planned. Tell a session when the order changes. A session that turns out not to need
 its number says so, and the next ones move down only if they have not yet been merged.
+
+### Ids
+
+An id (`W103`) is given only by this session, on main, with `npm run roadmap:number`, at
+two moments: before sessions start, for the lines of a new plan's list, so that a session
+is briefed by its item's id; and when a branch is merged, for the `W?` lines its session
+wrote. No session takes a number itself, so two cannot take the same one.
 
 ## 3. While they run
 
@@ -138,6 +148,10 @@ For each branch:
    - One branch deleted a file the other changed: the deletion stands when it was the
      point of that branch. Carry what the other branch needed from the file to where it
      now belongs, or drop it and say so.
+   - A list's count on its `Plan of` line, and the roadmap's table of the plans: take
+     either side, settle the lists' own lines by keeping both, then run
+     `npm run roadmap`, which writes both anew. Run it after every merge before the full
+     check, which fails on a count or a table that is out of date.
 3. **Look for what git does not see.** A branch can use what an earlier merge took away,
    with no conflict: after a removal, search the merged tree for the removed names in the
    code, the tests and the docs.
@@ -152,24 +166,32 @@ For each branch:
 
 What this session changes while merging is a change like any other: say it in the report.
 
-## 5. Bring the roadmap up to date
+## 5. Bring the roadmap and the lists up to date
 
-When all are merged, edit `docs/roadmap.md`:
+A piece of work is written down once: in the list on top of its plan, or, where it has no
+plan, in `docs/roadmap.md`. The form is in `docs/design/docs-structure-proposal.md`. Only
+this session writes `docs/roadmap.md` and `docs/done.md`, and only it gives out ids. For
+each merged branch:
 
-- Take out what was built. The roadmap holds what is open; git holds what was done.
-- Put in what each session left: what it did not build and what waits for the owner's
-  word.
+- **In a plan's list**, see that the session ticked its line with the date and the commit
+  or pull request, and that what it left is there as lines of their own.
+- **Work with no plan**: move what was built from the roadmap to `docs/done.md`, as a
+  ticked line with the date and the commit or pull request, the newest first. Put what the session
+  left and what waits for the owner's word into the roadmap as `- W? ` lines. An item
+  longer than four lines keeps its title in the roadmap and stands whole in
+  `docs/roadmap-detail.md`.
+- **Numbers**: `npm run roadmap:number` gives every `W?` its id, then `npm run roadmap`
+  writes the counts and the table of the plans. An id is never changed or used again.
+- Name under "Waits for your word" each line of a plan that waits for the owner, by its id.
 - What is built and only not yet tried, on the machine or in the browser, is not
-  tracked in the roadmap: the owner tests as they go. It goes in the report, under
-  "Not verified".
-- Keep the file sorted by what an item waits for: **to decide** (waits for the owner's
-  word), **to build** (by area), **known limits** (looked at and left, with the reason),
-  **further out**.
-- A recorded limit that is not planned is not an item to build. Keep the conditions and
-  dates an item carried; shortening is where they get lost.
+  tracked in the roadmap or in a list: the owner tests as they go. It goes in the report,
+  under "Not verified".
+- A recorded limit that is not planned is not an item to build: it goes to
+  `docs/limits.md`, as a `- W? ` line like any item. Keep the conditions and dates an item carried; shortening is where
+  they get lost.
 
-Then one reviewer on a cheaper model, given the old file and the new: is any open item
-lost, and does any line say more than the old file or the sessions' reports support?
+Then one reviewer on a cheaper model, given the files before and after: is any open item
+lost, and does any line say more than the old text or the sessions' reports support?
 Mend what it finds. No tester is needed when only documentation changed.
 
 ## 6. Report
@@ -181,7 +203,8 @@ Plain words, short lists, no wall of text:
 - **What changed while merging**: conflicts and how each was settled, anything cut or
   carried over.
 - **Versions now**: the project file's and the tool library's, and what raised them.
-- **The roadmap**: its sections, and what the reviewer found and what was mended.
+- **The roadmap**: the ids given, what went to `docs/done.md`, and what the reviewer found
+  and what was mended.
 - **Not verified**: what no one opened in the browser, what was not measured, what was
   not tried on the machine. This part matters most to the owner, who cuts real material
   with the result.

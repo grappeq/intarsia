@@ -68,6 +68,8 @@ files again and costs twice.
   passed on the very commit it is given. Mend and commit again if it fails, and run it
   again on the new commit.
 - Do not start a tester or a reviewer: the session does, with your diff.
+- Do not write `docs/roadmap.md` or `docs/done.md`, and do not tick the list on top of a
+  plan: the session does. Work you found and left goes in your report.
 
 ## Report
 
