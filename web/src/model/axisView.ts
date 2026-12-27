@@ -65,8 +65,26 @@ export interface AxisView {
   labels: { at: Point; text: string; holding?: true }[];
   /** The stretch of the file's X0 along x: the Controller's point by the headstock, `jawsFace` before the jaws' face. Null while the bar's length is not said. */
   x0: number | null;
-  /** What the camera has to have in view. */
-  box: { centre: [number, number, number]; size: [number, number, number] };
+  /** What the camera has to have in view with what holds the bar shown. */
+  box: ViewBox;
+  /** What it has to have in view with that hidden: the bar with its grey ends and mark, and the circle and the tool where drawn. */
+  barBox: ViewBox;
+}
+
+export interface ViewBox {
+  centre: [number, number, number];
+  size: [number, number, number];
+}
+
+/** The box a view is fitted to, as "Show chucks" stands. */
+export const fitBox = (view: AxisView, chucksShown: boolean): ViewBox => (chucksShown ? view.box : view.barBox);
+
+/** The box round what lies from `low` to `high` and round `box`, raised by `lift`. */
+export function boxWith(low: Point, high: Point, box: ViewBox, lift: number): ViewBox {
+  const middle = [box.centre[0], box.centre[1], box.centre[2] + lift];
+  const from = low.map((v, i) => Math.min(v, middle[i] - box.size[i] / 2));
+  const to = high.map((v, i) => Math.max(v, middle[i] + box.size[i] / 2));
+  return { centre: from.map((v, i) => (v + to[i]) / 2) as Point, size: from.map((v, i) => to[i] - v) as Point };
 }
 
 /** The bar as it lies, from how it first lay: `deep` and `high`. A quarter angle swaps them; the one that is up tells which. */
@@ -141,7 +159,13 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
   const to = tail ? tail.to : secondChuck ? Math.max(secondChuck.body.to, bodies?.second?.to ?? 0) : length;
   const across = Math.max(chuck.diameter, tail ? tail.radius * 2 : 0, secondChuck ? secondChuck.body.radius * 2 : 0, circle ? circle.radius * 2 : 0, deep, high);
   // The tool and its name stand above the circle swept, further from the axis than anything else: the view takes them in too.
-  const above = Math.max(across / 2, ...labels.map((label) => label.at[2] - z + LABEL_OVER));
+  const boxOver = (low: number, high: number, wide: number, names: AxisView["labels"]): ViewBox => {
+    const above = Math.max(wide / 2, ...names.map((label) => label.at[2] - z + LABEL_OVER));
+    return { centre: [(low + high) / 2, y, z + (above - wide / 2) / 2], size: [high - low, wide, above + wide / 2] };
+  };
+  // The bar alone: the mark lies just proud of it.
+  const barWide = Math.max(circle ? circle.radius * 2 : 0, deep, high, 2 * Math.abs(mark.from[1] - y), 2 * Math.abs(mark.from[2] - z));
+  const barBox = boxOver(Math.min(0, ...ends.map((e) => e.from)), Math.max(length, tips ?? 0, circle?.x ?? 0, ...ends.map((e) => e.to)), barWide, labels.filter((label) => !label.holding));
   return {
     y,
     z,
@@ -156,7 +180,8 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
     tool,
     labels,
     x0: axisX0(held.lengthNotSaid, held.module.jawsFace.value),
-    box: { centre: [(from + to) / 2, y, z + (above - across / 2) / 2], size: [to - from, across, above + across / 2] },
+    box: boxOver(from, to, across, labels),
+    barBox,
   };
 }
 

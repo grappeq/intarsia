@@ -17,7 +17,7 @@ import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
-import { axisCaption, boxDistance, slantDrawn } from "../model/axisView";
+import { axisCaption, boxDistance, boxWith, fitBox, slantDrawn } from "../model/axisView";
 import { barHolding, plainRoundBar } from "../model/barHolding";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { useJawsOnBar } from "../state/useJawsOnBar";
@@ -28,9 +28,10 @@ import { barOutline } from "./barOutline";
 import { buildRoundStock } from "./roundStock";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
-import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
+import { cameraPlan, copyCamera, directionOf, fittedToBox, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
 import { partName } from "../model/scaledPart";
 import { useUnreachedMark } from "../state/unreachedMark";
+import { chucksView } from "../state/chucksView";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { bringsUp } from "../state/bringUp";
@@ -482,27 +483,23 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     }
     const hung = holding ? clearances.hang({ into: holding.layer, el, render: () => render() }) : null;
     const names = axis ? addAxisLabels(el, axis.labels.map((label) => ({ ...label, at: [label.at[0], label.at[1], label.at[2] + thickness] }))) : null;
-    const unfollow = holding && followChucks(holding.holding, names, () => render());
 
-    // All of it in view: the stock, a part that reaches out of it, sideways or above, and what holds a bar.
+    // All of it in view: the stock, a part that reaches out of it, sideways or above, and what holds a bar while that is shown. The
+    // light and the camera's near and far are made with it counted either way, so that nothing is clipped when it is switched on.
     const [low, high] = partsBox([width, depth, thickness], shown.current);
-    if (axis) {
-      const { centre: c, size } = axis.box;
-      const middle = [c[0], c[1], c[2] + thickness];
-      for (let i = 0; i < 3; i++) {
-        low[i] = Math.min(low[i], middle[i] - size[i] / 2);
-        high[i] = Math.max(high[i], middle[i] + size[i] / 2);
-      }
-    }
-    const centre = new THREE.Vector3((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2);
-    const spans: [number, number, number] = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+    const viewed = (chucks: boolean) => boxWith(low, high, axis ? fitBox(axis, chucks) : { centre: [width / 2, depth / 2, -thickness / 2], size: [width, depth, thickness] }, thickness);
+    const barAlone = () => !!axis && !chucksView.get();
+    let fit = viewed(!barAlone());
+    const whole = viewed(true);
+    const centre = new THREE.Vector3(...whole.centre);
+    const spans = whole.size;
     const reach = Math.max(...spans, 1e-3);
     sun.position.set(centre.x - reach, centre.y - reach * 0.6, centre.z + reach * 1.2);
     const camera = new THREE.PerspectiveCamera(35, 1, reach / 100, reach * 40);
     camera.up.set(0, 0, 1);
     const controls = new OrbitControls(camera, renderer.domElement);
     // With a turn open the camera looks at the stock's own centre, whichever way it lies; otherwise at the middle of all that is in view.
-    const aim = turnOpen && !axis ? new THREE.Vector3(...stockCentre([width, depth, thickness])) : centre;
+    const aim = turnOpen && !axis ? new THREE.Vector3(...stockCentre([width, depth, thickness])) : new THREE.Vector3(...fit.centre);
     controls.target.copy(aim);
     let userMoved = false;
     controls.addEventListener("start", () => (userMoved = true));
@@ -513,6 +510,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     let refitDir: THREE.Vector3 | null = null;
     // Set where the camera is fitted anew for another lie: what it is fitted to is then the camera kept.
     let refitKept = false;
+    // Set where "Show chucks" was switched since the camera was kept.
+    let switched = false;
     if (turnOpen) {
       if (!turnNow.saved) {
         turnNow.saved = copyCamera(keepCamera);
@@ -535,12 +534,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
           delete keepCamera.position;
           delete keepCamera.target;
           delete keepCamera.lie;
+          delete keepCamera.bar;
           Object.assign(keepCamera, turnNow.saved);
         }
         turnNow.saved = null;
         turnNow.now = null;
       }
-      const plan = cameraPlan(keepCamera, lie);
+      const plan = cameraPlan(keepCamera, lie, axis ? barAlone() : undefined);
       if (plan.kind === "keep") {
         camera.position.set(...plan.position);
         controls.target.set(...plan.target);
@@ -549,6 +549,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       } else if (plan.kind === "refit") {
         refitDir = new THREE.Vector3(...plan.direction);
         refitKept = true;
+        switched = !!plan.switched;
       }
     }
     const markCamera = () => {
@@ -564,7 +565,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     controls.addEventListener("change", () => {
       markCamera();
       if (keepCamera && userMoved && !turnOpen) {
-        keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
+        keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
       }
       render();
     });
@@ -825,18 +826,41 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       };
     }
 
+    // "Show chucks" switched: what it now shows, from the side the camera is on. `carried` is a turn's move of it all.
+    const place = (from: [number, number, number]) => {
+      const to = fittedToBox(from, fit, camera.fov, camera.aspect);
+      controls.target.set(...to.target).add(new THREE.Vector3(...carried));
+      camera.position.set(...to.position).add(new THREE.Vector3(...carried));
+      controls.update();
+      markCamera();
+    };
+    const fitAgain = () => {
+      if (!axis) return;
+      fit = viewed(!barAlone());
+      aim.set(...fit.centre);
+      const from = directionOf({ position: camera.position.toArray(), target: controls.target.toArray() });
+      if (from) place(from);
+      if (refitKept) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
+    };
     const frame = () => {
       // What holds a bar stands high and near: fitted by the corners of the box round it all, as in the view of the stock.
       const distance = axis
-        ? boxDistance([0, -0.77, 0.64], spans, camera.fov, camera.aspect)
+        ? boxDistance([0, -0.77, 0.64], fit.size, camera.fov, camera.aspect)
         : turnOpen
           ? turnFitDistance([width, depth, thickness], camera.fov, camera.aspect)
           : viewDistance(spans, camera.fov, camera.aspect);
       camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance)).add(new THREE.Vector3(...carried));
       controls.update();
       markCamera();
-      if (refitKept) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
+      if (switched && refitDir) place(refitDir.toArray());
+      if (refitKept) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
     };
+    const unfollow =
+      holding &&
+      followChucks(holding.holding, names, () => {
+        fitAgain();
+        render();
+      });
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;
       if (w === 0 || h === 0) return;

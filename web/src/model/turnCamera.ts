@@ -5,6 +5,7 @@
 // Closing it gives back the camera kept from before.
 
 import { viewDistance } from "./shown";
+import { boxDistance, type ViewBox } from "./axisView";
 import { ARROW_MOVES, moved, sizeLying, type Arrow, type Rot } from "./lie";
 import { eased } from "./turnPicture";
 
@@ -16,6 +17,8 @@ export interface CameraKept {
   target?: V3;
   /** The lie (`lieKey`) the camera was placed for. */
   lie?: string;
+  /** Set where it was placed on a bar with what holds it hidden, the view fitted to the bar alone. */
+  bar?: true;
 }
 
 /** A camera that is somewhere. */
@@ -26,6 +29,7 @@ export const copyCamera = (cam: CameraKept | undefined): CameraKept => ({
   ...(cam?.position ? { position: [...cam.position] as V3 } : {}),
   ...(cam?.target ? { target: [...cam.target] as V3 } : {}),
   ...(cam?.lie !== undefined ? { lie: cam.lie } : {}),
+  ...(cam?.bar ? { bar: cam.bar } : {}),
 });
 
 /** The unit direction from the target to the camera, or null where the two are one point or one is missing. */
@@ -81,12 +85,23 @@ export function lieToShow(before: LieShown | null, of: object, chosen: boolean, 
   return { of, lie: before?.of === of ? before.lie : step };
 }
 
-/** Keeps where the camera is, and the lie it was placed for, which `cameraPlan` holds against the lie shown. */
-export function keepAt(kept: CameraKept | undefined, position: V3, target: V3, lie: string): void {
+/**
+ * Keeps where the camera is, the lie it was placed for and whether it was for the bar alone, which `cameraPlan` holds against what is
+ * shown.
+ */
+export function keepAt(kept: CameraKept | undefined, position: V3, target: V3, lie: string, barAlone = false): void {
   if (!kept) return;
   kept.position = position;
   kept.target = target;
   kept.lie = lie;
+  if (barAlone) kept.bar = true;
+  else delete kept.bar;
+}
+
+/** The camera that has `box` in view by its corners from `direction` (a unit), aimed at its middle: how a bar is fitted. */
+export function fittedToBox(direction: V3, box: ViewBox, fov: number, aspect: number): CameraAt {
+  const distance = boxDistance(direction, box.size, fov, aspect);
+  return { target: [...box.centre], position: [box.centre[0] + direction[0] * distance, box.centre[1] + direction[1] * distance, box.centre[2] + direction[2] * distance] };
 }
 
 /** The camera that has a block `size` large, its middle at `centre`, all in view from `direction` (a unit). */
@@ -96,15 +111,18 @@ export function fittedCamera(direction: V3, centre: V3, size: V3, fov: number, a
 }
 
 /** What the view does with the camera as its scene is made with no turn open. */
-export type CameraPlan = { kind: "default" } | ({ kind: "keep" } & CameraAt) | { kind: "refit"; direction: V3 };
+export type CameraPlan = { kind: "default" } | ({ kind: "keep" } & CameraAt) | { kind: "refit"; direction: V3; switched?: true };
 
 /**
  * The camera kept is put back where it was while the material lies as it did when it was placed. Where the lie shown is another (the
- * stock may stand tall where it lay flat), the view is fitted anew to what is in view, from the direction the camera was on.
+ * stock may stand tall where it lay flat), the view is fitted anew to what is in view, from the direction the camera was on. So it is,
+ * `switched`, where "Show chucks" was switched since, as seen from another view: `barAlone` says how it stands, undefined on the bed.
  */
-export function cameraPlan(kept: CameraKept | undefined, lie: string): CameraPlan {
+export function cameraPlan(kept: CameraKept | undefined, lie: string, barAlone?: boolean): CameraPlan {
   if (!kept?.position || !kept.target) return { kind: "default" };
-  if (kept.lie === undefined || kept.lie === lie) return { kind: "keep", position: kept.position, target: kept.target };
+  const switched = barAlone !== undefined && !!kept.bar !== barAlone;
+  if (!switched && (kept.lie === undefined || kept.lie === lie)) return { kind: "keep", position: kept.position, target: kept.target };
   const direction = directionOf(kept);
-  return direction ? { kind: "refit", direction } : { kind: "default" };
+  if (!direction) return { kind: "default" };
+  return switched ? { kind: "refit", direction, switched } : { kind: "refit", direction };
 }
