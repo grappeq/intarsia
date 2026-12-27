@@ -1,7 +1,7 @@
 //! Every call that hands a file's text to the page: it gives the text of a
 //! file on the bed and on the 4th axis, at locked angles and cut while the bar
-//! turns, and holds back one that turns no A there; and every call of the crate, said to be one
-//! or not.
+//! turns, and an empty one for a file that turns no A there, which is none to
+//! run; and every call of the crate, said to be one or not.
 
 use std::rc::Rc;
 
@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::scene::{at_slants, on_axis, on_bed, CUTS, SLANT_CUTS};
 use super::*;
 
-mod held_back;
+mod not_in_the_file;
 mod turning;
 
 use crate::{export_steps_now, preview_part_now, stock_timeline_now, PocketPreview, StockTimeline};
@@ -241,13 +241,13 @@ fn on_the_axis_every_call_gives_the_text_at_a_slant() {
 }
 
 /// An export the core refuses says the core's reasons, on the axis as on the
-/// bed, and no line of the lock.
+/// bed, and not that there is nothing to run.
 #[test]
 fn an_export_on_the_axis_with_nothing_to_cut_says_the_cores_reason() {
     for ids in [json!(["t90"]), json!([])] {
         let of = |project: Value| export_steps_now(&project.to_string(), &ids.to_string()).unwrap_err();
         let said = of(on_axis());
-        assert!(!said.is_empty() && !said.contains("Not given out"), "{said}");
+        assert!(!said.is_empty() && said != NOTHING, "{said}");
     }
 }
 
@@ -257,12 +257,13 @@ fn turning(built: &mut Built) {
     built.gcode = format!("{before}G1 X1.000 A5.000 F10\nM30{end}");
 }
 
-/// Why a file on the axis that turns no A is held back.
+/// Why the text of a file on the axis that turns no A is not given.
 const NOTHING: &str = "None of its steps finds anything to cut: there is no file to run.";
 
 /// The text is there, with a cut while the bar turns in it, and no line beside it.
 fn given_turning(built: &Value, what: &str) {
-    assert!(built["gcode"].as_str().is_some_and(inlay_core::axis::cuts_while_turning), "{what}");
+    let cuts = |text: &str| text.lines().any(|line| line.starts_with("G1 ") && line.contains(" A"));
+    assert!(built["gcode"].as_str().is_some_and(cuts), "{what}");
     assert!(built.get("notGivenOut").is_none(), "{what}");
 }
 
@@ -298,7 +299,7 @@ fn the_text_of_a_file_that_cuts_while_the_bar_turns_is_handed_out() {
 }
 
 /// An inlay's own file, its plug's board, is behind the gate too: given as it
-/// is on the bed, and held back by the gate of a bar, on which it turns no A.
+/// is on the bed, and with no text by the gate of a bar, on which it turns no A.
 #[test]
 fn an_inlays_own_file_is_behind_the_gate() {
     let mut inlay = on_bed();
@@ -342,7 +343,7 @@ fn a_file_on_the_axis_with_no_a_is_not_given_out() {
     let info = parsed(&stock_timeline_now(&text).ok().unwrap().info());
     assert_eq!((&info["files"][0]["complete"], &info["steps"][1]["errors"]), (&json!(true), &json!([])));
     assert!(info["files"][0]["built"]["gcode"].as_str().unwrap().contains("\nG0 A90.000"));
-    // A file of the list with no A, were there one: the text is held back
+    // A file of the list with no A, were there one: the text is left out
     // there too, and a file made to be saved would be refused.
     let mut timeline = inlay_core::timeline::timeline(&of).unwrap();
     timeline.files[0].built = timeline.steps[1].part.as_ref().unwrap().as_ref().as_ref().ok().cloned();

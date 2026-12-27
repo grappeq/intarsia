@@ -455,8 +455,7 @@ fn a_file_is_the_same_twice() {
     let [first, second] = [0, 1].map(|_| built(&scene, "x"));
     assert_eq!(first.gcode, second.gcode);
     assert_eq!(first, second);
-    assert!(crate::axis::cuts_while_turning(&first.gcode));
-    assert_eq!(crate::axis::not_given_out(&first.gcode), None);
+    assert!(first.interpreted.segments.iter().any(|s| !s.rapid && s.turns.is_some()));
 }
 
 /// The posted file read back goes where the moves of the step go, to half the last

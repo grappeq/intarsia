@@ -7,7 +7,7 @@
 //!   material as gone. Each step below that cuts says so ([`as_if_cut`]), and that one is to
 //!   be mended first. It is a warning and no problem: a step is not to be run for its own
 //!   problems alone. A step that is refused cut nothing, and what is found below it is right.
-//!   One without a problem whose file the lock holds back is said by [`super::held_back`].
+//!   One without a problem is said by [`super::not_in_the_file`], in a file without it.
 //! - **It does not count as cut** (`build/counts.rs`, where that is judged, and beside it
 //!   whether the stock was cut with it): the steps below are told so of it as of one that is
 //!   refused. It left no neck and no stem, the bar past its part still stands, and a parting
