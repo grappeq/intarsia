@@ -1423,7 +1423,7 @@ holds: build by it and say in the report which sentence was stale.
   (`axis/words.rs`). A file that does not begin at the first cut says to leave A0 where
   it was.
 - **The lock**: since 6k (2026-12-25) only the text of a file that cuts while the bar
-  turns is held back.
+  turns was held back, and since 2026-12-27 none is.
 
 **The stock and the list**
 
@@ -2339,7 +2339,10 @@ machine as expected, with firmware 2.3.1c and Controller 2.3.0:
 - A file the core made for a round bar 20 mm across in two chucks, with marks 0.2 mm deep
   at 0 and 180 degrees. All three measurements were as expected.
 
-How it is held:
+**Lifted for a cut while the bar turns too on 2026-12-27**, on the owner's word, before such
+a cut was tried on the machine.
+
+How it was held:
 
 - The text of a file decides: an A anywhere but in a plain turn (`G0 A` and a number), a
   `G93` or a `G92.4` shuts it. A constant in a file of its own (`axis/lock.rs`) says

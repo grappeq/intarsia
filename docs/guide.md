@@ -2072,7 +2072,7 @@ versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rect
 how its A0 is set, a tailstock or runout.
 
 A file that cuts nothing turns no A and is not one to run: Export says why in its place. A file
-that cuts while the bar turns is not given out either: see
+that cuts while the bar turns is saved as any other, but no such cut has been tried: see
 [Turning a part](#turning-a-part-on-the-4th-axis).
 
 Under the file stands what is to be done before a run:
@@ -2178,17 +2178,16 @@ with a 3.175 mm mill taking 0.5 mm a pass, the app works out about 95 minutes fo
 13 for the part off. Neither was timed on the machine. Bar past a free end is turned away, so a
 shorter bar saves time.
 
-**No file yet.** A file that cuts while the bar turns is held back until such a cut has been tried
-on the machine. Where the file would be, the app says: "Not given out: a cut while the bar turns
-has not been tried on this machine." You can still build the steps, simulate them and check them
-against the part. The part's card says what a turning step cut into, what is left for other steps
+**Not tried on the machine.** The file is saved as any other, but no cut made while the bar turns
+has been run on a machine yet. Run the first one in air, with nothing in the chuck and a hand on the
+stop: see that the bar turns the way the simulation shows, and steadily. Then take a light cut on
+scrap, and measure it before you cut the part. The part's card says what a turning step cut into, what is left for other steps
 and how the part hangs. In 3D the bar is seen round, as it is after each step, and at a turning
 step the mill stands by it where it made its last cut, or where the path shown ends. **Tool**
 hides it.
 
-The file of a flat or a hole below such a step is given out. It was checked on the bar as that step
-turns it, so it warns: "... above is not given out, and this step was checked as if its file had
-been cut."
+The file of a flat or a hole below such a step was checked on the bar as that step turns it: run
+that step's file first.
 
 **One step's file.** In a list with a lathe profile or a part off, **Generate file** of any
 step simulates it on the round stock as the list has it, and its 3D view draws the bar as

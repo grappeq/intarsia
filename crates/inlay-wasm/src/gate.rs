@@ -1,8 +1,7 @@
 //! The one way a built file is handed to the page. A file is handed over with
 //! its text empty and why beside it where `inlay_core::axis::not_given_out`
-//! says of its text that it is not given out, as one that cuts while the bar
-//! on the 4th axis turns, or where it is none to run
-//! (`inlay_core::axis::not_to_run`). A call that makes a file only to be saved
+//! says of its text that it is not given out, which it says of none now, or
+//! where it is none to run (`inlay_core::axis::not_to_run`). A call that makes a file only to be saved
 //! is refused with that line ([`Gate::passed`]). No call of this crate puts a
 //! file's text, or a `Built`, in its answer but through [`Gate`]. The tests
 //! hold every call to it, and a call added later is refused by them until it

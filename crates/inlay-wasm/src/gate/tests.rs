@@ -1,11 +1,10 @@
 //! Every call that hands a file's text to the page: it gives the text of a
-//! file at locked angles, on the bed and on the 4th axis, and holds back one
-//! that cuts while the bar turns; and every call of the crate, said to be one
+//! file on the bed and on the 4th axis, at locked angles and cut while the bar
+//! turns, and holds back one that turns no A there; and every call of the crate, said to be one
 //! or not.
 
 use std::rc::Rc;
 
-use inlay_core::axis::TURNING_CUT_NOT_GIVEN_OUT;
 use inlay_core::project::Project;
 use serde_json::{json, Value};
 
@@ -258,23 +257,20 @@ fn turning(built: &mut Built) {
     built.gcode = format!("{before}G1 X1.000 A5.000 F10\nM30{end}");
 }
 
-/// The text is left empty with the line beside it, and all else is there.
-fn held_back(built: &Value, what: &str) {
-    assert_eq!((&built["gcode"], &built["notGivenOut"]), (&json!(""), &json!(TURNING_CUT_NOT_GIVEN_OUT)), "{what}");
-    assert!(built["stats"]["minutes"].as_f64().unwrap() > 0.0, "{what}");
-    assert!(built["stats"]["lines"].as_u64().unwrap() > 50, "{what}");
-    assert!(built["fileName"].as_str().is_some_and(|name| !name.is_empty()), "{what}");
+/// Why a file on the axis that turns no A is held back.
+const NOTHING: &str = "None of its steps finds anything to cut: there is no file to run.";
+
+/// The text is there, with a cut while the bar turns in it, and no line beside it.
+fn given_turning(built: &Value, what: &str) {
+    assert!(built["gcode"].as_str().is_some_and(inlay_core::axis::cuts_while_turning), "{what}");
+    assert!(built.get("notGivenOut").is_none(), "{what}");
 }
 
 /// A file that cuts while the bar turns: every call that hands out a file
-/// gives its text empty and says why, and the rest of it as it is, with
-/// nothing in the answer a line of it. A bed's file with such a line, which
-/// the core never writes, is held back too.
+/// gives its text as it was built.
 #[test]
-fn no_text_of_a_file_that_cuts_while_the_bar_turns_is_handed_out() {
-    assert_eq!(TURNING_CUT_NOT_GIVEN_OUT, "Not given out: a cut while the bar turns has not been tried on this machine.");
-    for (project, cuts) in [(on_axis(), &CUTS[..]), (at_slants(), &SLANT_CUTS[..]), (on_bed(), &CUTS[..])] {
-        let moves = moves_of(&project);
+fn the_text_of_a_file_that_cuts_while_the_bar_turns_is_handed_out() {
+    for (project, cuts) in [(on_axis(), &CUTS[..]), (at_slants(), &SLANT_CUTS[..])] {
         let text = project.to_string();
         let of: Project = serde_json::from_value(project).unwrap();
         // PocketPreview::info.
@@ -282,54 +278,46 @@ fn no_text_of_a_file_that_cuts_while_the_bar_turns_is_handed_out() {
             let PocketPreview { preview, gate, .. } = preview_part_now(&text, id, "pocket").ok().unwrap();
             let mut preview = (*preview).clone();
             turning(&mut preview.built);
-            let preview = PocketPreview { preview: Rc::new(preview), gate, listed: None };
-            let info = preview.info();
-            held_back(&parsed(&info)["built"], id);
-            assert!(!moves.iter().any(|line| info.contains(line.as_str())), "{id}");
-            assert!(!preview.path().is_empty() && !preview.heights().is_empty(), "{id}");
+            let whole = preview.built.gcode.clone();
+            let info = parsed(&PocketPreview { preview: Rc::new(preview), gate, listed: None }.info());
+            given_turning(&info["built"], id);
+            assert_eq!(info["built"]["gcode"], json!(whole), "{id}");
         }
         // StockTimeline::info, the stock's files.
         let mut timeline = inlay_core::timeline::timeline(&of).unwrap();
         timeline.files.iter_mut().for_each(|file| turning(file.built.as_mut().unwrap()));
-        let info = StockTimeline::of(timeline, &of).info();
-        assert!(!moves.iter().any(|line| info.contains(line.as_str())));
-        let info = parsed(&info);
-        for file in info["files"].as_array().unwrap() {
-            held_back(&file["built"], "StockTimeline::info");
-            assert_eq!((&file["complete"], &file["errors"]), (&json!(true), &json!([])));
-        }
+        let info = parsed(&StockTimeline::of(timeline, &of).info());
+        info["files"].as_array().unwrap().iter().for_each(|file| given_turning(&file["built"], "StockTimeline::info"));
         // What exportSteps asks of the file it has made.
-        let ids = [cuts[0].to_string()];
-        let mut built = inlay_core::timeline::export(&of, &ids, &mut Default::default()).unwrap();
+        let mut built = inlay_core::timeline::export(&of, &[cuts[0].to_string()], &mut Default::default()).unwrap();
+        turning(&mut built);
         let gate = Gate::of(&of);
         assert_eq!(gate.passed(&built), Ok(()));
-        turning(&mut built);
-        assert_eq!(gate.passed(&built).unwrap_err(), TURNING_CUT_NOT_GIVEN_OUT);
-        held_back(&gate.built(&built), "export_steps");
+        given_turning(&gate.built(&built), "export_steps");
     }
 }
 
 /// An inlay's own file, its plug's board, is behind the gate too: given as it
-/// is, and held back with a cut while turning in it.
+/// is on the bed, and held back by the gate of a bar, on which it turns no A.
 #[test]
 fn an_inlays_own_file_is_behind_the_gate() {
     let mut inlay = on_bed();
     inlay["steps"] = json!([{"id": "j", "name": "Inlay", "material": "hardwood", "regionIds": [0],
         "task": {"type": "flat", "pocketDepth": 2.0, "allowance": 0.1, "clearingToolIds": ["t-endmill"]}}]);
     let project: Project = serde_json::from_value(inlay).unwrap();
-    let own = |turns: bool| {
-        let mut timeline = inlay_core::timeline::timeline(&project).unwrap();
-        if turns {
-            timeline.parts.iter_mut().filter_map(|part| part.built.as_mut()).for_each(turning);
-        }
-        let info = parsed(&StockTimeline::of(timeline, &project).info());
+    let bar: Project = serde_json::from_value(on_axis()).unwrap();
+    let own = |gate_of: &Project| {
+        let timeline = inlay_core::timeline::timeline(&project).unwrap();
+        let info = parsed(&StockTimeline::of(timeline, gate_of).info());
         let built: Vec<Value> = info["parts"].as_array().unwrap().iter().map(|part| part["built"].clone()).filter(|built| !built.is_null()).collect();
         assert_eq!(built.len(), 1);
         built[0].clone()
     };
-    let bed = own(false);
+    let bed = own(&project);
     assert!(bed["gcode"].as_str().unwrap().len() > 100 && bed.get("notGivenOut").is_none());
-    held_back(&own(true), "an inlay's own");
+    let held = own(&bar);
+    assert_eq!((&held["gcode"], &held["notGivenOut"]), (&json!(""), &json!(NOTHING)));
+    assert_eq!((&held["stats"], &held["fileName"]), (&bed["stats"], &bed["fileName"]));
 }
 
 /// A step that finds nothing left to cut has a file with no A, which no call
@@ -342,7 +330,7 @@ fn a_file_on_the_axis_with_no_a_is_not_given_out() {
     project["steps"][1]["task"]["depth"] = json!(4.0);
     let text = project.to_string();
     let of: Project = serde_json::from_value(project.clone()).unwrap();
-    let none = "None of its steps finds anything to cut: there is no file to run.";
+    let none = NOTHING;
     for id in CUTS {
         let built = parsed(&preview_part_now(&text, id, "pocket").ok().unwrap().info())["built"].clone();
         if id == "left" {

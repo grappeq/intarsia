@@ -12,7 +12,7 @@ export function whyNotGiven(built: Built): string | null {
 }
 
 /**
- * The core's lines a file on the 4th axis is held by: a cut while the bar turns, and a file that turns no A. A call that makes a
+ * The core's lines a file on the 4th axis is held by: a cut while the bar turns, which it holds none by while its lock is lifted, and a file that turns no A. A call that makes a
  * file to be saved refuses in such a line, so there is no `Built` to ask.
  */
 export const HELD_LINES: readonly string[] = [

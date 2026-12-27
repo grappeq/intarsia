@@ -5,7 +5,7 @@
 //! - **A file that is given out says so** of each of its steps below such a one ([`warn`]).
 //!   It is a warning and no problem, and changes no move.
 //! - **It hangs on the lock alone**: the lock is asked of the turning step's own file, so
-//!   once it gives such files out nothing is said here.
+//!   while it gives such files out, as it does, nothing is said here.
 //! - **A step above is named once.** One whose file is not to be run for a problem of its own
 //!   is named by that ([`super::not_run`]) and not here. One that is refused, suppressed or
 //!   stopped by an internal error cut nothing and is not named.

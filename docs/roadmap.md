@@ -644,11 +644,11 @@ The plan is [design/setups-plan.md](design/setups-plan.md), which holds the deta
   right through. A ball end mill on a round map leaves no square shoulder and no narrow
   groove. They come before slice 7 because that job has no drawing on a side.
   [design/turning-plan.md](design/turning-plan.md) is the plan of all three: 8b and 8c
-  each add their part to it, with the owner's word on its open choices. All of it is
-  built behind the lock, which stays shut for a cut while the bar turns until the tries
-  of one on the machine: **no such file is given out before them.** The tries are in the
-  plan's "Only the machine can answer".
-  - **8b, a profile turned and parted off, is built**, its files held back by the lock.
+  each add their part to it, with the owner's word on its open choices. Its files are
+  given out: the lock was lifted on the owner's word of 2026-12-27, before a cut while the
+  bar turns was tried on the machine. The tries are in the plan's "Only the machine can
+  answer".
+  - **8b, a profile turned and parted off, is built**, and its files are given out.
     What is left and what is open:
     - The simulation of the test part in the page takes about 9 s for a profile and 13 to
       14 s for a list of three steps: [design/turning-plan.md](design/turning-plan.md) has
@@ -1078,10 +1078,9 @@ From the original requirements' list of what version 1 would not do.
 
 - **Slice 7 and part 8d** of [design/setups-plan.md](design/setups-plan.md), in that
   order by the owner's word of 2026-12-25: a drawing on a side, then carving all round.
-  They come after slice 6 and parts 8b and 8c, which are under "To build". Both can be
-  designed and built behind the lock, and no file that cuts while the bar turns is given
-  out before the tries on the machine. All of slice 8's parts lean on what the tries show (an A word in a
-  cutting move, the feed while A turns).
+  They come after slice 6 and parts 8b and 8c, which are under "To build". All of
+  slice 8's parts lean on what the tries show (an A word in a cutting move, the feed while
+  A turns).
   - **8d, carving all round**, as slice 8 had it: a ball end mill on a round map. Last
     of the four parts. On the job in brass that brought the split only the rounded
     corners between flats and a blend from flats to round want it.
