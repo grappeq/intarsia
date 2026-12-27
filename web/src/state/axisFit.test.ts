@@ -36,7 +36,7 @@ describe("fit stock to shapes on the 4th axis", () => {
     // No bit: the collet's half and the 2 mm kept off are left at the jaws, the margin at the free end.
     expect(made).toMatchObject({ said: "Out of the jaws is now 155 mm, the width is now 50 mm." });
     expect("project" in made && barLength(made.project)).toBe(155);
-    expect(fitStock(bar({ lengthNotSaid: true }), 5)).toMatchObject({ said: "The length is still to be typed, the width is now 50 mm." });
+    expect(fitStock(bar({ lengthNotSaid: true }), 5)).toMatchObject({ said: "The shapes need 155 mm out of the jaws: type the length. The width is now 50 mm." });
   });
 
   it("says nothing where no size changes, and nothing on the bed", () => {

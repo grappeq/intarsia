@@ -2,15 +2,18 @@ import { useState } from "react";
 import type { Design } from "../core/types";
 import { heldByPart } from "../state/arrange";
 import { sized } from "../state/axis";
+import { barStale } from "../state/barStale";
 import { pickable } from "../state/layers";
 import { partsIn, partsKept, selectionWords } from "../state/arrangeParts";
 import { useApp, useDispatch } from "../state/store";
 import { useEditMode } from "../state/editMode";
+import { useAxisEdit } from "../state/useMaterialHeld";
 import { keysFor } from "./editKeys";
 import { KeysHelp } from "./KeysHelp";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
 import { howToDrag } from "./shapeDrag";
+import { StaleLine } from "./JawFaces";
 import { useLengthField } from "./LengthField";
 import { useFit } from "./useFit";
 
@@ -28,6 +31,7 @@ export function ArrangePanel({ design }: { design: Design }) {
   const [margin, setMargin] = useState(5);
   const [fitSaid, fit] = useFit();
   const length = useLengthField();
+  const axisEdit = useAxisEdit();
   // A size the bar on the axis cannot take is said here, by its field, and not handed on.
   const [refused, setRefused] = useState<{ line: string; of: typeof project } | null>(null);
   const axis = project.base.held === "axis";
@@ -101,6 +105,14 @@ export function ArrangePanel({ design }: { design: Design }) {
               {length.refused ?? refused?.line}
             </p>
           )}
+          {/* The length stands under a name it may not have been measured by: said here as in the bar's panel. */}
+          <StaleLine
+            stale={barStale(project)}
+            put={(change) => {
+              const line = axisEdit(change);
+              setRefused(line === null ? null : { line, of: project });
+            }}
+          />
           <p className="hint">Shapes may lie beside it or run over its edges.{!axis && " The work origin stays where it is set under Stock."}</p>
           <div className="row tools">
             <NumberField label="Margin" unit="mm" value={margin} onChange={(v) => v !== undefined && setMargin(v)} />

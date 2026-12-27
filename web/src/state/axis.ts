@@ -15,7 +15,7 @@ import { newTurn, newTurnName } from "./turnPanel";
 export type AxisResult = { project: Project } | { refused: string };
 
 /** How far apart two lengths of the bar may be and still be one, mm, as the core has it. */
-const SAME = 0.001;
+export const SAME = 0.001;
 
 const HAND_TURN = "The list has a turn by hand: take it out before the bar goes on the axis.";
 const AXIS_TURN = "The list turns the bar on the axis: take those turns out before it goes on the bed.";
@@ -192,22 +192,45 @@ export function setFarEnd(project: Project, held: boolean): AxisResult {
   return axisKept(project, { ...project, base: { ...base, ...(farEnd ? { farEnd } : {}), ...(measured ? { lengthNotSaid: true } : {}) } });
 }
 
-/** Puts the jaws' face `on` on the bar. Nothing else changes: the length and the shapes are counted from the jaws' tips. */
+/**
+ * Puts the jaws' face `on` on the bar. No shape moves and the page's width stays; with the far end held the length is to be said again
+ * (`faceCounts`). The face it has already changes nothing.
+ */
 export function setFace(project: Project, on: HeldOn): AxisResult {
   if (!onAxis(project)) return { refused: ON_BED };
-  const { heldOn: _was, ...base } = project.base;
-  return axisKept(project, { ...project, base: on === "tip" ? base : { ...base, heldOn: on } });
+  if ((project.base.heldOn ?? "tip") === on) return { project };
+  const { heldOn: _was, ...rest } = project.base;
+  const base = on === "tip" ? rest : { ...rest, heldOn: on };
+  return axisKept(project, { ...project, base: faceCounts(project) ? { ...base, lengthNotSaid: true } : base });
 }
 
 /**
- * A bar's base after an undo or redo brought `then`'s drawing back to `now`. Where that changes the length, whether it is said goes
- * with it, and it is to be said again where a second chuck came or went since: an undo never makes a page's width a measured length.
+ * Whether the face of the jaws that holds the bar says anything of its length: with the far end held, by a second chuck or a
+ * tailstock. The bar goes further into the jaws one way round than the other, so the same bar is then another length between the
+ * jaws. A free end keeps the length typed. The one place this rule is.
  */
-export function lengthAfterUndo(now: Project, then: Project): Project["base"] {
+const faceCounts = (project: Project): boolean => onAxis(project) && project.base.farEnd !== undefined;
+
+/** Whether a change ends the set-up of the bar (`setUpKey`), or turns its jaws round where that counts. */
+export const newSetUp = (before: Project, after: Project): boolean =>
+  setUpKey(before) !== setUpKey(after) || ((before.base.heldOn ?? "tip") !== (after.base.heldOn ?? "tip") && (faceCounts(before) || faceCounts(after)));
+
+/**
+ * What a set-up of the bar is told by: whether it is on the axis, and whether a second chuck is there, said of the bar or had by the
+ * machine. A set-up ends as this changes, and stays ended when it changes back: the store counts them.
+ */
+export const setUpKey = (project: Project): string =>
+  [onAxis(project), project.base.farEnd === "chuck", farEndOf(project.machine?.axis) === "chuck"].join();
+
+/**
+ * A bar's base after an undo or redo brought `then`'s drawing back to `now`. Where that changes the length, it is said only if `then`
+ * had it said and is of the same set-up (`sameSetUp`): an undo never makes a page's width a measured length. Where the length stays,
+ * so does what is said of it.
+ */
+export function lengthAfterUndo(now: Project, then: Project, sameSetUp: boolean): Project["base"] {
   if (!onAxis(now) || !then.design || barLength(now) === barLength(then)) return now.base;
   const { lengthNotSaid: _was, ...base } = now.base;
-  const unsaid = then.base.lengthNotSaid || (then.base.farEnd === "chuck") !== (now.base.farEnd === "chuck");
-  return unsaid ? { ...base, lengthNotSaid: true } : base;
+  return then.base.lengthNotSaid || !sameSetUp ? { ...base, lengthNotSaid: true } : base;
 }
 
 /** A new turn on the axis, to the next quarter from where the bar is at the end of the list, by the name no turn has yet. */

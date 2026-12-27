@@ -138,7 +138,7 @@ export function BarSizes(props: { design: Design; onDesign: (change: Partial<Des
       case "length":
         return length.field;
       case "width":
-        return <NumberField key={size} deferred label="Width (Y)" unit="mm" min={1} value={round(props.design.height)} onChange={(v) => v !== undefined && take({ height: v }, () => props.onDesign({ height: v }))} />;
+        return <NumberField key={size} deferred label="Width (Y)" unit="mm" min={1} value={round(props.design.height * props.design.scale)} onChange={(v) => v !== undefined && take({ height: v / props.design.scale }, () => props.onDesign({ height: v / props.design.scale }))} />;
       case "thickness":
         return <NumberField key={size} deferred label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && take({ thickness: v }, () => props.onThickness(v))} />;
       case "diameter":

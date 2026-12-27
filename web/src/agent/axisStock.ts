@@ -25,7 +25,7 @@ export const AXIS_STOCK_FIELDS: Record<string, Schema> = {
   heldOn: {
     type: "string",
     enum: [...HELD_ON],
-    description: "Which face of the chucks' stepped jaws holds the bar: tip (the long end, the usual way in), or with the jaws reversed inner (the riser nearest the jaw's short end), outer (the next one out) or outermost (of a jaw with four steps).",
+    description: "Which face of the chucks' stepped jaws holds the bar: tip (the long end, the usual way in), or with the jaws reversed inner (the riser nearest the jaw's short end), outer (the next one out) or outermost (of a jaw with four steps). With the far end held, another face leaves the length to be said, unless the same call gives width.",
   },
 };
 
@@ -96,14 +96,14 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     project = { ...project, design, base };
   } else {
     const diameter: number | undefined = round ? (input.diameter ?? input.thickness) : undefined;
-    const size = { ...(!round && input.thickness !== undefined ? { thickness: input.thickness } : {}), ...(input.height !== undefined ? { height: input.height } : {}) };
-    // In this order, each as the panel makes it: the far end before the length, so that the length given stands.
+    const size = { ...(!round && input.thickness !== undefined ? { thickness: input.thickness } : {}), ...(input.height !== undefined ? { height: input.height / scale } : {}) };
+    // In this order, each as the panel makes it: the far end before the face, which counts by it, and both before the length, so that the length given stands.
     const changes: ((p: Project) => AxisResult)[] = [
       ...(input.bar !== undefined ? [(p: Project) => setBarShape(p, input.bar)] : []),
       ...(diameter !== undefined ? [(p: Project) => setBarDiameter(p, diameter)] : []),
       ...(Object.keys(size).length > 0 ? [(p: Project) => sized(p, size)] : []),
-      ...(input.heldOn !== undefined ? [(p: Project) => setFace(p, input.heldOn)] : []),
       ...(input.tailstock !== undefined ? [(p: Project) => setFarEnd(p, input.tailstock)] : []),
+      ...(input.heldOn !== undefined ? [(p: Project) => setFace(p, input.heldOn)] : []),
       ...(input.width !== undefined ? [(p: Project) => setBarLength(p, long)] : []),
     ];
     for (const change of changes) {

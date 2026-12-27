@@ -37,7 +37,7 @@ import { sweepModels } from "../storage/db";
 import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
-import { axisKept, lengthAfterUndo, lengthAsked } from "./axis";
+import { axisKept, lengthAfterUndo, lengthAsked, newSetUp } from "./axis";
 import { isRecounted, readFrom } from "./barRecounted";
 import { RECOUNTED, TYPE_AGAIN } from "./barWords";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
@@ -220,6 +220,8 @@ export interface AppState {
   tabMode: TabMode | null;
   /** The id of the layer that newly drawn shapes go on. Without one, or when it is gone, the top layer. */
   activeLayer: number | null;
+  /** Which set-up of a bar on the 4th axis the project is in, counted up as one ends. Not kept in the project file. */
+  setUp: number;
   /** Projects as they were before each change to the drawing, oldest first. */
   undo: Project[];
   /** Projects as they were before each undo, oldest first. */
@@ -429,6 +431,7 @@ export const initial: AppState = {
   redo: [],
   lastEdit: null,
   builtBegun: {},
+  setUp: 0,
 };
 
 /** Keeps the project's copies of the tools and the machine in step with its steps, the tool list and the machine. */
@@ -482,11 +485,17 @@ function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
  */
 const leftFor = new WeakMap<Project, Project>();
 
+/** By a project on the undo or redo list: the set-up of the bar it was in (`AppState.setUp`). */
+const setUpOf = new WeakMap<Project, number>();
+
 export function reducer(state: AppState, action: Action): AppState {
-  const next = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, withUndersidesKept(state, withAxisKept(state, step(state, action), action), action), action), action)));
+  const made = withPickedHeld(withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, withUndersidesKept(state, withAxisKept(state, step(state, action), action), action), action), action)));
+  const next = made.project !== state.project && newSetUp(state.project, made.project) ? { ...made, setUp: state.setUp + 1 } : made;
   // What a project put on the undo or redo list was changed into, for the undo or redo that comes back to it.
-  if (next.project !== state.project && (next.undo.at(-1) === state.project || next.redo.at(-1) === state.project) && (next.undo !== state.undo || next.redo !== state.redo))
+  if (next.project !== state.project && (next.undo.at(-1) === state.project || next.redo.at(-1) === state.project) && (next.undo !== state.undo || next.redo !== state.redo)) {
     leftFor.set(state.project, next.project);
+    setUpOf.set(state.project, state.setUp);
+  }
   // What was said of one view is not said on another, however the view changed:
   // an Undo on it would act on a view that is gone. An error stays until it is dismissed.
   return next.view !== state.view &&
@@ -508,10 +517,13 @@ function withAxisKept(before: AppState, next: AppState, action: Action): AppStat
   const asked = says ? next.project : lengthAsked(before.project, next.project);
   const kept = axisKept(before.project, asked);
   if ("refused" in kept) return { ...before, notice: { kind: "error", text: kept.refused } };
-  if (kept.project === next.project) return next;
-  // Said where a length that had been said is one no more, and the change says nothing of its own.
-  const again = asked !== next.project && !before.project.base.lengthNotSaid && next.notice === before.notice;
-  return { ...next, project: kept.project, ...(again ? { notice: { kind: "info" as const, text: TYPE_AGAIN, untilUndo: true } } : {}) };
+  // Said where a length that had been said is one no more, and the change says nothing of its own: by `lengthAsked`, or by the jaws
+  // turned round (`setFace`), which the page does by itself as a bar's size is typed. No undo takes a face back.
+  const unsaid = !says && !before.project.base.lengthNotSaid && next.notice === before.notice;
+  const faced = unsaid && before.project.base.held === "axis" && before.project.base.heldOn !== kept.project.base.heldOn && !!kept.project.base.lengthNotSaid;
+  const again = unsaid && asked !== next.project;
+  if (kept.project === next.project && !faced) return next;
+  return { ...next, project: kept.project, ...(again || faced ? { notice: { kind: "info" as const, text: TYPE_AGAIN, ...(again ? { untilUndo: true } : {}) } } : {}) };
 }
 
 /**
@@ -919,7 +931,7 @@ function step(state: AppState, action: Action): AppState {
         project: withCheckOf(
           {
             ...state.project,
-            base: lengthAfterUndo(state.project, other),
+            base: lengthAfterUndo(state.project, other, setUpOf.get(other) === state.setUp),
             design: other.design,
             steps: stepsAfterUndo(state.project.steps, other, leftFor.get(other)),
           },

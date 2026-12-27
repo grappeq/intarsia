@@ -190,7 +190,7 @@ gripped.
   project opens.
 - **Tests that must fail on a wrong place:** a length typed in either panel is
   `design.width` and is read back the same in the other; another way of holding leaves
-  shapes and width as they were; Fit leaves 13 mm at each jaw for a 6 mm bit and 5 mm
+  shapes and width as they were, and with the far end held asks for the length again (`lengthNotSaid`); Fit leaves 13 mm at each jaw for a 6 mm bit and 5 mm
   margin, 20 with a margin of 20, and the margin alone at a free end; the picture's X 0 and
   the 3D view's lie at the tips for each far end.
 

@@ -2,7 +2,7 @@
 
 import type { BarShape, Design, Project } from "../core/types";
 import { trimBoard } from "./arrange";
-import { axisKept } from "./axis";
+import { axisKept, barLength, SAME } from "./axis";
 import { COLLET_DEFAULT } from "./axisScreen";
 import { heldBy, inTwoChucks, lengthName } from "./barWords";
 import { AXIS_DEFAULTS } from "./machineAxis";
@@ -36,21 +36,25 @@ export function fitDesign(project: Project, design: Design, margin: number): Des
 
 /**
  * The project with its stock fitted (`fitDesign`), or why it is not. `said` is what the fit changed of a bar on the axis, in one
- * line. Null on the bed, and where no size changed.
+ * line. Null on the bed, and where there is nothing to say.
+ *
+ * A fit measures nothing: the jaws are where they were. So a bar whose length it makes longer than was said is to have it typed, and
+ * one not said stays so; the line then gives what the shapes need. A shorter length, or the same, stays said.
  */
 export function fitStock(project: Project, margin: number): { project: Project; said: string | null } | { refused: string } {
   const design = project.design;
   if (!design) return { project, said: null };
   const made = axisKept(project, { ...project, design: fitDesign(project, design, margin) });
   if ("refused" in made || project.base.held !== "axis") return "refused" in made ? made : { project: made.project, said: null };
+  const unsaid = project.base.lengthNotSaid || barLength(made.project)! > barLength(project)! + SAME;
+  const fitted = unsaid ? { ...made.project, base: { ...made.project.base, lengthNotSaid: true as const } } : made.project;
   const size = (p: Project) => [p.design!.width * p.design!.scale, p.design!.height * p.design!.scale].map((v) => fmt(v));
-  const [long, wide] = size(made.project);
+  const [long, wide] = size(fitted);
   const [wasLong, wasWide] = size(project);
-  const facts = [
-    long === wasLong ? null : project.base.lengthNotSaid ? "The length is still to be typed" : `${lengthName(project)} is now ${long} mm`,
-    wide === wasWide ? null : `${long === wasLong ? "The" : "the"} width is now ${wide} mm`,
-  ].filter(Boolean);
-  return { project: made.project, said: facts.length ? `${facts.join(", ")}.` : null };
+  const length = unsaid ? `The shapes need ${long} mm ${lengthName(project).toLowerCase()}: type the length` : long === wasLong ? null : `${lengthName(project)} is now ${long} mm`;
+  const width = wide === wasWide ? null : `${!length || unsaid ? "The" : "the"} width is now ${wide} mm`;
+  const facts = [length, width].filter(Boolean);
+  return { project: fitted, said: facts.length ? `${facts.join(unsaid ? ". " : ", ")}.` : null };
 }
 
 /** The line of a change of the bar's shape, kept with what it was said of. */

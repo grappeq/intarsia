@@ -552,7 +552,8 @@ tailstock, or to its free end. Nothing is said of what the jaws hold.
 | `heldOn` | Which face of the chucks' jaws holds the bar, both chucks alike, where the machine's `axis.jaws` are not `"none"`: `inner`, `outer` or `outermost`, the jaws reversed and the bar on a riser between two steps, `inner` the one nearest the jaw's short end, `outer` the next one out and `outermost` the one after that, which only a jaw of four steps has. Missing (or `tip`): the long end, the usual way in, and not written. A face the jaw does not have: the project is read and no step that cuts is built. |
 
 The app marks a length `lengthNotSaid` again when something changes it that says no length (a
-drawing replaced or scaled, the stock made larger), and when a second chuck comes or goes.
+drawing replaced or scaled, the stock made larger), when a second chuck comes or goes, when `heldOn` changes with the far end held
+(`farEnd` there), and when a fit of the stock to the shapes would need it longer than it was said.
 
 A file of version 28 or later may also have `base.jawsChecked`, a tick on a caliper's readings that no step
 waits on any more. It is read and dropped without a word, and is not written back; the format
