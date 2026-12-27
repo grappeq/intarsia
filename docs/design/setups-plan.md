@@ -3424,9 +3424,7 @@ The plan is [design/setups-plan.md](setups-plan.md), which holds the detail.
 
 - **Slice 7 and part 8d** of [design/setups-plan.md](setups-plan.md), in that
   order by the owner's word of 2026-12-25: a drawing on a side, then carving all round.
-  They come after slice 6 and parts 8b and 8c, which are in the roadmap under "Cutting while the bar turns". Both can be
-  designed and built behind the lock, and no file that cuts while the bar turns is given
-  out before the tries on the machine. All of slice 8's parts lean on what the tries show (an A word in a
+  They come after slice 6 and parts 8b and 8c, which are in the roadmap under "Cutting while the bar turns". All of slice 8's parts lean on what the tries show (an A word in a
   cutting move, the feed while A turns).
   - **8d, carving all round**, as slice 8 had it: a ball end mill on a round map. Last
     of the four parts. On the job in brass that brought the split only the rounded
