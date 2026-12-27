@@ -68,16 +68,21 @@ What is open, and where each plan stands. Next id: W143.
   is a closed line of a head: `- [x] W012 What it was · 2026-12-27 · bd5444ba`.
 - **A line under "Waits for your word"** may name an item that stands elsewhere, in a plan
   or in another section. Where no other line has its id, this line is the item itself.
+  A line there that names a plan's item is written with that item's number, after the
+  numbers are given; a `W?` there is an item of its own.
 - **One id, one item**: the check fails on an id that two items have, in the plans' heads
   and the three files together, and on an id at or above "Next id".
 - **The plans' table** stands between the two marker lines, one row a plan that has a head,
   the newest first. "Next" is the first open line that is not `later`; else
-  `later: 2 lines`, or `all done`. `npm run roadmap` writes it, and the check fails when it
+  `later: 2 lines`, or `all done`. A link in that line is written as its text alone.
+  `npm run roadmap` writes it, and the check fails when it
   is not what the heads say.
 - **Numbers**: `npm run roadmap:number` gives each `W?` item the next number, in the plans
-  first, then `roadmap.md`, `limits.md` and `done.md`, and raises "Next id". A `W?` further
-  on in a line's words stays.
-- A line in a code block is an example and is not read.
+  first, then `roadmap.md`, `limits.md` and `done.md`, and raises "Next id". Where an id is
+  at or above "Next id", the numbers start above the highest. A `W?` further on in a line's
+  words stays.
+- A line in a code block is an example and is not read. A block opens on a line that is the
+  fence and at most one word; one never closed is a fault, and what follows it is read.
 
 ## What was found
 
