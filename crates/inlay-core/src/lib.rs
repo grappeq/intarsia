@@ -18,6 +18,7 @@ pub mod finish;
 pub mod finish_step;
 pub mod gcode;
 pub mod geom;
+pub mod grooves;
 pub mod heights;
 pub mod holes;
 pub mod import;
