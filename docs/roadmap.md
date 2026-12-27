@@ -2,7 +2,7 @@
 
 What is open, and where each plan stands. An item that belongs to a plan is a line of that
 plan's list. Limits are in [limits.md](limits.md), and what landed with no plan is in
-[done.md](done.md). Next id: W220.
+[done.md](done.md). Next id: W221.
 
 ## The plans
 
@@ -87,7 +87,7 @@ plan's list. Limits are in [limits.md](limits.md), and what landed with no plan 
 
 **On the machine**
 
-- W130 The six tries on the machine of a cut while the bar turns, owed since the first part of turning was built: turning files are given out before them, on the owner's word of 2026-12-27.
+- W130 The six tries on the machine of a cut while the bar turns, owed since the first part of turning was built: each is made with a real file, in air first.
 
 **In the plans**
 
@@ -216,6 +216,7 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W181 `web/src/agent/commands.ts` is near its size limit.
 - W182 Thicker and longer bars were not timed.
 - W183 A faint real thread of material past the part's end.
+- W220 A file saved for some steps only, on the bed or below a step cut with the bar held still, can come down fast into material that a step left out would have cut away, unsaid: only below a step that turns the bar is it said.
 
 ## Further out
 

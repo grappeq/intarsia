@@ -253,7 +253,7 @@ fn it_goes_down_at_two_places_in_turn_on_the_side_the_top_moves_to() {
 }
 
 /// The posted file read back goes where the moves go. Built twice it is the same,
-/// and it is given out.
+/// and it cuts while the bar turns.
 #[test]
 fn a_file_is_the_same_twice_and_reads_back() {
     for neck in [2.0, 0.0] {
@@ -261,8 +261,7 @@ fn a_file_is_the_same_twice_and_reads_back() {
         let [first, second] = [0, 1].map(|_| whole(&scene, "x"));
         reads_back(&first);
         assert_eq!(first, second);
-        assert!(crate::axis::cuts_while_turning(&first.gcode));
-        assert_eq!(crate::axis::not_given_out(&first.gcode), None);
+        assert!(first.interpreted.segments.iter().any(|s| !s.rapid && s.turns.is_some()));
     }
 }
 

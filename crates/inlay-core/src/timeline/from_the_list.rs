@@ -84,7 +84,7 @@ fn shown(list: &Project, step_id: &str, cache: &mut Cache, check: Option<&Maps>,
         return Err(vec!["Internal error: the list has no file for this step.".to_string()]);
     };
     let mut built = (*own).clone()?;
-    super::held_back::warn(list, &timeline.steps, &[step_id.to_string()], false, &mut built);
+    super::not_in_the_file::warn(list, &timeline.steps, &[step_id.to_string()], false, &mut built);
     let went = timeline.steps.swap_remove(at);
     // Made, and not cut: the list found that it cannot be run.
     if !went.errors.is_empty() {

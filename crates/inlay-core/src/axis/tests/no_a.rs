@@ -1,5 +1,4 @@
-//! A file on the axis that holds no A is none to run, whatever is said of
-//! giving the others out.
+//! A file on the axis that holds no A is none to run.
 
 use super::run::{by_hand, turned_bar, BACK, DRAWN};
 use super::words::a_words;
@@ -25,7 +24,7 @@ fn a_file_that_turns_no_a_is_none_to_run() {
     }
     assert_eq!(not_to_run(p.base.held, t.files[0].built.as_ref().unwrap()), None);
     assert_eq!(not_to_run(p.base.held, &build(&p, "back", Part::Pocket).unwrap()), None);
-    // On the bed no file has an A, and none is held back for it.
+    // On the bed no file has an A, and none is refused for it.
     let bed = by_hand(&p);
     let t = timeline(&bed).unwrap();
     for at in [0, 1, 3] {

@@ -475,8 +475,9 @@ Each is of use by itself. One slice, one fresh builder; the core's slices go to
    round stock in the simulation; 8b, a profile turned with a flat end mill, with parting
    off; 8c, a cut along a helix, for grooves and for an outside thread; 8d, the carving
    all round described above, last. The order is 8a, 8b, 8c, then slice 7, then 8d. Each
-   of 8a to 8c gets a plan of its own beside this one, and all four are built behind the
-   lock: no file that cuts while the bar turns is given out before tries of one. The
+   of 8a to 8c gets a plan of its own beside this one. All four were to be built behind a
+   lock that gave out no file cutting while the bar turns before tries of one; the lock
+   was taken out on 2026-12-27, before the tries. The
    roadmap holds the parts,
    and what none of them covers.
 
@@ -1448,8 +1449,8 @@ holds: build by it and say in the report which sentence was stale.
   typed; levelling cleared; A0 set; then the two lines of the spindle at the back
   (`axis/words.rs`). A file that does not begin at the first cut says to leave A0 where
   it was.
-- **The lock**: since 6k (2026-12-25) only the text of a file that cuts while the bar
-  turns was held back, and since 2026-12-27 none is.
+- **A file's text** is given out, also of a cut while the bar turns. Only a file that turns
+  no A has none, as it has nothing to run.
 
 **The stock and the list**
 
@@ -1508,7 +1509,7 @@ holds: build by it and say in the report which sentence was stale.
   stays. It is said only where a step asked for a spoilboard.
 - Version 25 of the project file is taken once, by 6a.
 - An app of version 25 older than the second chuck would ignore its fields and take it
-  for a tailstock. Such an app has the lock shut and gives out no file of the axis.
+  for a tailstock. Such an app had the lock shut and gave out no file of the axis.
 
 **The code since this was designed**
 
@@ -1517,7 +1518,7 @@ holds: build by it and say in the report which sentence was stale.
 - The axis's own code is in the core's `axis/`; beside it `views/bar.rs` (the bar's
   shape; the circle swept is reckoned there alone, `Shape::swept`, and read through
   `axis/swept.rs`), `views/round.rs`, `sim/places.rs`, `stick_out/on_axis.rs`,
-  `build/frames.rs` and `timeline/in_a_run.rs`; in `inlay-wasm`, `gate.rs` (the lock)
+  `build/frames.rs` and `timeline/in_a_run.rs`; in `inlay-wasm`, `gate.rs` (which files' text is given)
   and `axis.rs` (what the page is given of the bar and the module).
 - Whether a step writes moves is `Task::cuts`; `Task::turns_on_axis` is a turn to an
   angle.
@@ -1533,8 +1534,8 @@ holds: build by it and say in the report which sentence was stale.
 
 **At the machine**
 
-- A file that cuts while the bar turns is not given out before tries of such a cut; a
-  file cut with the bar held still is, since 2026-12-25. The two try files are a piece of work of their own (6t), written by a session
+- A file cut with the bar held still is given out since 2026-12-25, one that cuts while the
+  bar turns since 2026-12-27, before tries of such a cut. The two try files are a piece of work of their own (6t), written by a session
   and read by a reviewer line by line; the owner runs each first with no bar in the
   chuck.
 
@@ -2351,36 +2352,21 @@ Where it meets the code: `inlay-wasm` (`sides.rs`, `seen.rs`, `views.rs`, `edge_
 `web/src/core/types.ts`, `web/src/agent/` (`turn.ts`, `check.ts`, `notChecked.ts`, and
 `commands.ts`, which is long), `mcp/src/commands.json`.
 
-### What stays locked until the tries
+### The lock, and what became of it
 
-**A file that cuts while the bar turns is not given out.** A lathe profile and parting off
-make such files. The core writes and reads them since [slice 8a](turning-plan.md). A file
-cut with the bar held still, at a quarter angle or at a slant, is given out as the bed's
-are.
+The axis was built behind a lock: the core gave out no text of a file of the bar until it
+had been tried on the machine.
 
-**The lock was turned on 2026-12-25**, on the owner's word, after two files ran on the
-machine as expected, with firmware 2.3.1c and Controller 2.3.0:
-
-- A change of tool, A to 90 degrees and back, and the way to the back.
-- A file the core made for a round bar 20 mm across in two chucks, with marks 0.2 mm deep
-  at 0 and 180 degrees. All three measurements were as expected.
-
-**Lifted for a cut while the bar turns too on 2026-12-27**, on the owner's word, before such
-a cut was tried on the machine.
-
-How it was held:
-
-- The text of a file decides: an A anywhere but in a plain turn (`G0 A` and a number), a
-  `G93` or a `G92.4` shuts it. A constant in a file of its own (`axis/lock.rs`) says
-  whether such files are given out, held by a test that fails when it is changed without
-  the test. The line is: "Not given out: a cut while the bar turns has not been tried on
-  this machine."
-- Apart from the lock, a file on the axis that turns no A is none to run and is not given
-  out either: "None of its steps finds anything to cut: there is no file to run."
-- **Every way a file's text leaves the core is behind it**, not the export alone: a
-  step's preview and the list's files carry their text to the page (`Built.gcode`). Each
-  of those calls of `inlay-wasm` gives the text empty with the reason beside it. A test
-  names every such call and holds each one.
+- **Turned on 2026-12-25** for a file cut with the bar held still, at a quarter angle or at
+  a slant, on the owner's word, after two files ran on the machine as expected, with
+  firmware 2.3.1c and Controller 2.3.0: a change of tool, A to 90 degrees and back, and the
+  way to the back; and a file the core made for a round bar 20 mm across in two chucks,
+  with marks 0.2 mm deep at 0 and 180 degrees, all three measurements as expected.
+- **Taken out altogether on 2026-12-27**, on the owner's word, before a cut while the bar
+  turns (a lathe profile, parting off) was tried on the machine. Such a file is given out
+  as any other. The core writes and reads them since [slice 8a](turning-plan.md).
+- **What remains** is not the lock: a file on the axis that turns no A is none to run and
+  is not given out: "None of its steps finds anything to cut: there is no file to run."
 
 ### The sub-slices
 
@@ -2472,8 +2458,8 @@ leaves out, the reader and its refusals, the lint (an A in every file on the axi
 `G54` there), the height of travel over the widest of the circle swept, the chuck and the
 tailstock, Y0 and Z0 on the axis and X0 at the headstock,
 the longest tool clear at the top of Z (built in 6d), the lines before a run with the Z
-probe first, the file's name, the time of a turn, the header. Still behind the lock: the
-text is built, read back and simulated inside the core, and not given out.
+probe first, the file's name, the time of a turn, the header. Behind the lock then: the
+text was built, read back and simulated inside the core, and not given out.
 *Done when*: the file of a bar cut at 0° and 90°, read inside the core by a test, has
 `G0 A0.000` before its first cut and `G0 A90.000` between the sides, each alone on its
 line, after a line that takes the tool to the height of travel and with no change of
@@ -2684,7 +2670,7 @@ the owner has them with the checklist.
 
 **6k. The lock turned.** What the tries found goes into the machine's settings and their
 defaults, the post and the header are mended by it, and the function says yes. Turned on
-2026-12-25 for files cut with the bar held still ("What stays locked until the tries");
+2026-12-25 for files cut with the bar held still ("The lock, and what became of it");
 its done-when is the owner's and is open.
 *Done when*: the owner has cut a bar from two directions with a file the app gave out,
 and the two cuts lie where the stock said.
@@ -3168,9 +3154,10 @@ The plan is [design/setups-plan.md](setups-plan.md), which holds the detail.
     the machine's coordinates. Since 2026-12-26 it goes there at the height of travel and
     is lifted behind the module; before the first tool it is lifted first.
   - **6k, the lock turned** on the owner's word of 2026-12-25: a file cut with the bar held
-    still is given out, one that cuts while the bar turns is not. Two files had run on the
-    machine as expected (firmware 2.3.1c, Controller 2.3.0; the plan's "What stays locked
-    until the tries"). The 39.4 mm for the jaws' tips counts as checked by the second.
+    still is given out; one that cuts while the bar turns was not until the lock was taken
+    out on 2026-12-27. Two files had run on the
+    machine as expected (firmware 2.3.1c, Controller 2.3.0; the plan's "The lock, and what
+    became of it"). The 39.4 mm for the jaws' tips counts as checked by the second.
     Its done-when, a bar cut from two directions with the two cuts where the stock said,
     is the owner's and is open. Not shown by the tries: a cut at 90 degrees or at a
     slant, a rectangular bar and how its A0 is set, a tailstock, runout.
@@ -3203,8 +3190,6 @@ The plan is [design/setups-plan.md](setups-plan.md), which holds the detail.
       project only.
     - `swingWarning` reaches a step's warnings written out whole.
   - **Left by 6a** (the bar at quarter angles):
-    - The lock's guard test can miss contrived spellings, as a test module closed with a
-      trailing comment.
     - Refusals say "stock", and those of a file as it is read begin "The file is damaged
       or incomplete:", as elsewhere.
     - In the page, 6i's testers saw the screens at quarter angles since. 6a's own

@@ -1,8 +1,8 @@
-//! The one way a built file is handed to the page. A file is handed over with
-//! its text empty and why beside it where `inlay_core::axis::not_given_out`
-//! says of its text that it is not given out, which it says of none now, or
-//! where it is none to run (`inlay_core::axis::not_to_run`). A call that makes a file only to be saved
-//! is refused with that line ([`Gate::passed`]). No call of this crate puts a
+//! The one way a built file is handed to the page. A file on the 4th axis that
+//! turns no A is none to run (`inlay_core::axis::not_to_run`): it is handed
+//! over with its text empty and why beside it (`notGivenOut`), and a call that
+//! makes a file only to be saved is refused with that line ([`Gate::passed`]).
+//! Every other file is handed over whole. No call of this crate puts a
 //! file's text, or a `Built`, in its answer but through [`Gate`]. The tests
 //! hold every call to it, and a call added later is refused by them until it
 //! is said to carry a file's text or not.
@@ -28,7 +28,7 @@ impl Gate {
 
     /// Why the text of `built` is not given out, in one line; None where it is.
     fn shut(self, built: &Built) -> Option<&'static str> {
-        inlay_core::axis::not_given_out(&built.gcode).or_else(|| inlay_core::axis::not_to_run(self.held, built))
+        inlay_core::axis::not_to_run(self.held, built)
     }
 
     /// Refuses, with why in one line, where the text of `built` is not given

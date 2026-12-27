@@ -7,8 +7,7 @@
 //!   is to be run: not suppressed, not refused at any stage (before its moves, for them, or
 //!   for what still drives the bar, [`super::driven`]), stopped by no internal error, and with
 //!   no problem of its own. What is said of necks, stems, slots and the bar's end goes by
-//!   this. The lock ([`crate::axis::not_given_out`]) is no fault of a file: one it alone holds
-//!   back counts.
+//!   this.
 //!
 //! **Asked twice.** The simulation finds problems only once all files are made. So a step
 //! is built by what is known without it ([`Counted`]), and those below it are told again once
