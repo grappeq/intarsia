@@ -160,13 +160,13 @@ describe("what the picture's line counts for", () => {
 
 describe("the pictures of a rectangular bar lying on its side", () => {
   // 66 by 20 first, turned to 90: 66 up, the axis 33 below its top.
-  const held = { held: "axis", bar: "rectangular", length: 100, inChuck: 10, noToolGoes: undefined } as never;
+  const held = { held: "axis", bar: "rectangular", length: 100, noToolGoes: undefined } as never;
 
   it("draws the bar as high as it lies for the reach, so that the shading starts at its surface", () => {
-    const picture = heldPicture(held, 20, 66)!;
+    const picture = heldPicture(held, 20, "Out of the jaws", 66)!;
     const ky = picture.bar.height / 66;
     expect(PICTURE.axis - 33 * ky).toBeCloseTo(picture.bar.y);
-    expect(heldPicture(held, 20)!.bar.height).toBe(18);
+    expect(heldPicture(held, 20, "Out of the jaws")!.bar.height).toBe(18);
   });
 
   it("does so in the jaws' picture, the jaws gripping as before", () => {

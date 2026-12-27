@@ -21,14 +21,14 @@ const small = { ...mill, id: "n", name: "Ø3", diameter: 3, shankDiameter: 3 } a
 
 const rect = (id: number, x0: number, x1: number) => ({ id, outer: [[x0, 15], [x1, 15], [x1, 25], [x0, 25]] as [number, number][], holes: [] });
 
-/** A round bar 40 across and 160 long, 15 of it in a chuck that sweeps 70; shape 1 in the middle, shape 2 beside the jaws. The bit reaches 15 in the middle and 5 beside them. */
+/** A round bar 40 across and 145 long out of the jaws of a chuck that sweeps 70; shape 1 in the middle, shape 2 beside the jaws. The bit reaches 15 in the middle and 5 beside them. */
 function project(base: Partial<Project["base"]> = {}, depth = 12): Project {
   const step = { id: "s", name: "Pocket", material: "hardwood", regionIds: [1, 2], setup: { ...DEFAULT_SETUP, safeHeight: 9 }, task: { type: "pocket", depth, startDepth: 0, pattern: "offset", clearingToolIds: ["m", "n"], rest: false } } as unknown as Step;
   const turn = { id: "t", name: "Turn", material: "hardwood", regionIds: [], task: { type: "turn", to: 180 } } as unknown as Step;
   return {
     ...newProject("Bar"),
-    design: { sourceName: "", width: 160, height: 40, scale: 1, mirror: false, regions: [rect(1, 90, 110), rect(2, 30, 44)] },
-    base: { thickness: 40, material: "hardwood", held: "axis", bar: "round", inChuck: 15, ...base },
+    design: { sourceName: "", width: 145, height: 40, scale: 1, mirror: false, regions: [rect(1, 75, 95), rect(2, 15, 29)] },
+    base: { thickness: 40, material: "hardwood", held: "axis", bar: "round", ...base },
     machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 6, spindleDiameter: undefined, spindleLeft: 30, spindleRight: 40, minGrip: 10, axis: { jaws: "none", jawsFace: 44, chuckDiameter: 70, tailstockDiameter: 70, backY: -20 } },
     steps: [turn, step],
     tools: [mill, small],
@@ -92,7 +92,7 @@ describe.skipIf(!built)("the answer of the core", () => {
 
   it("marks the shape too deep by the jaws and leaves the one in the middle, with the stick-out said", async () => {
     const got = await answer(project());
-    expect(got.spots.map((s) => [s.shape, s.spot.from, s.spot.to, s.spot.depth])).toEqual([[1, 93, 107, 12], [2, 33, 41, 12]]);
+    expect(got.spots.map((s) => [s.shape, s.spot.from, s.spot.to, s.spot.depth])).toEqual([[1, 78, 92, 12], [2, 18, 26, 12]]);
     expect(got.reach?.stretches.length).toBeGreaterThan(1);
     expect(got.said.marked).toEqual([2]);
     expect(got.said.line).toMatch(/^Shape 2: .*Ø6.* It needs [\d.]+ mm out; this bit can be 16 at most\.$/);
@@ -103,7 +103,7 @@ describe.skipIf(!built)("the answer of the core", () => {
   });
 
   it("says the core's line where no step is cut on the bar", async () => {
-    const got = await answer(project({ inChuck: undefined }));
+    const got = await answer(project({ lengthNotSaid: true }));
     expect(got.said.marked).toEqual([]);
     expect(got.said.line).toContain("is not said");
   });

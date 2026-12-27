@@ -22,12 +22,12 @@ export interface JawBlocks {
 }
 
 /**
- * The jaws on the bar `held` describes, their tips where the bar says how much of it is in them. Null with no jaw typed, a face the
- * jaw does not have, or while it is not said how much of the bar is in the chuck. A second chuck not said how much it holds has none.
+ * The jaws on the bar `held` describes: the first chuck's tips at x 0, the second's where the core says it begins. Null with no jaw
+ * typed or a face the jaw does not have. A second chuck has none while it is not said where it stands.
  */
 export function jawBlocks(jaws: JawsOnBar | null | undefined, held: MaterialHeld, tilt = 0): JawBlocks | null {
   const thick = held.module.jaws?.value?.thick;
-  if (!jaws?.chuck || !jaws.steps || thick === undefined || held.inChuck === null || held.inChuck === undefined) return null;
+  if (!jaws?.chuck || !jaws.steps || thick === undefined) return null;
   // A step wholly past the axis is none.
   const steps = jaws.steps.filter((s) => s.outer > s.inner);
   const face = jaws.chuck.at(-1)!.from;
@@ -40,6 +40,6 @@ export function jawBlocks(jaws: JawsOnBar | null | undefined, held: MaterialHeld
     }),
   });
   const far = held.noToolGoes?.secondChuck?.beginsAt;
-  const second = far === null || far === undefined || held.inFarChuck === null || held.inFarChuck === undefined ? null : chuck(far, 1);
-  return { first: chuck(held.inChuck, -1), second, thick, tilt };
+  const second = far === null || far === undefined ? null : chuck(far, 1);
+  return { first: chuck(0, -1), second, thick, tilt };
 }

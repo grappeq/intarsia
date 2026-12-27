@@ -698,7 +698,7 @@ export const HELP = {
   axisBack: { title: "The back", text: "The tool goes there before each change of tool." },
   colletHousing: { title: "Housing above the collet", text: "Empty: as wide as the collet on the bed. On the 4th axis the two sides typed there count first, then half of this, then the Carvera Air's." },
   jawReadings: { title: "Where the caliper is held", text: "Across two opposite jaws, at each place the picture shows.\nA little less is usual: the grips are hollow. More: the jaws stand out further than the app counts. Check the jaw's sizes in the machine's settings.", stacked: true },
-  barBetween: { title: "Material between the chucks", text: "From one chuck's jaw tips to the other's. What the two chucks hold is added to the bar's length." },
+  barBetween: { title: "Between the jaws", text: "From one chuck's jaw tips to the other's. What the chucks hold is not counted." },
 
   // A lathe profile and a parting off.
   turnStretch: { title: "The stretch cut", text: "Measured from the part's end by the chuck. Empty: the part's own end. Drag the handles, or type." },

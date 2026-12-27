@@ -12,13 +12,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { MachineAxis, Project } from "../core/types";
 import { newProject } from "../state/model";
 import { AxisSettings } from "./AxisSettings";
-import { BarBelow } from "./BarFields";
+import { BarBelow, BarSizes } from "./BarFields";
 
 const jaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }, { wide: 9, out: 5 }], thick: 10 };
 
 function project(axis: MachineAxis): Project {
   const made = newProject();
-  return { ...made, machine: { ...made.machine, axis }, base: { ...made.base, held: "axis", bar: "round", thickness: 20, inChuck: 20, inFarChuck: 20, tailstock: true }, design: { sourceName: "", width: 120, height: 20, scale: 1, mirror: false, regions: [], layers: [] } };
+  return { ...made, machine: { ...made.machine, axis }, base: { ...made.base, held: "axis", bar: "round", thickness: 20, farEnd: "chuck" }, design: { sourceName: "", width: 120, height: 20, scale: 1, mirror: false, regions: [], layers: [] } };
 }
 
 const settings = (axis: MachineAxis): string => {
@@ -112,11 +112,18 @@ describe("the bar in the stepped jaws", () => {
     return renderToStaticMarkup(<BarBelow />);
   };
 
-  it("asks the material between the chucks, draws the faces, and has the caliper behind a ? with no tick", () => {
+  const sizes = () => {
+    const made = project({ jaws, farEnd: "chuck" });
+    seen.project = made;
+    return renderToStaticMarkup(<BarSizes design={made.design!} onDesign={() => undefined} onThickness={() => undefined} />);
+  };
+
+  it("asks the material between the jaws, draws the faces, and has the caliper behind a ? with no tick", () => {
     const html = panel(said);
-    expect(html).toContain("Material between the chucks");
-    expect(html).toContain('value="80"');
-    expect(html).not.toContain("Sticks out");
+    expect(sizes()).toContain("Between the jaws (X)");
+    expect(sizes()).toContain('value="120"');
+    expect(sizes()).not.toContain("Sticks out");
+    expect(html).toContain("120 between the jaws");
     for (const face of ["Usual", "Reversed, inner", "Reversed, outer"]) expect(html).toContain(face);
     expect(html).toContain("About: Where the caliper is held");
     expect(html).not.toContain('type="checkbox"');

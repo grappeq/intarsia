@@ -12,7 +12,7 @@ const out = (v: number): number => Math.ceil(v * 10 - 1e-6) / 10;
 const mm = (v: number): string => String(Math.round(v * 10) / 10);
 
 export interface Zone {
-  /** X of the tool's middle from the bar's end in the chuck, mm, as the core counts it. */
+  /** X of the tool's middle from the jaws' tips, mm, as the core counts it. */
   from: number;
   to: number;
   /** How deep the tool cuts, to 0.1 mm down; null where no tool goes. */

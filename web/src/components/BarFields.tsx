@@ -1,5 +1,5 @@
-// The stock's settings for material held on the 4th axis: where it is held, the bar's shape and sizes, its picture from the side,
-// how far it sticks out of the jaws and what its far end is on.
+// The stock's settings for material held on the 4th axis: where it is held, the bar's shape, what its far end is on, its sizes and
+// its picture from the side.
 
 import { useState } from "react";
 import type { Design, Project } from "../core/types";
@@ -7,16 +7,17 @@ import { barSwitchNote, noteStands, type SwitchNote } from "../state/axisFit";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
 import { hasJaws } from "../state/axisJaws";
 import { sweepsUnsaid } from "../state/axisScreen";
-import { barStale, mended, setInFarChuck } from "../state/barStale";
-import { barLength, setBarDiameter, setBarShape, setSticksOut, setTailstock, sized, sticksOut, holdOn, type AxisResult } from "../state/axis";
+import { barStale } from "../state/barStale";
+import { lengthName, lengthWhat } from "../state/barWords";
+import { setBarDiameter, setBarShape, setFarEnd, sized, holdOn, type AxisResult } from "../state/axis";
 import { beginStartFace, endStartFace } from "../state/startFace";
-import { fmt } from "../state/model";
 import { useApp } from "../state/store";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
 import { useMissingLine } from "./axisLines";
 import { Tip } from "./HelpTip";
 import { JawBar, StaleLine } from "./JawFaces";
-import { barNote, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
+import { useLengthField } from "./LengthField";
+import { BAR_NOTE, barSideLabel, barSizes, heldPicture, PICTURE, type BarSize, type Box } from "./barPicture";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
 import { ReachLayer, ReachRow, useReachShown } from "./ReachRow";
@@ -110,12 +111,21 @@ export function HeldFields() {
   );
 }
 
-/** The sizes of the bar on the axis, in place of those of a board. */
+/** What the far end of the bar is on, where the machine leaves a choice, then the sizes of the bar, in place of those of a board. */
 export function BarSizes(props: { design: Design; onDesign: (change: Partial<Design>) => void; onThickness: (thickness: number) => void }) {
   const { project } = useApp();
   const [line, tried] = useTried();
+  const [endLine, end] = useTried();
+  const [staleLine, put] = useTried();
+  const length = useLengthField();
   const [refused, setRefused] = useState<{ line: string; of: Project } | null>(null);
+  const missing = useMissingLine(project, "length");
   const round = (v: number) => Math.round(v * 100) / 100;
+  const farEnd = farEndOf(project.machine.axis);
+  const far = farEndChoice(farEnd);
+  const set = project.base.farEnd !== undefined;
+  // With jaws a second chuck always holds the bar, and a far end said held where nothing stands there is offered only to take it back.
+  const chooses = !hasJaws(project.machine.axis) || farEnd === "tailstock" || (farEnd === "none" && set);
   // A size the bar cannot have is said here and not handed on.
   const take = (size: Parameters<typeof sized>[1], apply: () => void) => {
     const made = sized(project, size);
@@ -123,12 +133,10 @@ export function BarSizes(props: { design: Design; onDesign: (change: Partial<Des
     if ("refused" in made) return NOT_TAKEN;
     apply();
   };
-  // With jaws the length follows the bar's one number (`JawBar`).
-  const jawTyped = project.base.held === "axis" && hasJaws(project.machine.axis);
   const field = (size: BarSize) => {
     switch (size) {
       case "length":
-        return <NumberField key={size} deferred label="Length (X)" unit="mm" min={1} value={round(props.design.width)} onChange={(v) => v !== undefined && take({ width: v }, () => props.onDesign({ width: v }))} />;
+        return length.field;
       case "width":
         return <NumberField key={size} deferred label="Width (Y)" unit="mm" min={1} value={round(props.design.height)} onChange={(v) => v !== undefined && take({ height: v }, () => props.onDesign({ height: v }))} />;
       case "thickness":
@@ -139,12 +147,24 @@ export function BarSizes(props: { design: Design; onDesign: (change: Partial<Des
   };
   return (
     <>
-      <div className="row">
-        {barSizes(project.base.bar === "round" ? "round" : "rectangular")
-          .filter((size) => !(jawTyped && size === "length"))
-          .map(field)}
-      </div>
-      <Refused line={line ?? (refused?.of === project ? refused.line : null)} />
+      {chooses && (
+        <Choice
+          label={far.label}
+          value={set ? "held" : "free"}
+          options={[
+            ["held", far.held],
+            ["free", "Free"],
+          ]}
+          onChange={(to) => end((p) => setFarEnd(p, to === "held"))}
+        />
+      )}
+      <Refused line={endLine} />
+      <div className="row">{barSizes(project.base.bar === "round" ? "round" : "rectangular").map(field)}</div>
+      <p className="hint">{lengthWhat(project)}</p>
+      {/* While the length is not said no step is cut: the core's line, under the field it is typed in. */}
+      <Refused line={length.refused ?? line ?? (refused?.of === project ? refused.line : null) ?? missing} />
+      <Refused line={staleLine} />
+      <StaleLine stale={barStale(project)} put={put} />
     </>
   );
 }
@@ -157,9 +177,9 @@ function BarSide() {
   const reach = useReachShown();
   // With a reach shown the bar is drawn as it lies for it, so that the shading starts at its surface.
   const seen = reach.reach ? 2 * reach.reach.axisDepth : undefined;
-  const picture = held && heldPicture(held, project.base.thickness, seen);
+  const picture = held && heldPicture(held, project.base.thickness, lengthName(project), seen);
   if (!picture) return null;
-  // Here X 0 of the core, the bar's end in the chuck, is where the bar is drawn from, and its height stands for how far across it is.
+  // X 0 of the core, the jaws' tips, is where the bar is drawn from, and its height stands for how far across it is.
   const frame = { originX: picture.bar.x, kx: picture.bar.width / (held.length ?? 1), axisY: PICTURE.axis, ky: picture.bar.height / (seen ?? held.diameter ?? project.base.thickness), font: 11 };
   const { chuck, jaws, bar, tailstock, secondChuck } = picture;
   return (
@@ -173,7 +193,7 @@ function BarSide() {
           <Rect box={secondChuck.jaws} className="bar-metal" />
         </>
       )}
-      <Rect box={bar} className="bar-stock" />
+      <Rect box={bar} className={picture.unsaid ? "bar-stock unsaid" : "bar-stock"} />
       {picture.held && <Rect box={picture.held} className="bar-held" />}
       {secondChuck?.held && <Rect box={secondChuck.held} className="bar-held" />}
       {tailstock && (
@@ -192,6 +212,10 @@ function BarSide() {
           </text>
         </>
       )}
+      <line x1={bar.x} x2={bar.x} y1={14} y2={bar.y + bar.height + 4} className="bar-zero" />
+      <text x={bar.x} y={11} textAnchor="middle">
+        X 0
+      </text>
       <ReachLayer shown={reach} frame={frame} />
       <line x1={10} y1={PICTURE.axis} x2={PICTURE.width - 10} y2={PICTURE.axis} className="bar-axis" />
       <text x={chuck.x + chuck.width / 2} y={22} textAnchor="middle">
@@ -221,58 +245,20 @@ function BarSide() {
   );
 }
 
-/** Under the sizes of a bar on the axis: its picture, what sticks out, the free end, and the note. */
+/** Under the sizes of a bar on the axis: its picture, how the jaws hold it and the note. */
 export function BarBelow() {
   const { project } = useApp();
-  const [outLine, out] = useTried();
-  const [endLine, end] = useTried();
-  const missing = useMissingLine(project, "inChuck");
-  const [secondLine, second] = useTried();
-  const [staleLine, put] = useTried();
   const sweepLine = useMissingLine(project, "sweep");
   const farSweepLine = useMissingLine(project, "farSweep");
   const unsaid = sweepsUnsaid(project.machine.axis);
   const why = sweepLine ?? farSweepLine;
-  const farEnd = farEndOf(project.machine.axis);
-  const far = farEndChoice(farEnd);
   const held = useMaterialHeld();
   if (hasJaws(project.machine.axis)) return <JawBar />;
-  const stale = barStale(project, null);
-  const long = barLength(project);
-  const { inChuck, inFarChuck } = project.base;
-  const between = long !== null && inChuck !== undefined && inFarChuck !== undefined && long - inChuck - inFarChuck > 0 ? long - inChuck - inFarChuck : null;
   return (
     <>
       <BarSide />
-      <div className={farEnd === "chuck" ? "row bar-row two-chucks" : "row bar-row"}>
-        <NumberField deferred optional label="Sticks out of the jaws" unit="mm" value={sticksOut(project) ?? undefined} retake={stale !== null} onChange={(v) => out((p) => setSticksOut(mended(p), v))} />
-        {farEnd === "chuck" && (
-          <NumberField
-            deferred
-            optional
-            label="In the second chuck's jaws"
-            unit="mm"
-            value={inFarChuck}
-            onChange={(v) => second((p) => setInFarChuck(p, v))}
-            hint={between === null ? undefined : `${fmt(Math.round(between * 1000) / 1000)} mm free between the chucks`}
-          />
-        )}
-        <Choice
-          label={far.label}
-          value={project.base.tailstock ? "tailstock" : "free"}
-          options={[
-            ["tailstock", far.held],
-            ["free", "Free"],
-          ]}
-          onChange={(to) => end((p) => setTailstock(p, to === "tailstock"))}
-        />
-      </div>
-      <Refused line={outLine ?? missing} />
-      <Refused line={endLine} />
-      <Refused line={secondLine ?? staleLine} />
-      <StaleLine stale={stale} put={put} />
       <Refused line={held?.swingWarning ?? null} />
-      <p className="hint">{barNote(project.base.inChuck)}</p>
+      <p className="hint">{BAR_NOTE}</p>
       {unsaid === null ? (
         <p className="hint">No jaws: each chuck counts as one cylinder, as wide as its sweep.</p>
       ) : (

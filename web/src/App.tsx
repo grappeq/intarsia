@@ -1,3 +1,4 @@
+import { readFrom } from "./state/barRecounted";
 import {
   useEffect,
   useMemo,
@@ -353,7 +354,7 @@ function ConflictBar() {
     const now = stored
       ? { id: conflict.id, text: stored.text, token: stored.token }
       : conflict;
-    const other = await core.call("projectFromFile", now.text);
+    const other = readFrom(now.text, await core.call("projectFromFile", now.text));
     settleConflict(now);
     dispatch({ type: "projectConflict", conflict: null });
     dispatch({ type: "openProject", project: other });

@@ -56,7 +56,7 @@ export function turnedRows(result: Pick<StockTimeline, "files">, part: PartCheck
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
   const nameOf = (id: string) => steps.find((s) => s.id === id)?.name;
-  // The core counts along the bar from its end in the chuck; the card from the part's, as the steps' own `from` and `to` do.
+  // The core counts along the bar from the jaws' tips; the card from the part's, as the steps' own `from` and `to` do.
   const low = model.at?.[0] ?? 0;
   const along = (x: number) => at(x - low);
   const place = (found: { along: number; round: number }) => `${along(found.along)} mm from the part's end by the chuck (${at(found.along)} mm along the bar), ${at(found.round)}° round it`;

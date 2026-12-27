@@ -33,7 +33,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the walls of a b
     const turn = (id: string, to: number): Step => ({ id, name: id, material: "hardwood", regionIds: [], task: { type: "turn", to } });
     let project: Project = {
       ...read,
-      base: { ...read.base, thickness: 30, held: "axis", bar: "rectangular", inChuck: 0 },
+      base: { ...read.base, thickness: 30, held: "axis", bar: "rectangular" },
       tools: [drill],
       machine: { ...read.machine, holderDiameter: 3, holderHeight: 10, spindleDiameter: 3, axis: { backY: -20, jaws: "none", jawsFace: 44, chuckDiameter: 1, tailstockDiameter: 1, clearance: 0.1 } },
       steps: [turn("t", 270)],

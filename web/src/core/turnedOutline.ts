@@ -6,7 +6,7 @@ import type { PlacedModel, Project } from "./types";
 export interface TurnedOutline {
   /** Why there is none, in words; the rest is then empty. */
   error: string | null;
-  /** Where the part's low end lies along the bar, mm from the bar's end in the chuck. */
+  /** Where the part's low end lies along the bar, mm from the jaws' tips. */
   low: number;
   /** The part's length, mm. */
   length: number;
@@ -16,8 +16,9 @@ export interface TurnedOutline {
   corners: number[];
   /** Where the part is not round, mm from its low end. */
   notRound: { from: number; to: number }[];
-  /** The bar. `reaches`: from the axis as it turns. `jaws`: where the jaws end; `farHeld`: whether anything holds its far end. All along the bar from its end in the chuck. */
-  bar: { length: number; reaches: number; jaws: number; farHeld: boolean };
+  /** The bar, from the jaws' tips up, `length` long. `reaches`: from the axis as it turns. `jawsGrip`: how far it goes on in each
+   * chuck's jaws past its two ends, to draw and no stock; `farHeld`: whether anything holds its far end. */
+  bar: { length: number; reaches: number; jawsGrip: { chuck: number | null; secondChuck: number | null }; farHeld: boolean };
 }
 
 /** The outline of the part `placed`, whose own triangles these are. Null where this build of the core has no such call. */

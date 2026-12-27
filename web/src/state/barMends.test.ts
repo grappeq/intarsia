@@ -4,11 +4,10 @@
 import { describe, expect, it } from "vitest";
 import { commitNumber, entryKind } from "../components/numberEntry";
 import type { ChuckJaws, FarEnd, Machine, MachineAxis, Project } from "../core/types";
-import { barLength, holdOn, setSticksOut, sticksOut } from "./axis";
+import { barLength, holdOn, setBarLength, setFarEnd } from "./axis";
 import { withFarEnd } from "./axisFarEnd";
 import { typedJaws, withJaws } from "./axisJaws";
-import { barNumber, setBarNumber } from "./barBetween";
-import { barStale, mended, setInFarChuck } from "./barStale";
+import { barStale } from "./barStale";
 import { addStep, applyDraft, draftOf, removeStep, setStep } from "./jawDraft";
 import { withAxisSize } from "./machineAxis";
 import { emptyDesign, newProject } from "./model";
@@ -29,73 +28,75 @@ const made = <T extends object>(r: T | { refused: string }): T => {
   return r;
 };
 
-/** A bar with 80 mm between two chucks that hold 20 mm each: 120 mm long, as the page makes it. */
-const between = (): Project => made(setBarNumber(barred(), 80, 20)).project;
+/** A bar with 80 mm between two chucks, as the page makes it. */
+const between = (): Project => made(setBarLength(made(setFarEnd(barred(), true)).project, 80)).project;
 const onMachine = (project: Project, machine: Machine): Project => ({ ...project, machine });
 const farTo = (project: Project, far: FarEnd): Project => onMachine(project, made(withFarEnd(project.machine, far)).machine);
 
 describe("a bar after the far end changed", () => {
-  it("says the second chuck's stretch it still holds, and clears it, the length staying", () => {
-    const bar = farTo(between(), "tailstock");
-    expect(bar.base.inFarChuck).toBe(20);
-    const stale = barStale(bar, 20)!;
-    expect(stale.line).toContain("20 mm are in a second chuck");
-    expect(stale.button).toBe("Clear it: the bar stays 120 mm long");
-    const put = made(stale.put(bar)).project;
-    expect(put.base).not.toHaveProperty("inFarChuck");
-    expect(put.base.tailstock).toBe(true);
-    expect([barLength(put), barNumber(put)]).toEqual([120, 100]);
-    expect(barStale(put, 20)).toBeNull();
+  it("says nothing while the bar is as the machine is", () => {
+    expect(barStale(between())).toBeNull();
+    expect(barStale(made(setBarLength(barred("none"), 80)).project)).toBeNull();
+    // A free end on a tailstock machine is a choice, not stale.
+    expect(barStale(made(setBarLength(barred("tailstock"), 80)).project)).toBeNull();
+    expect(barStale(made(setBarLength(made(setFarEnd(barred("tailstock"), true)).project, 80)).project)).toBeNull();
   });
 
-  it("frees the far end too where nothing stands there, and says where only that is left", () => {
+  it("puts a bar of a second chuck on the tailstock, and asks the length again", () => {
+    const bar = farTo(between(), "tailstock");
+    expect(bar.base.farEnd).toBe("chuck");
+    const stale = barStale(bar)!;
+    expect(stale.line).toContain("set up in a second chuck, and the machine has a tailstock");
+    expect(stale.button).toBe("Put it on the tailstock, and type the length");
+    const put = made(stale.put(bar)).project;
+    expect([put.base.farEnd, put.base.lengthNotSaid, barLength(put)]).toEqual(["tailstock", true, 80]);
+    expect(barStale(put)).toBeNull();
+  });
+
+  it("frees the far end where nothing stands there, the length staying only from a tailstock", () => {
     const bar = farTo(between(), "none");
-    const stale = barStale(bar, 20)!;
-    expect(stale.button).toBe("Clear it and free the far end: the bar stays 120 mm long");
+    const stale = barStale(bar)!;
+    expect(stale.button).toBe("Free the far end, and type the length");
     const put = made(stale.put(bar)).project;
-    expect(put.base).not.toHaveProperty("tailstock");
-    const held = { ...put, base: { ...put.base, tailstock: true } };
-    expect(barStale(held, 20)!.button).toContain("Free it");
-    expect(made(barStale(held, 20)!.put(held)).project.base).not.toHaveProperty("tailstock");
+    expect(put.base).not.toHaveProperty("farEnd");
+    expect(put.base.lengthNotSaid).toBe(true);
+    const tail = farTo(made(setBarLength(made(setFarEnd(barred("tailstock"), true)).project, 80)).project, "none");
+    const held = barStale(tail)!;
+    expect(held.button).toBe("Free it: the bar stays 80 mm long");
+    const freed = made(held.put(tail)).project;
+    expect(freed.base).not.toHaveProperty("farEnd");
+    expect([freed.base.lengthNotSaid, barLength(freed)]).toEqual([undefined, 80]);
+    expect(barStale(freed)).toBeNull();
   });
 
-  it("is put right by the shown number typed again", () => {
+  it("holds a bar in a second chuck the machine has got, whether it was free or on a tailstock", () => {
+    const free = made(setBarLength(barred("none"), 80)).project;
+    const tail = made(setBarLength(made(setFarEnd(barred("tailstock"), true)).project, 80)).project;
+    for (const [was, word] of [[free, "free"], [tail, "tailstock"]] as const) {
+      const bar = farTo(was, "chuck");
+      const stale = barStale(bar)!;
+      expect(stale.line).toContain(word);
+      const put = made(stale.put(bar)).project;
+      expect([put.base.farEnd, put.base.lengthNotSaid]).toEqual(["chuck", true]);
+      expect(barStale(put)).toBeNull();
+    }
+  });
+
+  it("is put right by the length typed", () => {
     const bar = farTo(between(), "tailstock");
-    expect(barNumber(bar)).toBe(100);
-    const typed = made(setBarNumber(bar, 100, 20)).project;
-    expect(typed.base).not.toHaveProperty("inFarChuck");
-    expect(barStale(typed, 20)).toBeNull();
-    const bed = farTo(made(setBarNumber(barred("chuck", undefined), 80, 20)).project, "tailstock");
-    expect(made(setSticksOut(mended(bed), sticksOut(bed)!)).project.base).not.toHaveProperty("inFarChuck");
-  });
-
-  it("holds a free far end in a second chuck that the bar says something is in", () => {
-    const bar = between();
-    const free = { ...bar, base: { ...bar.base, tailstock: undefined } };
-    const stale = barStale(free, 20)!;
-    expect(stale.line).toContain("the far end is free");
-    expect(made(stale.put(free)).project.base).toMatchObject({ tailstock: true, inFarChuck: 20 });
-  });
-
-  it("says the length the bar becomes where the jaws let in another stretch", () => {
-    const bar = between();
-    expect(barStale(bar, 20)).toBeNull();
-    const stale = barStale(bar, 12)!;
-    expect(stale.button).toBe("Put it so: the bar becomes 104 mm long");
-    expect(made(stale.put(bar)).project.base).toMatchObject({ inChuck: 12, inFarChuck: 12 });
+    const typed = made(setBarLength(bar, 90)).project;
+    expect(typed.base.farEnd).toBe("tailstock");
+    expect(barStale(typed)).toBeNull();
   });
 });
 
 describe("a bar after the jaws were removed", () => {
-  it("keeps what the second chuck holds, which the panel without a jaw has a field for", () => {
+  it("keeps its far end and its length", () => {
     const bar = between();
     const bare = onMachine(bar, made(withJaws(bar.machine, undefined)).machine);
     expect(bare.machine.axis).toEqual({ farEnd: "chuck" });
-    expect(bare.base.inFarChuck).toBe(20);
-    expect(barStale(bare, null)).toBeNull();
-    expect(made(setInFarChuck(bare, undefined)).project.base).not.toHaveProperty("inFarChuck");
-    expect(made(setInFarChuck(bare, 35)).project.base.inFarChuck).toBe(35);
-    expect(setInFarChuck(bare, 100)).toHaveProperty("refused");
+    expect([bare.base.farEnd, barLength(bare)]).toEqual(["chuck", 80]);
+    expect(barStale(bare)).toBeNull();
   });
 });
 

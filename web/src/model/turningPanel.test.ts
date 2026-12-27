@@ -127,11 +127,13 @@ describe("what a made file says in the panel", () => {
 });
 
 describe("the picture", () => {
-  const outline = { low: 10, length: 50, points: [[0, 6], [50, 4]] as [number, number][], bar: { length: 100, reaches: 7, jaws: 4, farHeld: false } };
+  const outline = { low: 10, length: 50, points: [[0, 6], [50, 4]] as [number, number][], bar: { length: 100, reaches: 7, jawsGrip: { chuck: 4, secondChuck: null }, farHeld: false } };
 
-  it("runs from the jaws to a little past the part, and back", () => {
+  it("runs from the jaws' tips at 0 to a little past the part, and back", () => {
     const frame = frameOf(outline);
-    expect(frame.x(4)).toBe(VIEW.chuck);
+    expect(frame.x(0)).toBe(VIEW.chuck);
+    // A part that begins past the tips, in the jaws, is drawn from where it begins.
+    expect(frameOf(outline, -3).x(-3)).toBe(VIEW.chuck);
     expect(frame.to).toBe(65);
     expect(frame.x(65)).toBeCloseTo(VIEW.right);
     expect(frame.along(frame.x(33))).toBeCloseTo(33);

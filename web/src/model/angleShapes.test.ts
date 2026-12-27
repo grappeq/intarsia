@@ -229,7 +229,7 @@ const faces = block.faces.map((face) => (face.kind === "plane" ? { ...face, norm
 
 describe.skipIf(!built)("a drilling on a part with a flat at 30 degrees, made as the page makes it", () => {
   const drill = { id: "d", name: "Drill 4", kind: "drill", diameter: 4, shankDiameter: 4, flutes: 2, tipAngle: 118, fluteLength: 40, cutting: [{ material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1, stepdown: 1 }] } as unknown as Tool;
-  const placed: PlacedModel = { ...part, fingerprint: "0".repeat(64), at: [60, 12], lift: 5, size };
+  const placed: PlacedModel = { ...part, fingerprint: "0".repeat(64), at: [45, 12], lift: 5, size };
   const calls = () => createAngleCalls(mocks.wasm!, () => null, () => ({ part: { triangles: mesh, faces }, setAside: false }));
   const errors = (project: Project): string[] => {
     const timeline = mocks.wasm!.stockTimeline(JSON.stringify(project));
@@ -242,11 +242,11 @@ describe.skipIf(!built)("a drilling on a part with a flat at 30 degrees, made as
     const made = newProject("Bar");
     let project: Project = {
       ...made,
-      base: { thickness: 40, material: "hardwood", held: "axis", inChuck: 15, tailstock: false } as Project["base"],
+      base: { thickness: 40, material: "hardwood", held: "axis" } as Project["base"],
       machine: { ...DEFAULT_MACHINE, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { backY: -20, jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44 } } as Project["machine"],
       tools: [drill],
       steps: [turnStep(30)],
-      design: { ...design, height: 44, models: [placed] },
+      design: { ...design, width: 170, height: 44, models: [placed] },
     };
     const look = createAngleKeeper(async (model, now, angle) => calls().modelFeaturesOfAngle(partName(model), model, null, now, angle).shapes);
     const keep = () => Promise.all(look(project, (update) => void (project = reducer({ ...initial, ready: true, machine: project.machine!, tools: [drill], project }, { type: "updateProject", update }).project)));
@@ -271,7 +271,7 @@ describe.skipIf(!built)("a drilling on a part with a flat at 30 degrees, made as
     const before = project.design!.regions.find((region) => region.id === hole.id)!;
 
     // Moved across the bar, as the page moves a part: the old shapes are not cut.
-    const after = { ...placed, at: [60, 14] as [number, number] };
+    const after = { ...placed, at: [45, 14] as [number, number] };
     project = { ...project, design: { ...carried(project.design!, placed, after), models: [after] } };
     expect(errors(project).join(" ")).toMatch(/found before the bar was changed, the part moved|not where the part is now/);
     // Even a drawing that did not mark them is refused by the core.

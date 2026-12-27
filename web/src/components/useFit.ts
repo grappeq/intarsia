@@ -12,7 +12,7 @@ export interface FitSaid {
 
 /** What a fit's line was said of: the line stands while this is the same. The far end's three can refuse a fit too. */
 export const fitStockOf = (p: Project): string =>
-  JSON.stringify([p.design?.width, p.design?.height, p.base.bar, p.base.held, p.base.thickness, p.base.inChuck, p.base.tailstock, p.base.inFarChuck, p.machine.axis?.farEnd]);
+  JSON.stringify([p.design?.width, p.design?.height, p.base.bar, p.base.held, p.base.thickness, p.base.lengthNotSaid, p.base.farEnd, p.machine.axis?.farEnd, p.machine.axis?.clearance, p.machine.holderDiameter, p.tools.map((t) => t.diameter)]);
 
 export function useFit(): [FitSaid | null, (margin: number) => void] {
   const { project } = useApp();

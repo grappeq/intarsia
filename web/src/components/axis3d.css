@@ -2,11 +2,13 @@
 :root {
   --metal: #b4b9c1;
   --metal-dark: #8b929c;
+  --stub: #c9c4bb;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --metal: #6b727d;
     --metal-dark: #4d535c;
+    --stub: #55524c;
   }
 }
 

@@ -43,13 +43,13 @@ describe.skipIf(!built)("a drilling at 30 degrees that cannot be made, on the co
   for (let i = 0; i < mesh.length; i += 3) mesh.set(tipped([...block.mesh.slice(i, i + 3)]), i);
   const faces = block.faces.map((face) => (face.kind === "plane" ? { ...face, normal: tip(face.normal), reversed: false } : { ...face, axis: tip(face.axis), at: tipped(face.at) })) as unknown as PartFace[];
 
-  const part: PlacedModel = { id: 1, fingerprint: "0".repeat(64), name: "pocket.step", up: "+z", at: [60, 10], lift: 6, size };
-  const design: Design = { sourceName: "", width: 185, height: 44, scale: 1, mirror: false, layers: [{ id: 0, name: "Layer 1" }], regions: [], models: [part] };
+  const part: PlacedModel = { id: 1, fingerprint: "0".repeat(64), name: "pocket.step", up: "+z", at: [45, 10], lift: 6, size };
+  const design: Design = { sourceName: "", width: 170, height: 44, scale: 1, mirror: false, layers: [{ id: 0, name: "Layer 1" }], regions: [], models: [part] };
   const drill = { id: "m", name: "Drill 4", kind: "drill", diameter: 4, shankDiameter: 4, flutes: 2, tipAngle: 118, fluteLength: 45, cutting: [{ material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1.5, stepdown: 1 }] } as unknown as Tool;
   const turn = (id: string, to: number): Step => ({ id, name: id, material: "hardwood", regionIds: [], task: { type: "turn", to } });
   const start: Project = {
     ...newProject("Bar"),
-    base: { thickness: 40, material: "hardwood", held: "axis", inChuck: 15, tailstock: false } as Project["base"],
+    base: { thickness: 40, material: "hardwood", held: "axis" } as Project["base"],
     machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 20, spindleDiameter: 50, axis: { backY: -20, jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44 } } as Project["machine"],
     tools: [drill],
     steps: [turn("t", 30)],

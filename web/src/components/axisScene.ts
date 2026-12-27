@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import type { JawBlock } from "../model/axisJawBlocks";
-import type { AxisView, Band, Span } from "../model/axisView";
+import type { AxisView, End, Span } from "../model/axisView";
 
 /** The colours of the metal and of the lines, from the page's tokens (`axis3d.css`, app.css). */
 export interface AxisColours {
@@ -12,9 +12,11 @@ export interface AxisColours {
   line: string;
   /** The mark of the face first up. */
   mark: string;
+  /** The bar's ends in the jaws. */
+  stub: string;
 }
 
-export const AXIS_METAL: AxisColours = { metal: "#b4b9c1", metalDark: "#8b929c", line: "#9aa4af", mark: "#2447b8" };
+export const AXIS_METAL: AxisColours = { metal: "#b4b9c1", metalDark: "#8b929c", line: "#9aa4af", mark: "#2447b8", stub: "#c9c4bb" };
 
 const SEGMENTS = 48;
 
@@ -52,25 +54,19 @@ function jawMesh(block: JawBlock, thick: number, angle: number, material: THREE.
   return mesh;
 }
 
-/** The dark mark over a stretch of the bar in a chuck's jaws. */
-function bandMesh(band: Band): THREE.Mesh {
-  const material = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.3, depthWrite: false });
-  const from = band.from ?? 0;
-  let mark: THREE.Mesh;
-  if (band.round) mark = cylinder({ from, to: band.to, radius: band.radius }, material);
-  else {
-    const geometry = new THREE.BoxGeometry(band.to - from, band.deep, band.high);
-    geometry.translate((from + band.to) / 2, 0, 0);
-    if (band.tilt !== undefined) geometry.rotateX(band.tilt);
-    mark = new THREE.Mesh(geometry, material);
-  }
-  mark.renderOrder = 1;
-  return mark;
+/** A grey end of the bar in a chuck's jaws. */
+function endMesh(end: End, color: string): THREE.Mesh {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0 });
+  if (end.round) return cylinder({ from: end.from, to: end.to, radius: end.radius }, material);
+  const geometry = new THREE.BoxGeometry(end.to - end.from, end.deep, end.high);
+  geometry.translate((end.from + end.to) / 2, 0, 0);
+  if (end.tilt !== undefined) geometry.rotateX(end.tilt);
+  return new THREE.Mesh(geometry, material);
 }
 
 /**
  * The scene's parts of a bar on the axis, placed about the axis: `fixed` is what stands whatever is shown (the chucks, the tailstock,
- * the circle), `onStock` goes with the stock and is hidden with it (the marks over the stretches in the jaws and that of the face first
+ * the circle), `onStock` goes with the stock and is hidden with it (the bar's grey ends in the jaws and the mark of the face first
  * up).
  */
 export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.Group; onStock: THREE.Group } {
@@ -79,13 +75,12 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
   for (const group of [fixed, onStock]) group.position.set(0, view.y, view.z);
 
   const metal = () => new THREE.MeshStandardMaterial({ color: colours.metal, roughness: 0.55, metalness: 0.25 });
-  // Over the bar the chuck is seen through, so that the bar in it and the mark on it show.
+  // A chuck with no jaws drawn stands over the bar's grey end: seen through, so that the end shows.
   const through = () => new THREE.MeshStandardMaterial({ color: colours.metal, roughness: 0.55, metalness: 0.25, transparent: true, opacity: 0.4, depthWrite: false });
   const body = (span: Span, material: THREE.Material) => fixed.add(cylinder(span, material), ...rims(span, colours.metalDark));
   for (const chuck of [view.chuck, view.secondChuck]) {
     if (!chuck) continue;
-    body(chuck.body, metal());
-    if (chuck.over) body(chuck.over, through());
+    body(chuck.body, view.jaws || view.ends.length === 0 ? metal() : through());
   }
   if (view.tailstock) body(view.tailstock, metal());
   if (view.jaws) {
@@ -129,6 +124,6 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     onStock.add(laid);
   }
 
-  for (const band of [view.band, view.farBand]) if (band) onStock.add(bandMesh(band));
+  for (const end of view.ends) onStock.add(endMesh(end, colours.stub));
   return { fixed, onStock };
 }

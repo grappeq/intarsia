@@ -43,7 +43,7 @@ describe.skipIf(!existsSync(wasmFile) || !existsSync(fixture))("the part's card 
     const facing: Step = { id: "f", name: "Face 30", material: "hardwood", regionIds: [], task: { type: "facing", above: 0, depth, margin: 0, pattern: "raster", toolId: tool.id } };
     const project: Project = {
       ...read,
-      base: { ...read.base, thickness: 30, held: "axis", inChuck: 0 },
+      base: { ...read.base, thickness: 30, held: "axis" },
       tools: [tool],
       machine: { ...read.machine, holderDiameter: 10, holderHeight: 10, spindleDiameter: 10, axis: { backY: -20, jaws: "none", jawsFace: 44, chuckDiameter: 1, tailstockDiameter: 1, clearance: 0.1 } },
       steps: [turn, facing],

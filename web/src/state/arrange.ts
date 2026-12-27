@@ -603,12 +603,13 @@ export function modelBox(model: PlacedModel): Box {
 }
 
 /**
- * Makes the page the extent of the shapes and the placed models plus `margin` on every side. What lies on the page moves with it. A
+ * Makes the page the extent of the shapes and the placed models plus `margin` on every side, or as `ends` says along X: its own
+ * margin at the page's low and high end, and with `keepY` the page as deep as it is and nothing moved across it. What lies on the page moves with it. A
  * part counts by its box: its open areas, which run past it into the waste, do not make the page larger. A part's shapes go with it as
  * with any other move of the part (`carried`): the levels an outline keeps too, and an edge's shapes along that edge's own page. What
  * the change of the page's size then does to them is the reducer's (`withStockCarried`).
  */
-export function trimBoard(design: Design, margin: number): Design {
+export function trimBoard(design: Design, margin: number, ends?: { left: number; right: number; keepY?: boolean }): Design {
   const fixed = heldByPart(design);
   let box = boxOf(design.regions.filter((r) => !fixed(r)));
   for (const model of design.models ?? []) {
@@ -616,13 +617,14 @@ export function trimBoard(design: Design, margin: number): Design {
     box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
   }
   if (!box) return design;
-  const dx = margin - box[0];
-  const dy = margin - box[1];
+  const [left, right] = [ends?.left ?? margin, ends?.right ?? margin];
+  const dx = left - box[0];
+  const dy = ends?.keepY ? 0 : margin - box[1];
   const shift = (ring: Ring): Ring => ring.map(([x, y]) => [x + dx, y + dy]);
   let out: Design = {
     ...design,
-    width: box[2] - box[0] + 2 * margin,
-    height: box[3] - box[1] + 2 * margin,
+    width: box[2] - box[0] + left + right,
+    height: ends?.keepY ? design.height : box[3] - box[1] + 2 * margin,
     regions: design.regions.map((r) => (fixed(r) ? r : { ...r, outer: shift(r.outer), holes: r.holes.map(shift) })),
   };
   // A model lies where the shapes do: it moves as they do, or the part would shift in the stock.

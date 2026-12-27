@@ -28,7 +28,7 @@ import { filesAwaited, staleLine, unnamedFile } from "./exportFiles";
 import { splitBeforeAxis } from "./noteKinds";
 import { barOf } from "../state/axisWords";
 import { isAxisTurn } from "../state/axisTurn";
-import { useMaterialHeldOf } from "../state/useMaterialHeld";
+import { lengthLine } from "../state/barWords";
 import "./givenOut.css";
 
 /** Something a file can cut: an entry of the list on the stock, or an inlay's plug or inserts on a board of their own. */
@@ -177,7 +177,6 @@ export function ExportList() {
   const made = timeline?.project ?? project;
   const stale = timeline !== null && made !== project;
   const onAxis = made.base.held === "axis";
-  const sticksOut = useMaterialHeldOf(made)?.sticksOut;
   // The sides the files were made from: the worked-out list's own, else the core's for the project they were made from (not the open
   // one, which a turn dragged since has changed).
   const madeSides = useSidesOf(made);
@@ -388,7 +387,7 @@ export function ExportList() {
           </>
         )}
       </div>
-      {before && before.lines.length > 0 && <BeforeRun lines={before.lines} sticksOut={sticksOut} />}
+      {before && before.lines.length > 0 && <BeforeRun lines={before.lines} length={lengthLine(made)} />}
     </li>
     );
   };

@@ -37,7 +37,9 @@ import { sweepModels } from "../storage/db";
 import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
-import { axisKept } from "./axis";
+import { axisKept, lengthAfterUndo } from "./axis";
+import { isRecounted, readFrom } from "./barRecounted";
+import { RECOUNTED } from "./barWords";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
 import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
@@ -569,10 +571,11 @@ function step(state: AppState, action: Action): AppState {
         projects: action.projects,
         folders: action.folders,
       });
-      return action.route ? applyRoute(loaded, action.route, true) : loaded;
+      const routed = action.route ? applyRoute(loaded, action.route, true) : loaded;
+      return isRecounted(action.project) ? { ...routed, notice: { kind: "info", text: RECOUNTED } } : routed;
     }
-    case "openProject":
-      return withSnapshots({
+    case "openProject": {
+      const opened = withSnapshots({
         ...state,
         project: relinkTools(normalised(action.project), state.tools),
         selection: [],
@@ -599,6 +602,8 @@ function step(state: AppState, action: Action): AppState {
         lastEdit: null,
         builtBegun: {},
       });
+      return isRecounted(action.project) ? { ...opened, notice: { kind: "info", text: RECOUNTED } } : opened;
+    }
     case "updateProject":
       return withSnapshots({ ...state, project: action.update(state.project) });
     case "updateStep":
@@ -906,6 +911,7 @@ function step(state: AppState, action: Action): AppState {
         project: withCheckOf(
           {
             ...state.project,
+            base: lengthAfterUndo(state.project, other),
             design: other.design,
             steps: stepsAfterUndo(state.project.steps, other, leftFor.get(other)),
           },
@@ -1162,7 +1168,7 @@ export async function loadStoredProject(id: string): Promise<Project> {
   bases.set(id, { text: stored.text, token: stored.token });
   // Its models go to the place it is kept in, as for one kept there before models were.
   db.settleOpened(stored.text);
-  return core.call("projectFromFile", stored.text);
+  return readFrom(stored.text, await core.call("projectFromFile", stored.text));
 }
 
 /** After a conflict, the version saved elsewhere is what this page's next save is made over. */
@@ -1424,7 +1430,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           bases.set(now.project.id, { text: stored.text, token: stored.token });
         } else if (text === base.text) {
           bases.set(now.project.id, { text: stored.text, token: stored.token });
-          const project = await core.call("projectFromFile", stored.text);
+          const project = readFrom(stored.text, await core.call("projectFromFile", stored.text));
           if (live.current.project !== now.project) return;
           dispatch({ type: "openProject", project });
           dispatch({ type: "setView", view: now.view, page: now.settingsPage });

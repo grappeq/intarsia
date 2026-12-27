@@ -10,7 +10,7 @@ const JAW: ChuckJaws = { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }, { w
 
 const bar = (base: Partial<Project["base"]> = {}): Project => {
   const p = newProject("Bar");
-  return { ...p, base: { ...p.base, held: "axis", inChuck: 5, ...base }, machine: { ...DEFAULT_MACHINE, axis: { jaws: JAW } } };
+  return { ...p, base: { ...p.base, held: "axis", ...base }, machine: { ...DEFAULT_MACHINE, axis: { jaws: JAW } } };
 };
 
 describe("the chucks' jaws with the machine", () => {

@@ -56,9 +56,8 @@ describe("the view of a bar with a turn open", () => {
     held: "axis",
     bar: "rectangular",
     length: 200,
-    inChuck: 15,
     sweptDiameter: 72,
-    noToolGoes: { chuck: { diameter: 50, reachesTo: 15 }, tailstock: { diameter: 70, beginsAt: 200 }, clearance: 2 },
+    noToolGoes: { chuck: { diameter: 50, reachesTo: 0 }, tailstock: { diameter: 70, beginsAt: 200 }, clearance: 2 },
     module: { jawsFace: { value: 44 } },
   } as unknown as MaterialHeld;
   // As it lies at 270: 40 deep, 60 tall.

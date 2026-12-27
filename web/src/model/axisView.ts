@@ -1,8 +1,8 @@
-// What the 3D view of the stock draws of a bar on the 4th axis: the chuck, the tailstock or a second chuck, the stretches in the jaws
-// and the circle the bar sweeps. Free of the window and of three.js, so that the sizes can be tested.
+// What the 3D view of the stock draws of a bar on the 4th axis: the chuck, the tailstock or a second chuck, the bar's grey ends in the
+// jaws and the circle the bar sweeps. Free of the window and of three.js, so that the sizes can be tested.
 //
 // Frame: the view's own. The stock as it lies stands with a corner at x 0, y 0, its top at z 0, so it lies in [0, length] x [0, depth] x
-// [-thickness, 0]. The axis runs along X through the middle of that section, the bar's low end in X (x 0) in the chuck. The stock turns
+// [-thickness, 0]. The axis runs along X through the middle of that section, x 0 at the first chuck's jaws' tips. The stock turns
 // about the axis and the chuck and the tailstock do not: at every quarter angle the two sides of the section change places, and the axis
 // stays at its middle.
 //
@@ -14,11 +14,11 @@ import { jawBlocks, type JawBlocks } from "./axisJawBlocks";
 import { isSlantAngle } from "./slant";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 
-/** How far the chuck's body is drawn outward from the bar's low end, mm. */
+/** How far the chuck's body is drawn outward from the jaws' tips, mm. */
 export const CHUCK_BODY = 46;
 /** How far the tailstock is drawn outward from the bar's free end, mm. */
 export const TAILSTOCK_BODY = 50;
-/** The band over the stretch in the jaws stands this much proud of the bar, mm, so that it lies over it. */
+/** The blue mark stands this much proud of the bar, mm, so that it lies over it. */
 const PROUD = 0.1;
 
 /** The tool drawn above the circle swept: how far over the circle it begins, how long it is and how thick, mm. */
@@ -35,29 +35,26 @@ export interface Span {
   radius: number;
 }
 
-/** The mark over a stretch in a chuck's jaws, ending at x `to`; it begins at x 0 unless said. */
-export type Band = { from?: number; to: number } & ({ round: true; radius: number } | { round: false; deep: number; high: number; tilt?: number });
+/** A grey end of the bar in a chuck's jaws, from x `from` to `to`, beyond the stock: a box's section for a rectangular bar, a round
+ * bar's radius. `tilt`: at a slant, how far that section is turned about the axis, radians; at a quarter angle its sides have changed
+ * places instead. */
+export type End = { from: number; to: number } & ({ round: true; radius: number } | { round: false; deep: number; high: number; tilt?: number });
 
 export interface AxisView {
   /** Where the axis stands in the view: it runs along x at this y and z. */
   y: number;
   z: number;
-  /** How long the bar is: it lies from x 0 to here. */
+  /** How long the stock is: it lies from x 0, the first jaws' tips, to here. */
   length: number;
-  /** The chuck: its body outward from the bar's low end, and over the bar the stretch it reaches to (null where that is not said, or 0). */
-  chuck: { body: Span; over: Span | null };
+  /** The chuck: its body outward from the jaws' tips. */
+  chuck: { body: Span };
   tailstock: Span | null;
-  /** The second chuck, the first mirrored: its body outward from the bar's far end, and over the bar from its jaws' tips. */
-  secondChuck: { body: Span; over: Span | null } | null;
-  /** The stepped jaws of each chuck in place of its plain sweep, where a jaw is typed and the bar says how much of it is in them. */
+  /** The second chuck, the first mirrored: its body outward from its jaws' tips. */
+  secondChuck: { body: Span } | null;
+  /** The stepped jaws of each chuck in place of its plain sweep, where a jaw is typed. */
   jaws: JawBlocks | null;
-  /**
-   * The mark over the stretch in the chuck: a box's section for a rectangular bar, a round bar's radius. Null where there is no stretch.
-   * `tilt`: at a slant, how far that section is turned about the axis, radians; at a quarter angle its sides have changed places instead.
-   */
-  band: Band | null;
-  /** The same over the stretch in the second chuck, from its jaws' tips; null where there is none. */
-  farBand: (Band & { from: number }) | null;
+  /** The bar's grey ends in the jaws, where how far they take it in is known: no stock. */
+  ends: End[];
   /** The circle the bar sweeps, about the axis at the bar's free end; null while no turn is open. */
   circle: { x: number; radius: number } | null;
   /** The blue mark of the face first up, turned with the bar: a rectangular bar's edge along it, on a round bar the line where its top was. */
@@ -66,7 +63,7 @@ export interface AxisView {
   tool: { from: Point; to: Point; radius: number } | null;
   /** The names set over the things drawn, where each stands. */
   labels: { at: Point; text: string }[];
-  /** The stretch of the file's X0 along x: the Controller's point by the headstock, `jawsFace` before the jaws' face. Null where `inChuck` is not said. */
+  /** The stretch of the file's X0 along x: the Controller's point by the headstock, `jawsFace` before the jaws' face. Null while the bar's length is not said. */
   x0: number | null;
   /** What the camera has to have in view. */
   box: { centre: [number, number, number]; size: [number, number, number] };
@@ -107,30 +104,25 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
   const { deep, high } = slant ? { deep: seenDepth!, high: thickness } : sectionLying(thickness, first);
   const [y, z] = [deep / 2, -high / 2];
   const { chuck, tailstock } = held.noToolGoes;
-  const reach = chuck.reachesTo === null || chuck.reachesTo <= 0 ? 0 : chuck.reachesTo;
-  const stretch = held.inChuck === null || held.inChuck === undefined ? 0 : Math.min(held.inChuck, length);
   const tail: Span | null = tailstock && tailstock.beginsAt !== null ? { from: tailstock.beginsAt, to: tailstock.beginsAt + TAILSTOCK_BODY, radius: tailstock.diameter / 2 } : null;
   const second = held.noToolGoes.secondChuck ?? null;
-  const tips = second?.beginsAt === null || second?.beginsAt === undefined ? null : Math.min(Math.max(second.beginsAt, 0), length);
-  const secondChuck: AxisView["secondChuck"] = second
-    ? {
-        body: { from: length, to: length + CHUCK_BODY, radius: second.diameter / 2 },
-        over: tips !== null && tips < length ? { from: tips, to: length, radius: second.diameter / 2 } : null,
-      }
-    : null;
+  const tips = second?.beginsAt ?? null;
+  const secondChuck: AxisView["secondChuck"] = second ? { body: { from: tips ?? length, to: (tips ?? length) + CHUCK_BODY, radius: second.diameter / 2 } } : null;
   // With a second chuck the circle is drawn just off its jaws' tips, on the bar, and not inside it.
   const circle = turnOpen && held.sweptDiameter ? { x: second ? (tips ?? length) - 0.5 : length + 0.5, radius: held.sweptDiameter / 2 } : null;
   // A rectangular bar's own section, turned with it at a slant; the page's box is wider and higher than the bar there.
   const section = slant ? { deep: first.depth, high: first.thickness } : { deep, high };
-  const over = (to: number): Band =>
+  const end = (from: number, to: number): End =>
     held.bar === "round"
-      ? { to, round: true, radius: high / 2 + PROUD }
-      : { to, round: false, deep: section.deep + 2 * PROUD, high: section.high + 2 * PROUD, ...(slant ? { tilt: Math.atan2(slant[7], slant[4]) } : {}) };
-  const band: AxisView["band"] = stretch > 0 ? over(stretch) : null;
-  const farBand: AxisView["farBand"] = secondChuck?.over ? { ...over(length), from: secondChuck.over.from } : null;
+      ? { from, to, round: true, radius: high / 2 }
+      : { from, to, round: false, deep: section.deep, high: section.high, ...(slant ? { tilt: Math.atan2(slant[7], slant[4]) } : {}) };
+  const grip = held.jawsGrip;
+  const ends: End[] = [];
+  if (grip?.chuck) ends.push(end(-grip.chuck, 0));
+  if (grip?.secondChuck && tips !== null) ends.push(end(tips, tips + grip.secondChuck));
   // Just proud of the bar, so that it is not lost in the surface it lies on; hidden behind the bar it is not seen, as any line.
   const [markY, markZ] = held.bar === "round" ? turned(lie, 0, first.thickness / 2 + PROUD) : turned(lie, -first.depth / 2 - PROUD, first.thickness / 2 + PROUD);
-  const mark: AxisView["mark"] = { from: [stretch, y + markY, z + markZ], to: [secondChuck?.over?.from ?? length, y + markY, z + markZ], round: held.bar === "round" };
+  const mark: AxisView["mark"] = { from: [0, y + markY, z + markZ], to: [tips ?? length, y + markY, z + markZ], round: held.bar === "round" };
   const tool: AxisView["tool"] = circle
     ? { from: [length / 2, y, z + circle.radius + TOOL.over], to: [length / 2, y, z + circle.radius + TOOL.over + TOOL.long], radius: TOOL.radius }
     : null;
@@ -154,19 +146,16 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
     y,
     z,
     length,
-    chuck: bodies
-      ? { body: bodies.first, over: null }
-      : { body: { from, to: 0, radius: chuck.diameter / 2 }, over: reach > 0 ? { from: 0, to: reach, radius: chuck.diameter / 2 } : null },
+    chuck: { body: bodies ? bodies.first : { from, to: 0, radius: chuck.diameter / 2 } },
     tailstock: tail,
-    secondChuck: bodies?.second ? { body: bodies.second, over: null } : secondChuck,
+    secondChuck: bodies?.second ? { body: bodies.second } : secondChuck,
     jaws,
-    band,
-    farBand,
+    ends,
     circle,
     mark,
     tool,
     labels,
-    x0: axisX0(held.inChuck, held.module.jawsFace.value),
+    x0: axisX0(held.lengthNotSaid, held.module.jawsFace.value),
     box: { centre: [(from + to) / 2, y, z + (above - across / 2) / 2], size: [to - from, across, above + across / 2] },
   };
 }
@@ -202,19 +191,18 @@ export const slantDrawn = (task: { type: string; to?: number } | undefined): str
 export function axisCaption(view: AxisView, stockShown = true): string {
   const said: string[] = [];
   if (stockShown) said.push(view.mark.round ? "Blue line: where the top was as the bar first lay." : "Blue edge: the face first up.");
-  if (stockShown && view.farBand) said.push(view.band ? "Dark bands: the stretches in the two chucks." : "Dark band: the stretch in the second chuck.");
-  else if (stockShown && view.band) said.push("Dark band: the stretch in the chuck.");
+  if (stockShown && view.ends.length > 0) said.push("Grey ends: in the jaws, not stock.");
   if (view.circle) said.push("Dotted: the circle the bar sweeps.");
   return said.join(" ");
 }
 
-/** Where the file's X0 stands along the bar, mm from its end in the jaws: the Controller's point, `jawsFace` before the jaws' face. Null where the stretch in the jaws is not said. */
-export const axisX0 = (inChuck: number | null | undefined, jawsFace: number): number | null => (inChuck === null || inChuck === undefined ? null : inChuck - jawsFace);
+/** Where the file's X0 stands along the bar, mm from the jaws' tips: the Controller's point by the headstock, `jawsFace` before them. Null while the bar's length is not said. */
+export const axisX0 = (lengthNotSaid: boolean | undefined, jawsFace: number): number | null => (lengthNotSaid ? null : -jawsFace);
 
 /** `axisX0` of a project on the 4th axis: undefined on the bed, null where the place is not known. */
 export function axisOriginX(project: Project): number | null | undefined {
   if (project.base.held !== "axis") return undefined;
-  return axisX0(project.base.inChuck, project.machine.axis?.jawsFace ?? AXIS_DEFAULTS.jawsFace);
+  return axisX0(project.base.lengthNotSaid, project.machine.axis?.jawsFace ?? AXIS_DEFAULTS.jawsFace);
 }
 
 /**

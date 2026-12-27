@@ -22,7 +22,16 @@
   stroke: color-mix(in srgb, var(--stock), #000 25%);
 }
 .bar-side .bar-held {
-  fill: color-mix(in srgb, var(--stock), #000 30%);
+  fill: var(--stub);
+}
+.bar-side .bar-stock.unsaid {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-dasharray: 5 4;
+}
+.bar-side .bar-zero {
+  stroke: var(--accent);
+  stroke-dasharray: 5 3;
 }
 .bar-side .bar-axis {
   stroke: var(--line-strong);

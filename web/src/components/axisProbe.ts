@@ -5,7 +5,7 @@ import type { Project } from "../core/types";
 import { hasJaws } from "../state/axisJaws";
 import { DEFAULT_SETUP, newStep } from "../state/model";
 
-export type MissingValue = "inChuck" | "sweep" | "farSweep";
+export type MissingValue = "length" | "sweep" | "farSweep";
 
 /** Stand-ins for what is missing besides the value asked about: any the core takes, as it reads none of them here. */
 const SWEEP_STAND_IN = 60;
@@ -16,7 +16,7 @@ export function lineProbe(project: Project, missing: MissingValue): { project: P
   const { base, machine } = project;
   if (base.held !== "axis") return null;
   const lacks = {
-    inChuck: base.inChuck === undefined,
+    length: !!base.lengthNotSaid,
     sweep: !hasJaws(machine.axis) && machine.axis?.chuckDiameter === undefined,
     farSweep: !hasJaws(machine.axis) && machine.axis?.farEnd === "chuck" && machine.axis?.farChuckDiameter === undefined,
   };
@@ -29,6 +29,6 @@ export function lineProbe(project: Project, missing: MissingValue): { project: P
   const design = project.design && { ...project.design, regions: [], layers: undefined, models: undefined };
   // A sweep's line comes after those of how the bar is held: said as held, and in the second chuck where there is one.
   const two = machine.axis?.farEnd === "chuck";
-  const held = sweeps ? { ...base, inChuck: 0, ...(two ? { tailstock: true, inFarChuck: 0 } : { tailstock: false, inFarChuck: undefined }) } : base;
+  const held = sweeps ? { ...base, lengthNotSaid: undefined, farEnd: two ? ("chuck" as const) : undefined } : base;
   return { project: { ...project, base: held, design, steps: [step], tools: [], machine: { ...machine, axis } }, stepId: STEP_ID };
 }

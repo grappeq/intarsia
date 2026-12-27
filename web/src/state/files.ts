@@ -1,5 +1,7 @@
 // What happens when a file comes into the app, whether picked or dropped.
 
+import { recountedFrom } from "./barRecounted";
+import { RECOUNTED } from "./barWords";
 import { core } from "../core/client";
 import * as db from "../storage/home";
 import { unpacked, unpackedText } from "../storage/modelFile";
@@ -122,13 +124,14 @@ export function useFileActions() {
 
   async function openProject(file: TextFile) {
     const imported = await core.call("projectFromFile", file.text);
+    const recounted = recountedFrom(file.text) ? RECOUNTED : "";
     // The models the file carries go to the store before the project is shown, which then finds them there.
     const report = await unpacked(file.text, imported, db.models, (bytes) => core.call("modelFingerprint", bytes));
     report.taken.forEach(lookAgain);
     // Opening a file must never overwrite a stored project that happens to share its id.
     const clash = imported.id !== project.id && (await db.listProjects()).some((p) => p.id === imported.id);
     dispatch({ type: "openProject", project: clash ? { ...imported, id: newId() } : imported });
-    info([`Opened ${file.name}${clash ? " as a copy" : ""}.`, unpackedText(report, db.modelsWhere())].filter(Boolean).join(" "));
+    info([`Opened ${file.name}${clash ? " as a copy" : ""}.`, recounted, unpackedText(report, db.modelsWhere())].filter(Boolean).join(" "));
   }
 
   async function importToolLibrary(file: TextFile) {

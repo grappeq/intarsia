@@ -20,6 +20,9 @@
 .turning-chuck {
   fill: var(--part);
 }
+.turning-held {
+  fill: var(--stub);
+}
 .turning-raw {
   fill: var(--stock);
   fill-opacity: 0.35;

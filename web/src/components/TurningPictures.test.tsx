@@ -12,7 +12,7 @@ const outline: TurnedOutline = {
   points: [[0, 6], [17, 6], [17, 4.5], [19, 4.5], [19, 6], [58, 6]],
   corners: [0, 17, 19, 58],
   notRound: [],
-  bar: { length: 90, reaches: 7, jaws: 4, farHeld: false },
+  bar: { length: 90, reaches: 7, jawsGrip: { chuck: 4, secondChuck: null }, farHeld: false },
 };
 
 describe("the call for a turned part's outline", () => {
@@ -41,6 +41,14 @@ describe("the profile's picture", () => {
     expect(html.match(/tabindex="0"/g)).toHaveLength(2);
     expect(html).toContain('aria-valuenow="12"');
     expect(html).toContain('aria-valuenow="58"');
+  });
+
+  it("draws the chuck to X 0, the jaws' tips, the bar from there and its grey end in the jaws before it", () => {
+    const html = draw({});
+    expect(html).toMatch(/class="turning-chuck" x="0"[^>]*width="22"/);
+    expect(html).toMatch(/class="turning-raw" x="22"/);
+    const [, x, width] = /class="turning-held" x="([\d.]+)"[^>]*width="([\d.]+)"/.exec(html)!;
+    expect(Number(x) + Number(width)).toBeCloseTo(22);
   });
 
   it("marks what the mills cannot reach, over and under the axis", () => {

@@ -6,15 +6,16 @@ import { lieOfAngle } from "../state/axisTurn";
 import { lieKey } from "./lie";
 import { axisCaption, axisView, CHUCK_BODY, sectionLying, TAILSTOCK_BODY } from "./axisView";
 
-/** A bar 200 long, 15 in the jaws, on the tailstock, as `materialHeld` says it. */
+/** A bar 200 long from the jaws' tips, which take it 15 in, to the tailstock, as `materialHeld` says it. */
 function held(over: Partial<MaterialHeld> = {}): MaterialHeld {
   return {
     held: "axis",
     bar: "rectangular",
     length: 200,
-    inChuck: 15,
+    farEnd: "tailstock",
+    jawsGrip: { chuck: 15, secondChuck: null },
     sweptDiameter: 72.111,
-    noToolGoes: { chuck: { diameter: 50, reachesTo: 15 }, tailstock: { diameter: 70, beginsAt: 200 }, secondChuck: null, clearance: 2 },
+    noToolGoes: { chuck: { diameter: 50, reachesTo: 0 }, tailstock: { diameter: 70, beginsAt: 200 }, secondChuck: null, clearance: 2 },
     module: { jawsFace: { value: 44, typed: false } } as MaterialHeld["module"],
     ...over,
   };
@@ -32,10 +33,9 @@ describe("the bar on the axis in the 3D view", () => {
   it("draws the chuck and the tailstock as large as the core says no tool goes", () => {
     const view = axisView(held(), first, 40, false)!;
     expect(view.chuck.body).toEqual({ from: -CHUCK_BODY, to: 0, radius: 25 });
-    expect(view.chuck.over).toEqual({ from: 0, to: 15, radius: 25 });
     expect(view.tailstock).toEqual({ from: 200, to: 200 + TAILSTOCK_BODY, radius: 35 });
     expect(view.circle).toBeNull();
-    expect(view.x0).toBe(15 - 44);
+    expect(view.x0).toBe(-44);
   });
 
   it("keeps the axis through the middle of the bar at every quarter angle", () => {
@@ -44,7 +44,7 @@ describe("the bar on the axis in the 3D view", () => {
       const { deep, high } = sectionLying(thickness, first);
       expect(high).toBe(thickness);
       expect([view.y, view.z]).toEqual([deep / 2, -thickness / 2]);
-      expect(view.band).toEqual({ to: 15, round: false, deep: deep + 0.2, high: high + 0.2 });
+      expect(view.ends).toEqual([{ from: -15, to: 0, round: false, deep, high }]);
     }
   });
 
@@ -54,7 +54,7 @@ describe("the bar on the axis in the 3D view", () => {
 
   it("marks a round bar's stretch round", () => {
     const view = axisView(held({ bar: "round" }), { depth: 50, thickness: 50 }, 50, false)!;
-    expect(view.band).toEqual({ to: 15, round: true, radius: 25.1 });
+    expect(view.ends).toEqual([{ from: -15, to: 0, round: true, radius: 25 }]);
   });
 
   it("has no tailstock for a free end", () => {
@@ -64,12 +64,24 @@ describe("the bar on the axis in the 3D view", () => {
     expect(view.box.size[0]).toBe(200 + CHUCK_BODY);
   });
 
-  it("draws the chuck to the bar's end and no stretch where the stretch in the jaws is not said", () => {
-    const h = held({ inChuck: null });
-    const view = axisView({ ...h, noToolGoes: { ...h.noToolGoes!, chuck: { diameter: 50, reachesTo: null } } }, first, 40, false)!;
+  it("has X 0 at the jaws' tips for each far end: the bar from x 0 to its length, the zero `jawsFace` before it", () => {
+    for (const [farEnd, tailstock, secondChuck] of [
+      ["tailstock", { diameter: 70, beginsAt: 200 }, null],
+      [undefined, null, null],
+      ["chuck", null, { diameter: 60, beginsAt: 200 }],
+    ] as const) {
+      const view = axisView(held({ farEnd, jawsGrip: { chuck: 15, secondChuck: secondChuck ? 15 : null }, noToolGoes: { chuck: { diameter: 50, reachesTo: 0 }, tailstock, secondChuck, clearance: 2 } }), first, 40, false)!;
+      expect([view.chuck.body.to, view.length, view.x0]).toEqual([0, 200, -44]);
+      expect(view.mark.from[0]).toBe(0);
+      expect(view.mark.to[0]).toBe(200);
+      expect(view.ends[0]).toMatchObject({ from: -15, to: 0 });
+    }
+  });
+
+  it("gives no zero along the bar while its length is not said, and no grey end where the jaws' are not known", () => {
+    const view = axisView(held({ lengthNotSaid: true, jawsGrip: null }), first, 40, false)!;
     expect(view.chuck.body.to).toBe(0);
-    expect(view.chuck.over).toBeNull();
-    expect(view.band).toBeNull();
+    expect(view.ends).toEqual([]);
     expect(view.x0).toBeNull();
   });
 
@@ -95,11 +107,11 @@ describe("the bar on the axis in the 3D view", () => {
     expect([size.min.x, size.max.x]).toEqual([-CHUCK_BODY, 200 + TAILSTOCK_BODY]);
     expect((size.min.y + size.max.y) / 2).toBeCloseTo(30);
     expect((size.min.z + size.max.z) / 2).toBeCloseTo(-20);
-    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(4);
+    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(3);
     expect(fixed.children.filter((o) => o.type === "Line")).toHaveLength(1);
     const mark = new THREE.Box3().setFromObject(onStock);
-    // The band from the jaws' end, and the blue mark on from it to the free end.
-    expect([mark.min.x, mark.max.x].map(Math.round)).toEqual([0, 200]);
+    // The grey end in the jaws, and the blue mark from the tips to the tailstock.
+    expect([mark.min.x, mark.max.x].map(Math.round)).toEqual([-15, 200]);
   });
 });
 
@@ -126,7 +138,7 @@ describe("the names, the mark and the tool", () => {
   });
 
   it("marks the front edge of the face first up, from the jaws to the free end", () => {
-    expect(x("")).toEqual({ from: [15, 30 - 30.1, -20 + 20.1], to: [200, 30 - 30.1, -20 + 20.1], round: false });
+    expect(x("")).toEqual({ from: [0, 30 - 30.1, -20 + 20.1], to: [200, 30 - 30.1, -20 + 20.1], round: false });
   });
 
   // The section about the axis as it first lay is 60 deep and 40 high; a quarter turn swaps the two, and the mark goes with the bar.
@@ -150,44 +162,45 @@ describe("the names, the mark and the tool", () => {
 
   it("says in the caption what is drawn, and no more", () => {
     const rect = "Blue edge: the face first up.";
-    const band = "Dark band: the stretch in the chuck.";
+    const grey = "Grey ends: in the jaws, not stock.";
     const circle = "Dotted: the circle the bar sweeps.";
-    expect(axisCaption(axisView(held(), first, 40, true)!)).toBe(`${rect} ${band} ${circle}`);
-    expect(axisCaption(axisView(held(), first, 40, false)!)).toBe(`${rect} ${band}`);
-    expect(axisCaption(axisView(held({ inChuck: null }), first, 40, false)!)).toBe(rect);
-    expect(axisCaption(axisView(held({ bar: "round" }), { depth: 50, thickness: 50 }, 50, false)!)).toBe(`Blue line: where the top was as the bar first lay. ${band}`);
+    expect(axisCaption(axisView(held(), first, 40, true)!)).toBe(`${rect} ${grey} ${circle}`);
+    expect(axisCaption(axisView(held(), first, 40, false)!)).toBe(`${rect} ${grey}`);
+    expect(axisCaption(axisView(held({ jawsGrip: null }), first, 40, false)!)).toBe(rect);
+    expect(axisCaption(axisView(held({ bar: "round" }), { depth: 50, thickness: 50 }, 50, false)!)).toBe(`Blue line: where the top was as the bar first lay. ${grey}`);
     expect(axisCaption(axisView(held(), first, 40, true)!, false)).toBe(circle);
   });
 });
 
 describe("a second chuck at the bar's far end, in the 3D view", () => {
-  const far = (beginsAt: number | null, holds: number | null, bar: "rectangular" | "round" = "rectangular") =>
-    held({ bar, noToolGoes: { chuck: { diameter: 50, reachesTo: 15 }, tailstock: null, secondChuck: { diameter: 60, beginsAt, holds }, clearance: 2 } });
+  const far = (beginsAt: number | null, grip: number | null, bar: "rectangular" | "round" = "rectangular") =>
+    held({ bar, length: 180, farEnd: "chuck", jawsGrip: { chuck: 15, secondChuck: grip }, noToolGoes: { chuck: { diameter: 50, reachesTo: 0 }, tailstock: null, secondChuck: { diameter: 60, beginsAt }, clearance: 2 } });
 
-  it("is the first mirrored: its body outward from the far end, and over the bar from its jaws' tips", () => {
+  it("is the first mirrored: its body outward from its jaws' tips, the grey end beyond the bar", () => {
     const view = axisView(far(180, 20), first, 40, false)!;
     expect(view.tailstock).toBeNull();
-    expect(view.secondChuck).toEqual({ body: { from: 200, to: 200 + CHUCK_BODY, radius: 30 }, over: { from: 180, to: 200, radius: 30 } });
-    expect(view.farBand).toEqual({ from: 180, to: 200, round: false, deep: 60.2, high: 40.2 });
-    expect(view.band).toEqual({ to: 15, round: false, deep: 60.2, high: 40.2 });
-    expect(view.mark.from[0]).toBe(15);
+    expect(view.secondChuck).toEqual({ body: { from: 180, to: 180 + CHUCK_BODY, radius: 30 } });
+    expect(view.ends).toEqual([
+      { from: -15, to: 0, round: false, deep: 60, high: 40 },
+      { from: 180, to: 200, round: false, deep: 60, high: 40 },
+    ]);
+    expect(view.mark.from[0]).toBe(0);
     expect(view.mark.to[0]).toBe(180);
     expect(view.labels.map((l) => l.text)).toEqual(["chuck", "second chuck"]);
-    expect(view.box.size[0]).toBe(CHUCK_BODY + 200 + CHUCK_BODY);
-    expect(axisCaption(view)).toBe("Blue edge: the face first up. Dark bands: the stretches in the two chucks.");
+    expect(view.box.size[0]).toBe(CHUCK_BODY + 180 + CHUCK_BODY);
+    expect(axisCaption(view)).toBe("Blue edge: the face first up. Grey ends: in the jaws, not stock.");
   });
 
-  it("marks a round bar's stretch round", () => {
-    expect(axisView(far(180, 20, "round"), { depth: 50, thickness: 50 }, 50, false)!.farBand).toEqual({ from: 180, to: 200, round: true, radius: 25.1 });
+  it("marks a round bar's far grey end round", () => {
+    expect(axisView(far(180, 20, "round"), { depth: 50, thickness: 50 }, 50, false)!.ends[1]).toEqual({ from: 180, to: 200, round: true, radius: 25 });
   });
 
-  it("has no stretch where how much it holds is not said, or nothing of the bar", () => {
-    for (const [beginsAt, holds] of [[null, null], [200, 0]] as const) {
-      const view = axisView(far(beginsAt, holds), first, 40, false)!;
-      expect(view.secondChuck!.body.from).toBe(200);
-      expect(view.secondChuck!.over).toBeNull();
-      expect(view.farBand).toBeNull();
-      expect(view.mark.to[0]).toBe(200);
+  it("has no far grey end where where it stands, or how far it takes the bar in, is not known", () => {
+    for (const [beginsAt, grip] of [[null, 20], [180, null]] as const) {
+      const view = axisView(far(beginsAt, grip), first, 40, false)!;
+      expect(view.secondChuck!.body.from).toBe(180);
+      expect(view.ends).toHaveLength(1);
+      expect(view.mark.to[0]).toBe(180);
     }
   });
 
@@ -196,15 +209,15 @@ describe("a second chuck at the bar's far end, in the 3D view", () => {
   });
 
   it("draws nothing at the far end where the machine has nothing there", () => {
-    const view = axisView(held({ noToolGoes: { chuck: { diameter: 50, reachesTo: 15 }, tailstock: null, secondChuck: null, clearance: 2 } }), first, 40, false)!;
-    expect([view.tailstock, view.secondChuck, view.farBand]).toEqual([null, null, null]);
+    const view = axisView(held({ noToolGoes: { chuck: { diameter: 50, reachesTo: 0 }, tailstock: null, secondChuck: null, clearance: 2 } }), first, 40, false)!;
+    expect([view.tailstock, view.secondChuck, view.ends.length]).toEqual([null, null, 1]);
   });
 
   it("is made of the meshes of two chucks and two marks", () => {
     const { fixed, onStock } = buildAxis(axisView(far(180, 20), first, 40, false)!, AXIS_METAL);
-    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(4);
+    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(2);
     const size = new THREE.Box3().setFromObject(fixed);
-    expect([size.min.x, size.max.x]).toEqual([-CHUCK_BODY, 200 + CHUCK_BODY]);
+    expect([size.min.x, size.max.x]).toEqual([-CHUCK_BODY, 180 + CHUCK_BODY]);
     expect(onStock.children).toHaveLength(3);
     const marks = new THREE.Box3().setFromObject(onStock.children[2]);
     expect(marks.min.x).toBeCloseTo(180);

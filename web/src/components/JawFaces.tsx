@@ -1,12 +1,13 @@
-// A bar held in the chucks' stepped jaws: the one number that says how it lies, the face of the jaws as a picture to tap, where a caliper
-// is held across them behind a "?", and the bar between the chucks drawn to scale.
+// A bar held in the chucks' stepped jaws: the face of the jaws as a picture to tap, where a caliper is held across them behind a "?",
+// and the bar drawn to scale from the jaws' tips. Its length is typed above (`LengthField`).
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { HeldOn, JawsOnBar, Project } from "../core/types";
-import { barLength, setTailstock, type AxisResult } from "../state/axis";
-import { farEndChoice, farEndOf } from "../state/axisFarEnd";
-import { barNumber, holdDepth, inTwoChucks, setBarNumber, setFace } from "../state/barBetween";
-import { barStale, type BarStale } from "../state/barStale";
+import { barLength, setFace, type AxisResult } from "../state/axis";
+import { farEndOf } from "../state/axisFarEnd";
+import { holdDepth } from "../state/axisJaws";
+import type { BarStale } from "../state/barStale";
+import { inTwoChucks } from "../state/barWords";
 import { jawPicture, type JawPicture, type PictureInput } from "../state/jawPictures";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 import { fmt } from "../state/model";
@@ -14,10 +15,7 @@ import { endStartFace, startFaceNow } from "../state/startFace";
 import { useApp } from "../state/store";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
-import { useMissingLine } from "./axisLines";
 import { HelpTip } from "./HelpTip";
-import { NumberField } from "./NumberField";
-import { NOT_TAKEN } from "./numberEntry";
 import { ReachLayer, ReachRow, useReachShown } from "./ReachRow";
 import "./barFields.css";
 import "./jaws.css";
@@ -89,7 +87,6 @@ export function JawBar() {
   const held = useMaterialHeld();
   const asked = useJawsOnBar(project, true);
   const [refused, setRefused] = useState<{ line: string; of: Project } | null>(null);
-  const missing = useMissingLine(project, "inChuck");
   const reach = useReachShown();
 
   const two = inTwoChucks(project);
@@ -98,86 +95,50 @@ export function JawBar() {
   const face = project.base.heldOn ?? "tip";
   // The answer before stays while a change is asked: nothing is made of it until it is of the face on the bar.
   const current = jaws !== null && jaws.heldOn === face;
-  const hold = current ? holdDepth(jaws) : null;
-  const number = barNumber(project);
-  const label = two ? "Material between the chucks" : "Sticks out of the jaws";
 
   const tried = (change: (p: Project) => AxisResult) => {
     const line = edit(change);
     setRefused(line === null ? null : { line, of: project });
-    return line === null ? undefined : NOT_TAKEN;
   };
 
   // A bar newly put on the axis starts on the face the core offers, which its size says.
   const offered = current ? jaws.startsOn : null;
   useEffect(() => {
     const on = offered === null ? null : startFaceNow(project, offered);
-    if (on !== null) tried((p) => setFace(p, on, holdDepth(asked?.byFace[on])));
+    if (on !== null) tried((p) => setFace(p, on));
     // Only the offer is followed: a change the user makes is left alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offered]);
 
-  const stale = barStale(project, hold);
   const clearance = held?.module.clearance.value ?? AXIS_DEFAULTS.clearance;
   const long = barLength(project);
+  const said = !project.base.lengthNotSaid && long !== null;
   const picture = (of: JawsOnBar, chuckOnly: boolean, caliper = false): JawPicture => {
     const depth = holdDepth(of) ?? 0;
-    // Before the number is said, the bar as long as the drawing is drawn.
-    const free = number ?? Math.max((long ?? 4 * depth) - depth * (two ? 2 : 1), 2 * depth);
+    // The bar between the jaws; before the length is said, as long as the page.
+    const free = long ?? 4 * depth;
     const input: PictureInput = {
       jaws: of,
       half: of.gripped ?? project.base.thickness / 2,
       // The whole bar is drawn as it lies for the reach shown; a face's picture stays as the jaws grip it.
       seen: chuckOnly ? undefined : reach.reach?.axisDepth,
       free,
-      said: number !== null,
+      said,
       clearance,
       bodyRadius: (held?.module.chuckDiameter.value ?? AXIS_DEFAULTS.chuckDiameter) / 2,
       farEnd,
-      held: !!project.base.tailstock,
+      held: project.base.farEnd !== undefined,
       tailstockRadius: (held?.module.tailstockDiameter.value ?? AXIS_DEFAULTS.tailstockDiameter) / 2,
       chuckOnly,
       caliper,
     };
     return jawPicture(input);
   };
-  const choice = farEndChoice(farEnd);
-  // A far end said held where nothing stands there is refused, so the choice is offered there only to take it back.
-  const chooses = farEnd === "tailstock" || (farEnd === "none" && !!project.base.tailstock);
   const whole = jaws && jaws.readings ? picture(jaws, false) : null;
-  const what = two ? "Jaw tip to jaw tip." : farEnd === "tailstock" && project.base.tailstock ? "Jaws' tips to the bar's end on the tailstock." : "Jaws' tips to the bar's end.";
 
   return (
     <>
-      <div className="row bar-row">
-        <NumberField
-          deferred
-          optional
-          label={label}
-          unit="mm"
-          disabled={hold === null}
-          value={number ?? undefined}
-          onChange={(v) => (hold === null ? NOT_TAKEN : tried((p) => setBarNumber(p, v, hold)))}
-          hint={what}
-          help={two ? "barBetween" : undefined}
-          retake={stale !== null}
-        />
-        {chooses && (
-          <div className="field">
-            <span className="field-label">{choice.label}</span>
-            <span className="seg wrap" role="group" aria-label={choice.label}>
-              {([true, false] as const).map((on) => (
-                <button key={String(on)} type="button" aria-pressed={!!project.base.tailstock === on} onClick={() => tried((p) => setTailstock(p, on))}>
-                  {on ? choice.held : "Free"}
-                </button>
-              ))}
-            </span>
-          </div>
-        )}
-      </div>
-      {/* The core's line asks what sticks out of the jaws: with two chucks the field asks something else, empty too where only the second chuck's stretch is not said. */}
-      <Warn line={refused?.of === project ? refused.line : two ? (number === null ? "The material between the chucks is not said: no step is cut on the axis." : null) : missing} />
-      <StaleLine stale={stale} put={tried} />
+      <Warn line={refused?.of === project ? refused.line : null} />
       <Warn line={held?.swingWarning} />
       {jaws && (
         <>
@@ -196,7 +157,7 @@ export function JawBar() {
                   aria-pressed={face === on}
                   onClick={() => {
                     endStartFace(project.id);
-                    if (face !== on) tried((p) => setFace(p, on, holdDepth(answer)));
+                    if (face !== on) tried((p) => setFace(p, on));
                   }}
                 >
                   {answer?.readings && <Picture picture={picture(answer, true)} label={`The jaws: ${FACE_NAMES[on]}`} className="face" />}
@@ -212,7 +173,7 @@ export function JawBar() {
         <>
           <Picture picture={whole} label={two ? "The bar from the side, between the two chucks" : "The bar from the side, in the chuck's jaws"} className="whole">
             {/* The picture has the jaws' tips at x 0, where the core's first stretch begins. */}
-            <ReachLayer shown={reach} frame={{ originX: -(reach.reach?.stretches[0]?.from ?? 0), kx: 1, axisY: 0, ky: 1, font: whole.font }} />
+            <ReachLayer shown={reach} frame={{ originX: 0, kx: 1, axisY: 0, ky: 1, font: whole.font }} />
           </Picture>
           <ReachRow shown={reach} />
           <p className="jaw-legend">
@@ -226,7 +187,7 @@ export function JawBar() {
             </span>
             <span>
               <i className="held" />
-              gripped, never cut
+              gripped, never cut, not stock
             </span>
             {reach.reach && (
               <>
@@ -242,14 +203,7 @@ export function JawBar() {
             )}
           </p>
           <p className="hint">
-            {[
-              long !== null && number !== null && `Bar ${fmt(long)} mm long`,
-              jaws!.mostIn !== null && `in ${fmt(jaws!.mostIn)} mm at most`,
-              `${fmt(clearance)} mm kept off the jaws`,
-              "Y0, Z0 on the axis",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            {["X 0 at the jaws' tips", `${fmt(clearance)} mm kept off the jaws`, "Y0, Z0 on the axis"].join(" · ")}
           </p>
         </>
       )}

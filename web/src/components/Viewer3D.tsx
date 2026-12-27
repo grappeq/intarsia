@@ -369,7 +369,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     if (axis) {
       const style = getComputedStyle(el);
       const token = (name: string, plain: string) => style.getPropertyValue(name).trim() || plain;
-      const colours = { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line), mark: token("--accent", AXIS_METAL.mark) };
+      const colours = { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line), mark: token("--accent", AXIS_METAL.mark), stub: token("--stub", AXIS_METAL.stub) };
       const { fixed, onStock } = buildAxis(axis, colours);
       if (turned) layRoundMark(onStock, turned, axis, lie);
       scene.add(fixed);

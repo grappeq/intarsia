@@ -3,7 +3,6 @@
 
 import { Tip } from "./HelpTip";
 import type { BEFORE_AXIS } from "./noteKinds";
-import { fmt } from "../state/model";
 import "./givenOut.css";
 
 /** `title` with `strong` in bold, where it has those words. */
@@ -19,7 +18,7 @@ function Named({ title, strong }: { title: string; strong: string }) {
   );
 }
 
-export function BeforeRun({ lines, sticksOut }: { lines: { kind: (typeof BEFORE_AXIS)[number]; sentence: string }[]; sticksOut?: number | null }) {
+export function BeforeRun({ lines, length }: { lines: { kind: (typeof BEFORE_AXIS)[number]; sentence: string }[]; length?: string | null }) {
   return (
     <div className="before-run">
       <h4>Before the run, at the Controller</h4>
@@ -30,7 +29,7 @@ export function BeforeRun({ lines, sticksOut }: { lines: { kind: (typeof BEFORE_
           </li>
         ))}
       </ol>
-      {typeof sticksOut === "number" && <p className="muted">The bar sticks {fmt(sticksOut)} mm out of the jaws</p>}
+      {length && <p className="muted">{length}</p>}
     </div>
   );
 }

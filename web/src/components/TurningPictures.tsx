@@ -14,13 +14,15 @@ const CATCH = 7;
 
 const top = VIEW.middle - VIEW.tall - 4;
 
-/** The chuck, the bar as it is before it is turned and the axis. */
+/** The chuck, the bar's grey end in its jaws, the bar as it is before it is turned and the axis. */
 function Bar({ outline, frame, until }: { outline: TurnedOutline; frame: Frame; until: number }) {
-  const jaws = frame.x(outline.bar.jaws);
+  const jaws = frame.x(0);
   const reaches = frame.out(outline.bar.reaches);
+  const held = Math.min(Math.max(0, jaws), frame.x(outline.bar.jawsGrip.chuck ?? 0) - jaws);
   return (
     <>
       <rect className="turning-chuck" x={0} y={top} width={Math.max(0, jaws)} height={2 * (VIEW.tall + 4)} />
+      {held > 0 && <rect className="turning-held" x={jaws - held} y={VIEW.middle - reaches} width={held} height={2 * reaches} />}
       <rect className="turning-raw" x={jaws} y={VIEW.middle - reaches} width={Math.max(0, until - jaws)} height={2 * reaches} />
     </>
   );

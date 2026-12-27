@@ -2,7 +2,8 @@
 // the bar which face of them holds it (`base.heldOn`). The words and the
 // ranges are the core's (`axis/jaws.rs`); how the jaws stand on a bar is the core's alone (`jawsOnBar`). Free of the window.
 
-import type { ChuckJaws, HeldOn, Machine, MachineAxis, Project } from "../core/types";
+import type { ChuckJaws, HeldOn, JawsOnBar, Machine, MachineAxis, Project } from "../core/types";
+import { JAWS_DEFAULT } from "./machineAxis";
 
 /** The usual way in first, and reversed from the riser nearest the jaw's short end outward. */
 export const HELD_ON: readonly HeldOn[] = ["tip", "inner", "outer", "outermost"];
@@ -56,4 +57,24 @@ export function travelRefusal(axis: MachineAxis | undefined): string | null {
 export function heldInJawsRefusal({ heldOn }: Project["base"]): string | null {
   if (heldOn !== undefined && !HELD_ON.includes(heldOn)) return 'What of the chuck\'s jaws holds the bar is "tip", "inner", "outer" or "outermost".';
   return null;
+}
+
+/**
+ * How much of a bar the jaws take in past their tips where `on` holds it, mm, to the thousandth, as the core works it out
+ * (`axis/grips.rs`): the usual way in to the chuck's face, reversed to the step the bar's end stands on. Null where the chucks have no
+ * jaws or no such face. For the longest bar, which counts it: what is drawn comes from the core.
+ */
+export function jawsTakeIn(axis: MachineAxis | undefined, on: HeldOn): number | null {
+  if (axis?.jaws === "none") return null;
+  const { steps } = axis?.jaws ?? JAWS_DEFAULT;
+  const fromShort = HELD_ON.indexOf(on);
+  if (fromShort >= steps.length) return null;
+  const behind = fromShort === 0 ? 0 : steps[steps.length - fromShort].out;
+  return Math.round((steps[0].out - behind) * 1000) / 1000;
+}
+
+/** How much of the bar the jaws let in from their tips, mm, to draw the held ends by; null where the core does not say. */
+export function holdDepth(jaws: JawsOnBar | null | undefined): number | null {
+  if (!jaws) return null;
+  return jaws.mostIn ?? jaws.chuck?.at(-1)?.from ?? null;
 }

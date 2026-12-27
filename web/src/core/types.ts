@@ -1305,7 +1305,7 @@ export interface ReachSpot {
   through?: boolean;
 }
 
-/** A stretch along the bar in which a bit reaches as deep all over: X of the tool's middle from the bar's end in the chuck. */
+/** A stretch along the bar in which a bit reaches as deep all over: X of the tool's middle from the jaws' tips. */
 export interface ReachStretch {
   from: number;
   to: number;
@@ -1416,27 +1416,25 @@ export interface MaterialHeld {
   diameter?: number | null;
   /** How far across the circle is that the bar sweeps as it turns, mm; null with no drawing. */
   sweptDiameter?: number | null;
-  /** How long the bar is, mm; null with no drawing. */
+  /** The material between the jaws (to the tailstock, or out of the jaws), mm from the first jaws' tips; null with no drawing. */
   length?: number | null;
-  /** How much of it is in the jaws, mm; null where the project does not say, which is not 0. */
-  inChuck?: number | null;
-  /** The length less `inChuck`, mm; null where either is. */
-  sticksOut?: number | null;
-  /** The far end is held by what the machine has there (`module.farEnd`). */
-  tailstock?: boolean;
-  /** How much of the bar is in the second chuck's jaws, mm from its far end; null where the project does not say, which is not 0. */
-  inFarChuck?: number | null;
+  /** How long it is is still to be said: `length` is then the page's alone, and no step is cut. */
+  lengthNotSaid?: boolean;
+  /** What the far end was set up on, whatever the machine has there now (`module.farEnd`); null where it is free. */
+  farEnd?: "tailstock" | "chuck" | null;
+  /** How far the bar goes on in each chuck's jaws, mm, to draw its grey ends: no part of the stock. Null where in no such chuck, or not known. */
+  jawsGrip?: { chuck: number | null; secondChuck: number | null } | null;
   /** The line where the bar sweeps more than `module.widestBar`; null where it does not. It refuses nothing. */
   swingWarning?: string | null;
   /**
    * The places no tool goes, cylinders about the axis, mm. A chuck is as wide as its jaws' furthest corner sweeps on this bar, where it
-   * has any and that is more than what is typed of the chuck. `reachesTo` is along the bar from its low end. The tailstock's `beginsAt` is
-   * the bar's length; the second chuck's is where its jaws' tips lie, the length less `holds`.
+   * has any and that is more than what is typed of the chuck. `reachesTo` is its jaws' tips, X 0. The tailstock's `beginsAt` and the
+   * second chuck's are the bar's `length`, null while that is not said.
    */
   noToolGoes?: {
-    chuck: { diameter: number; reachesTo: number | null };
+    chuck: { diameter: number; reachesTo: number };
     tailstock: { diameter: number; beginsAt: number | null } | null;
-    secondChuck: { diameter: number; beginsAt: number | null; holds: number | null } | null;
+    secondChuck: { diameter: number; beginsAt: number | null } | null;
     clearance: number;
   };
   /** The module's sizes, on the bed too, being the machine's. `jaws.value` is null only where the machine says "none", `typed` then true. */
@@ -1481,16 +1479,14 @@ export interface Project {
     material: Material;
     color?: string;
     origin?: { x?: "left" | "middle" | "right"; y?: "bottom" | "middle" | "top"; z?: "top" | "bed" };
-    /** How it is held (version 25): `axis`, a bar on the 4th axis, lying along X, its length the page's width. Missing (or `bed`): on the bed. */
+    /** How it is held (version 25): `axis`, a bar on the 4th axis, lying along X, its length the page's width, the material between the jaws, from X 0 at the first jaws' tips. Missing (or `bed`): on the bed. */
     held?: "bed" | "axis";
     /** Of a bar: `round`, its diameter the `thickness` and its page as deep. Missing: rectangular. */
     bar?: BarShape;
-    /** Of a bar: how much of it is in the chuck's jaws, mm, from its low end in X. Missing: not said, which is not 0. */
-    inChuck?: number;
-    /** Of a bar: its far end is held by what the machine has there, its tailstock or a second chuck. Missing: it is free. */
-    tailstock?: boolean;
-    /** Of a bar: how much of it is in the second chuck's jaws, mm, from its high end in X. Missing: not said, which is not 0. */
-    inFarChuck?: number;
+    /** Of a bar (version 32): what its far end was set up on, the machine's tailstock or a second chuck. Missing: it is free. */
+    farEnd?: "tailstock" | "chuck";
+    /** Of a bar: how long it is between the jaws is still to be said, and no step is cut. Missing: said. */
+    lengthNotSaid?: true;
     /** Of a bar: the face of the chucks' jaws that holds it (version 28). Missing: `tip`. */
     heldOn?: HeldOn;
   };
@@ -1611,7 +1607,7 @@ export interface Built {
   slowest?: number | null;
 }
 
-/** How a part hangs on the bar after its parting off. `neck` is mm across, 0 where the part is free; `at` mm along the bar from its end in the chuck. */
+/** How a part hangs on the bar after its parting off. `neck` is mm across, 0 where the part is free; `at` mm along the bar from the jaws' tips. */
 export interface Parted {
   model: number;
   neck: number;

@@ -145,7 +145,7 @@ export function slowestWords(built: Pick<Built, "notes" | "slowest">): string | 
 export const VIEW = { width: 360, height: 170, middle: 78, chuck: 22, right: 350, tall: 56 };
 
 export interface Frame {
-  /** The picture's x of a place along the bar, mm from its end in the chuck. */
+  /** The picture's x of a place along the bar, mm from the jaws' tips. */
   x: (along: number) => number;
   /** Back from a picture's x to mm along the bar. */
   along: (x: number) => number;
@@ -156,9 +156,9 @@ export interface Frame {
   to: number;
 }
 
-/** What of the bar is drawn: from where the jaws end, or from `low` where the part begins before, to a little past the part. */
+/** What of the bar is drawn: from the jaws' tips, or from `low` where the part begins before, to a little past the part. */
 export function frameOf(outline: Pick<TurnedOutline, "low" | "length" | "bar">, low: number = outline.low): Frame {
-  const from = Math.min(outline.bar.jaws, low);
+  const from = Math.min(0, low);
   const end = outline.low + outline.length;
   const to = Math.max(end, Math.min(outline.bar.length, end + Math.max(2, outline.length * 0.1)));
   const scale = (VIEW.right - VIEW.chuck) / Math.max(to - from, 0.001);

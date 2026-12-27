@@ -1,7 +1,7 @@
 // "Show the reach of": the bit whose depth is drawn in the bar's side picture, the layer itself, and the one line under it.
 
 import { coreWords } from "../agent/axis";
-import { inTwoChucks } from "../state/barBetween";
+import { inTwoChucks } from "../state/barWords";
 import { resolveTool } from "../state/model";
 import { bitShown, countedFor, pickBit, reachAsk } from "../state/reachBit";
 import { reachLayer, reachLine, sentences, type Frame } from "../state/reachLayer";

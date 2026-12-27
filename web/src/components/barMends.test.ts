@@ -8,7 +8,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { Built, Project, StepSide, TimelineStep } from "../core/types";
 import { axisDrawingMark, axisOriginX, axisZero } from "../model/axisView";
 import { sideSentence } from "../model/stockSides";
-import { holdOn, largerStock, setBarShape, setSticksOut, sized, type AxisResult } from "../state/axis";
+import { holdOn, largerStock, setBarShape, setBarLength, sized, type AxisResult } from "../state/axis";
 import { stockSizeWords, stockThrough, turnOffer } from "../state/axisWords";
 import { emptyDesign, newProject } from "../state/model";
 import { runFiles, type RunSource } from "../state/runLog";
@@ -138,16 +138,16 @@ describe("the words for a bar", () => {
 });
 
 describe("the origin of a bar on the axis", () => {
-  const held = (): Project => ok(setSticksOut(bar(), 100));
+  const held = (): Project => ok(setBarLength(bar(), 100));
 
   it("is on the axis, by the headstock", () => {
-    // 20 mm in the jaws, their face 39.4 from X0 by default.
-    expect(axisOriginX(held())).toBe(-19.4);
-    expect(axisZero(held(), 40, 40)).toEqual([-19.4, 20, -20]);
-    expect(axisDrawingMark(held(), 40)).toEqual([-19.4, 20]);
+    // The jaws' tips are at the stock's x 0, and X0 39.4 before them by default.
+    expect(axisOriginX(held())).toBe(-39.4);
+    expect(axisZero(held(), 40, 40)).toEqual([-39.4, 20, -20]);
+    expect(axisDrawingMark(held(), 40)).toEqual([-39.4, 20]);
   });
 
-  it("is not shown where the stretch in the jaws is not said, and is never a corner", () => {
+  it("is not shown where the bar's length is not said, and is never a corner", () => {
     expect(axisZero(bar(), 40, 40)).toBeNull();
     expect(axisDrawingMark(bar(), 40)).toBeNull();
   });

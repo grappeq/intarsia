@@ -16,11 +16,18 @@ const onAxis = (): Project => {
   return { ...project, base: { ...project.base, held: "axis" } };
 };
 
+/** A bar whose length between the jaws is still to be said. */
+const unsaid = (): Project => {
+  const project = onAxis();
+  return { ...project, base: { ...project.base, lengthNotSaid: true } };
+};
+
 describe("what the core is asked for the line of a missing value", () => {
   it("is nothing on the bed, or where the value is there", () => {
-    expect(lineProbe(newProject(), "inChuck")).toBeNull();
+    expect(lineProbe(newProject(), "length")).toBeNull();
     const project = onAxis();
-    expect(lineProbe({ ...project, base: { ...project.base, inChuck: 0 } }, "inChuck")).toBeNull();
+    expect(lineProbe(project, "length")).toBeNull();
+    expect(lineProbe(unsaid(), "length")).not.toBeNull();
     // The jaws have a default: nothing of a sweep is missing.
     for (const missing of ["sweep", "farSweep"] as const) expect(lineProbe(project, missing)).toBeNull();
   });
@@ -35,9 +42,9 @@ describe.skipIf(!existsSync(wasmFile))("the lines against the core", async () =>
   };
 
   it("says the line of the value asked about where the back and the collet are left out too", () => {
-    const project = onAxis();
+    const project = unsaid();
     const bare = { ...project, machine: { ...project.machine, holderDiameter: undefined, holderHeight: undefined, spindleDiameter: undefined, axis: undefined } };
-    expect(line(bare, "inChuck")).toContain("how far the bar sticks out");
+    expect(line(bare, "length")).toContain("between the jaws is not said");
   });
 });
 

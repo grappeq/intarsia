@@ -1,30 +1,59 @@
 // "Fit stock to shapes" and what the stock's settings say of a change of the bar, for material on the 4th axis. Free of the window.
 
-import type { BarShape, Project } from "../core/types";
+import type { BarShape, Design, Project } from "../core/types";
 import { trimBoard } from "./arrange";
-import { axisKept, sticksOut } from "./axis";
+import { axisKept } from "./axis";
+import { COLLET_DEFAULT } from "./axisScreen";
+import { heldBy, inTwoChucks, lengthName } from "./barWords";
+import { AXIS_DEFAULTS } from "./machineAxis";
 import { fmt } from "./model";
 
-/** Said by the page and to an agent (`stock_set`'s `fitToShapes`): a round bar has no page to fit. */
+/** What `stock_set` answers `fitToShapes` of a round bar with. The page's button fits a round bar's length. */
 export const ROUND_NOT_FITTED = "A round bar's page is as deep as its diameter: it cannot be fitted to the shapes.";
 
 /**
- * The project with its stock trimmed to `margin` mm round what is on it, or why it is not. `said` is what the fit changed of a bar on
- * the axis, in one line: what sticks out of the jaws follows the length. Null on the bed, and where no size changed.
+ * How near a jaw or a tailstock a part's end can be for the project's widest bit to cut round it, mm: the tool's middle stays half the
+ * wider of the collet and the bit, and what is kept off, from there, and the bit reaches half itself further. With no bit, what
+ * every bit needs.
+ */
+export function endRoom(project: Project): number {
+  const collet = project.machine.holderDiameter ?? COLLET_DEFAULT.holderDiameter;
+  const clearance = project.machine.axis?.clearance ?? AXIS_DEFAULTS.clearance;
+  return Math.max(...[0, ...project.tools.map((tool) => tool.diameter)].map((bit) => Math.max(collet, bit) / 2 + clearance + bit / 2));
+}
+
+/**
+ * `design` of `project` trimmed to `margin` mm round what is on it. On a bar, at a jaw or a tailstock it leaves `margin` or what the
+ * widest bit needs there, whichever is more, and the margin alone at a free end; a round bar is fitted along its length only.
+ */
+export function fitDesign(project: Project, design: Design, margin: number): Design {
+  const units = margin / design.scale;
+  if (project.base.held !== "axis") return trimBoard(design, units);
+  const held = Math.max(margin, endRoom(project)) / design.scale;
+  const near = held;
+  const far = inTwoChucks(project) || heldBy(project) !== "none" ? held : units;
+  // A mirrored drawing's shapes count from the far end; its parts do not, and then both ends get the wider.
+  const [left, right] = !design.mirror ? [near, far] : design.models?.length ? [Math.max(near, far), Math.max(near, far)] : [far, near];
+  return trimBoard(design, units, { left, right, keepY: project.base.bar === "round" });
+}
+
+/**
+ * The project with its stock fitted (`fitDesign`), or why it is not. `said` is what the fit changed of a bar on the axis, in one
+ * line. Null on the bed, and where no size changed.
  */
 export function fitStock(project: Project, margin: number): { project: Project; said: string | null } | { refused: string } {
   const design = project.design;
   if (!design) return { project, said: null };
-  const axis = project.base.held === "axis";
-  if (axis && project.base.bar === "round") return { refused: ROUND_NOT_FITTED };
-  const made = axisKept(project, { ...project, design: trimBoard(design, margin / design.scale) });
-  if ("refused" in made || !axis) return "refused" in made ? made : { project: made.project, said: null };
+  const made = axisKept(project, { ...project, design: fitDesign(project, design, margin) });
+  if ("refused" in made || project.base.held !== "axis") return "refused" in made ? made : { project: made.project, said: null };
   const size = (p: Project) => [p.design!.width * p.design!.scale, p.design!.height * p.design!.scale].map((v) => fmt(v));
   const [long, wide] = size(made.project);
   const [wasLong, wasWide] = size(project);
-  if (long === wasLong && wide === wasWide) return { project: made.project, said: null };
-  const out = sticksOut(made.project);
-  return { project: made.project, said: `The bar is now ${long} mm long and ${wide} wide${out === null ? "" : `: ${fmt(out)} mm of it sticks out of the jaws`}.` };
+  const facts = [
+    long === wasLong ? null : project.base.lengthNotSaid ? "The length is still to be typed" : `${lengthName(project)} is now ${long} mm`,
+    wide === wasWide ? null : `${long === wasLong ? "The" : "the"} width is now ${wide} mm`,
+  ].filter(Boolean);
+  return { project: made.project, said: facts.length ? `${facts.join(", ")}.` : null };
 }
 
 /** The line of a change of the bar's shape, kept with what it was said of. */

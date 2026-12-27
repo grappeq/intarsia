@@ -10,7 +10,7 @@ import { FIRST_LIE, movesKey } from "../model/lie";
 import { heldPicture } from "../components/barPicture";
 import { fitStockOf } from "../components/useFit";
 import { sidesNow } from "../model/sidesNow";
-import { addedTurn, axisKept, axisRefusal, holdOn, newAxisTurn, setBarDiameter, setBarShape, setSticksOut, setTailstock, sticksOut, turnTo, type AxisResult } from "./axis";
+import { addedTurn, axisKept, axisRefusal, barLength, holdOn, newAxisTurn, setBarDiameter, setBarLength, setBarShape, setFace, setFarEnd, turnTo, type AxisResult } from "./axis";
 import { barAngle, lieOfAngle } from "./axisTurn";
 import { byHandWords } from "./exportSide";
 import { HeldCache, heldAsked, heldKey } from "./heldCache";
@@ -39,15 +39,21 @@ const turn = (id: string, task: Omit<TurnStep, "type">, extra: Partial<Step> = {
 
 describe("holding the material", () => {
   it("goes to the axis as a rectangular bar with nothing said of the jaws", () => {
-    expect(bar().base).toEqual({ thickness: 30, material: "hardwood", held: "axis" });
+    expect(bar().base).toEqual({ thickness: 30, material: "hardwood", held: "axis", lengthNotSaid: true });
+    // With a second chuck on the machine the far end is in it.
+    const two = { ...board(), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "chuck" as const } } };
+    expect(ok(holdOn(two, "axis")).base).toEqual({ thickness: 30, material: "hardwood", held: "axis", lengthNotSaid: true, farEnd: "chuck" });
   });
 
   it("drops the bar's fields going back to the bed", () => {
     let p = ok(setBarShape(bar(), "round"));
-    p = ok(setTailstock(ok(setSticksOut(p, 170)), true));
+    p = ok(setFace(ok(setBarLength(ok(setFarEnd(p, true)), 170)), "inner"));
+    expect(p.base).toMatchObject({ farEnd: "tailstock", heldOn: "inner" });
     const bed = ok(holdOn(p, "bed"));
     expect(bed.base).toEqual({ thickness: 30, material: "hardwood" });
     expect(bed.design!.height).toBe(30);
+    // And what is said of a length not typed.
+    expect(ok(holdOn(bar(), "bed")).base).toEqual({ thickness: 30, material: "hardwood" });
   });
 
   it("refuses the switch where a turn of the other kind is listed, suppressed or not", () => {
@@ -59,7 +65,7 @@ describe("holding the material", () => {
 
   it("refuses a bar too long, and takes one wider than the module is said to take", () => {
     const p = board();
-    expect(why(holdOn({ ...p, design: { ...p.design!, width: 201 } }, "axis"))).toContain("201 mm long");
+    expect(why(holdOn({ ...p, design: { ...p.design!, width: 201 } }, "axis"))).toContain("201 mm out of the jaws");
     expect(ok(holdOn({ ...p, design: { ...p.design!, height: 150 } }, "axis")).base.held).toBe("axis");
     expect(ok(holdOn({ ...p, base: { ...p.base, thickness: 100 } }, "axis")).base.thickness).toBe(100);
   });
@@ -77,21 +83,24 @@ describe("holding the material", () => {
     expect(why(setBarDiameter(bar(), 40))).toContain("round");
   });
 
-  it("keeps what sticks out as inChuck, and not said as not said", () => {
+  it("keeps the length between the jaws as the page's width, and not said as not said", () => {
     const p = bar();
-    expect(sticksOut(p)).toBeNull();
-    const said = ok(setSticksOut(p, 170));
-    expect(said.base.inChuck).toBe(15);
-    expect(sticksOut(said)).toBe(170);
-    expect("inChuck" in ok(setSticksOut(said, undefined)).base).toBe(false);
-    expect(ok(setSticksOut(p, 185)).base.inChuck).toBe(0);
-    expect(why(setSticksOut(p, 186))).toContain("185 mm long");
-    expect(why(setSticksOut(p, 0))).not.toBe("");
-    expect(why(setSticksOut({ ...p, design: null }, 10))).toContain("no drawing");
-    expect(why(setSticksOut(board(), 10))).toContain("bed");
-    expect(why(setTailstock(board(), true))).toContain("bed");
+    expect(p.base.lengthNotSaid).toBe(true);
+    const said = ok(setBarLength(p, 170));
+    expect([said.design!.width, barLength(said)]).toEqual([170, 170]);
+    expect("lengthNotSaid" in said.base).toBe(false);
+    // The scale counted.
+    expect(ok(setBarLength({ ...p, design: { ...p.design!, scale: 2 } }, 170)).design!.width).toBe(85);
+    const unsaid = ok(setBarLength(said, undefined));
+    expect([unsaid.base.lengthNotSaid, unsaid.design!.width]).toEqual([true, 170]);
+    expect(why(setBarLength(p, 201))).toContain("201 mm out of the jaws");
+    expect(why(setBarLength(p, 0))).not.toBe("");
+    expect(why(setBarLength({ ...p, design: null }, 10))).toContain("no drawing");
+    expect(why(setBarLength(board(), 10))).toContain("bed");
+    expect(why(setFarEnd(board(), true))).toContain("bed");
+    expect(why(setFace(board(), "inner"))).toContain("bed");
     expect(why(setBarShape(board(), "round"))).toContain("bed");
-    expect("tailstock" in ok(setTailstock(ok(setTailstock(p, true)), false)).base).toBe(false);
+    expect("farEnd" in ok(setFarEnd(ok(setFarEnd(p, true)), false)).base).toBe(false);
   });
 });
 
@@ -197,26 +206,48 @@ describe("the store on the axis", () => {
   });
 
   it("does not make a change that the core would refuse, and says why", () => {
-    const state = open(ok(setSticksOut(bar(), 170)));
-    const short = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 10 } }) });
+    const state = open(ok(setBarLength(bar(), 170)));
+    const short = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 201 } }) });
     expect(short.project).toBe(state.project);
-    expect(short.notice?.text).toContain("Nothing of the bar");
+    expect(short.notice?.text).toContain("4th axis takes 200 mm");
     const hand = change(state, (p) => ({ ...p, steps: [turn("t", { about: "y", angle: 180 })] }));
     expect(hand.project).toBe(state.project);
     const narrow = reducer(state, { type: "setMachine", machine: { ...state.machine, axis: { longestBar: 100 } } });
     expect(narrow.machine).toBe(state.machine);
   });
 
-  it("keeps how much is in the second chuck through undo and redo of the drawing", () => {
-    const state = open({ ...bar(), base: { ...bar().base, tailstock: true, inFarChuck: 20 } });
-    const moved = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 190 } }) });
-    expect(moved.project.base.inFarChuck).toBe(20);
+  it("keeps the far end through undo and redo of the drawing", () => {
+    const machine = { ...DEFAULT_MACHINE, axis: { farEnd: "chuck" as const } };
+    const state = open(ok(setBarLength(ok(holdOn({ ...board(), machine }, "axis")), 150)));
+    const moved = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 160 } }) });
+    expect(moved.project.base.farEnd).toBe("chuck");
     const undone = reducer(moved, { type: "undoDrawing" });
-    expect(undone.project.design!.width).toBe(185);
-    expect(undone.project.base.inFarChuck).toBe(20);
+    expect(undone.project.design!.width).toBe(150);
+    expect([undone.project.base.farEnd, undone.project.base.lengthNotSaid]).toEqual(["chuck", undefined]);
     const redone = reducer(undone, { type: "redoDrawing" });
-    expect(redone.project.design!.width).toBe(190);
-    expect(redone.project.base.inFarChuck).toBe(20);
+    expect(redone.project.design!.width).toBe(160);
+    expect([redone.project.base.farEnd, redone.project.base.lengthNotSaid]).toEqual(["chuck", undefined]);
+  });
+
+  it("never makes a page's width a measured length by undoing the one typed, and redo brings the typed one back", () => {
+    const state = open(bar());
+    const typed = reducer(state, { type: "editDrawing", update: (p) => ok(setBarLength(p, 150)) });
+    expect([typed.project.design!.width, typed.project.base.lengthNotSaid]).toEqual([150, undefined]);
+    const undone = reducer(typed, { type: "undoDrawing" });
+    expect([undone.project.design!.width, undone.project.base.lengthNotSaid]).toEqual([185, true]);
+    const redone = reducer(undone, { type: "redoDrawing" });
+    expect([redone.project.design!.width, redone.project.base.lengthNotSaid]).toEqual([150, undefined]);
+  });
+
+  it("asks the length anew where an undo brings back one measured before a second chuck came", () => {
+    const machine = { ...DEFAULT_MACHINE, axis: { farEnd: "chuck" as const } };
+    // Said with the far end free, then held in the second chuck and typed again.
+    const free = ok(setBarLength(ok(holdOn(board(), "axis")), 150));
+    const state = open({ ...free, machine });
+    const typed = reducer(state, { type: "editDrawing", update: (p) => ok(setBarLength(p, 140)) });
+    expect(typed.project.base.farEnd).toBe("chuck");
+    const undone = reducer(typed, { type: "undoDrawing" });
+    expect([undone.project.design!.width, undone.project.base.lengthNotSaid]).toEqual([150, true]);
   });
 
   it("lets a project that was refused already be changed", () => {
@@ -226,12 +257,15 @@ describe("the store on the axis", () => {
 });
 
 describe("the line of a fit", () => {
-  it("stands only while what is said of the far end is the same", () => {
+  it("stands only while what is said of the far end, the length and the bits is the same", () => {
     const p = bar();
     const changed = [
-      { ...p, base: { ...p.base, tailstock: true } },
-      { ...p, base: { ...p.base, inFarChuck: 0 } },
+      { ...p, base: { ...p.base, farEnd: "tailstock" as const } },
+      { ...p, base: { ...p.base, lengthNotSaid: undefined } },
       { ...p, machine: { ...p.machine, axis: { farEnd: "chuck" as const } } },
+      { ...p, machine: { ...p.machine, axis: { clearance: 3 } } },
+      { ...p, machine: { ...p.machine, holderDiameter: 20 } },
+      { ...p, tools: [{ diameter: 30 } as Project["tools"][number]] },
     ];
     for (const other of changed) expect(fitStockOf(other)).not.toBe(fitStockOf(p));
     expect(fitStockOf({ ...p, name: "other" })).toBe(fitStockOf(p));
@@ -254,7 +288,8 @@ describe("how the material is held, asked", () => {
 
   it("is asked anew for what it reads alone", () => {
     const p = bar();
-    expect(heldKey(p)).not.toBe(heldKey(ok(setTailstock(p, true))));
+    expect(heldKey(p)).not.toBe(heldKey(ok(setFarEnd(p, true))));
+    expect(heldKey(p)).not.toBe(heldKey(ok(setBarLength(p, 185))));
     expect(heldKey(p)).toBe(heldKey({ ...p, name: "other", steps: [turn("t", { to: 90 })] }));
     expect(heldAsked(p).design!.width).toBe(185);
   });
@@ -272,7 +307,7 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
 
   const made = (): Project => {
     let p = ok(setBarShape(bar(), "round"));
-    p = ok(setTailstock(ok(setSticksOut(ok(setBarDiameter(p, 40)), 170)), true));
+    p = ok(setBarLength(ok(setFarEnd(ok(setBarDiameter(p, 40)), true)), 170));
     const first = newAxisTurn(p.steps);
     p = { ...p, steps: [first] };
     p = ok(turnTo(p, first.id, 180));
@@ -291,14 +326,17 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
 
   const inTwoChucks = (): Project => {
     const p = made();
-    return { ...p, base: { ...p.base, inFarChuck: 20 }, machine: { ...p.machine, axis: { ...p.machine.axis, farEnd: "chuck" } } };
+    const chuck = { ...p, machine: { ...p.machine, axis: { ...p.machine.axis, farEnd: "chuck" as const } } };
+    return ok(setBarLength(ok(setFarEnd(chuck, true)), 150));
   };
 
-  it("keeps how much is in the second chuck through a save and a load", () => {
+  it("keeps a far end in the second chuck, and a length not said, through a save and a load", () => {
     const p = inTwoChucks();
     expect(read(p).base).toEqual(p.base);
-    expect(read(p).base.inFarChuck).toBe(20);
-    expect(read({ ...p, base: { ...p.base, inFarChuck: 0 } }).base.inFarChuck).toBe(0);
+    expect(read(p).base.farEnd).toBe("chuck");
+    const unsaid = ok(setBarLength(p, undefined));
+    expect(read(unsaid).base).toEqual(unsaid.base);
+    expect(read(unsaid).base.lengthNotSaid).toBe(true);
   });
 
   it("refuses the steps of a file with a second chuck, opened where the browser's machine has none", () => {
@@ -308,23 +346,27 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
     const mine = { ...DEFAULT_MACHINE, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { backY: -20 } };
     const opened = reducer({ ...initial, machine: mine }, { type: "openProject", project: file }).project;
     expect(opened.machine.axis).toEqual({ backY: -20 });
-    expect(opened.base.inFarChuck).toBe(20);
+    expect(opened.base.farEnd).toBe("chuck");
     const answer = JSON.parse(wasm.stepCuts(JSON.stringify(opened), step.id)!);
-    expect(answer.refused[0]).toContain("the machine's settings have a tailstock at the far end");
+    expect(answer.refused[0]).toContain("tailstock");
   });
 
-  it("is drawn with the second chuck and the stretch it holds, as the core says it", () => {
-    const picture = heldPicture(held(inTwoChucks()), 40)!;
+  it("is drawn with the second chuck and the grey ends, as the core says them", () => {
+    const said = held(inTwoChucks());
+    const picture = heldPicture(said, 40, "Between the jaws")!;
     expect(picture.tailstock).toBeNull();
-    expect(picture.secondChuck?.held?.width).toBeCloseTo((20 / 185) * 200);
-    expect(heldPicture(held(made()), 40)!.secondChuck).toBeNull();
-    expect(heldPicture(held(board()), 30)).toBeNull();
+    // The usual way in the default jaws take the bar 13.4 past their tips, at both ends alike.
+    expect(said.jawsGrip).toEqual({ chuck: 13.4, secondChuck: 13.4 });
+    expect(picture.held!.width).toBeCloseTo((13.4 / 150) * 200);
+    expect(picture.secondChuck!.held!.width).toBeCloseTo((13.4 / 150) * 200);
+    expect(heldPicture(held(made()), 40, "Jaws to tailstock")!.secondChuck).toBeNull();
+    expect(heldPicture(held(board()), 30, "Out of the jaws")).toBeNull();
   });
 
   it("is answered for", () => {
     const said = held(made());
-    expect(said).toMatchObject({ held: "axis", bar: "round", diameter: 40, length: 185, inChuck: 15, sticksOut: 170, tailstock: true });
-    expect(said.noToolGoes).toMatchObject({ chuck: { reachesTo: 15 }, tailstock: { beginsAt: 185 } });
+    expect(said).toMatchObject({ held: "axis", bar: "round", diameter: 40, length: 170, farEnd: "tailstock", jawsGrip: { chuck: 13.4, secondChuck: null } });
+    expect(said.noToolGoes).toMatchObject({ chuck: { reachesTo: 0 }, tailstock: { beginsAt: 170 } });
     const sides: StepSide[] = JSON.parse(wasm.stepSides(JSON.stringify(made())));
     expect(sides[0]).toMatchObject({ angle: 180, turnsOnAxis: true, turnsTo: 180, turn: "turned to 180°" });
   });
@@ -363,9 +405,6 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
       size(bar(), { height: 93 }),
       based(bar(), { thickness: 93 }),
       size(round, { height: 31 }),
-      based(bar(), { inChuck: 184 }),
-      based(bar(), { inChuck: 185 }),
-      based(bar(), { inChuck: -1 }),
       { ...bar(), steps: [turn("t", { about: "y", angle: 180 })] },
       { ...board(), steps: [turn("t", { to: 90 })] },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { longestBar: 100 } } },
@@ -377,16 +416,21 @@ describe.skipIf(!existsSync(wasmFile))("what the operations make, against the co
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "chuck", farChuckDiameter: 60 } } },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "vice" as "chuck" } } },
       { ...bar(), machine: { ...DEFAULT_MACHINE, axis: { farChuckDiameter: 1001 } } },
-      based(bar(), { inFarChuck: 0 }),
-      based(bar(), { inFarChuck: -1 }),
-      based(bar(), { inFarChuck: 500 }),
-      based(bar(), { tailstock: true, inChuck: 15, inFarChuck: 170 }),
-      based(bar(), { tailstock: true, inChuck: 15, inFarChuck: 171 }),
-      based(bar(), { tailstock: true, inFarChuck: 186 }),
-      { ...bar(), design: null, base: { ...bar().base, inFarChuck: -1 } },
-      ...(["chuck", "tailstock", "none"] as const).flatMap((farEnd) =>
-        [170, 171, 186].map((inFarChuck) => ({ ...based(bar(), { tailstock: true, inChuck: 15, inFarChuck }), machine: { ...DEFAULT_MACHINE, axis: { farEnd } } })),
+      // The longest bar counts what the jaws take in, once the length is said: 13.4 the usual way in, 10.1 and 4.9 reversed.
+      ...([["tip", 13.4], ["inner", 10.1], ["outer", 4.9], ["outermost", 0]] as const).flatMap(([heldOn, grip]) =>
+        [200 - grip, 200 - grip + 0.01].flatMap((width) => {
+          const one = size(based(bar(), { lengthNotSaid: undefined, heldOn: heldOn === "tip" ? undefined : heldOn }), { width });
+          const two = { ...based(one, { farEnd: "chuck" }), machine: { ...DEFAULT_MACHINE, axis: { farEnd: "chuck" as const } } };
+          return [one, two, size(two, { width: width - grip })];
+        }),
       ),
+      // Said held in a second chuck on a machine that has none: only the first chuck's jaws are counted.
+      size(based(bar(), { lengthNotSaid: undefined, farEnd: "chuck" }), { width: 186.6 }),
+      size(based(bar(), { lengthNotSaid: undefined, farEnd: "tailstock" }), { width: 186.61 }),
+      { ...size(based(bar(), { lengthNotSaid: undefined }), { width: 191 }), machine: { ...DEFAULT_MACHINE, axis: { jaws: "none" } } },
+      // A jaw typed, its own steps counted.
+      ...[180, 181].map((width) => ({ ...size(based(bar(), { lengthNotSaid: undefined }), { width }), machine: { ...DEFAULT_MACHINE, axis: { jaws: { steps: [{ wide: 6, out: 20 }, { wide: 7, out: 12 }], thick: 10 } } } })),
+      { ...bar(), design: null },
     ];
     cases.forEach((p, i) => {
       let core = true;

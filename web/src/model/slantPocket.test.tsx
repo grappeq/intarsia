@@ -60,8 +60,8 @@ const tippedBlock = (top: Parameters<typeof blockPart>[3]["top"]) => {
 const POCKETED = tippedBlock([5, 5, 20, 15, 4]);
 const HOLED = tippedBlock([15, 10, 2, 5]);
 
-const part: PlacedModel = { id: 1, fingerprint: "0".repeat(64), name: "pocket.step", up: "+z", at: [60, 10], lift: 6, size };
-const design: Design = { sourceName: "", width: 185, height: 44, scale: 1, mirror: false, layers: [{ id: 0, name: "Layer 1" }], regions: [], models: [part] };
+const part: PlacedModel = { id: 1, fingerprint: "0".repeat(64), name: "pocket.step", up: "+z", at: [45, 10], lift: 6, size };
+const design: Design = { sourceName: "", width: 170, height: 44, scale: 1, mirror: false, layers: [{ id: 0, name: "Layer 1" }], regions: [], models: [part] };
 const mill = { id: "m", name: "Ø3", kind: "flat_end", diameter: 3, shankDiameter: 3, flutes: 2, fluteLength: 45, cutting: [{ material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1.5, stepdown: 1 }] } as unknown as Tool;
 const turn: Step = { id: "t", name: "Turn", material: "hardwood", regionIds: [], task: { type: "turn", to: 30 } };
 
@@ -69,7 +69,7 @@ describe.skipIf(!built)("a pocket in a flat at 30 degrees, picked on the page of
   const made = newProject("Bar");
   const start: Project = {
     ...made,
-    base: { thickness: 40, material: "hardwood", held: "axis", inChuck: 15, tailstock: false } as Project["base"],
+    base: { thickness: 40, material: "hardwood", held: "axis" } as Project["base"],
     machine: { ...DEFAULT_MACHINE, holderDiameter: 20, holderHeight: 20, spindleDiameter: 50, axis: { backY: -20, jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44 } } as Project["machine"],
     tools: [mill],
     steps: [turn],

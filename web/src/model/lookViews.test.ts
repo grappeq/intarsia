@@ -92,7 +92,7 @@ describe("the chuck and the tailstock about a bar at a slant", () => {
     held: "axis",
     bar: "rectangular",
     length: 160,
-    inChuck: 15,
+    jawsGrip: { chuck: 15, secondChuck: null },
     sweptDiameter: 53.3,
     noToolGoes: { chuck: { diameter: 50, reachesTo: 0 }, tailstock: { diameter: 70, beginsAt: 160 }, clearance: 2 },
     module: { jawsFace: { value: 44 } },
@@ -108,11 +108,12 @@ describe("the chuck and the tailstock about a bar at a slant", () => {
   });
   it("stands on the axis in the middle of the page as the bar is seen", () => {
     expect([view.y, view.z]).toEqual([deep / 2, -high / 2]);
-    expect(view.x0).toBe(-29);
+    expect(view.x0).toBe(-44);
   });
-  it("turns the band with the bar's own section, and the mark with its face", () => {
-    expect(view.band).toMatchObject({ round: false, deep: 44.2, high: 30.2 });
-    expect((view.band as { tilt: number }).tilt).toBeCloseTo(Math.PI / 6);
+  it("turns the grey end with the bar's own section, and the mark with its face", () => {
+    expect(view.ends).toHaveLength(1);
+    expect(view.ends[0]).toMatchObject({ from: -15, to: 0, round: false, deep: 44, high: 30 });
+    expect((view.ends[0] as { tilt: number }).tilt).toBeCloseTo(Math.PI / 6);
     const [y, z] = [-22.1, 15.1];
     const [c, s] = [Math.cos(Math.PI / 6), 0.5];
     expect(view.mark.from[1]).toBeCloseTo(deep / 2 + c * y - s * z);

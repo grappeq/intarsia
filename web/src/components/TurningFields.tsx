@@ -52,7 +52,7 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
   const outline = useTurnedOutline(project, model);
   const drawn = outline && !outline.error ? outline : null;
   const farEnd = farEndOf(project.machine.axis);
-  const held = drawn ? drawn.bar.farHeld : farEnd !== "none" && project.base.tailstock === true;
+  const held = drawn ? drawn.bar.farHeld : farEnd !== "none" && project.base.farEnd !== undefined;
 
   return (
     <>

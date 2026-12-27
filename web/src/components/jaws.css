@@ -69,8 +69,13 @@
   fill: var(--stock);
 }
 .jaw-picture .held {
-  fill: var(--danger);
-  opacity: 0.4;
+  fill: var(--stub);
+}
+.jaw-picture .unsaid {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
 }
 .jaw-picture .wall {
   stroke: var(--warn);
@@ -120,8 +125,7 @@
   vertical-align: middle;
 }
 .jaw-legend i.held {
-  background: var(--danger);
-  opacity: 0.5;
+  background: var(--stub);
 }
 /* The card of where the caliper is held: its picture over its two lines, no wider than a phone. */
 .jaw-hold {

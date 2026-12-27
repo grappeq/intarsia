@@ -11,6 +11,7 @@ import { KeysHelp } from "./KeysHelp";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
 import { howToDrag } from "./shapeDrag";
+import { useLengthField } from "./LengthField";
 import { useFit } from "./useFit";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
@@ -26,6 +27,7 @@ export function ArrangePanel({ design }: { design: Design }) {
   const dispatch = useDispatch();
   const [margin, setMargin] = useState(5);
   const [fitSaid, fit] = useFit();
+  const length = useLengthField();
   // A size the bar on the axis cannot take is said here, by its field, and not handed on.
   const [refused, setRefused] = useState<{ line: string; of: typeof project } | null>(null);
   const axis = project.base.held === "axis";
@@ -83,16 +85,20 @@ export function ArrangePanel({ design }: { design: Design }) {
         <section>
           <h3>Stock</h3>
           <div className="row">
-            <NumberField deferred label={axis ? "Length (X)" : "Width (X)"} unit="mm" min={1} value={mm(design.width * design.scale)} onChange={(v) => (v === undefined ? undefined : resize({ width: v / design.scale }))} />
+            {axis ? (
+              length.field
+            ) : (
+              <NumberField deferred label="Width (X)" unit="mm" min={1} value={mm(design.width * design.scale)} onChange={(v) => (v === undefined ? undefined : resize({ width: v / design.scale }))} />
+            )}
             {round ? (
               <NumberField readOnly label="Diameter" unit="mm" value={project.base.thickness} onChange={() => undefined} />
             ) : (
               <NumberField deferred label={axis ? "Width (Y)" : "Height (Y)"} unit="mm" min={1} value={mm(design.height * design.scale)} onChange={(v) => (v === undefined ? undefined : resize({ height: v / design.scale }))} />
             )}
           </div>
-          {refused?.of === project && (
+          {(length.refused ?? (refused?.of === project ? refused.line : null)) && (
             <p className="hint warn" role="alert">
-              {refused.line}
+              {length.refused ?? refused?.line}
             </p>
           )}
           <p className="hint">Shapes may lie beside it or run over its edges.{!axis && " The work origin stays where it is set under Stock."}</p>

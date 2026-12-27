@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { Project } from "../core/types";
-import { holdOn } from "./axis";
-import { farEndChoice, inFarChuckRefusal, withFarEnd } from "./axisFarEnd";
+import { axisRefusal, holdOn } from "./axis";
+import { farEndChoice, withFarEnd } from "./axisFarEnd";
 import { axisDefault, readAxis } from "./machineAxis";
 import { DEFAULT_MACHINE, emptyDesign, newProject } from "./model";
 
@@ -28,17 +28,21 @@ describe("what holds the bar's far end", () => {
     expect(axisDefault({ chuckDiameter: 64 }, "farChuckDiameter")).toBe(64);
   });
 
-  it("leaves something of the bar between the two chucks, where the far end is held by a second chuck", () => {
-    const base: Project["base"] = { thickness: 30, material: "hardwood", held: "axis", tailstock: true, inChuck: 15 };
-    expect(inFarChuckRefusal({ ...base, inFarChuck: 170 }, 186, "chuck")).toBeNull();
-    // Both chucks to the length of the bar leave nothing between them to be cut.
-    expect(inFarChuckRefusal({ ...base, inFarChuck: 171 }, 186, "chuck")).toContain("nothing of it is left");
+  it("counts what both chucks take in towards the longest bar, where the far end is held by a second chuck", () => {
+    const at = (width: number, farEnd: "chuck" | "tailstock" | "none"): string | null =>
+      axisRefusal({
+        ...newProject("Bar"),
+        machine: { ...DEFAULT_MACHINE, axis: { farEnd } },
+        design: { ...emptyDesign(), width, height: 30 },
+        base: { thickness: 30, material: "hardwood", held: "axis", farEnd: "chuck" },
+      });
+    // The default jaws take 13.4 mm in the usual way, at each end.
+    expect(at(173.2, "chuck")).toBeNull();
+    expect(at(173.3, "chuck")).toContain("the 4th axis takes 200 mm at most");
     // On a machine with no second chuck the project is read, and its steps are refused by the core.
-    expect(inFarChuckRefusal({ ...base, inFarChuck: 171 }, 186, "tailstock")).toBeNull();
-    expect(inFarChuckRefusal({ ...base, inFarChuck: 171 }, 186, "none")).toBeNull();
-    expect(inFarChuckRefusal({ ...base, tailstock: false, inFarChuck: 500 }, 186, "chuck")).toBeNull();
-    expect(inFarChuckRefusal({ ...base, inFarChuck: -1 }, null, "tailstock")).toContain("0 mm or more");
-    expect(inFarChuckRefusal(base, 186, "chuck")).toBeNull();
+    expect(at(186.6, "tailstock")).toBeNull();
+    expect(at(186.6, "none")).toBeNull();
+    expect(at(186.7, "none")).not.toBeNull();
   });
 
   it("names the choice on the bar's fields by what the machine has there", () => {
@@ -47,11 +51,11 @@ describe("what holds the bar's far end", () => {
     expect(farEndChoice("none")).toEqual({ label: "Free end", held: "Held" });
   });
 
-  it("is dropped going back to the bed, with the second chuck's stretch", () => {
+  it("is dropped going back to the bed, with a length not typed", () => {
     const project: Project = {
       ...newProject("Bar"),
       design: { ...emptyDesign(), width: 185, height: 30 },
-      base: { thickness: 30, material: "hardwood", held: "axis", tailstock: true, inFarChuck: 10 },
+      base: { thickness: 30, material: "hardwood", held: "axis", farEnd: "chuck", lengthNotSaid: true },
     };
     const bed = holdOn(project, "bed");
     expect("project" in bed && bed.project.base).toEqual({ thickness: 30, material: "hardwood" });

@@ -7,6 +7,7 @@ import type { Ring } from "../core/types";
 import { faceOfShape } from "../model/shapeFaces";
 import { modelBox } from "./arrange";
 import { fitStock } from "./axisFit";
+import { holdOn, setBarLength } from "./axis";
 import { withAxisSize } from "./machineAxis";
 import { newProject } from "./model";
 import { makeKit, ringsApart, type App, type Wasm } from "./shapesKit";
@@ -139,13 +140,23 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
     it.each([12, 15])("margin %i: the top shapes go with the part and the steps cut where it is", async (margin) => {
       const a = await kit.app({ turns: false });
       // The machine as this list was made with: its own sizes in place of the defaults, and no jaws.
-      // A narrow collet, and all of the bar out of the jaws: the cuts stand clear of the wall at the jaws.
+      // A narrow collet: the margins are more than the room the bit needs at the jaws, so the cuts stand clear of the wall there.
       const swept = withAxisSize(a.now().project.machine, "chuckDiameter", 50);
       if (!("machine" in swept)) throw new Error(swept.refused);
       const back = withAxisSize(swept.machine, "backY", -20);
       if (!("machine" in back)) throw new Error(back.refused);
       a.send({ type: "setMachine", machine: { ...back.machine, axis: { ...back.machine.axis, jaws: "none", jawsFace: 44, tailstockDiameter: 70 }, holderDiameter: 3, holderHeight: 20, spindleDiameter: 50 } });
-      await a.cmd("stock_set", { held: "axis", sticksOut: 80 });
+      a.send({
+        type: "updateProject",
+        update: (p) => {
+          const on = holdOn(p, "axis");
+          if (!("project" in on)) throw new Error(on.refused);
+          const said = setBarLength(on.project, 80);
+          if (!("project" in said)) throw new Error(said.refused);
+          return said.project;
+        },
+      });
+      expect(a.now().project.design!.width).toBe(80);
       followed(a);
       await fit(a, margin);
       expect(a.now().project.base.held).toBe("axis");

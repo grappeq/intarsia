@@ -1,9 +1,8 @@
 // What holds the bar's far end on the 4th axis: the machine says what its module has there (`machine.axis.farEnd`: a tailstock, a second
-// chuck like the first, or nothing), and the bar says whether its far end is on it (`base.tailstock`) and, of a second chuck, how much
-// of it those jaws hold (`base.inFarChuck`). The words and the checks are the core's (`axis/far_end.rs`). Free of the window.
+// chuck like the first, or nothing), and the bar says what its far end was set up on (`base.farEnd`, left out where it is free). The
+// words and the checks are the core's (`axis/far_end.rs`). Free of the window.
 
-import type { FarEnd, Machine, MachineAxis, Project } from "../core/types";
-import { fmt } from "./model";
+import type { FarEnd, Machine, MachineAxis } from "../core/types";
 
 export const FAR_ENDS: readonly FarEnd[] = ["tailstock", "chuck", "none"];
 
@@ -27,20 +26,6 @@ export function withFarEnd(machine: Machine, value: FarEnd | undefined): { machi
   if (value === undefined) delete axis.farEnd;
   const { axis: _was, ...rest } = machine;
   return { machine: Object.keys(axis).length > 0 ? { ...rest, axis } : rest };
-}
-
-/**
- * Why the core would not read a bar `long` mm long (null with no drawing) for how much of it is in the second chuck, in one line. Only
- * a bar held in a second chuck of the machine is held to its length: with the far end free, or where the machine `has` no second chuck,
- * the core reads the project and refuses its steps.
- */
-export function inFarChuckRefusal(base: Project["base"], long: number | null, has: FarEnd): string | null {
-  const far = base.inFarChuck;
-  if (far === undefined) return null;
-  if (!(Number.isFinite(far) && far >= 0)) return "How much of the bar is in the second chuck must be 0 mm or more.";
-  const near = base.inChuck ?? 0;
-  if (long === null || !base.tailstock || has !== "chuck" || near + far <= long - 0.001) return null;
-  return `${fmt(near)} mm of the bar are in the chuck and ${fmt(far)} mm in the second chuck, and the bar is ${fmt(long)} mm long: nothing of it is left between them to be cut.`;
 }
 
 /** The words of the row that says what the bar's far end is on: its name, and the choice that it is held. */

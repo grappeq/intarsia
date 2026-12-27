@@ -3,7 +3,7 @@
 // The core's grid: column `i` has its middle at `start + (i + 0.5) * cell` mm along the bar, row `k` goes out from the axis at
 // `k * 360 / rows` degrees. Row 0 is up as the bar first lay, and at 90 the back face is up.
 //
-// Frame: the 3D view's (model/axisView.ts). The bar lies along x, its end in the chuck at x 0, about the axis at `y`, `z`, turned as
+// Frame: the 3D view's (model/axisView.ts). The bar lies along x, the first chuck's jaws' tips at x 0, about the axis at `y`, `z`, turned as
 // `lie` says (`lieShownKey`: nine numbers row by row, empty for the first lie).
 
 /** The round bar at one point of the list. */

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Project } from "../core/types";
 import { axisStock } from "../agent/axisStock";
-import { setBarShape } from "./axis";
+import { barLength, setBarShape } from "./axis";
 import { barSwitchNote, fitStock, noteStands, ROUND_NOT_FITTED } from "./axisFit";
 
 const square = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -13,37 +13,45 @@ const bar = (base: Partial<Project["base"]> = {}): Project =>
   ({
     id: "p",
     name: "Bar",
-    design: { sourceName: "a.dxf", width: 200, height: 60, scale: 1, mirror: false, regions: [{ id: 0, outer: square(20, 10, 160, 50), holes: [] }] },
+    design: { sourceName: "a.dxf", width: 185, height: 60, scale: 1, mirror: false, regions: [{ id: 0, outer: square(20, 10, 160, 50), holes: [] }] },
     tools: [],
-    base: { thickness: 40, material: "hardwood", held: "axis", inChuck: 15, ...base },
+    base: { thickness: 40, material: "hardwood", held: "axis", ...base },
     machine: { name: "Carvera Air", minRpm: 5000, maxRpm: 13000, rapidRate: 2000, travel: [300, 200], firstTool: 1 },
     steps: [],
   }) as unknown as Project;
 
 describe("fit stock to shapes on the 4th axis", () => {
-  it("refuses a round bar in the agent's words and changes nothing", () => {
+  it("fits a round bar along its length only, though `stock_set` still answers that it cannot", () => {
     const round = bar({ bar: "round", thickness: 60 });
-    expect(fitStock(round, 5)).toEqual({ refused: ROUND_NOT_FITTED });
+    const made = fitStock(round, 5);
+    expect(made).toMatchObject({ said: "Out of the jaws is now 155 mm." });
+    if (!("project" in made)) throw new Error("refused");
+    expect([made.project.design!.width, made.project.design!.height]).toEqual([155, 60]);
+    expect(made.project.design!.regions[0].outer).toEqual(square(10, 10, 150, 50));
     expect(axisStock(round, { fitToShapes: 5 }, {} as never)).toEqual({ refused: ROUND_NOT_FITTED });
   });
 
-  it("shortens a rectangular bar and says what sticks out now", () => {
+  it("shortens a rectangular bar and says the length it has now", () => {
     const made = fitStock(bar(), 5);
-    expect(made).toMatchObject({ said: "The bar is now 150 mm long and 50 wide: 135 mm of it sticks out of the jaws." });
-    expect("project" in made && made.project.base.inChuck).toBe(15);
+    // No bit: the collet's half and the 2 mm kept off are left at the jaws, the margin at the free end.
+    expect(made).toMatchObject({ said: "Out of the jaws is now 155 mm, the width is now 50 mm." });
+    expect("project" in made && barLength(made.project)).toBe(155);
+    expect(fitStock(bar({ lengthNotSaid: true }), 5)).toMatchObject({ said: "The length is still to be typed, the width is now 50 mm." });
   });
 
   it("says nothing where no size changes, and nothing on the bed", () => {
     const fitted = fitStock(bar(), 5);
     if (!("project" in fitted)) throw new Error("refused");
     expect(fitStock(fitted.project, 5)).toMatchObject({ said: null });
-    const bed = bar({ held: undefined, inChuck: undefined });
+    const bed = bar({ held: undefined });
     expect(fitStock(bed, 5)).toMatchObject({ said: null });
   });
 
-  it("refuses a fit that would leave nothing out of the jaws", () => {
-    const made = fitStock(bar({ inChuck: 180 }), 5);
-    expect("refused" in made && made.refused).toContain("Nothing of the bar would stick out");
+  it("refuses a fit that would make the bar longer than the axis takes", () => {
+    const long = bar();
+    long.design = { ...long.design!, width: 180, regions: [{ id: 0, outer: square(1, 10, 179, 50), holes: [] }] };
+    const made = fitStock(long, 20);
+    expect("refused" in made && made.refused).toContain("the 4th axis takes 200 mm at most");
   });
 });
 

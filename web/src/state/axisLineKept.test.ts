@@ -29,7 +29,7 @@ describe("the one-file line under the list", () => {
   it("stays through an edit that changes neither the sides nor the name, told as of the last working out", () => {
     const edited = project({ steps: [step("a", { type: "pocket", depth: 4 }), steps[1], steps[2]] });
     expect(kept(edited)).toEqual({ text: LINE, stale: true });
-    expect(kept(project({}, { inChuck: 20 }))).toEqual({ text: LINE, stale: true });
+    expect(kept(project({}, { farEnd: "tailstock" }))).toEqual({ text: LINE, stale: true });
   });
 
   it("keeps the line through a step's new name where the file is not called after one", () => {
