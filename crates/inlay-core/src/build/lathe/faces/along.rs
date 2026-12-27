@@ -21,9 +21,9 @@ use super::super::hundredth;
 use super::depths::{most_over, places, Into, Line};
 use super::stock::{At, Standing};
 use super::OnFaces;
-use crate::lathe::faces::{lines, Cut, Group, Mill, Over, STAYS};
+use crate::lathe::faces::{lines, Cut, Group, Mill, Over, Place};
 use crate::project::Project;
-use crate::toolpath::{ProgramTool, P3};
+use crate::toolpath::ProgramTool;
 use crate::tools::{CuttingSettings, Tool};
 use crate::views::Shape;
 
@@ -39,8 +39,9 @@ const CLOSE_ROUGH: f64 = 0.02;
 const NONE: [f64; 2] = [0.05, 0.001];
 /// How far a line goes on past the places left that it comes to, mm: they are asked apart.
 const PAST: f64 = 1.0;
-/// More than counts as reached by this is said to stay, mm.
-const SAID: f64 = 0.01;
+/// More than may stay at a place by this is said to stay, mm: what a file's numbers are rounded
+/// by is not.
+const SAID: f64 = 0.002;
 
 /// A line of one mill that is to be cut.
 struct Planned {
@@ -78,7 +79,10 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
     let job = Job { task, on, over: Over::new(&on.tip, &on.faces), slope };
 
     let mut path = turned.path(f64::INFINITY)?;
-    let mut left = job.over.places();
+    let widest = mills.iter().map(|(tool, _)| tool.diameter / 2.0).fold(0.0, f64::max);
+    // Where every mill may be.
+    let along = on.within.iter().fold([f64::NEG_INFINITY, f64::INFINITY], |[low, high], [from, to]| [low.max(*from), high.min(*to)]);
+    let mut left = job.over.places([narrowest, widest], along);
     let mut cuts: Vec<Cut> = Vec::new();
     let mut used: Vec<ProgramTool> = Vec::new();
     let mut plunged = 0;
@@ -136,7 +140,7 @@ struct OneMill<'a> {
 impl Job<'_> {
     /// The lines of a mill over a group, in the order they are cut: of the places `left` by the
     /// mills before it, those it comes to; all of the faces with the `first`.
-    fn planned(&self, group: usize, mill: &OneMill, goes: Goes, left: &[P3], first: bool) -> Vec<Planned> {
+    fn planned(&self, group: usize, mill: &OneMill, goes: Goes, left: &[Place], first: bool) -> Vec<Planned> {
         if left.is_empty() {
             return Vec::new();
         }
@@ -148,7 +152,7 @@ impl Job<'_> {
         let group = &self.on.groups[group];
         // So many whole turns back that none of it is past one turn.
         let back = if group.from + group.turns > 360.0 { 360.0 } else { 0.0 };
-        let wide = Mill { radius: radius + more, ridge, stepover: mill.row.stepover, along: mill.within };
+        let wide = Mill { radius: radius + more, ridge, stepover: mill.row.stepover, along: mill.within, feet: goes == Goes::Finish };
         let mut out = Vec::new();
         for line in lines(&self.on.tip, &self.on.faces, group, &wide) {
             let (angle, across) = (thousandth(line.angle - back), thousandth(line.across));
@@ -232,31 +236,15 @@ fn part_of(way: &[[f64; 2]], [from, to]: [f64; 2]) -> Option<Vec<[f64; 2]>> {
 }
 
 /// What is said of the places `left` after the last mill, which every mill's ways were held
-/// against: the most that stays, and where. Nothing where that is no more than counts as reached.
-fn stays(cuts: &[Cut], left: &[P3], on: &OnFaces) -> Option<String> {
-    let least = |p: &P3| cuts.iter().map(|cut| cut.leaves(*p)).fold(f64::INFINITY, f64::min);
-    let most = left.iter().map(|p| (least(p), p)).reduce(|most, one| if one.0 > most.0 { one } else { most });
-    let (by, at) = most.filter(|(by, _)| *by > STAYS + SAID)?;
+/// against: the most that stays, and where. Nothing where no more does of any than may.
+fn stays(cuts: &[Cut], left: &[Place], on: &OnFaces) -> Option<String> {
+    let least = |p: &Place| cuts.iter().map(|cut| cut.leaves(p.at)).fold(f64::INFINITY, f64::min);
+    let over = left.iter().map(|p| (least(p), p)).filter(|(by, p)| *by > p.may + SAID);
+    let (by, Place { at, .. }) = over.reduce(|most, one| if one.0 > most.0 { one } else { most })?;
     let low = on.tip.low_end();
     let by = if by.is_finite() { format!("{} mm of material stays", num((by * 100.0).round() / 100.0)) } else { "Material stays".to_string() };
     Some(format!("{by} on a picked face, {} mm from the part's low end. A narrower mill after the others may reach it.", hundredth(at[0] - low)))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{bar_turns, Group};
-
-    #[test]
-    fn the_bar_turns_all_round_where_lines_go_all_round() {
-        let group = |turns: f64| Group { faces: Vec::new(), from: 0.0, turns };
-        let all: Vec<f64> = (0..36).map(|i| f64::from(i) * 10.0).collect();
-        assert_eq!(bar_turns(&group(360.0), all.clone()), Some(360.0));
-        // In the order of the finish, and the last line nearer the first than others are.
-        assert_eq!(bar_turns(&group(360.0), all.iter().rev().copied().chain([355.0]).collect()), Some(360.0));
-        // Some of it alone was cut, or the faces are not all round.
-        assert_eq!(bar_turns(&group(360.0), all[..30].to_vec()), Some(290.0));
-        assert_eq!(bar_turns(&group(350.0), all), Some(350.0));
-        assert_eq!(bar_turns(&group(0.0), vec![33.0]), Some(0.0));
-        assert_eq!(bar_turns(&group(360.0), Vec::new()), None);
-    }
-}
+mod tests;

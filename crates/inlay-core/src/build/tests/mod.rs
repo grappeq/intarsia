@@ -51,6 +51,7 @@ mod parts_above;
 mod picked_faces;
 mod picked_faces_along;
 mod picked_faces_angles;
+mod picked_faces_feet;
 mod picked_faces_gaps;
 mod not_run_by_the_list;
 mod refused_by_moves;

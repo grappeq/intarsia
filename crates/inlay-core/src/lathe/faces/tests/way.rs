@@ -1,7 +1,7 @@
 //! Ways over faces, held against the height asked place by place, and over a hole and a boss.
 
 use super::shapes::{hollowed, slotted, tapered_hexagon, Part};
-use crate::lathe::faces::{height_at, Cut, Over, Stand, Tip, Way};
+use crate::lathe::faces::{height_at, Cut, Over, Place, Stand, Tip, Way, STAYS};
 use crate::lathe::tests::shapes::Chance;
 use crate::model::Triangle;
 
@@ -98,8 +98,9 @@ fn what_a_line_leaves() {
     for (p, by) in [([5.0, 4.0, -0.5], 0.0), ([5.0, 3.9, 0.3], 0.1), ([5.0, 4.0, 0.52], 0.02), ([10.98, 4.0, -0.5], 0.0), ([11.03, 4.0, -0.5], 0.03)] {
         assert!((cut.leaves(p) - by).abs() < 1e-9, "{p:?}: {}", cut.leaves(p));
     }
-    assert_eq!(cut.leaves([5.0, 4.0, 0.7]), f64::INFINITY);
-    assert_eq!(cut.left_of(&[[5.0, 4.0, 0.0], [5.0, 3.0, 0.0]]), [[5.0, 3.0, 0.0]]);
-    let [low, high] = cut.wanted(&[[4.0, 4.0, 0.0], [6.0, 4.0, 0.0], [9.0, 2.0, 0.0]]).unwrap();
+    assert!((cut.leaves([5.0, 4.0, 0.7]) - 0.2).abs() < 1e-9);
+    let at = |at: [f64; 3]| Place { at, may: STAYS };
+    assert_eq!(cut.left_of(&[at([5.0, 4.0, 0.0]), at([5.0, 3.0, 0.0])]), [at([5.0, 3.0, 0.0])]);
+    let [low, high] = cut.wanted(&[at([4.0, 4.0, 0.0]), at([6.0, 4.0, 0.0]), at([9.0, 2.0, 0.0])]).unwrap();
     assert!((low - 2.998).abs() < 1e-9 && (high - 7.002).abs() < 1e-9);
 }

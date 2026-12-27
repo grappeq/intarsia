@@ -11,12 +11,14 @@
 //! - **Beside a wall, a boss or in a corner** those may miss some of a face that the mill does
 //!   reach ([`super::reached`]): it takes lines of its own for that, and a line that then comes
 //!   to none of the face is left out.
+//! - **At the foot of a wall** that lines end at, between two of them, it takes short ones
+//!   ([`super::foot`]).
 //! - **How low a line goes is not said here**: that is [`Tip::height`]'s, along all of it.
 
 use super::groups::Group;
 use super::look::{turned_by, within_a_turn, Bend, Face, Piece};
-use super::reached::{places, Search, OFF, STAYS};
-use super::tip::Tip;
+use super::reached::{apart, places, Search, OFF, STAYS};
+use super::tip::{Stand, Tip};
 use super::Turned;
 use crate::toolpath::P3;
 
@@ -30,6 +32,8 @@ const UNKNOWN: f64 = 1.0;
 const MENDS: usize = 400;
 /// So many times in a row the mill reaches none of the places asked, and no more are asked.
 const MISSED: usize = 3;
+/// By how much at the least a mill is to be over a face, mm.
+const OVER: f64 = 0.005;
 /// Two lines nearer than this are one: degrees, and mm across.
 const ONE: [f64; 2] = [1e-3, 1e-3];
 
@@ -43,6 +47,9 @@ pub struct Mill {
     pub stepover: f64,
     /// Where along the bar its middle may be, by what holds the bar.
     pub along: [f64; 2],
+    /// Whether it takes lines for the feet of walls too: what a roughing leaves there is the
+    /// finish's to cut.
+    pub feet: bool,
 }
 
 /// A line along the bar, which is held still for it.
@@ -70,6 +77,9 @@ pub fn lines(tip: &Tip, faces: &[Face], group: &Group, mill: &Mill) -> Vec<Line>
         let on = member.from - span.from;
         let mut own = over(face, mill);
         mend(&search, face, &mut own);
+        if mill.feet {
+            super::foot::mend(&search, face, &mut own);
+        }
         all.extend(own.into_iter().map(|line| Line { angle: line.angle + on, ..line }));
     }
     all.sort_by(|a, b| a.angle.total_cmp(&b.angle).then(a.across.total_cmp(&b.across)));
@@ -203,6 +213,7 @@ fn mend(search: &Search, face: &Face, lines: &mut Vec<Line>) {
     let Some(span) = face.span else { return };
     let places = places(face);
     let own = lines.len();
+    let alone = alone(face);
     // The line that came to a place comes to the next as a rule, which is beside it.
     let mut last: Option<Line> = None;
     let mut left: Vec<&(&Piece, P3)> = places.iter().filter(|(piece, p)| {
@@ -220,7 +231,7 @@ fn mend(search: &Search, face: &Face, lines: &mut Vec<Line>) {
         let asked: Vec<&(&Piece, P3)> = some_of(&left, 8);
         let mut may: Vec<Line> = Vec::new();
         for (piece, p) in &asked {
-            for found in search.ways_to(face, piece, *p, 24) {
+            for found in search.ways_to(face, piece, *p, 24).into_iter().filter(|found| is_over(&alone, found.angle, found.middle, search.radius)) {
                 // All round the way found may be a whole turn off.
                 let angle = if span.turns >= 360.0 { span.from + within_a_turn(found.angle - span.from) } else { found.angle };
                 let line = Line { angle, across: found.middle[1], along: face.along };
@@ -238,9 +249,20 @@ fn mend(search: &Search, face: &Face, lines: &mut Vec<Line>) {
             }
         }
         match best {
-            Some((_, line)) => {
+            Some((_, mut line)) => {
                 missed = 0;
-                left.retain(|(_, p)| !comes_to(search, &line, *p));
+                let mut along = [f64::INFINITY, f64::NEG_INFINITY];
+                left.retain(|(_, p)| {
+                    let come = comes_to(search, &line, *p);
+                    if come {
+                        along = [along[0].min(p[0]), along[1].max(p[0])];
+                    }
+                    !come
+                });
+                // No further than it is wanted: past the last place by as far as the next was,
+                // and by so much that the mill has room to go in.
+                let past = search.radius + apart(face);
+                line.along = [(along[0] - past).max(face.along[0]), (along[1] + past).min(face.along[1])];
                 lines.push(line);
             }
             // The mill does not reach these. Nor the others, where that is so time after time of
@@ -265,6 +287,18 @@ fn mend(search: &Search, face: &Face, lines: &mut Vec<Line>) {
             at > own || places.iter().any(|(_, p)| comes_to(&over, line, *p))
         });
     }
+}
+
+/// A face without the rest of its part.
+pub(super) fn alone(face: &Face) -> Tip {
+    Tip::new(&face.triangles().collect::<Vec<_>>())
+}
+
+/// Whether a mill with its middle there is over a face that is `alone`, and not just beside it:
+/// a line that is over none of a face is not cut, though its mill would come near enough to
+/// the face's edge.
+pub(super) fn is_over(alone: &Tip, angle: f64, middle: [f64; 2], radius: f64) -> bool {
+    alone.height(angle, Stand::at(middle[0], middle[1], radius - OVER)).is_some()
 }
 
 /// So many of `all`, evenly spread, the first of them always.

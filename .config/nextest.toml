@@ -12,5 +12,6 @@ test(many_notches_are_cut_quickly)
 | test(long_thin_triangles_across_a_large_part_are_sorted_into_few_squares)
 | test(a_tool_with_too_many_levels_is_refused_at_once)
 | test(a_turn_onto_an_edge_of_a_plate_is_quick)
+| test(a_waist_the_mill_does_not_fit_is_refused)
 '''
 threads-required = "num-test-threads"

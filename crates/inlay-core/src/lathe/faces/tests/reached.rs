@@ -89,7 +89,7 @@ fn a_mill_held_off_leaves_what_it_does_not_reach() {
 #[test]
 fn the_most_that_stays_is_of_a_place_that_stays() {
     let (slot, hollow) = (slotted().turned(-41.0), hollowed(6.0, 2.0, 5.0, 40).turned(101.3));
-    for (part, face, radius, along) in [(&slot, [0, 2], 1.9, ANYWHERE), (&slot, [0, 2], 2.1, ANYWHERE), (&slot, [0, 1], 1.9, ANYWHERE), (&slot, [0, 2], 1.9, [1.9, 20.0]), (&hollow, [0, 0], 0.5, ANYWHERE), (&hollow, [0, 0], 3.0, ANYWHERE)] {
+    for (part, face, radius, along) in [(&slot, [0, 2], 1.9, ANYWHERE), (&slot, [0, 2], 2.1, ANYWHERE), (&slot, [0, 1], 1.9, ANYWHERE), (&slot, [0, 2], 1.9, [1.9, 20.0]), (&hollow, [0, 0], 0.5, ANYWHERE), (&hollow, [0, 0], 0.7, ANYWHERE)] {
         let (tip, face) = (Tip::new(&part.triangles), part.face(&part.faces[face[0]][face[1]]));
         let (all, most) = (unreached(&tip, &face, radius, along), most_unreached(&tip, &face, radius, along));
         assert_eq!(most.is_none(), all.is_empty());

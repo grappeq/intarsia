@@ -233,7 +233,7 @@ impl Search<'_> {
     /// Where the mill's middle is just off what is `beside` a place `at` and stands higher:
     /// moved off each triangle there as far as it takes, square to it, and off each two of
     /// them at once. How they are wound is not trusted: the place is on the open side of each.
-    fn off_the_walls(&self, beside: &[&Triangle], turned: Turned, at: P3) -> Vec<[f64; 2]> {
+    pub(super) fn off_the_walls(&self, beside: &[&Triangle], turned: Turned, at: P3) -> Vec<[f64; 2]> {
         // Which way off, and how far.
         let mut walls: Vec<([f64; 2], f64)> = Vec::new();
         for t in beside {
@@ -305,11 +305,16 @@ fn level([x, y, _]: P3) -> Option<[f64; 2]> {
     (long > 1e-6).then(|| [x / long, y / long])
 }
 
+/// How far apart the places on a face are at the most.
+pub(super) fn apart(face: &Face) -> f64 {
+    let whole: f64 = face.pieces.iter().map(|piece| piece.area).sum();
+    APART.max((whole / PLACES).sqrt())
+}
+
 /// Places all over a face, each with the triangle it is on: its corners, and the middles of
 /// pieces its triangles are halved into.
 pub(super) fn places(face: &Face) -> Vec<(&Piece, P3)> {
-    let whole: f64 = face.pieces.iter().map(|piece| piece.area).sum();
-    let long = APART.max((whole / PLACES).sqrt());
+    let long = apart(face);
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for piece in &face.pieces {

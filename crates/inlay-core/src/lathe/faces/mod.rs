@@ -22,6 +22,7 @@
 //!   what it leaves of them ([`Cut::leaves`]).
 //! - [`most_unreached`]: what of a face stays however the lines go.
 
+mod foot;
 mod groups;
 mod lines;
 mod look;
@@ -37,7 +38,7 @@ pub use look::{Face, Span};
 pub use picked::{Faces, Moves, Picked};
 pub use reached::{most_unreached, reaches, Left, STAYS};
 pub use tip::{Stand, Tip};
-pub use way::{height_at, Cut, Over, Way};
+pub use way::{height_at, Cut, Over, Place, Way};
 
 use crate::toolpath::P3;
 
