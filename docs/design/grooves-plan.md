@@ -1,0 +1,67 @@
+# Grooves round a bar: the plan
+
+How the grooves that wind round a part on the 4th axis are found, picked and cut. It stands on
+[the turning plan](turning-plan.md). Being built: none of its three slices is in yet.
+
+## The idea
+
+The skin of the bar is rolled out flat: X stays, and the angle round the bar becomes the second
+direction. A groove is then a pocket in a flat sheet, and is found, picked and followed as one. The
+owner's own idea, 2026-12-27. It takes the place of a search for perfect helices, which needed a rule
+for every groove that bends, sinks or starts oddly.
+
+Asked for nowhere: lead, hand, starts. A groove that keeps no lead is cut as well as one that does.
+
+## Finding them: `crates/inlay-core/src/grooves/`
+
+The part comes as its triangles about the bar's axis, all of them, those that stand upright too.
+
+1. **How far under the land** a corner lies: the part's outline at its X (`lathe::Outline`) less its
+   distance from the axis. So a cone, a chamfer and a step are land like the rest.
+2. **What is kept**: triangles that look out from the axis, cut off at 0.05 mm under the land. Inner
+   walls of holes, end faces and shoulders look elsewhere and fall away.
+3. **A groove is one connected piece** of them, joined at shared edges. Each piece is rolled out from
+   its first triangle on, angle after angle, so a groove that goes round ten times stays one strip and
+   there is no seam. Which triangle is of which groove, for a click, is known from the same step.
+4. **Its outline** is the edges that only one of its triangles has: a `geom::Region`, X by angle times
+   the bar's radius. A hole across a groove is a hole of the region, and is filled.
+5. **Its middle** is a line in the sheet, X and angle, and its **depth** the one that most of the middle has.
+
+A piece is a groove when it is at least twice as long as wide. What else is hollow (a flat, a hole, a
+ring, grooves that cross) is no groove; one that is long and cannot be cut says why.
+
+| Said instead of grooves | When |
+|---|---|
+| Place the part on the axis | How far it reaches all round is not the same to both sides |
+| The surface has gaps from A to B | An edge there has only one triangle: nothing would hold the mill up |
+
+## Picking them
+
+As a pocket's shapes: a click in the 3D view, and "+ N alike" for those of the same length, width and
+depth. One step holds one kind (the owner, 1A). A step holds a point of each groove's middle, in the
+axes of the part's own file: so it goes with the part when that is moved or turned, and a point that lies
+in no groove after the file has changed is said.
+
+## The cut
+
+- **The path** is the middle, the mill's middle over the bar's axis, X and A together. A groove wider
+  than the mill takes more of them side by side. Each goes along the bar.
+- **How low**: against the part itself, not the sheet, for a groove is narrower round at its floor
+  than at the land. `heights_along` gives it, exact or too high, never too low.
+- **Never deeper than the groove** (the owner, 2026-12-27: "B: never deeper"). Whatever is deeper, a hole
+  too, is left and said: "Up to 1.6 mm is left from 26 to 28 mm: the part is deeper there than its grooves."
+- **Each mill** cuts to its full depth before the next. Down by the row's depth a pass, in at the
+  material's angle, from the far end towards the chuck. The last pass may be run twice.
+- **Past an open end** the mill goes on until it is clear, as far as what holds the bar lets it.
+- **What it leaves** is said along the middle: where a mill is too wide, or may not go. All else that is
+  left is found by the check of the cut bar against the part, as for every step.
+
+## The slices
+
+| | What | Done when |
+|---|---|---|
+| 1 | Finding: triangles in, grooves out | The made parts and the shapes the old search failed on are found whole, middle within 0.02 mm; under a second for 150,000 triangles |
+| 2 | The step, its cut and its file | No mill over 0.005 mm into the part, tried apart; every warning above has a test |
+| 3 | Picking and the panel | As drawn for the owner, tried in the browser |
+
+The thread on the bar is a piece of work of its own after this, on the same sheet.
