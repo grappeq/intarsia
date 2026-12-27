@@ -160,3 +160,30 @@ fn a_part_a_little_off_the_axis_is_turned_and_said() {
     assert_eq!(of(&about_the_axis(&part, 23.7), LOW, [0.0, 0.1]).why("x"), [says("0.1")]);
     assert_eq!(of(&part, LOW, [0.03, 0.03]).why("x"), NOTHING);
 }
+
+/// Where the bar's clearances say a part fits ([`crate::axis::clearances`]) its
+/// profile is turned, and beside a held far end with its neck; 0.01 nearer that
+/// there is no room for the mill beside it. At the low end, where a profile leaves
+/// a stem and cuts none of the width beside the part, it is refused only once that
+/// width more is gone.
+#[test]
+fn a_part_is_turned_wherever_the_clearances_say_it_fits() {
+    for (far, long) in [(Far::Free, 80.0), (Far::Tailstock, 80.0), (Far::Chuck(8.0), 88.0)] {
+        let bar = Scene::bar_of(BarShape::Round, far, [long, 14.0]);
+        let tool = bar.p.tools.iter().find(|tool| tool.id == "t-endmill").unwrap().clone();
+        let wide = tool.diameter;
+        let ask = crate::axis::ReachAsk { tool, stick_out: None, angle: crate::axis::Angle::of(0.0).unwrap(), safe_height: None, pass: None };
+        let fits = crate::axis::clearances(&bar.p, Some(&ask)).unwrap().part.unwrap();
+        let why = |from: f64, to: f64| {
+            let part = turned(&[[0.0, 5.0], [20.0, 4.0], [to - from, 5.5]], 36);
+            let scene = Scene::bar_of(BarShape::Round, far, [long, 14.0]).with(&part, from, [0.0; 2]);
+            scene.steps(vec![lathe("x", |task| task.allowance = 0.0)]).why("x")
+        };
+        assert_eq!(why(fits.from, fits.to), NOTHING);
+        if !matches!(far, Far::Free) {
+            assert!(why(fits.from, fits.to + 0.01)[0].starts_with("No neck is cut at the far end"));
+        }
+        assert_eq!(why(fits.from - wide, fits.to), NOTHING);
+        assert!(why(fits.from - wide - 0.01, fits.to)[0].contains("too near the chuck's jaws"));
+    }
+}

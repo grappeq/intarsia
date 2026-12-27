@@ -4,6 +4,7 @@
 //! TypeScript types are in `web/src/core/types.ts`.
 
 mod axis;
+mod clearances;
 mod directions;
 mod edge_maps;
 mod faces;

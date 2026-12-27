@@ -142,29 +142,13 @@ pub fn reach_on_bar(project_json: &str, ask_json: &str) -> Result<String, JsErro
 fn said(project_json: &str, ask_json: &str) -> Result<Value, String> {
     let project: Project = serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
     let asked: Asked = serde_json::from_str(ask_json).map_err(|e| format!("Internal error: what is asked of the bar is not understood ({e})"))?;
-    let tool = match &asked.tool {
-        Value::String(id) => project.tools.iter().find(|tool| tool.id == *id).cloned().ok_or(format!("There is no tool \"{id}\" in this project."))?,
-        tool => serde_json::from_value::<Tool>(tool.clone()).map_err(|e| format!("Internal error: bad tool ({e})"))?,
-    };
-    tool.validate().map_err(|e| format!("tool \"{}\": {e}", tool.name))?;
-    if asked.stick_out.is_some_and(|out| out <= 0.0) {
-        return Err("How far the bit sticks out must be greater than 0 mm.".into());
-    }
-    let (low, high) = (Setup::LOWEST.safe_height, Setup::HIGHEST.safe_height);
-    if asked.safe_height.is_some_and(|height| !(low..=high).contains(&height)) {
-        return Err(format!("The safe height must be from {low} to {high} mm."));
-    }
-    if asked.pass.is_some_and(|pass| pass <= 0.0) {
-        return Err("How deep a pass goes must be greater than 0 mm.".into());
-    }
-    let angle = Angle::of(asked.angle).ok_or("Internal error: the angle is no number.")?;
+    let ask = ask_of(&project, &asked.tool, [asked.stick_out, asked.safe_height, asked.pass], asked.angle)?;
     if let Some(id) = &asked.holes_of {
         let step = project.steps.iter().find(|step| step.id == *id).ok_or(format!("There is no step \"{id}\" in this project."))?;
         if !matches!(step.task, Task::Drill { .. }) {
             return Err(format!("\"{}\" is no drilling: only a drilling has holes.", step.name));
         }
     }
-    let ask = ReachAsk { tool, stick_out: asked.stick_out, angle, safe_height: asked.safe_height, pass: asked.pass };
     let Some(answer) = reach(&project, &ask) else {
         return Ok(Value::Null);
     };
@@ -182,6 +166,29 @@ fn said(project_json: &str, ask_json: &str) -> Result<Value, String> {
     let holes: Vec<Value> = holes.iter().map(|hole| said_of(hole, at_a_hole(&project, &ask, hole).map(|at| json!(at)))).collect();
     (said["holes"], said["holesRefused"]) = (json!(holes), json!(refused));
     Ok(said)
+}
+
+/// What is asked of a bit on the bar of `project`: `tool` its id among the project's or
+/// the tool itself; how far it sticks out, the safe height and the pass, each where said;
+/// and the angle of the bar.
+pub(super) fn ask_of(project: &Project, tool: &Value, [stick_out, safe_height, pass]: [Option<f64>; 3], angle: f64) -> Result<ReachAsk, String> {
+    let tool = match tool {
+        Value::String(id) => project.tools.iter().find(|tool| tool.id == *id).cloned().ok_or(format!("There is no tool \"{id}\" in this project."))?,
+        tool => serde_json::from_value::<Tool>(tool.clone()).map_err(|e| format!("Internal error: bad tool ({e})"))?,
+    };
+    tool.validate().map_err(|e| format!("tool \"{}\": {e}", tool.name))?;
+    if stick_out.is_some_and(|out| out <= 0.0) {
+        return Err("How far the bit sticks out must be greater than 0 mm.".into());
+    }
+    let (low, high) = (Setup::LOWEST.safe_height, Setup::HIGHEST.safe_height);
+    if safe_height.is_some_and(|height| !(low..=high).contains(&height)) {
+        return Err(format!("The safe height must be from {low} to {high} mm."));
+    }
+    if pass.is_some_and(|pass| pass <= 0.0) {
+        return Err("How deep a pass goes must be greater than 0 mm.".into());
+    }
+    let angle = Angle::of(angle).ok_or("Internal error: the angle is no number.")?;
+    Ok(ReachAsk { tool, stick_out, angle, safe_height, pass })
 }
 
 /// A hole and what it asks, in one, its lengths to the thousandth.

@@ -6,7 +6,7 @@ import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
 import type { PartName } from "../model/scaledPart";
 import type { TurnedOutline } from "./turnedOutline";
-import type { AnglePage, Attention, BarReach, BroughtUp, Built, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ReachAsk, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
+import type { AnglePage, Attention, BarClearances, BarReach, BroughtUp, Built, ClearancesAsk, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ReachAsk, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -203,6 +203,8 @@ export interface CoreApi {
   jawsOnBar(project: Project): JawsOnBar | null;
   /** How deep a bit reaches along the bar on the 4th axis, and what a step that makes a cut there is refused in; null on the bed and with no drawing. */
   reachOnBar(project: Project, ask: ReachAsk): BarReach | null;
+  /** Where a bit never cuts along the bar on the 4th axis and where a part fits, or of the bar alone; null on the bed and with no drawing. */
+  clearancesOnBar(project: Project, ask: ClearancesAsk): BarClearances | null;
   /** The page of a face of the material: the top and the bottom have the drawing's, an edge the material stood on it, seen from above. Fails for a project with no drawing. */
   facePage(project: Project, face: Face): FacePage;
   /** The face of the material nearest a direction of the material as it first lay (a part's face's normal), how far off it is, and the turn that brings it up from the lie `rotation` (a `StepSide`'s). A sloped face is the page's to refuse. */

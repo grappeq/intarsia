@@ -63,6 +63,12 @@ impl Reach {
         Reach { of, radius, keep }
     }
 
+    /// Of any bit held in `holder` that is no wider than the collet: no tool's
+    /// middle comes nearer, and a wider one stays further off.
+    pub(super) fn of_any(holder: Holder, keep: f64) -> Reach {
+        Reach { of: "", radius: holder.radius, keep }
+    }
+
     /// The least the tool's middle stays off a wall, mm: to a hundredth, up,
     /// so that a middle as far off as is said keeps off it in a file too,
     /// which is written to a thousandth.
