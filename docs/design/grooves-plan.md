@@ -54,6 +54,7 @@ in no groove after the file has changed is said.
 - **Each mill** cuts to its full depth before the next. Down by the row's depth a pass, in at the
   material's angle, from the far end towards the chuck. The last pass may be run twice.
 - **Past an open end** the mill goes on until it is clear, as far as what holds the bar lets it.
+- **A step below grooves that are in another file** warns so, as below every step that turns the bar.
 - **What it leaves** is said along the middle: where a mill is too wide, or may not go. All else that is
   left is found by the check of the cut bar against the part, as for every step.
 
