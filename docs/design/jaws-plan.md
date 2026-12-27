@@ -1,5 +1,21 @@
 # The chucks' stepped jaws on the 4th axis
 
+Plan of 2026-12-25 · 7 of 13 done
+
+- [x] W048 The housing reaches its own way to each side of the tool (was J0) · 2026-12-25 · 317f3158
+- [x] W049 Stepped jaws in the core: their faces, the housing step by step, the bed (was J1) · 2026-12-25 · 5c8f09aa
+- [x] W050 How deep a bit gets along the bar (was J2) · 2026-12-25 · 2be0f919
+- [x] W051 The 4th axis's settings on the screen, machine and bar (was J3) · 2026-12-25 · 2be0f919
+- [x] W052 The bit's reach in the bar's side picture (was J4) · 2026-12-25 · e6ecf2dd
+- [x] W053 The reach as bands over the drawing (was J5) · 2026-12-25 · e6ecf2dd
+- [x] W054 A cut that goes through, and a drilling's holes on the bar (was J7) · 2026-12-25 · b5d7e59a
+- [ ] W055 The spindle shown at the tool's place in 3D (was J6) · later, on the owner's word and a mockup
+- [ ] W056 Four jaws of a rectangular bar in 3D at half its larger side: two stand clear · to decide
+- [ ] W057 The wording under the bar's picture and in the bands' box, not in the agreed mockup · to decide
+- [ ] W058 The corners of a straight-edged housing against the bar's own material · later, needs the housing's reach to front and back
+- [ ] W059 What stands behind the chuck's body is not known to the app · later
+- [ ] W060 A try at the machine: whether the chucks centre a rectangular bar on its larger side · waits for the owner
+
 What holds a bar on the 4th axis is a chuck with stepped jaws that can be put in either
 way round. This says how the app counts them, what it shows of the limits they set, and
 what is built and what is still to build. The wall, the collet and the housing, and the
@@ -51,18 +67,18 @@ move to the back are in `setups-plan.md`.
 6. **Reversed, too far in**: more of the bar in the jaws than the step lets in is
    refused.
 
-## What is built
+## The slices
 
-| Slice | What | State |
-|---|---|---|
-| J0 | The housing's two sides | built |
-| J1 | The jaw, its faces, the housing by stretch, the bed, the tick (later removed, rule 4) | built |
-| J2 | The reach: how deep a step's bit cuts along the bar | built |
-| J3 | The 4th axis's settings on the screen, machine and bar | built |
-| J4 | The reach drawn in the bar's side picture | built |
-| J5 | The reach as bands over the drawing, switched on and off | built |
-| J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
-| J7 | A spot that says "through", and where a drilling's holes go | built |
+| Slice | What |
+|---|---|
+| J0 | The housing's two sides |
+| J1 | The jaw, its faces, the housing by stretch, the bed, the tick (later removed, rule 4) |
+| J2 | The reach: how deep a step's bit cuts along the bar |
+| J3 | The 4th axis's settings on the screen, machine and bar |
+| J4 | The reach drawn in the bar's side picture |
+| J5 | The reach as bands over the drawing, switched on and off |
+| J6 | The spindle shown at the tool's place in 3D |
+| J7 | A spot that says "through", and where a drilling's holes go |
 
 ## J2 to J5
 
@@ -167,3 +183,22 @@ A slice of its own, to be built when the owner says.
   Everything behind the jaws' tips counts as tall as the jaws and the body.
 - Whether the chucks centre a rectangular bar on its larger side has not been tried on
   the machine.
+
+## Left open, as the roadmap had it on 2026-12-27
+
+- **The stepped jaws and the reach, on the screen**:
+  - In 3D a rectangular bar's four jaws all stand at half its larger side, as the core
+    counts them, so two stand clear of the narrow faces.
+  - The wording under the bar's picture and in the bands' box is not in the mockup the
+    owner agreed to.
+- Not counted, and no check refuses it: the corners of a straight-edged housing
+  beyond the disc it is counted as, against the bar's own material
+  (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front
+  and to the back.
+- Not tried on the machine: whether the chucks centre a rectangular bar on its
+  larger side, as the core counts the jaws. What stands behind a chuck's body is
+  not known.
+- Not asked for before the lock was turned:
+  - **J6, the spindle shown at the tool's place in 3D**, when the owner says
+    (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front and
+    to the back, and a mockup.

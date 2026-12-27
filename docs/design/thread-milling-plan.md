@@ -1,8 +1,27 @@
 # Thread milling: the plan
 
+Plan of 2026-12-13 · 7 of 16 done
+
+- [x] W086 Thread tables and their geometry (was slice 1) · 2026-12-13 · 8fc6bc87
+- [x] W087 A thread mill's rows of teeth, tip flat and neck (was slice 2) · 2026-12-13 · 8fc6bc87
+- [x] W088 The thread milling operation in the core (was slice 3) · 2026-12-13 · 8fc6bc87
+- [x] W089 The hole looked for in the stock (was slice 4) · 2026-12-13 · 8fc6bc87
+- [x] W090 The thread step on the page (was slice 5) · 2026-12-13 · 8fc6bc87
+- [x] W091 Agents and the documents (was slice 6) · 2026-12-13 · 8fc6bc87
+- [x] W092 Threads in a 3D part's holes (was slice 7) · 2026-12-13 · 8fc6bc87
+- [ ] W093 Thread mills with several rows of teeth, refused today · later
+- [ ] W094 The thread that fits a part's hole, offered in the panel · to build
+- [ ] W095 An agent's update of a thread whose mill has several rows is not refused too early · to build
+- [ ] W096 No stepover or stepdown shown for a thread mill in the Tools tab · to build
+- [ ] W097 Whether an agent keeps the hole and picks the mill as the panel does · to decide
+- [ ] W098 Threads on an upright peg · later
+- [ ] W099 A button that adds the drilling before a thread · later
+- [ ] W100 The fit kept with the tool · later
+- [ ] W101 Tries at the machine: the teeth's flat, small arcs, runout, brass and aluminium against the rows, passes, the drill, chips, wood · waits for the owner
+
 A new operation that cuts a screw thread in a hole that is already drilled: a small cutter
 goes down the hole, moves out to the wall, and climbs round it one pitch to a turn.
-Written 2026-12-13. **Nothing of it is built**, and nothing in it is agreed: it is a
+Written 2026-12-13 as a
 proposal for the owner to look at, with a mockup beside it.
 
 What is said of the app's code was read from the code at `bfa75dc`. What is said of other
@@ -22,9 +41,7 @@ Agreed with the owner on 2026-12-13:
   coarse and fine, UNC and UNF; wood allowed with a warning; always climb; "Last pass
   twice" on; "Looser by" on the step from 0; a part's holes as the last slice.
 
-Still open is what the owner's thread mills are (10): a fact, not a choice.
-
-The rest below is this plan's own working, not yet built. The owner's decisions are
+The rest below is this plan's own working. The owner's decisions are
 gathered under [To decide](#to-decide), each with what was recommended.
 
 ## What was found first
@@ -626,6 +643,35 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
   Makera's source; the community firmware's list of known faults was not searched.
   Cutter compensation was merged into its development branch in November 2026 and is
   not relied on.
+
+## Left open, as the roadmap had it on 2026-12-27
+
+- **A thread changed by an agent, against the panel.** Since 2026-12-18 `step_update`
+  picks the mill by the panel's rule when a thread's width or pitch changes. Two things
+  differ still:
+  - The panel sets the hole back to the usual drill; the agent keeps a typed hole, and a
+    hole that no longer fits is refused or warned of at the build.
+  - `step_add` picks by another rule than the panel: where the chosen mill has the new
+    thread's pitch and another mill is sold for the new thread exactly, the panel and
+    `step_update` keep the chosen one, and `step_add`'s rule would switch.
+
+The plan is [design/thread-milling-plan.md](thread-milling-plan.md), which lists
+what a first version leaves out. Built: a thread in a drilled hole or in a 3D part's
+hole, right or left hand, from the tables or typed. Not built:
+
+- **Thread mills with several rows of teeth** are refused. All eight of the owner's have
+  one row.
+- **The thread that fits a part's hole**, offered in the panel. Today the size is picked
+  or typed.
+- **`step_update` on a thread whose mill has several rows of teeth** refuses the call
+  before the mill is chosen, where the panel would switch. Such a step can only come of
+  changing the tool list afterwards, and naming `toolId` in the call gets past it.
+- **The Tools tab shows stepover and stepdown for a thread mill**, which mean nothing
+  for it. Hiding them changes a table every tool shares.
+- External threads, "Add the drilling", and the fit kept on a tool's row: later, each by
+  itself, as the plan has them. Those are threads on a peg that stands upright; on a bar
+  on the 4th axis an outside thread is a cut along a helix, part 8c under
+  [Cutting while the bar turns](../roadmap.md#cutting-while-the-bar-turns).
 
 ## Sources
 

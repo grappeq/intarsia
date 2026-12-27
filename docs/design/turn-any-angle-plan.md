@@ -1,5 +1,17 @@
 # Turning a part by any angle
 
+Plan of 2026-12-24 · 4 of 9 done
+
+- [x] W102 A tilted part in the core (was slice 1) · 2026-12-24 · 0a3f8baf
+- [x] W103 The page's sums for angles, drags and sitting on a face (was slice 2) · 2026-12-24 · 0a3f8baf
+- [x] W104 Rotate on the page: handles, fields and the face pick (was slice 3) · 2026-12-24 · 0a3f8baf
+- [x] W105 A part's card, the agent's commands and the guide (was slice 4) · 2026-12-24 · 0a3f8baf
+- [ ] W106 Cut a tilted part with an edge of the material up, or on the 4th axis at 90 or 270 · to build
+- [ ] W107 Faster "clear only what is left" with several pockets down to a tilted part · to build
+- [ ] W108 A chamfer of an edge just under the lean limit can be refused as cutting into a wall · to build
+- [ ] W109 A part tilted the other way with the same box passes for the part · to build
+- [ ] W110 The note on how far arcs leave the rings says 0.005 mm, the fit allows 0.008 · to build
+
 Approved by the owner on 2026-12-24, from a mockup that can be tried
 (<https://claude.ai/artifact/AcRsC2JpVVU6nkUik5ZLhc>). It takes the place of the quarter-turn
 buttons and of the rings with two arrows each.
@@ -53,3 +65,17 @@ tilt out and cut the part as it is not: the project's format version goes up by 
    the window and of three.js.
 3. **The page**: the mode, the handles in 3D and in the drawing, the fields, the face pick.
 4. **Words and agents**: what a part's card says of a tilt, the agent's commands, the guide.
+
+## Left open, as the roadmap had it on 2026-12-27
+
+- **Parts tilted by any angle**, what is left ([design/turn-any-angle-plan.md](turn-any-angle-plan.md)):
+  - A tilted part is refused with an edge of the material up, and with a bar on the 4th
+    axis at 90 or 270 degrees.
+  - A "clear only what is left" pocket in a list with several pockets down to a tilted
+    part takes 14 to 28 s in the page.
+  - A chamfer of an edge that leans by just under the limit of 0.005 degrees can be
+    refused as cutting into a wall.
+  - `Parts::of` tells a part by its box and place: one tilted the other way with the same
+    box passes it. The keys do hold the tilt.
+  - `SWEPT_SHORT` in `build/down_to_part.rs` says that arcs leave the rings by up to
+    0.005 mm; the fit of arcs allows 0.008.

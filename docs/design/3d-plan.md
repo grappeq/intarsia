@@ -1,9 +1,34 @@
 # 3D machining from a model: the plan
 
-What is to be built so that a part drawn in CAD can be cut from its STEP file, in what
-order, and why in that order. Written 2026-11-29, before any of it was begun.
+Plan of 2026-11-29 · 9 of 22 done
 
-The checklist at the end is where progress is kept: tick a line when it is done. What was
+- [x] W001 The trial of the STEP reader (was stage 0) · 2026-11-29 · 1de43ea6
+- [x] W002 STEP files come into the app, and parts are placed in the stock (was stage 1) · 2026-11-29 · 43515404
+- [x] W003 Models kept in a folder and on a server (was stage 2) · 2026-11-29 · 8ba2bf5f
+- [x] W004 A part's features become shapes with heights (was stage 3) · 2026-11-30 · d8f347e1
+- [x] W005 The stock checked against the part (was stage 4) · 2026-12-02 · 5f77d2f0
+- [x] W006 A pocket that clears down to the part (was stage 5) · 2026-12-13 · c492ff4d
+- [x] W007 Ball end mills in the simulation, the tool list and the feeds (was stage 6) · 2026-12-13 · 077b4034
+- [x] W008 Finishing to the model with a ball end mill (was stage 7) · 2026-12-26 · 55764ff2
+- [x] W009 The holder kept off the material, and how far each bit must stick out (was stage 8) · 2026-12-12 · 5bf96604
+- [ ] W010 Tries at the machine: a first part from STEP measured, and finishing's short moves · waits for the owner
+- [ ] W011 A bull-nose end mill · later
+- [ ] W012 A tapered ball end mill, put off by the owner · later
+- [ ] W013 Adaptive clearing, a pocket pattern at a constant side load · later
+- [ ] W014 Ideas: earlier steps' stock, a smaller ball where needed, climbing chamfers, steps offered, upright arcs, STL and pictures · later
+- [ ] W015 More than one setup, in its own plan, [setups-plan.md](setups-plan.md) · building
+- [ ] W016 A pocket held to slopes whose build does not end · to build
+- [ ] W017 A pocket held to slopes, slow in very many levels · to build
+- [ ] W018 A level's pieces, what is left · to build
+- [ ] W019 Which parts a step's build wants · to build
+- [ ] W020 Finishing to the model, what is left · to build
+- [ ] W021 "Leave through holes out" · later
+- [ ] W022 "Copy as a drawn shape" · later
+
+What is to be built so that a part drawn in CAD can be cut from its STEP file, in what
+order, and why in that order. Written 2026-11-29.
+
+The fine list of every stage is the check-list at the end. What was
 done and why goes into [plan.md](plan.md), as for the rest of the app. When every line of
 a stage is ticked, the stage leaves [the roadmap](../roadmap.md).
 
@@ -459,7 +484,7 @@ The first eight are decided; the rest are not.
    - Not chosen: waste, where an area runs into the hole by a margin only and a wide
      hole keeps a core standing; and floor with waste for a hole wider than some width,
      which was recommended. A step that leaves the holes right through out of its area
-     and cuts the rim alone is on the [roadmap](../roadmap.md), to be built when a part
+     and cuts the rim alone is W021 of this plan's list, to be built when a part
      asks for it.
    - The window's own cut frees the wood inside it whichever way was chosen, thinner by
      the step's depth here. A contour has tabs for that, and a pocket right through
@@ -2756,6 +2781,84 @@ The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball 
 - [ ] Arcs in the upright planes, if the firmware reads them
 - [ ] STL and grayscale pictures as models
 - [ ] More than one setup
+
+## Left open, as the roadmap had it on 2026-12-27
+
+The plan is [design/3d-plan.md](3d-plan.md), which says what in it is agreed and
+what is only proposed; its checklist is where its progress is kept. Stages 0 to 5 are
+built, and so is stage 8, the holder (the check of the travel in Z that came with it went on
+2026-12-26), stage 6 for the ball end mill alone, and stage 7, finishing to the model with a
+ball end mill, for material held on the bed.
+In the order proposed:
+
+- **A pocket held to slopes whose build does not end.** The test slot turned 60°, a 6 mm
+  bit then a 3.175 mm one, 0.5 mm a pass: stopped after 150 s, and after more than half
+  an hour in an earlier run, with gigabytes of memory. One union of nested outlines
+  explodes, and the stair makes the nest. Found on 2026-12-13 and not mended; the case
+  and its input are in `slopes-union-explodes.md` and `union-that-explodes.json` in the
+  sessions' shared notes folder, not in the repository.
+  On 2026-12-24 the joining of nested outlines was mended for parts tilted by any angle,
+  which had the same look; this case was not run again since.
+- **A pocket held to slopes, slow in very many levels.** Past about 66 levels of a
+  3.175 mm bit, or 125 of a 6 mm one, counted over all the step's tools, the file is safe
+  and slow, as the bit feeds down from higher near the pocket's bound: a fillet at 0.1 mm
+  a pass takes 110 minutes where about 47 would do, and a 1 mm bit 2565 against about 95.
+  To mend it the levels must end on the same rings at the bound. The run of it with two
+  tools in one step passed once and is an ignored test, as it takes a quarter of an hour.
+- **A level's pieces, what is left**, from the session that built them on 2026-12-18 and
+  changed the rule on 2026-12-19, from a search for narrow necks to the part's own
+  floors:
+  - Floors that touch only at a corner keep their level whole, with no note.
+  - Only a pocket counts as having cleared a shape: a hole right through cut by a
+    contour or a drilling does not open the notches' mouths.
+  - A pocket on the hole right through alone starts at the notches' depth unless a start
+    of 0 is typed, and only then counts as clearing the hole from the top.
+  - A project from before can gain pieces when its part's shapes are found again: a top
+    face in two places becomes "Top" and "Top-1". Picks of the whole level are carried
+    to the pieces.
+  - How a step's picks are carried to the pieces may be written twice. The session
+    reported it so, in the core (`carried_levels`) and in the page; a reviewer read the
+    page (`keysCarried`, `stepsWithLevelsCarried`) as keeping the keys the core returns.
+    Not settled.
+  - A tester once saw a notch's letter change with how it was taken out (a click on the
+    part against the row's ×). Neither the builder nor the session could make it happen
+    again; tests now hold the letters.
+- **Which parts a step's build wants** is written out in the wasm wrapper's `wanted_for`
+  (`crates/inlay-wasm/src/lib.rs`) and must match which steps the core builds through
+  the list, by the reading of the reviewer of 2026-12-18. A new kind of step built
+  through the list could be missed, as a facing was. Tying them is a change in the core.
+  Not looked into: in a tester's fixture a pocket of what is left built the same with
+  and without the part.
+- **Finishing to the model, what is left**, from the session that built it on
+  2026-12-26:
+  - **With a bar on the 4th axis** the step waits and says why: the owner left it as
+    work to follow. Working out the passes does not depend on how the material is held.
+    To build are the passes laid for each angle the bar is turned to, and the ball and
+    the holder kept clear of the chuck and of what holds the far end.
+  - **The time of a finishing file is an estimate**, and is shown as one. How much the
+    machine slows on short moves is not measured: the plan's two lines "On the machine"
+    under stage 7 are open, and a file of short moves for the air is in the owner's
+    `machine-tries/`, not run.
+  - **A pocket down to a part whose slopes run to its edge, in stock as thick as the
+    part**, says "nothing to cut" on its row and still cuts round the part, and may miss
+    the warning that the tool is too short. Read in the code by a builder on 2026-12-26;
+    the missing warning was not checked. Older than the finishing step, which is mended
+    for such a part.
+  - The last mends (material left on a wall told at the end, the words of a part
+    finished from both sides, the advice of a smaller ball) were read by the session and
+    held by 114 files that came out the same to the byte, with no fresh tester or
+    reviewer: both rounds were used.
+  - One run of the core's tests stopped without naming a failed test. The runs after it
+    passed, and it was not explained.
+- **"Leave through holes out"**, if a part asks for it: a tick on a step that takes the
+  holes right through out of its area and cuts the rim alone. Without it the step round a
+  wide window is cleared across the whole window down to the step's depth, which the
+  window's own cut takes anyway.
+- **"Copy as a drawn shape"** on a model's shape, if it is missed: an ordinary shape of
+  its outline to inlay into. An inlay is for drawn shapes and refuses a model's.
+- **Adaptive clearing** as a pattern of a pocket, if it is wanted.
+- **Tapered ball-nose bits for deep, steep-walled V inlays.** The bit is put off (see
+  W121 in the roadmap), and no inlay cuts with one.
 
 ## Sources
 

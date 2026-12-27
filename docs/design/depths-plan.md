@@ -1,5 +1,13 @@
 # From and To for each shape, and a side view
 
+Plan of 2026-12-12 · 5 of 5 done
+
+- [x] W043 From and To of each shape in the file and the cuts (was slice 1) · 2026-12-13 · 0495f246
+- [x] W044 A bit's reach measured from the material that stands (was slice 2) · 2026-12-13 · 0495f246
+- [x] W045 The depth table on the page, and the agents' commands (was slice 3) · 2026-12-13 · 0495f246
+- [x] W046 The side view and the marks in the drawing (was slice 4) · 2026-12-13 · 0495f246
+- [x] W047 The guide, the file format, the agent's brief and the roadmap (was slice 5) · 2026-12-13 · 0495f246
+
 Agreed with the owner on 2026-12-12, from a mockup. A step tied to the part takes its depths
 from it. Each shape, and each level of a part's outline, can have its own start (**From**) and
 end (**To**) typed in place of the part's. "Leave above the floors" goes: a To does its work.
