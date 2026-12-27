@@ -187,3 +187,17 @@ fn a_waist_the_mill_does_not_fit_is_refused() {
     let file = super::lathe_roughed::whole(&scene(&["four", "fits"]), "x");
     assert_eq!((file.warnings, file.program.tools.len()), (Vec::new(), 1));
 }
+
+/// A body of its own that stands on a face makes no edge in it, so its foot is not asked for: the
+/// face goes on under it, where no mill comes, and is refused for that.
+#[test]
+fn a_face_with_another_body_on_it_is_refused() {
+    let raised = |top: f64| -> Section { (vec![[-1.0, top], [1.0, top], [1.0, 3.0], [-1.0, 3.0]], vec![1; 4]) };
+    let mut part = along(&[(0.0, square(3.0)), (24.0, square(3.0))]);
+    let mut on = along(&[(0.0, raised(5.0)), (2.0, raised(5.0))]).triangles;
+    on.iter_mut().flatten().for_each(|p| p[0] += 11.0);
+    part.triangles.extend(on);
+    let scene = scene(&part, &[[0, 0]], BarShape::Round, 15.0, |task| task.clearing_tool_ids = vec!["narrow".into()]);
+    let why = scene.why("x");
+    assert!(why.len() == 1 && why[0].contains(" cannot come down to all of a picked face: "), "{why:?}");
+}

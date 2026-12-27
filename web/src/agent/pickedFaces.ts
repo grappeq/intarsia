@@ -36,6 +36,9 @@ async function read(project: Project, model: PlacedModel): Promise<Read | { why:
   }
 }
 
+/** An angle from 0 to 360, a hair under 0 as 0: beside it on both sides are triangles that look the same way. */
+const withinATurn = (angle: number): number => (angle < 0 ? (angle > -0.01 ? 0 : angle + 360) : angle);
+
 /**
  * Which way a run of triangles looks, about the bar's axis, degrees: 0 up, 90 towards +Y, as the core counts it. One angle of a
  * flat face, from where to where of a curved one (going up in angle), "all round", or null where it looks along the bar.
@@ -48,7 +51,7 @@ export function looks(mesh: Float32Array, first: number, count: number): { at: n
     const v = [mesh[t + 6] - mesh[t], mesh[t + 7] - mesh[t + 1], mesh[t + 8] - mesh[t + 2]];
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const long = Math.hypot(n[0], n[1], n[2]);
-    if (long > 1e-12 && Math.hypot(n[1], n[2]) >= 0.0174 * long) angles.push(((Math.atan2(n[1], n[2]) * 180) / Math.PI + 360) % 360);
+    if (long > 1e-12 && Math.hypot(n[1], n[2]) >= 0.0174 * long) angles.push(withinATurn((Math.atan2(n[1], n[2]) * 180) / Math.PI));
   }
   if (angles.length === 0) return null;
   angles.sort((a, b) => a - b);
