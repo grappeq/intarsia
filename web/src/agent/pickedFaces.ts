@@ -52,11 +52,15 @@ export function looks(mesh: Float32Array, first: number, count: number): { at: n
   }
   if (angles.length === 0) return null;
   angles.sort((a, b) => a - b);
+  const apart = angles.filter((angle, i) => i === 0 || angle - angles[i - 1] > 0.01);
   // The face goes the other way round from the widest gap between its angles.
-  let [gap, after] = [360 - angles[angles.length - 1] + angles[0], 0];
-  for (let i = 1; i < angles.length; i++) if (angles[i] - angles[i - 1] > gap) [gap, after] = [angles[i] - angles[i - 1], i];
-  if (gap <= 20) return "all round";
-  const from = angles[after];
+  const gaps = apart.map((angle, i) => (i > 0 ? angle - apart[i - 1] : 360 - apart[apart.length - 1] + angle));
+  const after = gaps.reduce((widest, gap, i) => (gap > gaps[widest] ? i : widest), 0);
+  const gap = gaps[after];
+  // All round where that is no wider than those beside it, as the core takes it (`span_of`).
+  const beside = (gaps[(after + 1) % gaps.length] + gaps[(after + gaps.length - 1) % gaps.length]) / 2;
+  if (gaps.length > 2 && gap <= 1.5 * beside) return "all round";
+  const from = apart[after];
   const turns = 360 - gap;
   return turns <= 0.05 ? { at: r1(from) % 360 } : { from: r1(from) % 360, to: r1((from + turns) % 360) };
 }
