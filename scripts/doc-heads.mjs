@@ -1,6 +1,7 @@
 // The guard of the list on top of each plan (its "head": see "A head, exactly" in
 // docs/design/docs-structure-proposal.md) and of the links between the docs, and
-// `npm run roadmap`, which writes each head's count. The checks run no command and take the
+// `npm run roadmap`, which writes each head's count and the roadmap's table of the plans.
+// The roadmap's own rules are in doc-roadmap.mjs. The checks run no command and take the
 // files through `read`; only the run as a script, at the end, touches git and the disk.
 
 import { spawnSync } from "node:child_process";
@@ -8,11 +9,11 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitPaths } from "./check-lib.mjs";
+import { ROADMAP, docItems, idFaults, nextId, numberItems, tableFaults, withTable } from "./doc-roadmap.mjs";
 
 // False while the heads are put on the plans one by one: a file with no head is passed over.
 export const EVERY_PLAN_NEEDS_A_HEAD = false;
 
-const ROADMAP = "docs/roadmap.md";
 const OPEN_STATES = ["to decide", "to build", "building", "waits for the owner", "later"];
 const COUNT = /^(\d+) of (\d+) done$/;
 const BOXED = /^- \[[ x]\] /;
@@ -88,18 +89,29 @@ function itemFault(text) {
   return `an open line ends in " · " and one of: ${OPEN_STATES.join(", ")} (more words only after a comma)`;
 }
 
-// The number of `Next id: W<number>` in the roadmap's first 10 lines, or null.
-function nextId(paths, read) {
-  if (!paths.includes(ROADMAP)) return null;
-  const said = linesOf(read(ROADMAP)).slice(0, 10).join("\n").match(/Next id:[\s*`]*W(\d+)/i);
-  return said ? Number(said[1]) : null;
+// The item lines of the plans' heads, by path, then line: { path, line, id }.
+function headItems(paths, read) {
+  const items = [];
+  for (const path of paths.filter(isPlan).sort()) {
+    for (const { text, line } of readHead(read(path))?.list ?? []) {
+      // The line's own id, the one after the box: an id named further on is no second use.
+      const own = text.match(/^- \[[ x]\] W(\d+|\?)(?= |$)/);
+      if (own) items.push({ path, line, id: own[1] });
+    }
+  }
+  return items;
 }
 
-// Every fault in the plans' heads: [{ path, line, what }].
+// Every item line there is. Without a "Next id" the roadmap is not of the form yet, and
+// only the plans' heads are read.
+function allItems(paths, read) {
+  const heads = headItems(paths, read);
+  return nextId(paths, read) === null ? heads : [...heads, ...docItems(paths, read)];
+}
+
+// Every fault in the plans' heads and in the ids: [{ path, line, what }].
 export function headFaults(paths, read, { needHeads = EVERY_PLAN_NEEDS_A_HEAD } = {}) {
   const faults = [];
-  const next = nextId(paths, read);
-  const seen = new Map(); // an id's number -> where it first stood
   for (const path of paths.filter(isPlan)) {
     const add = (line, what) => faults.push({ path, line, what });
     const head = readHead(read(path));
@@ -113,16 +125,48 @@ export function headFaults(paths, read, { needHeads = EVERY_PLAN_NEEDS_A_HEAD } 
     for (const { text, line } of head.list) {
       const what = itemFault(text);
       if (what) add(line, what);
-      // The line's own id, the one after the box: an id named further on is no second use.
-      const own = text.match(/^- \[[ x]\] W(\d+)\b/);
-      if (!own) continue;
-      const id = Number(own[1]);
-      if (seen.has(id)) add(line, `W${own[1]} is already the id of the line at ${seen.get(id)}`);
-      else seen.set(id, `${path}:${line}`);
-      if (next !== null && id >= next) add(line, `W${own[1]} is not below the "Next id: W${next}" of ${ROADMAP}`);
     }
   }
-  return faults;
+  return [...faults, ...idFaults(allItems(paths, read), nextId(paths, read))];
+}
+
+// The day of a head's first line, or null.
+const dayOf = (head) => {
+  const date = head.first.split(" · ")[0].match(/^Plan of (\d{4}-\d{2}-\d{2})$/);
+  return date && isDay(date[1]) ? date[1] : null;
+};
+
+// What the table says comes next for a plan with this list.
+function nextOf(list) {
+  const open = list
+    .filter((l) => l.text.startsWith("- [ ] "))
+    .map((l) => {
+      const parts = l.text.trimEnd().slice("- [ ] ".length).split(" · ");
+      const state = parts.pop();
+      return { text: parts.join(" · ").replace(/\s*\(was [^()]*\)$/, ""), state };
+    });
+  const first = open.find((l) => !l.state.startsWith("later"));
+  if (first) return `${first.text}, ${first.state}`;
+  if (open.length) return `later: ${open.length} ${open.length === 1 ? "line" : "lines"}`;
+  return "all done";
+}
+
+// The rows of the roadmap's table, newest plan first, then by path, or null while a head
+// cannot be read, so that no row is written from half a list.
+export function planRows(paths, read) {
+  const rows = [];
+  for (const path of paths.filter(isPlan)) {
+    const text = read(path);
+    const head = readHead(text);
+    if (!head) continue;
+    const count = countOf(head);
+    const date = dayOf(head);
+    if (!count || !date || head.list.some((l) => itemFault(l.text))) return null;
+    const title = linesOf(text).find((l) => l.startsWith("# ")).slice(2).trim();
+    rows.push({ path, title, date, ...count, next: nextOf(head.list) });
+  }
+  const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return rows.sort((a, b) => order(b.date, a.date) || order(a.path, b.path));
 }
 
 // The link targets of a markdown text, with their lines. What stands in a code block or
@@ -177,11 +221,11 @@ export function linkFaults(paths, read) {
 }
 
 export function docFaults(paths, read, options) {
-  return [...headFaults(paths, read, options), ...linkFaults(paths, read)];
+  return [...headFaults(paths, read, options), ...tableFaults(paths, read, planRows(paths, read)), ...linkFaults(paths, read)];
 }
 
 export function headsReport(faults) {
-  if (!faults.length) return "The plans' heads and the docs' links are in order.";
+  if (!faults.length) return "The plans' heads, the roadmap and the docs' links are in order.";
   return [`Faults in the docs (${faults.length}):`, ...faults.map((f) => `  ${f.path}:${f.line}  ${f.what}`)].join("\n");
 }
 
@@ -203,10 +247,24 @@ export function rewriteCounts(paths, read) {
   return changed;
 }
 
-// `node scripts/doc-heads.mjs --write`, which is `npm run roadmap`.
+// What `npm run roadmap` writes: the heads' counts and the roadmap's table, as
+// [{ path, text }] with each file's whole text.
+export function rewriteDocs(paths, read) {
+  const changed = rewriteCounts(paths, read);
+  const table = paths.includes(ROADMAP) ? withTable(read(ROADMAP), planRows(paths, read)) : null;
+  return table === null ? changed : [...changed, { path: ROADMAP, text: table }];
+}
+
+// Every `W?` of an item gets its number: see numberItems.
+export function numberIds(paths, read) {
+  return numberItems(paths, read, [...headItems(paths, read), ...docItems(paths, read)]);
+}
+
+// `node scripts/doc-heads.mjs --write` is `npm run roadmap`, and `--number` is
+// `npm run roadmap:number`, which writes the counts and the table too.
 function main(argv) {
-  if (argv.length !== 1 || argv[0] !== "--write") {
-    console.log("Use: node scripts/doc-heads.mjs --write (npm run roadmap). The check of the docs is part of npm run check.");
+  if (argv.length !== 1 || !["--write", "--number"].includes(argv[0])) {
+    console.log("Use: node scripts/doc-heads.mjs --write (npm run roadmap) or --number (npm run roadmap:number). The check of the docs is part of npm run check.");
     return 2;
   }
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -216,12 +274,24 @@ function main(argv) {
     return 1;
   }
   const paths = gitPaths(out.stdout).filter((p) => existsSync(join(root, p)));
-  const changed = rewriteCounts(paths, (path) => readFileSync(join(root, path), "utf8"));
-  for (const { path, text } of changed) {
-    writeFileSync(join(root, path), text);
-    console.log(`Count written: ${path}`);
+  const read = (path) => readFileSync(join(root, path), "utf8");
+  const write = ({ path, text }) => writeFileSync(join(root, path), text);
+  if (argv[0] === "--number") {
+    const numbered = numberIds(paths, read);
+    if (!numbered) {
+      console.log(`${ROADMAP} has no "Next id: W<number>" line in its first 10 lines: nothing is changed.`);
+      return 1;
+    }
+    numbered.changed.forEach(write);
+    for (const { path, line, id } of numbered.given) console.log(`${id} given: ${path}:${line}`);
+    if (!numbered.given.length) console.log("No item waits for a number.");
   }
-  if (!changed.length) console.log("Every head's count is as its list has it.");
+  const changed = rewriteDocs(paths, read);
+  for (const file of changed) {
+    write(file);
+    console.log(`${file.path === ROADMAP ? "Table" : "Count"} written: ${file.path}`);
+  }
+  if (!changed.length) console.log("Every count and the roadmap's table are as the heads have them.");
   return 0;
 }
 

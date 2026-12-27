@@ -21,6 +21,7 @@
     "start": "node mcp/bin/intarsia-mcp.js",
     "test": "node --test \"mcp/tests/*.test.js\" \"scripts/*.test.js\"",
     "check": "node scripts/check.mjs",
-    "roadmap": "node scripts/doc-heads.mjs --write"
+    "roadmap": "node scripts/doc-heads.mjs --write",
+    "roadmap:number": "node scripts/doc-heads.mjs --number"
   }
 }
