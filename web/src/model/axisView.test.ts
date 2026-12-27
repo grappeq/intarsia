@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { AXIS_METAL, buildAxis } from "../components/axisScene";
+import { AXIS_METAL, buildAxis, HOLDING } from "../components/axisScene";
 import type { MaterialHeld } from "../core/types";
 import { lieOfAngle } from "../state/axisTurn";
 import { lieKey } from "./lie";
@@ -107,7 +107,9 @@ describe("the bar on the axis in the 3D view", () => {
     expect([size.min.x, size.max.x]).toEqual([-CHUCK_BODY, 200 + TAILSTOCK_BODY]);
     expect((size.min.y + size.max.y) / 2).toBeCloseTo(30);
     expect((size.min.z + size.max.z) / 2).toBeCloseTo(-20);
-    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(3);
+    // The tool, beside the holding's group, which has the chuck's body and the tailstock's.
+    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(1);
+    expect(fixed.getObjectByName(HOLDING)!.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(2);
     expect(fixed.children.filter((o) => o.type === "Line")).toHaveLength(1);
     const mark = new THREE.Box3().setFromObject(onStock);
     // The grey end in the jaws, and the blue mark from the tips to the tailstock.
@@ -123,8 +125,8 @@ describe("the names, the mark and the tool", () => {
   it("names the chuck and the tailstock over each, and no tailstock where there is none", () => {
     const view = axisView(held(), first, 40, false)!;
     expect(view.labels).toEqual([
-      { at: [-CHUCK_BODY / 2, 30, -20 + 25 + 6], text: "chuck" },
-      { at: [200 + TAILSTOCK_BODY / 2, 30, -20 + 35 + 6], text: "tailstock" },
+      { at: [-CHUCK_BODY / 2, 30, -20 + 25 + 6], text: "chuck", holding: true },
+      { at: [200 + TAILSTOCK_BODY / 2, 30, -20 + 35 + 6], text: "tailstock", holding: true },
     ]);
     const h = held();
     expect(texts(axisView({ ...h, noToolGoes: { ...h.noToolGoes!, tailstock: null } }, first, 40, false))).toEqual(["chuck"]);
@@ -215,7 +217,7 @@ describe("a second chuck at the bar's far end, in the 3D view", () => {
 
   it("is made of the meshes of two chucks and two marks", () => {
     const { fixed, onStock } = buildAxis(axisView(far(180, 20), first, 40, false)!, AXIS_METAL);
-    expect(fixed.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(2);
+    expect(fixed.getObjectByName(HOLDING)!.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(2);
     const size = new THREE.Box3().setFromObject(fixed);
     expect([size.min.x, size.max.x]).toEqual([-CHUCK_BODY, 180 + CHUCK_BODY]);
     expect(onStock.children).toHaveLength(3);

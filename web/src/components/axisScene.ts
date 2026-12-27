@@ -20,6 +20,9 @@ export const AXIS_METAL: AxisColours = { metal: "#b4b9c1", metalDark: "#8b929c",
 
 const SEGMENTS = 48;
 
+/** The name of the group, in `fixed`, of what holds the bar: the chucks' bodies and jaws and the tailstock. */
+export const HOLDING = "holding";
+
 /** A cylinder along x from `span.from` to `span.to`, about the axis of the group it is put in. */
 function cylinder(span: Span, material: THREE.Material): THREE.Mesh {
   const geometry = new THREE.CylinderGeometry(span.radius, span.radius, span.to - span.from, SEGMENTS);
@@ -65,19 +68,22 @@ function endMesh(end: End, color: string): THREE.Mesh {
 }
 
 /**
- * The scene's parts of a bar on the axis, placed about the axis: `fixed` is what stands whatever is shown (the chucks, the tailstock,
- * the circle), `onStock` goes with the stock and is hidden with it (the bar's grey ends in the jaws and the mark of the face first
- * up).
+ * The scene's parts of a bar on the axis, placed about the axis: `fixed` is what stands whatever the stock does (the circle, the tool,
+ * and `holding`, a group in it of the chucks and the tailstock), `onStock` goes with the stock and is hidden with it (the bar's grey
+ * ends in the jaws and the mark of the face first up).
  */
-export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.Group; onStock: THREE.Group } {
+export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.Group; onStock: THREE.Group; holding: THREE.Group } {
   const fixed = new THREE.Group();
   const onStock = new THREE.Group();
   for (const group of [fixed, onStock]) group.position.set(0, view.y, view.z);
+  const holding = new THREE.Group();
+  holding.name = HOLDING;
+  fixed.add(holding);
 
   const metal = () => new THREE.MeshStandardMaterial({ color: colours.metal, roughness: 0.55, metalness: 0.25 });
   // A chuck with no jaws drawn stands over the bar's grey end: seen through, so that the end shows.
   const through = () => new THREE.MeshStandardMaterial({ color: colours.metal, roughness: 0.55, metalness: 0.25, transparent: true, opacity: 0.4, depthWrite: false });
-  const body = (span: Span, material: THREE.Material) => fixed.add(cylinder(span, material), ...rims(span, colours.metalDark));
+  const body = (span: Span, material: THREE.Material) => holding.add(cylinder(span, material), ...rims(span, colours.metalDark));
   for (const chuck of [view.chuck, view.secondChuck]) {
     if (!chuck) continue;
     body(chuck.body, view.jaws || view.ends.length === 0 ? metal() : through());
@@ -88,7 +94,7 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     for (const chuck of [view.jaws.first, view.jaws.second]) {
       if (!chuck) continue;
       // Four jaws alike, a quarter turn from one another, standing as the bar first lay.
-      for (let quarter = 0; quarter < 4; quarter++) for (const block of chuck.blocks) fixed.add(jawMesh(block, view.jaws.thick, view.jaws.tilt + (quarter * Math.PI) / 2, steel(), colours.line));
+      for (let quarter = 0; quarter < 4; quarter++) for (const block of chuck.blocks) holding.add(jawMesh(block, view.jaws.thick, view.jaws.tilt + (quarter * Math.PI) / 2, steel(), colours.line));
     }
   }
 
@@ -125,5 +131,5 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
   }
 
   for (const end of view.ends) onStock.add(endMesh(end, colours.stub));
-  return { fixed, onStock };
+  return { fixed, onStock, holding };
 }

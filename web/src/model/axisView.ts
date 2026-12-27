@@ -61,8 +61,8 @@ export interface AxisView {
   mark: { from: Point; to: Point; round: boolean };
   /** A plain tool above the circle swept, from and to; null while no turn is open, when no circle is drawn. */
   tool: { from: Point; to: Point; radius: number } | null;
-  /** The names set over the things drawn, where each stands. */
-  labels: { at: Point; text: string }[];
+  /** The names set over the things drawn, where each stands. `holding`: the name of a chuck or the tailstock, shown only with it. */
+  labels: { at: Point; text: string; holding?: true }[];
   /** The stretch of the file's X0 along x: the Controller's point by the headstock, `jawsFace` before the jaws' face. Null while the bar's length is not said. */
   x0: number | null;
   /** What the camera has to have in view. */
@@ -126,9 +126,9 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
   const tool: AxisView["tool"] = circle
     ? { from: [length / 2, y, z + circle.radius + TOOL.over], to: [length / 2, y, z + circle.radius + TOOL.over + TOOL.long], radius: TOOL.radius }
     : null;
-  const labels: AxisView["labels"] = [{ at: [-CHUCK_BODY / 2, y, z + chuck.diameter / 2 + LABEL_OVER], text: "chuck" }];
-  if (tail) labels.push({ at: [(tail.from + tail.to) / 2, y, z + tail.radius + LABEL_OVER], text: "tailstock" });
-  if (secondChuck) labels.push({ at: [length + CHUCK_BODY / 2, y, z + secondChuck.body.radius + LABEL_OVER], text: "second chuck" });
+  const labels: AxisView["labels"] = [{ at: [-CHUCK_BODY / 2, y, z + chuck.diameter / 2 + LABEL_OVER], text: "chuck", holding: true }];
+  if (tail) labels.push({ at: [(tail.from + tail.to) / 2, y, z + tail.radius + LABEL_OVER], text: "tailstock", holding: true });
+  if (secondChuck) labels.push({ at: [length + CHUCK_BODY / 2, y, z + secondChuck.body.radius + LABEL_OVER], text: "second chuck", holding: true });
   if (tool) labels.push({ at: [tool.to[0], y, tool.to[2] + LABEL_OVER], text: "tool, above the circle swept" });
   // With the jaws drawn, each chuck is its body behind them and nothing over the bar.
   const tilt = slant ? Math.atan2(slant[7], slant[4]) : 0;

@@ -15,7 +15,7 @@ import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { addAxisLabels } from "./axisLabels";
-import { buildBarScene, holdingColours } from "./barScene";
+import { buildBarScene, followChucks, holdingColours } from "./barScene";
 import { ClearancesBar, useClearances } from "./Clearances";
 import { barHolding } from "../model/barHolding";
 import { buildRoundStock, layRoundMark } from "./roundStock";
@@ -369,8 +369,10 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     scene.add(stock);
     stockGroup.current = stock;
     let hung: ReturnType<typeof clearances.hang> | null = null;
+    let chucks: THREE.Group | null = null;
     if (axis) {
-      const { fixed, onStock, layer } = buildBarScene(axis, holdingColours(el));
+      const { fixed, onStock, holding, layer } = buildBarScene(axis, holdingColours(el));
+      chucks = holding;
       hung = clearances.hang({ into: layer, el, render: () => redraw.current(), stock });
       if (turned) layRoundMark(onStock, turned, axis, lie);
       scene.add(fixed);
@@ -485,6 +487,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     };
 
     const names = axis ? addAxisLabels(el, axis.labels) : null;
+    const unfollow = chucks && followChucks(chucks, names, () => redraw.current());
 
     const placeLabels = () => {
       if (!dimensionsOn.current) return;
@@ -589,6 +592,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointerleave", onLeave);
       overlay.remove();
+      unfollow?.();
       names?.remove();
       hung?.remove();
       ringLayer.remove();

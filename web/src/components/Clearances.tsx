@@ -1,5 +1,5 @@
 // "Clearances" in the two 3D views of a bar on the 4th axis: the switch (the flat drawing's too, `reachView`), the bit, the legend
-// and the line, and the layer as it is hung on a view's scene.
+// and the line, and the layer as it is hung on a view's scene. Beside them, the switch "Show chucks" (`chucksView`).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -9,6 +9,7 @@ import type { BarClearances, Project } from "../core/types";
 import type { AxisView } from "../model/axisView";
 import { barLayer, barSection, CLEAR_COLOURS, LEGEND_WORDS, type BarLayer, type Section } from "../model/barLayer";
 import { clearancesAsk, clearancesKey, noteStepShown } from "../state/barClearances";
+import { chucksView, useChucksShown } from "../state/chucksView";
 import { resolveTool } from "../state/model";
 import { bitShown, pickBit } from "../state/reachBit";
 import { reachView, useReachSwitchedOn } from "../state/reachView";
@@ -153,6 +154,7 @@ export function useClearances(project: Project, axis: AxisView | null, lie: stri
 }
 
 export function ClearancesBar({ shown, className = "" }: { shown: Clearances; className?: string }) {
+  const chucks = useChucksShown();
   if (!shown.offered) return null;
   const { on, layer } = shown;
   return (
@@ -160,6 +162,10 @@ export function ClearancesBar({ shown, className = "" }: { shown: Clearances; cl
       <label className="check">
         <input type="checkbox" checked={on} onChange={(e) => reachView.set(e.target.checked)} />
         Clearances
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={chucks} onChange={(e) => chucksView.set(e.target.checked)} />
+        Show chucks
       </label>
       {on && (
         <select aria-label="Clearances of the bit" value={shown.tool ?? ""} onChange={(e) => shown.choose(e.target.value || null)}>

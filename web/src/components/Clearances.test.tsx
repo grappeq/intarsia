@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
+import { chucksView } from "../state/chucksView";
 import { reachView } from "../state/reachView";
 import { ClearancesBar, type Clearances } from "./Clearances";
 import { ReachSwitch, type Reach } from "./ReachBands";
@@ -46,5 +47,25 @@ describe("the switch Clearances", () => {
     expect(on).toContain(">Six</option>");
     expect([...on.matchAll(/<li>/g)]).toHaveLength(3);
     for (const word of ["Never cut", "A part fits", "Too deep for this bit", "Why not."]) expect(on).toContain(word);
+  });
+});
+
+describe("the switch Show chucks", () => {
+  /** The box's checkbox labelled Show chucks, as written. */
+  const box = () => bar().match(/<input type="checkbox"([^>]*)\/>Show chucks<\/label>/)?.[1];
+
+  it("stands in the box, off until set, and is one switch for both views", () => {
+    expect(box()).toBe("");
+    chucksView.set(true);
+    // Each view draws this box of its own.
+    expect([box(), box()]).toEqual([' checked=""', ' checked=""']);
+    chucksView.set(false);
+    expect(box()).toBe("");
+  });
+
+  it("is there whether Clearances is on or not, and not for a view with no bar", () => {
+    expect(bar({ on: false })).toContain("Show chucks");
+    expect(bar({ on: true }).indexOf("Show chucks")).toBeLessThan(bar({ on: true }).indexOf("<select"));
+    expect(bar({ offered: false })).not.toContain("Show chucks");
   });
 });

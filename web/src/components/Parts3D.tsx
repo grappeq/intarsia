@@ -22,7 +22,7 @@ import { barHolding, plainRoundBar } from "../model/barHolding";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { addAxisLabels } from "./axisLabels";
-import { buildBarScene, holdingColours } from "./barScene";
+import { buildBarScene, followChucks, holdingColours } from "./barScene";
 import { ClearancesBar, useClearances } from "./Clearances";
 import { barOutline } from "./barOutline";
 import { buildRoundStock } from "./roundStock";
@@ -481,7 +481,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       world.add(holding.onStock);
     }
     const hung = holding ? clearances.hang({ into: holding.layer, el, render: () => render() }) : null;
-    const names = axis ? addAxisLabels(el, axis.labels.map(({ at, text }) => ({ at: [at[0], at[1], at[2] + thickness], text }))) : null;
+    const names = axis ? addAxisLabels(el, axis.labels.map((label) => ({ ...label, at: [label.at[0], label.at[1], label.at[2] + thickness] }))) : null;
+    const unfollow = holding && followChucks(holding.holding, names, () => render());
 
     // All of it in view: the stock, a part that reaches out of it, sideways or above, and what holds a bar.
     const [low, high] = partsBox([width, depth, thickness], shown.current);
@@ -877,6 +878,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       });
       clearCaps();
       tagHost.remove();
+      unfollow?.();
       names?.remove();
       hung?.remove();
       renderer.dispose();

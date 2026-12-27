@@ -1,4 +1,4 @@
-/* The switch "Clearances" of the 3D views, its legend, and the words on the picture. */
+/* The switches "Clearances" and "Show chucks" of the 3D views, the legend, and the words on the picture. */
 .clearances-bar {
   display: flex;
   flex-wrap: wrap;
@@ -10,6 +10,7 @@
 .clearances-bar .check {
   margin: 0;
   font-size: 14px;
+  white-space: nowrap;
 }
 .clearances-bar select {
   max-width: 14em;
