@@ -20,6 +20,8 @@ export interface Schema {
   anyOf?: Schema[];
   /** Also takes null, which a command reads as "none" or "take it away". */
   nullable?: boolean;
+  /** A key taken only to be answered with what to give instead: it is not listed among what a command takes. */
+  deprecated?: boolean;
 }
 
 /** An object that takes the keys named and no others. */
@@ -70,7 +72,7 @@ export function problemWith(value: unknown, schema: Schema, at = "input"): strin
           const problem = problemWith(item, known[key], `${at}.${key}`);
           if (problem) return problem;
         } else if (schema.properties && schema.additionalProperties !== true) {
-          return `${at}.${key} is not something this command takes. It takes: ${Object.keys(known).join(", ") || "nothing"}`;
+          return `${at}.${key} is not something this command takes. It takes: ${Object.keys(known).filter((k) => !known[k].deprecated).join(", ") || "nothing"}`;
         }
       }
       return null;

@@ -8,9 +8,6 @@ import { heldBy, inTwoChucks, lengthName } from "./barWords";
 import { AXIS_DEFAULTS } from "./machineAxis";
 import { fmt } from "./model";
 
-/** What `stock_set` answers `fitToShapes` of a round bar with. The page's button fits a round bar's length. */
-export const ROUND_NOT_FITTED = "A round bar's page is as deep as its diameter: it cannot be fitted to the shapes.";
-
 /**
  * How near a jaw or a tailstock a part's end can be for the project's widest bit to cut round it, mm: the tool's middle stays half the
  * wider of the collet and the bit, and what is kept off, from there, and the bit reaches half itself further. With no bit, what

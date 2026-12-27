@@ -1883,25 +1883,28 @@ nothing else.
 A bar held in the module's chuck is turned by the machine, and one file cuts all its sides.
 
 **Holding it.** Under **Stock and drawings**, set **Held** to **On the 4th axis**. The **Bar**
-is **Rectangular** (Length (X), Width (Y), Thickness) or **Round** (Length (X), Diameter; its
-page is as deep as the diameter). With no jaws, **Sticks out of the jaws** is one number,
-measured with a rule: the length starts at the end inside the jaws. **Free end** is **On the
-tailstock** or **Free**, and its words follow what the machine has at the bar's far end: **Far end**
-is **In the second chuck** or **Free** with a second chuck there, and **Free end** is **Held** or
-**Free** with nothing there.
+is **Rectangular** (the length, Width (Y), Thickness) or **Round** (the length, Diameter; its
+page is as deep as the diameter). The length is one number, the material between the jaws,
+measured with a rule and named by what holds the far end: **Between the jaws** with a second
+chuck, **Jaws to tailstock**, or **Out of the jaws** to a free end. Nothing counts what the jaws
+hold, and X 0 is at the first jaws' tips. It is the same field beside the drawing while it is
+edited. A board just put on the axis has it empty, and no step cuts until it is typed; it is asked
+for again after a drawing is replaced or scaled, or the stock made larger, and where a second chuck
+comes or goes. **Fit stock to shapes** sets it, leaving at a jaw or the tailstock the margin or
+what the widest bit needs there, whichever is more. **Free end** is **On the tailstock** or
+**Free**, and its words follow what the machine has at the bar's far end: **Far end** is **In the
+second chuck** or **Free** with a second chuck there, and **Free end** is **Held** or **Free** with
+nothing there.
 
 With the chucks said to have no jaws and what one sweeps left empty, the panel says that no step is
 cut until the jaws' steps or the sweeps are typed in the machine's settings; the **?** has the whole
 line.
 
-With jaws, typed or the Carvera Air's, the bar has one number in place of its length: **Material between the
-chucks**, jaw tip to jaw tip, with a second chuck, and **Sticks out of the jaws** otherwise. What is
-in each chuck is what the jaws let in (to the chuck's face, or reversed to the step the bar ends on),
-and the bar's length follows. **How the jaws hold it** is a picture to tap for each way the jaw can
-grip; a bar newly put on the axis starts on the only one that can hold it, else the usual way. The
-**?** beside it shows what a caliper should read across the jaws (below). Under
-them stands the bar in the jaws drawn to scale, with the
-walls at the jaws' tips and the line of what the jaws and the chuck sweep.
+**How the jaws hold it** is a picture to tap for each way the jaw can grip; a bar newly put on
+the axis starts on the only one that can hold it, else the usual way. The **?** beside it shows
+what a caliper should read across the jaws (below). Under them stands the bar in the jaws drawn to
+scale, its held ends grey, with the walls at the jaws' tips and the line of what the jaws and the
+chuck sweep.
 
 **How deep a bit cuts.** Under the bar's picture, **Show the reach of** picks one of the project's
 bits; it starts as the first tool of the step last open, else none, and a bit chosen over the
@@ -1916,8 +1919,8 @@ It begins with the step and the angle of the bar it is counted for. A rectangula
 lies at that angle while a reach is shown.
 
 A change of the machine changes no bar. Where a bar no longer fits it (the far end changed, the
-jaws removed or changed), its panel says so in a line with a button that puts it right and says how
-long that leaves the bar; typing the shown number again does it too.
+jaws removed or changed), its panel says so in a line with a button that puts it right, and asks
+for the length again where a second chuck came or went.
 
 Y0 and Z0 are on the axis and X0 is by the headstock, so there is no work origin to
 pick. A bar too long for the module is refused, and so is the switch while the list
@@ -1930,11 +1933,9 @@ list and a turn's panel say a round bar's size as how long it is and how far acr
 50 across".
 
 A module may have a second chuck in the tailstock's place: **Far end** in the machine's settings.
-With no jaw typed, **In the second chuck's jaws** says how much of the bar that chuck holds
-(`stock_set`, `inFarChuck`). A project opened here takes this browser's machine, not the one in its file. On a
-machine with a second chuck a bar is cut only where its far end is held in it, and a bar that
-says how much is in a second chuck only where the machine has one; otherwise each step that cuts
-says why.
+A project opened here takes this browser's machine, not the one in its file. A bar is cut only
+where what it was set up on is what the machine has there: on a machine with a second chuck its far
+end is held in it, and otherwise each step that cuts says why.
 
 **Turns.** **Turn** adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
 any angle, counted from how the bar first lay, the chips give 0°, 90°, 180° and 270°, and **Bring a
@@ -2023,7 +2024,7 @@ lower than over a high one, so that a bit sticks out less.
 - **The app cannot check the jaws themselves.** It does not catch jaws that stand out further
   than typed, or jaws mounted another way than said, most likely where a reversed face is said.
   Measure the jaw's sizes with care, as the housing is kept above the jaws by them.
-- Reversed, the bar's end is on a step: more of it said to be in the jaws than that gives no file.
+- Reversed, the bar's end is on a step: the app works out from the jaws how far it goes in.
   A face the jaw does not have gives no file either.
 
 **What holds the bar** is a wall. No move brings the tool or the collet over the chuck's jaws, a
@@ -2066,14 +2067,14 @@ Under the file stands what is to be done before a run:
 - Set A0 with the bar as it first lay, a rectangular one with the face first up level. Leave it, for a file that does not begin at the first cut.
 - Have the spindle at the back, behind the module, before the run starts and before the machine
   is homed or reset. From elsewhere those go in a slant, and the file first goes straight back:
-  clear only from beside the bar out of the jaws.
+  clear only from beside the bar between the jaws.
 
 Where a step would ask for a
 spoilboard, a cut through the bar says that it comes out into air under it and that what it frees
 is loose.
 
-**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `sticksOut`, `tailstock`, `inFarChuck`,
-`heldOn` (`tip`, `inner`, `outer`, `outermost`).
+**For an agent.** `stock_set` takes `held`, `bar`, `diameter`, `width` (the one length; `null` for not said),
+`tailstock`, `heldOn` (`tip`, `inner`, `outer`, `outermost`).
 A bar put on the axis with no `heldOn` starts on the same face as in the page.
 `step_add` and `step_update` take a turn as `to`, any angle, or as `face`: the direction a face
 looks out to in the material as it first lay, `[x, y, z]` (along the bar, to the back, up).

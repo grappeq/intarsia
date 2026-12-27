@@ -671,8 +671,9 @@ function describeProject(state: AppState, said: SidesSaid = UNASKED) {
     project: { id: project.id, name: project.name },
     stock: design
       ? {
-          width: r3(design.width),
-          height: r3(design.height),
+          // A bar's sizes are mm, whatever the drawing's scale: its width is its length.
+          width: r3(design.width * (isOnAxis(project) ? design.scale : 1)),
+          height: r3(design.height * (isOnAxis(project) ? design.scale : 1)),
           thickness: project.base.thickness,
           material: project.base.material,
           color: stockColor(project, state.lists),
@@ -1712,7 +1713,8 @@ export const COMMANDS: Command[] = withFinishing([
       width: {
         type: "number",
         exclusiveMinimum: 0,
-        description: "Along X, mm.",
+        nullable: true,
+        description: "Along X, mm. On the 4th axis, the bar's one length; null for not said.",
       },
       height: {
         type: "number",
@@ -1769,12 +1771,13 @@ export const COMMANDS: Command[] = withFinishing([
         if (!host.state().project.design) await host.apply({ type: "addDrawing", design: emptyDesign(), replace: false });
         const now = host.state().project;
         const made = make(now);
+        if ("refused" in made) throw new CommandError("invalid_input", made.refused);
         const drawn = "project" in made && made.project.design !== now.design;
         const update = (p: Project) => { const made = make(p); return "project" in made ? made.project : p; };
         // A call that gives a length, or fits the stock, says it. Any other change of it leaves it to be said (`lengthAsked`).
         const saysLength = input.width !== undefined || input.fitToShapes !== undefined;
         await change(host, { type: drawn ? "editDrawing" : "updateProject", update, saysLength });
-        return { stock: describeProject(host.state()).stock, ...(await holdingSaid(host.state().project)) };
+        return { stock: describeProject(host.state()).stock, ...(await holdingSaid(host.state().project)), ...("fit" in made ? { fit: made.fit } : {}) };
       }
       if (!host.state().project.design)
         await host.apply({

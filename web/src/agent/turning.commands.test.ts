@@ -96,7 +96,7 @@ async function onTheBed() {
 
 async function onTheAxis() {
   const made = await onTheBed();
-  await ok(made.host, "stock_set", { held: "axis", bar: "round", diameter: 15, sticksOut: 50, tailstock: false });
+  await ok(made.host, "stock_set", { held: "axis", bar: "round", diameter: 15, width: 50, tailstock: false });
   return made;
 }
 

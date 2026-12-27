@@ -114,8 +114,8 @@ the module, and the machine measures each tool.
 
 - **The jaws removed and no sweep typed** (the second chuck's too, where there is one): no
   step is cut on the 4th axis.
-- **A bar that does not say how far it sticks out**: no step is cut for that bar.
-- **With a second chuck**: no step is cut until the bar's far end is said to be held and how
-  much of the bar is in that chuck is said (0 is allowed). The bar's panel takes the
-  material between the chucks or, with the jaws removed, what is in the second chuck's jaws.
+- **A bar whose length is not said**: no step is cut for that bar. The length is the material
+  between the jaws, to the tailstock, or out of the jaws to the bar's end.
+- **With a second chuck**: no step is cut until the bar is set up in it and the length between
+  the jaws is said.
 - Every other size falls back to its default.

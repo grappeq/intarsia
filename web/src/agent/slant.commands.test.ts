@@ -113,10 +113,10 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
     await ok(host, "project_new");
     await ok(host, "machine_set", { holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44, backY: -20 } });
     await ok(host, "stock_set", { width: 185, height: 44, thickness: 40, material: "hardwood" });
-    await ok(host, "stock_set", { held: "axis", sticksOut: 170, tailstock: false });
+    await ok(host, "stock_set", { held: "axis", width: 170, tailstock: false });
     const imported = await ok(host, "model_import", { file: { name: "flat.step", text: "flat" } });
     expect(imported.how).toBe("placed");
-    await ok(host, "model_place", { id: imported.model.id, x: 60, y: 12, lift: 5 });
+    await ok(host, "model_place", { id: imported.model.id, x: 45, y: 12, lift: 5 });
     expect(slantShapes(host)).toEqual([]);
 
     // A face that leans along the bar, and an end of it, are refused in the core's words, and nothing is changed.
@@ -148,7 +148,7 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
     for (const shape of shapes) expect(shape).not.toHaveProperty("from");
     for (const shape of shapes) expect(shape.alike ?? []).toEqual([]);
     // The size at the slant is the core's: the bar's box as it lies, not its own 185 by 44 by 40.
-    expect(got.steps[0]).toMatchObject({ angle: 30, size: { width: 185 } });
+    expect(got.steps[0]).toMatchObject({ angle: 30, size: { width: 170 } });
     expect(got.steps[0].size.thickness).toBeCloseTo(22 + 40 * c, 2);
 
     const hole = holeOf(host);
@@ -172,7 +172,7 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
 
     // Looked at from the angle that was cut; any other is refused, never shown as another view.
     const seen = await ok(host, "stock_render", { seenAtAngle: 390 });
-    expect(seen).toMatchObject({ seenAtAngle: 30, at: 3, page: { width: 185 } });
+    expect(seen).toMatchObject({ seenAtAngle: 30, at: 3, page: { width: 170 } });
     expect(seen.note).toMatch(/fuller than it is/);
     expect((await run(host, "stock_render", { seenAtAngle: 45 })).refused).toContain("only the angles cut at by then have one: 30°");
     expect((await run(host, "stock_render", { seenAtAngle: 30, at: 1 })).refused).toContain("no step has cut by then");
@@ -206,7 +206,7 @@ describe.skipIf(!built)("a bar at a slant, all of it done by an agent", () => {
     // Kept up through every change that they hang on: the part moved, the stock changed, undone, and the project opened again.
     const at = () => holeOf(host).outer[0];
     const was = at();
-    await ok(host, "model_place", { id: imported.model.id, x: 70 });
+    await ok(host, "model_place", { id: imported.model.id, x: 55 });
     expect(at()[0]).toBeCloseTo(was[0] + 10, 2);
     await ok(host, "history_undo");
     expect(at()[0]).toBeCloseTo(was[0], 2);

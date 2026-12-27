@@ -57,6 +57,10 @@ run first: report it.
 
 ## Turning a part on the 4th axis
 
+A bar's length is `stock_set` `width`: the material between the jaws, to the tailstock, or out of
+the jaws to the bar's end. The user measures it; never fill it in yourself. X 0 is at the first
+jaws' tips.
+
 With the stock a bar on the 4th axis, `step_add` takes two types that cut while the bar turns:
 `lathe` (a part's outline, roughed and finished with flat end mills) and `part_off` (the slot
 that cuts the part off at its end by the chuck). Each names its part in `task.model` and takes no

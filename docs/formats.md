@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 31 and the tool library format at version 4. They may still change until the
+is at version 32 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,24 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 31** is the current one. A step may turn the bar while it cuts: a lathe profile
+**Version 32** is the current one. A bar on the 4th axis is said by one length, the material
+between the jaws: `design.width` is from the first chuck's jaws' tips, at X 0, to the second
+chuck's jaws' tips, to the bar's end on the tailstock, or to its free end, and nothing says what
+the jaws hold. `base.inChuck`, `base.inFarChuck` and `base.tailstock` went; `base.farEnd` and
+`base.lengthNotSaid` came (see [How the stock is held](#how-the-stock-is-held)). A file with a bar
+is migrated as it is read, so that every cut stays where it was on the bar:
+
+- `design.width` loses what was in the chuck and in the second chuck.
+- Everything that holds an X along the bar moves by what was in the first chuck: the outlines and
+  holes of `design.regions`, those of `feature.areas`, and each model's `at`. A mirrored drawing's
+  outlines move by what was in the second chuck, being counted from the far side.
+- `lathe`, `part_off` and tabs hold lengths, or places along an outline: nothing changes.
+- `inChuck` missing, `inFarChuck` missing on a bar in two chucks, or anything said that could not
+  be, sets `lengthNotSaid`: the length is asked for, and no step cuts until it is typed.
+
+A stock on the bed is left as it is.
+
+**Version 31.** A step may turn the bar while it cuts: a lathe profile
 (`task.type` `lathe`) or a parting off (`part_off`), see their `task` below. Nothing in an older
 file changes. The version is raised so that an older app says the file is from a newer version
 ("This file was written by a newer version of the app (format 31; this version reads up to
@@ -295,7 +312,7 @@ version is raised so that an older app does not leave the tilt out and cut the p
 not.
 
 Version 25: the stock may be a bar on the machine's 4th axis
-(`base.held`, with `bar`, `inChuck`, `tailstock` and `inFarChuck`), a turn may be to an angle there (`to`,
+(`base.held`, with `bar`, `inChuck`, `tailstock` and `inFarChuck`, as it was said until version 32), a turn may be to an angle there (`to`,
 see the turn's `task` below), and the machine may say its 4th-axis module's sizes (`axis`).
 Nothing in an older file changes: its stock is held on the bed, where none of these is
 written. The version is raised so that an older app does not take a bar on the axis for a
@@ -515,31 +532,34 @@ from before a version refuses its files as written by a newer one.
 | `tools` | Copies of every tool the steps refer to, in the tool format above. They let the project open correctly in a browser with a different tool list. While a tool with the same id exists in the user's list, the list's version is used and the copy is refreshed from it. A project file is made to be passed on, so a copy leaves out what belongs to the owner's own list: `description`, `source`, `inventory`, `verify`, `ids`, and each cutting row's `log`, `ids`, `camFlag`, `camExtra` and `modified`. So a run logged with a row (tool library version 3) never reaches a project file, which keeps its version. |
 | `toolNumbers` | An object from tool id to the number the tool goes by in every file made from the project: each from 1 to 999, no two the same. A tool listed here stays among `tools` while no step uses it. A tool a file uses that has no number takes the lowest one free, from the machine's `firstTool`. May be missing: the tools of a file are then numbered from `firstTool` in the order the file uses them. |
 | `profiles` | Copies of the profiles the steps' `rowProfiles` name, in the profile format above. May be missing. |
-| `base` | The stock, the piece of material the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Its outline is the design's page after scaling. Optional `color`: the colour of the stock in the app's pictures; without it the stock is shown in a colour that fits its material, as `#rrggbb`. Optional `origin`: the work origin, below. Optional `held`, `bar`, `inChuck`, `tailstock` and `inFarChuck`: how it is held, below. |
+| `base` | The stock, the piece of material the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Its outline is the design's page after scaling. Optional `color`: the colour of the stock in the app's pictures; without it the stock is shown in a colour that fits its material, as `#rrggbb`. Optional `origin`: the work origin, below. Optional `held`, `bar`, `farEnd`, `lengthNotSaid` and `heldOn`: how it is held, below. |
 
 #### How the stock is held
 
 Since version 25 the stock may be a bar on the machine's 4th axis in place of a board on the
-bed: `{ "thickness": 20.0, "material": "hardwood", "held": "axis", "inChuck": 15.0, "tailstock": true }`.
-The bar lies along X, the axis through the middle of its section, its low end in the chuck.
-Its length is the design's page's width.
+bed: `{ "thickness": 20.0, "material": "hardwood", "held": "axis", "farEnd": "tailstock" }`.
+The bar lies along X, the axis through the middle of its section, held at its low end by the first chuck.
+The stock is the material between the jaws: the design's page's width, after scaling, is from the
+first chuck's jaws' tips, at X 0, to the second chuck's jaws' tips, to the bar's end on the
+tailstock, or to its free end. Nothing is said of what the jaws hold.
 
 | Key | Meaning |
 |---|---|
 | `held` | `axis`: a bar on the 4th axis. Missing (or `bed`): on the bed, and not written. |
 | `bar` | `round`: a round bar, its diameter the `thickness`, its page as deep. Missing (or `rectangular`): as deep as the page and as thick as `thickness`, and not written. |
-| `inChuck` | How much of the bar is in the chuck's jaws, mm, from its low end in X: 0 or more, and less than the bar's length. Missing: not said, for which nothing stands in. |
-| `tailstock` | `true`: the bar's far end is held by what the machine has there, which its `axis.farEnd` says (below): a tailstock or a second chuck. Missing means `false`, a free end, and `false` is not written. Where the machine has nothing there and this is `true`, or a second chuck there and this is not `true`, the project is read and no step that cuts is built. |
-| `inFarChuck` | How much of the bar is in the second chuck's jaws, mm, from its far end in X: 0 or more, and with `inChuck` less than the bar's length. Missing: not said, for which nothing stands in: with a second chuck that holds the bar no step that cuts is then built. Said, 0 too, where `tailstock` is not `true`, or where the machine has no second chuck at the far end, the two contradict each other: the project is read and no step that cuts is built. |
+| `farEnd` | What the bar's far end was set up on when its length was said: `tailstock` or `chuck` (a second one). Missing: it is free. Where the machine's `axis.farEnd` (below) has something else there now, the project is read and no step that cuts is built, also where the machine has a second chuck and the bar is not set up in it. |
+| `lengthNotSaid` | `true`: how long the bar is has not been said, as of a board just put on the axis, and the page's width is the page's alone: the project is read and no step that cuts is built. Missing means `false`, said, and `false` is not written. |
 | `heldOn` | Which face of the chucks' jaws holds the bar, both chucks alike, where the machine's `axis.jaws` are not `"none"`: `inner`, `outer` or `outermost`, the jaws reversed and the bar on a riser between two steps, `inner` the one nearest the jaw's short end, `outer` the next one out and `outermost` the one after that, which only a jaw of four steps has. Missing (or `tip`): the long end, the usual way in, and not written. A face the jaw does not have: the project is read and no step that cuts is built. |
+
+The app marks a length `lengthNotSaid` again when something changes it that says no length (a
+drawing replaced or scaled, the stock made larger), and when a second chuck comes or goes.
 
 A file of version 28 or later may also have `base.jawsChecked`, a tick on a caliper's readings that no step
 waits on any more. It is read and dropped without a word, and is not written back; the format
 number was not raised for it.
 
-Refused as the file is read, in words: `bar`, `inChuck`, `tailstock`, `inFarChuck` or `heldOn` on the
-bed; another word in `heldOn`; a stretch in the chuck as long as the bar or longer; `inChuck` and `inFarChuck` that leave
-nothing of the bar between them, where `tailstock` is `true` and the machine has a second chuck there; a bar longer than the module takes (the machine's `axis`, below; how wide the
+Refused as the file is read, in words: `bar`, `farEnd`, `lengthNotSaid` or `heldOn` on the
+bed; another word in `farEnd` or `heldOn`; a bar longer than the module takes (the machine's `axis`, below; how wide the
 bar is refuses nothing here, see `widestBar`); a round
 bar whose page is not as deep as its diameter; a turn by hand on the axis, and a turn to an angle on the bed (see the turn's
 `task`), a suppressed one too. A glue-up, a sawing off, an inlay and locating holes are read
@@ -691,8 +711,7 @@ Beside them:
   `clearance` above it, on the way to the back too.
 - What a caliper reads across the jaws is flat, without the corner: `2 (g + U)` for each stretch.
 - Reversed, the bar's end is on the step behind the riser: it goes into the jaws by as much as
-  the long end stands out past that step. A bar with more in either chuck (`inChuck`,
-  `inFarChuck`) has no step that cuts built.
+  the long end stands out past that step. That is worked out from the jaws; nothing of it is said.
 - The way to the back and out from it goes over the bar at the height of travel (below), so the
   tip passes over the circle the bar sweeps by the safe height. The walls and the housing are
   asked of it as of every other move, over the axis.
@@ -700,26 +719,24 @@ Beside them:
 Nothing asks whether the bar or a chuck's jaws clear the bed as they turn. A bar wider than
 `widestBar` is still warned of.
 
-The second chuck is taken from its jaws' tips, `inFarChuck` in from the bar's far end, outward
-past that end, as wide as `farChuckDiameter`; the stretch it holds is kept as the first's is.
+The second chuck is taken from its jaws' tips, at the end of the bar's length, outward, as wide as `farChuckDiameter`; the stretch it holds is kept as the first's is.
 
 A tool that would hit the chuck, the tailstock or the second chuck itself, or pass nearer than
-`clearance`, a cut into a stretch of the bar in either chuck's jaws, and a rapid that takes the tool below the
+`clearance`, a cut past the jaws' tips, and a rapid that takes the tool below the
 bar's surface there, give no file, however far the bit sticks out; nor does a bit that
 cannot stick out far enough for the spindle's housing to keep off them: the step says that the
 housing would hit, or pass nearer than what is kept, and how far the bit must stick out.
 
 What holds the bar at an end is a wall along the bar as well, and no move of a file goes within
 it, a cut or a rapid, at any height, at any angle and however far to the side. The chuck's goes
-from its jaws' tips, `inChuck` along the bar, outward without end; at the far end, where the bar
+from its jaws' tips, at X 0, outward without end; at the far end, where the bar
 is held there, the second chuck's from its jaws' tips and the tailstock's from the bar's end. A
 free far end has none. The bit at its widest and its holder (`holderDiameter`, and no narrower than
 the shank; the lines call it the collet) are each kept `clearance` off it: the bit's middle
 stays half the wider of them and `clearance` from it. A step that comes nearer gives no file and
 says which of the two it is, and how far off its middle is to stay. The spindle's housing does not
 count at the wall: it may stand over a chuck or the tailstock where it is high enough, as above.
-So with `inChuck` and
-`inFarChuck` 0, the bar said to be only what is between the jaws, a cut past either end is refused.
+So a cut past either jaws' tips is refused.
 
 A file on the axis travels `safeHeight` over the circle the bar sweeps, however wide what
 holds the bar is. A change of tool and the end of a file go in one slant from wherever the tool
@@ -1291,7 +1308,7 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `clearingToolIds` | Flat end mills, in the order they are used: each cuts only what those before it left. Default empty, which gives no file. |
 | `allowance` | What the roughing leaves for the finish, on radii and on shoulders, mm, 0 to 2. Default 0.2. |
 | `ridge` | The most the finish leaves standing on a cone or a dome, mm, 0.005 to 0.5. Default 0.02. |
-| `neck` | How thick the bar is left at the part's far end where something holds it there (`base.tailstock`), mm across, 0.5 to 50. Default 2. |
+| `neck` | How thick the bar is left at the part's far end where something holds it there (`base.farEnd`), mm across, 0.5 to 50. Default 2. |
 
 `task` for a parting off: the slot that cuts a part off the bar at its low end, the bar turning.
 Since version 31. It holds no shapes either.
@@ -1598,7 +1615,7 @@ that they are not checked, and material left is said only where more than two ce
 A side at a slant has its `face` null and its `angle` beside it, as the `angle` of every side of
 such a list is, and its cuts are held against the part as it is seen from there. Each place (`at`)
 of it, on its steps too, is on the page of the bar as it lies turned to that angle, the one
-`seenAtAngle` gives the stock on: X along the bar from its left end, Y to the back from the front of
+`seenAtAngle` gives the stock on: X along the bar from the first jaws' tips, Y to the back from the front of
 the bar as it is seen there, mm. Where the part's map for that slant is not at hand, or no step cut
 anything from it and the list goes on to another angle, the side is named in `notCheckedOn`. In any other list, with a face up they are said,
 also after a cut on an edge: a thickness with an end that such a cut made is known to a cell, and

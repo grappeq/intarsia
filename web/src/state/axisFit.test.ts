@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Project } from "../core/types";
 import { axisStock } from "../agent/axisStock";
 import { barLength, setBarShape } from "./axis";
-import { barSwitchNote, fitStock, noteStands, ROUND_NOT_FITTED } from "./axisFit";
+import { barSwitchNote, fitStock, noteStands } from "./axisFit";
 
 const square = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
@@ -21,14 +21,14 @@ const bar = (base: Partial<Project["base"]> = {}): Project =>
   }) as unknown as Project;
 
 describe("fit stock to shapes on the 4th axis", () => {
-  it("fits a round bar along its length only, though `stock_set` still answers that it cannot", () => {
+  it("fits a round bar along its length only, and `stock_set` does what the button does", () => {
     const round = bar({ bar: "round", thickness: 60 });
     const made = fitStock(round, 5);
     expect(made).toMatchObject({ said: "Out of the jaws is now 155 mm." });
     if (!("project" in made)) throw new Error("refused");
     expect([made.project.design!.width, made.project.design!.height]).toEqual([155, 60]);
     expect(made.project.design!.regions[0].outer).toEqual(square(10, 10, 150, 50));
-    expect(axisStock(round, { fitToShapes: 5 }, {} as never)).toEqual({ refused: ROUND_NOT_FITTED });
+    expect(axisStock(round, { fitToShapes: 5 }, {} as never)).toEqual({ project: made.project, fit: made.said });
   });
 
   it("shortens a rectangular bar and says the length it has now", () => {

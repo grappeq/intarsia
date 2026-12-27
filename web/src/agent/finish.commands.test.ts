@@ -233,7 +233,8 @@ describe.skipIf(!built)("a finishing step as an agent is told of it", () => {
   });
 
   it("with the bar's line where the material is on the 4th axis", async () => {
-    const onAxis = app([ball], (p) => ({ ...p, base: { ...p.base, held: "axis" as const } }));
+    // The page is 200 mm, more than the axis takes with what the jaws take in: the bar is 180.
+    const onAxis = app([ball], (p) => ({ ...p, design: { ...p.design!, width: 180 }, base: { ...p.base, held: "axis" as const } }));
     const out = await add(onAxis);
     expect(out.refused).toBeUndefined();
     expect(out.step.refused).toEqual(["Waits: a bar on the 4th axis is not finished with a ball yet."]);

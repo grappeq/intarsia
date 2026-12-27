@@ -88,7 +88,7 @@ const circle = (x: number, y: number, r: number) => Array.from({ length: 32 }, (
 function app() {
   const project: Project = {
     ...newProject("Bar"),
-    design: { sourceName: "", width: 185, height: 150, scale: 1, mirror: false, regions: [{ id: 0, outer: [[80, 15], [110, 15], [110, 35], [80, 35]], holes: [] }, { id: 1, outer: circle(130, 20, 2), holes: [] }] },
+    design: { sourceName: "", width: 170, height: 150, scale: 1, mirror: false, regions: [{ id: 0, outer: [[65, 15], [95, 15], [95, 35], [65, 35]], holes: [] }, { id: 1, outer: circle(115, 20, 2), holes: [] }] },
     base: { thickness: 40, material: "hardwood" },
   };
   let state: AppState = { ...initial, ready: true, tools: [mill, drill], machine: DEFAULT_MACHINE, defaults: DEFAULT_SETUP, project };
@@ -115,7 +115,7 @@ beforeEach(() => vi.stubGlobal("confirm", () => true));
 /** The machine typed, the bar on the axis with the given shape, and a pocket, a turn to 90, a drill, a turn to 180 and a pocket. */
 async function list(host: ReturnType<typeof app>, round = false) {
   expect(await run(host, "machine_set", { ...OVER, axis: AXIS })).toMatchObject(OVER);
-  const stock = await run(host, "stock_set", { held: "axis", ...(round ? { bar: "round", diameter: 50 } : { height: 60 }), sticksOut: 170, tailstock: true });
+  const stock = await run(host, "stock_set", { held: "axis", ...(round ? { bar: "round", diameter: 50 } : { height: 60 }), width: 170, tailstock: true });
   expect(stock.refused).toBeUndefined();
   expect((await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } })).refused).toBeUndefined();
   expect((await run(host, "step_add", { type: "turn" })).refused).toBeUndefined();
@@ -129,13 +129,14 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
   it("is held, read back, built, looked at and given its file", async () => {
     const host = app();
     const stock = await list(host);
-    expect(stock.holding).toMatchObject({ held: "axis", bar: "rectangular", length: 185, inChuck: 15, sticksOut: 170, tailstock: true });
+    expect(stock.holding).toMatchObject({ held: "axis", bar: "rectangular", length: 170, lengthNotSaid: false, tailstock: true, setUpOn: "tailstock", farEnd: "tailstock" });
+    for (const gone of ["inChuck", "sticksOut", "inFarChuck", "jawsGrip"]) expect(stock.holding).not.toHaveProperty(gone);
     expect(stock.stock).not.toHaveProperty("origin");
     expect(steps(host)[1].task).toEqual({ type: "turn", to: 90 });
     expect(steps(host)[3].task).toEqual({ type: "turn", to: 180 });
 
     const got = await run(host, "project_get");
-    expect(got.holding).toMatchObject({ held: "axis", noToolGoes: { chuck: { reachesTo: 15 } } });
+    expect(got.holding).toMatchObject({ held: "axis", noToolGoes: { chuck: { reachesTo: 0 } } });
     expect(got.holding).not.toHaveProperty("module");
     expect(got.steps.map((s: any) => s.angle)).toEqual([0, 90, 90, 180, 180]);
     expect(got.steps[1]).toMatchObject({ kind: "turn on the axis", turnsOnAxis: true, turnsTo: 90 });
@@ -242,15 +243,15 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
 
   it("refuses holding changes in words and changes nothing", async () => {
     const host = app();
-    expect((await run(host, "stock_set", { width: 250, held: "axis" })).refused).toContain("250 mm long");
+    expect((await run(host, "stock_set", { width: 250, held: "axis" })).refused).toContain("250 mm out of the jaws");
     expect(host.now().project.base.held).toBeUndefined();
     expect((await run(host, "stock_set", { tailstock: true })).refused).toContain("held on the bed");
-    expect((await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 186 })).refused).toContain("185 mm long");
+    expect((await run(host, "stock_set", { held: "axis", height: 60, width: 201 })).refused).toContain("201 mm out of the jaws");
     expect(host.now().project.design!.height).toBe(150);
     await list(host);
     const before = host.now().project;
     for (const [input, words] of [
-      [{ width: 250 }, "250 mm long"],
+      [{ width: 250 }, "250 mm"],
       [{ held: "bed" }, "turns the bar on the axis"],
       [{ diameter: 50 }, "round bar"],
       [{ origin: { x: "left" } }, "no work origin"],
@@ -258,8 +259,8 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
       expect((await run(host, "stock_set", input)).refused, JSON.stringify(input)).toContain(words);
     }
     expect(host.now().project).toBe(before);
-    expect((await run(host, "stock_set", { sticksOut: null })).refused).toBeUndefined();
-    expect(host.now().project.base.inChuck).toBeUndefined();
+    expect((await run(host, "stock_set", { width: null })).refused).toBeUndefined();
+    expect(host.now().project.base.lengthNotSaid).toBe(true);
   });
 
   it("gives a refusal for each thing missing as a step's errors, until machine_set has typed them all", async () => {
@@ -267,9 +268,9 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     await run(host, "stock_set", { held: "axis", height: 60 });
     await run(host, "step_add", { type: "pocket", shapeIds: [0] });
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
-    expect(await errors()).toContain("in the chuck");
-    await run(host, "stock_set", { sticksOut: 100 });
-    expect(await errors()).not.toContain("in the chuck");
+    expect(await errors()).toContain("is not said");
+    await run(host, "stock_set", { width: 100 });
+    expect(await errors()).not.toContain("is not said");
     await run(host, "machine_set", { axis: { jaws: "none" } });
     expect(await errors()).toContain("sweeps");
   });
@@ -287,7 +288,7 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(await run(host, "machine_set", { axis: { jaws: JAWS } })).toMatchObject({ unchanged: true });
     expect(asked).toHaveLength(1);
 
-    await run(host, "stock_set", { held: "axis", bar: "round", diameter: 50, sticksOut: 170 });
+    await run(host, "stock_set", { held: "axis", bar: "round", diameter: 50, width: 170 });
     await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } });
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
     const jaws = async () => (await run(host, "project_get")).holding.jaws;
@@ -298,7 +299,8 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     expect(await errors()).toBe("");
     expect((await run(host, "stock_set", { heldOn: "outer" })).refused).toBeUndefined();
     expect(await jaws()).toMatchObject({ heldOn: "outer", readings: [62], mostIn: 8 });
-    expect(await errors()).toContain("15 mm of the bar are said to be in the chuck's jaws");
+    // Nothing is said of what the jaws hold, so a face that takes in less than the old 15 mm refuses nothing.
+    expect(await errors()).toBe("");
     await run(host, "stock_set", { heldOn: "tip" });
     expect(host.now().project.base).not.toHaveProperty("heldOn");
     expect((await run(host, "machine_set", { axis: { jaws: "none" } })).axis.jaws).toEqual({ value: "none", typed: true });
@@ -315,9 +317,9 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
     const host = app();
     await list(host);
     const before = host.now().project;
-    const unknown = (await run(host, "stock_set", { nonsense: [62], sticksOut: 160 })).refused;
+    const unknown = (await run(host, "stock_set", { nonsense: [62], width: 160 })).refused;
     expect(unknown).toBeTruthy();
-    expect((await run(host, "stock_set", { jawsChecked: [62], sticksOut: 160 })).refused).toBe(unknown.replaceAll("nonsense", "jawsChecked"));
+    expect((await run(host, "stock_set", { jawsChecked: [62], width: 160 })).refused).toBe(unknown.replaceAll("nonsense", "jawsChecked"));
     expect(host.now().project).toBe(before);
   });
 
@@ -338,7 +340,9 @@ describe.skipIf(!built)("a bar on the 4th axis, built by an agent", () => {
   it("gives a step that would hit the chuck its error word for word", async () => {
     const host = app();
     await list(host);
-    await run(host, "stock_set", { sticksOut: 90 });
+    await run(host, "stock_set", { width: 90 });
+    // The pocket's shape is moved over the jaws' tips.
+    expect((await run(host, "shapes_move", { ids: [0], dx: -80, dy: 0 })).refused).toBeUndefined();
     const errors = (await run(host, "timeline_build")).steps.flatMap((s: any) => s.errors).join(" ");
     expect(errors).toMatch(/chuck|jaws/);
   });
@@ -420,7 +424,7 @@ describe.skipIf(!built)("the machine's 4th-axis sizes", () => {
     const least = async (spindleLeft: number) => {
       const host = app();
       expect((await run(host, "machine_set", { holderDiameter: 3, holderHeight: 5, spindleLeft, spindleRight: 1, axis: { ...AXIS, chuckDiameter: 112 } })).refused).toBeUndefined();
-      await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 170, tailstock: false });
+      await run(host, "stock_set", { held: "axis", height: 60, width: 170, tailstock: false });
       await run(host, "step_add", { type: "pocket", shapeIds: [0], task: { depth: 3 } });
       const made = await run(host, "timeline_build");
       expect(made.files[0].errors ?? []).toEqual([]);
@@ -445,7 +449,7 @@ describe.skipIf(!built)("the machine's 4th-axis sizes", () => {
     expect((await run(host, "machine_set", { axis: { aSign: 2 } })).refused).toBe("The sign of A is 1 or -1.");
     expect((await run(host, "machine_set", { axis: { wrong: 2 } })).refused).toContain("wrong is not something");
     await run(host, "stock_set", { held: "axis", height: 60 });
-    expect((await run(host, "machine_set", { axis: { longestBar: 100 } })).refused).toContain("185 mm long");
+    expect((await run(host, "machine_set", { axis: { longestBar: 100 } })).refused).toContain("170 mm");
     expect(host.now().machine.axis).toBeUndefined();
     vi.stubGlobal("confirm", () => false);
     expect((await run(host, "machine_set", { holderDiameter: 30 })).refused).toContain("did not allow");
@@ -470,8 +474,8 @@ describe.skipIf(!built)("a change the store would not make", () => {
     await run(host, "stock_set", { held: "axis", height: 60 });
     const safe = guarded(host, (why) => new Error(why));
     const longer: Action = { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 250 } }) };
-    await expect(safe.apply(longer)).rejects.toThrow("250 mm long");
-    expect(host.now().project.design!.width).toBe(185);
+    await expect(safe.apply(longer)).rejects.toThrow("250 mm out of the jaws");
+    expect(host.now().project.design!.width).toBe(170);
   });
 });
 
@@ -491,12 +495,12 @@ describe.skipIf(!built)("stock_set on the path that keeps the axis", () => {
       const host = app();
       await list(host, round);
       const before = host.now();
-      for (const input of [{ tailstock: false }, { sticksOut: 160 }, { material: "softwood" }, { width: 185 }, { held: "axis" }]) {
+      for (const input of [{ tailstock: false }, { tailstock: true }, { material: "softwood" }, { width: 170 }, { held: "axis" }]) {
         expect((await run(host, "stock_set", input)).refused).toBeUndefined();
       }
       expect(host.now().undo, String(round)).toBe(before.undo);
       expect(host.now().project.design).toBe(before.project.design);
-      await run(host, "stock_set", { width: 190 });
+      await run(host, "stock_set", { width: 180 });
       expect(host.now().undo).toHaveLength(before.undo.length + 1);
     }
   });
@@ -570,9 +574,9 @@ describe.skipIf(!built)("a turn to a slant, by an agent", () => {
     expect(added.refused).toBeUndefined();
     expect(added.step).toMatchObject({ lie: "turned to 30°, between the face first up and the back face", turn: "turned to 30°" });
     for (const key of ["up", "front", "moves", "ends"]) expect(added.step).not.toHaveProperty(key);
-    // A bar 185 long, 60 deep and 40 thick at 30°: the core's size, worked out from the drawing.
+    // A bar 170 long, 60 deep and 40 thick at 30°: the core's size, worked out from the drawing.
     const { width, depth, thickness } = added.step.size;
-    expect([width, depth, thickness].map((n: number) => Math.round(n))).toEqual([185, 72, 65]);
+    expect([width, depth, thickness].map((n: number) => Math.round(n))).toEqual([170, 72, 65]);
 
     expect((await run(host, "step_add", { type: "facing" })).refused).toBeUndefined();
     const drawn = await run(host, "step_add", { type: "pocket", shapeIds: [0], name: "Aslant", task: { depth: 2 } });
@@ -597,7 +601,7 @@ describe.skipIf(!built)("a turn to a slant, by an agent", () => {
     await list(host, true);
     const added = await run(host, "step_add", { type: "turn", task: { to: 30 } });
     expect(added.step.lie).toBe("turned to 30°");
-    expect(added.step.size).toEqual({ width: 185, depth: 50, thickness: 50 });
+    expect(added.step.size).toEqual({ width: 170, depth: 50, thickness: 50 });
     expect(added.step).not.toHaveProperty("up");
   });
 });
@@ -653,47 +657,62 @@ describe.skipIf(!built)("a second chuck at the far end, by an agent", () => {
     ]);
   });
 
-  it("refuses the steps where the second chuck's stretch is said and the machine has a tailstock there, or the far end is free", async () => {
+  it("refuses the steps of a bar set up in a second chuck once the machine has a tailstock there, and asks its length again on the tailstock", async () => {
     const host = app();
-    await run(host, "machine_set", { ...OVER, axis: AXIS });
-    await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 170, tailstock: true, inFarChuck: 20 });
+    await run(host, "machine_set", { ...OVER, axis: { ...AXIS, farEnd: "chuck", farChuckDiameter: 50 } });
+    await run(host, "stock_set", { held: "axis", height: 60, width: 150 });
     await run(host, "step_add", { type: "pocket", shapeIds: [0] });
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
-    expect(await errors()).toContain("the machine's settings have a tailstock at the far end");
-    await run(host, "stock_set", { tailstock: false });
-    expect(await errors()).toContain("its far end is not said to be held");
+    expect(await errors()).toBe("");
+    await run(host, "machine_set", { axis: { farEnd: "tailstock" } });
+    expect(await errors()).toContain("second chuck");
+    const moved = await run(host, "stock_set", { tailstock: true });
+    expect(moved.holding).toMatchObject({ setUpOn: "tailstock", lengthNotSaid: true });
+    expect(await errors()).toContain("is not said");
+    expect((await run(host, "stock_set", { width: 150 })).holding).toMatchObject({ lengthNotSaid: false, length: 150 });
+    expect(await errors()).toBe("");
   });
 
-  it("takes and says how much of the bar the second chuck holds, and builds nothing that cuts until it is said", async () => {
+  it("takes one length between two chucks, says it, and builds nothing that cuts until it is said", async () => {
     const host = app();
-    await run(host, "machine_set", { ...OVER, axis: { ...AXIS, farEnd: "chuck" } });
-    const stock = await run(host, "stock_set", { held: "axis", height: 60, sticksOut: 170, tailstock: true });
-    expect(stock.holding).toMatchObject({ farEnd: "chuck", inFarChuck: null, noToolGoes: { tailstock: null, secondChuck: { diameter: 50, beginsAt: null, holds: null } } });
+    await run(host, "machine_set", { ...OVER, axis: { ...AXIS, farEnd: "chuck", farChuckDiameter: 50 } });
+    const stock = await run(host, "stock_set", { held: "axis", height: 60 });
+    expect(stock.holding).toMatchObject({ farEnd: "chuck", setUpOn: "chuck", tailstock: true, lengthNotSaid: true, noToolGoes: { tailstock: null, secondChuck: { diameter: 50, beginsAt: null } } });
     await run(host, "step_add", { type: "pocket", shapeIds: [0] });
     const errors = async () => (await run(host, "timeline_build")).steps[0].errors.join(" ");
-    expect(await errors()).toContain("How much of the bar is in the second chuck is not said");
+    expect(await errors()).toContain("is not said");
 
-    const said = await run(host, "stock_set", { inFarChuck: 20 });
-    expect(said.holding).toMatchObject({ inFarChuck: 20, noToolGoes: { secondChuck: { beginsAt: 165, holds: 20 } } });
-    expect(host.now().project.base.inFarChuck).toBe(20);
-    expect(await errors()).not.toContain("second chuck is not said");
-    expect((await run(host, "project_get")).holding).toMatchObject({ farEnd: "chuck", inFarChuck: 20 });
+    const said = await run(host, "stock_set", { width: 150 });
+    expect(said.holding).toMatchObject({ length: 150, lengthNotSaid: false, noToolGoes: { secondChuck: { beginsAt: 150 } } });
+    expect(said.stock.width).toBe(150);
+    expect(await errors()).toBe("");
+    expect((await run(host, "project_get")).holding).toMatchObject({ farEnd: "chuck", length: 150 });
 
-    expect((await run(host, "stock_set", { inFarChuck: 170 })).refused).toContain("nothing of it is left between them");
-    expect((await run(host, "stock_set", { inFarChuck: -1 })).refused).toContain("0 or more");
-    expect(host.now().project.base.inFarChuck).toBe(20);
-    await run(host, "stock_set", { inFarChuck: 0 });
-    expect(host.now().project.base.inFarChuck).toBe(0);
-    await run(host, "stock_set", { inFarChuck: null });
-    expect(host.now().project.base).not.toHaveProperty("inFarChuck");
+    const before = host.now().project;
+    expect((await run(host, "stock_set", { width: 250 })).refused).toContain("250 mm between the jaws");
+    expect((await run(host, "stock_set", { width: 0 })).refused).toContain("greater than 0");
+    for (const input of [{ sticksOut: 120 }, { sticksOut: null }, { inFarChuck: 10 }, { inFarChuck: null, width: 120 }]) {
+      const refused = (await run(host, "stock_set", input)).refused;
+      expect(refused, JSON.stringify(input)).toContain("not taken any more: give width");
+      expect(refused.split("\n")).toHaveLength(1);
+    }
+    expect((await run(host, "stock_set", { tailstock: false, width: 140 })).refused).toContain("give width without tailstock false");
+    expect(host.now().project).toBe(before);
+
+    await run(host, "stock_set", { width: null });
+    expect(host.now().project.base.lengthNotSaid).toBe(true);
+    expect(await errors()).toContain("is not said");
   });
 
-  it("drops the second chuck's stretch on the way to the bed, and takes none there", async () => {
+  it("drops the second chuck and the mark on the way to the bed, and takes neither there", async () => {
     const host = app();
-    await run(host, "stock_set", { held: "axis", height: 60, inFarChuck: 10 });
+    await run(host, "machine_set", { axis: { farEnd: "chuck" } });
+    await run(host, "stock_set", { held: "axis", height: 60 });
     await run(host, "stock_set", { held: "bed" });
-    expect(host.now().project.base).not.toHaveProperty("inFarChuck");
-    expect((await run(host, "stock_set", { inFarChuck: 10 })).refused).toContain("held on the bed");
+    expect(host.now().project.base).not.toHaveProperty("farEnd");
+    expect(host.now().project.base).not.toHaveProperty("lengthNotSaid");
+    expect((await run(host, "stock_set", { width: null })).refused).toBe("The stock is held on the bed.");
+    expect((await run(host, "stock_set", { inFarChuck: 10 })).refused).toContain("not taken any more");
   });
 
   it("takes a bar wider than the module is said to take, and says the warning", async () => {
