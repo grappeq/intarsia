@@ -22,6 +22,7 @@ export function useLengthField(): { field: ReactElement; refused: string | null 
     if ("refused" in made) return NOT_TAKEN;
     dispatch({
       type: "editDrawing",
+      saysLength: true,
       update: (p) => {
         const again = setBarLength(p, value);
         return "project" in again ? again.project : p;

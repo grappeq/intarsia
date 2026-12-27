@@ -1771,7 +1771,9 @@ export const COMMANDS: Command[] = withFinishing([
         const made = make(now);
         const drawn = "project" in made && made.project.design !== now.design;
         const update = (p: Project) => { const made = make(p); return "project" in made ? made.project : p; };
-        await change(host, drawn ? editDrawing(update) : { type: "updateProject", update });
+        // A call that gives a length, or fits the stock, says it. Any other change of it leaves it to be said (`lengthAsked`).
+        const saysLength = input.width !== undefined || input.fitToShapes !== undefined;
+        await change(host, { type: drawn ? "editDrawing" : "updateProject", update, saysLength });
         return { stock: describeProject(host.state()).stock, ...(await holdingSaid(host.state().project)) };
       }
       if (!host.state().project.design)

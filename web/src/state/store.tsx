@@ -37,9 +37,9 @@ import { sweepModels } from "../storage/db";
 import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
-import { axisKept, lengthAfterUndo } from "./axis";
+import { axisKept, lengthAfterUndo, lengthAsked } from "./axis";
 import { isRecounted, readFrom } from "./barRecounted";
-import { RECOUNTED } from "./barWords";
+import { RECOUNTED, TYPE_AGAIN } from "./barWords";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
 import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
@@ -286,7 +286,8 @@ export type Action =
       project: Project;
       importReport?: ImportReport | null;
     }
-  | { type: "updateProject"; update: (project: Project) => Project }
+  /** `saysLength`: the change says how long a bar is (`setBarLength`, a Fit). Any other change of its length leaves it to be said. */
+  | { type: "updateProject"; update: (project: Project) => Project; saysLength?: boolean }
   | { type: "updateStep"; id: string; update: (step: Step) => Step }
   | { type: "setTools"; tools: Tool[]; lists?: ToolLists }
   | { type: "setMachine"; machine: Machine }
@@ -369,6 +370,7 @@ export type Action =
       select?: number[];
       selectParts?: number[];
       layer?: number;
+      saysLength?: boolean;
     }
   | { type: "setActiveLayer"; id: number }
   | { type: "undoDrawing" }
@@ -497,13 +499,19 @@ export function reducer(state: AppState, action: Action): AppState {
 
 /**
  * The one place a bar on the 4th axis is kept readable, whatever changed the project (`axisKept`): a round bar's page follows its
- * diameter, and a change that would leave a project the core refuses is not made, and said. Not on loading or opening a project.
+ * diameter, and a change that would leave a project the core refuses is not made, and said. A length changed by a change that says
+ * none is to be said again (`lengthAsked`); an undo or redo has its own rule. Not on loading or opening a project.
  */
 function withAxisKept(before: AppState, next: AppState, action: Action): AppState {
   if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
-  const kept = axisKept(before.project, next.project);
+  const says = action.type === "undoDrawing" || action.type === "redoDrawing" || ((action.type === "editDrawing" || action.type === "updateProject") && action.saysLength);
+  const asked = says ? next.project : lengthAsked(before.project, next.project);
+  const kept = axisKept(before.project, asked);
   if ("refused" in kept) return { ...before, notice: { kind: "error", text: kept.refused } };
-  return kept.project === next.project ? next : { ...next, project: kept.project };
+  if (kept.project === next.project) return next;
+  // Said where a length that had been said is one no more, and the change says nothing of its own.
+  const again = asked !== next.project && !before.project.base.lengthNotSaid && next.notice === before.notice;
+  return { ...next, project: kept.project, ...(again ? { notice: { kind: "info" as const, text: TYPE_AGAIN, untilUndo: true } } : {}) };
 }
 
 /**

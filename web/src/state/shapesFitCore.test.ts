@@ -83,6 +83,8 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
     if ("refused" in made) throw new Error(made.refused);
     a.send({
       type: "editDrawing",
+      // As the button dispatches it (`useFit`).
+      saysLength: true,
       update: (p) => {
         const again = fitStock(p, margin);
         return "project" in again ? again.project : p;

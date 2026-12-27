@@ -76,6 +76,19 @@ function roundPage(project: Project): Project {
 }
 
 /**
+ * A change that says no length, held to it: where the project was a bar and is one, and its length is not what it was, the length is
+ * to be said again. A length is measured with a rule, and with a second chuck it is what keeps the bit off that chuck's jaws: a
+ * drawing replaced, a stock made larger or a drawing scaled never makes a page's width a measured length. The changes that do say one
+ * (`setBarLength`, a Fit, an undo or redo, opening a project) do not come this way.
+ */
+export function lengthAsked(before: Project, after: Project): Project {
+  if (!onAxis(before) || !onAxis(after) || after.base.lengthNotSaid) return after;
+  const [was, now] = [barLength(before), barLength(after)];
+  if (now === null || (was !== null && Math.abs(now - was) <= SAME)) return after;
+  return { ...after, base: { ...after.base, lengthNotSaid: true } };
+}
+
+/**
  * A change of a project, as the store keeps it on the axis: a round bar's page follows its diameter, and a change that would leave a
  * project the core refuses to read is refused. A project that was so already is let through, so that it can be mended.
  */

@@ -27,6 +27,7 @@ export function useFit(): [FitSaid | null, (margin: number) => void] {
     setSaid(made.said === null ? null : { line: made.said, refused: false, of: fitStockOf(made.project) });
     dispatch({
       type: "editDrawing",
+      saysLength: true,
       update: (p) => {
         const again = fitStock(p, margin);
         return "project" in again ? again.project : p;

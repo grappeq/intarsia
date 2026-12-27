@@ -11,6 +11,8 @@ import { bringModel, inOrder, isDrawingName, isModelName } from "../model/bring"
 import { bringingTo, lookAgain } from "../model/live";
 import { replaceWords, shapeCountOf } from "../model/features";
 import { addStarter, mergeLists, mergeTools, newId } from "./model";
+import { lengthAsked } from "./axis";
+import { TYPE_AGAIN } from "./barWords";
 import { message, useApp, useDispatch } from "./store";
 import type { InFile } from "../util/files";
 import { tasks } from "./tasks";
@@ -36,6 +38,8 @@ export function useFileActions() {
    */
   async function importDrawings(files: TextFile[], replace = false, gap?: number) {
     let had = project.design !== null;
+    // Whether a drawing that takes this one's place leaves a bar's length to be said again.
+    let typeAgain = "";
     let shapes = 0;
     const read: string[] = [];
     const failed: string[] = [];
@@ -73,6 +77,7 @@ export function useFileActions() {
           failed.push(`No shapes or lines were found in ${file.name}.`);
           continue;
         }
+        if (replace && read.length === 0 && !project.base.lengthNotSaid && lengthAsked(project, { ...project, design }).base.lengthNotSaid) typeAgain = ` ${TYPE_AGAIN}`;
         dispatch({ type: "addDrawing", design, replace: replace && read.length === 0 });
         shapes += shapeCountOf(design);
         read.push(file.name);
@@ -96,7 +101,7 @@ export function useFileActions() {
       info(
         added
           ? `Added ${count} from ${read.join(", ")} to the stock. They are selected: press M to drag them to where they belong, then press Done.`
-          : `Imported ${count} from ${read.join(", ")}.${replace && project.steps.length > 0 ? " What was made from the previous drawing was removed." : ""}${
+          : `Imported ${count} from ${read.join(", ")}.${replace && project.steps.length > 0 ? " What was made from the previous drawing was removed." : ""}${typeAgain}${
               read.length > 1 ? " Arrange the shapes on the stock, then press Done." : ""
             }`,
       );

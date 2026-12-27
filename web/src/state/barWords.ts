@@ -34,5 +34,8 @@ export function lengthLine(project: Project): string | null {
   return `${lengthName(project)}: ${fmt(design.width * design.scale)} mm`;
 }
 
+/** Said where a change that says no length changed the bar's (`lengthAsked`). */
+export const TYPE_AGAIN = "Type the bar's length again.";
+
 /** Said once as a project from before version 32 with a bar in it opens. */
 export const RECOUNTED = "The bar's length is now counted between the jaws.";

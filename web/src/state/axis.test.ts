@@ -219,7 +219,8 @@ describe("the store on the axis", () => {
   it("keeps the far end through undo and redo of the drawing", () => {
     const machine = { ...DEFAULT_MACHINE, axis: { farEnd: "chuck" as const } };
     const state = open(ok(setBarLength(ok(holdOn({ ...board(), machine }, "axis")), 150)));
-    const moved = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 160 } }) });
+    // Typed, as the field dispatches it: a change of the length that says none would leave it to be said.
+    const moved = reducer(state, { type: "editDrawing", saysLength: true, update: (p) => ok(setBarLength(p, 160)) });
     expect(moved.project.base.farEnd).toBe("chuck");
     const undone = reducer(moved, { type: "undoDrawing" });
     expect(undone.project.design!.width).toBe(150);
@@ -231,7 +232,7 @@ describe("the store on the axis", () => {
 
   it("never makes a page's width a measured length by undoing the one typed, and redo brings the typed one back", () => {
     const state = open(bar());
-    const typed = reducer(state, { type: "editDrawing", update: (p) => ok(setBarLength(p, 150)) });
+    const typed = reducer(state, { type: "editDrawing", saysLength: true, update: (p) => ok(setBarLength(p, 150)) });
     expect([typed.project.design!.width, typed.project.base.lengthNotSaid]).toEqual([150, undefined]);
     const undone = reducer(typed, { type: "undoDrawing" });
     expect([undone.project.design!.width, undone.project.base.lengthNotSaid]).toEqual([185, true]);
@@ -244,7 +245,7 @@ describe("the store on the axis", () => {
     // Said with the far end free, then held in the second chuck and typed again.
     const free = ok(setBarLength(ok(holdOn(board(), "axis")), 150));
     const state = open({ ...free, machine });
-    const typed = reducer(state, { type: "editDrawing", update: (p) => ok(setBarLength(p, 140)) });
+    const typed = reducer(state, { type: "editDrawing", saysLength: true, update: (p) => ok(setBarLength(p, 140)) });
     expect(typed.project.base.farEnd).toBe("chuck");
     const undone = reducer(typed, { type: "undoDrawing" });
     expect([undone.project.design!.width, undone.project.base.lengthNotSaid]).toEqual([150, true]);
