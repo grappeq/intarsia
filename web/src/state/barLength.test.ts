@@ -80,12 +80,12 @@ describe("the one length in both panels", () => {
     expect(lengthLine(newProject())).toBeNull();
   });
 
-  it("is asked again where a second chuck comes or goes, and stays between a tailstock and a free end", () => {
+  it("is asked again where a second chuck comes or goes, where a free end is put on the tailstock, and stays from the tailstock to a free end", () => {
     const tail = bar("tailstock");
-    for (const held of [false, true]) {
-      const made = ok(setFarEnd(held ? ok(setFarEnd(tail, false)) : tail, held));
-      expect([made.base.lengthNotSaid, barLength(made)]).toEqual([undefined, 100]);
-    }
+    const free = ok(setFarEnd(tail, false));
+    expect([free.base.lengthNotSaid, barLength(free)]).toEqual([undefined, 100]);
+    const back = ok(setFarEnd(free, true));
+    expect([back.base.lengthNotSaid, barLength(back)]).toEqual([true, 100]);
     const machine = (p: Project, far: Far): Project => ({ ...p, machine: { ...p.machine, axis: { farEnd: far } } });
     const came = ok(setFarEnd(machine(tail, "chuck"), true));
     expect([came.base.farEnd, came.base.lengthNotSaid, barLength(came)]).toEqual(["chuck", true, 100]);

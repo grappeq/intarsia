@@ -181,15 +181,16 @@ export function setBarLength(project: Project, value: number | undefined): AxisR
 
 /**
  * Puts the bar's far end on what the machine has there, its tailstock or a second chuck, or leaves it free. Where a second chuck comes
- * or goes the length is to be said again, having been measured to something else; between a tailstock and a free end it stays.
+ * or goes the length is to be said again, having been measured to something else, and also where a free end is put on the tailstock: the
+ * jaws may have been turned round while it was free, which marks nothing then. From the tailstock to a free end it stays.
  */
 export function setFarEnd(project: Project, held: boolean): AxisResult {
   if (!onAxis(project)) return { refused: ON_BED };
   const { farEnd: was, ...base } = project.base;
   const farEnd = held ? (farEndOf(project.machine.axis) === "chuck" ? "chuck" : "tailstock") : undefined;
   if (farEnd === was) return { project };
-  const measured = (was === "chuck") !== (farEnd === "chuck");
-  return axisKept(project, { ...project, base: { ...base, ...(farEnd ? { farEnd } : {}), ...(measured ? { lengthNotSaid: true } : {}) } });
+  const again = farEnd !== undefined || was === "chuck";
+  return axisKept(project, { ...project, base: { ...base, ...(farEnd ? { farEnd } : {}), ...(again ? { lengthNotSaid: true } : {}) } });
 }
 
 /**
@@ -216,11 +217,10 @@ export const newSetUp = (before: Project, after: Project): boolean =>
   setUpKey(before) !== setUpKey(after) || ((before.base.heldOn ?? "tip") !== (after.base.heldOn ?? "tip") && (faceCounts(before) || faceCounts(after)));
 
 /**
- * What a set-up of the bar is told by: whether it is on the axis, and whether a second chuck is there, said of the bar or had by the
- * machine. A set-up ends as this changes, and stays ended when it changes back: the store counts them.
+ * What a set-up of the bar is told by: whether it is on the axis, what its far end is on, and whether the machine has a second chuck. A set-up ends as this changes, and stays ended when it changes back: the store counts them.
  */
 export const setUpKey = (project: Project): string =>
-  [onAxis(project), project.base.farEnd === "chuck", farEndOf(project.machine?.axis) === "chuck"].join();
+  [onAxis(project), project.base.farEnd ?? "free", farEndOf(project.machine?.axis) === "chuck"].join();
 
 /**
  * A bar's base after an undo or redo brought `then`'s drawing back to `now`. Where that changes the length, it is said only if `then`

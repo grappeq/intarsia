@@ -1889,9 +1889,9 @@ measured with a rule and named by what holds the far end: **Between the jaws** w
 chuck, **Jaws to tailstock**, or **Out of the jaws** to a free end. Nothing counts what the jaws
 hold, and X 0 is at the first jaws' tips. It is the same field beside the drawing while it is
 edited. A board just put on the axis has it empty, and no step cuts until it is typed; it is asked
-for again after a drawing is replaced or scaled, or the stock made larger, and where a second chuck
-comes or goes. An undo or redo gives a length back as typed only if it was typed in the same set-up:
-a set-up ends when the bar goes on or off the axis, or a second chuck comes or goes. With the far end held, by a second chuck or a tailstock, the jaws turned round ask for the length again too and end the set-up: the bar goes further into them one way than the other. **Fit stock to
+for again after a drawing is replaced or scaled, or the stock made larger, where a second chuck
+comes or goes, and where a free end is put on the tailstock. An undo or redo gives a length back as typed only if it was typed in the same set-up:
+a set-up ends when the bar goes on or off the axis, or what its far end is on changes. With the far end held, by a second chuck or a tailstock, the jaws turned round ask for the length again too and end the set-up: the bar goes further into them one way than the other. **Fit stock to
 shapes** leaves at a jaw or the tailstock the margin or what the widest bit needs there, whichever is
 more. It may shorten a typed length; where the shapes need more, or none is typed, it says how much
 they need and the length is to be typed. **Free end** is **On the tailstock** or

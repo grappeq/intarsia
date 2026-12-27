@@ -113,6 +113,13 @@ describe("the jaws turned round", () => {
     expect(ok(setFace(turned, "tip")).base.lengthNotSaid).toBeUndefined();
   });
 
+  it("while the far end is free, has the length asked for once the bar goes on a tailstock, and no undo brings it back as said", () => {
+    const start = run(open({ ...bar("tailstock"), base: { ...bar("tailstock").base, heldOn: "outer" } }), typed(163), edit((p) => setFarEnd(p, false)), typed(171.9));
+    const held = run(start, edit((p) => setFace(p, "tip")), edit((p) => setFarEnd(p, true)));
+    expect(said(held)).toEqual([171.9, true]);
+    expect(said(run(held, undo))[1]).toBe(true);
+  });
+
   it("changes nothing where the face is the one it has", () => {
     const made = bar();
     expect(ok(setFace(made, "tip"))).toBe(made);
