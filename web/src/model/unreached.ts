@@ -13,9 +13,9 @@ const KEPT = 64;
 /** Whether a turn over that counts stands in the list, as a text part of the key: which steps are turns, with which moves, and suppressed or not. */
 const turnsOf = (project: Project): string => project.steps.filter((step) => isTurn(step.task)).map((step) => `${step.id}${step.task.type === "turn" ? movesKey(step.task) : ""}${step.suppressed ? "!" : ""}`).join(",");
 
-/** The lathe profiles that turn the part, as a text part of the key: from where to where along it each goes. Those suppressed turn nothing. */
+/** The lathe profiles that turn the part, as a text part of the key: from where to where along it each goes, or which faces. Those suppressed turn nothing. */
 const profilesOf = (project: Project, model: PlacedModel): string =>
-  project.base.held !== "axis" ? "" : project.steps.flatMap((step) => (step.task?.type === "lathe" && !step.suppressed && step.task.model === model.id ? [`${step.task.from ?? ""}-${step.task.to ?? ""}`] : [])).join(",");
+  project.base.held !== "axis" ? "" : project.steps.flatMap((step) => (step.task?.type === "lathe" && !step.suppressed && step.task.model === model.id ? [step.task.faces ? JSON.stringify(step.task.faces.picked) : `${step.task.from ?? ""}-${step.task.to ?? ""}`] : [])).join(",");
 
 /**
  * What the answer depends on, as a text: the part as it is placed, the material's size, the list's turns and what of the part is turned. Where the drawing
