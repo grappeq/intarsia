@@ -21,11 +21,11 @@ use crate::turn::tests::contour;
 use crate::turn::tests::flat::{bar_with, flat_placed, BAR, BOX, HOLE};
 use crate::turn::Face;
 
-const LONG: f64 = BAR[0];
+pub(super) const LONG: f64 = BAR[0];
 
 /// The box of `flat` from `at` along the bar, its top leaning by `leans`, with the bits
 /// that reach down to it.
-fn boxed(at: f64, leans: f64) -> (Project, Vec<Triangle>) {
+pub(super) fn boxed(at: f64, leans: f64) -> (Project, Vec<Triangle>) {
     let way = Way { degrees: leans, at: [at, 12.0], lift: 6.0, ..PLAIN };
     let mut p = held_from(way, BAR, &[Face::Top], &[]);
     let mut mill = crate::build::tests::thread_project(None, Default::default()).tools.pop().unwrap();
@@ -48,7 +48,7 @@ fn at_hand(p: &Project, part: &[Triangle]) -> Parts {
 }
 
 /// The last step of `p` built with `part` at hand.
-fn made(p: &Project, part: &[Triangle]) -> Result<Built, Vec<String>> {
+pub(super) fn made(p: &Project, part: &[Triangle]) -> Result<Built, Vec<String>> {
     build_given(p, &p.steps.last().unwrap().id, Part::Pocket, None, None, &at_hand(p, part))
 }
 
@@ -116,7 +116,7 @@ fn the_open_areas_of_an_outline() {
     refused_past_the_tips(0.0, PAST, PAST, "t-endmill", "3.59", &clearing);
 }
 
-fn down(shapes: Vec<u32>) -> Step {
+pub(super) fn down(shapes: Vec<u32>) -> Step {
     let mut down = tied(pocket("it", shapes[0], 1.0));
     down.region_ids = shapes;
     down.from_model.as_mut().unwrap().to_model = Some(ToModel { allowance: 0.0, start: 0.0, deepest: None });

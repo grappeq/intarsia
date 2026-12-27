@@ -41,9 +41,10 @@ export function clearancesAsk(project: Project, tool: Tool | null | undefined, a
 
 /**
  * A text that changes when the answer may. The core reads more here than for a reach: the finishing allowance, which steps part off
- * with the bit, the steps a bar refuses. So it is all of the project but the drawing's shapes and parts.
+ * with the bit, the steps a bar refuses. So it is all of the project but the drawing's shapes and parts, of which only the outlines of
+ * parts say something: which has an area open to the waste, where a pocket runs out round the part.
  */
 export function clearancesKey(project: Project, ask: ClearancesAsk): string {
   const { design, ...rest } = project;
-  return JSON.stringify([rest, design ? [design.width, design.height, design.scale] : null, ask]);
+  return JSON.stringify([rest, design ? [design.width, design.height, design.scale, design.regions.filter((r) => r.feature?.kind === "outline").map((r) => [r.id, !!r.feature!.areas?.some((area) => area.open)])] : null, ask]);
 }

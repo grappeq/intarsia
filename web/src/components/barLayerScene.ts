@@ -113,7 +113,7 @@ function levelUnderTop(section: Extract<Section, { round: false }>, below: numbe
 }
 
 /** What the bit does not reach: the core of a round bar, a level under the top of a rectangular one. Seen where the bar is see-through. */
-function deepMesh(deep: NonNullable<BarLayer["deep"]>, section: Section): THREE.Mesh | null {
+function deepMesh(deep: BarLayer["deep"][number], section: Section): THREE.Mesh | null {
   const map = hatchTexture();
   const material = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.55, depthWrite: false, side: section.round ? THREE.FrontSide : THREE.DoubleSide });
   const length = deep.to - deep.from;
@@ -149,8 +149,10 @@ export function buildBarLayer(layer: BarLayer, section: Section): THREE.Group {
   for (const stretch of layer.never) put(sleeve(stretch.from, stretch.to, section, skin), "never");
   for (const one of layer.rings) put(ring(one.x, section, one.kind === "fit" ? CLEAR_COLOURS.fit : CLEAR_COLOURS.never), `ring-${one.kind}`);
   if (layer.lines) for (const line of linesAlong(layer.lines.from, layer.lines.to, section)) put(line, "line");
-  const deep = layer.deep && deepMesh(layer.deep, section);
-  if (deep) put(deep, "deep");
+  for (const one of layer.deep) {
+    const deep = deepMesh(one, section);
+    if (deep) put(deep, "deep");
+  }
   return group;
 }
 

@@ -75,7 +75,7 @@ export function useClearances(project: Project, axis: AxisView | null, lie: stri
   const layer: BarLayer | null = said?.clear
     ? barLayer(said.clear, !!tool, upShown || project.base.bar === "round")
     : said?.error
-      ? { never: [], rings: [], lines: null, deep: null, labels: [], legend: [], line: said.error }
+      ? { never: [], rings: [], lines: null, deep: [], labels: [], legend: [], line: said.error }
       : null;
 
   const first = { depth: project.design ? project.design.height * project.design.scale : 0, thickness: project.base.thickness };
@@ -99,7 +99,7 @@ export function useClearances(project: Project, axis: AxisView | null, lie: stri
           words.replaceChildren();
           tags = [];
           const data = JSON.parse(now.current) as { layer: BarLayer; section: Section } | null;
-          through?.(!!data?.layer.deep);
+          through?.(!!data?.layer.deep.length);
           if (!data) return;
           into.add(buildBarLayer(data.layer, data.section));
           tags = data.layer.labels.map(({ x, side, text, kind }) => {

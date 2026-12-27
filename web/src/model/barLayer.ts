@@ -29,8 +29,8 @@ export interface BarLayer {
   rings: { x: number; kind: "fit" | "every" }[];
   /** The lines along the bar between the rings of where a part fits. */
   lines: AlongBar | null;
-  /** Where the bit does not reach the middle: the stretch it cuts, and how deep it cuts there from the top of the bar. */
-  deep: (AlongBar & { cuts: number }) | null;
+  /** Where the bit does not reach the middle: each stretch it cuts, and how deep it cuts there from the top of the bar. */
+  deep: (AlongBar & { cuts: number })[];
   /** The few words on the picture, each at an x, above the bar (1) or below it (-1). */
   labels: { x: number; side: 1 | -1; text: string; kind: LegendKind }[];
   legend: LegendKind[];
@@ -45,7 +45,7 @@ const said = (v: number): string => String(+v.toFixed(3));
 
 /** The layer of an answer. `hasTool`: a bit was asked for. `upShown`: the depth is of the side that is up in the view. */
 export function barLayer(clear: BarClearances, hasTool: boolean, upShown = true): BarLayer {
-  const layer: BarLayer = { never: [], rings: [], lines: null, deep: null, labels: [], legend: [], line: clear.refused ?? clear.noPart ?? (hasTool ? null : NO_BIT) };
+  const layer: BarLayer = { never: [], rings: [], lines: null, deep: [], labels: [], legend: [], line: clear.refused ?? clear.noPart ?? (hasTool ? null : NO_BIT) };
   const length = clear.length;
   if (length === null) return layer;
   // Nothing is in the way at a free end: no ring stands there.
@@ -58,24 +58,19 @@ export function barLayer(clear: BarClearances, hasTool: boolean, upShown = true)
   }
   layer.never = clear.neverCut;
   const near = clear.neverCut.find((s) => s.from <= 0);
-  const far = clear.neverCut.find((s) => s.from > 0);
   if (near) layer.labels.push({ x: near.to, side: -1, text: said(near.to), kind: "never" });
   if (clear.part) {
     layer.rings = rings(clear.part, "fit");
     layer.lines = clear.part;
     layer.labels.push({ x: (clear.part.from + clear.part.to) / 2, side: 1, text: `a part fits: ${said(clear.part.from)} to ${said(clear.part.to)} mm`, kind: "fit" });
   }
-  const depth = clear.depth;
   // Cut down to the axis, the bit reaches all there is to reach.
-  if (upShown && depth && depth.boundBy !== "axis" && depth.cuts > 0) {
-    const [from, to] = [near ? near.to : 0, far ? far.from : length];
-    if (to > from) {
-      layer.deep = { from, to, cuts: depth.cuts };
-      layer.labels.push({ x: from + (to - from) * 0.62, side: -1, text: `to ${said(depth.cuts)} deep`, kind: "deep" });
-    }
-  }
+  if (upShown) layer.deep = clear.depths.filter((one) => one.boundBy !== "axis" && one.cuts > 0).map(({ from, to, cuts }) => ({ from, to, cuts }));
+  // Said once, for the longest.
+  const longest = layer.deep.reduce<(typeof layer.deep)[number] | null>((most, one) => (most && most.to - most.from >= one.to - one.from ? most : one), null);
+  if (longest) layer.labels.push({ x: longest.from + (longest.to - longest.from) * 0.62, side: -1, text: `to ${said(longest.cuts)} deep`, kind: "deep" });
   if (layer.never.length > 0) layer.legend.push("never");
   if (layer.lines) layer.legend.push("fit");
-  if (layer.deep) layer.legend.push("deep");
+  if (layer.deep.length > 0) layer.legend.push("deep");
   return layer;
 }

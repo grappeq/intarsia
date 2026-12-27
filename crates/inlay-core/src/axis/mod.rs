@@ -86,7 +86,7 @@ pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
 pub use before_defaults::measured_defaults;
 pub use between_the_jaws::between_the_jaws;
-pub use clearances::{clearances, Along, Clearances, Depth};
+pub use clearances::{clearances, Along, Clearances, DeepAlong, Depth};
 pub(crate) use crown::crown_said;
 pub use crown::FROM_THE_CROWN;
 pub use directions::MANY_DIRECTIONS;

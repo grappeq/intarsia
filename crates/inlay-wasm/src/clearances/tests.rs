@@ -34,7 +34,8 @@ fn the_clearances_of_a_bit_reach_the_page() {
         "neverCut": [{ "from": 0.0, "to": 7.0 }, { "from": 143.0, "to": 150.0 }],
         "part": { "from": 13.1, "to": 136.9 },
         "noPart": null,
-        "depth": { "cuts": 7.5, "boundBy": "cuttingLength" }
+        "depth": { "cuts": 7.5, "boundBy": "cuttingLength" },
+        "depths": [{ "from": 7.0, "to": 143.0, "cuts": 7.5, "boundBy": "cuttingLength" }]
     });
     let project = bar();
     assert_eq!(asked(&project, json!({ "tool": "t-endmill" })), want);
@@ -52,7 +53,7 @@ fn the_clearances_of_a_bit_reach_the_page() {
 fn with_no_bit_the_ring_of_every_bit_reaches_the_page() {
     let mut project = bar();
     let of = |project: &Value| asked(project, json!({}));
-    let mut want = json!({ "refused": null, "length": 150.0, "farEnd": "chuck", "middle": { "from": 10.0, "to": 140.0 }, "neverCut": [], "part": null, "noPart": null, "depth": null });
+    let mut want = json!({ "refused": null, "length": 150.0, "farEnd": "chuck", "middle": { "from": 10.0, "to": 140.0 }, "neverCut": [], "part": null, "noPart": null, "depth": null, "depths": [] });
     assert_eq!(of(&project), want);
     assert_eq!(asked(&project, json!({ "tool": null })), want);
     project["base"]["lengthNotSaid"] = json!(true);

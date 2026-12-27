@@ -63,3 +63,26 @@
 .dim-label.bar-clear-label.fit {
   border-color: #0ea38a;
 }
+@media (max-width: 800px) {
+  /* Too little room to lie over the view: under it, and the page scrolls, as with the side view. */
+  .stage:has(.parts-3d-foot) {
+    flex: 0 0 auto;
+    min-height: 80vh;
+  }
+  .canvas-wrap:has(> .parts-3d-foot) {
+    flex-direction: column;
+  }
+  /* The flat drawing lay under the view, which is no longer over it. */
+  .canvas-wrap:has(> .parts-3d-foot) > .canvas {
+    display: none;
+  }
+  .canvas-wrap:has(> .parts-3d-foot) > .parts-3d {
+    position: relative;
+    flex: 1;
+    min-height: 260px;
+  }
+  .canvas-wrap > .parts-3d-foot {
+    position: static;
+    padding-top: 6px;
+  }
+}

@@ -15,7 +15,7 @@ const shown = (more: Partial<Clearances> = {}): Clearances => ({
   tool: "a",
   tools: [{ id: "a", name: "Six" }],
   choose: () => undefined,
-  layer: { never: [], rings: [], lines: null, deep: null, labels: [], legend: ["never", "fit", "deep"], line: "Why not." },
+  layer: { never: [], rings: [], lines: null, deep: [], labels: [], legend: ["never", "fit", "deep"], line: "Why not." },
   hang: () => ({ place: () => undefined, remove: () => undefined }),
   ...more,
 });

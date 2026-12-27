@@ -6,30 +6,47 @@ import { axisKept, barLength, SAME } from "./axis";
 import { COLLET_DEFAULT } from "./axisScreen";
 import { heldBy, inTwoChucks, lengthName } from "./barWords";
 import { AXIS_DEFAULTS } from "./machineAxis";
-import { fmt } from "./model";
+import { MARGIN } from "../model/tie";
+import { fmt, stepToolIds } from "./model";
 
 /**
- * How near a jaw or a tailstock a part's end can be for the project's widest bit to cut round it, mm: the tool's middle stays half the
- * wider of the collet and the bit, and what is kept off, from there, and the bit reaches half itself further. The first passes of a
- * contour stay off the part by the finishing allowance besides. With no bit, what every bit needs.
+ * How near a jaw or a tailstock a part's low and high end can be for each bit of the project, mm: the tool's middle stays half the wider
+ * of the collet and the bit, and what is kept off, from there, and beside the part it is to have the most that a step cuts there with
+ * it, as the core counts it (`clearancesOnBar`): its width and the finishing allowance of the project or of a contour, what a pocket
+ * on a part's outline clears round the part, and at the low end the slot of a parting off. With no bit, what every bit needs.
  */
-export function endRoom(project: Project): number {
+export function endRoom(project: Project): [low: number, high: number] {
   const collet = project.machine.holderDiameter ?? COLLET_DEFAULT.holderDiameter;
   const clearance = project.machine.axis?.clearance ?? AXIS_DEFAULTS.clearance;
-  const cut = (bit: number) => Math.max(collet, bit) / 2 + clearance + bit / 2 + project.setup.finishAllowance;
-  return Math.max(collet / 2 + clearance, ...project.tools.map((tool) => cut(tool.diameter)));
+  const outlines = new Set(project.design?.regions.filter((r) => r.feature?.kind === "outline").map((r) => r.id));
+  const open = new Set(project.design?.regions.filter((r) => outlines.has(r.id) && r.feature!.areas?.some((area) => area.open)).map((r) => r.id));
+  const rooms = project.tools.map(({ id, diameter }) => {
+    const middle = Math.max(collet, diameter) / 2 + clearance;
+    let round = diameter + project.setup.finishAllowance;
+    let slot = 0;
+    for (const { task, regionIds, setup } of project.steps.filter((step) => stepToolIds(step).includes(id))) {
+      if (task.type === "contour" && setup) round = Math.max(round, diameter + setup.finishAllowance);
+      if (task.type === "pocket" && task.fromModel && regionIds.some((r) => (task.fromModel!.toModel ? outlines : open).has(r))) round = Math.max(round, task.fromModel.margin ?? MARGIN);
+      if (task.type === "part_off") slot = SLOT * diameter;
+    }
+    return [Math.max(round, slot), round].map((beside) => middle - diameter / 2 + beside);
+  });
+  return [0, 1].map((end) => Math.max(collet / 2 + clearance, ...rooms.map((room) => room[end]))) as [number, number];
 }
+
+/** How wide the slot of a parting off is, in widths of its mill, as in the core (`part_off.rs`). */
+const SLOT = 1.25;
 
 /**
  * `design` of `project` trimmed to `margin` mm round what is on it. On a bar, at a jaw or a tailstock it leaves `margin` or what the
- * widest bit needs there, whichever is more, and the margin alone at a free end; a round bar is fitted along its length only.
+ * bits need there, whichever is more, and the margin alone at a free end; a round bar is fitted along its length only.
  */
 export function fitDesign(project: Project, design: Design, margin: number): Design {
   const units = margin / design.scale;
   if (project.base.held !== "axis") return trimBoard(design, units);
-  const held = Math.max(margin, endRoom(project)) / design.scale;
-  const near = held;
-  const far = inTwoChucks(project) || heldBy(project) !== "none" ? held : units;
+  const [low, high] = endRoom(project).map((room) => Math.max(margin, room) / design.scale);
+  const near = low;
+  const far = inTwoChucks(project) || heldBy(project) !== "none" ? high : units;
   // A mirrored drawing's shapes count from the far end; its parts do not, and then both ends get the wider.
   const [left, right] = !design.mirror ? [near, far] : design.models?.length ? [Math.max(near, far), Math.max(near, far)] : [far, near];
   return trimBoard(design, units, { left, right, keepY: project.base.bar === "round" });

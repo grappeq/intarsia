@@ -23,7 +23,7 @@ struct Asked {
 
 /// Where a bit never cuts along the project's bar and where a part fits, as
 /// `BarClearances` JSON, null on the bed and with no drawing: `{ refused, length,
-/// farEnd, middle, neverCut, part, noPart, depth }`. Lengths are mm, and places are
+/// farEnd, middle, neverCut, part, noPart, depth, depths }`. Lengths are mm, and places are
 /// `{ from, to }` along the bar from the first chuck's jaws' tips.
 ///
 /// `ask_json` is `{ tool?, stickOut?, angle?, safeHeight?, pass? }`, each as
@@ -33,12 +33,14 @@ struct Asked {
 /// holds for every one: no bit's middle comes nearer what holds the bar.
 /// `neverCut` is the stretches the bit's edge never reaches, one at each held end,
 /// or all of the bar where the bit has no place on it. `part` is where a part whose
-/// ends are cut round fits, with the bit's width and the project's finishing allowance free
-/// beside each end, and at the low one the slot of a step that parts off with it; null with no bit
+/// ends are cut round fits, with free beside each end the most that a step of the project
+/// cuts there with the bit: its width and the finishing allowance, what a pocket on a part's
+/// outline clears round the part, and at the low end the slot of a parting off; null with no bit
 /// and where none does, `noPart` being then the line that says why. `depth` is
 /// `{ cuts, boundBy }`, the least the bit cuts anywhere its middle may be, as
 /// `reachOnBar` gives it for each stretch: 0 where the housing or the collet keeps it off
 /// the bar somewhere. It is null with no bit, and where the bit has no place.
+/// `depths` is the same for each stretch the bit's edge reaches, `{ from, to, cuts, boundBy }`.
 ///
 /// `farEnd` is `tailstock`, `chuck` or `none`. A free end has nothing in the way:
 /// nothing is never cut there, and `middle` and `part` end with the bar.

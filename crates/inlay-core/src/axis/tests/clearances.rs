@@ -5,6 +5,7 @@
 use super::reach_scene::{bar_of, cut, not_said_held, step_says, Far, Lies};
 use super::round::round_bar;
 use super::*;
+use crate::axis::clearances::DeepAlong;
 use crate::axis::near_an_end::too_near_an_end;
 use crate::build::{build, Part};
 use crate::timeline::tests::stock_after;
@@ -248,6 +249,16 @@ fn the_depth_is_the_least_the_steps_are_cut_to() {
             assert_eq!(depth.cuts, least, "{what}");
             let far_end = if far == Far::Free { middle.to - 5.0 } else { middle.to };
             let says = |deep: f64| [[middle.from, middle.from + 1.3], [far_end - 1.3, far_end]].map(|way| step_says(&cut(&p, lies, way, deep)));
+            // Stretch by stretch: from where nothing is cut to where nothing is, with no gap,
+            // and in the middle of each a cut as deep as is said is taken.
+            let (first, last) = (got.depths[0].along, got.depths.last().unwrap().along);
+            let held = |end: f64| got.never_cut.iter().any(|never| (never.from - end).abs() < 0.002 || (never.to - end).abs() < 0.002);
+            assert!(held(first.from) && (held(last.to) || far == Far::Free && last.to == got.length.unwrap()), "{what}");
+            assert!(got.depths.windows(2).all(|two| two[0].along.to == two[1].along.from && two[0].depth != two[1].depth), "{what}");
+            for DeepAlong { along, depth } in got.depths.iter().filter(|one| one.along.to - one.along.from > 12.0 && one.depth.cuts > 0.1) {
+                let mid = (along.from + along.to) / 2.0;
+                assert_eq!(step_says(&cut(&p, lies, [mid - 0.65, mid + 0.65], depth.cuts - 0.05)), Vec::<String>::new(), "{what}");
+            }
             if depth.cuts > 0.1 {
                 assert_eq!(says(depth.cuts - 0.05).concat(), Vec::<String>::new(), "{what}");
                 assert!(got.part.is_some(), "{what}");

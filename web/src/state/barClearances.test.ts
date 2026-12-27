@@ -69,7 +69,10 @@ describe("the question for a bar's clearances", () => {
     expect(key(project("c", { setup: { safeHeight: 5, finishAllowance: 0.5 } }))).not.toBe(key(p));
     const parts = project("c", { steps: p.steps.map((s) => (s.id === "off" ? { ...s, task: { ...s.task, toolId: "a" } } : s)) });
     expect(key(parts)).not.toBe(key(p));
-    // The shapes of the drawing are not read.
+    // A pocket clears round a part where its outline has an area open to the waste.
+    const outline = (open: boolean) => project("c", { design: { ...p.design!, regions: [{ id: 1, outer: [], holes: [], feature: { kind: "outline", areas: [{ open }] } }] } } as never);
+    expect(key(outline(true))).not.toBe(key(outline(false)));
+    // The other shapes of the drawing are not read.
     expect(key(project("c", { design: { ...p.design!, regions: [{ id: 1, outer: [], holes: [] }] } }))).toBe(key(p));
   });
 });

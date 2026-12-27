@@ -19,7 +19,7 @@ vi.mock("../state/useMaterialHeld", () => ({ useMaterialHeld: () => undefined, u
 
 import { ArrangePanel } from "../components/ArrangePanel";
 import { BarSizes } from "../components/BarFields";
-import type { BarClearances, MaterialHeld, Project, Tool } from "../core/types";
+import type { BarClearances, MaterialHeld, Project, Step, Tool } from "../core/types";
 import { barLength, holdOn, setBarLength, setFarEnd, type AxisResult } from "./axis";
 import { endRoom, fitDesign, fitStock } from "./axisFit";
 import { isRecounted, readFrom, recountedFrom } from "./barRecounted";
@@ -110,10 +110,10 @@ describe("fit stock to shapes on a bar", () => {
   it("leaves what the widest bit needs at a jaw or a tailstock, the margin where that is more, and the margin alone at a free end", () => {
     const tools = [{ diameter: 3 } as Tool, BIT];
     // The default 16 mm collet: 8 to the tool's middle, 2 kept off, half the 6 mm bit, and what a contour leaves to finish, 0.1.
-    expect(endRoom(bar("chuck", { tools }))).toBe(13.1);
-    expect(endRoom(bar("chuck", { tools: [] }))).toBe(10);
+    expect(endRoom(bar("chuck", { tools }))).toEqual([13.1, 13.1]);
+    expect(endRoom(bar("chuck", { tools: [] }))).toEqual([10, 10]);
     const setup = { ...bar("chuck").setup, finishAllowance: 0 };
-    expect(endRoom(bar("chuck", { tools, setup }))).toBe(13);
+    expect(endRoom(bar("chuck", { tools, setup }))).toEqual([13, 13]);
     for (const far of ["chuck", "tailstock"] as const) {
       expect(fitted(bar(far, { tools, setup }), 5), far).toEqual([13, 13]);
       expect(fitted(bar(far, { tools }), 20), far).toEqual([20, 20]);
@@ -121,7 +121,7 @@ describe("fit stock to shapes on a bar", () => {
     expect(fitted(bar("none", { tools, setup }), 5)).toEqual([13, 5]);
     expect(fitted(bar("none", { tools }), 20)).toEqual([20, 20]);
     // A bit wider than the collet is what keeps the middle off.
-    expect(endRoom(bar("chuck", { tools: [{ diameter: 20 } as Tool], setup }))).toBe(22);
+    expect(endRoom(bar("chuck", { tools: [{ diameter: 20 } as Tool], setup }))).toEqual([22, 22]);
   });
 
   it("fits a round bar's length and never its diameter", () => {
@@ -165,17 +165,42 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
       const project = { ...bar("none", { tools: [] }), tools: [BIT] };
       const made = { ...project, machine: { ...project.machine, ...machine } };
       const said: MaterialHeld = JSON.parse(wasm.materialHeld(JSON.stringify({ ...made, tools: [] })));
-      expect(endRoom(made)).toBe(Math.max(said.collet!.diameter.value, 6) / 2 + said.module.clearance.value + 3 + made.setup.finishAllowance);
+      expect(endRoom(made)[0]).toBeCloseTo(Math.max(said.collet!.diameter.value, 6) / 2 + said.module.clearance.value + 3 + made.setup.finishAllowance, 9);
     }
   });
 
   it("leaves at a jaw just where the core's clearances say a part fits", () => {
     for (const [diameter, finishAllowance] of [[6, 0.1], [3.175, 0.25], [20, 0]]) {
       const made = bar("chuck", { tools: [{ id: "t", name: "Ø", kind: "flat_end", diameter, shankDiameter: diameter, flutes: 2, cutting: [] } as unknown as Tool] });
-      const project = { ...made, setup: { ...made.setup, finishAllowance } };
-      const said: BarClearances = JSON.parse(wasm.clearancesOnBar(JSON.stringify(project), JSON.stringify({ tool: "t" })));
-      expect(said.part!.from).toBeCloseTo(endRoom(project), 3);
-      expect(said.part!.to).toBeCloseTo(100 - endRoom(project), 3);
+      const plain = { ...made, setup: { ...made.setup, finishAllowance } };
+      const outline = (open: boolean) => ({ id: 0, outer: square(30, 10, 70, 20), holes: [], feature: { model: 1, key: "outline@1.00,2.00,3.00", kind: "outline", top: null, floor: 5, through: false, areas: [{ key: "area@1.00,2.00,3.00", floor: 5, open, outer: square(30, 10, 70, 20), holes: [] }] } });
+      const step = (task: object, own = {}) => ({ id: "s", name: "s", regionIds: [0], task, ...own }) as unknown as Step;
+      const pocket = (fromModel?: object) => step({ type: "pocket", depth: 1, clearingToolIds: ["t"], ...(fromModel ? { fromModel } : {}) });
+      const contour = (toolId: string, allowance: number) => step({ type: "contour", side: "outside", depth: 1, tabs: false, toolId }, { setup: { ...made.setup, finishAllowance: allowance } });
+      const partOff = step({ type: "part_off", model: 1, toolId: "t", neck: 0 }, { regionIds: [] });
+      const cases: [string, Step[], boolean, number, number][] = [
+        ["no step", [], false, 0, 0],
+        ["a contour's own allowance", [contour("t", 0.8)], false, 0.8 - finishAllowance, 0.8 - finishAllowance],
+        ["a contour of another bit", [contour("", 0.8)], false, 0, 0],
+        ["a parting off", [partOff], false, Math.max(0, diameter / 4 - finishAllowance), 0],
+        ["a pocket on an open outline", [pocket({ margin: 25 })], true, 25 - diameter - finishAllowance, 25 - diameter - finishAllowance],
+        ["its usual margin", [pocket({})], true, Math.max(0, 6 - diameter - finishAllowance), Math.max(0, 6 - diameter - finishAllowance)],
+        ["a pocket on a closed outline", [pocket({ margin: 25 })], false, 0, 0],
+        ["a pocket not from the part", [pocket()], true, 0, 0],
+      ];
+      const [near, far] = endRoom(plain);
+      for (const [what, steps, open, low, high] of cases) {
+        const project = { ...plain, steps, design: { ...plain.design!, regions: [outline(open)] } } as unknown as Project;
+        const said: BarClearances = JSON.parse(wasm.clearancesOnBar(JSON.stringify(project), JSON.stringify({ tool: "t" })));
+        const room = endRoom(project);
+        expect([room[0] - near, room[1] - far].map((v) => +v.toFixed(6)), what).toEqual([low, high].map((v) => +v.toFixed(6)));
+        // A bar too short for both ends fits no part.
+        if (room[0] + room[1] >= 100) expect(said.part, what).toBeNull();
+        else {
+          expect(Math.abs(said.part!.from - room[0]), what).toBeLessThan(0.0011);
+          expect(Math.abs(said.part!.to - (100 - room[1])), what).toBeLessThan(0.0011);
+        }
+      }
     }
   });
 

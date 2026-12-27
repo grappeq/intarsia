@@ -1900,8 +1900,9 @@ edited. A board just put on the axis has it empty, and no step cuts until it is 
 for again after a drawing is replaced or scaled, or the stock made larger, where a second chuck
 comes or goes, and where a free end is put on the tailstock. An undo or redo gives a length back as typed only if it was typed in the same set-up:
 a set-up ends when the bar goes on or off the axis, what its far end is on changes, or a second chuck comes or goes in the machine's settings. With the far end held, by a second chuck or a tailstock, the jaws turned round ask for the length again too and end the set-up: the bar goes further into them one way than the other. **Fit stock to
-shapes** leaves at a jaw or the tailstock the margin or what the widest bit needs there, whichever is
-more. It may shorten a typed length where something holds the far end; where the shapes need more,
+shapes** leaves at a jaw or the tailstock the margin or what the bits need there, whichever is
+more: room to cut round the part, with the finishing allowance, what a pocket on the outline of a
+part clears round it, and the slot of a parting off. It may shorten a typed length where something holds the far end; where the shapes need more,
 where the end is free, or where none is typed, it says how much they need and the length is to be
 typed. **Free end** is **On the tailstock** or
 **Free**, and its words follow what the machine has at the bar's far end: **Far end** is **In the

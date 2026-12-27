@@ -8,7 +8,8 @@
 //! radius: its edge cuts that much nearer an end than its middle goes, and a part
 //! it is to cut round the end of begins that much further off, and further by what
 //! the steps ask beside it ([`beside`]): the allowance the first passes of a
-//! contour leave for the finishing one, or the wider slot of a parting off.
+//! contour leave for the finishing one, how far round the part a pocket on its
+//! outline clears, or the wider slot of a parting off.
 //!
 //! It shows, and refuses nothing.
 
@@ -17,7 +18,7 @@ use serde::Serialize;
 use super::near_an_end::{any_off_the_ends, off_the_ends};
 use super::{reach, refused, said, BoundBy, FarEnd, ReachAsk, Tips};
 use crate::build::SLOT;
-use crate::project::{Project, Task};
+use crate::project::{FeatureKind, Project, Step, Task};
 use crate::tools::{Tool, ToolKind};
 
 /// The least a part is long, mm: a bar with less room for one is too short.
@@ -39,6 +40,15 @@ pub struct Depth {
     pub cuts: f64,
     /// What it ends at.
     pub bound_by: BoundBy,
+}
+
+/// How deep the bit cuts in a stretch of the bar, one of those its edge reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct DeepAlong {
+    #[serde(flatten)]
+    pub along: Along,
+    #[serde(flatten)]
+    pub depth: Depth,
 }
 
 /// See [`clearances`].
@@ -71,6 +81,9 @@ pub struct Clearances {
     pub no_part: Option<String>,
     /// None with no bit, and where it is not known or the bit has no place.
     pub depth: Option<Depth>,
+    /// The same stretch by stretch, one after the other from where the bit's edge first
+    /// reaches to where it last does. Empty where `depth` is None.
+    pub depths: Vec<DeepAlong>,
 }
 
 /// Whether a tool of `kind` cuts round the end of a part: what a contour or a
@@ -94,7 +107,7 @@ impl Along {
 /// that is up at that of `ask`.
 pub fn clearances(project: &Project, ask: Option<&ReachAsk>) -> Option<Clearances> {
     let tips = Tips::of(project).filter(|_| project.design.is_some())?;
-    let mut answer = Clearances { refused: refused::of_the_bar(project), length: None, far_end: tips.far_end(), middle: None, never_cut: Vec::new(), part: None, no_part: None, depth: None };
+    let mut answer = Clearances { refused: refused::of_the_bar(project), length: None, far_end: tips.far_end(), middle: None, never_cut: Vec::new(), part: None, no_part: None, depth: None, depths: Vec::new() };
     if answer.refused.is_some() {
         return Some(answer);
     }
@@ -114,8 +127,9 @@ pub fn clearances(project: &Project, ask: Option<&ReachAsk>) -> Option<Clearance
     let reached = reach(project, ask)?;
     answer.refused = reached.refused;
     // The stretches in which a tool goes at all lie where its middle may be.
-    let cut = reached.stretches.iter().filter_map(|one| Some(Depth { cuts: one.cuts?, bound_by: one.bound_by? }));
-    answer.depth = cut.reduce(|least, one| if one.cuts < least.cuts { one } else { least });
+    let cut = reached.stretches.iter().filter_map(|one| Some(([one.from, one.to], Depth { cuts: one.cuts?, bound_by: one.bound_by? })));
+    answer.depths = by_stretch(cut.collect(), ask.tool.diameter / 2.0, long);
+    answer.depth = answer.depths.iter().map(|one| one.depth).reduce(|least, one| if one.cuts < least.cuts { one } else { least });
     match part(project, &ask.tool, middle, long, answer.depth) {
         Ok(part) => answer.part = Some(part),
         Err(why) => answer.no_part = Some(why),
@@ -133,13 +147,44 @@ fn never_cut([low, high]: [f64; 2], radius: f64, long: f64) -> Vec<Along> {
     ends.into_iter().flatten().collect()
 }
 
+/// The stretches `cut` of the middle of a bit, `radius` from its edge, as those of a
+/// bar `long` long it cuts: the first and the last go on to where its edge reaches,
+/// and those one after the other that end alike are one.
+fn by_stretch(cut: Vec<([f64; 2], Depth)>, radius: f64, long: f64) -> Vec<DeepAlong> {
+    let last = cut.len().saturating_sub(1);
+    let mut all: Vec<DeepAlong> = Vec::new();
+    for (at, ([from, to], depth)) in cut.into_iter().enumerate() {
+        let from = if at == 0 { from - radius } else { from }.max(0.0);
+        let to = if at == last { to + radius } else { to }.min(long);
+        match all.last_mut() {
+            Some(before) if before.depth == depth => before.along.to = to,
+            _ if to - from >= LEAST => all.push(DeepAlong { along: Along { from, to }, depth }),
+            _ => {}
+        }
+    }
+    all
+}
+
+/// How far round a part the pocket `step` clears, mm, where it is on a part's outline
+/// with an area open to the waste: 0 for any other step.
+fn cleared_round(project: &Project, step: &Step) -> f64 {
+    let (Task::Pocket { .. }, Some(tie), Some(design)) = (&step.task, &step.from_model, &project.design) else { return 0.0 };
+    let features = design.regions.iter().filter(|region| step.region_ids.contains(&region.id)).filter_map(|region| region.feature.as_ref());
+    let runs_out = |areas: &[crate::project::FlatArea]| tie.to_model.is_some() || areas.iter().any(|area| area.open);
+    if features.into_iter().any(|feature| feature.kind == FeatureKind::Outline && runs_out(&feature.areas)) { tie.margin } else { 0.0 }
+}
+
 /// How much of the bar a step cuts beside the low end of a part and beside its high
-/// one with `tool`, mm: the width of the bit and the finishing allowance of the
-/// project, which the first passes of a contour stay off the part by; and at the
-/// low end the slot of a parting off, where a step of the project parts off with it.
+/// one with `tool`, mm: the most any step of the project does with it. A contour, one
+/// not made yet too, takes the width of the bit and the finishing allowance its first
+/// passes stay off the part by, the step's own where it has one; a pocket on a part's
+/// outline what it clears round the part; and a parting off its slot, at the low end.
 fn beside(project: &Project, tool: &Tool) -> [f64; 2] {
-    let round = tool.diameter + project.setup.finish_allowance;
-    let parts_off = project.steps.iter().any(|step| matches!(&step.task, Task::PartOff(off) if off.tool_id.as_deref() == Some(tool.id.as_str())));
+    let with = || project.steps.iter().filter(|step| step.task.tool_ids().contains(&tool.id.as_str()));
+    let contours = with().filter(|step| matches!(step.task, Task::Contour { .. })).filter_map(|step| step.setup);
+    let allowance = contours.map(|setup| setup.finish_allowance).fold(project.setup.finish_allowance, f64::max);
+    let round = with().map(|step| cleared_round(project, step)).fold(tool.diameter + allowance, f64::max);
+    let parts_off = with().any(|step| matches!(step.task, Task::PartOff(_)));
     [if parts_off { round.max(SLOT * tool.diameter) } else { round }, round]
 }
 

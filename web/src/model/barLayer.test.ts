@@ -20,6 +20,7 @@ const answer = (more: Partial<BarClearances> = {}): BarClearances => ({
   part: { from: 13.1, to: 136.9 },
   noPart: null,
   depth: { cuts: 5, boundBy: "axis" },
+  depths: more.depth === null ? [] : [{ from: 7, to: 143, ...(more.depth ?? { cuts: 5, boundBy: "axis" }) }],
   ...more,
 });
 
@@ -92,14 +93,20 @@ describe("the layer of a bar's clearances", () => {
   it("marks what a bit does not reach, only where the core says it stops short of the axis", () => {
     const short = answer({ depth: { cuts: 3, boundBy: "cuttingLength" } });
     const data = barLayer(short, true);
-    expect(data.deep).toEqual({ from: 7, to: 143, cuts: 3 });
+    expect(data.deep).toEqual([{ from: 7, to: 143, cuts: 3 }]);
     expect(data.legend).toEqual(["never", "fit", "deep"]);
     expect(data.labels.map((l) => l.text)).toContain("to 3 deep");
     expect(spans(buildBarLayer(data, round), "deep")).toEqual([[7, 143]]);
     expect(spans(buildBarLayer(data, flat), "deep")).toEqual([[7, 143]]);
-    expect(barLayer(answer(), true).deep).toBeNull();
+    expect(barLayer(answer(), true).deep).toEqual([]);
     // A depth that is of another side than the one up in the view is not drawn.
-    expect(barLayer(short, true, false).deep).toBeNull();
+    expect(barLayer(short, true, false).deep).toEqual([]);
+  });
+
+  it("marks only the stretches it stops short in, each at its own depth, and says the longest", () => {
+    const data = barLayer(answer({ depth: { cuts: 2, boundBy: "housing" }, depths: [{ from: 7, to: 30, cuts: 2, boundBy: "housing" }, { from: 30, to: 90, cuts: 5, boundBy: "axis" }, { from: 90, to: 143, cuts: 4, boundBy: "collet" }] }), true);
+    expect(spans(buildBarLayer(data, round), "deep")).toEqual([[7, 30], [90, 143]]);
+    expect(data.labels.map((l) => l.text).filter((text) => text.endsWith("deep"))).toEqual(["to 4 deep"]);
   });
 
   it("puts the level of a rectangular bar that far under its top, at a slant too", () => {
