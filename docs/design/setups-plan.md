@@ -1,5 +1,20 @@
 # More than one setup: the plan
 
+Plan of 2026-12-18 · 6 of 12 done
+
+- [x] W? The material turned over by hand, and the stock carried over the turn (was slice 1) · 2026-12-19 · 261201d2
+- [x] W? What is left between the sides, and what still joins a part (was slice 2) · 2026-12-19 · 0eef9a1a
+- [x] W? The part's other side as shapes to cut (was slice 3) · 2026-12-20 · af5fc2f7
+- [ ] W? Finding the origin again after a turn, with ten questions on its mockup (was slice 4) · waits for the owner
+- [x] W? Any quarter turn by hand, and the check of a cut made from an edge (was slice 5, with 5b and 5c) · 2026-12-22 · 810d805a
+- [x] W? The bar on the 4th axis, turned to any angle, the chuck and tailstock kept clear (was 6a to 6j) · 2026-12-23 · 2ff67cbc
+- [x] W? Files of a bar cut while it is held still are given out (was 6k) · 2026-12-25 · 66931340
+- [ ] W? Drawing on a side other than the first (was slice 7) · to build, after 8c
+- [ ] W? Cutting while the bar turns, in its own plan, [turning-plan.md](turning-plan.md) (was slice 8) · building
+- [ ] W? Five points of "To decide" not marked as decided · to decide
+- [ ] W? Six things to find out at the machine, in "To learn on the machine" · waits for the owner
+- [ ] W? 26 points found while building, in "Open, for the owner" of slice 6 · to decide
+
 A part is often cut from more than one side: a plate turned over by hand, a bar turned by the
 4th axis. Today a project is one setup, and the way round is one project per side, each
 checked alone. In a job in brass each side's check was clean, and together they left a web
@@ -10,8 +25,7 @@ More than one setup was left out by the owner's decision of 2026-11-29
 ([3d-plan.md](3d-plan.md#later-more-than-one-setup), and the roadmap). The owner asked for
 this plan on 2026-12-18, which takes that back.
 
-Slices 1 to 3 are built, the page and the commands of an agent with them. Slice 5's core is
-built, version 24 taken, its page not yet. The research behind it was shown to the owner on 2026-12-18 as a page
+The research behind this plan was shown to the owner on 2026-12-18 as a page
 of its own; what it found is kept below, with its sources.
 
 ## What is agreed, and what is only proposed

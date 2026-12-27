@@ -1,9 +1,27 @@
 # 3D machining from a model: the plan
 
-What is to be built so that a part drawn in CAD can be cut from its STEP file, in what
-order, and why in that order. Written 2026-11-29, before any of it was begun.
+Plan of 2026-11-29 · 9 of 15 done
 
-The checklist at the end is where progress is kept: tick a line when it is done. What was
+- [x] W? The trial of the STEP reader (was stage 0) · 2026-11-29 · 1de43ea6
+- [x] W? STEP files come into the app, and parts are placed in the stock (was stage 1) · 2026-11-29 · 43515404
+- [x] W? Models kept in a folder and on a server (was stage 2) · 2026-11-29 · 8ba2bf5f
+- [x] W? A part's features become shapes with heights (was stage 3) · 2026-11-30 · d8f347e1
+- [x] W? The stock checked against the part (was stage 4) · 2026-12-02 · 5f77d2f0
+- [x] W? A pocket that clears down to the part (was stage 5) · 2026-12-13 · 59ae77ff
+- [x] W? Ball end mills in the simulation, the tool list and the feeds (was stage 6) · 2026-12-13 · 077b4034
+- [x] W? Finishing to the model with a ball end mill (was stage 7) · 2026-12-26 · 8555373d
+- [x] W? The holder kept off the material, and how far each bit must stick out (was stage 8) · 2026-12-12 · 5bf96604
+- [ ] W? Tries at the machine: a first part from STEP measured, and finishing's short moves · waits for the owner
+- [ ] W? A bull-nose end mill · later
+- [ ] W? A tapered ball end mill, put off by the owner · later
+- [ ] W? Adaptive clearing, a pocket pattern at a constant side load · later
+- [ ] W? Ideas: earlier steps' stock, a smaller ball where needed, climbing chamfers, steps offered, upright arcs, STL and pictures · later
+- [ ] W? More than one setup, in its own plan, [setups-plan.md](setups-plan.md) · building
+
+What is to be built so that a part drawn in CAD can be cut from its STEP file, in what
+order, and why in that order. Written 2026-11-29.
+
+The fine list of every stage is the check-list at the end. What was
 done and why goes into [plan.md](plan.md), as for the rest of the app. When every line of
 a stage is ticked, the stage leaves [the roadmap](../roadmap.md).
 
