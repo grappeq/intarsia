@@ -5,5 +5,7 @@ mod groups;
 mod lines;
 mod look;
 mod reached;
+mod straight;
 mod tip;
+mod way;
 pub(crate) mod shapes;

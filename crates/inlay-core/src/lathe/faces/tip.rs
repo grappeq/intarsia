@@ -21,7 +21,7 @@ use crate::toolpath::P3;
 
 /// How much wider than it is the disc is taken, and a triangle, mm: more than the numbers are
 /// rounded by.
-const TOUCH: f64 = 1e-6;
+pub(super) const TOUCH: f64 = 1e-6;
 /// The most triangles a box is not divided for.
 const FEW: usize = 4;
 /// The widest range of angles taken at once, degrees: a wider one is taken in parts.
@@ -56,20 +56,20 @@ impl Stand {
 #[derive(Debug, Clone)]
 pub struct Tip {
     /// In the order of the boxes.
-    triangles: Vec<Triangle>,
-    boxes: Vec<Within>,
+    pub(super) triangles: Vec<Triangle>,
+    pub(super) boxes: Vec<Within>,
 }
 
 /// A box round some triangles: its corners, and either the triangles or the first of the two
 /// boxes in it.
 #[derive(Debug, Clone, Copy)]
-struct Within {
-    low: P3,
-    high: P3,
-    first: usize,
+pub(super) struct Within {
+    pub(super) low: P3,
+    pub(super) high: P3,
+    pub(super) first: usize,
     /// 0 of a box with boxes in it: `first` is the second of them, and the first comes right
     /// after this one.
-    count: usize,
+    pub(super) count: usize,
 }
 
 /// What lies under a mill, seen from above with the bar turned: a rectangle and all that is
@@ -116,6 +116,11 @@ impl Tip {
             divide(triangles, &mut order, 0, &mut boxes);
         }
         Tip { triangles: order.into_iter().map(|i| triangles[i]).collect(), boxes }
+    }
+
+    /// Where along the bar the part begins; 0 with none.
+    pub fn low_end(&self) -> f64 {
+        self.boxes.first().map_or(0.0, |all| all.low[0])
     }
 
     /// The least height over the axis the mill's tip may have where it stands, with the bar

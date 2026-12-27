@@ -1,0 +1,98 @@
+//! What stands of the bar while a step on picked faces is planned: the bar as it was put in,
+//! cut with every line as it is laid. It says where the mill meets material and how high, for
+//! how a line is entered and how deep its passes go. That the part is not cut is no matter of
+//! it: the ways themselves keep off that.
+
+use crate::around::{Around, Stroke};
+use crate::sim::ToolProfile;
+use crate::tools::Tool;
+use crate::views::Shape;
+
+/// The cells of the bar, mm: a share of the radius of the narrowest mill, and between these.
+const OF_THE_RADIUS: f64 = 0.15;
+const CELLS: [f64; 2] = [0.1, 0.3];
+
+pub(super) struct Standing {
+    bar: Around,
+    /// Each line out from the axis: its row and direction.
+    rows: Vec<(usize, f64)>,
+}
+
+/// Where a mill stands: the bar's angle, across it, and its radius.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct At {
+    pub(super) angle: f64,
+    pub(super) across: f64,
+    pub(super) radius: f64,
+}
+
+impl Standing {
+    pub(super) fn uncut(shape: Shape, long: f64, narrowest: f64) -> Standing {
+        let bar = Around::uncut(shape, long, (narrowest * OF_THE_RADIUS).clamp(CELLS[0], CELLS[1]));
+        let rows = (0..bar.map().ny + shape.corners().len()).map(|row| (row, bar.direction(row))).collect();
+        Standing { bar, rows }
+    }
+
+    pub(super) fn cell(&self) -> f64 {
+        self.bar.map().cell
+    }
+
+    /// Cuts it with straight pieces from each place to the next, all at one line.
+    pub(super) fn cut(&mut self, tool: &Tool, at: At, pieces: &[[[f64; 2]; 2]]) {
+        let profile = ToolProfile::of(tool);
+        let mut cutting = self.bar.cutting();
+        for [from, to] in pieces {
+            let [from, to] = [from, to].map(|p| [p[0], at.across, p[1]]);
+            cutting.cut(&profile, &Stroke { from, to, turned: [at.angle; 2] });
+        }
+    }
+
+    /// How high material stands at the most under the mill with its middle at each of `places`
+    /// along the bar, from the axis: far under it where nothing does. With `edge` every cell
+    /// counts that any of the mill is over, and else what is under its rim by less than half a
+    /// cell does not: a cell stands there whose middle no mill came to, after a line that
+    /// hardly differs too.
+    pub(super) fn tops(&self, at: At, places: &[f64], edge: bool) -> Vec<f64> {
+        let map = self.bar.map();
+        let (radius, wider) = if edge { (at.radius, map.cell / 2.0) } else { (at.radius - map.cell / 2.0, 0.0) };
+        // Those nearest to straight up first: none after them reaches higher than the circle
+        // swept does there.
+        let mut rays: Vec<(usize, f64, f64)> = self.rows.iter().map(|(row, direction)| {
+            let (sin, cos) = (direction - at.angle).to_radians().sin_cos();
+            (*row, sin, cos)
+        }).collect();
+        rays.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+        places.iter().map(|x| {
+            let column = |x: f64| map.column_of(x).floor().clamp(0.0, map.nx as f64) as usize;
+            let columns: Vec<(usize, f64)> = (column(x - radius)..(column(x + radius) + 1).min(map.nx)).filter_map(|i| {
+                let off = ((map.centre(i, 0)[0] - x).abs() - wider).max(0.0);
+                (off < radius).then(|| (i, (radius * radius - off * off).sqrt()))
+            }).collect();
+            let mut top = f64::NEG_INFINITY;
+            for (row, sin, cos) in &rays {
+                if (self.bar.sweeps() * cos).max(0.0) <= top {
+                    break;
+                }
+                for (i, half) in &columns {
+                    // From where to where along the ray it is under the mill.
+                    let long = self.bar.at(*i, *row);
+                    let [low, high] = [at.across - half, at.across + half];
+                    let [from, to] = if sin.abs() < 1e-9 {
+                        if low > 0.0 || high < 0.0 { continue }
+                        [0.0, long]
+                    } else {
+                        let ends = [low / sin, high / sin];
+                        [ends[0].min(ends[1]).max(0.0), ends[0].max(ends[1]).min(long)]
+                    };
+                    if from <= to {
+                        top = top.max(if *cos > 0.0 { to * cos } else { from * cos });
+                    }
+                }
+            }
+            top
+        }).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

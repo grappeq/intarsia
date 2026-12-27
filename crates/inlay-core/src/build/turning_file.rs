@@ -32,6 +32,11 @@ pub(super) struct Made {
     pub(super) left_standing: Vec<LeftStanding>,
     pub(super) parted: Option<Parted>,
     pub(super) means: Means,
+    /// Whether every point of the moves was worked out against the part, and is to be
+    /// written as it is ([`Program::as_laid`]).
+    pub(super) as_laid: bool,
+    /// See [`Built::bar_turns`].
+    pub(super) bar_turns: Vec<f64>,
 }
 
 impl<'a> Turned<'a> {
@@ -109,8 +114,8 @@ impl<'a> Turned<'a> {
             side: side.header(true),
             tools: made.tools,
             safe_z: on.travel,
+            as_laid: if made.as_laid { vec![[0, made.moves.len()]] } else { Vec::new() },
             moves: made.moves,
-            as_laid: Vec::new(),
         };
         project_numbers(project, &mut program);
         let places = crate::axis::Places::of(lying, self.size).map_err(|why| vec![why])?;
@@ -147,6 +152,7 @@ impl<'a> Turned<'a> {
             left_standing: made.left_standing,
             parted: made.parted.into_iter().collect(),
             slowest: made.slowest.map(|slowest| slowest.share),
+            bar_turns: made.bar_turns,
             means: made.means,
             stick_out,
             on_axis,

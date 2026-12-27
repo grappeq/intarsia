@@ -975,7 +975,7 @@ export interface LatheStep {
   ridge: number;
   /** How thick the bar is left at the part's far end where something holds it there. */
   neck: number;
-  /** The faces it cuts, the bar turned only as far as they need (version 33). Absent for all round. The core refuses it as not built yet. */
+  /** The faces it cuts, the bar turned only as far as they need (version 33). Absent for all round. The core refuses `round` as not built yet. */
   faces?: LatheFaces;
 }
 
@@ -1654,6 +1654,8 @@ export interface Built {
   parted?: Parted[];
   /** Of a step that turns the bar in its cuts: how fast the material furthest out goes in its slowest cut, as a share of its row's feed. Null of every other. */
   slowest?: number | null;
+  /** Of a lathe profile on picked faces: how far the bar turns over the faces of each place it is cut at, degrees; 0 where it is held still. Missing of every other. */
+  barTurns?: number[];
 }
 
 /** How a part hangs on the bar after its parting off. `neck` is mm across, 0 where the part is free; `at` mm along the bar from the jaws' tips. */

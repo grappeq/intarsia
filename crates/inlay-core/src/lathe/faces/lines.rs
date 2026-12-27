@@ -201,11 +201,17 @@ fn mend(search: &Search, face: &Face, lines: &mut Vec<Line>) {
     let Some(span) = face.span else { return };
     let places = places(face);
     let own = lines.len();
+    // The line that came to a place comes to the next as a rule, which is beside it.
+    let mut last: Option<Line> = None;
     let mut left: Vec<&(&Piece, P3)> = places.iter().filter(|(piece, p)| {
+        if last.is_some_and(|line| comes_to(search, &line, *p)) {
+            return false;
+        }
         let up = |line: &Line| piece.angle.map_or(0.0, |up| turned_by(line.angle - up).abs());
         let mut nearest: Vec<&Line> = lines.iter().collect();
         nearest.sort_by(|a, b| up(a).total_cmp(&up(b)));
-        !nearest.into_iter().any(|line| comes_to(search, line, *p))
+        last = nearest.into_iter().find(|line| comes_to(search, line, *p)).copied();
+        last.is_none()
     }).collect();
     while !left.is_empty() && lines.len() < own + MENDS {
         let asked: Vec<&(&Piece, P3)> = some_of(&left, 8);

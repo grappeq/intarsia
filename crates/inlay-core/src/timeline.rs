@@ -2029,7 +2029,7 @@ impl Pass<'_> {
                 let copy = ahead.get_or_insert_with(|| self.stock.clone());
                 let (segments, tools) = (&built.interpreted.segments, tools_of(built));
                 // What it can have met of the other side's cuts: after a turn only.
-                let touched = copy.aside.as_ref().and_then(|_| turning::swept(copy, segments, &tools));
+                let touched = copy.aside.as_ref().and_then(|_| turning::swept(copy, segments, &tools, crate::axis::turns_between(project, index)));
                 let thickness = built.stock.thickness + built.stock.through;
                 turning::With { project, index, tools: &tools, thickness, file: Some(&built.interpreted), stride: self.stride, own: Some(built) }.cut_ahead(copy, segments);
                 copy.after_cut(touched);
@@ -2149,9 +2149,9 @@ impl Pass<'_> {
                 progress::report(Stage::Step, index, project.steps.len());
                 let touched = stretch
                     .as_ref()
-                    .and_then(|(segments, tools, ..)| turning::swept(&self.stock, segments, tools));
+                    .and_then(|(segments, tools, ..)| turning::swept(&self.stock, segments, tools, crate::axis::turns_between(project, index)));
                 let before = self.over_parts(touched);
-                let round = self.before_turning(stretch.as_ref());
+                let round = self.before_turning(index, stretch.as_ref());
                 if let Some((segments, tools, thickness, _)) = stretch {
                     went.starts_above = starts_above[k];
                     if went.starts_above.is_none() {

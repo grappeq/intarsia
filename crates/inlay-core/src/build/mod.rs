@@ -247,6 +247,11 @@ pub struct Built {
     /// row's plunge. Cuts of material nearer the axis than the mill's radius are left
     /// out, where there are others. Of a joined file, the least of its parts'.
     pub slowest: Option<f64>,
+    /// Of a lathe profile on picked faces: how far the bar turns over the faces of each
+    /// place it is cut at, degrees, 0 where it is held still. In a joined file those of
+    /// all its steps. Empty of every other step.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bar_turns: Vec<f64>,
     /// What it means to do to the bar that would else be a fault. Of a joined file
     /// nothing: it is asked step by step.
     #[serde(skip)]
@@ -1542,6 +1547,7 @@ pub(crate) fn build_lying(
         left_standing: Vec::new(),
         parted: Vec::new(),
         slowest: None,
+        bar_turns: Vec::new(),
         means: Means::default(),
         stick_out,
         on_axis,

@@ -1,22 +1,29 @@
-//! A lathe profile on picked faces ([`Faces`]): what refuses it. Its moves are not made yet
-//! (slices 2 and 3 of `docs/design/picked-faces-plan.md`): a step that nothing refuses says so
+//! A lathe profile on picked faces ([`Faces`]): what refuses it, and its file. Its moves along
+//! the bar are [`along`]'s; those round it are not made yet (slice 3 of
+//! `docs/design/picked-faces-plan.md`), and a step with them that nothing refuses says so
 //! ([`NOT_BUILT`]). The geometry is in [`crate::lathe::faces`].
+
+mod along;
+mod depths;
+mod stock;
 
 use super::super::turning_file::Turned;
 use super::super::turning_tasks::{flat_mills, Lathe, OnTheAxis};
 use super::super::{num, Built};
-use super::limits::in_the_way;
+use super::limits::{in_the_way, others_within};
 use super::{hundredth, out_of_the_bar};
 use crate::axis::{off_the_ends, too_near_an_end};
 use crate::holes::Solid;
-use crate::lathe::faces::{groups, unreached, Face, Faces, Group, Left, Tip};
+use crate::lathe::faces::{groups, unreached, Face, Faces, Group, Left, Moves, Tip};
 use crate::model::Triangle;
 use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
 use crate::tools::Tool;
 
-/// What a step says that nothing refuses.
-pub const NOT_BUILT: &str = "A lathe profile on picked faces is not built yet.";
+/// What a step round the bar says that nothing refuses.
+pub const NOT_BUILT: &str = "Cutting picked faces round the bar is not built yet: cut them along the bar.";
+/// How far a mill keeps off another part in the bar, mm.
+const OFF: f64 = 0.002;
 /// What refuses a step with no face picked.
 const NO_FACE: &str = "No face is picked: pick the faces this step is to cut.";
 
@@ -26,12 +33,26 @@ pub(super) fn refusals(faces: &Faces) -> Vec<String> {
 }
 
 /// The picked faces of a step that nothing refuses, for its moves.
-#[allow(dead_code)] // Read by the moves of slices 2 and 3.
 pub(super) struct OnFaces {
     /// Of all of the part.
     pub(super) tip: Tip,
     pub(super) faces: Vec<Face>,
     pub(super) groups: Vec<Group>,
+    /// Where along the bar the middle of each mill may be, in the step's order: by what holds
+    /// the bar and by the other parts in it.
+    pub(super) within: Vec<[f64; 2]>,
+}
+
+/// Where along the bar the middle of `mill` may be, so that it comes neither to what holds the
+/// bar nor to another part than `placed` that begins past the faces, which are at `span`.
+fn within(project: &Project, placed: &PlacedModel, span: [f64; 2], mill: &Tool) -> Result<[f64; 2], Vec<String>> {
+    let [mut low, mut high] = off_the_ends(project, mill).map_err(|why| vec![why])?;
+    let reach = mill.diameter / 2.0 + OFF;
+    for other in others_within(project, placed, [f64::NEG_INFINITY, f64::INFINITY]) {
+        let [from, _, to, _] = other.bounds();
+        if from + to > span[0] + span[1] { high = high.min(from - reach) } else { low = low.max(to + reach) }
+    }
+    Ok([low, high])
 }
 
 /// The step's faces, or every reason it is not cut. `parts` holds the part `placed`.
@@ -75,8 +96,7 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
         // Of the mill that leaves the least of it.
         let mut least: Option<(Left, &Tool)> = None;
         for &mill in &mills {
-            let ends = off_the_ends(project, mill).map_err(|why| vec![why])?;
-            let most = unreached(&tip, face, mill.diameter / 2.0, ends).into_iter().reduce(|most, one| if one.by > most.by { one } else { most });
+            let most = unreached(&tip, face, mill.diameter / 2.0, within(project, placed, span, mill)?).into_iter().reduce(|most, one| if one.by > most.by { one } else { most });
             let Some(most) = most else {
                 least = None;
                 break;
@@ -92,8 +112,13 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
         }
     }
     if let Some((at, left, mill)) = stays {
-        // With nothing that holds the bar it would be reached.
-        let free = unreached(&tip, &faces[at], mill.diameter / 2.0, [f64::NEG_INFINITY, f64::INFINITY]).is_empty();
+        // With nothing that holds the bar, or with no part beside it, it would be reached.
+        let reached = |ends: [f64; 2]| unreached(&tip, &faces[at], mill.diameter / 2.0, ends).is_empty();
+        if reached(off_the_ends(project, mill).map_err(|why| vec![why])?) {
+            let twice: Vec<[f64; 2]> = vec![[span[0] - mill.diameter / 2.0 - OFF, span[1] + mill.diameter / 2.0 + OFF]];
+            return Err(in_the_way(project, placed, &twice, &[mill], false));
+        }
+        let free = reached([f64::NEG_INFINITY, f64::INFINITY]);
         let at = place(left.at[0]);
         let by = num(((left.by * 100.0).round() / 100.0).max(0.01));
         return Err(vec![if free {
@@ -103,15 +128,21 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
         }]);
     }
     let groups = groups(&faces);
-    Ok(OnFaces { tip, faces, groups })
+    let within = mills.iter().map(|mill| within(project, placed, span, mill)).collect::<Result<_, _>>()?;
+    Ok(OnFaces { tip, faces, groups, within })
 }
 
-/// Builds the step of the part `placed`: every reason it is not cut, and with none that it is
-/// not built yet.
+/// Builds the step of the part `placed`, or every reason it is not cut.
 pub(super) fn built(project: &Project, index: usize, task: &Lathe, picked: &Faces, placed: &PlacedModel, parts: &Parts) -> Result<Built, Vec<String>> {
-    let OnFaces { groups, .. } = checked(project, task, picked, placed, parts)?;
-    debug_assert!(groups.iter().map(|group| group.faces.len()).sum::<usize>() == picked.picked.len());
-    // What is refused of a mill's own row.
-    Turned::of(project, index)?.mills(&task.clearing_tool_ids)?;
-    Err(vec![NOT_BUILT.to_string()])
+    let on = checked(project, task, picked, placed, parts)?;
+    let turned = Turned::of(project, index)?;
+    // What is refused of a mill's own row too.
+    let mills = turned.mills(&task.clearing_tool_ids)?;
+    match picked.moves {
+        Moves::Along => {
+            let made = along::made(project, index, task, &on, &turned, mills)?;
+            turned.built(made)
+        }
+        Moves::Round => Err(vec![NOT_BUILT.to_string()]),
+    }
 }

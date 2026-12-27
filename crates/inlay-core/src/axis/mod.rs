@@ -99,7 +99,7 @@ pub use held::{Bar, BarShape, Held, SetUpOn};
 pub use holes::{as_the_step, drilled_on_bar, HoleOnBar};
 pub(crate) use housing_over::HousingOver;
 pub use in_file::InFile;
-pub(crate) use in_file::{highest_rapid, misturned, misturned_at};
+pub(crate) use in_file::{highest_rapid, misturned, misturned_at, turns_between};
 pub use jaw_steps::{jaws_drawn, JawBlock, JawsDrawn};
 pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep, JawStretch, Jaws, Readings, Set, LEAST_STEPS, MOST_STEPS};
 pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};

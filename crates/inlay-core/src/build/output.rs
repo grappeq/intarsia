@@ -422,6 +422,7 @@ pub fn join_at(
         left_standing: joined_standing(parts),
         parted: parts.iter().flat_map(|(_, b)| b.parted.clone()).collect(),
         slowest: parts.iter().filter_map(|(_, b)| b.slowest).reduce(f64::min),
+        bar_turns: parts.iter().flat_map(|(_, b)| b.bar_turns.clone()).collect(),
         means: Means::default(),
         stick_out,
         on_axis,

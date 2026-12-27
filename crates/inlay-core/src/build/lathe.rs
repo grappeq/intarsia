@@ -206,7 +206,7 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
     left_standing.extend(covered(project, index, task, part, not_run).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
     left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
     warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
-    let of_it = Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means };
+    let of_it = Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means, as_laid: false, bar_turns: Vec::new() };
     Ok(MadeAlone { turned, of_it, left, free: limits.free })
 }
 

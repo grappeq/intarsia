@@ -1314,7 +1314,7 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `allowance` | What the roughing leaves for the finish, on radii and on shoulders, mm, 0 to 2. Default 0.2. |
 | `ridge` | The most the finish leaves standing on a cone or a dome, mm, 0.005 to 0.5. Default 0.02. |
 | `neck` | How thick the bar is left at the part's far end where something holds it there (`base.farEnd`), mm across, 0.5 to 50. Default 2. |
-| `faces` | The faces it cuts, the bar turned only as far as they need. Since version 33. Missing, and not written, for a part turned all round. With it `from`, `to` and `neck` are kept and not used. Such a step is read, checked and refused as not built yet. |
+| `faces` | The faces it cuts, the bar turned only as far as they need. Since version 33. Missing, and not written, for a part turned all round. With it `from`, `to` and `neck` are kept and not used. With `moves` at `round` the step is read, checked and refused as not built yet. |
 
 `faces` of a lathe profile:
 

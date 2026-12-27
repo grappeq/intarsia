@@ -1,12 +1,12 @@
 //! A lathe profile on picked faces: in the file, what refuses it, and that no step beside it
-//! takes from it what one all round leaves. Its moves are not made yet.
+//! takes from it what one all round leaves. Its moves are `picked_faces_along`'s.
 
 use std::ops::Range;
 
 use super::driven::{cuts, hole_of, holed_at, of_necks};
 use super::driven_stems::{into, stems, THICK};
 use super::lathe_roughed::{mill_of, whole};
-use super::turning_tasks::{lathe, part_off, to, Far, Scene};
+use super::turning_tasks::{lathe, part_off, to, Far, Scene, NOTHING};
 use super::*;
 use crate::axis::BarShape;
 use crate::build::{build_listed, driven, turning_key, FACES_NOT_BUILT};
@@ -23,7 +23,7 @@ const DRAWN: [f64; 3] = [120.0, -45.5, 8.25];
 const BACK: [f64; 2] = [45.5, -8.25];
 
 /// The run of `file`'s triangles as the page picks it.
-fn pick(file: &[Triangle], run: Range<usize>) -> Picked {
+pub(super) fn pick(file: &[Triangle], run: Range<usize>) -> Picked {
     let (mut area, mut middle) = (0.0, [0.0; 3]);
     for [a, b, c] in &file[run.clone()] {
         let (u, v) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k]));
@@ -36,7 +36,7 @@ fn pick(file: &[Triangle], run: Range<usize>) -> Picked {
 
 /// A hexagon in a round bar of 14, its low end at 30, drawn far from its file's origin, with
 /// the step "x" on the faces `picked`.
-fn hexagon_with(picked: &[[usize; 2]], change: impl Fn(&mut Lathe)) -> Scene {
+pub(super) fn hexagon_with(picked: &[[usize; 2]], change: impl Fn(&mut Lathe)) -> Scene {
     let part = tapered_hexagon();
     let file = moved(&part.triangles, DRAWN);
     let picked = picked.iter().map(|[band, side]| pick(&file, part.faces[*band][*side].clone())).collect();
@@ -48,7 +48,7 @@ fn hexagon_with(picked: &[[usize; 2]], change: impl Fn(&mut Lathe)) -> Scene {
     Scene::bar_of(BarShape::Round, Far::Tailstock, [100.0, 14.0]).with(&file, 30.0, BACK).steps(vec![step])
 }
 
-fn faces_of(scene: &mut Scene) -> &mut Faces {
+pub(super) fn faces_of(scene: &mut Scene) -> &mut Faces {
     match &mut scene.p.steps[0].task {
         Task::Lathe(lathe) => lathe.faces.as_mut().unwrap(),
         _ => unreachable!(),
@@ -101,19 +101,24 @@ fn what_is_left_out_is_the_default_and_a_wrong_number_is_refused() {
     }
 }
 
-/// Flats, corners and the taper: nothing refuses them but that they are not built. The stretch
-/// and the neck are of no account.
+/// Flats, corners and the taper: nothing refuses them but round the bar, which is not built.
+/// The stretch and the neck are of no account.
 #[test]
-fn faces_that_can_be_cut_are_not_built_yet() {
+fn faces_that_can_be_cut_give_a_file_along_the_bar_alone() {
     for picked in [&[[1, 0]][..], &[[1, 0], [1, 1], [1, 2]], &[[0, 1], [0, 2], [1, 7]]] {
-        assert_eq!(hexagon_with(picked, |_| ()).why("x"), [FACES_NOT_BUILT]);
-        assert_eq!(hexagon_with(picked, |task| (task.from, task.to) = (Some(40.0), Some(900.0))).why("x"), [FACES_NOT_BUILT]);
+        let plain = hexagon_with(picked, |_| ());
+        assert_eq!(plain.why("x"), NOTHING);
+        let stretched = hexagon_with(picked, |task| (task.from, task.to, task.neck) = (Some(40.0), Some(900.0), 7.0));
+        assert_eq!(whole(&stretched, "x").gcode, whole(&plain, "x").gcode);
+        let mut round = hexagon_with(picked, |_| ());
+        faces_of(&mut round).moves = Moves::Round;
+        assert_eq!(round.why("x"), [FACES_NOT_BUILT]);
     }
     // Begun at any angle, and with the drawing mirrored, which is of its own shapes alone.
     let mut scene = hexagon_with(&[[1, 3]], |_| ());
     scene.p.design.as_mut().unwrap().mirror = true;
     scene.p.steps.insert(0, to("t", 37.5));
-    assert_eq!(scene.why("x"), [FACES_NOT_BUILT]);
+    assert_eq!(scene.why("x"), NOTHING);
 }
 
 #[test]
@@ -139,7 +144,7 @@ fn no_face_and_one_that_is_not_as_it_was_read_are_refused() {
         face.area = (face.area * 100.0).round() / 100.0;
         face.middle = face.middle.map(|v| (v * 100.0).round() / 100.0);
     }
-    assert_eq!(scene.why("x"), [FACES_NOT_BUILT]);
+    assert_eq!(scene.why("x"), NOTHING);
 }
 
 #[test]
@@ -166,8 +171,8 @@ fn a_slot_narrower_than_the_mill_is_refused() {
         scene.p.tools.push(mill_of("wide", 8.0));
         scene.steps(vec![step]).why("x")
     };
-    assert_eq!(why(&["t-endmill"]), [FACES_NOT_BUILT]);
-    assert_eq!(why(&["wide", "t-endmill"]), [FACES_NOT_BUILT]);
+    assert_eq!(why(&["t-endmill"]), NOTHING);
+    assert_eq!(why(&["wide", "t-endmill"]), NOTHING);
     let refused = why(&["wide"]);
     assert!(refused.len() == 1 && refused[0].contains(" cannot come down to all of a picked face: ") && refused[0].contains(": 3 mm of material would stay on it "), "{refused:?}");
 }
@@ -185,14 +190,14 @@ fn a_face_too_near_what_holds_the_bar_is_refused() {
     let corners = why(short + 0.01);
     assert!(corners.starts_with("A picked face is too near what holds the bar, 0 mm from the part's low end"), "{corners}");
     // 3.175 wide, its middle comes to the face's end.
-    assert_eq!(why(short + 1.6), FACES_NOT_BUILT);
+    assert_eq!(why(short + 1.6), "");
 }
 
 /// What refuses every step that turns the bar, and every one of a part, refuses this one.
 #[test]
 fn the_other_refusals_hold() {
     let base = || hexagon_with(&[[1, 0]], |_| ());
-    assert!(hexagon_with(&[[1, 0]], |task| task.clearing_tool_ids.clear()).why("x")[0] != FACES_NOT_BUILT);
+    assert!(hexagon_with(&[[1, 0]], |task| task.clearing_tool_ids.clear()).why("x")[0].contains("mill"));
     let mut parted = base();
     parted.p.steps.insert(0, part_off("off", |_| ()));
     assert!(parted.why("x")[0].contains("is parted off by \"off\" above"));
@@ -203,7 +208,7 @@ fn the_other_refusals_hold() {
     let mut two = base().with(&turned(&[[0.0, 5.0], [10.0, 5.0]], 24), 61.0, [0.0; 2]);
     assert!(two.why("x")[0].contains("\"part2.step\" is in the way"), "{:?}", two.why("x"));
     two.p.design.as_mut().unwrap().models[1].at[0] = 63.0;
-    assert_eq!(two.why("x"), [FACES_NOT_BUILT]);
+    assert_eq!(two.why("x"), NOTHING);
     let mut out = base();
     let part = tapered_hexagon();
     let file = moved(&part.triangles, DRAWN);
@@ -258,7 +263,7 @@ fn round_with(faces: bool, below: Step) -> Scene {
 /// to the steps below; one on picked faces leaves none of them.
 #[test]
 fn it_leaves_no_neck_and_no_stem() {
-    assert_eq!(round_with(true, hole_of(1.0)).why("turned"), [FACES_NOT_BUILT]);
+    assert_eq!(round_with(true, hole_of(1.0)).why("turned"), NOTHING);
     // Into the neck past the part's far end, at 60, and into the stem before its low one, at 30.
     for at in [[62.0, 7.0], [28.4, 7.0]] {
         let said = |faces: bool| {
